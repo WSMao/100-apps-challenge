@@ -80,4 +80,49 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
     expect((exportUtils as Record<string, unknown>).importFromPngOrSvgMetadata).toBeUndefined();
     expect((exportUtils as Record<string, unknown>).restoreProjectFromPngMetadata).toBeUndefined();
   });
+
+  it('exports WYSIWYG SVG paths matching smoothstep and bezier connector routing types', () => {
+    const store = useProjectStore.getState();
+    store.createProject('SVG WYSIWYG');
+    const n1 = store.addNode({
+      type: 'shape',
+      position: { x: 0, y: 0 },
+      width: 160,
+      height: 60,
+      data: { label: 'Source' },
+    });
+    const n2 = store.addNode({
+      type: 'shape',
+      position: { x: 320, y: 200 },
+      width: 160,
+      height: 60,
+      data: { label: 'Target' },
+    });
+    store.addEdge({
+      source: n1,
+      target: n2,
+      routingType: 'smoothstep',
+      data: { routingType: 'smoothstep' },
+    });
+
+    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    // Must render a stepped <path>, NOT a single <line> from center to center
+    expect(svg).toContain('<path ');
+    expect(svg).not.toContain('<line ');
+    expect(svg).not.toContain('data-neuro-payload');
+  });
+
+  it('exports pure PNG by default without embedding project metadata unless embedProject is true', async () => {
+    const pureRes = await exportUtils.exportCanvasAsPngWithMetadata(null);
+    expect(pureRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    expect(pureRes.compressedPayload.length).toBe(0);
+    expect(pureRes.base64Payload).toBe('');
+
+    const embeddedRes = await exportUtils.exportCanvasAsPngWithMetadata(null, undefined, {
+      embedProject: true,
+    });
+    expect(embeddedRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
+    expect(embeddedRes.compressedPayload.length).toBeGreaterThan(0);
+    expect(embeddedRes.base64Payload.length).toBeGreaterThan(0);
+  });
 });

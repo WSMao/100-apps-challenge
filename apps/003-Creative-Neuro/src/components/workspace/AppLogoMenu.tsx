@@ -281,7 +281,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             <span>New Page</span>
           </button>
 
-          {/* 4. Import Project */}
+          {/* 4. Open Project */}
           <button
             type="button"
             onClick={handleTriggerImport}
@@ -293,7 +293,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-import-project-btn"
           >
             <Upload className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>Import Project</span>
+            <span>Open Project</span>
           </button>
         </div>
       )}

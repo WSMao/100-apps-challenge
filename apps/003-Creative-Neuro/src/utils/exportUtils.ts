@@ -34,7 +34,13 @@ import {
   dataUrlToBlob,
 } from '../db/index.ts';
 import { createSeedProject } from '../store/seedData.ts';
-import { serializeMermaid, calculateLineJumps } from '../engine/index.ts';
+import {
+  serializeMermaid,
+  getNodeEndpoint,
+  sampleEdgePolyline,
+  computeJumpArcsForPolyline,
+  buildPolylineJumpSvgPath,
+} from '../engine/index.ts';
 import {
   compressPayload,
   deflateToBytes,
@@ -533,22 +539,61 @@ export function exportCanvasAsSvg(
       ? (pageOrSource as Page)
       : state.pages?.[state.activePageId || ''];
   const pageLineJump = resolvedPage?.lineJump ?? true;
-  const jumpMap = pageLineJump ? calculateLineJumps(edges, nodeMapRecord) : new Map();
 
-  // Render edges
-  const edgeSvgs = edges.map((e) => {
-    const src = nodeMapRecord[e.source];
-    const tgt = nodeMapRecord[e.target];
-    if (!src || !tgt) return '';
+  const resolveHandleSide = (
+    handleId: string | null | undefined,
+    fromCenter: { x: number; y: number },
+    toCenter: { x: number; y: number }
+  ): 'top' | 'bottom' | 'left' | 'right' => {
+    if (handleId) {
+      if (handleId.includes('top')) return 'top';
+      if (handleId.includes('bottom')) return 'bottom';
+      if (handleId.includes('left')) return 'left';
+      if (handleId.includes('right')) return 'right';
+    }
+    const dx = toCenter.x - fromCenter.x;
+    const dy = toCenter.y - fromCenter.y;
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return dx >= 0 ? 'right' : 'left';
+    }
+    return dy >= 0 ? 'bottom' : 'top';
+  };
 
-    const x1 = src.position.x + (src.width ?? 160) / 2;
-    const y1 = src.position.y + (src.height ?? 60) / 2;
-    const x2 = tgt.position.x + (tgt.width ?? 160) / 2;
-    const y2 = tgt.position.y + (tgt.height ?? 60) / 2;
+  // Sample WYSIWYG polylines for every edge (respecting smoothstep, bezier, straight & handle positions)
+  const edgeEntries = edges
+    .map((e) => {
+      const src = nodeMapRecord[e.source];
+      const tgt = nodeMapRecord[e.target];
+      if (!src || !tgt) return null;
+      const srcCenter = {
+        x: src.position.x + (src.width ?? 160) / 2,
+        y: src.position.y + (src.height ?? 60) / 2,
+      };
+      const tgtCenter = {
+        x: tgt.position.x + (tgt.width ?? 160) / 2,
+        y: tgt.position.y + (tgt.height ?? 60) / 2,
+      };
+      const sourceSide = resolveHandleSide(e.sourceHandle, srcCenter, tgtCenter);
+      const targetSide = resolveHandleSide(e.targetHandle, tgtCenter, srcCenter);
+      const p1 = getNodeEndpoint(src, e.sourceHandle ?? sourceSide);
+      const p2 = getNodeEndpoint(tgt, e.targetHandle ?? targetSide);
+      const routingType = e.data?.routingType || 'smoothstep';
+      const pts = sampleEdgePolyline({ p1, p2, sourceSide, targetSide, routingType });
+      return { edge: e, pts };
+    })
+    .filter((entry): entry is { edge: NeuroEdge; pts: Array<{ x: number; y: number }> } =>
+      Boolean(entry && entry.pts.length >= 2)
+    );
+
+  // Render edges using exact polyline + optional Line Jump arcs
+  const otherPolylineItems = edgeEntries.map((entry) => ({
+    id: entry.edge.id,
+    points: entry.pts,
+  }));
+
+  const edgeSvgs = edgeEntries.map(({ edge: e, pts }) => {
     const stroke = e.data?.color || e.style?.stroke || '#64748b';
     const strokeWidth = e.data?.strokeWidth || e.style?.strokeWidth || 2;
-
-    const arcs = jumpMap.get(e.id);
     const hasArrowEnd = e.data?.arrowEnd !== false;
     const hasArrowStart = Boolean(e.data?.arrowStart);
     const markerEndAttr = hasArrowEnd ? ' marker-end="url(#neuro-arrow)"' : '';
@@ -560,51 +605,65 @@ export function exportCanvasAsSvg(
         ? ' stroke-dasharray="2 4"'
         : '';
 
-    let pathEl: string;
-    if (arcs && arcs.length > 0) {
-      const dParts = [`M ${x1.toFixed(2)} ${y1.toFixed(2)}`];
-      for (const arc of arcs) {
-        dParts.push(arc.svgArcCommand);
-      }
-      dParts.push(`L ${x2.toFixed(2)} ${y2.toFixed(2)}`);
-      pathEl = `<path d="${dParts.join(' ')}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}"${strokeDash}${markerEndAttr}${markerStartAttr}/>`;
-    } else {
-      pathEl = `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${stroke}" stroke-width="${strokeWidth}"${strokeDash}${markerEndAttr}${markerStartAttr}/>`;
-    }
+    const jumpArcs = pageLineJump
+      ? computeJumpArcsForPolyline(e.id, pts, otherPolylineItems)
+      : new Map();
+    const d = buildPolylineJumpSvgPath(pts, jumpArcs);
+    const pathEl = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${strokeDash}${markerEndAttr}${markerStartAttr}/>`;
 
     const edgeLabel = e.data?.label || e.label;
     if (edgeLabel) {
-      const mx = (x1 + x2) / 2;
-      const my = (y1 + y2) / 2;
-      return `${pathEl}<text x="${mx}" y="${my - 6}" fill="#475569" font-family="Inter, system-ui, sans-serif" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
+      const midIdx = Math.floor(pts.length / 2);
+      const midPt = pts[midIdx] || pts[0];
+      return `${pathEl}<text x="${midPt.x.toFixed(1)}" y="${(midPt.y - 8).toFixed(1)}" fill="#475569" font-family="Inter, system-ui, sans-serif" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
     }
     return pathEl;
   });
 
+  // Sort nodes by zIndex ascending (frames behind regular nodes on ties)
+  const sortedNodes = [...nodes].sort((a, b) => {
+    const za = a.zIndex ?? (a.type === 'frame' ? 0 : 1);
+    const zb = b.zIndex ?? (b.type === 'frame' ? 0 : 1);
+    return za - zb;
+  });
+
   // Render nodes
-  const nodeSvgs = nodes.map((n) => {
+  const nodeSvgs = sortedNodes.map((n) => {
     const x = n.position.x;
     const y = n.position.y;
     const w = n.width ?? 160;
     const h = n.height ?? 60;
+    const isText = n.type === 'text';
+    const isFrame = n.type === 'frame';
     const fill =
-      n.data.backgroundColor || n.data.style?.backgroundColor || '#2563eb';
+      n.data.backgroundColor ||
+      n.data.style?.backgroundColor ||
+      (isText ? 'none' : isFrame ? 'rgba(226, 232, 240, 0.55)' : '#2563eb');
     const stroke =
-      n.data.borderColor || n.data.style?.borderColor || '#1e40af';
-    const textColor = n.data.color || n.data.style?.color || '#ffffff';
+      n.data.borderColor ||
+      n.data.style?.borderColor ||
+      (isText ? 'none' : isFrame ? '#94a3b8' : '#1e40af');
+    const textColor =
+      n.data.color ||
+      n.data.style?.color ||
+      (isText || isFrame ? '#0f172a' : '#ffffff');
     const rawLabel = n.data.label || n.data.title || n.id;
     const safeLabel = escapeXml(rawLabel);
+    const opacityAttr =
+      typeof n.data.opacity === 'number' && n.data.opacity < 1
+        ? ` opacity="${n.data.opacity}"`
+        : '';
 
     if (n.type === 'freehand' && Array.isArray(n.data.points) && n.data.points.length > 1) {
       const pts = n.data.points
         .map((pt) => `${(x + pt[0]).toFixed(1)},${(y + pt[1]).toFixed(1)}`)
         .join(' ');
       const freehandColor = n.data.strokeColor || n.data.color || '#ef4444';
-      return `<polyline points="${pts}" fill="none" stroke="${freehandColor}" stroke-width="${n.data.strokeWidth || 3}" stroke-linecap="round" stroke-linejoin="round"/>`;
+      return `<polyline points="${pts}" fill="none" stroke="${freehandColor}" stroke-width="${n.data.strokeWidth || 3}" stroke-linecap="round" stroke-linejoin="round"${opacityAttr}/>`;
     }
 
     if (n.type === 'image' && n.data.src) {
-      return `<g data-node-id="${escapeXml(n.id)}"><image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/></g>`;
+      return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/></g>`;
     }
 
     const rx =
@@ -614,12 +673,17 @@ export function exportCanvasAsSvg(
           ? Math.round(Math.min(w, h) / 2)
           : 8;
 
-    return `<g data-node-id="${escapeXml(n.id)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${n.data.borderWidth ?? 1.5}" rx="${rx}"/><text x="${x + w / 2}" y="${y + h / 2}" fill="${textColor}" font-family="Inter, system-ui, sans-serif" font-size="${n.data.fontSize ?? 13}" text-anchor="middle" dominant-baseline="middle">${safeLabel}</text></g>`;
+    const strokeWidthAttr = isText ? 0 : (n.data.borderWidth ?? 1.5);
+    const textY = isFrame ? y + 20 : y + h / 2;
+
+    return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidthAttr}" rx="${rx}"/><text x="${x + w / 2}" y="${textY}" fill="${textColor}" font-family="Inter, system-ui, sans-serif" font-size="${n.data.fontSize ?? 13}" text-anchor="middle" dominant-baseline="middle">${safeLabel}</text></g>`;
   });
 
   const defs = `<defs><marker id="neuro-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>`;
+  const bgColor = state.themeMode === 'dark' ? '#0f172a' : '#f8fafc';
+  const bgRect = `<rect x="${minX}" y="${minY}" width="${viewWidth}" height="${viewHeight}" fill="${bgColor}"/>`;
 
-  const baseSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${viewWidth} ${viewHeight}" width="100%" height="100%">${defs}<g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
+  const baseSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${viewWidth} ${viewHeight}" width="${viewWidth}" height="${viewHeight}">${defs}${bgRect}<g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
 
   if (!includeMetadata) {
     return baseSvg;
@@ -660,17 +724,67 @@ export function exportPngWithPako(
   };
 }
 
+async function rasterizeSvgToPngDataUrl(svgString: string): Promise<string | undefined> {
+  if (typeof document === 'undefined' || typeof Image === 'undefined') {
+    return undefined;
+  }
+  const widthMatch = svgString.match(/\bwidth="(\d+)"/);
+  const heightMatch = svgString.match(/\bheight="(\d+)"/);
+  const width = widthMatch ? Math.max(400, Number(widthMatch[1])) : 1200;
+  const height = heightMatch ? Math.max(300, Number(heightMatch[1])) : 800;
+  const scale = 2;
+
+  return new Promise((resolve) => {
+    const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+    const url = URL.createObjectURL(svgBlob);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const canvas = document.createElement('canvas');
+        canvas.width = width * scale;
+        canvas.height = height * scale;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          URL.revokeObjectURL(url);
+          resolve(undefined);
+          return;
+        }
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0, width, height);
+        const dataUrl = canvas.toDataURL('image/png');
+        URL.revokeObjectURL(url);
+        resolve(dataUrl);
+      } catch {
+        URL.revokeObjectURL(url);
+        resolve(undefined);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      resolve(undefined);
+    };
+    img.src = url;
+  });
+}
+
 /**
- * Renders the live React Flow canvas DOM element (if provided) to a high-DPI PNG
- * and embeds the compressed project JSON into a PNG `tEXt` metadata chunk.
+ * Renders the active canvas to a high-DPI PNG (via WYSIWYG SVG rasterization, with DOM fallback).
+ * By default exports a pure PNG image; when `options.embedProject` is true, embeds the compressed
+ * project JSON into a PNG `tEXt` metadata chunk.
  */
 export async function exportCanvasAsPngWithMetadata(
   canvasElement?: HTMLElement | null,
-  source?: Partial<ProjectState> | Partial<SerializedProjectPayload> | Partial<ProjectRecord>
+  source?: Partial<ProjectState> | Partial<SerializedProjectPayload> | Partial<ProjectRecord>,
+  options?: { embedProject?: boolean; page?: Page }
 ): Promise<PngExportResult> {
   let capturedDataUrl: string | undefined;
 
-  if (canvasElement && typeof window !== 'undefined') {
+  if (typeof document !== 'undefined') {
+    const svgString = exportCanvasAsSvg(options?.page, false);
+    capturedDataUrl = await rasterizeSvgToPngDataUrl(svgString);
+  }
+
+  if (!capturedDataUrl && canvasElement && typeof window !== 'undefined') {
     try {
       const htmlToImageSpecifier = 'html-to-image';
       const mod = (await import(/* @vite-ignore */ htmlToImageSpecifier)) as {
@@ -679,11 +793,18 @@ export async function exportCanvasAsPngWithMetadata(
       capturedDataUrl = await mod.toPng(canvasElement, {
         cacheBust: true,
         pixelRatio: 2,
-        backgroundColor: '#0f172a',
       });
     } catch {
       capturedDataUrl = undefined;
     }
+  }
+
+  if (!options?.embedProject) {
+    return {
+      dataUrl: capturedDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}`,
+      compressedPayload: new Uint8Array(0),
+      base64Payload: '',
+    };
   }
 
   return exportPngWithPako(source, capturedDataUrl);

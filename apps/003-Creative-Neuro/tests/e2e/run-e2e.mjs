@@ -1593,11 +1593,14 @@ async function runE2EScenario() {
           const tabAfterReopen = document.querySelector("[data-testid='page-tab-" + addedPageId + "']");
           if (!tabAfterReopen) throw new Error('Reopened page tab should be visible again');
 
-          // Open Pages manager, request delete -> cancel -> request delete -> confirm
+          // Hide again so it appears in Hidden Pages manager, then test delete -> cancel -> delete -> confirm
+          document.querySelector("[data-testid='close-page-tab-btn-" + addedPageId + "']").click();
+          await sleep(150);
+
           managerBtn.click();
           await sleep(150);
           const deleteBtn = document.querySelector("[data-testid='delete-page-btn-" + addedPageId + "']");
-          if (!deleteBtn) throw new Error('Missing delete-page-btn in Pages manager');
+          if (!deleteBtn) throw new Error('Missing delete-page-btn in Hidden Pages manager');
           deleteBtn.click();
           await sleep(150);
 
@@ -1629,9 +1632,9 @@ async function runE2EScenario() {
     console.log('  ✓ Page hide/reopen/delete lifecycle verified:', JSON.stringify(pageLifecycleRes.result?.result?.value));
 
     // -------------------------------------------------------------------------
-    // Step 10c: Issue #42 — .neuro.json Project Import & PNG/SVG Rejection
+    // Step 10c: ExportModal (no Import tab, pure PNG default) & Logo Open Project (.neuro.json)
     // -------------------------------------------------------------------------
-    console.log('\n[E2E Step 10c] Testing .neuro.json import & PNG/SVG rejection in ExportModal:');
+    console.log('\n[E2E Step 10c] Testing ExportModal (no Import tab, pure PNG default) & Logo Open Project (.neuro.json):');
     const importE2eRes = await pageSend('Runtime.evaluate', {
       expression: `
         (async () => {
@@ -1642,29 +1645,39 @@ async function runE2EScenario() {
           exportBtn.click();
           await sleep(200);
 
-          const importTab = document.querySelector("[data-testid='export-tab-import']");
-          if (!importTab) throw new Error('Missing export-tab-import');
-          importTab.click();
+          if (document.querySelector("[data-testid='export-tab-import']")) {
+            throw new Error('ExportModal must not have export-tab-import');
+          }
+
+          const pngTab = document.querySelector("[data-testid='export-tab-png']");
+          if (!pngTab) throw new Error('Missing export-tab-png');
+          pngTab.click();
           await sleep(150);
 
-          const fileInput = document.querySelector("[data-testid='import-file-input']");
-          if (!fileInput) throw new Error('Missing import-file-input');
+          const embedCheckbox = document.querySelector("[data-testid='png-embed-project-checkbox']");
+          if (!embedCheckbox) throw new Error('Missing png-embed-project-checkbox');
+          if (embedCheckbox.checked) throw new Error('PNG embed project checkbox must default to unchecked');
+
+          document.querySelector("[data-testid='close-export-modal']")?.click();
+          await sleep(150);
+
+          // Verify Open Project in Logo dropdown & open .neuro.json via header-import-input
+          const logoBtn = document.querySelector("[data-testid='top-left-logo-btn']");
+          if (!logoBtn) throw new Error('Missing top-left-logo-btn');
+          logoBtn.click();
+          await sleep(150);
+
+          const openProjBtn = document.querySelector("[data-testid='menu-import-project-btn']");
+          if (!openProjBtn || !openProjBtn.textContent?.includes('Open Project')) {
+            throw new Error('Expected Open Project button in Logo menu, got: ' + openProjBtn?.textContent);
+          }
+
+          const fileInput = document.querySelector("[data-testid='header-import-input']");
+          if (!fileInput) throw new Error('Missing header-import-input');
           if (fileInput.getAttribute('accept')?.includes('.png') || fileInput.getAttribute('accept')?.includes('.svg')) {
-            throw new Error('Import file input must not accept .png or .svg');
+            throw new Error('Open Project file input must not accept .png or .svg');
           }
 
-          // Reject PNG file
-          const pngDt = new DataTransfer();
-          pngDt.items.add(new File([new Uint8Array([137, 80, 78, 71])], 'bad.neuro.png', { type: 'image/png' }));
-          fileInput.files = pngDt.files;
-          fileInput.dispatchEvent(new Event('change', { bubbles: true }));
-          await sleep(200);
-          const pngBanner = document.querySelector("[data-testid='import-status-banner']")?.textContent || '';
-          if (!pngBanner.includes('.neuro.json')) {
-            throw new Error('Expected PNG import rejection message, got: ' + pngBanner);
-          }
-
-          // Import valid .neuro.json
           const payload = {
             version: '1.0.0',
             project: {
@@ -1711,8 +1724,8 @@ async function runE2EScenario() {
                 position: { x: 100, y: 100 },
                 width: 160,
                 height: 60,
-                layoutMode: 'manual',
-                data: { label: 'Imported Node', shapeType: 'rectangle', layoutMode: 'manual' },
+                locked: false,
+                data: { label: 'Imported Node', shapeType: 'rectangle', locked: false },
               },
             },
             edges: {},
@@ -1724,18 +1737,11 @@ async function runE2EScenario() {
           fileInput.dispatchEvent(new Event('change', { bubbles: true }));
           await sleep(250);
 
-          const jsonBanner = document.querySelector("[data-testid='import-status-banner']")?.textContent || '';
-          if (!jsonBanner.includes('E2E Imported Project')) {
-            throw new Error('Expected JSON import success banner, got: ' + jsonBanner);
-          }
-
           const storeState = window.__CREATIVE_NEURO_STORE__.getState();
           if (storeState.project.name !== 'E2E Imported Project' || !storeState.nodes['node-imp-1']) {
             throw new Error('Imported project state was not applied to store');
           }
 
-          document.querySelector("[data-testid='close-export-modal']")?.click();
-          await sleep(150);
           return { importedProject: storeState.project.name, nodeLabel: storeState.nodes['node-imp-1'].data.label };
         })()
       `,

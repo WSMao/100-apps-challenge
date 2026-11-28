@@ -18,8 +18,7 @@ import {
   X,
   FileText,
   List,
-  Eye,
-  EyeOff,
+  FolderOpen,
   Trash2,
   AlertTriangle,
 } from 'lucide-react';
@@ -54,7 +53,8 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
       : Object.keys(pages);
 
   const visiblePageIds = orderedPageIds.filter((id) => !pages[id]?.hidden);
-  const hiddenCount = orderedPageIds.length - visiblePageIds.length;
+  const hiddenPageIds = orderedPageIds.filter((id) => Boolean(pages[id]?.hidden));
+  const hiddenCount = hiddenPageIds.length;
   const isSingleVisiblePage = visiblePageIds.length <= 1;
   const isSingleTotalPage = orderedPageIds.length <= 1;
 
@@ -139,7 +139,6 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
           const isActive = pageId === activePageId;
           const isEditing = pageId === editingPageId;
           const displayTitle = page.title || page.name || 'Untitled Page';
-          const nodeCount = page.nodeIds?.length ?? 0;
 
           return (
             <div
@@ -177,16 +176,6 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
               ) : (
                 <span className="truncate max-w-[140px]">{displayTitle}</span>
               )}
-
-              <span
-                className={`text-[10px] px-1.5 py-0.2 rounded-full ${
-                  isActive
-                    ? 'bg-indigo-700/80 text-indigo-100'
-                    : 'bg-slate-800 text-slate-400'
-                }`}
-              >
-                {nodeCount}
-              </span>
 
               <button
                 type="button"
@@ -258,65 +247,38 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
           >
             <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-200">
-                All Pages ({orderedPageIds.length})
+                Hidden Pages ({hiddenPageIds.length})
               </span>
-              {hiddenCount > 0 && (
-                <span className="text-[11px] text-amber-400">
-                  {hiddenCount} hidden
-                </span>
-              )}
             </div>
 
             <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/60">
-              {orderedPageIds.map((pageId) => {
-                const page = pages[pageId];
-                if (!page) return null;
-                const displayTitle = page.title || page.name || 'Untitled Page';
-                const isHidden = Boolean(page.hidden);
-                const isActive = pageId === activePageId;
-                const nodeCount = page.nodeIds?.length ?? 0;
+              {hiddenPageIds.length === 0 ? (
+                <div className="px-3.5 py-4 text-center text-xs text-slate-500">
+                  No hidden pages
+                </div>
+              ) : (
+                hiddenPageIds.map((pageId) => {
+                  const page = pages[pageId];
+                  if (!page) return null;
+                  const displayTitle = page.title || page.name || 'Untitled Page';
 
-                return (
-                  <div
-                    key={pageId}
-                    onClick={() => {
-                      if (isHidden) {
+                  return (
+                    <div
+                      key={pageId}
+                      onClick={() => {
                         reopenPage(pageId);
-                      } else {
-                        setActivePage(pageId);
-                      }
-                      setIsManagerOpen(false);
-                    }}
-                    className={`px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition ${
-                      isActive
-                        ? 'bg-indigo-600/15 text-white'
-                        : 'hover:bg-slate-800/70 text-slate-300'
-                    }`}
-                    data-testid={`pages-manager-item-${pageId}`}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5">
-                        <span className="text-xs font-medium truncate">
+                        setIsManagerOpen(false);
+                      }}
+                      className="px-3.5 py-2.5 flex items-center justify-between gap-2 cursor-pointer transition hover:bg-slate-800/70 text-slate-300"
+                      data-testid={`pages-manager-item-${pageId}`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <span className="text-xs font-medium truncate block">
                           {displayTitle}
                         </span>
-                        {isHidden && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30 shrink-0">
-                            Hidden
-                          </span>
-                        )}
-                        {isActive && !isHidden && (
-                          <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 shrink-0">
-                            Active
-                          </span>
-                        )}
                       </div>
-                      <span className="text-[10px] text-slate-500">
-                        {nodeCount} {nodeCount === 1 ? 'object' : 'objects'}
-                      </span>
-                    </div>
 
-                    <div className="flex items-center gap-1 shrink-0">
-                      {isHidden ? (
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -324,63 +286,38 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                             reopenPage(pageId);
                             setIsManagerOpen(false);
                           }}
-                          title={`Reopen ${displayTitle}`}
-                          aria-label={`Reopen ${displayTitle}`}
+                          title={`Open ${displayTitle}`}
+                          aria-label={`Open ${displayTitle}`}
                           className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 transition cursor-pointer"
                           data-testid={`reopen-page-btn-${pageId}`}
                         >
-                          <Eye className="w-3.5 h-3.5" />
+                          <FolderOpen className="w-3.5 h-3.5" />
                         </button>
-                      ) : (
+
                         <button
                           type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (!isSingleVisiblePage) {
-                              hidePage(pageId);
-                            }
-                          }}
-                          disabled={isSingleVisiblePage}
+                          onClick={(e) => handleRequestDelete(e, pageId)}
+                          disabled={isSingleTotalPage}
                           title={
-                            isSingleVisiblePage
-                              ? 'At least one page tab must remain visible'
-                              : `Hide ${displayTitle} from tab bar`
+                            isSingleTotalPage
+                              ? 'Cannot delete the last remaining page'
+                              : `Delete ${displayTitle}`
                           }
-                          aria-label={`Hide ${displayTitle}`}
+                          aria-label={`Delete ${displayTitle}`}
                           className={`p-1.5 rounded-lg transition ${
-                            isSingleVisiblePage
+                            isSingleTotalPage
                               ? 'opacity-30 cursor-not-allowed text-slate-500'
-                              : 'hover:bg-slate-700 text-slate-400 hover:text-slate-200 cursor-pointer'
+                              : 'hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 cursor-pointer'
                           }`}
-                          data-testid={`hide-page-btn-${pageId}`}
+                          data-testid={`delete-page-btn-${pageId}`}
                         >
-                          <EyeOff className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={(e) => handleRequestDelete(e, pageId)}
-                        disabled={isSingleTotalPage}
-                        title={
-                          isSingleTotalPage
-                            ? 'Cannot delete the last remaining page'
-                            : `Delete ${displayTitle}`
-                        }
-                        aria-label={`Delete ${displayTitle}`}
-                        className={`p-1.5 rounded-lg transition ${
-                          isSingleTotalPage
-                            ? 'opacity-30 cursor-not-allowed text-slate-500'
-                            : 'hover:bg-rose-500/20 text-slate-400 hover:text-rose-400 cursor-pointer'
-                        }`}
-                        data-testid={`delete-page-btn-${pageId}`}
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
           </div>
         )}
