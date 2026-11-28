@@ -139,6 +139,48 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
     expect(tspanCount).toBeGreaterThanOrEqual(4);
   });
 
+  it('resolves parentId absolute coordinates for Frame children, uses getSmoothStepPath/getBezierPath, and matches arrow marker colors', () => {
+    const store = useProjectStore.getState();
+    store.createProject('SVG Edge & Frame');
+    const frameId = store.addNode({
+      type: 'frame',
+      position: { x: 200, y: 100 },
+      width: 300,
+      height: 220,
+      data: { label: 'Frame' },
+    });
+    const childId = store.addNode({
+      type: 'shape',
+      parentId: frameId,
+      position: { x: 40, y: 50 },
+      width: 120,
+      height: 60,
+      data: { label: 'Child' },
+    });
+    const outsideId = store.addNode({
+      type: 'shape',
+      position: { x: 600, y: 150 },
+      width: 120,
+      height: 60,
+      data: { label: 'Outside' },
+    });
+    store.addEdge({
+      source: childId,
+      target: outsideId,
+      sourceHandle: 'right',
+      targetHandle: 'left',
+      data: { routingType: 'bezier', color: '#06b6d4' },
+    });
+
+    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    // Child node absolute x = 200 + 40 = 240 (rect x = 241)
+    expect(svg).toContain('x="241"');
+    // Bezier edge uses cubic curve C command
+    expect(svg).toContain(' C');
+    // Arrowhead marker uses the edge's custom color #06b6d4
+    expect(svg).toContain('fill="#06b6d4"');
+  });
+
   it('exports pure PNG by default without embedding project metadata unless embedProject is true', async () => {
     const pureRes = await exportUtils.exportCanvasAsPngWithMetadata(null);
     expect(pureRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);

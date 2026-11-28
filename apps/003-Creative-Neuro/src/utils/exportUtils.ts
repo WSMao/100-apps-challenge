@@ -10,6 +10,12 @@
  * 5. Unified file/string/binary import & store restoration
  */
 
+import {
+  getSmoothStepPath,
+  getBezierPath,
+  getStraightPath,
+  Position,
+} from '@xyflow/react';
 import type {
   Project,
   Board,
@@ -666,22 +672,63 @@ export function exportCanvasAsSvg(
     }
   }
 
-  // Compute bounding box for viewBox
+  // Resolve absolute positions (walking parentId for Frame children) and filter hidden children of collapsed Frames
+  const isNodeHiddenByCollapsedFrame = (node: NeuroNode): boolean => {
+    let curr = node.parentId;
+    const seen = new Set<string>();
+    while (curr && !seen.has(curr)) {
+      seen.add(curr);
+      const parent = nodeMapRecord[curr];
+      if (!parent) break;
+      if (parent.type === 'frame' && parent.data?.isCollapsed) return true;
+      curr = parent.parentId;
+    }
+    return false;
+  };
+
+  const absNodeMap: Record<string, NeuroNode> = {};
+  const visibleNodes: NeuroNode[] = [];
+  for (const n of nodes) {
+    if (isNodeHiddenByCollapsedFrame(n)) continue;
+    let absX = n.position.x;
+    let absY = n.position.y;
+    let curr = n.parentId;
+    const seen = new Set<string>();
+    while (curr && !seen.has(curr)) {
+      seen.add(curr);
+      const parent = nodeMapRecord[curr];
+      if (!parent) break;
+      absX += parent.position.x;
+      absY += parent.position.y;
+      curr = parent.parentId;
+    }
+    const isCollapsedFrame = n.type === 'frame' && Boolean(n.data?.isCollapsed);
+    const resolvedNode: NeuroNode = {
+      ...n,
+      position: { x: absX, y: absY },
+      width: isCollapsedFrame ? 180 : n.width,
+      height: isCollapsedFrame ? 44 : n.height,
+    };
+    absNodeMap[n.id] = resolvedNode;
+    visibleNodes.push(resolvedNode);
+  }
+
+  // Compute bounding box for viewBox using resolved absolute coordinates
   let minX = 0;
   let minY = 0;
   let maxX = 2000;
   let maxY = 2000;
 
-  if (nodes.length > 0) {
-    minX = Math.min(0, ...nodes.map((n) => n.position.x - 60));
-    minY = Math.min(0, ...nodes.map((n) => n.position.y - 60));
+  if (visibleNodes.length > 0) {
+    minX = Math.min(0, ...visibleNodes.map((n) => n.position.x - 60));
+    minY = Math.min(0, ...visibleNodes.map((n) => n.position.y - 60));
     maxX = Math.max(
       1200,
-      ...nodes.map((n) => n.position.x + (n.width ?? 160) + 100)
+      ...visibleNodes.map((n) => n.position.x + (n.width ?? 160) + 100)
     );
     maxY = Math.max(
       800,
-      ...nodes.map((n) => n.position.y + (n.height ?? 60) + 100)
+      ...visibleNodes.map((n) => n.position.y + (n.height ?? 60) + 100)
     );
   }
 
@@ -695,64 +742,87 @@ export function exportCanvasAsSvg(
       : state.pages?.[state.activePageId || ''];
   const pageLineJump = resolvedPage?.lineJump ?? true;
 
-  const resolveHandleSide = (
+  const handleToSide = (
     handleId: string | null | undefined,
-    fromCenter: { x: number; y: number },
-    toCenter: { x: number; y: number }
+    fallback: 'top' | 'bottom' | 'left' | 'right'
   ): 'top' | 'bottom' | 'left' | 'right' => {
-    if (handleId) {
-      if (handleId.includes('top')) return 'top';
-      if (handleId.includes('bottom')) return 'bottom';
-      if (handleId.includes('left')) return 'left';
-      if (handleId.includes('right')) return 'right';
+    if (!handleId) return fallback;
+    const clean = handleId.replace('-plus', '');
+    if (clean === 'top' || clean === 'right' || clean === 'bottom' || clean === 'left') {
+      return clean;
     }
-    const dx = toCenter.x - fromCenter.x;
-    const dy = toCenter.y - fromCenter.y;
-    if (Math.abs(dx) >= Math.abs(dy)) {
-      return dx >= 0 ? 'right' : 'left';
-    }
-    return dy >= 0 ? 'bottom' : 'top';
+    return fallback;
   };
 
-  // Sample WYSIWYG polylines for every edge (respecting smoothstep, bezier, straight & handle positions)
+  const sideToPosition = (side: 'top' | 'bottom' | 'left' | 'right'): Position => {
+    switch (side) {
+      case 'top':
+        return Position.Top;
+      case 'right':
+        return Position.Right;
+      case 'left':
+        return Position.Left;
+      case 'bottom':
+      default:
+        return Position.Bottom;
+    }
+  };
+
+  // Sample WYSIWYG polylines for every visible edge (matching JumpConnectorEdge.tsx)
   const edgeEntries = edges
     .map((e) => {
-      const src = nodeMapRecord[e.source];
-      const tgt = nodeMapRecord[e.target];
+      const src = absNodeMap[e.source];
+      const tgt = absNodeMap[e.target];
       if (!src || !tgt) return null;
-      const srcCenter = {
-        x: src.position.x + (src.width ?? 160) / 2,
-        y: src.position.y + (src.height ?? 60) / 2,
-      };
-      const tgtCenter = {
-        x: tgt.position.x + (tgt.width ?? 160) / 2,
-        y: tgt.position.y + (tgt.height ?? 60) / 2,
-      };
-      const sourceSide = resolveHandleSide(e.sourceHandle, srcCenter, tgtCenter);
-      const targetSide = resolveHandleSide(e.targetHandle, tgtCenter, srcCenter);
+      const sourceSide = handleToSide(e.sourceHandle, 'bottom');
+      const targetSide = handleToSide(e.targetHandle, 'top');
       const p1 = getNodeEndpoint(src, e.sourceHandle ?? sourceSide);
       const p2 = getNodeEndpoint(tgt, e.targetHandle ?? targetSide);
-      const routingType = e.data?.routingType || 'smoothstep';
+      const rawRouting = e.data?.routingType || 'smoothstep';
+      const routingType = (rawRouting as string) === 'jump' ? 'straight' : rawRouting;
       const pts = sampleEdgePolyline({ p1, p2, sourceSide, targetSide, routingType });
-      return { edge: e, pts };
+      return { edge: e, p1, p2, sourceSide, targetSide, routingType, pts };
     })
-    .filter((entry): entry is { edge: NeuroEdge; pts: Array<{ x: number; y: number }> } =>
-      Boolean(entry && entry.pts.length >= 2)
+    .filter(
+      (
+        entry
+      ): entry is {
+        edge: NeuroEdge;
+        p1: { x: number; y: number };
+        p2: { x: number; y: number };
+        sourceSide: 'top' | 'bottom' | 'left' | 'right';
+        targetSide: 'top' | 'bottom' | 'left' | 'right';
+        routingType: 'smoothstep' | 'bezier' | 'straight';
+        pts: Array<{ x: number; y: number }>;
+      } => Boolean(entry && entry.pts.length >= 2)
     );
 
-  // Render edges using exact polyline + optional Line Jump arcs
+  // Render edges using exact React Flow paths (or polyline + Line Jump arcs when crossing)
   const otherPolylineItems = edgeEntries.map((entry) => ({
     id: entry.edge.id,
     points: entry.pts,
   }));
 
-  const edgeSvgs = edgeEntries.map(({ edge: e, pts }) => {
+  const markerColors = new Map<string, string>();
+  const getMarkerId = (color: string): string => {
+    const id =
+      color.toLowerCase() === '#64748b'
+        ? 'neuro-arrow'
+        : `neuro-arrow-${color.replace(/[^a-zA-Z0-9]/g, '') || 'default'}`;
+    if (!markerColors.has(id)) {
+      markerColors.set(id, color);
+    }
+    return id;
+  };
+
+  const edgeSvgs = edgeEntries.map(({ edge: e, p1, p2, sourceSide, targetSide, routingType, pts }) => {
     const stroke = e.data?.color || e.style?.stroke || '#64748b';
     const strokeWidth = e.data?.strokeWidth || e.style?.strokeWidth || 2;
     const hasArrowEnd = e.data?.arrowEnd !== false;
     const hasArrowStart = Boolean(e.data?.arrowStart);
-    const markerEndAttr = hasArrowEnd ? ' marker-end="url(#neuro-arrow)"' : '';
-    const markerStartAttr = hasArrowStart ? ' marker-start="url(#neuro-arrow)"' : '';
+    const markerId = getMarkerId(stroke);
+    const markerEndAttr = hasArrowEnd ? ` marker-end="url(#${markerId})"` : '';
+    const markerStartAttr = hasArrowStart ? ` marker-start="url(#${markerId})"` : '';
     const strokeDash =
       e.data?.lineStyle === 'dashed'
         ? ' stroke-dasharray="6 6"'
@@ -763,20 +833,51 @@ export function exportCanvasAsSvg(
     const jumpArcs = pageLineJump
       ? computeJumpArcsForPolyline(e.id, pts, otherPolylineItems)
       : new Map();
-    const d = buildPolylineJumpSvgPath(pts, jumpArcs);
+
+    let d: string;
+    if (jumpArcs.size > 0) {
+      d = buildPolylineJumpSvgPath(pts, jumpArcs);
+    } else if (routingType === 'bezier') {
+      [d] = getBezierPath({
+        sourceX: p1.x,
+        sourceY: p1.y,
+        sourcePosition: sideToPosition(sourceSide),
+        targetX: p2.x,
+        targetY: p2.y,
+        targetPosition: sideToPosition(targetSide),
+      });
+    } else if (routingType === 'straight') {
+      [d] = getStraightPath({
+        sourceX: p1.x,
+        sourceY: p1.y,
+        targetX: p2.x,
+        targetY: p2.y,
+      });
+    } else {
+      [d] = getSmoothStepPath({
+        sourceX: p1.x,
+        sourceY: p1.y,
+        sourcePosition: sideToPosition(sourceSide),
+        targetX: p2.x,
+        targetY: p2.y,
+        targetPosition: sideToPosition(targetSide),
+        borderRadius: 8,
+      });
+    }
+
     const pathEl = `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round" stroke-linejoin="round"${strokeDash}${markerEndAttr}${markerStartAttr}/>`;
 
     const edgeLabel = e.data?.label || e.label;
     if (edgeLabel) {
-      const midIdx = Math.floor(pts.length / 2);
-      const midPt = pts[midIdx] || pts[0];
-      return `${pathEl}<text x="${midPt.x.toFixed(1)}" y="${(midPt.y - 8).toFixed(1)}" fill="#475569" font-family="Inter, system-ui, sans-serif" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
+      const mx = (p1.x + p2.x) / 2;
+      const my = (p1.y + p2.y) / 2;
+      return `${pathEl}<text x="${mx.toFixed(1)}" y="${(my - 8).toFixed(1)}" fill="#475569" font-family="Inter, system-ui, sans-serif" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
     }
     return pathEl;
   });
 
-  // Sort nodes by zIndex ascending (frames behind regular nodes on ties)
-  const sortedNodes = [...nodes].sort((a, b) => {
+  // Sort visible nodes by zIndex ascending (frames behind regular nodes on ties)
+  const sortedNodes = [...visibleNodes].sort((a, b) => {
     const za = a.zIndex ?? (a.type === 'frame' ? 0 : 1);
     const zb = b.zIndex ?? (b.type === 'frame' ? 0 : 1);
     return za - zb;
@@ -846,7 +947,13 @@ export function exportCanvasAsSvg(
     return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}>${shapeMarkup}${textMarkup}</g>`;
   });
 
-  const defs = `<defs><marker id="neuro-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>`;
+  const markerDefs = Array.from(markerColors.entries())
+    .map(
+      ([id, color]) =>
+        `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="${color}"/></marker>`
+    )
+    .join('');
+  const defs = `<defs>${markerDefs}</defs>`;
   const bgColor = state.themeMode === 'dark' ? '#0f172a' : '#f8fafc';
   const bgRect = `<rect x="${minX}" y="${minY}" width="${viewWidth}" height="${viewHeight}" fill="${bgColor}"/>`;
 
