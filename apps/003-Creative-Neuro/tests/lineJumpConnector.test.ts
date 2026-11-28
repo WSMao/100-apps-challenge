@@ -1,5 +1,8 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { ConnectionLineType } from '@xyflow/react';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
+import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
+import { resolveConnectionLineType } from '../src/components/canvas/Canvas.tsx';
 
 describe('Issue #41: Canvas-level Line Jump & Simplified Connector Types', () => {
   beforeEach(() => {
@@ -96,5 +99,26 @@ describe('Issue #41: Canvas-level Line Jump & Simplified Connector Types', () =>
     expect(updated.sourceHandle).toBe('bottom');
     expect(updated.target).toBe(n3);
     expect(updated.targetHandle).toBe('top');
+  });
+
+  it('Escape in connect mode clears connectorSourceNodeId first while staying in connect mode, and second Escape exits to select', () => {
+    const store = useProjectStore.getState();
+    const n1 = store.addNode({ position: { x: 0, y: 0 }, data: { label: 'N1' } });
+    store.setToolMode('connect');
+    store.handleConnectorNodeClick(n1);
+    expect(useProjectStore.getState().connectorSourceNodeId).toBe(n1);
+
+    handleGlobalKeyDown({ key: 'Escape' });
+    expect(useProjectStore.getState().connectorSourceNodeId).toBeNull();
+    expect(useProjectStore.getState().toolMode).toBe('connect');
+
+    handleGlobalKeyDown({ key: 'Escape' });
+    expect(useProjectStore.getState().toolMode).toBe('select');
+  });
+
+  it('maps defaultEdgeRoutingType to matching React Flow ConnectionLineType for WYSIWYG drag preview', () => {
+    expect(resolveConnectionLineType('smoothstep')).toBe(ConnectionLineType.SmoothStep);
+    expect(resolveConnectionLineType('bezier')).toBe(ConnectionLineType.Bezier);
+    expect(resolveConnectionLineType('straight')).toBe(ConnectionLineType.Straight);
   });
 });

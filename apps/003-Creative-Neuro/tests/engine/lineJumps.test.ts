@@ -252,9 +252,9 @@ describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
         [{ id: 'e-smooth-v', points: polyV }],
         6
       );
-      assert.ok(jumps.size > 0, 'Expected smoothstep crossing to produce jump arc(s)');
+      assert.ok(jumps.size > 0, 'Expected smoothstep crossing to produce gap break(s)');
       const svgPath = buildPolylineJumpSvgPath(polyH, jumps);
-      assert.ok(svgPath.includes('A 6 6 0 0 1'), `Expected SVG arc in smoothstep path: ${svgPath}`);
+      assert.ok(svgPath.includes(' L ') && svgPath.slice(1).includes(' M '), `Expected Gap Break (M) in smoothstep path: ${svgPath}`);
     });
 
     it('M4-JUMP-09: computes jump arcs for intersecting bezier connectors', () => {
@@ -280,9 +280,9 @@ describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
         [{ id: 'e-bez-b', points: polyB }],
         6
       );
-      assert.ok(jumps.size > 0, 'Expected bezier crossing to produce jump arc(s)');
+      assert.ok(jumps.size > 0, 'Expected bezier crossing to produce gap break(s)');
       const svgPath = buildPolylineJumpSvgPath(polyA, jumps);
-      assert.ok(svgPath.includes('A 6 6 0 0 1'), `Expected SVG arc in bezier path: ${svgPath}`);
+      assert.ok(svgPath.slice(1).includes(' M '), `Expected Gap Break (M) in bezier path: ${svgPath}`);
     });
 
     it('M4-JUMP-10: computes jump arcs across mixed connector geometries (straight vs bezier)', () => {
@@ -305,9 +305,32 @@ describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
         [{ id: 'e-bezier', points: polyBezier }],
         6
       );
-      assert.ok(jumps.size > 0, 'Expected straight vs bezier crossing to produce jump arc');
+      assert.ok(jumps.size > 0, 'Expected straight vs bezier crossing to produce gap break');
       const svgPath = buildPolylineJumpSvgPath(polyStraight, jumps);
-      assert.ok(svgPath.includes('A 6 6 0 0 1'));
+      assert.ok(svgPath.slice(1).includes(' M '));
+    });
+
+    it('M4-JUMP-11: does NOT jump when polylines only touch at an endpoint (T-junction) or are collinear', () => {
+      const polyH = [
+        { x: 0, y: 100 },
+        { x: 200, y: 100 },
+      ];
+      // T-junction: vertical line ends right on horizontal line at (100, 100) without crossing through
+      const polyTouch = [
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+      ];
+      // Collinear partial overlap
+      const polyCollinear = [
+        { x: 50, y: 100 },
+        { x: 150, y: 100 },
+      ];
+
+      const jumpsTouch = computeJumpArcsForPolyline('e-h', polyH, [{ id: 'e-touch', points: polyTouch }], 6);
+      assert.strictEqual(jumpsTouch.size, 0, 'Endpoint-touching T-junction must not trigger a jump');
+
+      const jumpsCollinear = computeJumpArcsForPolyline('e-h', polyH, [{ id: 'e-col', points: polyCollinear }], 6);
+      assert.strictEqual(jumpsCollinear.size, 0, 'Collinear overlapping lines must not trigger a jump');
     });
   });
 });

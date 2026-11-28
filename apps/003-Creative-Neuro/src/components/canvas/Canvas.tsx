@@ -23,6 +23,7 @@ import {
   useStoreApi,
   ViewportPortal,
   PanOnScrollMode,
+  ConnectionLineType,
   SelectionMode,
   ConnectionMode,
   MarkerType,
@@ -114,9 +115,18 @@ const edgeTypes: EdgeTypes = {
   straight: JumpConnectorEdge,
 };
 
+export function resolveConnectionLineType(
+  routingType?: string
+): ConnectionLineType {
+  if (routingType === 'bezier') return ConnectionLineType.Bezier;
+  if (routingType === 'straight') return ConnectionLineType.Straight;
+  return ConnectionLineType.SmoothStep;
+}
+
 export function CanvasContent() {
   const nodes = useActivePageNodes();
   const edges = useActivePageEdges();
+  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType);
 
   const {
     onNodesChange,
@@ -797,6 +807,7 @@ export function CanvasContent() {
         onEdgesChange={handleEdgesChange}
         onConnect={onConnect}
         connectionMode={ConnectionMode.Loose}
+        connectionLineType={resolveConnectionLineType(defaultEdgeRoutingType)}
         edgesReconnectable={true}
         reconnectRadius={12}
         onReconnect={handleReconnect}

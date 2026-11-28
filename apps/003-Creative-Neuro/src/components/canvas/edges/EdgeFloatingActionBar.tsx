@@ -138,7 +138,7 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
         <button
           type="button"
           onClick={() => handleUpdate({ routingType: 'smoothstep' })}
-          title="Smoothstep (直角折線)"
+          title="Step (直角折線)"
           className={`px-1.5 py-1 rounded flex items-center gap-1 text-[11px] font-medium transition cursor-pointer ${
             currentRouting === 'smoothstep'
               ? 'bg-indigo-600 text-white font-semibold'
@@ -155,7 +155,7 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
         <button
           type="button"
           onClick={() => handleUpdate({ routingType: 'bezier' })}
-          title="Curved (貝茲平滑曲線)"
+          title="Curve (平滑曲線)"
           className={`px-1.5 py-1 rounded flex items-center gap-1 text-[11px] font-medium transition cursor-pointer ${
             currentRouting === 'bezier'
               ? 'bg-indigo-600 text-white font-semibold'
@@ -172,7 +172,7 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
         <button
           type="button"
           onClick={() => handleUpdate({ routingType: 'straight' })}
-          title="Straight (直線)"
+          title="Line (直線)"
           className={`px-1.5 py-1 rounded flex items-center gap-1 text-[11px] font-medium transition cursor-pointer ${
             currentRouting === 'straight'
               ? 'bg-indigo-600 text-white font-semibold'

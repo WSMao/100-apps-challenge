@@ -410,6 +410,11 @@ export function handleGlobalKeyDown(e: {
       }
       return true;
     }
+    if (state.connectorSourceNodeId) {
+      e.preventDefault?.();
+      useProjectStore.setState({ connectorSourceNodeId: null });
+      return true;
+    }
     if (state.toolMode !== 'select') {
       e.preventDefault?.();
       state.setToolMode('select');

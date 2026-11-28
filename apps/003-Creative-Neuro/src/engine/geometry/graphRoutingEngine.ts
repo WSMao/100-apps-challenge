@@ -600,14 +600,24 @@ export function computeJumpArcsForPolyline(
   const result = new Map<number, JumpArcData[]>();
   if (polyline.length < 2) return result;
 
-  const otherSegments: Array<{ id: string; q1: Point; q2: Point }> = [];
+  const otherSegments: Array<{
+    id: string;
+    q1: Point;
+    q2: Point;
+    endA: Point;
+    endB: Point;
+  }> = [];
   for (const other of otherPolylines) {
     if (other.id === edgeId || other.points.length < 2) continue;
+    const endA = other.points[0];
+    const endB = other.points[other.points.length - 1];
     for (let j = 0; j < other.points.length - 1; j++) {
       otherSegments.push({
         id: other.id,
         q1: other.points[j],
         q2: other.points[j + 1],
+        endA,
+        endB,
       });
     }
   }
@@ -659,7 +669,7 @@ export function computeJumpArcsForPolyline(
       if (vLen < 1e-6) continue;
 
       const D = crossProduct2D(u, v);
-      if (Math.abs(D) < 1e-6) continue;
+      if (Math.abs(D) / (uLen * vLen) < 1e-3) continue;
 
       const w = { x: q1.x - p1.x, y: q1.y - p1.y };
       const t = crossProduct2D(w, v) / D;
@@ -668,6 +678,16 @@ export function computeJumpArcsForPolyline(
       if (t >= 0 && t <= 1 && s >= 0 && s <= 1) {
         const arcPos = cumLen + t * uLen;
         if (arcPos < minArc || arcPos > maxArc) continue;
+
+        const crossing: Point = {
+          x: p1.x + t * u.x,
+          y: p1.y + t * u.y,
+        };
+        const distToOtherStart = Math.hypot(crossing.x - other.endA.x, crossing.y - other.endA.y);
+        const distToOtherEnd = Math.hypot(crossing.x - other.endB.x, crossing.y - other.endB.y);
+        if (distToOtherStart < jumpRadius + 2 || distToOtherEnd < jumpRadius + 2) {
+          continue;
+        }
 
         const s1IsHorizontal = Math.abs(u.y) < 1e-3;
         const s2IsVertical = Math.abs(v.x) < 1e-3;
@@ -682,10 +702,6 @@ export function computeJumpArcsForPolyline(
         }
 
         if (s1ShouldJump) {
-          const crossing: Point = {
-            x: p1.x + t * u.x,
-            y: p1.y + t * u.y,
-          };
           rawJumps.push({
             segIdx: i,
             t,
@@ -725,24 +741,35 @@ export function computeJumpArcsForPolyline(
 }
 
 /**
- * Builds an SVG path string for a polyline with semicircular jump arcs on intersecting segments.
+ * Builds an SVG path string for a polyline with clean Gap Breaks on intersecting segments.
  */
 export function buildPolylineJumpSvgPath(
   polyline: Point[],
   segmentJumps: Map<number, JumpArcData[]>
 ): string {
   if (polyline.length === 0) return '';
+  const allJumps: JumpArcData[] = [];
+  for (const list of segmentJumps.values()) {
+    allJumps.push(...list);
+  }
+  const isInsideGap = (pt: Point): boolean =>
+    allJumps.some(
+      (j) => Math.hypot(pt.x - j.crossingPoint.x, pt.y - j.crossingPoint.y) < j.radius - 0.5
+    );
+
   let pathD = `M ${polyline[0].x.toFixed(2)} ${polyline[0].y.toFixed(2)}`;
   for (let i = 0; i < polyline.length - 1; i++) {
     const jumps = segmentJumps.get(i);
     if (jumps && jumps.length > 0) {
       for (const jump of jumps) {
         pathD += ` L ${jump.startPoint.x.toFixed(2)} ${jump.startPoint.y.toFixed(2)}`;
-        pathD += ` A ${jump.radius} ${jump.radius} 0 0 1 ${jump.endPoint.x.toFixed(2)} ${jump.endPoint.y.toFixed(2)}`;
+        pathD += ` M ${jump.endPoint.x.toFixed(2)} ${jump.endPoint.y.toFixed(2)}`;
       }
     }
     const nextPt = polyline[i + 1];
-    pathD += ` L ${nextPt.x.toFixed(2)} ${nextPt.y.toFixed(2)}`;
+    if (!isInsideGap(nextPt)) {
+      pathD += ` L ${nextPt.x.toFixed(2)} ${nextPt.y.toFixed(2)}`;
+    }
   }
   return pathD;
 }

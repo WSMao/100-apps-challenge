@@ -94,22 +94,22 @@ export interface ConnectorOptionConfig {
 export const CONNECTOR_OPTIONS: ConnectorOptionConfig[] = [
   {
     type: 'smoothstep',
-    label: 'Smoothstep (直角折線)',
+    label: 'Step (直角折線)',
     tag: 'Step',
     description: '標準正交折線幾何 (推薦)',
     icon: CornerDownRight,
   },
   {
     type: 'bezier',
-    label: 'Bezier (平滑曲線)',
-    tag: 'Bezier',
-    description: '優雅貝茲平滑曲度',
+    label: 'Curve (平滑曲線)',
+    tag: 'Curve',
+    description: '流暢平滑曲線',
     icon: Spline,
   },
   {
     type: 'straight',
-    label: 'Straight (直接直線)',
-    tag: 'Straight',
+    label: 'Line (直接直線)',
+    tag: 'Line',
     description: '兩端點間直線連接',
     icon: Minus,
   },
