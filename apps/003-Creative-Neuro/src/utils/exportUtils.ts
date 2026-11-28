@@ -459,6 +459,161 @@ export const exportMermaid = exportPageAsMermaid;
 // 4. Standalone Vector SVG Export (with Embedded Pako Metadata)
 // ============================================================================
 
+function normalizeExportShapeType(raw?: string): string {
+  const s = raw?.toLowerCase().replace(/[-_ ]/g, '') || 'rectangle';
+  if (s === 'rect' || s === 'rectangle') return 'rectangle';
+  if (s === 'round' || s === 'rounded') return 'rounded';
+  if (s === 'stadium' || s === 'pill') return 'stadium';
+  if (s === 'diamond') return 'diamond';
+  if (s === 'circle') return 'circle';
+  if (s === 'cylinder' || s === 'database') return 'cylinder';
+  if (s === 'subroutine') return 'subroutine';
+  if (s === 'asymmetry' || s === 'asymmetric' || s === 'note' || s === 'flag') return 'asymmetry';
+  if (s.includes('trapezoid')) return 'inverted_trapezoid';
+  if (s === 'parallelogram') return 'parallelogram';
+  if (s === 'hexagon') return 'hexagon';
+  return 'rectangle';
+}
+
+function renderShapeSvgGeometry(
+  x: number,
+  y: number,
+  W: number,
+  H: number,
+  rawShapeType: string | undefined,
+  fill: string,
+  stroke: string,
+  strokeWidth: number
+): string {
+  const shapeType = normalizeExportShapeType(rawShapeType);
+  const attrs = `fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"`;
+
+  switch (shapeType) {
+    case 'rounded':
+      return `<rect x="${x + 1}" y="${y + 1}" width="${W - 2}" height="${H - 2}" rx="16" ry="16" ${attrs}/>`;
+    case 'stadium': {
+      const r = (H - 2) / 2;
+      return `<rect x="${x + 1}" y="${y + 1}" width="${W - 2}" height="${H - 2}" rx="${r}" ry="${r}" ${attrs}/>`;
+    }
+    case 'diamond':
+      return `<polygon points="${x + W / 2},${y + 1} ${x + W - 1},${y + H / 2} ${x + W / 2},${y + H - 1} ${x + 1},${y + H / 2}" ${attrs}/>`;
+    case 'circle':
+      return `<ellipse cx="${x + W / 2}" cy="${y + H / 2}" rx="${(W - 2) / 2}" ry="${(H - 2) / 2}" ${attrs}/>`;
+    case 'cylinder': {
+      const ry = Math.min(10, H / 5);
+      const rx = (W - 2) / 2;
+      return `<g ${attrs}><path d="M ${x + 1},${y + ry} L ${x + 1},${y + H - ry} A ${rx} ${ry} 0 0 0 ${x + W - 1},${y + H - ry} L ${x + W - 1},${y + ry}"/><ellipse cx="${x + W / 2}" cy="${y + ry}" rx="${rx}" ry="${ry}"/><path d="M ${x + 1},${y + ry} A ${rx} ${ry} 0 0 0 ${x + W - 1},${y + ry}" fill="none"/></g>`;
+    }
+    case 'subroutine':
+      return `<g ${attrs}><rect x="${x + 1}" y="${y + 1}" width="${W - 2}" height="${H - 2}" rx="2"/><line x1="${x + 12}" y1="${y + 1}" x2="${x + 12}" y2="${y + H - 1}"/><line x1="${x + W - 12}" y1="${y + 1}" x2="${x + W - 12}" y2="${y + H - 1}"/></g>`;
+    case 'asymmetry': {
+      const notch = 14;
+      return `<polygon points="${x + 1},${y + 1} ${x + W - notch},${y + 1} ${x + W - 1},${y + H / 2} ${x + W - notch},${y + H - 1} ${x + 1},${y + H - 1} ${x + notch},${y + H / 2}" ${attrs}/>`;
+    }
+    case 'inverted_trapezoid': {
+      const inset = 16;
+      return `<polygon points="${x + 1},${y + 1} ${x + W - 1},${y + 1} ${x + W - inset},${y + H - 1} ${x + inset},${y + H - 1}" ${attrs}/>`;
+    }
+    case 'parallelogram': {
+      const skew = 18;
+      return `<polygon points="${x + skew},${y + 1} ${x + W - 1},${y + 1} ${x + W - skew},${y + H - 1} ${x + 1},${y + H - 1}" ${attrs}/>`;
+    }
+    case 'hexagon': {
+      const off = 16;
+      return `<polygon points="${x + off},${y + 1} ${x + W - off},${y + 1} ${x + W - 1},${y + H / 2} ${x + W - off},${y + H - 1} ${x + off},${y + H - 1} ${x + 1},${y + H / 2}" ${attrs}/>`;
+    }
+    case 'rectangle':
+    default:
+      return `<rect x="${x + 1}" y="${y + 1}" width="${W - 2}" height="${H - 2}" rx="4" ry="4" ${attrs}/>`;
+  }
+}
+
+function estimateCharWidth(ch: string, fontSize: number): number {
+  return ch.charCodeAt(0) > 255 ? fontSize * 0.98 : fontSize * 0.56;
+}
+
+function estimateTextWidth(text: string, fontSize: number): number {
+  let w = 0;
+  for (const ch of text) {
+    w += estimateCharWidth(ch, fontSize);
+  }
+  return w;
+}
+
+function wrapSvgLabelLines(label: string, maxWidth: number, fontSize: number): string[] {
+  const paragraphs = label.split(/\r?\n/);
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    if (!para) {
+      lines.push('');
+      continue;
+    }
+    const tokens = para.split(/(\s+)/);
+    let current = '';
+    for (const token of tokens) {
+      if (!token) continue;
+      const candidate = current + token;
+      if (estimateTextWidth(candidate.trimEnd(), fontSize) <= maxWidth || current === '') {
+        if (estimateTextWidth(candidate.trimEnd(), fontSize) > maxWidth) {
+          let chunk = '';
+          for (const ch of token) {
+            if (chunk && estimateTextWidth(chunk + ch, fontSize) > maxWidth) {
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          current = chunk;
+        } else {
+          current = candidate;
+        }
+      } else {
+        lines.push(current.trimEnd());
+        current = token.trimStart();
+      }
+    }
+    if (current.trimEnd()) {
+      lines.push(current.trimEnd());
+    }
+  }
+
+  return lines.length > 0 ? lines : [''];
+}
+
+function renderSvgMultiLineText(
+  label: string,
+  x: number,
+  centerY: number,
+  maxWidth: number,
+  fontSize: number,
+  fill: string,
+  textAlign: 'left' | 'center' | 'right' = 'center',
+  nodeX: number = x,
+  nodeWidth: number = maxWidth
+): string {
+  const lines = wrapSvgLabelLines(label, maxWidth, fontSize);
+  const lineHeight = fontSize * 1.25;
+  const startY = centerY - ((lines.length - 1) * lineHeight) / 2;
+  const anchor = textAlign === 'left' ? 'start' : textAlign === 'right' ? 'end' : 'middle';
+  const textX =
+    textAlign === 'left'
+      ? nodeX + 10
+      : textAlign === 'right'
+        ? nodeX + nodeWidth - 10
+        : x;
+
+  const tspans = lines
+    .map(
+      (line, i) =>
+        `<tspan x="${textX}" y="${(startY + i * lineHeight).toFixed(1)}" dominant-baseline="middle">${escapeXml(line)}</tspan>`
+    )
+    .join('');
+
+  return `<text x="${textX}" y="${startY.toFixed(1)}" fill="${fill}" font-family="Inter, system-ui, sans-serif" font-size="${fontSize}" text-anchor="${anchor}">${tspans}</text>`;
+}
+
 /**
  * Generates a standalone vector SVG document for a given page or the current active page,
  * including SVG line jumps and embedded compressed project metadata (`data-neuro-payload`).
@@ -666,17 +821,29 @@ export function exportCanvasAsSvg(
       return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/></g>`;
     }
 
-    const rx =
-      n.data.shapeType === 'pill' || n.data.shapeType === 'stadium'
-        ? Math.round(h / 2)
-        : n.data.shapeType === 'circle'
-          ? Math.round(Math.min(w, h) / 2)
-          : 8;
-
+    const fontSize = n.data.fontSize ?? n.data.style?.fontSize ?? 13;
+    const textAlign = n.data.textAlign ?? n.data.style?.textAlign ?? 'center';
     const strokeWidthAttr = isText ? 0 : (n.data.borderWidth ?? 1.5);
     const textY = isFrame ? y + 20 : y + h / 2;
+    const maxTextWidth = Math.max(40, w - 20);
 
-    return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidthAttr}" rx="${rx}"/><text x="${x + w / 2}" y="${textY}" fill="${textColor}" font-family="Inter, system-ui, sans-serif" font-size="${n.data.fontSize ?? 13}" text-anchor="middle" dominant-baseline="middle">${safeLabel}</text></g>`;
+    const shapeMarkup = isText || isFrame
+      ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidthAttr}" rx="8"/>`
+      : renderShapeSvgGeometry(x, y, w, h, n.data.shapeType, fill, stroke, strokeWidthAttr);
+
+    const textMarkup = renderSvgMultiLineText(
+      rawLabel,
+      x + w / 2,
+      textY,
+      maxTextWidth,
+      fontSize,
+      textColor,
+      textAlign,
+      x,
+      w
+    );
+
+    return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}>${shapeMarkup}${textMarkup}</g>`;
   });
 
   const defs = `<defs><marker id="neuro-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/></marker></defs>`;

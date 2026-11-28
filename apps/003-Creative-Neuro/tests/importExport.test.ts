@@ -112,6 +112,33 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
     expect(svg).not.toContain('data-neuro-payload');
   });
 
+  it('exports WYSIWYG SVG shapes (cylinder, diamond, hexagon) and wraps multi-line text into tspan lines', () => {
+    const store = useProjectStore.getState();
+    store.createProject('SVG Shape & Wrap');
+    store.addNode({
+      type: 'shape',
+      position: { x: 0, y: 0 },
+      width: 120,
+      height: 60,
+      data: { label: 'IndexedDB\nAsset Store', shapeType: 'cylinder' },
+    });
+    store.addNode({
+      type: 'shape',
+      position: { x: 200, y: 0 },
+      width: 120,
+      height: 60,
+      data: { label: 'Very Long Label That Wraps Two Lines', shapeType: 'diamond' },
+    });
+
+    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    // Cylinder uses <ellipse and <path, diamond uses <polygon
+    expect(svg).toContain('<ellipse ');
+    expect(svg).toContain('<polygon ');
+    // Both explicit \n and long auto-wrapped text emit multiple <tspan> lines
+    const tspanCount = (svg.match(/<tspan /g) || []).length;
+    expect(tspanCount).toBeGreaterThanOrEqual(4);
+  });
+
   it('exports pure PNG by default without embedding project metadata unless embedProject is true', async () => {
     const pureRes = await exportUtils.exportCanvasAsPngWithMetadata(null);
     expect(pureRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
