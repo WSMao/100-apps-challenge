@@ -87,30 +87,26 @@ export interface ConnectorOptionConfig {
   type: EdgeRoutingType;
   label: string;
   tag: string;
-  description: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 export const CONNECTOR_OPTIONS: ConnectorOptionConfig[] = [
   {
     type: 'smoothstep',
-    label: 'Step (直角折線)',
+    label: 'Step',
     tag: 'Step',
-    description: '標準正交折線幾何 (推薦)',
     icon: CornerDownRight,
   },
   {
     type: 'bezier',
-    label: 'Curve (平滑曲線)',
+    label: 'Curve',
     tag: 'Curve',
-    description: '流暢平滑曲線',
     icon: Spline,
   },
   {
     type: 'straight',
-    label: 'Line (直接直線)',
+    label: 'Line',
     tag: 'Line',
-    description: '兩端點間直線連接',
     icon: Minus,
   },
 ];
@@ -543,12 +539,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-1">
-            {CONNECTOR_OPTIONS.map(({ type, label, description, icon: ConnIcon }) => {
+            {CONNECTOR_OPTIONS.map(({ type, label, icon: ConnIcon }) => {
               const isSelected = defaultEdgeRoutingType === type;
               return (
                 <div
                   key={type}
-                  className={`flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition select-none ${
+                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition select-none ${
                     isSelected
                       ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 font-semibold'
                       : isDark
@@ -562,7 +558,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   data-testid={`connector-option-${type}`}
                 >
                   <div
-                    className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                    className={`p-1.5 rounded-lg shrink-0 ${
                       isSelected
                         ? 'bg-indigo-600 text-white shadow-sm'
                         : isDark
@@ -578,9 +574,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                       {isSelected && (
                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                       )}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5 font-normal">
-                      {description}
                     </div>
                   </div>
                 </div>
