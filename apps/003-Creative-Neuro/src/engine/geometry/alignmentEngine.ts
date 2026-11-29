@@ -42,6 +42,7 @@ export interface SnapOptions {
   snapToGrid?: boolean;
   snapToObjects?: boolean;
   maxSnapDistance?: number;
+  viewportRect?: SnapRect;
 }
 
 export interface DragSnapResult {
@@ -195,18 +196,38 @@ interface AxisCandidate {
   rect: SnapRect;
 }
 
-function isWithinPerpendicularDistance(
-  a: SnapRect,
-  b: SnapRect,
-  axis: 'x' | 'y',
-  maxDistance: number
-): boolean {
+function perpendicularGap(a: SnapRect, b: SnapRect, axis: 'x' | 'y'): number {
   if (axis === 'x') {
-    const yGap = Math.max(0, b.y - (a.y + a.height), a.y - (b.y + b.height));
-    return yGap <= maxDistance;
+    return Math.max(0, b.y - (a.y + a.height), a.y - (b.y + b.height));
   }
-  const xGap = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
-  return xGap <= maxDistance;
+  return Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
+}
+
+function rectsIntersect(a: SnapRect, b: SnapRect): boolean {
+  return (
+    a.x <= b.x + b.width &&
+    a.x + a.width >= b.x &&
+    a.y <= b.y + b.height &&
+    a.y + a.height >= b.y
+  );
+}
+
+function filterVisibleAndNearbyRects(
+  activeRect: SnapRect,
+  otherRects: SnapRect[],
+  axis: 'x' | 'y',
+  options: SnapOptions
+): SnapRect[] {
+  let filtered = otherRects;
+  if (options.viewportRect) {
+    const vp = options.viewportRect;
+    filtered = filtered.filter((r) => rectsIntersect(r, vp));
+  }
+  if (options.maxSnapDistance !== undefined && Number.isFinite(options.maxSnapDistance)) {
+    const maxDist = options.maxSnapDistance;
+    filtered = filtered.filter((r) => perpendicularGap(activeRect, r, axis) <= maxDist);
+  }
+  return filtered;
 }
 
 function getAxisCandidates(rects: SnapRect[], axis: 'x' | 'y'): AxisCandidate[] {
@@ -226,10 +247,13 @@ function getAxisCandidates(rects: SnapRect[], axis: 'x' | 'y'): AxisCandidate[] 
 }
 
 function findBestAxisSnap(
+  activeRect: SnapRect,
+  axis: 'x' | 'y',
   activeAnchors: Array<{ value: number; offset: number; kind: 'edge' | 'center' }>,
   candidates: AxisCandidate[],
   threshold: number
 ): { delta: number; snappedPos: number; kind: 'edge' | 'center'; matchedRects: SnapRect[] } | null {
+  let bestGap = Infinity;
   let bestDist = Infinity;
   let bestDelta = 0;
   let bestPos = 0;
@@ -238,7 +262,10 @@ function findBestAxisSnap(
   for (const anchor of activeAnchors) {
     for (const cand of candidates) {
       const dist = Math.abs(anchor.value - cand.value);
-      if (dist <= threshold && dist < bestDist) {
+      if (dist > threshold) continue;
+      const gap = perpendicularGap(activeRect, cand.rect, axis);
+      if (gap < bestGap - 1 || (Math.abs(gap - bestGap) <= 1 && dist < bestDist)) {
+        bestGap = gap;
         bestDist = dist;
         bestDelta = cand.value - anchor.value;
         bestPos = cand.value;
@@ -256,10 +283,60 @@ function findBestAxisSnap(
   return { delta: bestDelta, snappedPos: bestPos, kind: bestKind, matchedRects };
 }
 
+function collectMatchingAxisGuides(
+  snappedRect: SnapRect,
+  candidateRects: SnapRect[],
+  axis: 'x' | 'y'
+): AlignmentGuide[] {
+  const candidates = getAxisCandidates(candidateRects, axis);
+  const anchors: Array<{ value: number; kind: 'edge' | 'center' }> =
+    axis === 'x'
+      ? [
+          { value: snappedRect.x, kind: 'edge' },
+          { value: snappedRect.x + snappedRect.width / 2, kind: 'center' },
+          { value: snappedRect.x + snappedRect.width, kind: 'edge' },
+        ]
+      : [
+          { value: snappedRect.y, kind: 'edge' },
+          { value: snappedRect.y + snappedRect.height / 2, kind: 'center' },
+          { value: snappedRect.y + snappedRect.height, kind: 'edge' },
+        ];
+
+  const guides: AlignmentGuide[] = [];
+  for (const anchor of anchors) {
+    const matches = candidates.filter((c) => Math.abs(c.value - anchor.value) < 0.5);
+    if (matches.length === 0) continue;
+    const pos = matches[0].value;
+    if (guides.some((g) => Math.abs(g.position - pos) < 0.5)) continue;
+
+    const matchedRects = matches.map((m) => m.rect);
+    const kind: 'edge' | 'center' =
+      anchor.kind === 'center' || matches.some((m) => m.kind === 'center') ? 'center' : 'edge';
+
+    if (axis === 'x') {
+      const start = Math.min(snappedRect.y, ...matchedRects.map((r) => r.y));
+      const end = Math.max(
+        snappedRect.y + snappedRect.height,
+        ...matchedRects.map((r) => r.y + r.height)
+      );
+      guides.push({ orientation: 'vertical', position: pos, start, end, kind });
+    } else {
+      const start = Math.min(snappedRect.x, ...matchedRects.map((r) => r.x));
+      const end = Math.max(
+        snappedRect.x + snappedRect.width,
+        ...matchedRects.map((r) => r.x + r.width)
+      );
+      guides.push({ orientation: 'horizontal', position: pos, start, end, kind });
+    }
+  }
+  return guides;
+}
+
 /**
  * Computes snapped position and alignment guides during node drag.
- * Prioritizes object edge/centerline snapping within `snapThreshold`,
- * falling back to `gridSize` grid snapping when no object aligns.
+ * Prioritizes visible object edge/centerline snapping within `snapThreshold`
+ * (preferring nearest objects in each direction), falling back to `gridSize`
+ * grid snapping when `snapToGrid` is enabled and no object aligns.
  */
 export function computeDragSnap(
   activeRect: SnapRect,
@@ -270,26 +347,27 @@ export function computeDragSnap(
   const gridSize = options.gridSize ?? 16;
   const snapToGrid = options.snapToGrid ?? true;
   const snapToObjects = options.snapToObjects ?? true;
-  const maxSnapDistance = options.maxSnapDistance ?? 400;
 
   let nextX = activeRect.x;
   let nextY = activeRect.y;
 
-  const nearbyXRects = snapToObjects
-    ? otherRects.filter((r) => isWithinPerpendicularDistance(activeRect, r, 'x', maxSnapDistance))
+  const xRects = snapToObjects
+    ? filterVisibleAndNearbyRects(activeRect, otherRects, 'x', options)
     : [];
-  const nearbyYRects = snapToObjects
-    ? otherRects.filter((r) => isWithinPerpendicularDistance(activeRect, r, 'y', maxSnapDistance))
+  const yRects = snapToObjects
+    ? filterVisibleAndNearbyRects(activeRect, otherRects, 'y', options)
     : [];
 
   const xMatch = snapToObjects
     ? findBestAxisSnap(
+        activeRect,
+        'x',
         [
           { value: activeRect.x, offset: 0, kind: 'edge' },
           { value: activeRect.x + activeRect.width / 2, offset: activeRect.width / 2, kind: 'center' },
           { value: activeRect.x + activeRect.width, offset: activeRect.width, kind: 'edge' },
         ],
-        getAxisCandidates(nearbyXRects, 'x'),
+        getAxisCandidates(xRects, 'x'),
         threshold
       )
     : null;
@@ -302,12 +380,14 @@ export function computeDragSnap(
 
   const yMatch = snapToObjects
     ? findBestAxisSnap(
+        activeRect,
+        'y',
         [
           { value: activeRect.y, offset: 0, kind: 'edge' },
           { value: activeRect.y + activeRect.height / 2, offset: activeRect.height / 2, kind: 'center' },
           { value: activeRect.y + activeRect.height, offset: activeRect.height, kind: 'edge' },
         ],
-        getAxisCandidates(nearbyYRects, 'y'),
+        getAxisCandidates(yRects, 'y'),
         threshold
       )
     : null;
@@ -318,35 +398,20 @@ export function computeDragSnap(
     nextY = Math.round(activeRect.y / gridSize) * gridSize;
   }
 
-  const guides: AlignmentGuide[] = [];
-  if (xMatch) {
-    const start = Math.min(nextY, ...xMatch.matchedRects.map((r) => r.y));
-    const end = Math.max(
-      nextY + activeRect.height,
-      ...xMatch.matchedRects.map((r) => r.y + r.height)
-    );
-    guides.push({
-      orientation: 'vertical',
-      position: xMatch.snappedPos,
-      start,
-      end,
-      kind: xMatch.kind,
-    });
-  }
-  if (yMatch) {
-    const start = Math.min(nextX, ...yMatch.matchedRects.map((r) => r.x));
-    const end = Math.max(
-      nextX + activeRect.width,
-      ...yMatch.matchedRects.map((r) => r.x + r.width)
-    );
-    guides.push({
-      orientation: 'horizontal',
-      position: yMatch.snappedPos,
-      start,
-      end,
-      kind: yMatch.kind,
-    });
-  }
+  const snappedRect: SnapRect = {
+    id: activeRect.id,
+    x: nextX,
+    y: nextY,
+    width: activeRect.width,
+    height: activeRect.height,
+  };
+
+  const guides: AlignmentGuide[] = snapToObjects
+    ? [
+        ...collectMatchingAxisGuides(snappedRect, xRects, 'x'),
+        ...collectMatchingAxisGuides(snappedRect, yRects, 'y'),
+      ]
+    : [];
 
   return { x: nextX, y: nextY, guides };
 }
@@ -376,10 +441,10 @@ export function computeResizeSnap(
   const guides: AlignmentGuide[] = [];
 
   const nearbyXRects = snapToObjects
-    ? otherRects.filter((r) => isWithinPerpendicularDistance(proposedBounds, r, 'x', maxSnapDistance))
+    ? filterVisibleAndNearbyRects(proposedBounds, otherRects, 'x', options)
     : [];
   const nearbyYRects = snapToObjects
-    ? otherRects.filter((r) => isWithinPerpendicularDistance(proposedBounds, r, 'y', maxSnapDistance))
+    ? filterVisibleAndNearbyRects(proposedBounds, otherRects, 'y', options)
     : [];
 
   const xCandidates = snapToObjects ? getAxisCandidates(nearbyXRects, 'x') : [];
@@ -392,7 +457,7 @@ export function computeResizeSnap(
   if (dir.includes('w')) {
     const rightAnchor = x + width;
     const match = snapToObjects
-      ? findBestAxisSnap([{ value: x, offset: 0, kind: 'edge' }], xCandidates, threshold)
+      ? findBestAxisSnap(proposedBounds, 'x', [{ value: x, offset: 0, kind: 'edge' }], xCandidates, threshold)
       : null;
     if (match) {
       const candidateW = rightAnchor - match.snappedPos;
@@ -414,7 +479,7 @@ export function computeResizeSnap(
   } else if (dir.includes('e')) {
     const rightEdge = x + width;
     const match = snapToObjects
-      ? findBestAxisSnap([{ value: rightEdge, offset: width, kind: 'edge' }], xCandidates, threshold)
+      ? findBestAxisSnap(proposedBounds, 'x', [{ value: rightEdge, offset: width, kind: 'edge' }], xCandidates, threshold)
       : null;
     if (match) {
       const candidateW = match.snappedPos - x;
@@ -440,7 +505,7 @@ export function computeResizeSnap(
   if (dir.includes('n')) {
     const bottomAnchor = y + height;
     const match = snapToObjects
-      ? findBestAxisSnap([{ value: y, offset: 0, kind: 'edge' }], yCandidates, threshold)
+      ? findBestAxisSnap(proposedBounds, 'y', [{ value: y, offset: 0, kind: 'edge' }], yCandidates, threshold)
       : null;
     if (match) {
       const candidateH = bottomAnchor - match.snappedPos;
@@ -462,7 +527,7 @@ export function computeResizeSnap(
   } else if (dir.includes('s')) {
     const bottomEdge = y + height;
     const match = snapToObjects
-      ? findBestAxisSnap([{ value: bottomEdge, offset: height, kind: 'edge' }], yCandidates, threshold)
+      ? findBestAxisSnap(proposedBounds, 'y', [{ value: bottomEdge, offset: height, kind: 'edge' }], yCandidates, threshold)
       : null;
     if (match) {
       const candidateH = match.snappedPos - y;

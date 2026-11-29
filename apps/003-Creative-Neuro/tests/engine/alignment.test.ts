@@ -231,45 +231,88 @@ describe('Alignment Engine: Live Drag & Resize Auto-Snapping + Guides', () => {
     assert.equal(res.guides.length, 2);
   });
 
-  it('computeDragSnap excludes far-away objects (>400px perpendicular gap) by default', () => {
-    // other is aligned on X (x=105) but 450px below activeRect (active bottom = 40+40=80, other y = 530 -> gap = 450 > 400)
-    const farOther = { id: 'far', x: 105, y: 530, width: 100, height: 60 };
+  it('computeDragSnap aligns to visible objects >400px away inside viewportRect and excludes off-screen objects', () => {
+    const visibleFar = { id: 'vis', x: 105, y: 550, width: 100, height: 60 };
+    const offscreen = { id: 'off', x: 103, y: 1500, width: 100, height: 60 };
     const res = computeDragSnap(
       { x: 102, y: 40, width: 80, height: 40 },
-      [farOther],
-      { snapThreshold: 6, snapToGrid: false }
+      [offscreen, visibleFar],
+      {
+        snapThreshold: 6,
+        snapToGrid: false,
+        viewportRect: { x: 0, y: 0, width: 1200, height: 800 },
+      }
     );
 
-    assert.equal(res.x, 102);
-    assert.equal(res.y, 40);
-    assert.deepEqual(res.guides, []);
-  });
-
-  it('computeDragSnap includes nearby objects (<=400px perpendicular gap) and leaves exact coords when snapToGrid=false', () => {
-    // other is aligned on X (x=105) and 400px below activeRect (active bottom = 80, other y = 480 -> gap = 400 <= 400)
-    const nearOther = { id: 'near', x: 105, y: 480, width: 100, height: 60 };
-    const res = computeDragSnap(
-      { x: 102, y: 40, width: 80, height: 40 },
-      [nearOther],
-      { snapThreshold: 6, snapToGrid: false }
-    );
-
+    // Off-screen (x=103) is ignored; visibleFar (x=105) snaps even though >400px away
     assert.equal(res.x, 105);
-    // y=40 stays exact (not snapped to grid)
     assert.equal(res.y, 40);
     assert.equal(res.guides.length, 1);
     assert.equal(res.guides[0].orientation, 'vertical');
+    assert.equal(res.guides[0].position, 105);
   });
 
-  it('computeResizeSnap excludes far-away objects (>400px perpendicular gap) by default', () => {
-    const farOther = { id: 'far', x: 305, y: 700, width: 100, height: 60 };
-    // proposed bottom = 100 + 113 = 213; yGap = 700 - 213 = 487 > 400
+  it('computeDragSnap prefers nearest visible object over farther visible object within threshold', () => {
+    const farVisible = { id: 'far', x: 104, y: 600, width: 100, height: 60 };
+    const nearVisible = { id: 'near', x: 106, y: 120, width: 100, height: 60 };
+    const res = computeDragSnap(
+      { x: 103, y: 40, width: 80, height: 40 },
+      [farVisible, nearVisible],
+      {
+        snapThreshold: 6,
+        snapToGrid: false,
+        viewportRect: { x: 0, y: 0, width: 1200, height: 800 },
+      }
+    );
+
+    assert.equal(res.x, 106);
+  });
+
+  it('computeDragSnap emits all matching edge and center guides simultaneously (e.g. top, middle, bottom for identical side-by-side nodes)', () => {
+    const twinRight = { id: 'twin', x: 300, y: 100, width: 160, height: 60 };
+    // Dragging identical 160x60 node to y=102 (within 6px of y=100)
+    const res = computeDragSnap(
+      { x: 50, y: 102, width: 160, height: 60 },
+      [twinRight],
+      { snapThreshold: 6, snapToGrid: false }
+    );
+
+    assert.equal(res.y, 100);
+    const hGuides = res.guides.filter((g) => g.orientation === 'horizontal');
+    assert.equal(hGuides.length, 3);
+    assert.deepEqual(
+      hGuides.map((g) => g.position).sort((a, b) => a - b),
+      [100, 130, 160]
+    );
+
+    // Same for vertical alignment (top-to-bottom identical 160x60 nodes)
+    const twinBelow = { id: 'twinB', x: 100, y: 300, width: 160, height: 60 };
+    const resV = computeDragSnap(
+      { x: 98, y: 50, width: 160, height: 60 },
+      [twinBelow],
+      { snapThreshold: 6, snapToGrid: false }
+    );
+    assert.equal(resV.x, 100);
+    const vGuides = resV.guides.filter((g) => g.orientation === 'vertical');
+    assert.equal(vGuides.length, 3);
+    assert.deepEqual(
+      vGuides.map((g) => g.position).sort((a, b) => a - b),
+      [100, 180, 260]
+    );
+  });
+
+  it('computeResizeSnap excludes off-screen objects when viewportRect is provided', () => {
+    const offscreen = { id: 'far', x: 305, y: 1700, width: 100, height: 60 };
     const res = computeResizeSnap(
       { x: 100, y: 100, width: 202, height: 113 },
       'se',
-      [farOther],
+      [offscreen],
       { minWidth: 60, minHeight: 36 },
-      { snapThreshold: 6, snapToGrid: false }
+      {
+        snapThreshold: 6,
+        snapToGrid: false,
+        viewportRect: { x: 0, y: 0, width: 1200, height: 800 },
+      }
     );
 
     assert.deepEqual(res.bounds, { x: 100, y: 100, width: 202, height: 113 });

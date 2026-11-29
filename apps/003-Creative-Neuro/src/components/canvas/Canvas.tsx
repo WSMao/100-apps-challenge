@@ -819,10 +819,22 @@ export function CanvasContent() {
             });
           }
 
+          const containerRect = canvasContainerRef.current?.getBoundingClientRect();
+          const vp = getViewport();
+          const viewportRect: SnapRect | undefined =
+            containerRect && containerRect.width > 0 && containerRect.height > 0
+              ? {
+                  x: -vp.x / vp.zoom,
+                  y: -vp.y / vp.zoom,
+                  width: containerRect.width / vp.zoom,
+                  height: containerRect.height / vp.zoom,
+                }
+              : undefined;
+
           const snap = computeDragSnap(
             { id: primaryNode.id, x: absX, y: absY, width: w, height: h },
             otherRects,
-            { snapThreshold: 6, gridSize: SNAP_GRID[0], snapToGrid: false }
+            { snapThreshold: 6, gridSize: SNAP_GRID[0], snapToGrid: false, viewportRect }
           );
           let dx = snap.x - absX;
           let dy = snap.y - absY;
