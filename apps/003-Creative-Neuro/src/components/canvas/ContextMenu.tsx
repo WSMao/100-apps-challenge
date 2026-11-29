@@ -235,7 +235,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5 text-cyan-500" />
-                  <span>Replace Image File</span>
+                  <span>Replace With File</span>
                 </button>
                 <button
                   type="button"
@@ -249,7 +249,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   }`}
                 >
                   <Link2 className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Replace Image URL</span>
+                  <span>Replace With URL</span>
                 </button>
                 {showUrlInput && (
                   <form

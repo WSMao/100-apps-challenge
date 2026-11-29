@@ -50,7 +50,7 @@
 #### 三、物件與多媒體 (Canvas Objects & Media)
 1. [x] As a 畫布使用者, I want 透過左側工具列切換並建立多樣化 `Canvas Object`（Shape、Text、Image、Freehand、Frame、Diagram）, so that 我能在同一張無限畫布上混合使用各種視覺元素。
 2. [ ] As a 畫布編輯者, I want 所有物件均採用一致的 8 向縮放把手（按住 `Shift` 等比例縮放）與 4 邊「+」連接點設計（除非有額外聲明）, so that 我能以統一的操作手感自由調整物件尺寸並建立連線。
-3. [x] As a 畫布使用者, I want 透過拖拉檔案或匯入按鈕將圖片加入畫布成為 `Image` 物件（運行時二進位存於 IndexedDB Asset 表，匯出 `.neuro.json` 時轉為內嵌 Data URL；外部連結亦可存為 URL），並支援調整大小、使用 `Connector` 連接，以及透過右鍵選單的 `Replace Image File` / `Replace Image URL` 更換圖片, so that 我能在思考白板中自然整合截圖與視覺參考資料。
+3. [x] As a 畫布使用者, I want 透過拖拉檔案或匯入按鈕將圖片加入畫布成為 `Image` 物件（運行時二進位存於 IndexedDB Asset 表，匯出 `.neuro.json` 時轉為內嵌 Data URL；外部連結亦可存為 URL），並支援調整大小、使用 `Connector` 連接，以及透過右鍵選單的 `Replace With File` / `Replace With URL` 更換圖片, so that 我能在思考白板中自然整合截圖與視覺參考資料。
 4. [x] As a 畫布使用者, I want 在手繪模式（`Freehand Draw`）繪製具擬真筆壓感的手繪塗鴉, so that 我能像在實體白板上一樣快速草繪與標註。
 5. [ ] As a 畫布筆記使用者, I want 文字物件（Text）預設無實體背景色（`transparent`）與無邊框，僅在選取或懸停時保留細緻高亮外框, so that 純文字標註能自然融入白板背景。
 6. [ ] As a 畫布使用者, I want 在 `Image` 物件上方或下方雙擊輸入同寬標題（支援靠左、置中、靠右對齊，以及截斷隱藏、自動換行或不截斷顯示）, so that 我能為圖片加上清楚的圖說標註。

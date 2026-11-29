@@ -382,6 +382,39 @@ export function navigateSelectionDirectionally(arrowKey: 'ArrowUp' | 'ArrowDown'
 }
 
 /**
+ * Nudges all unlocked selected nodes by 1px (or 10px when `shiftKey` is held).
+ */
+export function nudgeSelectedNodes(key: string, shiftKey = false): boolean {
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
+    return false;
+  }
+  const state = useProjectStore.getState();
+  if (state.selectedNodeIds.length === 0) return false;
+
+  const step = shiftKey ? 10 : 1;
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+  const movableIds = state.selectedNodeIds.filter((id) => {
+    const n = state.nodes[id];
+    return n && !(n.locked || n.data?.locked);
+  });
+  if (movableIds.length > 0) {
+    useProjectStore.setState((s) => {
+      for (const id of movableIds) {
+        const node = s.nodes[id];
+        if (node) {
+          node.position = {
+            x: node.position.x + dx,
+            y: node.position.y + dy,
+          };
+        }
+      }
+    });
+  }
+  return true;
+}
+
+/**
  * Global keydown event processor.
  * Exported for deterministic unit testing in node/happy-dom environments.
  */
@@ -496,27 +529,7 @@ export function handleGlobalKeyDown(e: {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
       if (state.selectedNodeIds.length > 0) {
         e.preventDefault?.();
-        const step = e.shiftKey ? 10 : 1;
-        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
-        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-        const movableIds = state.selectedNodeIds.filter((id) => {
-          const n = state.nodes[id];
-          return n && !(n.locked || n.data?.locked);
-        });
-        if (movableIds.length > 0) {
-          useProjectStore.setState((s) => {
-            for (const id of movableIds) {
-              const node = s.nodes[id];
-              if (node) {
-                node.position = {
-                  x: node.position.x + dx,
-                  y: node.position.y + dy,
-                };
-              }
-            }
-          });
-        }
-        return true;
+        return nudgeSelectedNodes(e.key, Boolean(e.shiftKey));
       }
     }
   }

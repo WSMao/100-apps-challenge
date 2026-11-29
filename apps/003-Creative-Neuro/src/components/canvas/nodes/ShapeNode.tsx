@@ -29,6 +29,7 @@ import {
   spawnSiblingNode,
   spawnDirectionalNode,
   navigateSelectionDirectionally,
+  nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 
 export type NormalizedShape =
@@ -646,8 +647,13 @@ export function ShapeNode({
                 }
               }
 
-              // Undo / Redo
+              // Undo / Redo & Cmd+Arrow Nudge
               if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                if (!isEditing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                  e.preventDefault();
+                  nudgeSelectedNodes(e.key, e.shiftKey);
+                  return;
+                }
                 const lowerKey = e.key.toLowerCase();
                 if (lowerKey === 'z') {
                   e.preventDefault();

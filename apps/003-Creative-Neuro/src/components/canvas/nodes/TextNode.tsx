@@ -19,6 +19,7 @@ import { resolveNodeStyle } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   navigateSelectionDirectionally,
+  nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 
 export function TextNode({ id, data: rawData, selected, width, height }: NodeProps) {
@@ -288,8 +289,13 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
               }
             }
 
-            // Undo / Redo
+            // Undo / Redo & Cmd+Arrow Nudge
             if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+              if (!isEditing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                e.preventDefault();
+                nudgeSelectedNodes(e.key, e.shiftKey);
+                return;
+              }
               const lowerKey = e.key.toLowerCase();
               if (lowerKey === 'z') {
                 e.preventDefault();

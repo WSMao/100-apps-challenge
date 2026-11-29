@@ -2625,9 +2625,12 @@ async function runStep26Pr49Feedback(pageSend) {
     expression: `
       (async () => {
         const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-        const hasFileBtn = Boolean(document.querySelector("[data-testid='context-replace-image-file']"));
+        const fileBtn = document.querySelector("[data-testid='context-replace-image-file']");
         const urlBtn = document.querySelector("[data-testid='context-replace-image-url']");
-        if (!hasFileBtn || !urlBtn) throw new Error('Replace Image menu items missing');
+        if (!fileBtn || !urlBtn) throw new Error('Replace Image menu items missing');
+        if (!fileBtn.textContent?.includes('Replace With File') || !urlBtn.textContent?.includes('Replace With URL')) {
+          throw new Error('Unexpected replace menu labels: ' + fileBtn.textContent + ' / ' + urlBtn.textContent);
+        }
         urlBtn.click();
         await sleep(100);
         const input = document.querySelector("[data-testid='context-replace-image-url-input']");
@@ -2797,7 +2800,59 @@ async function runStep26Pr49Feedback(pageSend) {
     throw new Error(`Expected Cmd/Meta to bypass auto-snap and clear guides, got ${metaGuidesCount.result?.result?.value}`);
   }
 
-  console.log('  ✓ PR #49 E2E verified (Replace Image URL, Arrow Auto-Pan, Opt+Drag+Shift, Cmd Snap Bypass)');
+  // 5. Verify Opt+Arrow spawned ShapeNode (with focused hidden input) responds to Cmd+Arrow (1px) & Cmd+Shift+Arrow (10px)
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setSelectedNodes(['${ids.dragId}'])`,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Alt', code: 'AltLeft', modifiers: 1 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', modifiers: 1 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', modifiers: 1 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', modifiers: 0 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const spawnedPosRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const id = s.selectedNodeIds[0];
+        const n = s.nodes[id];
+        return { id, x: n?.position?.x, y: n?.position?.y };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const spBefore = spawnedPosRes.result?.result?.value;
+  if (!spBefore?.id || spBefore.id === ids.dragId) {
+    throw new Error(`Opt+ArrowRight did not spawn and select new node: ${JSON.stringify(spBefore)}`);
+  }
+
+  // Cmd+ArrowRight (+1x) and Cmd+Shift+ArrowDown (+10y)
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Meta', code: 'MetaLeft', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', modifiers: 12 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', modifiers: 12 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', modifiers: 12 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Meta', code: 'MetaLeft', modifiers: 0 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const spAfterRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const n = window.__CREATIVE_NEURO_STORE__.getState().nodes['${spBefore.id}'];
+        return { x: n?.position?.x, y: n?.position?.y };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const spAfter = spAfterRes.result?.result?.value;
+  if (spAfter?.x !== spBefore.x + 1 || spAfter?.y !== spBefore.y + 10) {
+    throw new Error(`Cmd+Arrow / Cmd+Shift+Arrow nudge on Opt+Arrow spawned node failed: before=${JSON.stringify(spBefore)} after=${JSON.stringify(spAfter)}`);
+  }
+
+  console.log('  ✓ PR #49 E2E verified (Replace With URL, Arrow Auto-Pan, Opt+Drag+Shift, Cmd Snap Bypass, Opt+Arrow -> Cmd+Arrow Nudge)');
 }
 
 runE2EScenario().catch((err) => {
