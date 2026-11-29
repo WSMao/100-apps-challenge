@@ -205,8 +205,12 @@ export function CanvasContent() {
     setToolMode,
     setSelectedNodes,
     setSelectedEdges,
+    setHoveredGroupId,
+    setEditingGroupId,
     selectedNodeIds,
     selectedEdgeIds,
+    hoveredGroupId,
+    editingGroupId,
     handleConnectorNodeClick,
     reconnectEdge,
     removeEdge,
@@ -369,7 +373,7 @@ export function CanvasContent() {
         const isMulti = event.metaKey || event.ctrlKey || event.shiftKey;
         const targetNode = nodes.find((n) => n.id === node.id);
         const gid = targetNode?.groupId || targetNode?.data?.groupId;
-        if (gid) {
+        if (gid && editingGroupId !== gid) {
           const groupMemberIds = nodes
             .filter((n) => n.groupId === gid || n.data?.groupId === gid)
             .map((n) => n.id);
@@ -393,8 +397,35 @@ export function CanvasContent() {
         }
       }
     },
-    [toolMode, handleConnectorNodeClick, nodes, selectedNodeIds, setSelectedNodes, setSelectedEdges]
+    [toolMode, handleConnectorNodeClick, nodes, selectedNodeIds, editingGroupId, setSelectedNodes, setSelectedEdges]
   );
+
+  // Double-click a Logical Group member to enter in-group individual editing mode
+  const handleNodeDoubleClick = useCallback(
+    (_event: React.MouseEvent, node: Node) => {
+      if (toolMode !== 'select') return;
+      const targetNode = nodes.find((n) => n.id === node.id);
+      const gid = targetNode?.groupId || targetNode?.data?.groupId;
+      if (gid && editingGroupId !== gid) {
+        setEditingGroupId(gid);
+        setSelectedNodes([node.id]);
+      }
+    },
+    [toolMode, nodes, editingGroupId, setEditingGroupId, setSelectedNodes]
+  );
+
+  const handleNodeMouseEnter = useCallback(
+    (_event: React.MouseEvent, node: Node) => {
+      const storeNode = useProjectStore.getState().nodes[node.id];
+      const gid = storeNode?.groupId || storeNode?.data?.groupId || null;
+      setHoveredGroupId(gid);
+    },
+    [setHoveredGroupId]
+  );
+
+  const handleNodeMouseLeave = useCallback(() => {
+    setHoveredGroupId(null);
+  }, [setHoveredGroupId]);
 
   // Single/Multi Edge Selection Click Handler
   const handleEdgeClick = useCallback(
@@ -566,6 +597,41 @@ export function CanvasContent() {
         const store = useProjectStore.getState();
         const activePage = store.pages[store.activePageId];
         const draggedIds = new Set(draggingPosChanges.map((c) => c.id));
+        const pageNodeIds = activePage?.nodeIds ?? Object.keys(store.nodes);
+
+        // Immediate group drag: if dragging a group member and React Flow only emitted a change for 1 node,
+        // synthesize delta position changes for all unlocked group siblings (unless in-group editing mode).
+        const extraGroupChanges: Extract<NodeChange, { type: 'position' }>[] = [];
+        for (const c of draggingPosChanges) {
+          const sn = store.nodes[c.id];
+          if (!sn || !c.position || sn.locked || sn.data?.locked) continue;
+          const gid = sn.groupId || sn.data?.groupId;
+          if (!gid || store.editingGroupId === gid) continue;
+          const dxGroup = c.position.x - sn.position.x;
+          const dyGroup = c.position.y - sn.position.y;
+          for (const nid of pageNodeIds) {
+            if (draggedIds.has(nid)) continue;
+            const sibling = store.nodes[nid];
+            if (!sibling || sibling.locked || sibling.data?.locked) continue;
+            const sgid = sibling.groupId || sibling.data?.groupId;
+            if (sgid === gid) {
+              draggedIds.add(nid);
+              extraGroupChanges.push({
+                id: nid,
+                type: 'position',
+                dragging: true,
+                position: {
+                  x: sibling.position.x + dxGroup,
+                  y: sibling.position.y + dyGroup,
+                },
+              });
+            }
+          }
+        }
+        if (extraGroupChanges.length > 0) {
+          finalChanges = [...finalChanges, ...extraGroupChanges];
+        }
+
         const primaryChange = draggingPosChanges[0];
         const primaryNode = store.nodes[primaryChange.id];
 
@@ -577,7 +643,6 @@ export function CanvasContent() {
           const h = primaryNode.height ?? primaryNode.measured?.height ?? 60;
 
           const otherRects: SnapRect[] = [];
-          const pageNodeIds = activePage?.nodeIds ?? Object.keys(store.nodes);
           for (const nid of pageNodeIds) {
             if (draggedIds.has(nid)) continue;
             const n = store.nodes[nid];
@@ -601,7 +666,7 @@ export function CanvasContent() {
           const dy = snap.y - absY;
 
           if (dx !== 0 || dy !== 0) {
-            finalChanges = nonSelectChanges.map((c) => {
+            finalChanges = finalChanges.map((c) => {
               if (c.type === 'position' && c.dragging && c.position) {
                 return {
                   ...c,
@@ -670,6 +735,7 @@ export function CanvasContent() {
           width: w,
           height: h,
           draggable: !Boolean(n.locked || n.data?.locked),
+          dragHandle: n.type === 'frame' ? '.frame-drag-handle' : undefined,
           selected: selectedSet.has(n.id),
           selectable: isSelectable,
           measured,
@@ -783,6 +849,28 @@ export function CanvasContent() {
     [nodes, selectedNodeIds]
   );
 
+  // Hover Group Preview Bounding Box
+  const hoveredGroupBounds = useMemo(() => {
+    if (!hoveredGroupId) return null;
+    if (selectionBounds?.isGroup && selectionBounds.groupId === hoveredGroupId) return null;
+    if (editingGroupId === hoveredGroupId) return null;
+    const memberIds = nodes
+      .filter((n) => !n.hidden && (n.groupId === hoveredGroupId || n.data?.groupId === hoveredGroupId))
+      .map((n) => n.id);
+    if (memberIds.length < 2) return null;
+    return computeSelectionBounds(nodes, memberIds);
+  }, [nodes, hoveredGroupId, selectionBounds, editingGroupId]);
+
+  // In-Group Individual Editing Mode Bounding Box (keeps group outline visible while editing a member)
+  const editingGroupBounds = useMemo(() => {
+    if (!editingGroupId) return null;
+    const memberIds = nodes
+      .filter((n) => !n.hidden && (n.groupId === editingGroupId || n.data?.groupId === editingGroupId))
+      .map((n) => n.id);
+    if (memberIds.length < 2) return null;
+    return computeSelectionBounds(nodes, memberIds);
+  }, [nodes, editingGroupId]);
+
   return (
     <div
       className={`w-full h-full relative overflow-hidden select-none transition-colors duration-200 ${
@@ -843,6 +931,9 @@ export function CanvasContent() {
         onPaneClick={handlePaneClick}
         onDoubleClick={handlePaneDoubleClick}
         onNodeClick={handleNodeClick}
+        onNodeDoubleClick={handleNodeDoubleClick}
+        onNodeMouseEnter={handleNodeMouseEnter}
+        onNodeMouseLeave={handleNodeMouseLeave}
         onEdgeClick={handleEdgeClick}
         onPaneContextMenu={handlePaneContextMenu}
         onNodeContextMenu={handleNodeContextMenu}
@@ -871,7 +962,7 @@ export function CanvasContent() {
         fitViewOptions={FIT_VIEW_OPTIONS}
         proOptions={PRO_OPTIONS}
         colorMode={themeMode}
-        elevateNodesOnSelect={true}
+        elevateNodesOnSelect={false}
         elevateEdgesOnSelect={true}
         className={isDark ? 'text-slate-100' : 'text-slate-900'}
       >
@@ -908,6 +999,38 @@ export function CanvasContent() {
           </ViewportPortal>
         )}
 
+        {/* Hover Group Preview Outline */}
+        {hoveredGroupBounds && !useProjectStore.getState().focusedDiagramId && (
+          <ViewportPortal>
+            <div
+              data-testid="group-hover-preview"
+              style={{
+                transform: `translate(${hoveredGroupBounds.x}px, ${hoveredGroupBounds.y}px)`,
+                width: `${hoveredGroupBounds.width}px`,
+                height: `${hoveredGroupBounds.height}px`,
+                zIndex: 999990,
+              }}
+              className="absolute top-0 left-0 pointer-events-none rounded-2xl border-2 border-dashed border-cyan-400/60 bg-cyan-400/5 transition-all duration-75"
+            />
+          </ViewportPortal>
+        )}
+
+        {/* In-Group Individual Editing Mode Outline */}
+        {editingGroupBounds && !useProjectStore.getState().focusedDiagramId && (
+          <ViewportPortal>
+            <div
+              data-testid="editing-group-bounding-box"
+              style={{
+                transform: `translate(${editingGroupBounds.x}px, ${editingGroupBounds.y}px)`,
+                width: `${editingGroupBounds.width}px`,
+                height: `${editingGroupBounds.height}px`,
+                zIndex: 999990,
+              }}
+              className="absolute top-0 left-0 pointer-events-none rounded-2xl border-2 border-dashed border-indigo-400/80 shadow-[0_0_16px_rgba(99,102,241,0.2)] transition-all duration-75"
+            />
+          </ViewportPortal>
+        )}
+
         {/* FN-03 & FN-04: Selection & Group Bounding Box Overlay */}
         {selectionBounds && !useProjectStore.getState().focusedDiagramId && (
           <ViewportPortal>
@@ -922,14 +1045,6 @@ export function CanvasContent() {
               data-testid="selection-bounding-box"
               data-is-group={selectionBounds.isGroup ? 'true' : 'false'}
             >
-              <div className="absolute -top-7 left-0 flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-cyan-500 text-slate-950 shadow-md">
-                {selectionBounds.isGroup ? (
-                  <span>Group ({selectionBounds.count} items)</span>
-                ) : (
-                  <span>Selected ({selectionBounds.count} items)</span>
-                )}
-              </div>
-
               {/* Stacked Unified Floating Action Bars for Batch Multi-Selection */}
               <div
                 className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"

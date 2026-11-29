@@ -148,6 +148,13 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
       data-testid={`image-node-${id}`}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        const store = useProjectStore.getState();
+        const storeNode = store.nodes[id];
+        const gid = storeNode?.groupId || storeNode?.data?.groupId;
+        if (gid && store.editingGroupId !== gid) {
+          store.setEditingGroupId(gid);
+          store.setSelectedNodes([id]);
+        }
       }}
     >
       {isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}

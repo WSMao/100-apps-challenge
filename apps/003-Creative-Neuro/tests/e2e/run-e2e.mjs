@@ -1985,6 +1985,7 @@ async function runE2EScenario() {
     await runStep22FreehandAndEraserUndo(pageSend);
     await runStep23ThemeAndLogoDropdown(pageSend);
     await runStep24DiagramInlineAndAtomicUndo(pageSend);
+    await runStep25FrameAndGroupFeedback(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');
@@ -2022,6 +2023,455 @@ async function runE2EScenario() {
     chrome.kill('SIGKILL');
     fs.rmSync(tempProfileDir, { recursive: true, force: true });
   }
+}
+
+async function runStep25FrameAndGroupFeedback(pageSend) {
+  console.log('\n[E2E Step 25] Testing Frame (header-only drag, transparent body, delete vs delete-with-content) & Group (no pills, immediate drag, hover preview, dblclick edit):');
+
+  const setupRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const pid = s.addPage('E2E Step 25');
+        s.setActivePage(pid);
+        s.setThemeMode('light');
+        s.setSelectedNodes([]);
+        s.setSelectedEdges([]);
+
+        const fid = s.addNode({
+          type: 'frame',
+          position: { x: 100, y: 100 },
+          width: 360,
+          height: 260,
+          data: { title: 'Feedback Frame', layoutMode: 'manual' },
+        });
+        const childId = s.addNode({
+          type: 'shape',
+          parentId: fid,
+          position: { x: 80, y: 100 },
+          width: 120,
+          height: 60,
+          data: { label: 'Inside Child', layoutMode: 'manual' },
+        });
+
+        const g1 = s.addNode({
+          type: 'shape',
+          position: { x: 560, y: 140 },
+          width: 120,
+          height: 60,
+          data: { label: 'Group One', layoutMode: 'manual' },
+        });
+        const g2 = s.addNode({
+          type: 'shape',
+          position: { x: 740, y: 140 },
+          width: 120,
+          height: 60,
+          data: { label: 'Group Two', layoutMode: 'manual' },
+        });
+        s.setSelectedNodes([g1, g2]);
+        const gid = s.groupSelectedNodes();
+        s.setSelectedNodes([]);
+        return { pid, fid, childId, g1, g2, gid };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const ids = setupRes.result?.result?.value;
+  await new Promise((r) => setTimeout(r, 300));
+
+  // Fit view so all coordinates are inside viewport
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='canvas-fit-view']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 400));
+
+  // 1. Frame light mode default background & coordinates
+  const frameGeomRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const frameEl = document.querySelector("[data-testid='frame-node-${ids.fid}']");
+        const headerEl = frameEl?.querySelector("[data-testid='frame-header-bar']");
+        const titleEl = frameEl?.querySelector("[data-testid='frame-title-text']");
+        const fRect = frameEl?.getBoundingClientRect();
+        const hRect = headerEl?.getBoundingClientRect();
+        const tRect = titleEl?.getBoundingClientRect();
+        const g1El = document.querySelector(".react-flow__node[data-id='${ids.g1}']");
+        const g2El = document.querySelector(".react-flow__node[data-id='${ids.g2}']");
+        const g1Rect = g1El?.getBoundingClientRect();
+        const g2Rect = g2El?.getBoundingClientRect();
+        const plusHandles = frameEl ? frameEl.querySelectorAll('.react-flow__handle.source').length : 0;
+        return {
+          frameBg: s.nodes['${ids.fid}']?.data?.backgroundColor,
+          plusHandles,
+          bodyEmptyPoint: fRect ? { x: Math.round(fRect.left + 40), y: Math.round(fRect.top + fRect.height - 40) } : null,
+          headerEmptyPoint: hRect ? { x: Math.round(hRect.right - 50), y: Math.round(hRect.top + hRect.height / 2) } : null,
+          titlePoint: tRect ? { x: Math.round(tRect.left + tRect.width / 2), y: Math.round(tRect.top + tRect.height / 2) } : null,
+          g1Center: g1Rect ? { x: Math.round(g1Rect.left + g1Rect.width / 2), y: Math.round(g1Rect.top + g1Rect.height / 2) } : null,
+          g2Center: g2Rect ? { x: Math.round(g2Rect.left + g2Rect.width / 2), y: Math.round(g2Rect.top + g2Rect.height / 2) } : null,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const fg = frameGeomRes.result?.result?.value;
+  if (fg.frameBg !== '#ffffff') {
+    throw new Error(`Expected Frame light mode bg #ffffff, got ${fg.frameBg}`);
+  }
+  if (fg.plusHandles !== 4) {
+    throw new Error(`Expected 4 '+' source handles on FrameNode, got ${fg.plusHandles}`);
+  }
+
+  // 2. Click inside Frame body -> must NOT select Frame
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.bodyEmptyPoint.x, y: fg.bodyEmptyPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.bodyEmptyPoint.x, y: fg.bodyEmptyPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const bodyClickCheck = await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().selectedNodeIds`,
+    returnByValue: true,
+  });
+  if ((bodyClickCheck.result?.result?.value || []).includes(ids.fid)) {
+    throw new Error('Clicking inside Frame body should NOT select Frame!');
+  }
+
+  // 2b. Left-drag marquee box-select starting inside Frame body over child -> selects child, NOT Frame
+  const frameBoxGeom = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const fEl = document.querySelector("[data-testid='frame-node-${ids.fid}']");
+        const cEl = document.querySelector(".react-flow__node[data-id='${ids.childId}']");
+        const fr = fEl.getBoundingClientRect();
+        const cr = cEl.getBoundingClientRect();
+        return {
+          startX: Math.round(fr.left + 20),
+          startY: Math.round(cr.top - 15),
+          endX: Math.round(cr.right + 15),
+          endY: Math.round(cr.bottom + 15),
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const fbg = frameBoxGeom.result?.result?.value;
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fbg.startX, y: fbg.startY, button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i <= 5; i++) {
+    await pageSend('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: Math.round(fbg.startX + ((fbg.endX - fbg.startX) * i) / 5),
+      y: Math.round(fbg.startY + ((fbg.endY - fbg.startY) * i) / 5),
+      button: 'left',
+      buttons: 1,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fbg.endX, y: fbg.endY, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const bodyMarqueeCheck = await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().selectedNodeIds`,
+    returnByValue: true,
+  });
+  const bmc = bodyMarqueeCheck.result?.result?.value || [];
+  if (!bmc.includes(ids.childId) || bmc.includes(ids.fid)) {
+    throw new Error(`Marquee box-select inside Frame body should select child only, got ${JSON.stringify(bmc)}`);
+  }
+
+  // 3. Click Frame header bar outside title text -> selects Frame, does NOT enter title edit mode, no Ungroup, child stays on top
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.headerEmptyPoint.x, y: fg.headerEmptyPoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.headerEmptyPoint.x, y: fg.headerEmptyPoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const headerClickCheck = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const bar = document.querySelector("[data-testid='node-floating-action-bar']");
+        const hasUngroup = Boolean(bar?.querySelector("[data-testid='action-ungroup-nodes']"));
+        const frameWrapper = document.querySelector(".react-flow__node-frame");
+        const childWrapper = document.querySelector(".react-flow__node[data-id='${ids.childId}']");
+        const frameZ = Number(getComputedStyle(frameWrapper).zIndex || 0);
+        const childZ = Number(getComputedStyle(childWrapper).zIndex || 0);
+        return {
+          selected: s.selectedNodeIds,
+          editingNodeId: s.editingNodeId,
+          hasUngroup,
+          frameZ,
+          childZ,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const hcc = headerClickCheck.result?.result?.value;
+  if (!hcc.selected.includes(ids.fid)) {
+    throw new Error(`Clicking Frame header should select Frame, got ${JSON.stringify(hcc)}`);
+  }
+  if (hcc.editingNodeId === ids.fid) {
+    throw new Error('Clicking Frame header outside title text must NOT enter title edit mode!');
+  }
+  if (hcc.hasUngroup) {
+    throw new Error('Frame FloatingActionBar must NOT show Ungroup button!');
+  }
+  if (hcc.frameZ >= hcc.childZ) {
+    throw new Error(`Selected Frame zIndex (${hcc.frameZ}) must stay below child zIndex (${hcc.childZ})!`);
+  }
+
+  // 4. Click title text -> enters title edit mode, then Escape commits/exits
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const titleEditCheck = await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().editingNodeId`,
+    returnByValue: true,
+  });
+  if (titleEditCheck.result?.result?.value !== ids.fid) {
+    throw new Error(`Clicking Frame title text should enter edit mode, got ${titleEditCheck.result?.result?.value}`);
+  }
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await new Promise((r) => setTimeout(r, 150));
+
+  // 5. Right-click Frame header -> ContextMenu has Delete & Delete with Content (no Ungroup)
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.headerEmptyPoint.x, y: fg.headerEmptyPoint.y, button: 'right', buttons: 2 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.headerEmptyPoint.x, y: fg.headerEmptyPoint.y, button: 'right', buttons: 0 });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const ctxCheck = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const delBtn = document.querySelector("[data-testid='context-delete-node']");
+        const delWithContentBtn = document.querySelector("[data-testid='context-delete-frame-with-content']");
+        const hasUngroupText = document.body.innerText.includes('Ungroup');
+        const delText = delBtn?.textContent?.trim() || '';
+        return {
+          hasDel: Boolean(delBtn),
+          delText,
+          hasDelWithContent: Boolean(delWithContentBtn),
+          hasUngroupText,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const cc = ctxCheck.result?.result?.value;
+  if (!cc.hasDel || !cc.delText.startsWith('Delete') || cc.delText.includes('Delete Node') || !cc.hasDelWithContent || cc.hasUngroupText) {
+    throw new Error(`Frame ContextMenu check failed: ${JSON.stringify(cc)}`);
+  }
+
+  // Click Delete -> preserves child at absolute (180, 200)
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='context-delete-node']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const afterFrameDel = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const child = s.nodes['${ids.childId}'];
+        return {
+          frameExists: Boolean(s.nodes['${ids.fid}']),
+          childExists: Boolean(child),
+          childParentId: child?.parentId ?? null,
+          childPos: child?.position ?? null,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const afd = afterFrameDel.result?.result?.value;
+  if (afd.frameExists || !afd.childExists || afd.childParentId !== null || afd.childPos?.x !== 180 || afd.childPos?.y !== 200) {
+    throw new Error(`Frame Delete should preserve child at (180,200), got ${JSON.stringify(afd)}`);
+  }
+  console.log('  ✓ Frame fixes verified (header-only select, #ffffff default, title-only edit, no Ungroup, child zIndex > frame, Delete preserves child)');
+
+  // 6. Group: Hover preview without selection
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setSelectedNodes([]);`,
+  });
+  await new Promise((r) => setTimeout(r, 150));
+
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fg.g1Center.x, y: fg.g1Center.y, button: 'none', buttons: 0 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const hoverCheck = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const preview = document.querySelector("[data-testid='group-hover-preview']");
+        const sel = window.__CREATIVE_NEURO_STORE__.getState().selectedNodeIds;
+        return { hasPreview: Boolean(preview), selectedCount: sel.length };
+      })()
+    `,
+    returnByValue: true,
+  });
+  if (!hoverCheck.result?.result?.value?.hasPreview || hoverCheck.result?.result?.value?.selectedCount !== 0) {
+    throw new Error(`Hover group preview check failed: ${JSON.stringify(hoverCheck.result?.result?.value)}`);
+  }
+
+  // 7. Immediate group drag on click-and-drag (without releasing first)
+  const beforeGroupPos = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return { g1: { ...s.nodes['${ids.g1}'].position }, g2: { ...s.nodes['${ids.g2}'].position } };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const bgp = beforeGroupPos.result?.result?.value;
+
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.g1Center.x, y: fg.g1Center.y, button: 'left', buttons: 1, clickCount: 1 });
+  for (let i = 1; i <= 6; i++) {
+    await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: fg.g1Center.x + i * 10, y: fg.g1Center.y + i * 5, button: 'left', buttons: 1 });
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.g1Center.x + 60, y: fg.g1Center.y + 30, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 250));
+
+  const afterGroupDrag = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const bbox = document.querySelector("[data-testid='selection-bounding-box']");
+        const bboxText = bbox ? bbox.innerText : '';
+        return {
+          g1: { ...s.nodes['${ids.g1}'].position },
+          g2: { ...s.nodes['${ids.g2}'].position },
+          hasGroupPill: bboxText.includes('Group (') || bboxText.includes('Selected ('),
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const agd = afterGroupDrag.result?.result?.value;
+  if (agd.g1.x === bgp.g1.x || agd.g2.x === bgp.g2.x) {
+    throw new Error(`Immediate group drag failed to move both members: before=${JSON.stringify(bgp)} after=${JSON.stringify(agd)}`);
+  }
+  if (agd.hasGroupPill) {
+    throw new Error('Selection bounding box must NOT display Group (n items) or Selected (n items) pill!');
+  }
+
+  // 8. Double-click interior group member -> enters in-group editing mode, Escape exits
+  const g1NewCenter = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const el = document.querySelector(".react-flow__node[data-id='${ids.g1}']");
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const g1c = g1NewCenter.result?.result?.value;
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: g1c.x, y: g1c.y, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: g1c.x, y: g1c.y, button: 'left', buttons: 0, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: g1c.x, y: g1c.y, button: 'left', buttons: 1, clickCount: 2 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: g1c.x, y: g1c.y, button: 'left', buttons: 0, clickCount: 2 });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const inGroupEditCheck = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const editBox = document.querySelector("[data-testid='editing-group-bounding-box']");
+        return {
+          editingGroupId: s.editingGroupId,
+          selectedNodeIds: s.selectedNodeIds,
+          hasEditGroupOutline: Boolean(editBox),
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const ige = inGroupEditCheck.result?.result?.value;
+  if (ige.editingGroupId !== ids.gid || ige.selectedNodeIds.length !== 1 || ige.selectedNodeIds[0] !== ids.g1 || !ige.hasEditGroupOutline) {
+    throw new Error(`In-group editing mode check failed: ${JSON.stringify(ige)}`);
+  }
+
+  // Press Escape -> exits in-group editing mode
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const afterEscCheck = await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().editingGroupId`,
+    returnByValue: true,
+  });
+  if (afterEscCheck.result?.result?.value !== null) {
+    throw new Error(`Expected Escape to exit editingGroupId, got ${afterEscCheck.result?.result?.value}`);
+  }
+
+  // 9. Double-clicking a DiagramNode in a Logical Group enters editingGroupId without opening FocusDiagramModal
+  const diagGroupSetup = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const d1 = s.addNode({
+          type: 'diagram',
+          position: { x: 560, y: 320 },
+          width: 240,
+          height: 160,
+          data: { label: 'Group Diagram', diagramType: 'flowchart', mermaidCode: 'flowchart LR\\nA-->B', layoutMode: 'manual' },
+        });
+        const s1 = s.addNode({
+          type: 'shape',
+          position: { x: 840, y: 340 },
+          width: 120,
+          height: 60,
+          data: { label: 'Diag Sibling', layoutMode: 'manual' },
+        });
+        s.setSelectedNodes([d1, s1]);
+        const dGid = s.groupSelectedNodes();
+        s.setSelectedNodes([]);
+        return { d1, s1, dGid };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const dgs = diagGroupSetup.result?.result?.value;
+  await new Promise((r) => setTimeout(r, 250));
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='canvas-fit-view']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 350));
+
+  const diagCenter = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const el = document.querySelector("[data-testid='diagram-node-${dgs.d1}']");
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const dc = diagCenter.result?.result?.value;
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: dc.x, y: dc.y, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dc.x, y: dc.y, button: 'left', buttons: 0, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: dc.x, y: dc.y, button: 'left', buttons: 1, clickCount: 2 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dc.x, y: dc.y, button: 'left', buttons: 0, clickCount: 2 });
+  await new Promise((r) => setTimeout(r, 250));
+
+  const diagInGroupCheck = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return {
+          editingGroupId: s.editingGroupId,
+          focusedDiagramId: s.focusedDiagramId,
+          selectedNodeIds: s.selectedNodeIds,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const dig = diagInGroupCheck.result?.result?.value;
+  if (dig.editingGroupId !== dgs.dGid || dig.focusedDiagramId !== null || dig.selectedNodeIds.length !== 1 || dig.selectedNodeIds[0] !== dgs.d1) {
+    throw new Error(`DiagramNode in-group double-click should enter editingGroupId without opening FocusDiagramModal, got ${JSON.stringify(dig)}`);
+  }
+  console.log('  ✓ Group improvements verified (no pills, hover preview, immediate click-drag, dblclick in-group edit + DiagramNode + Escape)');
 }
 
 runE2EScenario().catch((err) => {

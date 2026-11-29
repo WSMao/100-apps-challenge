@@ -142,6 +142,14 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
       }`}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        const store = useProjectStore.getState();
+        const storeNode = store.nodes[id];
+        const gid = storeNode?.groupId || storeNode?.data?.groupId;
+        if (gid && store.editingGroupId !== gid) {
+          store.setEditingGroupId(gid);
+          store.setSelectedNodes([id]);
+          return;
+        }
         setIsEditingLocal(true);
         setEditingNodeId(id, null);
       }}
@@ -252,7 +260,12 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
                 setIsEditingLocal(false);
                 setEditingNodeId(null);
               } else {
-                useProjectStore.getState().setSelectedNodes([]);
+                const store = useProjectStore.getState();
+                if (store.editingGroupId) {
+                  store.setEditingGroupId(null);
+                } else {
+                  store.setSelectedNodes([]);
+                }
               }
               return;
             }

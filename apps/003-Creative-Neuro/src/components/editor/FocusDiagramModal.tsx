@@ -1133,7 +1133,7 @@ export function FocusDiagramModal() {
               fitView
               fitViewOptions={FIT_VIEW_OPTIONS}
               colorMode="dark"
-              elevateNodesOnSelect={true}
+              elevateNodesOnSelect={false}
               elevateEdgesOnSelect={true}
               proOptions={PRO_OPTIONS}
               className="w-full h-full"

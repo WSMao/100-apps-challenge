@@ -145,8 +145,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         ? 'transparent'
         : isFrameType
         ? isDark
-          ? 'rgba(30, 41, 59, 0.55)'
-          : 'rgba(226, 232, 240, 0.55)'
+          ? 'rgba(15, 23, 42, 0.55)'
+          : '#ffffff'
         : '#ffffff';
       const defaultBorder = isTextType
         ? 'transparent'
@@ -491,15 +491,26 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
   removeNode: (id: string) => {
     set((state) => {
-      delete state.nodes[id];
+      const removedParent = state.nodes[id];
 
-      // Unparent child nodes if id was a container / frame
+      // Unparent child nodes if id was a container / frame (convert to absolute coordinates)
       for (const node of Object.values(state.nodes)) {
         if (node.parentId === id) {
+          if (removedParent) {
+            node.position = {
+              x: removedParent.position.x + node.position.x,
+              y: removedParent.position.y + node.position.y,
+            };
+          }
+          if (node.hidden) {
+            node.hidden = false;
+          }
           delete node.parentId;
           delete node.extent;
         }
       }
+
+      delete state.nodes[id];
 
       for (const page of Object.values(state.pages)) {
         page.nodeIds = page.nodeIds.filter((nid) => nid !== id);
@@ -535,17 +546,33 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const idSet = new Set(ids);
 
     set((state) => {
-      // 1. Delete nodes
-      for (const id of ids) {
-        delete state.nodes[id];
-      }
-
-      // 2. Unparent child nodes if any deleted node was a container / frame
+      // 1. Unparent child nodes of deleted containers/frames FIRST, converting relative -> absolute coordinates
       for (const node of Object.values(state.nodes)) {
-        if (node.parentId && idSet.has(node.parentId)) {
+        if (node.parentId && idSet.has(node.parentId) && !idSet.has(node.id)) {
+          let absX = node.position.x;
+          let absY = node.position.y;
+          let currParentId: string | undefined = node.parentId;
+          const seen = new Set<string>();
+          while (currParentId && !seen.has(currParentId)) {
+            seen.add(currParentId);
+            const parent: NeuroNode | undefined = state.nodes[currParentId];
+            if (!parent) break;
+            absX += parent.position.x;
+            absY += parent.position.y;
+            currParentId = parent.parentId;
+          }
+          node.position = { x: absX, y: absY };
+          if (node.hidden) {
+            node.hidden = false;
+          }
           delete node.parentId;
           delete node.extent;
         }
+      }
+
+      // 2. Delete nodes
+      for (const id of ids) {
+        delete state.nodes[id];
       }
 
       // 3. Purge node IDs from all pages
@@ -584,6 +611,23 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       }
       state.project.updatedAt = Date.now();
     });
+  },
+
+  deleteFrameWithContent: (frameId: string) => {
+    const state = get();
+    if (!state.nodes[frameId]) return;
+    const toDelete = new Set<string>([frameId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const node of Object.values(state.nodes)) {
+        if (node.parentId && toDelete.has(node.parentId) && !toDelete.has(node.id)) {
+          toDelete.add(node.id);
+          added = true;
+        }
+      }
+    }
+    get().deleteNodes(Array.from(toDelete));
   },
 
   addEdge: (edgeData: Omit<NeuroEdge, 'id'> & { id?: string }): string => {
@@ -737,17 +781,33 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const edgeIdSet = new Set(eIds);
 
     set((state) => {
-      // 1. Delete nodes
-      for (const id of nIds) {
-        delete state.nodes[id];
-      }
-
-      // 2. Unparent children if deleted node was container / frame
+      // 1. Unparent children of deleted containers/frames FIRST, converting relative -> absolute coordinates
       for (const node of Object.values(state.nodes)) {
-        if (node.parentId && nodeIdSet.has(node.parentId)) {
+        if (node.parentId && nodeIdSet.has(node.parentId) && !nodeIdSet.has(node.id)) {
+          let absX = node.position.x;
+          let absY = node.position.y;
+          let currParentId: string | undefined = node.parentId;
+          const seen = new Set<string>();
+          while (currParentId && !seen.has(currParentId)) {
+            seen.add(currParentId);
+            const parent: NeuroNode | undefined = state.nodes[currParentId];
+            if (!parent) break;
+            absX += parent.position.x;
+            absY += parent.position.y;
+            currParentId = parent.parentId;
+          }
+          node.position = { x: absX, y: absY };
+          if (node.hidden) {
+            node.hidden = false;
+          }
           delete node.parentId;
           delete node.extent;
         }
+      }
+
+      // 2. Delete nodes
+      for (const id of nIds) {
+        delete state.nodes[id];
       }
 
       // 3. Purge node IDs from all pages

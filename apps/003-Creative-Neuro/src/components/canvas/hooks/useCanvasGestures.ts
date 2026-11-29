@@ -335,7 +335,7 @@ export function useCanvasGestures({
           data: {
             label: 'New Frame',
             locked: false,
-            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : 'rgba(241, 245, 249, 0.5)',
+            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : '#ffffff',
             borderColor: isDark ? '#475569' : '#cbd5e1',
           },
         });

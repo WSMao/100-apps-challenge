@@ -21,6 +21,8 @@ export const initialState: ProjectState = {
   selectedEdgeIds: [],
   focusedDiagramId: null,
   hoveredNodeId: null,
+  hoveredGroupId: null,
+  editingGroupId: null,
   editingNodeId: null,
   editingInitialValue: null,
   isDragging: false,

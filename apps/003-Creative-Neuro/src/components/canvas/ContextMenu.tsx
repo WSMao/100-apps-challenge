@@ -32,10 +32,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
 }) => {
   const addNode = useProjectStore((s) => s.addNode);
   const deleteNodes = useProjectStore((s) => s.deleteNodes);
+  const deleteFrameWithContent = useProjectStore((s) => s.deleteFrameWithContent);
   const bringToFront = useProjectStore((s) => s.bringToFront);
   const sendToBack = useProjectStore((s) => s.sendToBack);
   const groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
-  const ungroupNodes = useProjectStore((s) => s.ungroupNodes);
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const themeMode = useProjectStore((s) => s.themeMode);
   const targetNode = useProjectStore((s) => (targetNodeId ? s.nodes[targetNodeId] : null));
@@ -142,21 +142,6 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               </button>
             )}
 
-            {targetNode.type === 'frame' && (
-              <button
-                type="button"
-                onClick={() => {
-                  ungroupNodes(targetNode.id);
-                  onClose();
-                }}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition text-amber-500 ${
-                  isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-                }`}
-              >
-                <span>Ungroup</span>
-              </button>
-            )}
-
             <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
 
             <button
@@ -165,12 +150,28 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 deleteNodes([targetNode.id]);
                 onClose();
               }}
+              data-testid="context-delete-node"
               className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete Node</span>
+              <span>Delete</span>
               <kbd className="ml-auto text-[10px] opacity-60">Del</kbd>
             </button>
+
+            {targetNode.type === 'frame' && (
+              <button
+                type="button"
+                onClick={() => {
+                  deleteFrameWithContent(targetNode.id);
+                  onClose();
+                }}
+                data-testid="context-delete-frame-with-content"
+                className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Delete with Content</span>
+              </button>
+            )}
           </>
         ) : (
           <>

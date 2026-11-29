@@ -260,7 +260,18 @@ export function DiagramNode({
   return (
     <div
       data-testid={`diagram-node-${id}`}
-      onDoubleClick={(e) => handleOpenFocus(e)}
+      onDoubleClick={(e) => {
+        const store = useProjectStore.getState();
+        const storeNode = store.nodes[id];
+        const gid = storeNode?.groupId || storeNode?.data?.groupId;
+        if (gid && store.editingGroupId !== gid) {
+          e.stopPropagation();
+          store.setEditingGroupId(gid);
+          store.setSelectedNodes([id]);
+          return;
+        }
+        handleOpenFocus(e);
+      }}
       className={`group relative flex flex-col rounded-2xl bg-slate-900/90 border transition-shadow duration-200 select-none shadow-xl backdrop-blur-md cursor-grab active:cursor-grabbing ${
         isNodeSelected
           ? 'border-cyan-400 ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)]'

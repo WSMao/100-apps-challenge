@@ -420,6 +420,11 @@ export function handleGlobalKeyDown(e: {
       state.setToolMode('select');
       return true;
     }
+    if (state.editingGroupId) {
+      e.preventDefault?.();
+      state.setEditingGroupId(null);
+      return true;
+    }
     if (state.selectedNodeIds.length > 0 || state.selectedEdgeIds.length > 0) {
       state.setSelectedNodes([]);
       state.setSelectedEdges([]);

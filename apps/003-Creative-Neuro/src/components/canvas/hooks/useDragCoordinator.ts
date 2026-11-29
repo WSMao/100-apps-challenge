@@ -27,17 +27,27 @@ export function useDragCoordinator() {
   // 1. Drag Start: Pause Zundo and capture starting snapshot
   const handleNodeDragStart: OnNodeDrag = useCallback((_event, node) => {
     const state = useProjectStore.getState();
-    if (node && !state.selectedNodeIds.includes(node.id)) {
-      state.setSelectedNodes([node.id]);
-      state.setSelectedEdges([]);
+    if (node) {
+      const storeNode = state.nodes[node.id];
+      const gid = storeNode?.groupId || storeNode?.data?.groupId;
+      if (gid && state.editingGroupId === gid) {
+        if (!state.selectedNodeIds.includes(node.id)) {
+          state.setSelectedNodes([node.id]);
+          state.setSelectedEdges([]);
+        }
+      } else if (!state.selectedNodeIds.includes(node.id)) {
+        state.setSelectedNodes([node.id]);
+        state.setSelectedEdges([]);
+      }
     }
+    const latestState = useProjectStore.getState();
     dragStartSnapshotRef.current = {
-      project: state.project,
-      boards: state.boards,
-      pages: state.pages,
-      nodes: JSON.parse(JSON.stringify(state.nodes)),
-      edges: state.edges,
-      activePageId: state.activePageId,
+      project: latestState.project,
+      boards: latestState.boards,
+      pages: latestState.pages,
+      nodes: JSON.parse(JSON.stringify(latestState.nodes)),
+      edges: latestState.edges,
+      activePageId: latestState.activePageId,
     };
     useProjectStore.temporal.getState().pause();
     useProjectStore.setState({ isDragging: true });
@@ -46,12 +56,33 @@ export function useDragCoordinator() {
   // 2. Drag Stop: Atomically record single historical step and re-parent frame containment
   const handleNodeDragStop = useCallback(
     (_event: unknown, _draggedNode: Node, allDraggedNodes?: Node[]) => {
-      const draggedNodesList =
+      const rawDraggedList =
         allDraggedNodes && allDraggedNodes.length > 0
           ? allDraggedNodes
           : _draggedNode
           ? [_draggedNode]
           : [];
+
+      // Expand to all group members if a group was dragged synchronously on first click-drag
+      const preState = useProjectStore.getState();
+      const draggedIdSet = new Set(rawDraggedList.map((n) => n.id));
+      const draggedNodesList = [...rawDraggedList];
+      for (const dn of rawDraggedList) {
+        const sn = preState.nodes[dn.id];
+        const gid = sn?.groupId || sn?.data?.groupId;
+        if (gid && preState.editingGroupId !== gid) {
+          for (const other of Object.values(preState.nodes)) {
+            if (
+              !draggedIdSet.has(other.id) &&
+              (other.groupId === gid || other.data?.groupId === gid) &&
+              !(other.locked || other.data?.locked)
+            ) {
+              draggedIdSet.add(other.id);
+              draggedNodesList.push(other as unknown as Node);
+            }
+          }
+        }
+      }
 
       const startSnapshot = dragStartSnapshotRef.current;
       dragStartSnapshotRef.current = null;

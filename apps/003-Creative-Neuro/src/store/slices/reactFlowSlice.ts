@@ -146,11 +146,12 @@ export const createReactFlowSlice = (
             if (change.selected) {
               const node = state.nodes[change.id];
               const gid = node?.groupId || node?.data?.groupId;
-              const toAdd = gid
-                ? Object.values(state.nodes)
-                    .filter((n) => n.groupId === gid || n.data?.groupId === gid)
-                    .map((n) => n.id)
-                : [change.id];
+              const toAdd =
+                gid && gid !== state.editingGroupId
+                  ? Object.values(state.nodes)
+                      .filter((n) => n.groupId === gid || n.data?.groupId === gid)
+                      .map((n) => n.id)
+                  : [change.id];
               for (const aid of toAdd) {
                 nextSelected.add(aid);
               }
@@ -195,15 +196,26 @@ export const createReactFlowSlice = (
               }
             } else if (change.type === 'remove') {
               hasRemoval = true;
-              delete state.nodes[change.id];
+              const removedParent = state.nodes[change.id];
 
-              // Unparent child nodes if removed node was a container / frame
+              // Unparent child nodes if removed node was a container / frame (convert to absolute coords)
               for (const node of Object.values(state.nodes)) {
                 if (node.parentId === change.id) {
+                  if (removedParent) {
+                    node.position = {
+                      x: removedParent.position.x + node.position.x,
+                      y: removedParent.position.y + node.position.y,
+                    };
+                  }
+                  if (node.hidden) {
+                    node.hidden = false;
+                  }
                   delete node.parentId;
                   delete node.extent;
                 }
               }
+
+              delete state.nodes[change.id];
 
               for (const page of Object.values(state.pages)) {
                 page.nodeIds = page.nodeIds.filter((nid) => nid !== change.id);

@@ -112,21 +112,33 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
   });
 
   describe('Slice 3: Frame distinct default background, auto-capture on resize & Fold/Unfold', () => {
-    it('Frame has a distinct non-transparent default backgroundColor and zIndex 0', () => {
+    it('Frame has #ffffff default background in light mode, rgba(15, 23, 42, 0.55) in dark mode, and zIndex 0', () => {
       const store = useProjectStore.getState();
-      const frameId = store.addNode({
+      store.setThemeMode('light');
+      const lightFrameId = store.addNode({
         type: 'frame',
         position: { x: 100, y: 100 },
         width: 360,
         height: 260,
-        data: { title: 'My Frame', layoutMode: 'manual' },
+        data: { title: 'Light Frame', layoutMode: 'manual' },
       });
 
-      const frame = useProjectStore.getState().nodes[frameId];
-      expect(frame.data.backgroundColor).toBeTruthy();
-      expect(frame.data.backgroundColor).not.toBe('transparent');
-      expect(frame.data.backgroundColor).not.toBe('#ffffff');
-      expect(frame.zIndex).toBe(0);
+      const lightFrame = useProjectStore.getState().nodes[lightFrameId];
+      expect(lightFrame.data.backgroundColor).toBe('#ffffff');
+      expect(lightFrame.zIndex).toBe(0);
+
+      useProjectStore.getState().setThemeMode('dark');
+      const darkFrameId = useProjectStore.getState().addNode({
+        type: 'frame',
+        position: { x: 500, y: 100 },
+        width: 360,
+        height: 260,
+        data: { title: 'Dark Frame', layoutMode: 'manual' },
+      });
+
+      const darkFrame = useProjectStore.getState().nodes[darkFrameId];
+      expect(darkFrame.data.backgroundColor).toBe('rgba(15, 23, 42, 0.55)');
+      expect(darkFrame.zIndex).toBe(0);
     });
 
     it('captureNodesInFrame automatically captures enclosed root objects and converts coordinates to relative', () => {
@@ -357,6 +369,111 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
       expect(bounds!.y).toBe(168);
       expect(bounds!.width).toBe(304);
       expect(bounds!.height).toBe(174);
+    });
+  });
+
+  describe('Slice 6: Frame Delete vs Delete with Content, Hover Preview & In-Group Editing', () => {
+    it('deleteNodes([frameId]) deletes only the Frame and converts children back to absolute coordinates', () => {
+      const store = useProjectStore.getState();
+      const frameId = store.addNode({
+        type: 'frame',
+        position: { x: 300, y: 200 },
+        width: 400,
+        height: 300,
+        data: { title: 'Parent Frame' },
+      });
+      const childId = store.addNode({
+        type: 'shape',
+        parentId: frameId,
+        position: { x: 40, y: 60 },
+        width: 120,
+        height: 60,
+        data: { label: 'Preserved Child' },
+      });
+
+      useProjectStore.getState().deleteNodes([frameId]);
+      const after = useProjectStore.getState();
+      expect(after.nodes[frameId]).toBeUndefined();
+      expect(after.nodes[childId]).toBeDefined();
+      expect(after.nodes[childId].parentId).toBeUndefined();
+      expect(after.nodes[childId].position).toEqual({ x: 340, y: 260 });
+    });
+
+    it('deleteFrameWithContent(frameId) deletes both the Frame and all its children', () => {
+      const store = useProjectStore.getState();
+      const frameId = store.addNode({
+        type: 'frame',
+        position: { x: 300, y: 200 },
+        width: 400,
+        height: 300,
+        data: { title: 'Parent Frame' },
+      });
+      const child1 = store.addNode({
+        type: 'shape',
+        parentId: frameId,
+        position: { x: 40, y: 60 },
+        data: { label: 'Child 1' },
+      });
+      const child2 = store.addNode({
+        type: 'shape',
+        parentId: frameId,
+        position: { x: 200, y: 60 },
+        data: { label: 'Child 2' },
+      });
+      const outsideId = store.addNode({
+        type: 'shape',
+        position: { x: 900, y: 900 },
+        data: { label: 'Outside' },
+      });
+
+      useProjectStore.getState().deleteFrameWithContent(frameId);
+      const after = useProjectStore.getState();
+      expect(after.nodes[frameId]).toBeUndefined();
+      expect(after.nodes[child1]).toBeUndefined();
+      expect(after.nodes[child2]).toBeUndefined();
+      expect(after.nodes[outsideId]).toBeDefined();
+    });
+
+    it('hoveredGroupId tracks hover preview without changing selection, and editingGroupId enables individual member selection until Escape or outside click', () => {
+      const store = useProjectStore.getState();
+      const n1 = store.addNode({ position: { x: 100, y: 100 }, data: { label: 'M1' } });
+      const n2 = store.addNode({ position: { x: 260, y: 100 }, data: { label: 'M2' } });
+      const outside = store.addNode({ position: { x: 600, y: 100 }, data: { label: 'Outside' } });
+
+      store.setSelectedNodes([n1, n2]);
+      const gid = store.groupSelectedNodes()!;
+      expect(gid).toBeTruthy();
+
+      // Clear selection, then hover preview
+      useProjectStore.getState().setSelectedNodes([]);
+      useProjectStore.getState().setHoveredGroupId(gid);
+      expect(useProjectStore.getState().hoveredGroupId).toBe(gid);
+      expect(useProjectStore.getState().selectedNodeIds).toEqual([]);
+      useProjectStore.getState().setHoveredGroupId(null);
+      expect(useProjectStore.getState().hoveredGroupId).toBeNull();
+
+      // Enter in-group editing mode
+      useProjectStore.getState().setEditingGroupId(gid);
+      useProjectStore.getState().setSelectedNodes([n1]);
+      expect(useProjectStore.getState().editingGroupId).toBe(gid);
+      expect(useProjectStore.getState().selectedNodeIds).toEqual([n1]);
+
+      // Switch to another group member individually
+      useProjectStore.getState().setSelectedNodes([n2]);
+      expect(useProjectStore.getState().selectedNodeIds).toEqual([n2]);
+      expect(useProjectStore.getState().editingGroupId).toBe(gid);
+
+      // Escape exits in-group editing mode
+      const escaped = handleGlobalKeyDown({ key: 'Escape' });
+      expect(escaped).toBe(true);
+      expect(useProjectStore.getState().editingGroupId).toBeNull();
+
+      // Re-enter and exit by clicking outside the group
+      useProjectStore.getState().setEditingGroupId(gid);
+      useProjectStore.getState().setSelectedNodes([n1]);
+      useProjectStore.getState().setSelectedNodes([outside]);
+      expect(useProjectStore.getState().editingGroupId).toBeNull();
+      expect(useProjectStore.getState().selectedNodeIds).toEqual([outside]);
     });
   });
 });

@@ -804,7 +804,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         </div>
       )}
 
-      {(isAllGrouped || (!isMulti && (firstGid || targetNodes[0]?.type === 'frame'))) && (
+      {(isAllGrouped || (!isMulti && Boolean(firstGid))) && (
         <button
           type="button"
           onClick={() => {

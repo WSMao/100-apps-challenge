@@ -258,7 +258,7 @@ export interface ResizeHandlesProps {
 }
 
 const CORNER_CLASS_BASE =
-  'nodrag nopan absolute w-4 h-4 z-30 flex items-center justify-center transition-opacity';
+  'nodrag nopan pointer-events-auto absolute w-4 h-4 z-30 flex items-center justify-center transition-opacity';
 
 export const ResizeHandles: React.FC<ResizeHandlesProps> = ({
   isSelected,
@@ -276,22 +276,22 @@ export const ResizeHandles: React.FC<ResizeHandlesProps> = ({
       <div
         data-testid={`${testIdPrefix}-resize-n`}
         onMouseDown={(e) => onResizeMouseDown(e, 'n')}
-        className="nodrag nopan absolute -top-1.5 left-3 right-3 h-3 cursor-ns-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
+        className="nodrag nopan pointer-events-auto absolute -top-1.5 left-3 right-3 h-3 cursor-ns-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
       />
       <div
         data-testid={`${testIdPrefix}-resize-s`}
         onMouseDown={(e) => onResizeMouseDown(e, 's')}
-        className="nodrag nopan absolute -bottom-1.5 left-3 right-3 h-3 cursor-ns-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
+        className="nodrag nopan pointer-events-auto absolute -bottom-1.5 left-3 right-3 h-3 cursor-ns-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
       />
       <div
         data-testid={`${testIdPrefix}-resize-w`}
         onMouseDown={(e) => onResizeMouseDown(e, 'w')}
-        className="nodrag nopan absolute -left-1.5 top-3 bottom-3 w-3 cursor-ew-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
+        className="nodrag nopan pointer-events-auto absolute -left-1.5 top-3 bottom-3 w-3 cursor-ew-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
       />
       <div
         data-testid={`${testIdPrefix}-resize-e`}
         onMouseDown={(e) => onResizeMouseDown(e, 'e')}
-        className="nodrag nopan absolute -right-1.5 top-3 bottom-3 w-3 cursor-ew-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
+        className="nodrag nopan pointer-events-auto absolute -right-1.5 top-3 bottom-3 w-3 cursor-ew-resize z-20 rounded-full hover:bg-cyan-400/30 transition-colors"
       />
 
       {/* 4 Corner Resize Handles */}

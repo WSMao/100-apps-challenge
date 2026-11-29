@@ -55,6 +55,8 @@ export interface ProjectState {
   selectedEdgeIds: string[];
   focusedDiagramId: string | null;
   hoveredNodeId: string | null;
+  hoveredGroupId: string | null;
+  editingGroupId: string | null;
   editingNodeId: string | null;
   editingInitialValue: string | null;
   isDragging: boolean;
@@ -113,6 +115,7 @@ export interface ProjectActions {
   onEdgesChange: (changes: EdgeChange<Edge>[]) => void;
   onConnect: (connection: Connection) => void;
   deleteNodes: (ids: string[]) => void;
+  deleteFrameWithContent: (frameId: string) => void;
   deleteEdges: (ids: string[]) => void;
   deletePage: (pageId: string) => void;
   hidePage: (pageId: string) => void;
@@ -127,6 +130,8 @@ export interface ProjectActions {
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
   setHoveredNodeId: (id: string | null) => void;
+  setHoveredGroupId: (groupId: string | null) => void;
+  setEditingGroupId: (groupId: string | null) => void;
   setAlignmentGuides: (guides: AlignmentGuide[]) => void;
   clearAlignmentGuides: () => void;
   alignSelectedNodes: (action: AlignmentActionType) => void;
