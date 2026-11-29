@@ -41,6 +41,7 @@ export interface SnapOptions {
   gridSize?: number;
   snapToGrid?: boolean;
   snapToObjects?: boolean;
+  maxSnapDistance?: number;
 }
 
 export interface DragSnapResult {
@@ -194,6 +195,20 @@ interface AxisCandidate {
   rect: SnapRect;
 }
 
+function isWithinPerpendicularDistance(
+  a: SnapRect,
+  b: SnapRect,
+  axis: 'x' | 'y',
+  maxDistance: number
+): boolean {
+  if (axis === 'x') {
+    const yGap = Math.max(0, b.y - (a.y + a.height), a.y - (b.y + b.height));
+    return yGap <= maxDistance;
+  }
+  const xGap = Math.max(0, b.x - (a.x + a.width), a.x - (b.x + b.width));
+  return xGap <= maxDistance;
+}
+
 function getAxisCandidates(rects: SnapRect[], axis: 'x' | 'y'): AxisCandidate[] {
   const candidates: AxisCandidate[] = [];
   for (const r of rects) {
@@ -255,9 +270,17 @@ export function computeDragSnap(
   const gridSize = options.gridSize ?? 16;
   const snapToGrid = options.snapToGrid ?? true;
   const snapToObjects = options.snapToObjects ?? true;
+  const maxSnapDistance = options.maxSnapDistance ?? 400;
 
   let nextX = activeRect.x;
   let nextY = activeRect.y;
+
+  const nearbyXRects = snapToObjects
+    ? otherRects.filter((r) => isWithinPerpendicularDistance(activeRect, r, 'x', maxSnapDistance))
+    : [];
+  const nearbyYRects = snapToObjects
+    ? otherRects.filter((r) => isWithinPerpendicularDistance(activeRect, r, 'y', maxSnapDistance))
+    : [];
 
   const xMatch = snapToObjects
     ? findBestAxisSnap(
@@ -266,7 +289,7 @@ export function computeDragSnap(
           { value: activeRect.x + activeRect.width / 2, offset: activeRect.width / 2, kind: 'center' },
           { value: activeRect.x + activeRect.width, offset: activeRect.width, kind: 'edge' },
         ],
-        getAxisCandidates(otherRects, 'x'),
+        getAxisCandidates(nearbyXRects, 'x'),
         threshold
       )
     : null;
@@ -284,7 +307,7 @@ export function computeDragSnap(
           { value: activeRect.y + activeRect.height / 2, offset: activeRect.height / 2, kind: 'center' },
           { value: activeRect.y + activeRect.height, offset: activeRect.height, kind: 'edge' },
         ],
-        getAxisCandidates(otherRects, 'y'),
+        getAxisCandidates(nearbyYRects, 'y'),
         threshold
       )
     : null;
@@ -343,6 +366,7 @@ export function computeResizeSnap(
   const gridSize = options.gridSize ?? 16;
   const snapToGrid = options.snapToGrid ?? true;
   const snapToObjects = options.snapToObjects ?? true;
+  const maxSnapDistance = options.maxSnapDistance ?? 400;
   const minW = constraints.minWidth ?? 60;
   const minH = constraints.minHeight ?? 36;
   const maxW = constraints.maxWidth ?? 4000;
@@ -351,8 +375,15 @@ export function computeResizeSnap(
   let { x, y, width, height } = proposedBounds;
   const guides: AlignmentGuide[] = [];
 
-  const xCandidates = snapToObjects ? getAxisCandidates(otherRects, 'x') : [];
-  const yCandidates = snapToObjects ? getAxisCandidates(otherRects, 'y') : [];
+  const nearbyXRects = snapToObjects
+    ? otherRects.filter((r) => isWithinPerpendicularDistance(proposedBounds, r, 'x', maxSnapDistance))
+    : [];
+  const nearbyYRects = snapToObjects
+    ? otherRects.filter((r) => isWithinPerpendicularDistance(proposedBounds, r, 'y', maxSnapDistance))
+    : [];
+
+  const xCandidates = snapToObjects ? getAxisCandidates(nearbyXRects, 'x') : [];
+  const yCandidates = snapToObjects ? getAxisCandidates(nearbyYRects, 'y') : [];
 
   let xMatchRects: SnapRect[] = [];
   let xGuidePos: number | null = null;

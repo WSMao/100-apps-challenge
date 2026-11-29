@@ -230,4 +230,49 @@ describe('Alignment Engine: Live Drag & Resize Auto-Snapping + Guides', () => {
     assert.deepEqual(res.bounds, { x: 53, y: 45, width: 102, height: 83 });
     assert.equal(res.guides.length, 2);
   });
+
+  it('computeDragSnap excludes far-away objects (>400px perpendicular gap) by default', () => {
+    // other is aligned on X (x=105) but 450px below activeRect (active bottom = 40+40=80, other y = 530 -> gap = 450 > 400)
+    const farOther = { id: 'far', x: 105, y: 530, width: 100, height: 60 };
+    const res = computeDragSnap(
+      { x: 102, y: 40, width: 80, height: 40 },
+      [farOther],
+      { snapThreshold: 6, snapToGrid: false }
+    );
+
+    assert.equal(res.x, 102);
+    assert.equal(res.y, 40);
+    assert.deepEqual(res.guides, []);
+  });
+
+  it('computeDragSnap includes nearby objects (<=400px perpendicular gap) and leaves exact coords when snapToGrid=false', () => {
+    // other is aligned on X (x=105) and 400px below activeRect (active bottom = 80, other y = 480 -> gap = 400 <= 400)
+    const nearOther = { id: 'near', x: 105, y: 480, width: 100, height: 60 };
+    const res = computeDragSnap(
+      { x: 102, y: 40, width: 80, height: 40 },
+      [nearOther],
+      { snapThreshold: 6, snapToGrid: false }
+    );
+
+    assert.equal(res.x, 105);
+    // y=40 stays exact (not snapped to grid)
+    assert.equal(res.y, 40);
+    assert.equal(res.guides.length, 1);
+    assert.equal(res.guides[0].orientation, 'vertical');
+  });
+
+  it('computeResizeSnap excludes far-away objects (>400px perpendicular gap) by default', () => {
+    const farOther = { id: 'far', x: 305, y: 700, width: 100, height: 60 };
+    // proposed bottom = 100 + 113 = 213; yGap = 700 - 213 = 487 > 400
+    const res = computeResizeSnap(
+      { x: 100, y: 100, width: 202, height: 113 },
+      'se',
+      [farOther],
+      { minWidth: 60, minHeight: 36 },
+      { snapThreshold: 6, snapToGrid: false }
+    );
+
+    assert.deepEqual(res.bounds, { x: 100, y: 100, width: 202, height: 113 });
+    assert.deepEqual(res.guides, []);
+  });
 });

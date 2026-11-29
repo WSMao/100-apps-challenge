@@ -369,6 +369,13 @@ export function navigateSelectionDirectionally(arrowKey: 'ArrowUp' | 'ArrowDown'
 
   if (bestNodeId) {
     state.setSelectedNodes([bestNodeId]);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('creative-neuro:ensure-node-visible', {
+          detail: { nodeId: bestNodeId },
+        })
+      );
+    }
     return bestNodeId;
   }
   return null;
@@ -485,6 +492,32 @@ export function handleGlobalKeyDown(e: {
         }
       }
       return true;
+    }
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      if (state.selectedNodeIds.length > 0) {
+        e.preventDefault?.();
+        const step = e.shiftKey ? 10 : 1;
+        const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+        const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+        const movableIds = state.selectedNodeIds.filter((id) => {
+          const n = state.nodes[id];
+          return n && !(n.locked || n.data?.locked);
+        });
+        if (movableIds.length > 0) {
+          useProjectStore.setState((s) => {
+            for (const id of movableIds) {
+              const node = s.nodes[id];
+              if (node) {
+                node.position = {
+                  x: node.position.x + dx,
+                  y: node.position.y + dy,
+                };
+              }
+            }
+          });
+        }
+        return true;
+      }
     }
   }
 

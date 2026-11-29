@@ -27,10 +27,10 @@ import {
   AlignCenterHorizontal,
   AlignRight,
   AlignStartHorizontal,
+  AlignStartVertical,
   AlignCenterVertical,
   AlignEndHorizontal,
-  AlignHorizontalDistributeCenter,
-  AlignVerticalDistributeCenter,
+  AlignEndVertical,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import type { NeuroNode, ShapeType, NodeStyle } from '../../types/index.ts';
@@ -80,6 +80,38 @@ const TEXT_ALIGN_OPTIONS: { value: 'left' | 'center' | 'right'; label: string; i
   { value: 'center', label: 'Align Center', icon: AlignCenter },
   { value: 'right', label: 'Align Right', icon: AlignRight },
 ];
+
+const DistributeHorizontalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <line x1="5" y1="4" x2="5" y2="20" />
+    <line x1="12" y1="4" x2="12" y2="20" />
+    <line x1="19" y1="4" x2="19" y2="20" />
+  </svg>
+);
+
+const DistributeVerticalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <line x1="4" y1="5" x2="20" y2="5" />
+    <line x1="4" y1="12" x2="20" y2="12" />
+    <line x1="4" y1="19" x2="20" y2="19" />
+  </svg>
+);
 
 const OPACITY_PRESETS = [0.25, 0.5, 0.75, 1];
 
@@ -597,7 +629,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             }`}
             data-testid="action-align-menu"
           >
-            <AlignLeft className="w-3.5 h-3.5 text-cyan-500" />
+            <AlignStartVertical className="w-3.5 h-3.5 text-cyan-500" />
             <span className="text-[11px] font-medium">Align</span>
           </button>
           {openMenu === 'align' && (
@@ -613,9 +645,9 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
               <div className="grid grid-cols-3 gap-1">
                 {(
                   [
-                    { action: 'align-left', label: 'Align Left', icon: AlignLeft },
-                    { action: 'align-center-h', label: 'Align Center H', icon: AlignCenterHorizontal },
-                    { action: 'align-right', label: 'Align Right', icon: AlignRight },
+                    { action: 'align-left', label: 'Align Left', icon: AlignStartVertical },
+                    { action: 'align-center-h', label: 'Align Center H', icon: AlignCenterVertical },
+                    { action: 'align-right', label: 'Align Right', icon: AlignEndVertical },
                   ] as const
                 ).map(({ action, label, icon: Icon }) => (
                   <button
@@ -642,7 +674,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 {(
                   [
                     { action: 'align-top', label: 'Align Top', icon: AlignStartHorizontal },
-                    { action: 'align-center-v', label: 'Align Center V', icon: AlignCenterVertical },
+                    { action: 'align-center-v', label: 'Align Center V', icon: AlignCenterHorizontal },
                     { action: 'align-bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
                   ] as const
                 ).map(({ action, label, icon: Icon }) => (
@@ -681,7 +713,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                         isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
                       }`}
                     >
-                      <AlignHorizontalDistributeCenter className="w-3.5 h-3.5" />
+                      <DistributeHorizontalIcon className="w-3.5 h-3.5" />
                       <span>Horiz</span>
                     </button>
                     <button
@@ -696,7 +728,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                         isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
                       }`}
                     >
-                      <AlignVerticalDistributeCenter className="w-3.5 h-3.5" />
+                      <DistributeVerticalIcon className="w-3.5 h-3.5" />
                       <span>Vert</span>
                     </button>
                   </div>

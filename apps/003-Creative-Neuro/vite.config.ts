@@ -44,6 +44,7 @@ export default defineConfig({
       'tests/imageAssetResizeDblClick.test.ts',
       'tests/mindmapMode.test.ts',
       'tests/alignmentGuides.test.ts',
+      'tests/shortcutsNudgeAndOptDrag.test.ts',
     ],
   },
 });

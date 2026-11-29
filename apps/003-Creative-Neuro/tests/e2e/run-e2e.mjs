@@ -2061,6 +2061,7 @@ async function runE2EScenario() {
     await runStep23ThemeAndLogoDropdown(pageSend);
     await runStep24DiagramInlineAndAtomicUndo(pageSend);
     await runStep25FrameAndGroupFeedback(pageSend);
+    await runStep26Pr49Feedback(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');
@@ -2547,6 +2548,256 @@ async function runStep25FrameAndGroupFeedback(pageSend) {
     throw new Error(`DiagramNode in-group double-click should enter editingGroupId without opening FocusDiagramModal, got ${JSON.stringify(dig)}`);
   }
   console.log('  ✓ Group improvements verified (no pills, hover preview, immediate click-drag, dblclick in-group edit + DiagramNode + Escape)');
+}
+
+async function runStep26Pr49Feedback(pageSend) {
+  console.log('\n[E2E Step 26] Testing PR #49 Feedback (Replace Image URL, Arrow Auto-Pan, Opt+Drag+Shift, Cmd Snap Bypass):');
+
+  const setupRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.resetToSeed();
+        await sleep(120);
+        const s1 = window.__CREATIVE_NEURO_STORE__.getState();
+        const pid = s1.addPage('E2E Step 26');
+        s1.setActivePage(pid);
+        await sleep(120);
+
+        const s2 = window.__CREATIVE_NEURO_STORE__.getState();
+        const imgId = s2.addNode({
+          type: 'image',
+          position: { x: 100, y: 100 },
+          width: 160,
+          height: 120,
+          data: { label: 'Old Image', assetId: 'dummy-asset' },
+        });
+        const farId = s2.addNode({
+          type: 'shape',
+          position: { x: 2400, y: 100 },
+          width: 160,
+          height: 60,
+          data: { label: 'Far Right Node' },
+        });
+        const anchorId = s2.addNode({
+          type: 'shape',
+          position: { x: 300, y: 600 },
+          width: 120,
+          height: 60,
+          locked: true,
+          data: { label: 'Snap Anchor', locked: true },
+        });
+        const dragId = s2.addNode({
+          type: 'shape',
+          position: { x: 100, y: 600 },
+          width: 120,
+          height: 60,
+          data: { label: 'Drag Node' },
+        });
+        s2.setSelectedNodes([imgId]);
+        await sleep(200);
+        return { imgId, farId, anchorId, dragId };
+      })()
+    `,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  const ids = setupRes.result?.result?.value;
+
+  // 1. Right-click ImageNode -> Replace Image URL
+  const imgCenterRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const el = document.querySelector(".react-flow__node[data-id='${ids.imgId}']");
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const ic = imgCenterRes.result?.result?.value;
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: ic.x, y: ic.y, button: 'right', buttons: 2, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ic.x, y: ic.y, button: 'right', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const replaceUrlCheck = await pageSend('Runtime.evaluate', {
+    expression: `
+      (async () => {
+        const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+        const hasFileBtn = Boolean(document.querySelector("[data-testid='context-replace-image-file']"));
+        const urlBtn = document.querySelector("[data-testid='context-replace-image-url']");
+        if (!hasFileBtn || !urlBtn) throw new Error('Replace Image menu items missing');
+        urlBtn.click();
+        await sleep(100);
+        const input = document.querySelector("[data-testid='context-replace-image-url-input']");
+        const applyBtn = document.querySelector("[data-testid='context-replace-image-url-apply']");
+        if (!input || !applyBtn) throw new Error('Replace Image URL input/apply missing');
+        const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        setter.call(input, 'https://example.com/replaced.png');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        await sleep(50);
+        applyBtn.click();
+        await sleep(100);
+        const n = window.__CREATIVE_NEURO_STORE__.getState().nodes['${ids.imgId}'];
+        return { src: n?.data?.src, assetId: n?.data?.assetId };
+      })()
+    `,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  const ruc = replaceUrlCheck.result?.result?.value;
+  if (ruc?.src !== 'https://example.com/replaced.png' || ruc?.assetId !== undefined) {
+    throw new Error(`Replace Image URL failed: ${JSON.stringify(ruc)}`);
+  }
+
+  // 2. Arrow navigation viewport auto-pan to far node
+  const panBeforeRes = await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector('.react-flow__viewport')?.style?.transform || ''`,
+    returnByValue: true,
+  });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight' });
+  await new Promise((r) => setTimeout(r, 350));
+
+  const panAfterRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const farEl = document.querySelector(".react-flow__node[data-id='${ids.farId}']");
+        const r = farEl?.getBoundingClientRect();
+        return {
+          selected: s.selectedNodeIds,
+          transform: document.querySelector('.react-flow__viewport')?.style?.transform || '',
+          farRight: r ? r.right : null,
+          winW: window.innerWidth,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const pa = panAfterRes.result?.result?.value;
+  if (
+    pa?.selected?.[0] !== ids.farId ||
+    pa?.transform === panBeforeRes.result?.result?.value ||
+    pa?.farRight > pa?.winW
+  ) {
+    throw new Error(`Arrow navigation auto-pan failed: before=${panBeforeRes.result?.result?.value} after=${JSON.stringify(pa)}`);
+  }
+
+  // Fit view back for drag tests
+  await pageSend('Runtime.evaluate', {
+    expression: `
+      (async () => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.deleteNodes(['${ids.farId}']);
+        document.querySelector("[data-testid='canvas-fit-view']")?.click();
+      })()
+    `,
+  });
+  await new Promise((r) => setTimeout(r, 350));
+
+  // 3. Opt + Drag + Shift axis lock
+  const dragCenterRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const el = document.querySelector(".react-flow__node[data-id='${ids.dragId}']");
+        const r = el.getBoundingClientRect();
+        return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const dc = dragCenterRes.result?.result?.value;
+  // modifiers: 9 = Alt (1) + Shift (8)
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Alt', code: 'AltLeft', modifiers: 1 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', modifiers: 9 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dc.x, y: dc.y, button: 'none', buttons: 0, modifiers: 9 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: dc.x, y: dc.y, button: 'left', buttons: 1, clickCount: 1, modifiers: 9 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: dc.x + 4, y: dc.y + 1, button: 'left', buttons: 1, modifiers: 9 });
+  await new Promise((r) => setTimeout(r, 30));
+  for (let i = 1; i <= 8; i++) {
+    const mx = Math.round(dc.x + 4 + (76 * i) / 8);
+    const my = Math.round(dc.y + 1 + (17 * i) / 8);
+    await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx, y: my, button: 'left', buttons: 1, modifiers: 9 });
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: dc.x + 80, y: dc.y + 18, button: 'left', buttons: 0, clickCount: 1, modifiers: 9 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', modifiers: 1 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Alt', code: 'AltLeft', modifiers: 0 });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const optDragRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const orig = s.nodes['${ids.dragId}'];
+        const dupId = s.selectedNodeIds[0];
+        const dup = dupId ? s.nodes[dupId] : null;
+        return {
+          origPos: orig?.position,
+          dupId,
+          dupPos: dup?.position,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const odr = optDragRes.result?.result?.value;
+  if (
+    odr?.origPos?.x !== 100 ||
+    odr?.origPos?.y !== 600 ||
+    !odr?.dupId ||
+    odr?.dupId === ids.dragId ||
+    odr?.dupPos?.x <= 120 ||
+    odr?.dupPos?.y !== 600
+  ) {
+    throw new Error(`Opt+Drag+Shift failed: ${JSON.stringify(odr)}`);
+  }
+
+  // 4. Cmd (Meta) bypasses auto-snap during drag
+  const dragEl2Res = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const el = document.querySelector(".react-flow__node[data-id='${ids.dragId}']");
+        const r = el.getBoundingClientRect();
+        const anchorEl = document.querySelector(".react-flow__node[data-id='${ids.anchorId}']");
+        const ar = anchorEl.getBoundingClientRect();
+        return {
+          x: Math.round(r.left + r.width / 2),
+          y: Math.round(r.top + r.height / 2),
+          targetX: Math.round(ar.left + r.width / 2) + 2,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const d2 = dragEl2Res.result?.result?.value;
+  // modifiers: 4 = Meta
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Meta', code: 'MetaLeft', modifiers: 4 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: d2.x, y: d2.y, button: 'none', buttons: 0, modifiers: 4 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: d2.x, y: d2.y, button: 'left', buttons: 1, clickCount: 1, modifiers: 4 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: d2.x + 4, y: d2.y, button: 'left', buttons: 1, modifiers: 4 });
+  await new Promise((r) => setTimeout(r, 30));
+  for (let i = 1; i <= 8; i++) {
+    const mx = Math.round(d2.x + 4 + ((d2.targetX - (d2.x + 4)) * i) / 8);
+    await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: mx, y: d2.y, button: 'left', buttons: 1, modifiers: 4 });
+    await new Promise((r) => setTimeout(r, 25));
+  }
+
+  const metaGuidesCount = await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().alignmentGuides.length`,
+    returnByValue: true,
+  });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: d2.targetX, y: d2.y, button: 'left', buttons: 0, clickCount: 1, modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Meta', code: 'MetaLeft', modifiers: 0 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  if (metaGuidesCount.result?.result?.value !== 0) {
+    throw new Error(`Expected Cmd/Meta to bypass auto-snap and clear guides, got ${metaGuidesCount.result?.result?.value}`);
+  }
+
+  console.log('  ✓ PR #49 E2E verified (Replace Image URL, Arrow Auto-Pan, Opt+Drag+Shift, Cmd Snap Bypass)');
 }
 
 runE2EScenario().catch((err) => {

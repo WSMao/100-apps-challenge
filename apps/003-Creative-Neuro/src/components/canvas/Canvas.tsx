@@ -52,7 +52,10 @@ import {
   type BoundingRect,
 } from '../../engine/index.ts';
 import { useCanvasGestures, type ContextMenuState } from './hooks/useCanvasGestures.ts';
-import { useDragCoordinator } from './hooks/useDragCoordinator.ts';
+import {
+  useDragCoordinator,
+  constrainDeltaToDominantAxis,
+} from './hooks/useDragCoordinator.ts';
 import { useSelectionSync } from './hooks/useSelectionSync.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
@@ -237,6 +240,114 @@ export function CanvasContent() {
   } = useReactFlow();
 
   const lastDoubleClickSpawnRef = useRef<number>(0);
+  const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const isMetaPressedRef = useRef(false);
+  const isShiftPressedRef = useRef(false);
+  const lastSnappedPosRef = useRef<Map<string, Point>>(new Map());
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Meta' || e.metaKey) isMetaPressedRef.current = true;
+      if (e.key === 'Shift' || e.shiftKey) isShiftPressedRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      isMetaPressedRef.current = Boolean(e.metaKey);
+      isShiftPressedRef.current = Boolean(e.shiftKey);
+    };
+    const onPointer = (e: PointerEvent) => {
+      isMetaPressedRef.current = Boolean(e.metaKey);
+      isShiftPressedRef.current = Boolean(e.shiftKey);
+    };
+    const onBlur = () => {
+      isMetaPressedRef.current = false;
+      isShiftPressedRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('pointermove', onPointer);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('pointermove', onPointer);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    const handleEnsureVisible = (event: Event) => {
+      const customEvent = event as CustomEvent<{ nodeId?: string }>;
+      const nodeId = customEvent.detail?.nodeId;
+      if (!nodeId) return;
+      const container = canvasContainerRef.current;
+      if (!container) return;
+
+      const store = useProjectStore.getState();
+      const targetNode = store.nodes[nodeId];
+      if (!targetNode) return;
+
+      const activePage = store.pages[store.activePageId];
+      const pageNodes = activePage
+        ? activePage.nodeIds.map((id) => store.nodes[id]).filter((n): n is NeuroNode => Boolean(n))
+        : Object.values(store.nodes);
+      const nodeMap = new Map(pageNodes.map((n) => [n.id, n]));
+      const absPos = resolveNodeAbsolutePosition(targetNode, nodeMap);
+      const w = targetNode.width ?? targetNode.measured?.width ?? 160;
+      const h = targetNode.height ?? targetNode.measured?.height ?? 60;
+
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const vp = getViewport();
+      const margin = 60;
+      const screenLeft = absPos.x * vp.zoom + vp.x;
+      const screenRight = (absPos.x + w) * vp.zoom + vp.x;
+      const screenTop = absPos.y * vp.zoom + vp.y;
+      const screenBottom = (absPos.y + h) * vp.zoom + vp.y;
+
+      let nextX = vp.x;
+      let nextY = vp.y;
+
+      if (screenLeft < margin) {
+        nextX += margin - screenLeft;
+      } else if (screenRight > rect.width - margin) {
+        nextX -= screenRight - (rect.width - margin);
+      }
+
+      if (screenTop < margin) {
+        nextY += margin - screenTop;
+      } else if (screenBottom > rect.height - margin) {
+        nextY -= screenBottom - (rect.height - margin);
+      }
+
+      if (nextX !== vp.x || nextY !== vp.y) {
+        const startX = vp.x;
+        const startY = vp.y;
+        const duration = 180;
+        const startTime = performance.now();
+        const step = (now: number) => {
+          const t = Math.min(1, (now - startTime) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          setViewport({
+            x: startX + (nextX - startX) * eased,
+            y: startY + (nextY - startY) * eased,
+            zoom: vp.zoom,
+          });
+          if (t < 1) {
+            requestAnimationFrame(step);
+          }
+        };
+        requestAnimationFrame(step);
+      }
+    };
+
+    window.addEventListener('creative-neuro:ensure-node-visible', handleEnsureVisible);
+    return () => {
+      window.removeEventListener('creative-neuro:ensure-node-visible', handleEnsureVisible);
+    };
+  }, [getViewport, setViewport]);
 
   // Shared helper to spawn a floating node centered at client coordinates (OP-06)
   const spawnFloatingNodeAtClientPos = useCallback(
@@ -277,7 +388,20 @@ export function CanvasContent() {
     isDark,
   });
 
-  const { handleNodeDragStart, handleNodeDragStop } = useDragCoordinator();
+  const {
+    handleNodeDragStart,
+    handleNodeDragStop: rawHandleNodeDragStop,
+    optDragMapRef,
+    dragStartPositionsRef,
+  } = useDragCoordinator();
+
+  const handleNodeDragStop: OnNodeDrag = useCallback(
+    (event, node, nodesList) => {
+      lastSnappedPosRef.current.clear();
+      rawHandleNodeDragStop(event, node, nodesList);
+    },
+    [rawHandleNodeDragStop]
+  );
 
   const {
     onReconnectStart,
@@ -587,12 +711,44 @@ export function CanvasContent() {
       const nonSelectChanges = changes.filter((c) => c.type !== 'select');
       if (nonSelectChanges.length === 0) return;
 
-      const draggingPosChanges = nonSelectChanges.filter(
+      const activeOptMap = optDragMapRef.current;
+      let finalChanges = nonSelectChanges.map((c) => {
+        if (c.type === 'position' && activeOptMap && activeOptMap[c.id]) {
+          return { ...c, id: activeOptMap[c.id] };
+        }
+        return c;
+      });
+
+      let lockedAxis: 'x' | 'y' | null = null;
+      if (isShiftPressedRef.current) {
+        finalChanges = finalChanges.map((c) => {
+          if (c.type === 'position' && c.dragging && c.position) {
+            const startPos = dragStartPositionsRef.current.get(c.id);
+            if (startPos) {
+              const rawDx = c.position.x - startPos.x;
+              const rawDy = c.position.y - startPos.y;
+              const constrained = constrainDeltaToDominantAxis(rawDx, rawDy);
+              if (!lockedAxis) {
+                lockedAxis = Math.abs(rawDx) >= Math.abs(rawDy) ? 'y' : 'x';
+              }
+              return {
+                ...c,
+                position: {
+                  x: startPos.x + constrained.dx,
+                  y: startPos.y + constrained.dy,
+                },
+              };
+            }
+          }
+          return c;
+        });
+      }
+
+      const draggingPosChanges = finalChanges.filter(
         (c): c is Extract<NodeChange, { type: 'position' }> =>
           c.type === 'position' && Boolean(c.dragging) && Boolean(c.position)
       );
 
-      let finalChanges = nonSelectChanges;
       if (draggingPosChanges.length > 0) {
         const store = useProjectStore.getState();
         const activePage = store.pages[store.activePageId];
@@ -635,7 +791,13 @@ export function CanvasContent() {
         const primaryChange = draggingPosChanges[0];
         const primaryNode = store.nodes[primaryChange.id];
 
-        if (primaryNode && primaryChange.position && !(primaryNode.locked || primaryNode.data?.locked)) {
+        if (isMetaPressedRef.current) {
+          store.setAlignmentGuides([]);
+        } else if (
+          primaryNode &&
+          primaryChange.position &&
+          !(primaryNode.locked || primaryNode.data?.locked)
+        ) {
           const parent = primaryNode.parentId ? store.nodes[primaryNode.parentId] : null;
           const absX = parent ? parent.position.x + primaryChange.position.x : primaryChange.position.x;
           const absY = parent ? parent.position.y + primaryChange.position.y : primaryChange.position.y;
@@ -660,10 +822,18 @@ export function CanvasContent() {
           const snap = computeDragSnap(
             { id: primaryNode.id, x: absX, y: absY, width: w, height: h },
             otherRects,
-            { snapThreshold: 6, gridSize: SNAP_GRID[0] }
+            { snapThreshold: 6, gridSize: SNAP_GRID[0], snapToGrid: false }
           );
-          const dx = snap.x - absX;
-          const dy = snap.y - absY;
+          let dx = snap.x - absX;
+          let dy = snap.y - absY;
+          let guides = snap.guides;
+          if (lockedAxis === 'x') {
+            dx = 0;
+            guides = guides.filter((g) => g.orientation !== 'vertical');
+          } else if (lockedAxis === 'y') {
+            dy = 0;
+            guides = guides.filter((g) => g.orientation !== 'horizontal');
+          }
 
           if (dx !== 0 || dy !== 0) {
             finalChanges = finalChanges.map((c) => {
@@ -679,13 +849,35 @@ export function CanvasContent() {
               return c;
             });
           }
-          store.setAlignmentGuides(snap.guides);
+          store.setAlignmentGuides(guides);
         }
+
+        // Record last snapped positions per node ID for WYSIWYG release
+        for (const c of finalChanges) {
+          if (c.type === 'position' && c.dragging && c.position) {
+            lastSnappedPosRef.current.set(c.id, { x: c.position.x, y: c.position.y });
+          }
+        }
+      } else {
+        // Handle release (dragging: false): apply last snapped position so mouseup never jumps
+        finalChanges = finalChanges.map((c) => {
+          if (c.type === 'position' && c.dragging === false) {
+            const lastPos = lastSnappedPosRef.current.get(c.id);
+            if (lastPos) {
+              lastSnappedPosRef.current.delete(c.id);
+              return {
+                ...c,
+                position: { x: lastPos.x, y: lastPos.y },
+              };
+            }
+          }
+          return c;
+        });
       }
 
       (onNodesChange as unknown as (changes: NodeChange[]) => void)(finalChanges);
     },
-    [onNodesChange]
+    [onNodesChange, optDragMapRef, dragStartPositionsRef]
   );
 
   const handleEdgesChange = useCallback(
@@ -873,6 +1065,7 @@ export function CanvasContent() {
 
   return (
     <div
+      ref={canvasContainerRef}
       className={`w-full h-full relative overflow-hidden select-none transition-colors duration-200 ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}

@@ -1,17 +1,23 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Square,
   Plus,
   Trash2,
-  Copy,
   ArrowUp,
   ArrowDown,
-  Maximize2,
-  Minimize2,
   FileCode2,
+  Upload,
+  Link2,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
+import { saveAsset } from '../../db/index.ts';
+import {
+  cacheAssetPreviewUrl,
+  isImageFile,
+  isImageUrlCandidate,
+  measureImageBlobDimensions,
+} from '../../utils/imageImport.ts';
 
 interface ContextMenuProps {
   x: number;
@@ -36,11 +42,78 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const bringToFront = useProjectStore((s) => s.bringToFront);
   const sendToBack = useProjectStore((s) => s.sendToBack);
   const groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
+  const updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const projectId = useProjectStore((s) => s.project.id);
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const themeMode = useProjectStore((s) => s.themeMode);
   const targetNode = useProjectStore((s) => (targetNodeId ? s.nodes[targetNodeId] : null));
 
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [showUrlInput, setShowUrlInput] = useState(false);
+  const [urlInput, setUrlInput] = useState(targetNode?.data?.src || '');
+  const [urlError, setUrlError] = useState(false);
+
   const isDark = themeMode === 'dark';
+
+  const handleReplaceImageFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !targetNode || !isImageFile(file)) return;
+    const dims = await measureImageBlobDimensions(file);
+    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await saveAsset({
+      id: assetId,
+      projectId,
+      mimeType: file.type || 'image/png',
+      blob: file,
+      fileName: file.name,
+      width: dims.width,
+      height: dims.height,
+      createdAt: Date.now(),
+    });
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
+    }
+    updateNodeData(targetNode.id, {
+      assetId,
+      src: undefined,
+      label: file.name || 'Image',
+      fileName: file.name,
+      naturalWidth: dims.width,
+      naturalHeight: dims.height,
+    });
+    if (dims.width > 0 && dims.height > 0) {
+      const currentW = targetNode.width ?? 240;
+      const nextH = Math.max(48, Math.round(currentW * (dims.height / dims.width)));
+      useProjectStore.setState((s) => {
+        const n = s.nodes[targetNode.id];
+        if (n) {
+          n.width = currentW;
+          n.height = nextH;
+        }
+      });
+    }
+    onClose();
+  };
+
+  const handleApplyReplaceUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!targetNode) return;
+    if (!isImageUrlCandidate(urlInput)) {
+      setUrlError(true);
+      return;
+    }
+    const trimmed = urlInput.trim();
+    const labelFromUrl = trimmed.startsWith('data:')
+      ? 'Image'
+      : trimmed.split('/').pop()?.split('?')[0] || 'Image';
+    updateNodeData(targetNode.id, {
+      src: trimmed,
+      assetId: undefined,
+      label: labelFromUrl,
+    });
+    onClose();
+  };
 
   return (
     <div
@@ -140,6 +213,78 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <span>Group Selected</span>
                 <kbd className="ml-auto text-[10px] opacity-60">⌘G</kbd>
               </button>
+            )}
+
+            {targetNode.type === 'image' && (
+              <>
+                <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  data-testid="context-replace-image-file-input"
+                  onChange={handleReplaceImageFile}
+                />
+                <button
+                  type="button"
+                  onClick={() => fileInputRef.current?.click()}
+                  data-testid="context-replace-image-file"
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  <Upload className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>Replace Image File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowUrlInput((prev) => !prev);
+                    setUrlError(false);
+                  }}
+                  data-testid="context-replace-image-url"
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  <Link2 className="w-3.5 h-3.5 text-indigo-400" />
+                  <span>Replace Image URL</span>
+                </button>
+                {showUrlInput && (
+                  <form
+                    onSubmit={handleApplyReplaceUrl}
+                    onClick={(e) => e.stopPropagation()}
+                    className="px-3 py-1.5 flex items-center gap-1"
+                  >
+                    <input
+                      type="text"
+                      value={urlInput}
+                      onChange={(e) => {
+                        setUrlInput(e.target.value);
+                        setUrlError(false);
+                      }}
+                      placeholder="https://..."
+                      autoFocus
+                      data-testid="context-replace-image-url-input"
+                      className={`w-36 px-2 py-1 rounded border text-[11px] outline-none ${
+                        urlError
+                          ? 'border-rose-500'
+                          : isDark
+                          ? 'bg-slate-800 border-slate-700 text-slate-100'
+                          : 'bg-slate-50 border-slate-300 text-slate-800'
+                      }`}
+                    />
+                    <button
+                      type="submit"
+                      data-testid="context-replace-image-url-apply"
+                      className="px-2 py-1 rounded bg-cyan-500 text-slate-950 font-semibold text-[11px] cursor-pointer hover:bg-cyan-400 transition"
+                    >
+                      Apply
+                    </button>
+                  </form>
+                )}
+              </>
             )}
 
             <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
