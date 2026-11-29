@@ -22,7 +22,9 @@ import {
   sampleEdgePolyline,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
+  getNodeEndpoint,
 } from '../../src/engine/index.ts';
+import { createSeedProject } from '../../src/store/seedData.ts';
 import type { LineSegment, NeuroEdge, NeuroNode } from '../../src/types/index.ts';
 
 describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
@@ -331,6 +333,182 @@ describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
 
       const jumpsCollinear = computeJumpArcsForPolyline('e-h', polyH, [{ id: 'e-col', points: polyCollinear }], 6);
       assert.strictEqual(jumpsCollinear.size, 0, 'Collinear overlapping lines must not trigger a jump');
+    });
+
+    it('M4-JUMP-12: does NOT jump for 1-to-3 parent-child smoothstep branching sharing trunk or corners', () => {
+      const parent = { x: 0, y: 100 };
+      const children = [
+        { x: 200, y: 0 },
+        { x: 200, y: 100 }, // collinear middle child
+        { x: 200, y: 200 },
+      ];
+      const polys = children.map((c, idx) => ({
+        id: `e-branch-${idx}`,
+        points: sampleEdgePolyline({
+          p1: parent,
+          p2: c,
+          sourceSide: 'right',
+          targetSide: 'left',
+          routingType: 'smoothstep',
+        }),
+      }));
+
+      for (const p of polys) {
+        const jumps = computeJumpArcsForPolyline(p.id, p.points, polys, 6);
+        assert.strictEqual(
+          jumps.size,
+          0,
+          `Expected 0 jumps for 1-to-3 branch ${p.id}, got ${jumps.size}`
+        );
+      }
+    });
+
+    it('M4-JUMP-13: Page 1 (page-mindmap) seed demo produces zero bogus line jumps while Page 2 preserves real crossing', () => {
+      const seed = createSeedProject();
+
+      const getPolysForPage = (pageId: string) => {
+        const page = seed.pages[pageId];
+        return page.edgeIds.map((eid) => {
+          const e = seed.edges[eid];
+          const src = seed.nodes[e.source];
+          const tgt = seed.nodes[e.target];
+          const p1 = getNodeEndpoint(src, e.sourceHandle, true);
+          const p2 = getNodeEndpoint(tgt, e.targetHandle, false);
+          return {
+            id: e.id,
+            points: sampleEdgePolyline({
+              p1,
+              p2,
+              sourceSide: (e.sourceHandle?.replace('-plus', '') as 'top' | 'right' | 'bottom' | 'left') || 'bottom',
+              targetSide: (e.targetHandle?.replace('-plus', '') as 'top' | 'right' | 'bottom' | 'left') || 'top',
+              routingType: e.data?.routingType || e.type || 'smoothstep',
+            }),
+          };
+        });
+      };
+
+      const page1Polys = getPolysForPage('page-mindmap');
+      for (const p of page1Polys) {
+        const jumps = computeJumpArcsForPolyline(p.id, p.points, page1Polys, 6);
+        assert.strictEqual(
+          jumps.size,
+          0,
+          `Page 1 edge ${p.id} should not have any line jumps`
+        );
+      }
+
+      const page2Polys = getPolysForPage('page-flowchart');
+      const telemetryPoly = page2Polys.find((p) => p.id === 'e-fc-telemetry-jump')!;
+      assert.ok(telemetryPoly);
+      const page2Jumps = computeJumpArcsForPolyline(
+        telemetryPoly.id,
+        telemetryPoly.points,
+        page2Polys,
+        6
+      );
+      assert.ok(page2Jumps.size > 0, 'Page 2 telemetry edge must still jump over vertical spine');
+    });
+
+    it('M4-JUMP-14: rejects non-crossing vertex touches (V-bounce, L-corner touch) while keeping vertex-crossing', () => {
+      // V-bounce on same side of horizontal line (y <= 100)
+      const polyH = [
+        { x: 0, y: 100 },
+        { x: 200, y: 100 },
+      ];
+      const polyBounce = [
+        { x: 50, y: 20 },
+        { x: 100, y: 100 },
+        { x: 150, y: 20 },
+      ];
+      const jumpsBounce = computeJumpArcsForPolyline('e-h', polyH, [{ id: 'e-b', points: polyBounce }], 6);
+      assert.strictEqual(jumpsBounce.size, 0, 'Same-side V-bounce must not trigger a jump');
+
+      // Opposite L-corners touching at (100, 100)
+      const polyL1 = [
+        { x: 0, y: 100 },
+        { x: 100, y: 100 },
+        { x: 100, y: 0 },
+      ];
+      const polyL2 = [
+        { x: 200, y: 100 },
+        { x: 100, y: 100 },
+        { x: 100, y: 200 },
+      ];
+      const jumpsL = computeJumpArcsForPolyline('e-l1', polyL1, [{ id: 'e-l2', points: polyL2 }], 6);
+      assert.strictEqual(jumpsL.size, 0, 'Touching opposite L-corners must not trigger a jump');
+
+      // Genuine crossing right through a polyline vertex at (100, 100)
+      const polyCrossThroughVertex = [
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+        { x: 100, y: 200 },
+      ];
+      const jumpsCross = computeJumpArcsForPolyline(
+        'e-h',
+        polyH,
+        [{ id: 'e-cross', points: polyCrossThroughVertex }],
+        6
+      );
+      assert.ok(jumpsCross.size > 0, 'Genuine crossing through an interior vertex must still trigger a jump');
+    });
+
+    it('M4-JUMP-15: tolerates subpixel (0.5px) handle measurement mismatch on Page 1 1-to-3 branches without bogus jumps', () => {
+      const seed = createSeedProject();
+      const page = seed.pages['page-mindmap'];
+      const exactPolys = page.edgeIds.map((eid) => {
+        const e = seed.edges[eid];
+        const p1 = getNodeEndpoint(seed.nodes[e.source], e.sourceHandle, true);
+        const p2 = getNodeEndpoint(seed.nodes[e.target], e.targetHandle, false);
+        return {
+          id: e.id,
+          points: sampleEdgePolyline({
+            p1,
+            p2,
+            sourceSide: 'right',
+            targetSide: 'left',
+            routingType: 'smoothstep',
+          }),
+        };
+      });
+
+      for (const dx of [-0.5, 0, 0.5]) {
+        for (const dy of [-0.5, 0, 0.5]) {
+          for (const eid of page.edgeIds) {
+            const e = seed.edges[eid];
+            const p1 = getNodeEndpoint(seed.nodes[e.source], e.sourceHandle, true);
+            const p2 = getNodeEndpoint(seed.nodes[e.target], e.targetHandle, false);
+            const shiftedPoly = sampleEdgePolyline({
+              p1: { x: p1.x + dx, y: p1.y + dy },
+              p2: { x: p2.x + dx, y: p2.y + dy },
+              sourceSide: 'right',
+              targetSide: 'left',
+              routingType: 'smoothstep',
+            });
+            const jumps = computeJumpArcsForPolyline(eid, shiftedPoly, exactPolys, 6);
+            assert.strictEqual(
+              jumps.size,
+              0,
+              `Subpixel offset (${dx}, ${dy}) on ${eid} should not produce bogus jumps`
+            );
+          }
+        }
+      }
+    });
+
+    it('M4-JUMP-16: preserves genuine crossing on nearly-straight smoothstep with subpixel jog at midX', () => {
+      const polyH = sampleEdgePolyline({
+        p1: { x: 0, y: 100 },
+        p2: { x: 200, y: 100.5 },
+        sourceSide: 'right',
+        targetSide: 'left',
+        routingType: 'smoothstep',
+      });
+      const polyV = [
+        { x: 100, y: 0 },
+        { x: 100, y: 200 },
+      ];
+      const jumps = computeJumpArcsForPolyline('e-h-jog', polyH, [{ id: 'e-v', points: polyV }], 6);
+      assert.ok(jumps.size > 0, 'Expected genuine crossing over subpixel smoothstep jog at midX to jump');
     });
   });
 });

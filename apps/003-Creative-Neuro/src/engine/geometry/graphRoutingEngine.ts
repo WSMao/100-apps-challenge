@@ -587,6 +587,125 @@ function findSegmentJumpsAgainstOthers(
   return filteredJumps;
 }
 
+function getAdjacentDistinctPoint(
+  points: Point[],
+  startIdx: number,
+  step: -1 | 1,
+  refPt: Point,
+  minDist = 1.0
+): Point | null {
+  for (let idx = startIdx + step; idx >= 0 && idx < points.length; idx += step) {
+    const pt = points[idx];
+    if (Math.hypot(pt.x - refPt.x, pt.y - refPt.y) > minDist) {
+      return pt;
+    }
+  }
+  return null;
+}
+
+/**
+ * Verifies that an intersection at (t, s) between segment (p1->p2) of `polyline`
+ * and segment (q1->q2) of `otherPoints` represents a genuine transverse crossing
+ * rather than a shared trunk, T-junction, collinear branch-off, or non-crossing vertex touch.
+ */
+function isGenuinePolylineCrossing(
+  polyline: Point[],
+  segIdx: number,
+  _p1: Point,
+  u: Point,
+  uLen: number,
+  t: number,
+  otherPoints: Point[],
+  otherSegIdx: number,
+  _q1: Point,
+  v: Point,
+  vLen: number,
+  s: number
+): boolean {
+  const VERTEX_TOL_PX = 1.5;
+  const SIN_EPS = 1e-3;
+  const tTol = Math.min(0.25, Math.max(1e-4, VERTEX_TOL_PX / uLen));
+  const sTol = Math.min(0.25, Math.max(1e-4, VERTEX_TOL_PX / vLen));
+  const tAtStart = t <= tTol;
+  const tAtEnd = t >= 1 - tTol;
+  const sAtStart = s <= sTol;
+  const sAtEnd = s >= 1 - sTol;
+  const tAtBoundary = tAtStart || tAtEnd;
+  const sAtBoundary = sAtStart || sAtEnd;
+
+  // Strictly interior to both segments -> guaranteed transverse crossing
+  if (!tAtBoundary && !sAtBoundary) {
+    return true;
+  }
+
+  // Intersection lands on a vertex of `otherPoints`, strictly interior to `polyline` segment
+  if (!tAtBoundary && sAtBoundary) {
+    const k = sAtStart ? otherSegIdx : otherSegIdx + 1;
+    if (k === 0 || k === otherPoints.length - 1) return false; // T-junction at endpoint
+    const vertex = otherPoints[k];
+    const qPrev = getAdjacentDistinctPoint(otherPoints, k, -1, vertex);
+    const qNext = getAdjacentDistinctPoint(otherPoints, k, 1, vertex);
+    if (!qPrev || !qNext) return false;
+    const lenPrev = Math.hypot(qPrev.x - vertex.x, qPrev.y - vertex.y);
+    const lenNext = Math.hypot(qNext.x - vertex.x, qNext.y - vertex.y);
+    const sinPrev = crossProduct2D(u, { x: qPrev.x - vertex.x, y: qPrev.y - vertex.y }) / (uLen * lenPrev);
+    const sinNext = crossProduct2D(u, { x: qNext.x - vertex.x, y: qNext.y - vertex.y }) / (uLen * lenNext);
+    return (sinPrev > SIN_EPS && sinNext < -SIN_EPS) || (sinPrev < -SIN_EPS && sinNext > SIN_EPS);
+  }
+
+  // Intersection lands on a vertex of `polyline`, strictly interior to `otherPoints` segment
+  if (tAtBoundary && !sAtBoundary) {
+    const m = tAtStart ? segIdx : segIdx + 1;
+    if (m === 0 || m === polyline.length - 1) return false; // T-junction at endpoint
+    const vertex = polyline[m];
+    const pPrev = getAdjacentDistinctPoint(polyline, m, -1, vertex);
+    const pNext = getAdjacentDistinctPoint(polyline, m, 1, vertex);
+    if (!pPrev || !pNext) return false;
+    const lenPrev = Math.hypot(pPrev.x - vertex.x, pPrev.y - vertex.y);
+    const lenNext = Math.hypot(pNext.x - vertex.x, pNext.y - vertex.y);
+    const sinPrev = crossProduct2D(v, { x: pPrev.x - vertex.x, y: pPrev.y - vertex.y }) / (vLen * lenPrev);
+    const sinNext = crossProduct2D(v, { x: pNext.x - vertex.x, y: pNext.y - vertex.y }) / (vLen * lenNext);
+    return (sinPrev > SIN_EPS && sinNext < -SIN_EPS) || (sinPrev < -SIN_EPS && sinNext > SIN_EPS);
+  }
+
+  // Vertex-to-vertex intersection
+  const m = tAtStart ? segIdx : segIdx + 1;
+  const k = sAtStart ? otherSegIdx : otherSegIdx + 1;
+  if (m === 0 || m === polyline.length - 1 || k === 0 || k === otherPoints.length - 1) {
+    return false;
+  }
+
+  const pVertex = polyline[m];
+  const qVertex = otherPoints[k];
+  const pPrev = getAdjacentDistinctPoint(polyline, m, -1, pVertex);
+  const pNext = getAdjacentDistinctPoint(polyline, m, 1, pVertex);
+  const qPrev = getAdjacentDistinctPoint(otherPoints, k, -1, qVertex);
+  const qNext = getAdjacentDistinctPoint(otherPoints, k, 1, qVertex);
+  if (!pPrev || !pNext || !qPrev || !qNext) return false;
+
+  const angA1 = Math.atan2(pPrev.y - pVertex.y, pPrev.x - pVertex.x);
+  const normAngle = (a: number): number => {
+    let d = (a - angA1) % (2 * Math.PI);
+    if (d < 0) d += 2 * Math.PI;
+    return d;
+  };
+  const a2 = normAngle(Math.atan2(pNext.y - pVertex.y, pNext.x - pVertex.x));
+  const b1 = normAngle(Math.atan2(qPrev.y - qVertex.y, qPrev.x - qVertex.x));
+  const b2 = normAngle(Math.atan2(qNext.y - qVertex.y, qNext.x - qVertex.x));
+
+  const ANGLE_EPS = 1e-3;
+  const near = (x: number, target: number): boolean =>
+    Math.abs(x - target) < ANGLE_EPS ||
+    Math.abs(x - target - 2 * Math.PI) < ANGLE_EPS ||
+    Math.abs(x - target + 2 * Math.PI) < ANGLE_EPS;
+
+  if (near(a2, 0) || near(b1, 0) || near(b2, 0) || near(b1, a2) || near(b2, a2)) {
+    return false;
+  }
+
+  return (b1 < a2) !== (b2 < a2);
+}
+
 /**
  * Computes jump arcs along a polyline (keyed by global arc-length or segment index) against other edge polylines.
  * Supports both long straight/smoothstep segments and densely-sampled bezier curves.
@@ -602,6 +721,8 @@ export function computeJumpArcsForPolyline(
 
   const otherSegments: Array<{
     id: string;
+    points: Point[];
+    segIdx: number;
     q1: Point;
     q2: Point;
     endA: Point;
@@ -614,6 +735,8 @@ export function computeJumpArcsForPolyline(
     for (let j = 0; j < other.points.length - 1; j++) {
       otherSegments.push({
         id: other.id,
+        points: other.points,
+        segIdx: j,
         q1: other.points[j],
         q2: other.points[j + 1],
         endA,
@@ -676,6 +799,25 @@ export function computeJumpArcsForPolyline(
       const s = crossProduct2D(w, u) / D;
 
       if (t >= 0 && t <= 1 && s >= 0 && s <= 1) {
+        if (
+          !isGenuinePolylineCrossing(
+            polyline,
+            i,
+            p1,
+            u,
+            uLen,
+            t,
+            other.points,
+            other.segIdx,
+            q1,
+            v,
+            vLen,
+            s
+          )
+        ) {
+          continue;
+        }
+
         const arcPos = cumLen + t * uLen;
         if (arcPos < minArc || arcPos > maxArc) continue;
 
