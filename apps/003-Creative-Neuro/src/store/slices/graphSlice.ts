@@ -1065,6 +1065,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
   captureNodesInFrame: (frameId: string): string[] => {
     const capturedIds: string[] = [];
+    let changed = false;
     set((state) => {
       const frame = state.nodes[frameId];
       if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return;
@@ -1077,6 +1078,28 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const activePage = state.pages[state.activePageId];
       const pageNodeIds = activePage ? activePage.nodeIds : Object.keys(state.nodes);
 
+      // 1. Detach existing children whose center falls outside the shrunk Frame bounds
+      for (const nid of pageNodeIds) {
+        if (nid === frameId) continue;
+        const node = state.nodes[nid];
+        if (!node || node.parentId !== frameId || node.hidden) continue;
+
+        const nw = node.width || 160;
+        const nh = node.height || 60;
+        const absX = fx + node.position.x;
+        const absY = fy + node.position.y;
+        const cx = absX + nw / 2;
+        const cy = absY + nh / 2;
+
+        if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
+          node.position = { x: absX, y: absY };
+          delete node.parentId;
+          delete node.extent;
+          changed = true;
+        }
+      }
+
+      // 2. Capture enclosed root objects inside the Frame bounds
       for (const nid of pageNodeIds) {
         if (nid === frameId) continue;
         const node = state.nodes[nid];
@@ -1102,10 +1125,11 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           };
           node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
           capturedIds.push(nid);
+          changed = true;
         }
       }
 
-      if (capturedIds.length > 0) {
+      if (changed) {
         if (activePage) activePage.updatedAt = Date.now();
         state.project.updatedAt = Date.now();
       }

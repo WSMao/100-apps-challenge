@@ -80,12 +80,13 @@ export function useDragCoordinator() {
               );
 
               const oldParent = storeNode.parentId ? state.nodes[storeNode.parentId] : null;
+              const currentRelOrAbsPos = storeNode.position ?? dn.position;
               const absPos = oldParent
                 ? {
-                    x: oldParent.position.x + dn.position.x,
-                    y: oldParent.position.y + dn.position.y,
+                    x: oldParent.position.x + currentRelOrAbsPos.x,
+                    y: oldParent.position.y + currentRelOrAbsPos.y,
                   }
-                : dn.position;
+                : currentRelOrAbsPos;
 
               const nodeW = dn.width ?? storeNode.width ?? 160;
               const nodeH = dn.height ?? storeNode.height ?? 60;

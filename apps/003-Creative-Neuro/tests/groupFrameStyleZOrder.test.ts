@@ -274,4 +274,89 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
       });
     });
   });
+
+  describe('Slice 5: Frame Containment & Selection Bounds', () => {
+    it('detaches Frame children when Frame shrinks and leaves their centers outside', () => {
+      const store = useProjectStore.getState();
+      const frameId = store.addNode({
+        type: 'frame',
+        position: { x: 100, y: 100 },
+        width: 400,
+        height: 300,
+        data: { label: 'Frame' },
+      });
+      const insideChildId = store.addNode({
+        type: 'shape',
+        parentId: frameId,
+        position: { x: 20, y: 40 },
+        width: 100,
+        height: 60,
+        data: { label: 'Inside' },
+      });
+      const outsideAfterShrinkId = store.addNode({
+        type: 'shape',
+        parentId: frameId,
+        position: { x: 280, y: 200 },
+        width: 100,
+        height: 60,
+        data: { label: 'WillLeave' },
+      });
+
+      // Shrink Frame to 200x160 (absolute box [100..300] x [100..260])
+      // insideChild center: (100+20+50, 100+40+30) = (170, 170) -> still inside
+      // outsideAfterShrink center: (100+280+50, 100+200+30) = (430, 330) -> outside!
+      useProjectStore.setState((s) => {
+        s.nodes[frameId].width = 200;
+        s.nodes[frameId].height = 160;
+      });
+      useProjectStore.getState().captureNodesInFrame(frameId);
+
+      const after = useProjectStore.getState();
+      expect(after.nodes[insideChildId].parentId).toBe(frameId);
+      expect(after.nodes[insideChildId].position).toEqual({ x: 20, y: 40 });
+
+      expect(after.nodes[outsideAfterShrinkId].parentId).toBeUndefined();
+      expect(after.nodes[outsideAfterShrinkId].position).toEqual({ x: 380, y: 300 });
+    });
+
+    it('computes selectionBounds in absolute coordinates for multi-selected nodes inside a Frame', async () => {
+      const { computeSelectionBounds } = await import('../src/components/canvas/Canvas.tsx');
+      const frameNode = {
+        id: 'f1',
+        type: 'frame' as const,
+        position: { x: 200, y: 150 },
+        width: 400,
+        height: 300,
+        data: { label: 'Frame' },
+      };
+      const childA = {
+        id: 'c1',
+        type: 'shape' as const,
+        parentId: 'f1',
+        position: { x: 20, y: 30 },
+        width: 100,
+        height: 60,
+        data: { label: 'A' },
+      };
+      const childB = {
+        id: 'c2',
+        type: 'shape' as const,
+        parentId: 'f1',
+        position: { x: 180, y: 120 },
+        width: 120,
+        height: 60,
+        data: { label: 'B' },
+      };
+
+      const bounds = computeSelectionBounds([frameNode, childA, childB], ['c1', 'c2']);
+      // Absolute A: [220..320] x [180..240]
+      // Absolute B: [380..500] x [270..330]
+      // With pad=12: x=208, y=168, width=304, height=174
+      expect(bounds).not.toBeNull();
+      expect(bounds!.x).toBe(208);
+      expect(bounds!.y).toBe(168);
+      expect(bounds!.width).toBe(304);
+      expect(bounds!.height).toBe(174);
+    });
+  });
 });
