@@ -200,6 +200,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const handleSelectShape = (shape: ShapeType) => {
     setInternalShape(shape);
     onShapeTypeChange?.(shape);
+    useProjectStore.setState({
+      lastCreatedNodeType: 'shape',
+      lastCreatedShapeType: shape,
+    });
     setToolMode('shape');
   };
 

@@ -50,5 +50,7 @@ export const initialState: ProjectState = {
     image: true,
   },
   lastCreatedNodeType: 'shape',
+  lastCreatedShapeType: 'rounded',
+  lastCreatedDiagramKind: 'flowchart',
 };
 

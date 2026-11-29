@@ -1788,6 +1788,41 @@ async function runE2EScenario() {
           const imgResizeSe = document.querySelector("[data-testid='image-resize-se']");
           if (!imgResizeSe) throw new Error('image-resize-se handle not found');
 
+          // 1b. Verify 4-side (+) handles on ImageNode and click right (+) handle
+          const imgWrapper = document.querySelector(\`[data-testid='image-node-\${imgNode.id}']\`);
+          for (const side of ['top', 'right', 'bottom', 'left']) {
+            const h = imgWrapper.querySelector(\`.react-flow__handle.source[data-handleid='\${side}']\`);
+            if (!h) throw new Error('Missing ImageNode source handle: ' + side);
+          }
+          const rightPlus = imgWrapper.querySelector(".react-flow__handle.source[data-handleid='right']");
+          rightPlus.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0 }));
+          await sleep(200);
+          const afterPlusState = store.getState();
+          const quickAddedId = afterPlusState.selectedNodeIds[0];
+          const quickAddedNode = afterPlusState.nodes[quickAddedId];
+          if (!quickAddedNode || quickAddedNode.type !== 'shape' || quickAddedNode.width !== 160 || quickAddedNode.height !== 60) {
+            throw new Error('ImageNode (+) quick-add did not spawn 160x60 shape node');
+          }
+
+          // 1c. Verify Shift-drag proportional resize on ImageNode
+          st1.setSelectedNodes([imgNode.id]);
+          await sleep(150);
+          const seHandle = document.querySelector("[data-testid='image-resize-se']");
+          if (!seHandle) throw new Error('image-resize-se not visible after re-selecting ImageNode');
+          const seRect = seHandle.getBoundingClientRect();
+          const startW = store.getState().nodes[imgNode.id].width;
+          const startH = store.getState().nodes[imgNode.id].height;
+          const startAspect = startW / startH;
+          seHandle.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, cancelable: true, button: 0, clientX: seRect.left + 4, clientY: seRect.top + 4 }));
+          window.dispatchEvent(new MouseEvent('mousemove', { bubbles: true, cancelable: true, clientX: seRect.left + 104, clientY: seRect.top + 14, shiftKey: true }));
+          window.dispatchEvent(new MouseEvent('mouseup', { bubbles: true, cancelable: true }));
+          await sleep(150);
+          const resizedImg = store.getState().nodes[imgNode.id];
+          const resizedAspect = resizedImg.width / resizedImg.height;
+          if (resizedImg.width <= startW || Math.abs(resizedAspect - startAspect) > 0.05) {
+            throw new Error(\`Shift-drag resize failed to preserve aspect ratio: start=\${startW}x\${startH}, end=\${resizedImg.width}x\${resizedImg.height}\`);
+          }
+
           // 2. Create a text node, then double-click blank pane and verify a text node is spawned
           const textId = st1.addNode({
             type: 'text',
@@ -1817,17 +1852,57 @@ async function runE2EScenario() {
             throw new Error('Expected dblclick to create text node, got ' + createdDblNode?.type);
           }
 
+          // 3. Verify diamond shape subtype remembered on blank-canvas dblclick
+          st2.addNode({
+            type: 'shape',
+            position: { x: 150, y: 150 },
+            width: 150,
+            height: 90,
+            data: { label: 'Decision', shapeType: 'diamond', locked: false },
+          });
+          await sleep(400);
+          pane.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, button: 0, clientX: 950, clientY: 500 }));
+          await sleep(200);
+          const st3 = store.getState();
+          const dblDiamond = st3.nodes[st3.selectedNodeIds[0]];
+          if (!dblDiamond || dblDiamond.type !== 'shape' || dblDiamond.data?.shapeType !== 'diamond') {
+            throw new Error('Expected dblclick to remember diamond shapeType, got ' + dblDiamond?.data?.shapeType);
+          }
+
+          // 4. Verify mindmap diagram subtype remembered on blank-canvas dblclick
+          st3.addNode({
+            type: 'diagram',
+            position: { x: 200, y: 200 },
+            width: 340,
+            height: 240,
+            data: { label: 'MindMap', diagramKind: 'mindmap', mermaidCode: 'mindmap\\n  root((Topic))', locked: false },
+          });
+          await sleep(400);
+          pane.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true, button: 0, clientX: 980, clientY: 520 }));
+          await sleep(200);
+          const st4 = store.getState();
+          const dblMindmap = st4.nodes[st4.selectedNodeIds[0]];
+          if (!dblMindmap || dblMindmap.type !== 'diagram' || dblMindmap.data?.diagramKind !== 'mindmap') {
+            throw new Error('Expected dblclick to remember mindmap diagramKind, got ' + dblMindmap?.data?.diagramKind);
+          }
+
           return {
             imageAssetId: imgNode.data.assetId,
             dblCreatedType: createdDblNode.type,
+            dblDiamondShape: dblDiamond.data.shapeType,
+            dblMindmapKind: dblMindmap.data.diagramKind,
+            resizedImgSize: { width: resizedImg.width, height: resizedImg.height },
           };
         })()
       `,
       awaitPromise: true,
       returnByValue: true,
     });
-    if (imageAndDblClickRes.exceptionDetails) {
-      throw new Error(`Image & dblclick E2E failed: ${JSON.stringify(imageAndDblClickRes.exceptionDetails)}`);
+    if (imageAndDblClickRes.exceptionDetails || imageAndDblClickRes.result?.exceptionDetails || imageAndDblClickRes.result?.result?.subtype === 'error') {
+      throw new Error(`Image & dblclick E2E failed: ${JSON.stringify(imageAndDblClickRes.result?.exceptionDetails || imageAndDblClickRes.result?.result || imageAndDblClickRes.exceptionDetails)}`);
+    }
+    if (!imageAndDblClickRes.result?.result?.value) {
+      throw new Error(`Image & dblclick E2E returned empty value: ${JSON.stringify(imageAndDblClickRes)}`);
     }
     console.log('  ✓ Image import, resize handles & dblclick verified:', JSON.stringify(imageAndDblClickRes.result?.result?.value));
 

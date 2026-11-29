@@ -21,6 +21,7 @@ import type {
   NeuroEdgeData,
   NeuroNodeData,
   NeuroNodeType,
+  ShapeType,
   ToolMode,
   Point,
   ThemeMode,
@@ -71,6 +72,8 @@ export interface ProjectState {
   availableProjects: ProjectSummary[];
   selectionFilter: SelectionFilter;
   lastCreatedNodeType: NeuroNodeType;
+  lastCreatedShapeType: ShapeType;
+  lastCreatedDiagramKind: 'flowchart' | 'mindmap';
 }
 
 export interface ProjectActions {

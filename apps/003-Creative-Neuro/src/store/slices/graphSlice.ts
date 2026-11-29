@@ -16,6 +16,7 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { calculateElkLayoutSync } from '../../engine/layout/elkEngine.ts';
+import { createMindMapDiagramPayload } from '../../engine/mindmap/mindmapEngine.ts';
 import {
   calculateAlignmentPositions,
   type AlignmentActionType,
@@ -208,6 +209,20 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         state.lastCreatedNodeType = resolvedType;
       }
 
+      if (resolvedType === 'shape') {
+        state.lastCreatedShapeType = defaultData.shapeType || 'rounded';
+      } else if (resolvedType === 'diagram') {
+        const resolvedDiagramKind: 'flowchart' | 'mindmap' =
+          nodeData.data?.diagramKind ||
+          (nodeData.data?.mermaidCode?.trimStart().startsWith('mindmap')
+            ? 'mindmap'
+            : 'flowchart');
+        state.lastCreatedDiagramKind = resolvedDiagramKind;
+        if (!newNode.data.diagramKind) {
+          newNode.data.diagramKind = resolvedDiagramKind;
+        }
+      }
+
       const page = state.pages[activePageId];
       if (page) {
         if (!page.nodeIds.includes(id)) {
@@ -259,22 +274,33 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         },
       });
     } else if (targetType === 'diagram') {
-      newNodeId = state.addNode({
-        type: 'diagram',
-        position: { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 130) },
-        width: 340,
-        height: 260,
-        locked: false,
-        data: {
-          label: 'Mermaid Diagram',
-          title: 'Mermaid Diagram',
-          diagramMode: 'embedded',
-          diagramOrientation: 'TB',
-          mermaidCode:
-            'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
+      const diagramKind = state.lastCreatedDiagramKind || 'flowchart';
+      if (diagramKind === 'mindmap') {
+        newNodeId = state.addNode(
+          createMindMapDiagramPayload(
+            { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 120) },
+            isDark
+          )
+        );
+      } else {
+        newNodeId = state.addNode({
+          type: 'diagram',
+          position: { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 130) },
+          width: 340,
+          height: 260,
           locked: false,
-        },
-      });
+          data: {
+            label: 'Mermaid Diagram',
+            title: 'Mermaid Diagram',
+            diagramKind: 'flowchart',
+            diagramMode: 'embedded',
+            diagramOrientation: 'TB',
+            mermaidCode:
+              'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
+            locked: false,
+          },
+        });
+      }
     } else if (targetType === 'image') {
       newNodeId = state.addNode({
         type: 'image',
@@ -288,16 +314,19 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         },
       });
     } else {
+      const shapeType = state.lastCreatedShapeType || 'rounded';
+      const w = shapeType === 'diamond' ? 150 : 160;
+      const h = shapeType === 'diamond' ? 90 : 60;
       newNodeId = state.addNode({
         type: 'shape',
-        position: { x: Math.round(centerPos.x - 80), y: Math.round(centerPos.y - 30) },
-        width: 160,
-        height: 60,
+        position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
+        width: w,
+        height: h,
         locked: false,
         data: {
           label: 'New Idea',
           locked: false,
-          shapeType: 'rounded',
+          shapeType,
           backgroundColor: isDark ? '#1e293b' : '#ffffff',
           borderColor: isDark ? '#475569' : '#cbd5e1',
           color: isDark ? '#f8fafc' : '#0f172a',

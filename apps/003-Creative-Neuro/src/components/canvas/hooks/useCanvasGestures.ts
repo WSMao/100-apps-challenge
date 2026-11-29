@@ -13,6 +13,7 @@
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ToolMode, Point } from '../../../types/index.ts';
 import { createMindMapDiagramPayload } from '../../../engine/index.ts';
+import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface ContextMenuState {
   x: number;
@@ -293,16 +294,19 @@ export function useCanvasGestures({
       });
 
       if (toolMode === 'shape') {
+        const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
+        const w = shapeType === 'diamond' ? 150 : 160;
+        const h = shapeType === 'diamond' ? 90 : 60;
         addNode({
           type: 'shape',
           position,
-          width: 160,
-          height: 60,
+          width: w,
+          height: h,
           locked: false,
           data: {
             label: 'New Node',
             locked: false,
-            shapeType: 'rounded',
+            shapeType,
             backgroundColor: isDark ? '#1e293b' : '#ffffff',
             borderColor: isDark ? '#475569' : '#cbd5e1',
             color: isDark ? '#f8fafc' : '#0f172a',

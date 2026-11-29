@@ -185,6 +185,8 @@ export const createProjectStorageSlice = (
       // Ephemeral UI State Sanitization
       state.toolMode = 'select';
       state.lastCreatedNodeType = 'shape';
+      state.lastCreatedShapeType = 'rounded';
+      state.lastCreatedDiagramKind = 'flowchart';
       state.hoveredNodeId = null;
       state.hoveredGroupId = null;
       state.editingGroupId = null;

@@ -119,8 +119,30 @@ export function quickAddDirectionalNode(
   const targetNode = store.nodes[sourceNodeId];
   if (!targetNode) return null;
 
-  const W = targetNode.type === 'frame' ? 160 : (targetNode.width || 160);
-  const H = targetNode.type === 'frame' ? 60 : (targetNode.height || 60);
+  const W =
+    targetNode.type === 'frame' || targetNode.type === 'image'
+      ? 160
+      : targetNode.width || 160;
+  const H =
+    targetNode.type === 'frame' || targetNode.type === 'image'
+      ? 60
+      : targetNode.height || 60;
+
+  const isDark = store.themeMode === 'dark';
+  const resolvedBg =
+    targetNode.data?.backgroundColor && targetNode.data.backgroundColor !== 'transparent'
+      ? targetNode.data.backgroundColor
+      : isDark
+      ? '#1e293b'
+      : '#ffffff';
+  const resolvedBorder =
+    targetNode.data?.borderColor && targetNode.data.borderColor !== 'transparent'
+      ? targetNode.data.borderColor
+      : isDark
+      ? '#475569'
+      : '#cbd5e1';
+  const resolvedColor =
+    targetNode.data?.color || (isDark ? '#f8fafc' : '#0f172a');
 
   const candidatePos = findCollisionFreePosition(targetNode, direction, existingNodes, {
     defaultWidth: W,
@@ -152,9 +174,9 @@ export function quickAddDirectionalNode(
         label: 'New Node',
         locked: false,
         shapeType: targetNode.data?.shapeType || 'rounded',
-        backgroundColor: targetNode.data?.backgroundColor || '#1e293b',
-        borderColor: targetNode.data?.borderColor || '#475569',
-        color: targetNode.data?.color || '#f8fafc',
+        backgroundColor: resolvedBg,
+        borderColor: resolvedBorder,
+        color: resolvedColor,
       },
     },
     {

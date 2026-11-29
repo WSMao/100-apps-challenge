@@ -9,11 +9,12 @@
  * - 4-way Connector handles (top, right, bottom, left)
  * - NodeFloatingActionBar when single-selected
  */
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Image as ImageIcon, Upload, Link2 } from 'lucide-react';
+import { Image as ImageIcon, Upload, Link2, Plus } from 'lucide-react';
 import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
+import type { PlacementDirection } from '../../../engine/index.ts';
 import { saveAsset } from '../../../db/index.ts';
 import {
   resolveAssetPreviewUrl,
@@ -25,6 +26,7 @@ import {
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { resolveNodeStyle } from './nodeStyleUtils.ts';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
+import { quickAddDirectionalNode } from './ShapeNode.tsx';
 
 export function ImageNode({ id, data: rawData, selected, width, height }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
@@ -118,8 +120,12 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
     });
   };
 
-  const handleClasses =
-    '!w-3 !h-3 !bg-cyan-400 !border-2 !border-slate-900 opacity-0 group-hover:opacity-100 transition-opacity z-20';
+  const handleQuickAdd = useCallback(
+    (direction: PlacementDirection) => {
+      quickAddDirectionalNode(id, direction);
+    },
+    [id]
+  );
 
   const resolvedStyle = resolveNodeStyle(data, { fontSize: 12, textAlign: 'center' });
 
@@ -166,15 +172,93 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
         onResizeMouseDown={handleResizeMouseDown}
       />
 
-      {/* 4-Way Connector Handles */}
-      <Handle id="top" type="source" position={Position.Top} className={handleClasses} />
-      <Handle id="top" type="target" position={Position.Top} className={handleClasses} />
-      <Handle id="right" type="source" position={Position.Right} className={handleClasses} />
-      <Handle id="right" type="target" position={Position.Right} className={handleClasses} />
-      <Handle id="bottom" type="source" position={Position.Bottom} className={handleClasses} />
-      <Handle id="bottom" type="target" position={Position.Bottom} className={handleClasses} />
-      <Handle id="left" type="source" position={Position.Left} className={handleClasses} />
-      <Handle id="left" type="target" position={Position.Left} className={handleClasses} />
+      {/* 4-Way Inward Target Connection Handles */}
+      <Handle
+        type="target"
+        position={Position.Top}
+        id="top"
+        style={{ left: '50%', top: 0, right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
+      />
+      <Handle
+        type="target"
+        position={Position.Right}
+        id="right"
+        style={{ left: '100%', top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
+      />
+      <Handle
+        type="target"
+        position={Position.Bottom}
+        id="bottom"
+        style={{ left: '50%', top: '100%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
+      />
+      <Handle
+        type="target"
+        position={Position.Left}
+        id="left"
+        style={{ left: 0, top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
+      />
+
+      {/* Unified 4-Direction (+) Connection Handles */}
+      <Handle
+        type="source"
+        position={Position.Top}
+        id="top"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('top');
+        }}
+        title="Click to add up, or drag to connect"
+        style={{ left: '50%', top: 0, right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="right"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('right');
+        }}
+        title="Click to add right, or drag to connect"
+        style={{ left: '100%', top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        id="bottom"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('bottom');
+        }}
+        title="Click to add down, or drag to connect"
+        style={{ left: '50%', top: '100%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
+      <Handle
+        type="source"
+        position={Position.Left}
+        id="left"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('left');
+        }}
+        title="Click to add left, or drag to connect"
+        style={{ left: 0, top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
 
       <div className="w-full h-full rounded-xl overflow-hidden flex items-center justify-center">
         {resolvedUrl && !loadError ? (

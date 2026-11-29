@@ -21,6 +21,7 @@ export interface ResizeConstraints {
   minHeight?: number;
   maxWidth?: number;
   maxHeight?: number;
+  shiftKey?: boolean;
 }
 
 export function computeResizedBounds(
@@ -34,6 +35,66 @@ export function computeResizedBounds(
   const minH = constraints.minHeight ?? 36;
   const maxW = constraints.maxWidth ?? 4000;
   const maxH = constraints.maxHeight ?? 4000;
+
+  if (constraints.shiftKey && start.width > 0 && start.height > 0) {
+    const aspect = start.width / start.height;
+    const isE = dir.includes('e');
+    const isW = dir.includes('w');
+    const isS = dir.includes('s');
+    const isN = dir.includes('n');
+
+    let nextW = start.width;
+    let nextH = start.height;
+
+    if ((isE || isW) && !isN && !isS) {
+      // Horizontal edge drag
+      const rawW = isE ? start.width + dx : start.width - dx;
+      const effMinW = Math.max(minW, minH * aspect);
+      const effMaxW = Math.min(maxW, maxH * aspect);
+      if (effMinW <= effMaxW) {
+        nextW = Math.round(Math.min(effMaxW, Math.max(effMinW, rawW)));
+        nextH = Math.min(maxH, Math.max(minH, Math.round(nextW / aspect)));
+      } else {
+        nextW = Math.round(Math.min(maxW, Math.max(minW, rawW)));
+        nextH = Math.round(Math.min(maxH, Math.max(minH, nextW / aspect)));
+      }
+    } else if ((isN || isS) && !isE && !isW) {
+      // Vertical edge drag
+      const rawH = isS ? start.height + dy : start.height - dy;
+      const effMinH = Math.max(minH, minW / aspect);
+      const effMaxH = Math.min(maxH, maxW / aspect);
+      if (effMinH <= effMaxH) {
+        nextH = Math.round(Math.min(effMaxH, Math.max(effMinH, rawH)));
+        nextW = Math.min(maxW, Math.max(minW, Math.round(nextH * aspect)));
+      } else {
+        nextH = Math.round(Math.min(maxH, Math.max(minH, rawH)));
+        nextW = Math.round(Math.min(maxW, Math.max(minW, nextH * aspect)));
+      }
+    } else {
+      // Corner drag: pick the axis with larger proportional change
+      const rawW = isE ? start.width + dx : start.width - dx;
+      const rawH = isS ? start.height + dy : start.height - dy;
+      const scaleW = rawW / start.width;
+      const scaleH = rawH / start.height;
+      const chosenScale =
+        Math.abs(scaleW - 1) >= Math.abs(scaleH - 1) ? scaleW : scaleH;
+
+      const minScale = Math.max(minW / start.width, minH / start.height);
+      const maxScale = Math.min(maxW / start.width, maxH / start.height);
+      const clampedScale =
+        minScale <= maxScale
+          ? Math.min(maxScale, Math.max(minScale, chosenScale))
+          : Math.max(0, chosenScale);
+
+      nextW = Math.min(maxW, Math.max(minW, Math.round(start.width * clampedScale)));
+      nextH = Math.min(maxH, Math.max(minH, Math.round(start.height * clampedScale)));
+    }
+
+    const nextX = isW ? Math.round(start.x + (start.width - nextW)) : start.x;
+    const nextY = isN ? Math.round(start.y + (start.height - nextH)) : start.y;
+
+    return { x: nextX, y: nextY, width: nextW, height: nextH };
+  }
 
   let nextW = start.width;
   let nextH = start.height;
@@ -128,7 +189,7 @@ export function useNodeResize({
           dir,
           dx,
           dy,
-          { minWidth, minHeight, maxWidth, maxHeight }
+          { minWidth, minHeight, maxWidth, maxHeight, shiftKey: moveEvent.shiftKey }
         );
 
         const curState = useProjectStore.getState();
@@ -137,42 +198,48 @@ export function useNodeResize({
         const absOffsetX = parentNode ? parentNode.position.x : 0;
         const absOffsetY = parentNode ? parentNode.position.y : 0;
 
-        const activePage = curState.pages[curState.activePageId];
-        const pageNodeIds = activePage?.nodeIds ?? Object.keys(curState.nodes);
-        const otherRects: SnapRect[] = [];
-        for (const nid of pageNodeIds) {
-          if (nid === id) continue;
-          const n = curState.nodes[nid];
-          if (!n || n.hidden || n.type === 'freehand' || n.parentId === id) continue;
-          const nParent = n.parentId ? curState.nodes[n.parentId] : null;
-          otherRects.push({
-            id: n.id,
-            x: nParent ? nParent.position.x + n.position.x : n.position.x,
-            y: nParent ? nParent.position.y + n.position.y : n.position.y,
-            width: n.width ?? n.measured?.width ?? 160,
-            height: n.height ?? n.measured?.height ?? 60,
-          });
+        let next = rawNext;
+        let nextGuides: ReturnType<typeof computeResizeSnap>['guides'] = [];
+
+        if (!moveEvent.shiftKey) {
+          const activePage = curState.pages[curState.activePageId];
+          const pageNodeIds = activePage?.nodeIds ?? Object.keys(curState.nodes);
+          const otherRects: SnapRect[] = [];
+          for (const nid of pageNodeIds) {
+            if (nid === id) continue;
+            const n = curState.nodes[nid];
+            if (!n || n.hidden || n.type === 'freehand' || n.parentId === id) continue;
+            const nParent = n.parentId ? curState.nodes[n.parentId] : null;
+            otherRects.push({
+              id: n.id,
+              x: nParent ? nParent.position.x + n.position.x : n.position.x,
+              y: nParent ? nParent.position.y + n.position.y : n.position.y,
+              width: n.width ?? n.measured?.width ?? 160,
+              height: n.height ?? n.measured?.height ?? 60,
+            });
+          }
+
+          const snapped = computeResizeSnap(
+            {
+              x: rawNext.x + absOffsetX,
+              y: rawNext.y + absOffsetY,
+              width: rawNext.width,
+              height: rawNext.height,
+            },
+            dir,
+            otherRects,
+            { minWidth, minHeight, maxWidth, maxHeight },
+            { snapThreshold: 6, gridSize: 16 }
+          );
+
+          next = {
+            x: snapped.bounds.x - absOffsetX,
+            y: snapped.bounds.y - absOffsetY,
+            width: snapped.bounds.width,
+            height: snapped.bounds.height,
+          };
+          nextGuides = snapped.guides;
         }
-
-        const snapped = computeResizeSnap(
-          {
-            x: rawNext.x + absOffsetX,
-            y: rawNext.y + absOffsetY,
-            width: rawNext.width,
-            height: rawNext.height,
-          },
-          dir,
-          otherRects,
-          { minWidth, minHeight, maxWidth, maxHeight },
-          { snapThreshold: 6, gridSize: 16 }
-        );
-
-        const next = {
-          x: snapped.bounds.x - absOffsetX,
-          y: snapped.bounds.y - absOffsetY,
-          width: snapped.bounds.width,
-          height: snapped.bounds.height,
-        };
 
         const deltaPosX = next.x - prevPosX;
         const deltaPosY = next.y - prevPosY;
@@ -186,7 +253,7 @@ export function useNodeResize({
           n.height = next.height;
           n.position = { x: next.x, y: next.y };
           n.measured = { width: next.width, height: next.height };
-          s.alignmentGuides = snapped.guides;
+          s.alignmentGuides = nextGuides;
         });
 
         if (deltaPosX !== 0 || deltaPosY !== 0) {

@@ -18,6 +18,7 @@ import {
 } from '../src/utils/exportUtils.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { computeResizedBounds, type ResizeDirection } from '../src/components/canvas/nodes/ResizeHandles.tsx';
+import { quickAddDirectionalNode } from '../src/components/canvas/nodes/ShapeNode.tsx';
 import { importImageFileAsNode, importImageUrlAsNode } from '../src/utils/imageImport.ts';
 
 // 1x1 transparent PNG bytes
@@ -190,6 +191,91 @@ describe('Ticket #44 — Slice 2: SelectionFilter Image Category & Double-Click 
     expect(spawned).toBeDefined();
     expect(spawned.type).toBe('image');
   });
+
+  it('tracks lastCreatedShapeType and applies it when spawnNodeForLastCreatedType spawns a shape', () => {
+    expect(useProjectStore.getState().lastCreatedShapeType).toBe('rounded');
+
+    useProjectStore.getState().addNode({
+      type: 'shape',
+      position: { x: 100, y: 100 },
+      width: 150,
+      height: 90,
+      data: { label: 'Decision', shapeType: 'diamond', locked: false },
+    });
+
+    expect(useProjectStore.getState().lastCreatedNodeType).toBe('shape');
+    expect(useProjectStore.getState().lastCreatedShapeType).toBe('diamond');
+
+    const spawnedId = useProjectStore.getState().spawnNodeForLastCreatedType({ x: 500, y: 400 });
+    const spawned = useProjectStore.getState().nodes[spawnedId];
+    expect(spawned).toBeDefined();
+    expect(spawned.type).toBe('shape');
+    expect(spawned.data.shapeType).toBe('diamond');
+
+    // Also verify another shape subtype like cylinder
+    useProjectStore.getState().addNode({
+      type: 'shape',
+      position: { x: 200, y: 200 },
+      width: 160,
+      height: 60,
+      data: { label: 'DB', shapeType: 'cylinder', locked: false },
+    });
+    expect(useProjectStore.getState().lastCreatedShapeType).toBe('cylinder');
+
+    const spawnedCylinderId = useProjectStore.getState().spawnNodeForLastCreatedType({ x: 600, y: 400 });
+    const spawnedCylinder = useProjectStore.getState().nodes[spawnedCylinderId];
+    expect(spawnedCylinder.type).toBe('shape');
+    expect(spawnedCylinder.data.shapeType).toBe('cylinder');
+  });
+
+  it('tracks lastCreatedDiagramKind and applies it when spawnNodeForLastCreatedType spawns a diagram', () => {
+    expect(useProjectStore.getState().lastCreatedDiagramKind).toBe('flowchart');
+
+    // Create a mindmap diagram
+    useProjectStore.getState().addNode({
+      type: 'diagram',
+      position: { x: 120, y: 120 },
+      width: 340,
+      height: 240,
+      data: {
+        label: 'MindMap Diagram',
+        diagramKind: 'mindmap',
+        mermaidCode: 'mindmap\n  root((Central Topic))\n    Branch A',
+        locked: false,
+      },
+    });
+
+    expect(useProjectStore.getState().lastCreatedNodeType).toBe('diagram');
+    expect(useProjectStore.getState().lastCreatedDiagramKind).toBe('mindmap');
+
+    const spawnedMindmapId = useProjectStore.getState().spawnNodeForLastCreatedType({ x: 600, y: 300 });
+    const spawnedMindmap = useProjectStore.getState().nodes[spawnedMindmapId];
+    expect(spawnedMindmap).toBeDefined();
+    expect(spawnedMindmap.type).toBe('diagram');
+    expect(spawnedMindmap.data.diagramKind).toBe('mindmap');
+    expect(spawnedMindmap.data.mermaidCode?.trimStart().startsWith('mindmap')).toBe(true);
+
+    // Switch back to flowchart diagram
+    useProjectStore.getState().addNode({
+      type: 'diagram',
+      position: { x: 140, y: 140 },
+      width: 340,
+      height: 260,
+      data: {
+        label: 'Flowchart',
+        diagramKind: 'flowchart',
+        mermaidCode: 'flowchart TD\n  A --> B',
+        locked: false,
+      },
+    });
+    expect(useProjectStore.getState().lastCreatedDiagramKind).toBe('flowchart');
+
+    const spawnedFlowId = useProjectStore.getState().spawnNodeForLastCreatedType({ x: 700, y: 300 });
+    const spawnedFlow = useProjectStore.getState().nodes[spawnedFlowId];
+    expect(spawnedFlow.type).toBe('diagram');
+    expect(spawnedFlow.data.diagramKind).toBe('flowchart');
+    expect(spawnedFlow.data.mermaidCode?.trimStart().startsWith('flowchart')).toBe(true);
+  });
 });
 
 describe('Ticket #44 — Slice 3: Universal 8-Direction Resize & Image Import + Connector Support', () => {
@@ -237,6 +323,85 @@ describe('Ticket #44 — Slice 3: Universal 8-Direction Resize & Image Import + 
     }
   });
 
+  it('locks aspect ratio proportionally across all 8 directions when shiftKey is true', () => {
+    // 2:1 aspect ratio
+    const start = { x: 100, y: 100, width: 200, height: 100 };
+    const limits = { minWidth: 60, minHeight: 40, maxWidth: 1000, maxHeight: 1000, shiftKey: true };
+
+    // SE corner: dx=+100, dy=+10 -> dominant is width (300), height must scale to 150
+    expect(computeResizedBounds(start, 'se', 100, 10, limits)).toEqual({
+      x: 100,
+      y: 100,
+      width: 300,
+      height: 150,
+    });
+
+    // NW corner: dx=-100, dy=-20 -> width 300, height 150, origin shifts to (0, 50)
+    expect(computeResizedBounds(start, 'nw', -100, -20, limits)).toEqual({
+      x: 0,
+      y: 50,
+      width: 300,
+      height: 150,
+    });
+
+    // NE corner: dx=+40, dy=-10 -> width 240, height 120, y shifts to 80
+    expect(computeResizedBounds(start, 'ne', 40, -10, limits)).toEqual({
+      x: 100,
+      y: 80,
+      width: 240,
+      height: 120,
+    });
+
+    // SW corner: dx=-40, dy=+10 -> width 240, height 120, x shifts to 60
+    expect(computeResizedBounds(start, 'sw', -40, 10, limits)).toEqual({
+      x: 60,
+      y: 100,
+      width: 240,
+      height: 120,
+    });
+
+    // East edge: dx=+60 -> width 260, height 130
+    expect(computeResizedBounds(start, 'e', 60, 0, limits)).toEqual({
+      x: 100,
+      y: 100,
+      width: 260,
+      height: 130,
+    });
+
+    // West edge: dx=-60 -> width 260, height 130, x shifts to 40
+    expect(computeResizedBounds(start, 'w', -60, 0, limits)).toEqual({
+      x: 40,
+      y: 100,
+      width: 260,
+      height: 130,
+    });
+
+    // South edge: dy=+50 -> height 150, width 300
+    expect(computeResizedBounds(start, 's', 0, 50, limits)).toEqual({
+      x: 100,
+      y: 100,
+      width: 300,
+      height: 150,
+    });
+
+    // North edge: dy=-50 -> height 150, width 300, y shifts to 50
+    expect(computeResizedBounds(start, 'n', 0, -50, limits)).toEqual({
+      x: 100,
+      y: 50,
+      width: 300,
+      height: 150,
+    });
+
+    // Min clamping preserves aspect ratio: minHeight=40 -> minWidth=80 (not 60!)
+    const clamped = computeResizedBounds(start, 'se', -180, -80, limits);
+    expect(clamped).toEqual({
+      x: 100,
+      y: 100,
+      width: 80,
+      height: 40,
+    });
+  });
+
   it('imports image File and external URL into Image nodes backed by IndexedDB and connects them with Connectors', async () => {
     const { blob } = dataUrlToBlob(SAMPLE_PNG_DATA_URL);
     const file = new File([blob], 'architecture.png', { type: 'image/png' });
@@ -280,5 +445,35 @@ describe('Ticket #44 — Slice 3: Universal 8-Direction Resize & Image Import + 
     expect(edge).toBeDefined();
     expect(edge.source).toBe(fileNodeId);
     expect(edge.target).toBe(urlNodeId);
+  });
+
+  it('quickAddDirectionalNode from an ImageNode spawns a standard 160x60 non-transparent shape node', () => {
+    const store = useProjectStore.getState();
+    const imgId = store.addNode({
+      type: 'image',
+      position: { x: 100, y: 100 },
+      width: 320,
+      height: 240,
+      data: { label: 'Photo', src: 'https://example.com/photo.png' },
+    });
+
+    const imgNode = useProjectStore.getState().nodes[imgId];
+    expect(imgNode.data.backgroundColor).toBe('transparent');
+
+    const res = quickAddDirectionalNode(imgId, 'right');
+    expect(res).not.toBeNull();
+    const spawned = useProjectStore.getState().nodes[res!.nodeId];
+    expect(spawned).toBeDefined();
+    expect(spawned.type).toBe('shape');
+    expect(spawned.width).toBe(160);
+    expect(spawned.height).toBe(60);
+    expect(spawned.data.backgroundColor).not.toBe('transparent');
+
+    const edge = useProjectStore.getState().edges[res!.edgeId!];
+    expect(edge).toBeDefined();
+    expect(edge.source).toBe(imgId);
+    expect(edge.target).toBe(res!.nodeId);
+    expect(edge.sourceHandle).toBe('right');
+    expect(edge.targetHandle).toBe('left');
   });
 });
