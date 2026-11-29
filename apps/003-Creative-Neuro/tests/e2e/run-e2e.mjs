@@ -2621,6 +2621,11 @@ async function runStep26Pr49Feedback(pageSend) {
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ic.x, y: ic.y, button: 'right', buttons: 0, clickCount: 1 });
   await new Promise((r) => setTimeout(r, 150));
 
+  // Right-clicking the SAME node a second time while its ContextMenu is open must keep the node ContextMenu (not fall back to Canvas Actions)
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: ic.x + 10, y: ic.y + 10, button: 'right', buttons: 2, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: ic.x + 10, y: ic.y + 10, button: 'right', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
   const replaceUrlCheck = await pageSend('Runtime.evaluate', {
     expression: `
       (async () => {

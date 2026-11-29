@@ -372,6 +372,7 @@ export function CanvasContent() {
     contextMenu,
     setContextMenu,
     isSpacePressed,
+    openContextMenu,
     handleMouseDown,
     handleMouseUp,
     handlePaneContextMenu,
@@ -1327,6 +1328,7 @@ export function CanvasContent() {
           flowY={contextMenu.flowY}
           targetNodeId={contextMenu.targetNodeId}
           onClose={() => setContextMenu(null)}
+          onReopen={openContextMenu}
         />
       )}
 

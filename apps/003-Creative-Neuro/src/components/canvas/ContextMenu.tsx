@@ -26,6 +26,7 @@ interface ContextMenuProps {
   flowY: number;
   targetNodeId: string | null;
   onClose: () => void;
+  onReopen?: (clientX: number, clientY: number, targetNodeId: string | null) => void;
 }
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
@@ -35,6 +36,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   flowY,
   targetNodeId,
   onClose,
+  onReopen,
 }) => {
   const addNode = useProjectStore((s) => s.addNode);
   const deleteNodes = useProjectStore((s) => s.deleteNodes);
@@ -121,7 +123,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       onClick={onClose}
       onContextMenu={(e) => {
         e.preventDefault();
-        onClose();
+        e.stopPropagation();
+        if (onReopen) {
+          const elements =
+            typeof document.elementsFromPoint === 'function'
+              ? document.elementsFromPoint(e.clientX, e.clientY)
+              : [];
+          let hitNodeId: string | null = null;
+          for (const el of elements) {
+            const nodeEl = el instanceof HTMLElement ? el.closest('.react-flow__node') : null;
+            if (nodeEl) {
+              hitNodeId = nodeEl.getAttribute('data-id');
+              break;
+            }
+          }
+          onReopen(e.clientX, e.clientY, hitNodeId);
+        } else {
+          onClose();
+        }
       }}
     >
       <div
