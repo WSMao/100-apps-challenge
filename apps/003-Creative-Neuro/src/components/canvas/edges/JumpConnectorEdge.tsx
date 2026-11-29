@@ -260,7 +260,7 @@ export function JumpConnectorEdge({
         targetX,
         targetY,
         targetPosition,
-        borderRadius: 8,
+        borderRadius: 4,
       });
       return { path, labelX: midX, labelY: midY };
     }

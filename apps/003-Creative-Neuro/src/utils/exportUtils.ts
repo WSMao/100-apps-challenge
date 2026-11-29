@@ -861,7 +861,7 @@ export function exportCanvasAsSvg(
         targetX: p2.x,
         targetY: p2.y,
         targetPosition: sideToPosition(targetSide),
-        borderRadius: 8,
+        borderRadius: 4,
       });
     }
 

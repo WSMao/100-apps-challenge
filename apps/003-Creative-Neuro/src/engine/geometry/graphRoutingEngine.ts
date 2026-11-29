@@ -792,7 +792,8 @@ export function computeJumpArcsForPolyline(
       if (vLen < 1e-6) continue;
 
       const D = crossProduct2D(u, v);
-      if (Math.abs(D) / (uLen * vLen) < 1e-3) continue;
+      // Require a genuine transverse crossing angle (>= ~14.5 deg) so shallow grazing curves don't break
+      if (Math.abs(D) / (uLen * vLen) < 0.25) continue;
 
       const w = { x: q1.x - p1.x, y: q1.y - p1.y };
       const t = crossProduct2D(w, v) / D;

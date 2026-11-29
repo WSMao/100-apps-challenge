@@ -510,5 +510,30 @@ describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
       const jumps = computeJumpArcsForPolyline('e-h-jog', polyH, [{ id: 'e-v', points: polyV }], 6);
       assert.ok(jumps.size > 0, 'Expected genuine crossing over subpixel smoothstep jog at midX to jump');
     });
+
+    it('M4-JUMP-17: suppresses false gap breaks when two bezier curves converge tangentially into the same target handle', () => {
+      const polyA = sampleEdgePolyline({
+        p1: { x: 0, y: 240 },
+        p2: { x: 200, y: 100 },
+        sourceSide: 'right',
+        targetSide: 'bottom',
+        routingType: 'bezier',
+      });
+      const polyB = sampleEdgePolyline({
+        p1: { x: 40, y: 280 },
+        p2: { x: 200, y: 100 },
+        sourceSide: 'right',
+        targetSide: 'bottom',
+        routingType: 'bezier',
+      });
+
+      const jumps = computeJumpArcsForPolyline(
+        'e-bez-1',
+        polyA,
+        [{ id: 'e-bez-2', points: polyB }],
+        6
+      );
+      assert.strictEqual(jumps.size, 0, 'Converging grazing bezier curves sharing target handle must not produce a gap break');
+    });
   });
 });
