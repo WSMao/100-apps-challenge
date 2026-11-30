@@ -51,8 +51,11 @@ body,
 }
 
 /* Ensure selected nodes, edges, bounding boxes and floating action bars are always on the topmost layer */
-.react-flow__node.selected {
+.react-flow__node.selected:not(.react-flow__node-frame) {
   z-index: 99999 !important;
+}
+.react-flow__node-frame {
+  pointer-events: none !important;
 }
 .react-flow__edge.selected {
   z-index: 99999 !important;

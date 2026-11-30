@@ -22,11 +22,14 @@ import {
   type PlacementDirection,
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
+import { ResizeHandles, useNodeResize, useSubCanvasContext } from './ResizeHandles.tsx';
+import { resolveNodeStyle } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   spawnSiblingNode,
   spawnDirectionalNode,
   navigateSelectionDirectionally,
+  nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 
 export type NormalizedShape =
@@ -117,8 +120,30 @@ export function quickAddDirectionalNode(
   const targetNode = store.nodes[sourceNodeId];
   if (!targetNode) return null;
 
-  const W = targetNode.width || 160;
-  const H = targetNode.height || 60;
+  const W =
+    targetNode.type === 'frame' || targetNode.type === 'image'
+      ? 160
+      : targetNode.width || 160;
+  const H =
+    targetNode.type === 'frame' || targetNode.type === 'image'
+      ? 60
+      : targetNode.height || 60;
+
+  const isDark = store.themeMode === 'dark';
+  const resolvedBg =
+    targetNode.data?.backgroundColor && targetNode.data.backgroundColor !== 'transparent'
+      ? targetNode.data.backgroundColor
+      : isDark
+      ? '#1e293b'
+      : '#ffffff';
+  const resolvedBorder =
+    targetNode.data?.borderColor && targetNode.data.borderColor !== 'transparent'
+      ? targetNode.data.borderColor
+      : isDark
+      ? '#475569'
+      : '#cbd5e1';
+  const resolvedColor =
+    targetNode.data?.color || (isDark ? '#f8fafc' : '#0f172a');
 
   const candidatePos = findCollisionFreePosition(targetNode, direction, existingNodes, {
     defaultWidth: W,
@@ -134,7 +159,7 @@ export function quickAddDirectionalNode(
   };
 
   const { sourceHandle, targetHandle } = opposites[direction];
-  const defaultRouting = store.defaultEdgeRoutingType || 'jump';
+  const defaultRouting = store.defaultEdgeRoutingType || 'smoothstep';
 
   // Atomically create the connected node and edge
   const result = store.addConnectedNode(
@@ -145,14 +170,14 @@ export function quickAddDirectionalNode(
       height: H,
       parentId: targetNode.parentId,
       extent: targetNode.extent,
-      layoutMode: 'manual',
+      locked: false,
       data: {
         label: 'New Node',
-        layoutMode: 'manual',
+        locked: false,
         shapeType: targetNode.data?.shapeType || 'rounded',
-        backgroundColor: targetNode.data?.backgroundColor || '#1e293b',
-        borderColor: targetNode.data?.borderColor || '#475569',
-        color: targetNode.data?.color || '#f8fafc',
+        backgroundColor: resolvedBg,
+        borderColor: resolvedBorder,
+        color: resolvedColor,
       },
     },
     {
@@ -163,7 +188,6 @@ export function quickAddDirectionalNode(
       type: defaultRouting,
       data: {
         routingType: defaultRouting,
-        jumpArc: defaultRouting === 'jump',
       },
     }
   );
@@ -185,12 +209,13 @@ export function ShapeNode({
   height = 60,
 }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
+  const subCanvas = useSubCanvasContext();
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
   const editingInitialValue = useProjectStore((s) => s.editingInitialValue);
   const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
 
   const [isEditingLocal, setIsEditingLocal] = useState(false);
-  const isEditing = isEditingLocal || isEditingStore;
+  const isEditing = isEditingLocal || (!subCanvas && isEditingStore);
   const [label, setLabel] = useState(data?.label || 'New Node');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -198,10 +223,20 @@ export function ShapeNode({
   const connectorSourceNodeId = useProjectStore((s) => s.connectorSourceNodeId);
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
-  const isConnectorSource = connectorSourceNodeId === id;
-  const isNodeSelected = selected || isStoreSelected;
-  const isSingleSelected = isNodeSelected && selectedNodeCount === 1;
+  const isConnectorSource = !subCanvas && connectorSourceNodeId === id;
+  const isNodeSelected = Boolean(selected || (!subCanvas && isStoreSelected));
+  const isSingleSelected = !subCanvas && isNodeSelected && selectedNodeCount === 1;
   const shouldRenderInput = isSingleSelected || isEditing;
+
+  const storeWidth = useProjectStore((s) => s.nodes[id]?.width);
+  const storeHeight = useProjectStore((s) => s.nodes[id]?.height);
+  const handleResizeMouseDown = useNodeResize({
+    id,
+    defaultWidth: storeWidth || width || 160,
+    defaultHeight: storeHeight || height || 60,
+    minWidth: 64,
+    minHeight: 36,
+  });
 
   useEffect(() => {
     if (!isEditing) {
@@ -416,17 +451,23 @@ export function ShapeNode({
 
   const handleCommit = useCallback(() => {
     setIsEditingLocal(false);
-    if (isEditingStore) {
+    if (!subCanvas && isEditingStore) {
       setEditingNodeId(null);
     }
     if (label !== data?.label) {
-      updateNodeData(id, { label });
+      if (subCanvas) {
+        subCanvas.updateNodeLabel(id, label);
+      } else {
+        updateNodeData(id, { label });
+      }
     }
-  }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
+  }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData, subCanvas]);
+
+  const resolvedStyle = resolveNodeStyle(data, { fontSize: 13, textAlign: 'center' });
 
   return (
     <div
-      style={{ width: W, height: H }}
+      style={{ width: W, height: H, opacity: resolvedStyle.opacity }}
       className={`relative group flex items-center justify-center cursor-pointer transition-shadow ${
         isConnectorSource
           ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(52,211,153,0.7)] animate-pulse rounded-lg'
@@ -436,12 +477,31 @@ export function ShapeNode({
       }`}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        if (subCanvas) {
+          setIsEditingLocal(true);
+          return;
+        }
+        const store = useProjectStore.getState();
+        const storeNode = store.nodes[id];
+        const gid = storeNode?.groupId || storeNode?.data?.groupId;
+        if (gid && store.editingGroupId !== gid) {
+          store.setEditingGroupId(gid);
+          store.setSelectedNodes([id]);
+          return;
+        }
         setIsEditingLocal(true);
         setEditingNodeId(id, null);
       }}
     >
       {/* Horizontal Floating Quick-Action Menu directly above node when single node is selected */}
-      {isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
+      {!subCanvas && isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
+
+      {/* 8-Direction Corner & Edge Resize Handles */}
+      <ResizeHandles
+        isSelected={isNodeSelected}
+        testIdPrefix="shape"
+        onResizeMouseDown={handleResizeMouseDown}
+      />
 
       {/* Connector Source Selection Badge */}
       {isConnectorSource && (
@@ -468,14 +528,14 @@ export function ShapeNode({
             value={label}
             onChange={(e) => {
               setIsEditingLocal(true);
-              if (!isEditingStore) {
+              if (!subCanvas && !isEditingStore) {
                 setEditingNodeId(id, e.target.value);
               }
               setLabel(e.target.value);
             }}
             onCompositionStart={() => {
               setIsEditingLocal(true);
-              if (!isEditingStore) {
+              if (!subCanvas && !isEditingStore) {
                 setEditingNodeId(id, '');
               }
             }}
@@ -486,6 +546,19 @@ export function ShapeNode({
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.nativeEvent.isComposing) return;
+
+              if (subCanvas) {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleCommit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.nativeEvent.stopImmediatePropagation?.();
+                  setLabel(data?.label || '');
+                  setIsEditingLocal(false);
+                }
+                return;
+              }
 
               // Space key when single selected: append space to the end
               if (e.key === ' ' && !isEditing) {
@@ -545,7 +618,7 @@ export function ShapeNode({
                 return;
               }
 
-              // Escape: Cancel edit or deselect
+              // Escape: Cancel edit, exit in-group editing, or deselect
               if (e.key === 'Escape') {
                 e.preventDefault();
                 if (isEditing) {
@@ -553,7 +626,12 @@ export function ShapeNode({
                   setIsEditingLocal(false);
                   setEditingNodeId(null);
                 } else {
-                  useProjectStore.getState().setSelectedNodes([]);
+                  const store = useProjectStore.getState();
+                  if (store.editingGroupId) {
+                    store.setEditingGroupId(null);
+                  } else {
+                    store.setSelectedNodes([]);
+                  }
                 }
                 return;
               }
@@ -591,8 +669,13 @@ export function ShapeNode({
                 }
               }
 
-              // Undo / Redo
+              // Undo / Redo & Cmd+Arrow Nudge
               if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                if (!isEditing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                  e.preventDefault();
+                  nudgeSelectedNodes(e.key, e.shiftKey);
+                  return;
+                }
                 const lowerKey = e.key.toLowerCase();
                 if (lowerKey === 'z') {
                   e.preventDefault();
@@ -610,25 +693,27 @@ export function ShapeNode({
                 }
               }
             }}
-            className={`w-full text-center outline-none transition-all ${
+            className={`w-full outline-none transition-all ${
               isEditing
                 ? 'bg-transparent text-white text-xs px-1.5 py-0.5 rounded border border-cyan-400 pointer-events-auto caret-cyan-400 shadow-sm selection:bg-cyan-500/30'
                 : 'bg-transparent border-none pointer-events-none caret-transparent leading-tight select-none shadow-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
             }`}
             style={{
               color: data?.color || '#f8fafc',
-              fontSize: data?.fontSize || 13,
+              fontSize: resolvedStyle.fontSize,
               fontWeight: data?.fontWeight || 'normal',
+              textAlign: resolvedStyle.textAlign,
             }}
           />
         ) : (
           <span
             style={{
               color: data?.color || '#f8fafc',
-              fontSize: data?.fontSize || 12,
+              fontSize: data?.fontSize ?? data?.style?.fontSize ?? 12,
               fontWeight: data?.fontWeight || 'normal',
+              textAlign: resolvedStyle.textAlign,
             }}
-            className="select-none whitespace-pre-line leading-snug block break-words"
+            className="w-full select-none whitespace-pre-line leading-snug block break-words"
           >
             {label || 'Empty Node'}
           </span>

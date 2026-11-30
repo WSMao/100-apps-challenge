@@ -20,7 +20,6 @@ import {
   Spline,
   PenTool,
   Frame,
-  FileCode2,
   Circle,
   Diamond,
   Database,
@@ -34,9 +33,13 @@ import {
   Minus,
   Check,
   X,
+  Image as ImageIcon,
+  Workflow,
 } from 'lucide-react';
+import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../../types/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
 
 export interface ToolbarProps {
   activeShapeType?: ShapeType;
@@ -58,7 +61,9 @@ const TOOL_ITEMS: ToolItemConfig[] = [
   { mode: 'connect', label: 'Connector Line', shortcut: 'C', icon: Spline },
   { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
   { mode: 'frame', label: 'Container Frame', shortcut: 'F', icon: Frame },
-  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: FileCode2 },
+  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: Workflow },
+  { mode: 'mindmap', label: 'MindMap Diagram', shortcut: 'M', icon: RadialMindMapIcon },
+  { mode: 'image', label: 'Image Asset', shortcut: 'I', icon: ImageIcon },
 ];
 
 interface ShapeOptionConfig {
@@ -82,43 +87,31 @@ export interface ConnectorOptionConfig {
   type: EdgeRoutingType;
   label: string;
   tag: string;
-  description: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 export const CONNECTOR_OPTIONS: ConnectorOptionConfig[] = [
   {
-    type: 'jump',
-    label: 'Jump Arc (避障跳線)',
-    tag: 'Jump',
-    description: '自動跳過相交連線 (推薦)',
-    icon: GitCommit,
-  },
-  {
     type: 'smoothstep',
-    label: 'Smoothstep (直角折線)',
+    label: 'Step',
     tag: 'Step',
-    description: '標準正交折線幾何',
     icon: CornerDownRight,
   },
   {
     type: 'bezier',
-    label: 'Bezier (平滑曲線)',
-    tag: 'Bezier',
-    description: '優雅貝茲平滑曲度',
+    label: 'Curve',
+    tag: 'Curve',
     icon: Spline,
   },
   {
     type: 'straight',
-    label: 'Straight (直接直線)',
-    tag: 'Straight',
-    description: '兩端點間直線連接',
+    label: 'Line',
+    tag: 'Line',
     icon: Minus,
   },
 ];
 
 const CONNECTOR_ICON_MAP: Record<EdgeRoutingType, React.ComponentType<{ className?: string }>> = {
-  jump: GitCommit,
   smoothstep: CornerDownRight,
   bezier: Spline,
   straight: Minus,
@@ -129,7 +122,8 @@ const FILTER_ITEMS: { key: keyof SelectionFilter; label: string; icon: React.Com
   { key: 'edge', label: '連接線段 (Lines / Edges)', icon: Spline },
   { key: 'text', label: '文字區塊 (Text Blocks)', icon: Type },
   { key: 'frame', label: '容器外框 (Frames)', icon: Frame },
-  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: FileCode2 },
+  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: Workflow },
+  { key: 'image', label: '圖片物件 (Images)', icon: ImageIcon },
 ];
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -143,7 +137,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
-  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'jump');
+  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
   const setDefaultEdgeRoutingType = useProjectStore((s) => s.setDefaultEdgeRoutingType);
   const selectionFilter = useProjectStore((s) => s.selectionFilter);
   const toggleSelectionFilterItem = useProjectStore((s) => s.toggleSelectionFilterItem);
@@ -151,6 +145,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const clearSelectionFilter = useProjectStore((s) => s.clearSelectionFilter);
 
   const toolbarRef = useRef<HTMLElement | null>(null);
+  const imageFileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [internalShape, setInternalShape] = useState<ShapeType>('rounded');
   const [showShapeMenu, setShowShapeMenu] = useState<boolean>(false);
@@ -190,6 +185,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       setShowConnectorMenu((prev) => !prev);
       setShowShapeMenu(false);
       setShowSelectFilterMenu(false);
+    } else if (mode === 'image') {
+      setShowShapeMenu(false);
+      setShowConnectorMenu(false);
+      setShowSelectFilterMenu(false);
+      imageFileInputRef.current?.click();
     } else {
       setShowShapeMenu(false);
       setShowConnectorMenu(false);
@@ -200,6 +200,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const handleSelectShape = (shape: ShapeType) => {
     setInternalShape(shape);
     onShapeTypeChange?.(shape);
+    useProjectStore.setState({
+      lastCreatedNodeType: 'shape',
+      lastCreatedShapeType: shape,
+    });
     setToolMode('shape');
   };
 
@@ -212,11 +216,11 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         position: { x: 260 + offset, y: 200 + offset },
         width: targetShape === 'diamond' ? 150 : 160,
         height: targetShape === 'diamond' ? 90 : 60,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: `${targetShape.charAt(0).toUpperCase() + targetShape.slice(1)} Node`,
           shapeType: targetShape,
-          layoutMode: 'manual',
+          locked: false,
         },
       });
       setSelectedNodes([newId]);
@@ -226,10 +230,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         position: { x: 280 + offset, y: 220 + offset },
         width: 200,
         height: 60,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: 'Double-click to edit note...',
-          layoutMode: 'manual',
+          locked: false,
           backgroundColor: 'transparent',
           borderColor: 'transparent',
           borderWidth: 0,
@@ -242,13 +246,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         position: { x: 220 + offset, y: 160 + offset },
         width: 360,
         height: 260,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: 'Container Group',
           title: 'Container Group',
           collapsed: false,
           direction: 'TB',
-          layoutMode: 'manual',
+          locked: false,
         },
       });
       setSelectedNodes([newId]);
@@ -258,14 +262,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         position: { x: 240 + offset, y: 180 + offset },
         width: 340,
         height: 260,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: 'Mermaid Diagram',
           title: 'Mermaid Diagram',
           diagramMode: 'embedded',
           diagramOrientation: 'TB',
           mermaidCode: 'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
-          layoutMode: 'manual',
+          locked: false,
         },
       });
       setSelectedNodes([newId]);
@@ -349,6 +353,31 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       >
         <Plus className="w-4 h-4" />
       </button>
+
+      {/* Hidden File Picker for Image Asset Import */}
+      <input
+        ref={imageFileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        data-testid="toolbar-image-file-input"
+        onChange={async (e) => {
+          const files = Array.from(e.target.files || []).filter(isImageFile);
+          const store = useProjectStore.getState();
+          for (let i = 0; i < files.length; i++) {
+            await importImageFileAsNode(
+              files[i],
+              { x: 260 + i * 32, y: 200 + i * 32 },
+              store
+            );
+          }
+          if (files.length > 0) {
+            setToolMode('select');
+          }
+          e.target.value = '';
+        }}
+      />
 
       {/* Floating Selection Filter Popover (TL-06) */}
       {showSelectFilterMenu && (
@@ -514,12 +543,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           </div>
 
           <div className="grid grid-cols-1 gap-1">
-            {CONNECTOR_OPTIONS.map(({ type, label, description, icon: ConnIcon }) => {
+            {CONNECTOR_OPTIONS.map(({ type, label, icon: ConnIcon }) => {
               const isSelected = defaultEdgeRoutingType === type;
               return (
                 <div
                   key={type}
-                  className={`flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition select-none ${
+                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition select-none ${
                     isSelected
                       ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 font-semibold'
                       : isDark
@@ -533,7 +562,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   data-testid={`connector-option-${type}`}
                 >
                   <div
-                    className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                    className={`p-1.5 rounded-lg shrink-0 ${
                       isSelected
                         ? 'bg-indigo-600 text-white shadow-sm'
                         : isDark
@@ -549,9 +578,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                       {isSelected && (
                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                       )}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5 font-normal">
-                      {description}
                     </div>
                   </div>
                 </div>

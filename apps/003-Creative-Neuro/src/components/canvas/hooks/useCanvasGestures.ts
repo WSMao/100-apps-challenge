@@ -12,6 +12,8 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ToolMode, Point } from '../../../types/index.ts';
+import { createMindMapDiagramPayload } from '../../../engine/index.ts';
+import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface ContextMenuState {
   x: number;
@@ -266,17 +268,23 @@ export function useCanvasGestures({
         y: event.clientY,
       });
 
-      if (toolMode === 'shape') {
+      if (toolMode === 'mindmap') {
+        addNode(createMindMapDiagramPayload(position, isDark));
+        setToolMode('select');
+      } else if (toolMode === 'shape') {
+        const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
+        const w = shapeType === 'diamond' ? 150 : 160;
+        const h = shapeType === 'diamond' ? 90 : 60;
         addNode({
           type: 'shape',
           position,
-          width: 160,
-          height: 60,
-          layoutMode: 'manual',
+          width: w,
+          height: h,
+          locked: false,
           data: {
             label: 'New Node',
-            layoutMode: 'manual',
-            shapeType: 'rounded',
+            locked: false,
+            shapeType,
             backgroundColor: isDark ? '#1e293b' : '#ffffff',
             borderColor: isDark ? '#475569' : '#cbd5e1',
             color: isDark ? '#f8fafc' : '#0f172a',
@@ -289,10 +297,10 @@ export function useCanvasGestures({
           position,
           width: 160,
           height: 40,
-          layoutMode: 'manual',
+          locked: false,
           data: {
             label: 'Text Note',
-            layoutMode: 'manual',
+            locked: false,
             backgroundColor: 'transparent',
             borderColor: 'transparent',
             color: isDark ? '#f8fafc' : '#0f172a',
@@ -305,11 +313,11 @@ export function useCanvasGestures({
           position,
           width: 400,
           height: 300,
-          layoutMode: 'manual',
+          locked: false,
           data: {
             label: 'New Frame',
-            layoutMode: 'manual',
-            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : 'rgba(241, 245, 249, 0.5)',
+            locked: false,
+            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : '#ffffff',
             borderColor: isDark ? '#475569' : '#cbd5e1',
           },
         });
@@ -320,16 +328,29 @@ export function useCanvasGestures({
           position,
           width: 320,
           height: 260,
-          layoutMode: 'manual',
+          locked: false,
           data: {
             label: 'Architecture Diagram',
             title: 'Architecture Diagram',
-            layoutMode: 'manual',
+            locked: false,
             mermaidCode:
               'flowchart TD\n  Start([Start]) --> Process[Process]\n  Process --> End([End])',
             diagramOrientation: 'TB',
             diagramMode: 'embedded',
             isFocused: false,
+          },
+        });
+        setToolMode('select');
+      } else if (toolMode === 'image') {
+        addNode({
+          type: 'image',
+          position,
+          width: 240,
+          height: 180,
+          locked: false,
+          data: {
+            label: 'Image',
+            locked: false,
           },
         });
         setToolMode('select');

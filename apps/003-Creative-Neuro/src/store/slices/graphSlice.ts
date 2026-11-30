@@ -11,9 +11,16 @@ import type {
   NeuroNodeData,
   NeuroNodeType,
   Point,
-  LayoutMode,
+  FlowDirection,
   EdgeRoutingType,
+  NodeStyle,
 } from '../../types/index.ts';
+import { calculateElkLayoutSync } from '../../engine/layout/elkEngine.ts';
+import { createMindMapDiagramPayload } from '../../engine/mindmap/mindmapEngine.ts';
+import {
+  calculateAlignmentPositions,
+  type AlignmentActionType,
+} from '../../engine/geometry/alignmentEngine.ts';
 import type { StoreSet, StoreGet } from './types.ts';
 
 /**
@@ -75,6 +82,47 @@ export function findOptimalHandlePair(
   return bestPair;
 }
 
+function stepZOrder(
+  set: StoreSet,
+  nodeIdOrIds: string | string[],
+  direction: 1 | -1
+): void {
+  set((state) => {
+    const ids = Array.isArray(nodeIdOrIds) ? nodeIdOrIds : [nodeIdOrIds];
+    const targetSet = new Set(ids);
+    const activePage = state.pages[state.activePageId];
+    const pageNodes = (activePage ? activePage.nodeIds : Object.keys(state.nodes))
+      .map((id) => state.nodes[id])
+      .filter((n): n is NeuroNode => Boolean(n));
+    if (pageNodes.length < 2) return;
+
+    const sorted = [...pageNodes].sort((a, b) => (a.zIndex ?? 0) - (b.zIndex ?? 0));
+    // Ensure strictly increasing zIndex values so ties can step cleanly
+    for (let i = 0; i < sorted.length; i++) {
+      if (i === 0) {
+        sorted[i].zIndex = sorted[i].zIndex ?? 1;
+      } else if ((sorted[i].zIndex ?? 0) <= (sorted[i - 1].zIndex ?? 0)) {
+        sorted[i].zIndex = (sorted[i - 1].zIndex ?? 0) + 1;
+      }
+    }
+
+    const start = direction === 1 ? sorted.length - 2 : 1;
+    const end = direction === 1 ? -1 : sorted.length;
+    const step = direction === 1 ? -1 : 1;
+    for (let i = start; i !== end; i += step) {
+      const neighborIdx = i + direction;
+      if (targetSet.has(sorted[i].id) && !targetSet.has(sorted[neighborIdx].id)) {
+        const tmpZ = sorted[i].zIndex!;
+        sorted[i].zIndex = sorted[neighborIdx].zIndex!;
+        sorted[neighborIdx].zIndex = tmpZ;
+        [sorted[i], sorted[neighborIdx]] = [sorted[neighborIdx], sorted[i]];
+      }
+    }
+    if (activePage) activePage.updatedAt = Date.now();
+    state.project.updatedAt = Date.now();
+  });
+}
+
 export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
   addNode: (
     nodeData: Omit<Partial<NeuroNode>, 'data'> & {
@@ -88,41 +136,92 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const activePageId = get().activePageId;
 
     set((state) => {
-      const isTextType = nodeData.type === 'text';
+      const resolvedType: NeuroNodeType = nodeData.type || 'shape';
+      const isTextType = resolvedType === 'text';
+      const isFrameType = resolvedType === 'frame';
+      const isImageType = resolvedType === 'image';
+      const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
+      const isDark = state.themeMode === 'dark';
+      const defaultBg = isTextType || isImageType
+        ? 'transparent'
+        : isFrameType
+        ? isDark
+          ? 'rgba(15, 23, 42, 0.55)'
+          : '#ffffff'
+        : '#ffffff';
+      const defaultBorder = isTextType
+        ? 'transparent'
+        : isFrameType
+        ? isDark
+          ? '#475569'
+          : '#94a3b8'
+        : '#94a3b8';
+
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
-        label: nodeData.data?.label || (isTextType ? 'Type text here...' : 'New Node'),
-        layoutMode:
-          nodeData.data?.layoutMode || nodeData.layoutMode || 'manual',
-        shapeType: nodeData.data?.shapeType || (isTextType ? undefined : 'rounded'),
-        backgroundColor: isTextType
-          ? (nodeData.data?.backgroundColor || 'transparent')
-          : (nodeData.data?.backgroundColor || '#ffffff'),
-        borderColor: isTextType
-          ? (nodeData.data?.borderColor || 'transparent')
-          : (nodeData.data?.borderColor || '#94a3b8'),
+        label:
+          nodeData.data?.label ||
+          (isTextType
+            ? 'Type text here...'
+            : isFrameType
+            ? 'Container Frame'
+            : isImageType
+            ? 'Image'
+            : 'New Node'),
+        locked: isLocked,
+        shapeType:
+          nodeData.data?.shapeType ||
+          (isTextType || isFrameType || isImageType ? undefined : 'rounded'),
+        backgroundColor: nodeData.data?.backgroundColor || defaultBg,
+        borderColor: nodeData.data?.borderColor || defaultBorder,
         borderWidth: isTextType
           ? (nodeData.data?.borderWidth ?? 0)
           : (nodeData.data?.borderWidth ?? 1.5),
-        color: nodeData.data?.color || (isTextType ? undefined : '#0f172a'),
+        color:
+          nodeData.data?.color ||
+          (isTextType ? undefined : isFrameType && isDark ? '#e2e8f0' : '#0f172a'),
         fontSize: nodeData.data?.fontSize || 14,
         textAlign: nodeData.data?.textAlign || (isTextType ? 'left' : 'center'),
       };
 
       const newNode: NeuroNode = {
         id,
-        type: nodeData.type || 'shape',
+        type: resolvedType,
         position: nodeData.position || { x: 100, y: 100 },
-        width: nodeData.width || 160,
-        height: nodeData.height || 60,
+        width: nodeData.width || (isFrameType ? 360 : isImageType ? 240 : 160),
+        height: nodeData.height || (isFrameType ? 260 : isImageType ? 180 : 60),
         parentId: nodeData.parentId,
         extent: nodeData.extent,
-        layoutMode: defaultData.layoutMode,
+        locked: isLocked,
         data: defaultData,
-        zIndex: nodeData.zIndex || 1,
+        zIndex: nodeData.zIndex ?? (isFrameType ? 0 : 1),
       };
 
       state.nodes[id] = newNode;
+
+      if (
+        resolvedType === 'shape' ||
+        resolvedType === 'text' ||
+        resolvedType === 'frame' ||
+        resolvedType === 'diagram' ||
+        resolvedType === 'image'
+      ) {
+        state.lastCreatedNodeType = resolvedType;
+      }
+
+      if (resolvedType === 'shape') {
+        state.lastCreatedShapeType = defaultData.shapeType || 'rounded';
+      } else if (resolvedType === 'diagram') {
+        const resolvedDiagramKind: 'flowchart' | 'mindmap' =
+          nodeData.data?.diagramKind ||
+          (nodeData.data?.mermaidCode?.trimStart().startsWith('mindmap')
+            ? 'mindmap'
+            : 'flowchart');
+        state.lastCreatedDiagramKind = resolvedDiagramKind;
+        if (!newNode.data.diagramKind) {
+          newNode.data.diagramKind = resolvedDiagramKind;
+        }
+      }
 
       const page = state.pages[activePageId];
       if (page) {
@@ -137,6 +236,108 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     return id;
   },
 
+  spawnNodeForLastCreatedType: (centerPos: Point): string => {
+    const state = get();
+    const targetType = state.lastCreatedNodeType || 'shape';
+    const isDark = state.themeMode === 'dark';
+
+    let newNodeId: string;
+    if (targetType === 'text') {
+      newNodeId = state.addNode({
+        type: 'text',
+        position: { x: Math.round(centerPos.x - 100), y: Math.round(centerPos.y - 30) },
+        width: 200,
+        height: 60,
+        locked: false,
+        data: {
+          label: 'Text Note',
+          locked: false,
+          backgroundColor: 'transparent',
+          borderColor: 'transparent',
+          borderWidth: 0,
+          color: isDark ? '#f8fafc' : '#0f172a',
+        },
+      });
+    } else if (targetType === 'frame') {
+      newNodeId = state.addNode({
+        type: 'frame',
+        position: { x: Math.round(centerPos.x - 180), y: Math.round(centerPos.y - 130) },
+        width: 360,
+        height: 260,
+        locked: false,
+        data: {
+          label: 'Container Group',
+          title: 'Container Group',
+          collapsed: false,
+          direction: 'TB',
+          locked: false,
+        },
+      });
+    } else if (targetType === 'diagram') {
+      const diagramKind = state.lastCreatedDiagramKind || 'flowchart';
+      if (diagramKind === 'mindmap') {
+        newNodeId = state.addNode(
+          createMindMapDiagramPayload(
+            { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 120) },
+            isDark
+          )
+        );
+      } else {
+        newNodeId = state.addNode({
+          type: 'diagram',
+          position: { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 130) },
+          width: 340,
+          height: 260,
+          locked: false,
+          data: {
+            label: 'Mermaid Diagram',
+            title: 'Mermaid Diagram',
+            diagramKind: 'flowchart',
+            diagramMode: 'embedded',
+            diagramOrientation: 'TB',
+            mermaidCode:
+              'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
+            locked: false,
+          },
+        });
+      }
+    } else if (targetType === 'image') {
+      newNodeId = state.addNode({
+        type: 'image',
+        position: { x: Math.round(centerPos.x - 120), y: Math.round(centerPos.y - 90) },
+        width: 240,
+        height: 180,
+        locked: false,
+        data: {
+          label: 'Image',
+          locked: false,
+        },
+      });
+    } else {
+      const shapeType = state.lastCreatedShapeType || 'rounded';
+      const w = shapeType === 'diamond' ? 150 : 160;
+      const h = shapeType === 'diamond' ? 90 : 60;
+      newNodeId = state.addNode({
+        type: 'shape',
+        position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
+        width: w,
+        height: h,
+        locked: false,
+        data: {
+          label: 'New Idea',
+          locked: false,
+          shapeType,
+          backgroundColor: isDark ? '#1e293b' : '#ffffff',
+          borderColor: isDark ? '#475569' : '#cbd5e1',
+          color: isDark ? '#f8fafc' : '#0f172a',
+        },
+      });
+    }
+
+    state.setSelectedNodes([newNodeId]);
+    return newNodeId;
+  },
+
   addConnectedNode: (
     nodeData: Omit<Partial<NeuroNode>, 'data'> & {
       type?: NeuroNodeType;
@@ -148,7 +349,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       nodeData.id ||
       `node-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const activePageId = get().activePageId;
-    const defaultRouting = get().defaultEdgeRoutingType || 'jump';
+    const defaultRouting = get().defaultEdgeRoutingType || 'smoothstep';
 
     let edgeId: string | undefined;
     if (edgeData) {
@@ -159,11 +360,11 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
     set((state) => {
       const isTextType = nodeData.type === 'text';
+      const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
         label: nodeData.data?.label || (isTextType ? 'Type text here...' : 'New Node'),
-        layoutMode:
-          nodeData.data?.layoutMode || nodeData.layoutMode || 'manual',
+        locked: isLocked,
         shapeType: nodeData.data?.shapeType || (isTextType ? undefined : 'rounded'),
         backgroundColor: isTextType
           ? (nodeData.data?.backgroundColor || 'transparent')
@@ -187,7 +388,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         height: nodeData.height || 60,
         parentId: nodeData.parentId,
         extent: nodeData.extent,
-        layoutMode: defaultData.layoutMode,
+        locked: isLocked,
         data: defaultData,
         zIndex: nodeData.zIndex || 1,
       };
@@ -214,7 +415,6 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           animated: edgeData.animated,
           style: edgeData.style,
           data: {
-            jumpArc: routing === 'jump',
             routingType: routing,
             ...edgeData.data,
           },
@@ -243,15 +443,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
   updateNodePosition: (id: string, position: Point) => {
     set((state) => {
       const node = state.nodes[id];
-      if (node) {
+      if (node && !node.locked && !node.data?.locked) {
         node.position = position;
-        // Moving a node manually switches auto-elk to manual to preserve coordinates
-        if (node.layoutMode === 'auto-elk') {
-          node.layoutMode = 'manual';
-        }
-        if (node.data && node.data.layoutMode === 'auto-elk') {
-          node.data.layoutMode = 'manual';
-        }
         const page = state.pages[state.activePageId];
         if (page) {
           page.updatedAt = Date.now();
@@ -268,7 +461,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     let hasDataChange = false;
     if (currentData) {
       for (const key of Object.keys(patch)) {
-        if (key === 'layoutMode') continue;
+        if (key === 'locked') continue;
         if (currentData[key] !== (patch as any)[key]) {
           hasDataChange = true;
           break;
@@ -278,8 +471,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       hasDataChange = true;
     }
 
-    const hasLayoutChange = patch.layoutMode && currentNode.layoutMode !== patch.layoutMode;
-    if (!hasDataChange && !hasLayoutChange) {
+    const hasLockChange = patch.locked !== undefined && Boolean(currentNode.locked) !== Boolean(patch.locked);
+    if (!hasDataChange && !hasLockChange) {
       return;
     }
 
@@ -290,8 +483,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           ...node.data,
           ...patch,
         };
-        if (patch.layoutMode) {
-          node.layoutMode = patch.layoutMode;
+        if (patch.locked !== undefined) {
+          node.locked = Boolean(patch.locked);
         }
         const page = state.pages[state.activePageId];
         if (page) {
@@ -312,8 +505,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
             ...node.data,
             ...patch,
           };
-          if (patch.layoutMode) {
-            node.layoutMode = patch.layoutMode;
+          if (patch.locked !== undefined) {
+            node.locked = Boolean(patch.locked);
           }
         }
       }
@@ -327,15 +520,26 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
   removeNode: (id: string) => {
     set((state) => {
-      delete state.nodes[id];
+      const removedParent = state.nodes[id];
 
-      // Unparent child nodes if id was a container / frame
+      // Unparent child nodes if id was a container / frame (convert to absolute coordinates)
       for (const node of Object.values(state.nodes)) {
         if (node.parentId === id) {
+          if (removedParent) {
+            node.position = {
+              x: removedParent.position.x + node.position.x,
+              y: removedParent.position.y + node.position.y,
+            };
+          }
+          if (node.hidden) {
+            node.hidden = false;
+          }
           delete node.parentId;
           delete node.extent;
         }
       }
+
+      delete state.nodes[id];
 
       for (const page of Object.values(state.pages)) {
         page.nodeIds = page.nodeIds.filter((nid) => nid !== id);
@@ -371,17 +575,33 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const idSet = new Set(ids);
 
     set((state) => {
-      // 1. Delete nodes
-      for (const id of ids) {
-        delete state.nodes[id];
-      }
-
-      // 2. Unparent child nodes if any deleted node was a container / frame
+      // 1. Unparent child nodes of deleted containers/frames FIRST, converting relative -> absolute coordinates
       for (const node of Object.values(state.nodes)) {
-        if (node.parentId && idSet.has(node.parentId)) {
+        if (node.parentId && idSet.has(node.parentId) && !idSet.has(node.id)) {
+          let absX = node.position.x;
+          let absY = node.position.y;
+          let currParentId: string | undefined = node.parentId;
+          const seen = new Set<string>();
+          while (currParentId && !seen.has(currParentId)) {
+            seen.add(currParentId);
+            const parent: NeuroNode | undefined = state.nodes[currParentId];
+            if (!parent) break;
+            absX += parent.position.x;
+            absY += parent.position.y;
+            currParentId = parent.parentId;
+          }
+          node.position = { x: absX, y: absY };
+          if (node.hidden) {
+            node.hidden = false;
+          }
           delete node.parentId;
           delete node.extent;
         }
+      }
+
+      // 2. Delete nodes
+      for (const id of ids) {
+        delete state.nodes[id];
       }
 
       // 3. Purge node IDs from all pages
@@ -422,12 +642,29 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
+  deleteFrameWithContent: (frameId: string) => {
+    const state = get();
+    if (!state.nodes[frameId]) return;
+    const toDelete = new Set<string>([frameId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const node of Object.values(state.nodes)) {
+        if (node.parentId && toDelete.has(node.parentId) && !toDelete.has(node.id)) {
+          toDelete.add(node.id);
+          added = true;
+        }
+      }
+    }
+    get().deleteNodes(Array.from(toDelete));
+  },
+
   addEdge: (edgeData: Omit<NeuroEdge, 'id'> & { id?: string }): string => {
     const id =
       edgeData.id ||
       `edge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const activePageId = get().activePageId;
-    const defaultRouting = get().defaultEdgeRoutingType || 'jump';
+    const defaultRouting = get().defaultEdgeRoutingType || 'smoothstep';
     const routing = (edgeData.type as EdgeRoutingType) || defaultRouting;
 
     set((state) => {
@@ -442,7 +679,6 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         animated: edgeData.animated,
         style: edgeData.style,
         data: {
-          jumpArc: routing === 'jump',
           routingType: routing,
           ...edgeData.data,
         },
@@ -574,17 +810,33 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const edgeIdSet = new Set(eIds);
 
     set((state) => {
-      // 1. Delete nodes
-      for (const id of nIds) {
-        delete state.nodes[id];
-      }
-
-      // 2. Unparent children if deleted node was container / frame
+      // 1. Unparent children of deleted containers/frames FIRST, converting relative -> absolute coordinates
       for (const node of Object.values(state.nodes)) {
-        if (node.parentId && nodeIdSet.has(node.parentId)) {
+        if (node.parentId && nodeIdSet.has(node.parentId) && !nodeIdSet.has(node.id)) {
+          let absX = node.position.x;
+          let absY = node.position.y;
+          let currParentId: string | undefined = node.parentId;
+          const seen = new Set<string>();
+          while (currParentId && !seen.has(currParentId)) {
+            seen.add(currParentId);
+            const parent: NeuroNode | undefined = state.nodes[currParentId];
+            if (!parent) break;
+            absX += parent.position.x;
+            absY += parent.position.y;
+            currParentId = parent.parentId;
+          }
+          node.position = { x: absX, y: absY };
+          if (node.hidden) {
+            node.hidden = false;
+          }
           delete node.parentId;
           delete node.extent;
         }
+      }
+
+      // 2. Delete nodes
+      for (const id of nIds) {
+        delete state.nodes[id];
       }
 
       // 3. Purge node IDs from all pages
@@ -625,15 +877,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
-  setPageLayoutMode: (pageLayoutMode: LayoutMode) => set({ pageLayoutMode }),
-
-  setNodeLayoutMode: (nodeId: string, mode: LayoutMode) => {
+  setNodeLocked: (nodeId: string, locked: boolean) => {
     set((state) => {
       const node = state.nodes[nodeId];
       if (node) {
-        node.layoutMode = mode;
+        node.locked = locked;
         if (node.data) {
-          node.data.layoutMode = mode;
+          node.data.locked = locked;
         }
         const page = state.pages[state.activePageId];
         if (page) page.updatedAt = Date.now();
@@ -642,20 +892,53 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
-  batchSetNodeLayoutMode: (ids: string[], mode: LayoutMode) => {
+  batchSetNodeLocked: (ids: string[], locked: boolean) => {
     if (!ids || ids.length === 0) return;
     set((state) => {
       for (const id of ids) {
         const node = state.nodes[id];
         if (node) {
-          node.layoutMode = mode;
+          node.locked = locked;
           if (node.data) {
-            node.data.layoutMode = mode;
+            node.data.locked = locked;
           }
         }
       }
       const page = state.pages[state.activePageId];
       if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  autoLayoutPage: (direction = 'TB') => {
+    const { activePageId, pages, nodes, edges } = get();
+    const activePage = pages[activePageId];
+    if (!activePage) return;
+
+    const pageNodes = activePage.nodeIds
+      .map((id) => nodes[id])
+      .filter((n): n is NeuroNode => Boolean(n));
+    const pageEdges = activePage.edgeIds
+      .map((id) => edges[id])
+      .filter((e): e is NeuroEdge => Boolean(e));
+
+    if (pageNodes.length === 0) return;
+
+    const result = calculateElkLayoutSync(pageNodes, pageEdges, { direction });
+
+    set((state) => {
+      for (const laidOutNode of result.nodes) {
+        const target = state.nodes[laidOutNode.id];
+        if (target && !target.locked && !target.data?.locked) {
+          target.position = { ...laidOutNode.position };
+          if (laidOutNode.width) target.width = laidOutNode.width;
+          if (laidOutNode.height) target.height = laidOutNode.height;
+        }
+      }
+      const pg = state.pages[state.activePageId];
+      if (pg) {
+        pg.updatedAt = Date.now();
+      }
       state.project.updatedAt = Date.now();
     });
   },
@@ -684,7 +967,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       handles = findOptimalHandlePair(nodeA, nodeB);
     }
 
-    const routing = get().defaultEdgeRoutingType || 'jump';
+    const routing = get().defaultEdgeRoutingType || 'smoothstep';
 
     // Establish edge between currentSource and nodeId with optimal handles
     const edgeId = get().addEdge({
@@ -695,7 +978,6 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       type: routing,
       data: {
         routingType: routing,
-        jumpArc: routing === 'jump',
       },
     });
 
@@ -761,6 +1043,14 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
+  bringForward: (nodeIdOrIds: string | string[]) => {
+    stepZOrder(set, nodeIdOrIds, 1);
+  },
+
+  sendBackward: (nodeIdOrIds: string | string[]) => {
+    stepZOrder(set, nodeIdOrIds, -1);
+  },
+
   groupSelectedNodes: (_title?: string): string | null => {
     const state = get();
     const selectedIds = state.selectedNodeIds;
@@ -811,6 +1101,11 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
             }
           }
         }
+        for (const page of Object.values(state.pages)) {
+          if (page.groupStyles && page.groupStyles[targetGroupId]) {
+            delete page.groupStyles[targetGroupId];
+          }
+        }
       }
 
       // 2. Also support legacy / container FrameNode unparenting if a FrameNode id is passed
@@ -830,6 +1125,195 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         state.selectedNodeIds = state.selectedNodeIds.filter((id) => id !== targetIdOrGroupId);
       }
 
+      const activePage = state.pages[state.activePageId];
+      if (activePage) activePage.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  setGroupStyle: (groupId: string, style: Partial<NodeStyle> | null) => {
+    if (!groupId) return;
+    set((state) => {
+      const activePage = state.pages[state.activePageId];
+      if (!activePage) return;
+      if (!activePage.groupStyles) {
+        activePage.groupStyles = {};
+      }
+      if (style === null) {
+        delete activePage.groupStyles[groupId];
+      } else {
+        activePage.groupStyles[groupId] = {
+          ...(activePage.groupStyles[groupId] || {}),
+          ...style,
+        };
+      }
+      activePage.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  captureNodesInFrame: (frameId: string): string[] => {
+    const capturedIds: string[] = [];
+    let changed = false;
+    set((state) => {
+      const frame = state.nodes[frameId];
+      if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return;
+
+      const fx = frame.position.x;
+      const fy = frame.position.y;
+      const fw = frame.width || 360;
+      const fh = frame.height || 260;
+
+      const activePage = state.pages[state.activePageId];
+      const pageNodeIds = activePage ? activePage.nodeIds : Object.keys(state.nodes);
+
+      // 1. Detach existing children whose center falls outside the shrunk Frame bounds
+      for (const nid of pageNodeIds) {
+        if (nid === frameId) continue;
+        const node = state.nodes[nid];
+        if (!node || node.parentId !== frameId || node.hidden) continue;
+
+        const nw = node.width || 160;
+        const nh = node.height || 60;
+        const absX = fx + node.position.x;
+        const absY = fy + node.position.y;
+        const cx = absX + nw / 2;
+        const cy = absY + nh / 2;
+
+        if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
+          node.position = { x: absX, y: absY };
+          delete node.parentId;
+          delete node.extent;
+          changed = true;
+        }
+      }
+
+      // 2. Capture enclosed root objects inside the Frame bounds
+      for (const nid of pageNodeIds) {
+        if (nid === frameId) continue;
+        const node = state.nodes[nid];
+        if (
+          !node ||
+          node.parentId ||
+          node.type === 'frame' ||
+          node.type === 'diagram' ||
+          node.hidden
+        ) {
+          continue;
+        }
+        const nw = node.width || 160;
+        const nh = node.height || 60;
+        const cx = node.position.x + nw / 2;
+        const cy = node.position.y + nh / 2;
+
+        if (cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh) {
+          node.parentId = frameId;
+          node.position = {
+            x: node.position.x - fx,
+            y: node.position.y - fy,
+          };
+          node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+          capturedIds.push(nid);
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        if (activePage) activePage.updatedAt = Date.now();
+        state.project.updatedAt = Date.now();
+      }
+    });
+    return capturedIds;
+  },
+
+  toggleFrameCollapse: (frameId: string) => {
+    set((state) => {
+      const frame = state.nodes[frameId];
+      if (!frame || frame.type !== 'frame') return;
+
+      const nextCollapsed = !Boolean(frame.data?.collapsed);
+      const childIdSet = new Set<string>();
+
+      if (nextCollapsed) {
+        frame.data = {
+          ...frame.data,
+          collapsed: true,
+          minWidth: frame.width || frame.data?.minWidth || 360,
+          minHeight: frame.height || frame.data?.minHeight || 260,
+        };
+        frame.width = 180;
+        frame.height = 44;
+
+        for (const node of Object.values(state.nodes)) {
+          if (node.parentId === frameId) {
+            node.hidden = true;
+            childIdSet.add(node.id);
+          }
+        }
+      } else {
+        const restoredW = frame.data?.minWidth || 360;
+        const restoredH = frame.data?.minHeight || 260;
+        frame.data = {
+          ...frame.data,
+          collapsed: false,
+        };
+        frame.width = restoredW;
+        frame.height = restoredH;
+
+        for (const node of Object.values(state.nodes)) {
+          if (node.parentId === frameId) {
+            node.hidden = false;
+            childIdSet.add(node.id);
+          }
+        }
+      }
+
+      for (const edge of Object.values(state.edges)) {
+        if (childIdSet.has(edge.source) || childIdSet.has(edge.target)) {
+          (edge as any).hidden = nextCollapsed;
+        }
+      }
+
+      const activePage = state.pages[state.activePageId];
+      if (activePage) activePage.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  alignSelectedNodes: (action: AlignmentActionType) => {
+    const stateSnapshot = get();
+    const selectedNodes = stateSnapshot.selectedNodeIds
+      .map((id) => stateSnapshot.nodes[id])
+      .filter((n): n is NeuroNode => Boolean(n));
+    if (selectedNodes.length < 2) return;
+
+    // Normalize to absolute canvas coordinates if any selected node is inside a Frame
+    const absNodes: NeuroNode[] = selectedNodes.map((n) => {
+      const parent = n.parentId ? stateSnapshot.nodes[n.parentId] : null;
+      if (!parent) return n;
+      return {
+        ...n,
+        position: {
+          x: parent.position.x + n.position.x,
+          y: parent.position.y + n.position.y,
+        },
+      };
+    });
+
+    const updates = calculateAlignmentPositions(absNodes, action);
+    const updatedIds = Object.keys(updates);
+    if (updatedIds.length === 0) return;
+
+    set((state) => {
+      for (const id of updatedIds) {
+        const node = state.nodes[id];
+        if (!node || node.locked || node.data?.locked) continue;
+        const absPos = updates[id];
+        const parent = node.parentId ? state.nodes[node.parentId] : null;
+        node.position = parent
+          ? { x: absPos.x - parent.position.x, y: absPos.y - parent.position.y }
+          : absPos;
+      }
       const activePage = state.pages[state.activePageId];
       if (activePage) activePage.updatedAt = Date.now();
       state.project.updatedAt = Date.now();

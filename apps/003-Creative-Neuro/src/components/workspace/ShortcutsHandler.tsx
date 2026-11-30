@@ -94,11 +94,11 @@ export function spawnChildNode(sourceNodeId?: string, label: string = 'Child Nod
       height: targetNode.height ?? 60,
       parentId: targetNode.parentId,
       extent: targetNode.extent,
-      layoutMode: targetNode.layoutMode,
+      locked: false,
       data: {
         label,
         shapeType: targetNode.data.shapeType || 'rounded',
-        layoutMode: targetNode.layoutMode,
+        locked: false,
         backgroundColor: targetNode.data.backgroundColor,
         borderColor: targetNode.data.borderColor,
         borderWidth: targetNode.data.borderWidth,
@@ -205,11 +205,11 @@ export function spawnSiblingNode(sourceNodeId?: string, label: string = 'Sibling
       height: targetNode.height ?? 60,
       parentId: targetNode.parentId,
       extent: targetNode.extent,
-      layoutMode: targetNode.layoutMode,
+      locked: false,
       data: {
         label,
         shapeType: targetNode.data.shapeType || 'rounded',
-        layoutMode: targetNode.layoutMode,
+        locked: false,
         backgroundColor: targetNode.data.backgroundColor,
         borderColor: targetNode.data.borderColor,
         borderWidth: targetNode.data.borderWidth,
@@ -282,11 +282,11 @@ export function spawnDirectionalNode(
       height: targetNode.height ?? 60,
       parentId: targetNode.parentId,
       extent: targetNode.extent,
-      layoutMode: targetNode.layoutMode,
+      locked: false,
       data: {
         label: `${labelPrefix} Node`,
         shapeType: targetNode.data.shapeType || 'rounded',
-        layoutMode: targetNode.layoutMode,
+        locked: false,
       },
     },
     {
@@ -369,9 +369,49 @@ export function navigateSelectionDirectionally(arrowKey: 'ArrowUp' | 'ArrowDown'
 
   if (bestNodeId) {
     state.setSelectedNodes([bestNodeId]);
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(
+        new CustomEvent('creative-neuro:ensure-node-visible', {
+          detail: { nodeId: bestNodeId },
+        })
+      );
+    }
     return bestNodeId;
   }
   return null;
+}
+
+/**
+ * Nudges all unlocked selected nodes by 1px (or 10px when `shiftKey` is held).
+ */
+export function nudgeSelectedNodes(key: string, shiftKey = false): boolean {
+  if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key)) {
+    return false;
+  }
+  const state = useProjectStore.getState();
+  if (state.selectedNodeIds.length === 0) return false;
+
+  const step = shiftKey ? 10 : 1;
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+  const movableIds = state.selectedNodeIds.filter((id) => {
+    const n = state.nodes[id];
+    return n && !(n.locked || n.data?.locked);
+  });
+  if (movableIds.length > 0) {
+    useProjectStore.setState((s) => {
+      for (const id of movableIds) {
+        const node = s.nodes[id];
+        if (node) {
+          node.position = {
+            x: node.position.x + dx,
+            y: node.position.y + dy,
+          };
+        }
+      }
+    });
+  }
+  return true;
 }
 
 /**
@@ -399,6 +439,9 @@ export function handleGlobalKeyDown(e: {
       return true;
     }
     if (state.focusedDiagramId) {
+      if (typeof document !== 'undefined' && document.querySelector('[data-testid="focus-diagram-modal"]')) {
+        return false;
+      }
       e.preventDefault?.();
       const focusedId = state.focusedDiagramId;
       state.setFocusedDiagramId(null);
@@ -410,9 +453,19 @@ export function handleGlobalKeyDown(e: {
       }
       return true;
     }
+    if (state.connectorSourceNodeId) {
+      e.preventDefault?.();
+      useProjectStore.setState({ connectorSourceNodeId: null });
+      return true;
+    }
     if (state.toolMode !== 'select') {
       e.preventDefault?.();
       state.setToolMode('select');
+      return true;
+    }
+    if (state.editingGroupId) {
+      e.preventDefault?.();
+      state.setEditingGroupId(null);
       return true;
     }
     if (state.selectedNodeIds.length > 0 || state.selectedEdgeIds.length > 0) {
@@ -420,6 +473,11 @@ export function handleGlobalKeyDown(e: {
       state.setSelectedEdges([]);
       return true;
     }
+  }
+
+  // Guard: When FocusDiagramModal is open, do not fire Page-level shortcuts behind the modal
+  if (state.focusedDiagramId) {
+    return false;
   }
 
   // Guard: Do not intercept keys when user is typing in an input, textarea, or CodeMirror editor
@@ -455,12 +513,27 @@ export function handleGlobalKeyDown(e: {
         if (state.selectedNodeIds.length > 0) {
           state.ungroupNodes(state.selectedNodeIds[0]);
         }
-      } else {
-        if (state.selectedNodeIds.length > 1) {
+      } else if (state.selectedNodeIds.length > 0) {
+        const selectedNodes = state.selectedNodeIds
+          .map((id) => state.nodes[id])
+          .filter(Boolean);
+        const firstGid = selectedNodes[0]?.groupId || selectedNodes[0]?.data?.groupId;
+        const isAllSameGroup =
+          Boolean(firstGid) &&
+          selectedNodes.every((n) => (n.groupId || n.data?.groupId) === firstGid);
+        if (isAllSameGroup && firstGid) {
+          state.ungroupNodes(firstGid);
+        } else if (state.selectedNodeIds.length > 1) {
           state.groupSelectedNodes();
         }
       }
       return true;
+    }
+    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+      if (state.selectedNodeIds.length > 0) {
+        e.preventDefault?.();
+        return nudgeSelectedNodes(e.key, Boolean(e.shiftKey));
+      }
     }
   }
 
@@ -593,6 +666,8 @@ export function handleGlobalKeyDown(e: {
       p: 'draw',
       f: 'frame',
       d: 'diagram',
+      m: 'mindmap',
+      i: 'image',
     };
     const mappedMode = keyMap[e.key.toLowerCase()];
     if (mappedMode) {

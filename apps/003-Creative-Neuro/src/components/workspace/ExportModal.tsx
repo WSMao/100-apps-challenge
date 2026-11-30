@@ -10,7 +10,7 @@
  * - Drag-and-drop import of `.neuro.json`, `.neuro.svg`, and `.neuro.png`
  */
 
-import React, { useState, useMemo, useRef } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   X,
   Download,
@@ -20,21 +20,17 @@ import {
   FileCode2,
   Image as ImageIcon,
   FileType2,
-  UploadCloud,
   Sparkles,
-  AlertCircle,
-  CheckCircle2,
 } from 'lucide-react';
 import type { FlowDirection } from '../../types/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import {
   exportProjectAsJson,
+  exportProjectAsJsonWithAssets,
   exportPageAsMermaid,
   exportCanvasAsSvg,
   exportCanvasAsPngWithMetadata,
   exportPngWithPako,
-  importFromPngOrSvgMetadata,
-  applyImportedProjectToStore,
   downloadTextFile,
   downloadDataUrl,
   registerExportStore,
@@ -48,7 +44,7 @@ export interface ExportModalProps {
   canvasElement?: HTMLElement | null;
 }
 
-type ExportFormatTab = 'mermaid' | 'json' | 'svg' | 'png' | 'import';
+type ExportFormatTab = 'mermaid' | 'json' | 'svg' | 'png';
 
 export const ExportModal: React.FC<ExportModalProps> = ({
   isOpen = true,
@@ -65,13 +61,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [mermaidDirection, setMermaidDirection] = useState<FlowDirection>('TB');
   const [copiedFormat, setCopiedFormat] = useState<string | null>(null);
   const [isExportingPng, setIsExportingPng] = useState(false);
-  const [isDraggingOver, setIsDraggingOver] = useState(false);
-  const [importStatus, setImportStatus] = useState<{
-    type: 'success' | 'error';
-    message: string;
-  } | null>(null);
-
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [embedProjectInPng, setEmbedProjectInPng] = useState(false);
 
   const activePage = pages[activePageId];
   const safeSlug = useMemo(
@@ -135,9 +125,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
     );
   };
 
-  const handleDownloadJson = () => {
+  const handleDownloadJson = async () => {
+    const fullJson = await exportProjectAsJsonWithAssets();
     downloadTextFile(
-      jsonPayload,
+      fullJson,
       `${safeSlug}.neuro.json`,
       'application/json;charset=utf-8'
     );
@@ -157,53 +148,18 @@ export const ExportModal: React.FC<ExportModalProps> = ({
       const targetEl =
         canvasElement ||
         (typeof document !== 'undefined'
-          ? (document.querySelector('.react-flow__viewport') as HTMLElement | null) ||
-            (document.querySelector('.react-flow') as HTMLElement | null)
+          ? (document.querySelector('.react-flow') as HTMLElement | null) ||
+            (document.querySelector('.react-flow__viewport') as HTMLElement | null)
           : null);
 
-      const pngResult = await exportCanvasAsPngWithMetadata(targetEl);
-      downloadDataUrl(pngResult.dataUrl, `${safeSlug}.neuro.png`);
+      const pngResult = await exportCanvasAsPngWithMetadata(targetEl, undefined, {
+        embedProject: embedProjectInPng,
+        page: activePage,
+      });
+      const filename = embedProjectInPng ? `${safeSlug}.neuro.png` : `${safeSlug}.png`;
+      downloadDataUrl(pngResult.dataUrl, filename);
     } finally {
       setIsExportingPng(false);
-    }
-  };
-
-  const processImportedFile = async (file: File) => {
-    setImportStatus(null);
-    try {
-      const restored = await importFromPngOrSvgMetadata(file);
-      applyImportedProjectToStore(restored);
-      const pageCount = Object.keys(restored.pages).length;
-      const nodeCount = Object.keys(restored.nodes).length;
-      setImportStatus({
-        type: 'success',
-        message: `Restored "${restored.project.name}" (${pageCount} page${pageCount === 1 ? '' : 's'}, ${nodeCount} node${nodeCount === 1 ? '' : 's'}) from ${file.name}`,
-      });
-    } catch (err) {
-      setImportStatus({
-        type: 'error',
-        message:
-          err instanceof Error
-            ? err.message
-            : 'Failed to import file. Ensure it is a valid .neuro.json, .neuro.svg, or .neuro.png.',
-      });
-    }
-  };
-
-  const handleFileDrop = async (e: React.DragEvent<HTMLDivElement>) => {
-    e.preventDefault();
-    setIsDraggingOver(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) {
-      await processImportedFile(file);
-    }
-  };
-
-  const handleFileInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      await processImportedFile(file);
-      e.target.value = '';
     }
   };
 
@@ -226,10 +182,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white">
-                Multi-Format Export & Lossless Import
+                Export Project &amp; Diagrams
               </h2>
               <p className="text-xs text-slate-400">
-                Export diagrams or re-hydrate editable projects from embedded Pako metadata
+                Export diagrams as Mermaid, SVG, PNG, or .neuro.json project backup
               </p>
             </div>
           </div>
@@ -294,20 +250,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             data-testid="export-tab-png"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>.neuro.png (Pako)</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('import')}
-            className={`flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium border-b-2 transition ${
-              activeTab === 'import'
-                ? 'border-emerald-500 text-emerald-400 bg-emerald-500/5'
-                : 'border-transparent text-slate-400 hover:text-slate-200'
-            }`}
-            data-testid="export-tab-import"
-          >
-            <UploadCloud className="w-3.5 h-3.5" />
-            <span>Import / Restore</span>
+            <span>PNG Image</span>
           </button>
         </div>
 
@@ -459,118 +402,81 @@ export const ExportModal: React.FC<ExportModalProps> = ({
           {activeTab === 'png' && (
             <div className="space-y-4">
               <div className="p-4 rounded-xl bg-slate-950 border border-slate-800 space-y-3">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-semibold text-white">
-                      Lossless PNG with Embedded Zlib (Pako) Chunk
+                      High-Resolution PNG Image
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Embeds compressed project state inside PNG <code className="text-indigo-300">tEXt</code> chunk (<code className="text-indigo-300">CreativeNeuro</code>).
+                      Exports the current page canvas as a high-DPI PNG image.
                     </p>
                   </div>
                   <button
                     onClick={handleDownloadPng}
                     disabled={isExportingPng}
-                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white shadow-md transition"
+                    className="flex items-center gap-1.5 px-4 py-2 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white shadow-md transition shrink-0"
                     data-testid="download-png-btn"
                   >
                     <Download className="w-4 h-4" />
-                    <span>{isExportingPng ? 'Encoding PNG...' : 'Download .neuro.png'}</span>
+                    <span>
+                      {isExportingPng
+                        ? 'Encoding PNG...'
+                        : embedProjectInPng
+                          ? 'Download .neuro.png'
+                          : 'Download PNG'}
+                    </span>
                   </button>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3 pt-2">
-                  <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                    <span className="text-[11px] text-slate-400 block">Uncompressed JSON</span>
-                    <span className="text-sm font-bold text-slate-200">
-                      {pakoPreview.rawBytes.toLocaleString()} B
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                    <span className="text-[11px] text-slate-400 block">Pako Deflated Size</span>
-                    <span className="text-sm font-bold text-emerald-400">
-                      {pakoPreview.compressedBytes.toLocaleString()} B
-                    </span>
-                  </div>
-                  <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                    <span className="text-[11px] text-slate-400 block">Compression Ratio</span>
-                    <span className="text-sm font-bold text-indigo-400">
-                      {pakoPreview.rawBytes > 0
-                        ? `${Math.round((1 - pakoPreview.compressedBytes / pakoPreview.rawBytes) * 100)}% saved`
-                        : '0%'}
-                    </span>
-                  </div>
-                </div>
-
-                <div className="pt-1">
-                  <span className="text-[11px] text-slate-500 block mb-1">
-                    Deflated Base64 Chunk Preview:
+                <label className="flex items-center gap-2 pt-1 text-xs text-slate-300 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={embedProjectInPng}
+                    onChange={(e) => setEmbedProjectInPng(e.target.checked)}
+                    className="rounded border-slate-700 bg-slate-900 text-indigo-500 focus:ring-indigo-500"
+                    data-testid="png-embed-project-checkbox"
+                  />
+                  <span>
+                    Embed project payload inside PNG (<code className="text-indigo-300">tEXt</code> Pako chunk)
                   </span>
-                  <code className="block p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-400 font-mono break-all">
-                    {pakoPreview.base64Preview}
-                  </code>
-                </div>
-              </div>
-            </div>
-          )}
+                </label>
 
-          {activeTab === 'import' && (
-            <div className="space-y-4">
-              <div
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  setIsDraggingOver(true);
-                }}
-                onDragLeave={() => setIsDraggingOver(false)}
-                onDrop={handleFileDrop}
-                onClick={() => fileInputRef.current?.click()}
-                className={`border-2 border-dashed rounded-2xl p-8 text-center cursor-pointer transition flex flex-col items-center justify-center gap-3 ${
-                  isDraggingOver
-                    ? 'border-indigo-400 bg-indigo-500/10'
-                    : 'border-slate-700 hover:border-indigo-500/60 bg-slate-950/60 hover:bg-slate-950'
-                }`}
-                data-testid="import-dropzone"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".json,.neuro.json,.svg,.neuro.svg,.png,.neuro.png"
-                  onChange={handleFileInputChange}
-                  className="hidden"
-                  data-testid="import-file-input"
-                />
-                <div className="w-12 h-12 rounded-2xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-indigo-400">
-                  <UploadCloud className="w-6 h-6" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-white">
-                    Drop a <span className="text-indigo-400">.neuro.png</span>,{' '}
-                    <span className="text-sky-400">.neuro.svg</span>, or{' '}
-                    <span className="text-emerald-400">.neuro.json</span> file here
-                  </p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    Or click to browse local files — embedded Pako zlib chunks are extracted automatically
-                  </p>
-                </div>
-              </div>
+                {embedProjectInPng && (
+                  <>
+                    <div className="grid grid-cols-3 gap-3 pt-2">
+                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
+                        <span className="text-[11px] text-slate-400 block">Uncompressed JSON</span>
+                        <span className="text-sm font-bold text-slate-200">
+                          {pakoPreview.rawBytes.toLocaleString()} B
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
+                        <span className="text-[11px] text-slate-400 block">Pako Deflated Size</span>
+                        <span className="text-sm font-bold text-emerald-400">
+                          {pakoPreview.compressedBytes.toLocaleString()} B
+                        </span>
+                      </div>
+                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
+                        <span className="text-[11px] text-slate-400 block">Compression Ratio</span>
+                        <span className="text-sm font-bold text-indigo-400">
+                          {pakoPreview.rawBytes > 0
+                            ? `${Math.round((1 - pakoPreview.compressedBytes / pakoPreview.rawBytes) * 100)}% saved`
+                            : '0%'}
+                        </span>
+                      </div>
+                    </div>
 
-              {importStatus && (
-                <div
-                  className={`p-3.5 rounded-xl border flex items-start gap-2.5 text-xs ${
-                    importStatus.type === 'success'
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
-                      : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
-                  }`}
-                  data-testid="import-status-banner"
-                >
-                  {importStatus.type === 'success' ? (
-                    <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-                  ) : (
-                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
-                  )}
-                  <span>{importStatus.message}</span>
-                </div>
-              )}
+                    <div className="pt-1">
+                      <span className="text-[11px] text-slate-500 block mb-1">
+                        Deflated Base64 Chunk Preview:
+                      </span>
+                      <code className="block p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-400 font-mono break-all">
+                        {pakoPreview.base64Preview}
+                      </code>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </div>
