@@ -349,50 +349,6 @@ export function CanvasContent() {
     };
   }, [getViewport, setViewport]);
 
-  // Non-passive native wheel listener so Cmd/Ctrl+Wheel, trackpad pinch, and side-wheel zoom
-  // zoom only the canvas (preventing browser native page pinch-zoom) and support deltaX fallback.
-  useEffect(() => {
-    const el = canvasContainerRef.current;
-    if (!el) return;
-
-    const handleNativeWheel = (e: WheelEvent) => {
-      if (e.metaKey || e.ctrlKey) {
-        e.preventDefault();
-        e.stopPropagation();
-        const rawDelta = e.deltaY !== 0 ? e.deltaY : e.deltaX;
-        if (rawDelta === 0) return;
-        const unitScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
-        const delta = rawDelta * unitScale;
-
-        const vp = getViewport();
-        const factor = Math.exp(-delta * 0.002);
-        const nextZoom = Math.min(2.5, Math.max(0.1, vp.zoom * factor));
-        const rect = el.getBoundingClientRect();
-        const px = e.clientX - rect.left;
-        const py = e.clientY - rect.top;
-        const ratio = nextZoom / vp.zoom;
-        setViewport({
-          x: px - (px - vp.x) * ratio,
-          y: py - (py - vp.y) * ratio,
-          zoom: nextZoom,
-        });
-        return;
-      }
-
-      if (e.shiftKey && e.deltaX === 0 && e.deltaY !== 0) {
-        e.preventDefault();
-        e.stopPropagation();
-        const vp = getViewport();
-        setViewport({ x: vp.x - e.deltaY * 0.5, y: vp.y, zoom: vp.zoom });
-      }
-    };
-
-    el.addEventListener('wheel', handleNativeWheel, { passive: false, capture: true });
-    return () => {
-      el.removeEventListener('wheel', handleNativeWheel, { capture: true });
-    };
-  }, [getViewport, setViewport]);
-
   // Shared helper to spawn a floating node centered at client coordinates (OP-06)
   const spawnFloatingNodeAtClientPos = useCallback(
     (clientX: number, clientY: number) => {
@@ -1139,6 +1095,29 @@ export function CanvasContent() {
       onDrop={handleCanvasDrop}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
+      onWheelCapture={(e) => {
+        if (e.metaKey || e.ctrlKey) {
+          e.stopPropagation();
+          const vp = getViewport();
+          const factor = Math.exp(-e.deltaY * 0.002);
+          const nextZoom = Math.min(2.5, Math.max(0.1, vp.zoom * factor));
+          const rect = e.currentTarget.getBoundingClientRect();
+          const px = e.clientX - rect.left;
+          const py = e.clientY - rect.top;
+          const ratio = nextZoom / vp.zoom;
+          setViewport({
+            x: px - (px - vp.x) * ratio,
+            y: py - (py - vp.y) * ratio,
+            zoom: nextZoom,
+          });
+          return;
+        }
+        if (e.shiftKey && e.deltaX === 0 && e.deltaY !== 0) {
+          e.stopPropagation();
+          const vp = getViewport();
+          setViewport({ x: vp.x - e.deltaY * 0.5, y: vp.y, zoom: vp.zoom });
+        }
+      }}
     >
       <ReactFlow
         nodes={reactFlowNodes}

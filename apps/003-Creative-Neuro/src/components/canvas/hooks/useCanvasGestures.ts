@@ -263,37 +263,15 @@ export function useCanvasGestures({
         return;
       }
 
-      if (toolMode === 'mindmap') {
-        const now = Date.now();
-        const prev = lastPaneClickRef.current;
-        if (
-          prev &&
-          now - prev.time < 380 &&
-          Math.hypot(event.clientX - prev.x, event.clientY - prev.y) < 12
-        ) {
-          lastPaneClickRef.current = null;
-          const position = screenToFlowPosition({
-            x: event.clientX,
-            y: event.clientY,
-          });
-          addNode(createMindMapDiagramPayload(position, isDark));
-          setToolMode('select');
-          return;
-        }
-        lastPaneClickRef.current = {
-          time: now,
-          x: event.clientX,
-          y: event.clientY,
-        };
-        return;
-      }
-
       const position = screenToFlowPosition({
         x: event.clientX,
         y: event.clientY,
       });
 
-      if (toolMode === 'shape') {
+      if (toolMode === 'mindmap') {
+        addNode(createMindMapDiagramPayload(position, isDark));
+        setToolMode('select');
+      } else if (toolMode === 'shape') {
         const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
         const w = shapeType === 'diamond' ? 150 : 160;
         const h = shapeType === 'diamond' ? 90 : 60;

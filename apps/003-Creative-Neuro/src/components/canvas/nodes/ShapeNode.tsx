@@ -22,7 +22,7 @@ import {
   type PlacementDirection,
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
-import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
+import { ResizeHandles, useNodeResize, useSubCanvasContext } from './ResizeHandles.tsx';
 import { resolveNodeStyle } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
@@ -209,12 +209,13 @@ export function ShapeNode({
   height = 60,
 }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
+  const subCanvas = useSubCanvasContext();
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
   const editingInitialValue = useProjectStore((s) => s.editingInitialValue);
   const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
 
   const [isEditingLocal, setIsEditingLocal] = useState(false);
-  const isEditing = isEditingLocal || isEditingStore;
+  const isEditing = isEditingLocal || (!subCanvas && isEditingStore);
   const [label, setLabel] = useState(data?.label || 'New Node');
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -222,9 +223,9 @@ export function ShapeNode({
   const connectorSourceNodeId = useProjectStore((s) => s.connectorSourceNodeId);
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
-  const isConnectorSource = connectorSourceNodeId === id;
-  const isNodeSelected = Boolean(selected || isStoreSelected);
-  const isSingleSelected = isNodeSelected && selectedNodeCount === 1;
+  const isConnectorSource = !subCanvas && connectorSourceNodeId === id;
+  const isNodeSelected = Boolean(selected || (!subCanvas && isStoreSelected));
+  const isSingleSelected = !subCanvas && isNodeSelected && selectedNodeCount === 1;
   const shouldRenderInput = isSingleSelected || isEditing;
 
   const storeWidth = useProjectStore((s) => s.nodes[id]?.width);
@@ -450,13 +451,17 @@ export function ShapeNode({
 
   const handleCommit = useCallback(() => {
     setIsEditingLocal(false);
-    if (isEditingStore) {
+    if (!subCanvas && isEditingStore) {
       setEditingNodeId(null);
     }
     if (label !== data?.label) {
-      updateNodeData(id, { label });
+      if (subCanvas) {
+        subCanvas.updateNodeLabel(id, label);
+      } else {
+        updateNodeData(id, { label });
+      }
     }
-  }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
+  }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData, subCanvas]);
 
   const resolvedStyle = resolveNodeStyle(data, { fontSize: 13, textAlign: 'center' });
 
@@ -472,6 +477,10 @@ export function ShapeNode({
       }`}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        if (subCanvas) {
+          setIsEditingLocal(true);
+          return;
+        }
         const store = useProjectStore.getState();
         const storeNode = store.nodes[id];
         const gid = storeNode?.groupId || storeNode?.data?.groupId;
@@ -485,7 +494,7 @@ export function ShapeNode({
       }}
     >
       {/* Horizontal Floating Quick-Action Menu directly above node when single node is selected */}
-      {isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
+      {!subCanvas && isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
 
       {/* 8-Direction Corner & Edge Resize Handles */}
       <ResizeHandles
@@ -519,14 +528,14 @@ export function ShapeNode({
             value={label}
             onChange={(e) => {
               setIsEditingLocal(true);
-              if (!isEditingStore) {
+              if (!subCanvas && !isEditingStore) {
                 setEditingNodeId(id, e.target.value);
               }
               setLabel(e.target.value);
             }}
             onCompositionStart={() => {
               setIsEditingLocal(true);
-              if (!isEditingStore) {
+              if (!subCanvas && !isEditingStore) {
                 setEditingNodeId(id, '');
               }
             }}
@@ -537,6 +546,19 @@ export function ShapeNode({
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.nativeEvent.isComposing) return;
+
+              if (subCanvas) {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleCommit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.nativeEvent.stopImmediatePropagation?.();
+                  setLabel(data?.label || '');
+                  setIsEditingLocal(false);
+                }
+                return;
+              }
 
               // Space key when single selected: append space to the end
               if (e.key === ' ' && !isEditing) {

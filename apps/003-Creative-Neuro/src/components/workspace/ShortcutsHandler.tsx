@@ -439,6 +439,9 @@ export function handleGlobalKeyDown(e: {
       return true;
     }
     if (state.focusedDiagramId) {
+      if (typeof document !== 'undefined' && document.querySelector('[data-testid="focus-diagram-modal"]')) {
+        return false;
+      }
       e.preventDefault?.();
       const focusedId = state.focusedDiagramId;
       state.setFocusedDiagramId(null);

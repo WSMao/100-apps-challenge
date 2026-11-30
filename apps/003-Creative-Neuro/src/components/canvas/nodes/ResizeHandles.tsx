@@ -2,10 +2,23 @@
  * Shared 8-Direction (4 edges + 4 corners) Node Resize Engine & Handles
  * Path: src/components/canvas/nodes/ResizeHandles.tsx
  */
-import React, { useCallback } from 'react';
+import React, { useCallback, createContext, useContext } from 'react';
 import { useStoreApi } from '@xyflow/react';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { computeResizeSnap, type SnapRect } from '../../../engine/index.ts';
+
+export interface SubCanvasContextValue {
+  isSubCanvas: true;
+  getNodeBounds: (id: string) => ResizeBounds | undefined;
+  resizeNode: (id: string, bounds: ResizeBounds) => void;
+  updateNodeLabel: (id: string, label: string) => void;
+}
+
+export const SubCanvasContext = createContext<SubCanvasContextValue | null>(null);
+
+export function useSubCanvasContext(): SubCanvasContextValue | null {
+  return useContext(SubCanvasContext);
+}
 
 export type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
 
@@ -141,12 +154,67 @@ export function useNodeResize({
   onResizeEnd,
 }: UseNodeResizeOptions) {
   const storeApi = useStoreApi();
+  const subCanvas = useSubCanvasContext();
 
   return useCallback(
     (e: React.MouseEvent, dir: ResizeDirection) => {
       if (e.button !== 0 || disabled) return;
       e.stopPropagation();
       e.preventDefault();
+
+      if (subCanvas) {
+        const startBounds = subCanvas.getNodeBounds(id);
+        if (!startBounds) return;
+        const startX = e.clientX;
+        const startY = e.clientY;
+        const startW = startBounds.width || defaultWidth;
+        const startH = startBounds.height || defaultHeight;
+        const startPosX = startBounds.x;
+        const startPosY = startBounds.y;
+        let prevPosX = startPosX;
+        let prevPosY = startPosY;
+        let lastNext = { x: startPosX, y: startPosY, width: startW, height: startH };
+
+        const onMouseMove = (moveEvent: MouseEvent) => {
+          const rfTransform = storeApi.getState().transform;
+          const zoom = rfTransform && rfTransform[2] ? rfTransform[2] : 1;
+          const dx = (moveEvent.clientX - startX) / zoom;
+          const dy = (moveEvent.clientY - startY) / zoom;
+
+          const next = computeResizedBounds(
+            { x: startPosX, y: startPosY, width: startW, height: startH },
+            dir,
+            dx,
+            dy,
+            { minWidth, minHeight, maxWidth, maxHeight, shiftKey: moveEvent.shiftKey }
+          );
+          lastNext = next;
+          subCanvas.resizeNode(id, next);
+
+          const deltaPosX = next.x - prevPosX;
+          const deltaPosY = next.y - prevPosY;
+          prevPosX = next.x;
+          prevPosY = next.y;
+          if (deltaPosX !== 0 || deltaPosY !== 0) {
+            onResizeStep?.({ dx: deltaPosX, dy: deltaPosY });
+          }
+        };
+
+        const onMouseUp = () => {
+          window.removeEventListener('mousemove', onMouseMove);
+          window.removeEventListener('mouseup', onMouseUp);
+          const hasResized =
+            lastNext.width !== startW ||
+            lastNext.height !== startH ||
+            lastNext.x !== startPosX ||
+            lastNext.y !== startPosY;
+          onResizeEnd?.(hasResized);
+        };
+
+        window.addEventListener('mousemove', onMouseMove);
+        window.addEventListener('mouseup', onMouseUp);
+        return;
+      }
 
       const state = useProjectStore.getState();
       const targetNode = state.nodes[id];
@@ -311,6 +379,7 @@ export function useNodeResize({
       maxHeight,
       disabled,
       storeApi,
+      subCanvas,
       onResizeStep,
       onResizeEnd,
     ]

@@ -9,7 +9,7 @@
  * - Global Escape key listener & Done button flushing changes back to parent DiagramNode
  */
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import {
   ReactFlow,
   ReactFlowProvider,
@@ -36,11 +36,11 @@ import {
   Code2,
   Workflow,
   AlertCircle,
-  Network,
   Plus,
   Unlink,
   ArrowLeftRight,
 } from 'lucide-react';
+import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import {
@@ -67,6 +67,11 @@ import { MermaidEditor } from './MermaidEditor.tsx';
 import ShapeNode from '../canvas/nodes/ShapeNode.tsx';
 import TextNode from '../canvas/nodes/TextNode.tsx';
 import FrameNode from '../canvas/nodes/FrameNode.tsx';
+import {
+  SubCanvasContext,
+  type ResizeBounds,
+  type SubCanvasContextValue,
+} from '../canvas/nodes/ResizeHandles.tsx';
 import JumpConnectorEdge from '../canvas/edges/JumpConnectorEdge.tsx';
 
 export type { ElkSpacingPreset };
@@ -172,6 +177,198 @@ export function connectDiagramEdge({
   };
 }
 
+export function resizeSubNodeBounds(
+  nodes: NeuroNode[],
+  id: string,
+  bounds: ResizeBounds
+): NeuroNode[] {
+  return nodes.map((n) =>
+    n.id === id
+      ? {
+          ...n,
+          width: bounds.width,
+          height: bounds.height,
+          position: { x: bounds.x, y: bounds.y },
+          measured: { width: bounds.width, height: bounds.height },
+        }
+      : n
+  );
+}
+
+export interface AddMindMapSubNodeParams {
+  nodes: NeuroNode[];
+  edges: NeuroEdge[];
+  kind: 'child' | 'sibling';
+  continuousLayout: boolean;
+  mindMapDirection: MindMapDirection;
+  spacingPreset: ElkSpacingPreset;
+  edgeRouting: EdgeRoutingType;
+  lineJump?: boolean;
+}
+
+export function addMindMapSubNode({
+  nodes,
+  edges,
+  kind,
+  continuousLayout,
+  mindMapDirection,
+  spacingPreset,
+  edgeRouting,
+  lineJump = false,
+}: AddMindMapSubNodeParams): { nodes: NeuroNode[]; edges: NeuroEdge[]; code: string } {
+  const rootId = resolveMindMapRootId(nodes, edges);
+  const selectedSubNodes = nodes.filter((n) => n.selected);
+  const anchor = selectedSubNodes[0] || nodes.find((n) => n.id === rootId) || nodes[0];
+  if (!anchor) {
+    return {
+      nodes,
+      edges,
+      code: serializeMindMapMermaid(nodes, edges, rootId || undefined),
+    };
+  }
+
+  let parentId = anchor.id;
+  if (kind === 'sibling' && anchor.id !== rootId) {
+    const parentEdge = edges.find((e) => e.target === anchor.id);
+    if (parentEdge) parentId = parentEdge.source;
+  }
+
+  const newId = `mm_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+  const newNode: NeuroNode = {
+    id: newId,
+    type: 'shape',
+    position: { x: anchor.position.x + 180, y: anchor.position.y + 40 },
+    width: 140,
+    height: 48,
+    locked: false,
+    selected: true,
+    data: {
+      label: kind === 'child' ? 'New Topic' : 'Sibling Topic',
+      shapeType: 'rounded',
+      locked: false,
+    },
+  };
+  const newEdge: NeuroEdge = {
+    id: `e-${parentId}-${newId}`,
+    source: parentId,
+    target: newId,
+    type: 'bezier',
+    data: { routingType: 'bezier' },
+  };
+
+  const baseNodes: NeuroNode[] = [...nodes.map((n) => ({ ...n, selected: false })), newNode];
+  const baseEdges = [...edges, newEdge];
+
+  if (continuousLayout) {
+    const spacingCfg = SPACING_PRESETS[spacingPreset] || SPACING_PRESETS.normal;
+    const res = calculateMindMapLayout(baseNodes, baseEdges, {
+      rootId: rootId || undefined,
+      direction: mindMapDirection,
+      nodeSpacing: spacingCfg.nodeSpacing,
+      layerSpacing: spacingCfg.layerSpacing,
+    });
+    const routed = applyEdgeRouting(res.edges, edgeRouting || 'bezier', false, lineJump);
+    return {
+      nodes: res.nodes,
+      edges: routed,
+      code: serializeMindMapMermaid(res.nodes, routed, res.rootId || undefined),
+    };
+  }
+
+  return {
+    nodes: baseNodes,
+    edges: baseEdges,
+    code: serializeMindMapMermaid(baseNodes, baseEdges, rootId || undefined),
+  };
+}
+
+export function navigateSubNodesDirectionally(
+  nodes: NeuroNode[],
+  arrowKey: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+): { nodes: NeuroNode[]; selectedId: string | null } {
+  if (nodes.length === 0) return { nodes, selectedId: null };
+  const currentNode = nodes.find((n) => n.selected) || nodes[0];
+  if (!currentNode) return { nodes, selectedId: null };
+
+  const cX = currentNode.position.x + (currentNode.width || 140) / 2;
+  const cY = currentNode.position.y + (currentNode.height || 48) / 2;
+
+  let bestNodeId: string | null = null;
+  let bestDist = Infinity;
+
+  for (const node of nodes) {
+    if (node.id === currentNode.id) continue;
+    const nX = node.position.x + (node.width || 140) / 2;
+    const nY = node.position.y + (node.height || 48) / 2;
+    const dx = nX - cX;
+    const dy = nY - cY;
+
+    let isEligible = false;
+    let score = Infinity;
+
+    if (arrowKey === 'ArrowUp' && dy < -5) {
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        isEligible = true;
+        score = Math.abs(dy) * 1.0 + Math.abs(dx) * 1.8;
+      }
+    } else if (arrowKey === 'ArrowDown' && dy > 5) {
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        isEligible = true;
+        score = Math.abs(dy) * 1.0 + Math.abs(dx) * 1.8;
+      }
+    } else if (arrowKey === 'ArrowLeft' && dx < -5) {
+      if (Math.abs(dy) <= Math.abs(dx) * 1.2) {
+        isEligible = true;
+        score = Math.abs(dx) * 1.0 + Math.abs(dy) * 1.8;
+      }
+    } else if (arrowKey === 'ArrowRight' && dx > 5) {
+      if (Math.abs(dy) <= Math.abs(dx) * 1.2) {
+        isEligible = true;
+        score = Math.abs(dx) * 1.0 + Math.abs(dy) * 1.8;
+      }
+    }
+
+    if (isEligible && score < bestDist) {
+      bestDist = score;
+      bestNodeId = node.id;
+    }
+  }
+
+  if (!bestNodeId) {
+    return { nodes, selectedId: null };
+  }
+
+  return {
+    nodes: nodes.map((n) => ({ ...n, selected: n.id === bestNodeId })),
+    selectedId: bestNodeId,
+  };
+}
+
+export function nudgeSubNodes(
+  nodes: NeuroNode[],
+  key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
+  shiftKey = false
+): { nodes: NeuroNode[]; moved: boolean } {
+  const step = shiftKey ? 10 : 1;
+  const dx = key === 'ArrowLeft' ? -step : key === 'ArrowRight' ? step : 0;
+  const dy = key === 'ArrowUp' ? -step : key === 'ArrowDown' ? step : 0;
+
+  let moved = false;
+  const nextNodes = nodes.map((n) => {
+    if (!n.selected || n.locked || n.data?.locked) return n;
+    moved = true;
+    return {
+      ...n,
+      position: {
+        x: n.position.x + dx,
+        y: n.position.y + dy,
+      },
+    };
+  });
+
+  return { nodes: nextNodes, moved };
+}
+
 export function FocusDiagramModal() {
   const focusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
   const setFocusedDiagramId = useProjectStore((s) => s.setFocusedDiagramId);
@@ -225,6 +422,74 @@ export function FocusDiagramModal() {
   const [edges, setEdges] = useState<NeuroEdge[]>([]);
   const [syntaxError, setSyntaxError] = useState<string | null>(null);
   const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
+  const subCanvasContainerRef = useRef<HTMLDivElement>(null);
+  const nodesRef = useRef<NeuroNode[]>(nodes);
+  nodesRef.current = nodes;
+  const edgesRef = useRef<NeuroEdge[]>(edges);
+  edgesRef.current = edges;
+
+  const subCanvasContextValue = useMemo<SubCanvasContextValue>(
+    () => ({
+      isSubCanvas: true,
+      getNodeBounds: (id: string) => {
+        const n = nodesRef.current.find((item) => item.id === id);
+        if (!n) return undefined;
+        return {
+          x: n.position.x,
+          y: n.position.y,
+          width: n.width ?? n.measured?.width ?? 140,
+          height: n.height ?? n.measured?.height ?? 48,
+        };
+      },
+      resizeNode: (id: string, bounds: ResizeBounds) => {
+        setNodes((nds) => resizeSubNodeBounds(nds, id, bounds));
+      },
+      updateNodeLabel: (id: string, label: string) => {
+        setNodes((nds) => {
+          const nextNodes = nds.map((n) =>
+            n.id === id ? { ...n, data: { ...n.data, label } } : n
+          );
+          if (isMindMapMode) {
+            const rootId = resolveMindMapRootId(nextNodes, edgesRef.current);
+            setCode(serializeMindMapMermaid(nextNodes, edgesRef.current, rootId || undefined));
+          }
+          return nextNodes;
+        });
+      },
+    }),
+    [isMindMapMode]
+  );
+
+  const ensureSubNodeVisible = useCallback((nodeId: string, nodeList: NeuroNode[]) => {
+    const inst = rfInstanceRef.current;
+    const container = subCanvasContainerRef.current;
+    if (!inst || !container) return;
+    const node = nodeList.find((n) => n.id === nodeId);
+    if (!node) return;
+
+    const vp = inst.getViewport();
+    const rect = container.getBoundingClientRect();
+    const w = node.width ?? node.measured?.width ?? 140;
+    const h = node.height ?? node.measured?.height ?? 48;
+
+    const screenLeft = node.position.x * vp.zoom + vp.x;
+    const screenTop = node.position.y * vp.zoom + vp.y;
+    const screenRight = (node.position.x + w) * vp.zoom + vp.x;
+    const screenBottom = (node.position.y + h) * vp.zoom + vp.y;
+
+    const margin = 48;
+    let nextX = vp.x;
+    let nextY = vp.y;
+    if (screenLeft < margin) nextX += margin - screenLeft;
+    else if (screenRight > rect.width - margin) nextX -= screenRight - (rect.width - margin);
+
+    if (screenTop < margin) nextY += margin - screenTop;
+    else if (screenBottom > rect.height - margin) nextY -= screenBottom - (rect.height - margin);
+
+    if (nextX !== vp.x || nextY !== vp.y) {
+      inst.setViewport({ x: nextX, y: nextY, zoom: vp.zoom }, { duration: 150 });
+    }
+  }, []);
 
   const applyRoutingToEdges = useCallback(
     (
@@ -348,12 +613,13 @@ export function FocusDiagramModal() {
     setFocusedDiagramId,
   ]);
 
-  // Global Escape Key Listener
+  // Global Escape Key Listener (bubble phase so inline node input Escape can cancel editing first)
   useEffect(() => {
     if (!focusedDiagramId) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
         handleClose();
       }
     };
@@ -548,61 +814,21 @@ export function FocusDiagramModal() {
   const addMindMapNode = useCallback(
     (kind: 'child' | 'sibling') => {
       if (!isMindMapMode) return;
-      const rootId = resolveMindMapRootId(nodes, edges);
-      const anchor = selectedSubNodes[0] || nodes.find((n) => n.id === rootId) || nodes[0];
-      if (!anchor) return;
-
-      let parentId = anchor.id;
-      if (kind === 'sibling' && anchor.id !== rootId) {
-        const parentEdge = edges.find((e) => e.target === anchor.id);
-        if (parentEdge) parentId = parentEdge.source;
-      }
-
-      const newId = `mm_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
-      const newNode: NeuroNode = {
-        id: newId,
-        type: 'shape',
-        position: { x: anchor.position.x + 180, y: anchor.position.y + 40 },
-        width: 140,
-        height: 48,
-        locked: false,
-        selected: true,
-        data: {
-          label: kind === 'child' ? 'New Topic' : 'Sibling Topic',
-          shapeType: 'rounded',
-          locked: false,
-        },
-      };
-      const newEdge: NeuroEdge = {
-        id: `e-${parentId}-${newId}`,
-        source: parentId,
-        target: newId,
-        type: 'bezier',
-        data: { routingType: 'bezier' },
-      };
-
-      const baseNodes: NeuroNode[] = [...nodes.map((n) => ({ ...n, selected: false })), newNode];
-      const baseEdges = [...edges, newEdge];
-
-      if (continuousLayout) {
-        const spacingCfg = SPACING_PRESETS[spacingPreset] || SPACING_PRESETS.normal;
-        const res = calculateMindMapLayout(baseNodes, baseEdges, {
-          rootId: rootId || undefined,
-          direction: mindMapDirection,
-          nodeSpacing: spacingCfg.nodeSpacing,
-          layerSpacing: spacingCfg.layerSpacing,
-        });
-        setNodes(res.nodes);
-        const routed = applyRoutingToEdges(res.edges, edgeRouting || 'bezier');
-        setEdges(routed);
-        setCode(serializeMindMapMermaid(res.nodes, routed, res.rootId || undefined));
-      } else {
-        setNodes(baseNodes);
-        setEdges(baseEdges);
-        setCode(serializeMindMapMermaid(baseNodes, baseEdges, rootId || undefined));
-      }
+      const result = addMindMapSubNode({
+        nodes,
+        edges,
+        kind,
+        continuousLayout,
+        mindMapDirection,
+        spacingPreset,
+        edgeRouting,
+        lineJump,
+      });
+      setNodes(result.nodes);
+      setEdges(result.edges);
+      setCode(result.code);
     },
-    [isMindMapMode, nodes, edges, selectedSubNodes, continuousLayout, spacingPreset, mindMapDirection, edgeRouting, applyRoutingToEdges]
+    [isMindMapMode, nodes, edges, continuousLayout, spacingPreset, mindMapDirection, edgeRouting, lineJump]
   );
 
   const handleDetachSelected = useCallback(() => {
@@ -778,11 +1004,14 @@ export function FocusDiagramModal() {
   useEffect(() => {
     if (!focusedDiagramId || !isMindMapMode) return;
     const onMindMapKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          (e.key === 'Enter' && Boolean(target.closest('button'))) ||
           target.isContentEditable ||
           target.closest('.cm-editor'))
       ) {
@@ -790,15 +1019,44 @@ export function FocusDiagramModal() {
       }
       if (e.key === 'Tab') {
         e.preventDefault();
+        e.stopPropagation();
         addMindMapNode('child');
-      } else if (e.key === 'Enter') {
+        return;
+      }
+      if (e.key === 'Enter') {
         e.preventDefault();
+        e.stopPropagation();
         addMindMapNode('sibling');
+        return;
+      }
+      if (
+        ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+        !e.altKey
+      ) {
+        const arrowKey = e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight';
+        if (e.metaKey || e.ctrlKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          setNodes((nds) => {
+            const res = nudgeSubNodes(nds, arrowKey, e.shiftKey);
+            return res.moved ? res.nodes : nds;
+          });
+          return;
+        }
+        if (!e.shiftKey) {
+          e.preventDefault();
+          e.stopPropagation();
+          const nav = navigateSubNodesDirectionally(nodesRef.current, arrowKey);
+          if (nav.selectedId) {
+            setNodes(nav.nodes);
+            ensureSubNodeVisible(nav.selectedId, nav.nodes);
+          }
+        }
       }
     };
     window.addEventListener('keydown', onMindMapKeyDown);
     return () => window.removeEventListener('keydown', onMindMapKeyDown);
-  }, [focusedDiagramId, isMindMapMode, addMindMapNode]);
+  }, [focusedDiagramId, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
 
   if (!focusedDiagramId || !parentNode) return null;
 
@@ -840,7 +1098,7 @@ export function FocusDiagramModal() {
 
           <div className="flex items-center gap-2">
             {isMindMapMode ? (
-              <Network className="w-4 h-4 text-emerald-400" />
+              <RadialMindMapIcon className="w-4 h-4 text-emerald-400" />
             ) : (
               <Workflow className="w-4 h-4 text-indigo-400" />
             )}
@@ -1090,8 +1348,9 @@ export function FocusDiagramModal() {
         )}
 
         {/* Right Side: Dedicated Sub-Canvas */}
-        <div className="flex-1 relative bg-slate-950">
-          <ReactFlowProvider>
+        <div ref={subCanvasContainerRef} className="flex-1 relative bg-slate-950">
+          <SubCanvasContext.Provider value={subCanvasContextValue}>
+            <ReactFlowProvider>
             <ReactFlow
               nodes={nodes.map((n) => ({
                 ...n,
@@ -1147,6 +1406,7 @@ export function FocusDiagramModal() {
               <Controls className="!bg-slate-900 !border-slate-800 !text-slate-200" />
             </ReactFlow>
           </ReactFlowProvider>
+          </SubCanvasContext.Provider>
 
           {/* Sub-canvas Quick Hint Overlay */}
           <div className="absolute bottom-4 left-4 pointer-events-none text-xs text-slate-400 bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-800 shadow-md backdrop-blur flex items-center gap-2">

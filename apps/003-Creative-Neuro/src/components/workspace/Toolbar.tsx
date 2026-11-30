@@ -20,7 +20,6 @@ import {
   Spline,
   PenTool,
   Frame,
-  FileCode2,
   Circle,
   Diamond,
   Database,
@@ -35,8 +34,9 @@ import {
   Check,
   X,
   Image as ImageIcon,
-  Network,
+  Workflow,
 } from 'lucide-react';
+import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../../types/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
@@ -61,8 +61,8 @@ const TOOL_ITEMS: ToolItemConfig[] = [
   { mode: 'connect', label: 'Connector Line', shortcut: 'C', icon: Spline },
   { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
   { mode: 'frame', label: 'Container Frame', shortcut: 'F', icon: Frame },
-  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: FileCode2 },
-  { mode: 'mindmap', label: 'MindMap Diagram', shortcut: 'M', icon: Network },
+  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: Workflow },
+  { mode: 'mindmap', label: 'MindMap Diagram', shortcut: 'M', icon: RadialMindMapIcon },
   { mode: 'image', label: 'Image Asset', shortcut: 'I', icon: ImageIcon },
 ];
 
@@ -122,7 +122,7 @@ const FILTER_ITEMS: { key: keyof SelectionFilter; label: string; icon: React.Com
   { key: 'edge', label: '連接線段 (Lines / Edges)', icon: Spline },
   { key: 'text', label: '文字區塊 (Text Blocks)', icon: Type },
   { key: 'frame', label: '容器外框 (Frames)', icon: Frame },
-  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: FileCode2 },
+  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: Workflow },
   { key: 'image', label: '圖片物件 (Images)', icon: ImageIcon },
 ];
 

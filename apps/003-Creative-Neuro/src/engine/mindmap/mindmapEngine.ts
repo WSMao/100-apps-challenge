@@ -678,7 +678,7 @@ export function parseMindMapMermaid(code: string): {
  */
 export function createMindMapDiagramPayload(
   position: { x: number; y: number },
-  isDark = false
+  _isDark = false
 ) {
   const defaultCode = 'mindmap\n  root((Central Topic))\n    Main Idea 1\n    Main Idea 2';
   const parsed = parseMindMapMermaid(defaultCode);
@@ -694,8 +694,8 @@ export function createMindMapDiagramPayload(
     height: 240,
     locked: false,
     data: {
-      label: 'MindMap Diagram',
-      title: 'MindMap Diagram',
+      label: 'Untitled',
+      title: 'Untitled',
       locked: false,
       diagramKind: 'mindmap' as const,
       mindMapDirection: 'radial' as MindMapDirection,
@@ -704,8 +704,8 @@ export function createMindMapDiagramPayload(
       diagramOrientation: 'LR' as const,
       diagramMode: 'embedded' as const,
       isFocused: false,
-      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-      borderColor: isDark ? '#334155' : '#cbd5e1',
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
       customData: {
         subNodes: laidOut.nodes,
         subEdges: laidOut.edges,

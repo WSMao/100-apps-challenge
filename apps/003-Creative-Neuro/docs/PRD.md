@@ -66,10 +66,10 @@
 
 #### 五、工具列與 MindMap 模式 (Tools & MindMap Mode)
 1. [ ] As a 畫布使用者, I want 選取工具（V）提供物件類別過濾選單（形狀、連線、文字、圖片、容器、圖表）搭配全選／取消全選按鈕與過濾提示圓點，且所有工具列彈出選單在點擊外部區域時自動收起, so that 在複雜畫布上能只選取特定類型的物件而不被誤觸干擾。
-2. [ ] As a 心智圖發想者, I want 切換至 `MindMap` 工具後在 `Page` 空白處雙擊即可建立一個處於 `MindMap Mode` 的 `Diagram` 物件並產生中心節點，或在既有的 `MindMap Mode` 節點上繼續進行一對多樹狀拓撲（支援常見生長方向：左右發散、向右發散、向下發散）, so that 我能在畫布任意區域展開任意數量的獨立心智圖。
-3. [ ] As a 心智圖發想者, I want 在 `MindMap Mode` 的 `Diagram` 內雙擊空白處新增尚未連接的 Floating 節點（暫為未展開的獨立小中心），並可透過拖拉靠近其他 MindMap 節點自動產生預覽連結、放開後即正式加入該心智圖（移開則維持 Floating）, so that 我能先把零散想法丟進畫布，再隨時拖曳歸隊。
-4. [ ] As a 心智圖發想者, I want 在 `MindMap Mode` 中手動交換兩個節點的位置或將子樹節點移出為獨立節點，並在啟用 `Auto Layout` 或勾選 `Continuous` 時自動維持一對多、父到子且整齊均勻放射狀對稱展開（未勾選 `Continuous` 時允許手動隨意調整節點位置），至於所有 Floating 節點在 `Auto Layout` 時，整齊排列即可（除非有 Lock）, so that 心智圖同時兼顧美觀對稱與調整彈性。
-5. [ ] As a 心智圖發想者, I want `MindMap Mode` 下的 `Diagram` 也能同步產生與對應 Mermaid 語法, so that 心智圖結構一樣能被結構化保存與文字檢視。
+2. [x] As a 心智圖發想者, I want `MindMap` 預設採透明背景與隱藏外框（僅在 Hover、選取、編輯或 Focus 時顯示淡淡外框；若設定自訂背景／外框 Style 則固定顯示），且在 Focus Mode 內支援物件自由縮放、`Tab` 新增子節點、`Enter` 新增兄弟節點、`Arrow` 方向鍵選取切換與 `⌘ + Arrow` 微調, so that MindMap 能自然融入 `Page` 並具備與 `Page` 一致的操作手感。
+3. [ ] As a 心智圖發想者, I want `MindMap` 容器提供兩個獨立控制按鈕：**`Reading / Editing` 切換按鈕**（Direct Editing 即於 Page 上直接編輯）與獨立的 **`Focus` 進入／退出按鈕**（不論 Reading 或 Editing 皆可進入 Focus），並遵循「滑鼠所在元件優先」原則（滑鼠在 MindMap 上時，滾輪／側滾輪／左鍵拖曳／右鍵選單優先服務該 MindMap；不在 MindMap 上則服務 Page），支援外框獨立調尺寸、**Thumbnail 縮圖模式**（一鍵將全部內容縮放至符合外框）、側滾輪獨立縮放內部內容、超出範圍捲動，以及內部使用 `Text`、`Shape`、`Image`、`Connector`、巢狀 `MindMap`、`Diagram` 與雙擊空白新增 `Floating Node`（見 Issue #58）, so that 我能在 Page 上流暢閱讀、縮圖預覽、直接編輯或專注編輯 MindMap。
+4. [ ] As a 心智圖發想者, I want `MindMap` 區分 **`Branch`**（受 Layout 控制的樹狀父子連接線）與一般 **`Connector`**（`Straight`／`Step`／`Curve` 自由連線），拖動 Parent 時所有後代同步移動、懸停顯示收合／展開按鈕、每個節點支援 5 種可繼承且可於右鍵選單個別修改的 Layout（預設 `Left to Right`、`Right to Left`、`Top to Bottom`、`Bottom to Top`、`Radial`），並支援拖曳解除連結成 Floating Node、更換 Parent、或與同層 Child 交換位置（全程即時預覽且按 `Esc` 取消恢復原狀）（見 Issue #59）, so that 心智圖同時兼顧對稱整齊與結構調整彈性。
+5. [ ] As a 心智圖發想者, I want 一個 `MindMap` 支援**多中心節點（Multiple Root Nodes）**並可指定**正中心（Primary Center）**與一鍵「回到正中心」，支援**多層級 Theme** 自訂（跨不同物件類型設定第 1、2、3+ 層背景與顏色）、選取同層 2+ 子節點建立 **`Summary` 節點**（可繼續向下展開），以及在 Focus Mode 透過獨立面板／按鈕匯入 **Mermaid 語法**（見 Issue #60；待定事項：`Mermaid` 雙向同步、`Boundary` 與 `Group`/`Frame` 整併評估、`Branch` 正式命名、`Diagram` 未來更名 `Flow Chart`、Thumbnail 按鈕命名）, so that 複雜心智圖能兼具主題層次、彙總整合與文字匯入能力。
 
 #### 六、佈局、群組與容器 (Layout, Logical Group & Frame)
 1. [x] As a 畫布編輯者, I want 每個物件只保留一個 `Lock` 屬性（取代原本的 `auto-elk` / `manual` / `fixed` 三態標籤）；當 `Lock = true` 時，物件完全鎖定不可被滑鼠移動且不受 `Auto Layout` 影響，並可透過快速選單上的鎖頭圖示一鍵切換鎖定／解鎖, so that 我不用費心理解三態模式就能精準保護固定位置的元素。

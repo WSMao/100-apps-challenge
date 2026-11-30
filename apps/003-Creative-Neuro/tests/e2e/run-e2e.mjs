@@ -2062,6 +2062,7 @@ async function runE2EScenario() {
     await runStep24DiagramInlineAndAtomicUndo(pageSend);
     await runStep25FrameAndGroupFeedback(pageSend);
     await runStep26Pr49Feedback(pageSend);
+    await runStep27MindMapSurfaceAndFocusParity(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');
@@ -2858,6 +2859,406 @@ async function runStep26Pr49Feedback(pageSend) {
   }
 
   console.log('  ✓ PR #49 E2E verified (Replace With URL, Arrow Auto-Pan, Opt+Drag+Shift, Cmd Snap Bypass, Opt+Arrow -> Cmd+Arrow Nudge)');
+}
+
+async function runStep27MindMapSurfaceAndFocusParity(pageSend) {
+  console.log('\n[E2E Step 27] Testing MindMap Transparent Surface & Focus Mode Editing Parity...');
+
+  // 1. Setup clean page with a MindMap DiagramNode (default transparent surface)
+  const setupRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.resetToSeed();
+        const pid = s.addPage('MindMap PR49 E2E');
+        s.setActivePage(pid);
+        const mmId = s.addNode({
+          type: 'diagram',
+          position: { x: 180, y: 120 },
+          width: 360,
+          height: 260,
+          locked: false,
+          data: {
+            label: 'MindMap E2E',
+            title: 'MindMap E2E',
+            diagramKind: 'mindmap',
+            mindMapDirection: 'right',
+            continuousLayout: false,
+            mermaidCode: 'mindmap\\n  root((Central Topic))\\n    Branch A\\n    Branch B',
+            backgroundColor: 'transparent',
+            borderColor: 'transparent',
+            locked: false,
+          },
+        });
+        return { mmId };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const { mmId } = setupRes.result?.result?.value || {};
+  if (!mmId) throw new Error('Failed to create MindMap DiagramNode for Step 27');
+  await new Promise((r) => setTimeout(r, 250));
+
+  // 2. Verify transparent background & hidden border by default, simplified MindMap preview (no badge/count/dir/auto-layout/continuous), and editable title
+  const defaultSurfaceRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const card = document.querySelector("[data-testid='diagram-node-${mmId}']");
+        if (!card) return { found: false };
+        const cs = getComputedStyle(card);
+        const badge = card.querySelector("[data-testid='diagram-mindmap-badge']");
+        const autoLayoutBtn = card.querySelector("[data-testid='diagram-card-auto-layout']");
+        const continuousCb = card.querySelector("[data-testid='diagram-card-continuous-layout']");
+        const titleEl = card.querySelector("[data-testid='mindmap-title']");
+        const text = card.innerText || '';
+        return {
+          found: true,
+          bg: cs.backgroundColor,
+          borderTop: cs.borderTopColor,
+          hasBadge: Boolean(badge),
+          hasAutoLayout: Boolean(autoLayoutBtn),
+          hasContinuous: Boolean(continuousCb),
+          hasDirText: /Dir:/i.test(text),
+          hasCountText: /\d+n\s*·\s*\d+e/i.test(text),
+          titleText: titleEl?.textContent?.trim() || null,
+          plusHandleCount: card.querySelectorAll('.react-flow__handle svg').length,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const ds = defaultSurfaceRes.result?.result?.value;
+  if (
+    !ds?.found ||
+    ds.bg !== 'rgba(0, 0, 0, 0)' ||
+    ds.borderTop !== 'rgba(0, 0, 0, 0)' ||
+    ds.hasBadge ||
+    ds.hasAutoLayout ||
+    ds.hasContinuous ||
+    ds.hasDirText ||
+    ds.hasCountText ||
+    ds.titleText !== 'MindMap E2E' ||
+    ds.plusHandleCount !== 4
+  ) {
+    throw new Error(`Expected simplified transparent MindMap preview with title & 4 (+) handles, got ${JSON.stringify(ds)}`);
+  }
+
+  // 2b. Verify clearing MindMap title to blank & re-opening rename via dblclick without Focus Mode
+  await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const titleEl = document.querySelector("[data-testid='diagram-node-${mmId}'] [data-testid='mindmap-title']");
+        titleEl?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      })()
+    `,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const input = document.querySelector("[data-testid='diagram-node-${mmId}'] [data-testid='mindmap-title-input']");
+        if (!input) return;
+        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        nativeSetter.call(input, '');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      })()
+    `,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const afterClearRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const titleEl = document.querySelector("[data-testid='diagram-node-${mmId}'] [data-testid='mindmap-title']");
+        const rect = titleEl?.getBoundingClientRect();
+        return {
+          title: s.nodes['${mmId}']?.data?.title,
+          width: rect?.width || 0,
+          height: rect?.height || 0,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const ac = afterClearRes.result?.result?.value;
+  if (ac?.title !== '' || !(ac?.width > 0) || !(ac?.height > 0)) {
+    throw new Error(`Expected empty MindMap title to persist with clickable area, got ${JSON.stringify(ac)}`);
+  }
+
+  await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const titleEl = document.querySelector("[data-testid='diagram-node-${mmId}'] [data-testid='mindmap-title']");
+        titleEl?.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+      })()
+    `,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const titleRenameRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const input = document.querySelector("[data-testid='diagram-node-${mmId}'] [data-testid='mindmap-title-input']");
+        if (!input) return { inputFound: false, focusedDiagramId: s.focusedDiagramId };
+        const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+        nativeSetter.call(input, 'Renamed MindMap');
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+        input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+        return { inputFound: true, focusedDiagramId: s.focusedDiagramId };
+      })()
+    `,
+    returnByValue: true,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const afterRenameRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return {
+          title: s.nodes['${mmId}']?.data?.title,
+          focusedDiagramId: s.focusedDiagramId,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const tr = titleRenameRes.result?.result?.value;
+  const ar = afterRenameRes.result?.result?.value;
+  if (!tr?.inputFound || tr?.focusedDiagramId !== null || ar?.title !== 'Renamed MindMap' || ar?.focusedDiagramId !== null) {
+    throw new Error(`Expected inline MindMap title rename without Focus Mode, got ${JSON.stringify({ tr, ar })}`);
+  }
+
+  // 3. Verify custom backgroundColor & borderColor render persistently
+  await pageSend('Runtime.evaluate', {
+    expression: `
+      window.__CREATIVE_NEURO_STORE__.getState().updateNodeData('${mmId}', {
+        backgroundColor: '#1e293b',
+        borderColor: '#10b981',
+      });
+    `,
+  });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const customSurfaceRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const card = document.querySelector("[data-testid='diagram-node-${mmId}']");
+        const cs = getComputedStyle(card);
+        return { bg: cs.backgroundColor, borderTop: cs.borderTopColor };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const cs = customSurfaceRes.result?.result?.value;
+  if (cs?.bg !== 'rgb(30, 41, 59)' || cs?.borderTop !== 'rgb(16, 185, 129)') {
+    throw new Error(`Expected custom MindMap colors to persist, got ${JSON.stringify(cs)}`);
+  }
+
+  // 4. Open MindMap Focus Mode & click first sub-node
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedDiagramId('${mmId}')`,
+  });
+  await new Promise((r) => setTimeout(r, 350));
+
+  const initialFocusRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const modal = document.querySelector("[data-testid='focus-diagram-modal']");
+        if (!modal) return { open: false };
+        const subNodes = Array.from(modal.querySelectorAll('.react-flow__node'));
+        const firstRect = subNodes[0]?.getBoundingClientRect();
+        return {
+          open: true,
+          count: subNodes.length,
+          firstId: subNodes[0]?.getAttribute('data-id'),
+          firstX: firstRect ? Math.round(firstRect.left + firstRect.width / 2) : 0,
+          firstY: firstRect ? Math.round(firstRect.top + firstRect.height / 2) : 0,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const initFocus = initialFocusRes.result?.result?.value;
+  if (!initFocus?.open || initFocus.count !== 3) {
+    throw new Error(`Expected FocusDiagramModal with 3 sub-nodes, got ${JSON.stringify(initFocus)}`);
+  }
+
+  // Click first sub-node to select it
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: initFocus.firstX, y: initFocus.firstY, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: initFocus.firstX, y: initFocus.firstY, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  // 5. Press Tab -> spawns child sub-node (3 -> 4), then Enter -> spawns sibling (4 -> 5)
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab' });
+  await new Promise((r) => setTimeout(r, 150));
+
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter' });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const afterTabEnterRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const modal = document.querySelector("[data-testid='focus-diagram-modal']");
+        const subNodes = Array.from(modal.querySelectorAll('.react-flow__node'));
+        const selected = modal.querySelector('.react-flow__node.selected');
+        return {
+          count: subNodes.length,
+          selectedId: selected?.getAttribute('data-id') || null,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const afterTE = afterTabEnterRes.result?.result?.value;
+  if (afterTE?.count !== 5 || !afterTE?.selectedId) {
+    throw new Error(`Expected Tab + Enter in MindMap Focus Mode to create 2 nodes (total 5), got ${JSON.stringify(afterTE)}`);
+  }
+
+  // 6. Plain ArrowLeft navigates to another sub-node
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft' });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const afterNavRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const modal = document.querySelector("[data-testid='focus-diagram-modal']");
+        const selected = modal.querySelector('.react-flow__node.selected');
+        const r = selected?.getBoundingClientRect();
+        return {
+          selectedId: selected?.getAttribute('data-id') || null,
+          left: r ? r.left : 0,
+          top: r ? r.top : 0,
+          width: r ? r.width : 0,
+          height: r ? r.height : 0,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const navInfo = afterNavRes.result?.result?.value;
+  if (!navInfo?.selectedId || navInfo.selectedId === afterTE.selectedId) {
+    throw new Error(`Expected ArrowLeft to navigate selection from ${afterTE.selectedId}, got ${JSON.stringify(navInfo)}`);
+  }
+
+  // 7. Cmd+ArrowRight nudges selected sub-node right, Cmd+Shift+ArrowDown nudges down
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Meta', code: 'MetaLeft', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', modifiers: 12 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowDown', code: 'ArrowDown', modifiers: 12 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowDown', code: 'ArrowDown', modifiers: 12 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', modifiers: 4 });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Meta', code: 'MetaLeft', modifiers: 0 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const afterNudgeRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const modal = document.querySelector("[data-testid='focus-diagram-modal']");
+        const selected = modal.querySelector('.react-flow__node.selected');
+        const r = selected?.getBoundingClientRect();
+        const se = selected?.querySelector("[data-testid='shape-resize-se']")?.getBoundingClientRect();
+        return {
+          left: r ? r.left : 0,
+          top: r ? r.top : 0,
+          seX: se ? Math.round(se.left + se.width / 2) : 0,
+          seY: se ? Math.round(se.top + se.height / 2) : 0,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const nudgeInfo = afterNudgeRes.result?.result?.value;
+  if (!(nudgeInfo.left > navInfo.left) || !(nudgeInfo.top > navInfo.top)) {
+    throw new Error(`Expected Cmd+ArrowRight / Cmd+Shift+ArrowDown to nudge sub-node: before=${JSON.stringify(navInfo)} after=${JSON.stringify(nudgeInfo)}`);
+  }
+
+  // 8. Drag SE resize handle on selected sub-node & close modal to verify persistence
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: nudgeInfo.seX, y: nudgeInfo.seY, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: nudgeInfo.seX + 40, y: nudgeInfo.seY + 24, button: 'left', buttons: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: nudgeInfo.seX + 40, y: nudgeInfo.seY + 24, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  // Press Escape to close FocusDiagramModal and flush back to store
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await new Promise((r) => setTimeout(r, 200));
+
+  const persistedRes = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const node = s.nodes['${mmId}'];
+        const sub = (node?.data?.customData?.subNodes || []).find((n) => n.id === '${navInfo.selectedId}');
+        return {
+          modalOpen: Boolean(s.focusedDiagramId),
+          subCount: (node?.data?.customData?.subNodes || []).length,
+          resizedWidth: sub?.width,
+          resizedHeight: sub?.height,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const persisted = persistedRes.result?.result?.value;
+  if (persisted?.modalOpen || persisted?.subCount !== 5 || !(persisted?.resizedWidth > 140)) {
+    throw new Error(`Expected resized sub-node width > 140 and 5 subNodes persisted, got ${JSON.stringify(persisted)}`);
+  }
+
+  // 7. Verify single-click MindMap tool on blank Page spawns exactly 1 MindMap (not 2 on double-click)
+  const beforeMindmapSingleClick = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const idsBefore = Object.keys(s.nodes);
+        s.setToolMode('mindmap');
+        return idsBefore;
+      })()
+    `,
+    returnByValue: true,
+  });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: 900, y: 520, button: 'left', buttons: 1, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 900, y: 520, button: 'left', buttons: 0, clickCount: 1 });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const idsBeforeJson = JSON.stringify(beforeMindmapSingleClick.result?.result?.value ?? []);
+  const afterMindmapSingleClick = await pageSend('Runtime.evaluate', {
+    expression: `
+      (() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const idsBefore = ${idsBeforeJson};
+        const newIds = Object.keys(s.nodes).filter((id) => !idsBefore.includes(id));
+        const created = newIds.length === 1 ? s.nodes[newIds[0]] : null;
+        return {
+          countBefore: idsBefore.length,
+          countAfter: Object.keys(s.nodes).length,
+          newCount: newIds.length,
+          toolMode: s.toolMode,
+          createdType: created?.type,
+          createdKind: created?.data?.diagramKind,
+          createdTitle: created?.data?.title,
+        };
+      })()
+    `,
+    returnByValue: true,
+  });
+  const mmSingle = afterMindmapSingleClick.result?.result?.value;
+  if (
+    mmSingle?.countAfter !== mmSingle?.countBefore + 1 ||
+    mmSingle?.newCount !== 1 ||
+    mmSingle?.toolMode !== 'select' ||
+    mmSingle?.createdType !== 'diagram' ||
+    mmSingle?.createdKind !== 'mindmap' ||
+    mmSingle?.createdTitle !== 'Untitled'
+  ) {
+    throw new Error(`MindMap single-click creation failed: ${JSON.stringify(mmSingle)}`);
+  }
+
+  console.log(`  ✓ MindMap PR #49 E2E verified (single-click spawn, transparent surface, custom colors, Tab/Enter, Arrow nav, Cmd+Arrow nudge, sub-node resize=${persisted.resizedWidth}x${persisted.resizedHeight})`);
 }
 
 runE2EScenario().catch((err) => {
