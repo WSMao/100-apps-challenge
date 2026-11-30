@@ -67,9 +67,19 @@
 #### 五、工具列與 MindMap 模式 (Tools & MindMap Mode)
 1. [ ] As a 畫布使用者, I want 選取工具（V）提供物件類別過濾選單（形狀、連線、文字、圖片、容器、圖表）搭配全選／取消全選按鈕與過濾提示圓點，且所有工具列彈出選單在點擊外部區域時自動收起, so that 在複雜畫布上能只選取特定類型的物件而不被誤觸干擾。
 2. [x] As a 心智圖發想者, I want `MindMap` 預設採透明背景與隱藏外框（僅在 Hover、選取、編輯或 Focus 時顯示淡淡外框；若設定自訂背景／外框 Style 則固定顯示），且在 Focus Mode 內支援物件自由縮放、`Tab` 新增子節點、`Enter` 新增兄弟節點、`Arrow` 方向鍵選取切換與 `⌘ + Arrow` 微調, so that MindMap 能自然融入 `Page` 並具備與 `Page` 一致的操作手感。
-3. [ ] As a 心智圖發想者, I want `MindMap` 容器提供兩個獨立控制按鈕：**`Reading / Editing` 切換按鈕**（Direct Editing 即於 Page 上直接編輯）與獨立的 **`Focus` 進入／退出按鈕**（不論 Reading 或 Editing 皆可進入 Focus），並遵循「滑鼠所在元件優先」原則（滑鼠在 MindMap 上時，滾輪／側滾輪／左鍵拖曳／右鍵選單優先服務該 MindMap；不在 MindMap 上則服務 Page），支援外框獨立調尺寸、**Thumbnail 縮圖模式**（一鍵將全部內容縮放至符合外框）、側滾輪獨立縮放內部內容、超出範圍捲動，以及內部使用 `Text`、`Shape`、`Image`、`Connector`、巢狀 `MindMap`、`Diagram` 與雙擊空白新增 `Floating Node`（見 Issue #58）, so that 我能在 Page 上流暢閱讀、縮圖預覽、直接編輯或專注編輯 MindMap。
-4. [ ] As a 心智圖發想者, I want `MindMap` 區分 **`Branch`**（受 Layout 控制的樹狀父子連接線）與一般 **`Connector`**（`Straight`／`Step`／`Curve` 自由連線），拖動 Parent 時所有後代同步移動、懸停顯示收合／展開按鈕、每個節點支援 5 種可繼承且可於右鍵選單個別修改的 Layout（預設 `Left to Right`、`Right to Left`、`Top to Bottom`、`Bottom to Top`、`Radial`），並支援拖曳解除連結成 Floating Node、更換 Parent、或與同層 Child 交換位置（全程即時預覽且按 `Esc` 取消恢復原狀）（見 Issue #59）, so that 心智圖同時兼顧對稱整齊與結構調整彈性。
-5. [ ] As a 心智圖發想者, I want 一個 `MindMap` 支援**多中心節點（Multiple Root Nodes）**並可指定**正中心（Primary Center）**與一鍵「回到正中心」，支援**多層級 Theme** 自訂（跨不同物件類型設定第 1、2、3+ 層背景與顏色）、選取同層 2+ 子節點建立 **`Summary` 節點**（可繼續向下展開），以及在 Focus Mode 透過獨立面板／按鈕匯入 **Mermaid 語法**（見 Issue #60；待定事項：`Mermaid` 雙向同步、`Boundary` 與 `Group`/`Frame` 整併評估、`Branch` 正式命名、`Diagram` 未來更名 `Flow Chart`、Thumbnail 按鈕命名）, so that 複雜心智圖能兼具主題層次、彙總整合與文字匯入能力。
+3. [ ] As a 心智圖發想者, I want 從工具列建立獨立的 `MindMap` 物件（預設含一個 `Main` 中心節點），並可拖曳外框獨立調整顯示區域大小而不縮放內部元素, so that 我能自由決定 MindMap 在 Page 上的佔位範圍。
+4. [ ] As a 心智圖發想者, I want 在 `MindMap` 範圍內透過滑鼠側滾輪獨立縮放內部內容、點擊 `Fit` 按鈕一鍵縮放至符合外框，並在內容超出外框時透過滑鼠拖拉、垂直滾輪或 `⇧ + 垂直滾輪` 水平捲動（遵循「滑鼠所在元件優先」原則）, so that 我能流暢檢視任意大小的 MindMap 而不影響 Page 視野。
+5. [ ] As a 心智圖閱讀者, I want 在 Page 上將 `MindMap` Toggle 切換為 `Reading Mode`（僅可縮放與捲動，禁止修改內容）或 `Editing Mode`（Direct Editing，可於 Page 上使用內部工具列編輯並同時看見 Page 其他物件）, so that 我能安全瀏覽或就地編修心智圖。
+6. [ ] As a 心智圖發想者, I want 在選中 `MindMap` 外框本身時連按兩次 `Enter`（或點擊 Focus 按鈕）進入 `Focus Editing` 獨立專注視圖（隱藏 Page 其他物件並僅顯示 MindMap 可用工具），並於 Focus 內連按兩次 `Esc` 退出, so that 我能無干擾地專注建構大型心智圖。
+7. [ ] As a 心智圖發想者, I want 在 `MindMap` 內部使用 `Text`、`Shape`、`Image`、`Connector`、巢狀 `MindMap` 與 `Diagram` 工具建立節點與內容（操作邏輯與 Page 一致）, so that 心智圖能承載多媒體與複合圖表結構。
+8. [ ] As a 心智圖發想者, I want 區分受 Layout 控制的單向父子連線 **`Branch`** 與自由連接任意節點的 **`Connector`**，拖動 Parent 時所有後代同步移動，並於懸停 Parent 前方時顯示收合／展開按鈕（遞迴隱藏或恢復所有子孫節點）, so that 階層結構保持整潔且能按需折疊細節。
+9. [ ] As a 心智圖發想者, I want 提供預設開啟的 `Auto Layout` Toggle，並可透過右鍵 Context Menu 為任意節點個別設定 5 種排列方向（預設 `Left to Right`、`Right to Left`、`Top to Bottom`、`Bottom to Top`、`Radial`），且新增子節點預設繼承 Parent 的 Layout 方向, so that 心智圖能兼具自動均衡排版與局部方向彈性。
+10. [ ] As a 心智圖發想者, I want 拖曳節點時即時預覽結構變化，支援將節點拖離成為獨立 `Floating Node`、拖入其他 Parent 底下更換歸屬、或與同層 Child 交換位置，並可於拖回原位或按 `Esc` 時取消並恢復原狀, so that 我能直覺重組心智圖架構且不怕誤操作。
+11. [ ] As a 心智圖發想者, I want 在 `MindMap` 空白處雙擊左鍵建立 `Floating Node`（作為獨立中心節點發展子樹），並支援透過右鍵選單指定其中一個中心節點為 **`Main`**（正中心）及觸發「回到正中心」定位並選中它, so that 一張心智圖能同時承載多個發散主題且不會迷失主軸。
+12. [ ] As a 心智圖發想者, I want 為 `MindMap` 設定多層級 Theme（第 1 層、第 2 層、第 3+ 層的節點外框與背景顏色），使新增各類型節點時自動套用對應層級樣式並仍允許個別覆寫, so that 不同層級的資訊具備清晰一致的視覺層次。
+13. [ ] As a 心智圖發想者, I want 選取同層 2 個以上 Sibling Nodes 建立 **`Summary`** 大括號彙總（隨子節點收合／展開自適應涵蓋範圍），並可編輯、刪除或拖入任意節點作為 `Summary Node`（可繼續向下展開子節點）, so that 我能將多個平行分支收斂成共同結論並繼續延伸思考。
+14. [ ] As a 心智圖發想者, I want 建立獨立 **`Boundary`** 方框物件框選同層節點與後代（隨收合／移動自適應調整，預設虛線外框與透明背景），支援雙擊外框添加說明標題、自訂外框／背景 Style 及使用 `Connector` 連接, so that 我能在心智圖中劃分語意區塊並進行跨區關聯。
+15. [ ] As a 心智圖發想者, I want 在 Focus Mode 左側 Toggle 開啟 Mermaid 編輯區並點擊 `Import` 匯入檔案（格式錯誤時報錯並詢問是否僅顯示原始碼而不渲染），且透過上方 Checkbox 啟用雙向同步（遇到非心智圖支援物件時自動忽略而不刪除）, so that 我能安全結合文字語法與視覺化白板創作。
 
 #### 六、佈局、群組與容器 (Layout, Logical Group & Frame)
 1. [x] As a 畫布編輯者, I want 每個物件只保留一個 `Lock` 屬性（取代原本的 `auto-elk` / `manual` / `fixed` 三態標籤）；當 `Lock = true` 時，物件完全鎖定不可被滑鼠移動且不受 `Auto Layout` 影響，並可透過快速選單上的鎖頭圖示一鍵切換鎖定／解鎖, so that 我不用費心理解三態模式就能精準保護固定位置的元素。
@@ -122,8 +132,8 @@
 - **簡化佈局模型與 `Lock` 機制（詳見 ADR-0001）**：
   - 移除物件層級的 `auto-elk` / `manual` / `fixed` 三態切換，所有 `CanvasObject` 僅保留 `Lock`（boolean）。`Lock = true` 時禁用拖移並跳過 Auto Layout。
   - `Page` 提供 One-shot Auto Layout；`Diagram` 獨立提供 `Auto Layout`（One-shot）與 `Continuous` 核取方塊，且兩者作用域完全隔離。
-- **MindMap 作為 Diagram 模式（詳見 ADR-0002）**：
-  - `MindMap Mode` 實作於 `Diagram` 內，強制單一中心根節點與一對多樹狀拓撲，支援放射狀均勻展開、Floating 節點拖曳自動預覽連結與放開歸隊、節點互換及 Mermaid 語法同步；一般 `Page` 仍保留普通節點的 `Tab` / `Enter` 衍生行為。
+- **MindMap 作為獨立畫布物件（詳見 ADR-0004，取代 ADR-0002）**：
+  - `MindMap` 提升為工具列中的獨立一等公民物件，支援 Reading / Direct Editing / Focus 三態、外框與內容獨立縮放/捲動、多中心節點（`Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch` 與 `Connector` 分離、5 種可繼承 Layout、多層級 Theme、`Summary` 與獨立 `Boundary` 物件，以及 Focus Mode 左側可選的 Mermaid 匯入與非破壞性雙向同步；一般 `Page` 仍保留普通節點的 `Tab` / `Enter` 衍生行為。
 - **Group vs Frame 嚴格區分**：
   - `Logical Group` 採用 `groupId` 邏輯綁定（`⌘G` 切換），選中任一成員即全選移動與設樣式，支援群組外框與背景色 Style，不可 Fold。
   - `Frame` 採用父子巢狀歸屬，預設有獨立背景色，拉大範圍自動收納被包圍物件，移動時相對座標同步移動，可單獨點選內部物件，支援 Fold 收合為標題列。
@@ -155,5 +165,5 @@
 
 ## Further Notes
 
-- 相關領域詞彙定義請參見 [`GLOSSARY.md`](file:///Users/wsmao/Personal_Projects/100%20Apps%20Challenge/apps/003-Creative-Neuro/GLOSSARY.md)，重大架構取捨請參見 `docs/adr/0001 ~ 0003`。
+- 相關領域詞彙定義請參見 [`GLOSSARY.md`](file:///Users/wsmao/Personal_Projects/100%20Apps%20Challenge/apps/003-Creative-Neuro/GLOSSARY.md)，重大架構取捨請參見 `docs/adr/0001 ~ 0004`。
 - 檢閱無誤後，可依此份 `PRD.md` 為 Phase 1 各功能分類建立對應 GitHub Spec / Tracking Issues（透過 `/to-spec` 與 `/to-tickets`）。

@@ -59,11 +59,26 @@ _Avoid_: Group, BoxContainer
 ### 圖表與心智圖 (Diagrams & MindMap)
 
 **Diagram**:
-Page 上的獨立作用域容器，定義內部 Auto Layout（One-shot 或 `Continuous`）的明確邊界，支援 Flowchart 模式與 MindMap Mode 兩種運作模式。
+Page 上的獨立作用域容器，定義內部 Auto Layout（One-shot 或 `Continuous`）的明確邊界，負責結構化流程圖繪製與 Mermaid 雙向同步。
 _Avoid_: SubCanvas, MermaidBox
 
-**MindMap Mode**:
-Diagram 的一種運作模式，強制單一根節點與一對多放射狀／均勻對稱樹狀拓撲，支援自動平衡、節點互換與拖拉加入／移出 Floating 節點，並可選擇同步產生 Mermaid 語法。
+**MindMap**:
+工具列中的獨立畫布物件，支援 Reading / Direct Editing / Focus 三態操作、獨立外框尺寸調整與內容縮放/捲動，以及多中心節點（含 `Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch`、5 種可繼承 Layout、多層級 Theme、`Summary`、`Boundary` 與 Focus Mode Mermaid 匯入/非破壞性同步。
+
+**Branch**:
+MindMap 中表示 Parent 與 Child 階層關係的單向連接線，受節點 Layout 方向與 Auto Layout 規則控制，與可自由連接任意物件的 `Connector` 區分。
+
+**Floating Node**:
+在 MindMap 空白處雙擊左鍵建立、不隸屬於任何 Parent Node 的獨立節點，本身即作為一個中心節點（Root Node）可向下發展樹狀結構。
+
+**Main**:
+在擁有多個中心節點的 MindMap 中，由使用者透過右鍵選單指定的「正中心」節點（預設為建立 MindMap 時的第一個中心節點），可透過「回到正中心」功能快速定位並選中。
+
+**Summary**:
+MindMap 中以大括號框選鄰近同層 Sibling Nodes（含其所有後代，隨收合/展開自適應）的彙總結構，可附掛或拖入共同的 `Summary Node`（作為中心節點繼續向下展開）。
+
+**Boundary**:
+MindMap 中的獨立方框物件，比照 `Summary` 框選同層節點與後代並隨收合/移動自適應調整範圍；預設為虛線外框與透明背景，支援雙擊外框添加說明標題與透過 `Connector` 連接。
 
 **Mermaid**:
 僅於 Diagram 內部使用的文字結構化繪圖語言，負責定義物件內容與關係，不負責像素座標或細部樣式。
