@@ -2717,5 +2717,120 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     throw new Error(`PR #69 Cmd+Drag must suppress auto-attach and keep node floating: ${JSON.stringify(afterCmdDrop)}`);
   }
 
+  // 4n. Focus Mode Direct Type-to-Edit ('abc' + Enter confirms without creating sibling; 2nd Enter creates sibling) & Space append (' d')
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      s.setFocusedMindMapId('${mmInfo.id}', ['${mmInfo.id}']);
+      s.setActiveMindMapSelection({
+        mindmapPath: ['${mmInfo.id}'],
+        nodeIds: ['${pr69Setup.childId}'],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+      });
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const focusTypeNodeCountBefore = (
+    await pageSend('Runtime.evaluate', {
+      expression: `window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap.nodes.length`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+
+  for (const ch of ['a', 'b', 'c']) {
+    await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: ch, text: ch });
+    await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: ch });
+    await new Promise((r) => setTimeout(r, 40));
+  }
+  const focusInlineInputState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const inp = modal?.querySelector("[data-testid='mindmap-inner-edit-input-${pr69Setup.childId}']");
+        return {
+          exists: Boolean(inp),
+          focused: document.activeElement === inp,
+          value: inp?.value,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!focusInlineInputState?.exists || !focusInlineInputState?.focused || focusInlineInputState?.value !== 'abc') {
+    throw new Error(`Focus Mode Direct Type-to-Edit failed (expected 'abc' focused), got: ${JSON.stringify(focusInlineInputState)}`);
+  }
+
+  // First Enter confirms 'abc' and exits inline edit WITHOUT adding a sibling
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter' });
+  await new Promise((r) => setTimeout(r, 100));
+  const afterFocusFirstEnter = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const n = mm.nodes.find((it) => it.id === '${pr69Setup.childId}');
+        return {
+          label: n?.data?.label,
+          nodeCount: mm.nodes.length,
+          editingItemId: s.activeMindMapSelection?.editingItemId,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    afterFocusFirstEnter?.label !== 'abc' ||
+    afterFocusFirstEnter?.nodeCount !== focusTypeNodeCountBefore ||
+    afterFocusFirstEnter?.editingItemId !== null
+  ) {
+    throw new Error(`Focus Mode 1st Enter must confirm 'abc' without adding sibling: ${JSON.stringify(afterFocusFirstEnter)}`);
+  }
+
+  // Space opens append-edit at end of 'abc', typing 'd' produces 'abc d', Enter saves 'abc d'
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: ' ', code: 'Space', text: ' ' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: ' ', code: 'Space' });
+  await new Promise((r) => setTimeout(r, 80));
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'd', text: 'd' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'd' });
+  await new Promise((r) => setTimeout(r, 40));
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter' });
+  await new Promise((r) => setTimeout(r, 100));
+
+  // Second Enter (not editing) creates a sibling!
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter' });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const afterSpaceAndSecondEnter = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const n = mm.nodes.find((it) => it.id === '${pr69Setup.childId}');
+        return {
+          label: n?.data?.label,
+          nodeCount: mm.nodes.length,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    afterSpaceAndSecondEnter?.label !== 'abc d' ||
+    afterSpaceAndSecondEnter?.nodeCount !== focusTypeNodeCountBefore + 1
+  ) {
+    throw new Error(`Focus Mode Space append or 2nd Enter sibling failed: ${JSON.stringify(afterSpaceAndSecondEnter)}`);
+  }
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+
   console.log('  ✓ Spec #61 (#62-#67) Real-Browser Chrome CDP E2E Suite PASSED');
 }

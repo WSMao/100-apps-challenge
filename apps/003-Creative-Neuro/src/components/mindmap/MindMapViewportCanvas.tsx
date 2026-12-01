@@ -365,6 +365,13 @@ export function resolveMindMapBackgroundLeftMouseAction(
   return 'marquee';
 }
 
+export function shouldMindMapViewportSyncInlineEdit(
+  isFocusedModal: boolean,
+  focusedMindMapId: string | null
+): boolean {
+  return isFocusedModal || !focusedMindMapId;
+}
+
 export interface MindMapViewportCanvasProps {
   mindmapPath: string[];
   doc: MindMapDocument;
@@ -407,6 +414,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     (s) => s.setFocusedNestedDiagramTarget
   );
   const setFocusedMindMapId = useProjectStore((s) => s.setFocusedMindMapId);
+  const focusedMindMapId = useProjectStore((s) => s.focusedMindMapId);
+  const allowInlineEditHere = shouldMindMapViewportSyncInlineEdit(
+    isFocusedModal,
+    focusedMindMapId
+  );
   const addMindMapInnerNode = useProjectStore((s) => s.addMindMapInnerNode);
   const addMindMapConnector = useProjectStore((s) => s.addMindMapConnector);
   const addMindMapChild = useProjectStore((s) => s.addMindMapChild);
@@ -471,8 +483,16 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const pathKey = mindmapPath.join('::');
   const currentMindMapId = mindmapPath[mindmapPath.length - 1];
 
-  // Sync keyboard-triggered inline edit (Space append / F2) into inner input
+  // Sync keyboard-triggered inline edit (Space append / F2 / Type-to-Edit) into inner input
+  // Only the active Focus Modal instance may mount the inline input when Focus Mode is open,
+  // preventing the hidden Page instance underneath from stealing focus & firing onBlur.
   useEffect(() => {
+    if (!allowInlineEditHere) {
+      if (editingInnerId) {
+        setEditingInnerId(null);
+      }
+      return;
+    }
     if (
       !activeMindMapSelection ||
       activeMindMapSelection.mindmapPath.join('::') !== pathKey
@@ -511,7 +531,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     } else if (editingInnerId && !activeMindMapSelection.editingItemId) {
       setEditingInnerId(null);
     }
-  }, [activeMindMapSelection, pathKey, doc.nodes, editingInnerId]);
+  }, [activeMindMapSelection, pathKey, doc.nodes, editingInnerId, allowInlineEditHere]);
   const latestRef = useRef({
     doc,
     mindmapPath,
@@ -2336,7 +2356,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               ? '4px'
               : '10px';
 
-          const isEditingThis = editingInnerId === n.id;
+          const isEditingThis = allowInlineEditHere && editingInnerId === n.id;
 
           return (
             <div
