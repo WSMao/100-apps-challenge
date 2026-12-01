@@ -38,6 +38,8 @@ import {
   setNodeLayoutInMindMapDocument,
   toggleNodeCollapseInMindMapDocument,
   updateBoundaryInMindMapDocument,
+  updateSummarySpanInMindMapDocument,
+  updateBoundarySpanInMindMapDocument,
   updateEdgeInMindMapDocument,
   updateNodeInMindMapDocument,
   alignMindMapNodesInDocument,
@@ -483,6 +485,26 @@ export const createMindMapSlice = (
     ) => {
       updateMindMapDocument(mindmapPath, (doc) =>
         updateBoundaryInMindMapDocument(doc, boundaryId, patch)
+      );
+    },
+
+    updateMindMapSummarySpan: (
+      mindmapPath: string[],
+      summaryId: string,
+      previewRect: { x: number; y: number; width: number; height: number }
+    ) => {
+      updateMindMapDocument(mindmapPath, (doc) =>
+        updateSummarySpanInMindMapDocument(doc, summaryId, previewRect)
+      );
+    },
+
+    updateMindMapBoundarySpan: (
+      mindmapPath: string[],
+      boundaryId: string,
+      previewRect: { x: number; y: number; width: number; height: number }
+    ) => {
+      updateMindMapDocument(mindmapPath, (doc) =>
+        updateBoundarySpanInMindMapDocument(doc, boundaryId, previewRect)
       );
     },
 

@@ -3063,6 +3063,106 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     throw new Error(`MindMap Floating Align Left failed: ${JSON.stringify(afterAlign)}`);
   }
 
+  // 4r. Single-node Summary creation & dragging Summary bottom handle expands siblingIds
+  const sumSetup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.setActiveMindMapSelection({
+          mindmapPath: ['${mmInfo.id}'],
+          nodeIds: ['${pr69Setup.childId}'],
+          edgeIds: [],
+          summaryIds: [],
+          boundaryIds: [],
+          editingItemId: null,
+        });
+        return true;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 100));
+
+  const singleSumBtnExists = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        return Boolean(modal?.querySelector("[data-testid='mindmap-action-add-summary']")) &&
+          Boolean(modal?.querySelector("[data-testid='mindmap-action-add-boundary']"));
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!singleSumBtnExists || !sumSetup) {
+    throw new Error('Single-selected MindMap node should expose + Summary and + Boundary actions');
+  }
+
+  const createdSumId = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        modal?.querySelector("[data-testid='mindmap-action-add-summary']")?.click();
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return s.activeMindMapSelection?.summaryIds?.[0] || null;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 120));
+
+  const sumBottomHandle = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const spanBox = modal?.querySelector("[data-testid='mindmap-summary-span-box-${createdSumId}']");
+        const h = spanBox?.querySelector("[data-testid='mindmap-summary-handle-bottom']");
+        if (!h) return null;
+        const r = h.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!sumBottomHandle) {
+    throw new Error('Selected Summary must render span box with bottom handle');
+  }
+
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: sumBottomHandle.x,
+    y: sumBottomHandle.y,
+    button: 'left',
+    clickCount: 1,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: sumBottomHandle.x,
+    y: sumBottomHandle.y + 180,
+    button: 'left',
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: sumBottomHandle.x,
+    y: sumBottomHandle.y + 180,
+    button: 'left',
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+
+  const sumAfterDrag = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        const sum = mm.summaries.find((s) => s.id === '${createdSumId}');
+        return sum ? sum.siblingIds.length : 0;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!(sumAfterDrag >= 2)) {
+    throw new Error(`Dragging Summary bottom handle should expand siblingIds (>=2), got ${sumAfterDrag}`);
+  }
+
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
   });

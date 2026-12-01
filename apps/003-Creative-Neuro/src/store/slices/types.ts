@@ -256,6 +256,16 @@ export interface ProjectActions {
     summaryId: string,
     nodeId: string
   ) => void;
+  updateMindMapSummarySpan: (
+    mindmapPath: string[],
+    summaryId: string,
+    previewRect: { x: number; y: number; width: number; height: number }
+  ) => void;
+  updateMindMapBoundarySpan: (
+    mindmapPath: string[],
+    boundaryId: string,
+    previewRect: { x: number; y: number; width: number; height: number }
+  ) => void;
   addMindMapBoundary: (
     mindmapPath: string[],
     siblingIds: string[],

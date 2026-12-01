@@ -4,6 +4,7 @@ import {
   createStandaloneMindMapPayload,
   computeMindMapSummaryBounds,
   computeMindMapBoundaryBounds,
+  resolveSiblingSpanSelection,
 } from '../src/engine/index.ts';
 
 describe('Ticket #66: Summary Brackets & Independent Boundary Objects in MindMap', () => {
@@ -21,8 +22,10 @@ describe('Ticket #66: Summary Brackets & Independent Boundary Objects in MindMap
     const s2 = store.addMindMapChild([mmId], rootId, 'Sibling 2')!;
     const s1Child = store.addMindMapChild([mmId], s1, 'Deep Detail')!;
 
-    // Single sibling cannot create a Summary
-    expect(store.addMindMapSummary([mmId], [s1], 'Invalid')).toBeNull();
+    // Single node can also create a Summary over itself (+ descendants)
+    const singleSummaryId = store.addMindMapSummary([mmId], [s1], 'Single');
+    expect(singleSummaryId).toBeTruthy();
+    store.deleteMindMapSelection([mmId], { summaryIds: [singleSummaryId!] });
 
     // Multi-selected 2 siblings create Summary + editable Summary Node
     const summaryId = store.addMindMapSummary([mmId], [s1, s2], 'Key Takeaway');
@@ -150,5 +153,59 @@ describe('Ticket #66: Summary Brackets & Independent Boundary Objects in MindMap
     expect(doc.edges.some((e) => e.id === connId)).toBe(false);
     expect(doc.nodes.some((n) => n.id === s1)).toBe(true);
     expect(doc.nodes.some((n) => n.id === s2)).toBe(true);
+  });
+
+  it('uses modern minimalist square bracket path, resolves cross-depth same-tree nodes via LCA, and updates Summary/Boundary spans on drag', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    const rootId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const a = store.addMindMapChild([mmId], rootId, 'A')!;
+    const c = store.addMindMapChild([mmId], rootId, 'C')!;
+    const b = store.addMindMapChild([mmId], c, 'B (Deep)')!;
+    const d = store.addMindMapChild([mmId], rootId, 'D')!;
+    const floating = store.addMindMapInnerNode([mmId], {
+      position: { x: 500, y: 500 },
+      label: 'Floating',
+    })!;
+
+    let doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    // Cross-depth same-tree selection [a, b] resolves to [a, c] under rootId
+    const lcaSpan = resolveSiblingSpanSelection(doc, [a, b], 1);
+    expect(lcaSpan).toEqual({ parentId: rootId, siblingIds: [a, c] });
+
+    // Cross-tree selection [a, floating] returns null
+    expect(resolveSiblingSpanSelection(doc, [a, floating], 1)).toBeNull();
+
+    // Create Summary on single node [a], verify modern square bracket (no 'T' curve)
+    const sumId = store.addMindMapSummary([mmId], [a], 'Sum')!;
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const sumBounds1 = computeMindMapSummaryBounds(doc, doc.summaries[0])!;
+    expect(sumBounds1.bracketPathD).not.toContain(' T ');
+    expect(sumBounds1.bracketPathD).toContain(' L ');
+
+    // Expand Summary span by dragging bottom edge down to cover C and D
+    const dNode = doc.nodes.find((n) => n.id === d)!;
+    store.updateMindMapSummarySpan([mmId], sumId, {
+      x: sumBounds1.contentMinX,
+      y: sumBounds1.contentMinY,
+      width: sumBounds1.contentMaxX - sumBounds1.contentMinX,
+      height: dNode.position.y + (dNode.height ?? 48) - sumBounds1.contentMinY,
+    });
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.summaries[0].siblingIds).toEqual([a, c, d]);
+
+    // Create Boundary on [a], then expand to cover [a, c]
+    const bndId = store.addMindMapBoundary([mmId], [a], 'Bnd')!;
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const cNode = doc.nodes.find((n) => n.id === c)!;
+    const bndBounds1 = computeMindMapBoundaryBounds(doc, doc.boundaries[0])!;
+    store.updateMindMapBoundarySpan([mmId], bndId, {
+      x: bndBounds1.x,
+      y: bndBounds1.y,
+      width: bndBounds1.width,
+      height: cNode.position.y + (cNode.height ?? 48) - bndBounds1.y,
+    });
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.boundaries[0].siblingIds).toEqual([a, c]);
   });
 });

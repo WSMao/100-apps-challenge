@@ -462,6 +462,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const assignNodeToMindMapSummary = useProjectStore((s) => s.assignNodeToMindMapSummary);
   const addMindMapBoundary = useProjectStore((s) => s.addMindMapBoundary);
   const updateMindMapBoundary = useProjectStore((s) => s.updateMindMapBoundary);
+  const updateMindMapSummarySpan = useProjectStore((s) => s.updateMindMapSummarySpan);
+  const updateMindMapBoundarySpan = useProjectStore((s) => s.updateMindMapBoundarySpan);
   const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
   const alignMindMapNodes = useProjectStore((s) => s.alignMindMapNodes);
   const updateMindMapInnerEdge = useProjectStore((s) => s.updateMindMapInnerEdge);
@@ -489,6 +491,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [editingEdgeDraft, setEditingEdgeDraft] = useState('');
   const [editingBoundaryId, setEditingBoundaryId] = useState<string | null>(null);
   const [editingBoundaryDraft, setEditingBoundaryDraft] = useState('');
+  const [spanDragPreview, setSpanDragPreview] = useState<{
+    kind: 'summary' | 'boundary';
+    id: string;
+    rect: { x: number; y: number; width: number; height: number };
+  } | null>(null);
   const [dragVisualState, setDragVisualState] = useState<{
     draggedNodeId: string;
     offsets: Map<string, Point>;
@@ -2052,10 +2059,85 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
   const canCreateSummary = useMemo(
     () =>
-      selectedInnerNodeIds.size >= 2 &&
-      resolveSiblingSpanSelection(doc, Array.from(selectedInnerNodeIds), 2) !== null,
+      selectedInnerNodeIds.size >= 1 &&
+      resolveSiblingSpanSelection(doc, Array.from(selectedInnerNodeIds), 1) !== null,
     [doc, selectedInnerNodeIds]
   );
+
+  const handleSpanEdgeMouseDown = (
+    kind: 'summary' | 'boundary',
+    id: string,
+    initialRect: { x: number; y: number; width: number; height: number },
+    edge: 'top' | 'bottom' | 'left' | 'right',
+    e: React.MouseEvent
+  ) => {
+    if (doc.mode === 'reading' || e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const worldScale = getCumulativeWorldScale() || 1;
+    let latestRect = { ...initialRect };
+    setSpanDragPreview({ kind, id, rect: latestRect });
+
+    const computeNextRect = (ev: MouseEvent) => {
+      const dx = (ev.clientX - startX) / worldScale;
+      const dy = (ev.clientY - startY) / worldScale;
+      const minSize = 28;
+      if (edge === 'top') {
+        const nextY = Math.min(initialRect.y + initialRect.height - minSize, initialRect.y + dy);
+        return {
+          x: initialRect.x,
+          y: nextY,
+          width: initialRect.width,
+          height: initialRect.y + initialRect.height - nextY,
+        };
+      }
+      if (edge === 'bottom') {
+        return {
+          x: initialRect.x,
+          y: initialRect.y,
+          width: initialRect.width,
+          height: Math.max(minSize, initialRect.height + dy),
+        };
+      }
+      if (edge === 'left') {
+        const nextX = Math.min(initialRect.x + initialRect.width - minSize, initialRect.x + dx);
+        return {
+          x: nextX,
+          y: initialRect.y,
+          width: initialRect.x + initialRect.width - nextX,
+          height: initialRect.height,
+        };
+      }
+      return {
+        x: initialRect.x,
+        y: initialRect.y,
+        width: Math.max(minSize, initialRect.width + dx),
+        height: initialRect.height,
+      };
+    };
+
+    const onMove = (ev: MouseEvent) => {
+      latestRect = computeNextRect(ev);
+      setSpanDragPreview({ kind, id, rect: latestRect });
+    };
+
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      latestRect = computeNextRect(ev);
+      setSpanDragPreview(null);
+      if (kind === 'summary') {
+        updateMindMapSummarySpan(mindmapPath, id, latestRect);
+      } else {
+        updateMindMapBoundarySpan(mindmapPath, id, latestRect);
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
 
   const actionBarPos = useMemo(() => {
     if (selectedInnerNodeIds.size > 0) {
@@ -2219,7 +2301,20 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         {liveDragDoc.boundaries.map((bnd) => {
           const bBounds = computeMindMapBoundaryBounds(liveDragDoc, bnd);
           if (!bBounds) return null;
+          const displayBndRect =
+            spanDragPreview?.kind === 'boundary' && spanDragPreview.id === bnd.id
+              ? spanDragPreview.rect
+              : bBounds;
           const isBndSelected = selectedBoundaryIds.has(bnd.id);
+          const bndParentNode = bnd.parentId
+            ? liveDragDoc.nodes.find((n) => n.id === bnd.parentId)
+            : undefined;
+          const bndLayoutDir =
+            bndParentNode?.data.mindMapLayout || liveDragDoc.defaultLayout || 'left-to-right';
+          const bndEdges: ('top' | 'bottom' | 'left' | 'right')[] =
+            bndLayoutDir === 'top-to-bottom' || bndLayoutDir === 'bottom-to-top'
+              ? ['left', 'right']
+              : ['top', 'bottom'];
           const bg = bnd.style?.backgroundColor || 'transparent';
           const borderColor = isBndSelected
             ? '#06b6d4'
@@ -2273,9 +2368,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 setEditingBoundaryDraft(bnd.title || '');
               }}
               style={{
-                transform: `translate(${bBounds.x}px, ${bBounds.y}px)`,
-                width: `${bBounds.width}px`,
-                height: `${bBounds.height}px`,
+                transform: `translate(${displayBndRect.x}px, ${displayBndRect.y}px)`,
+                width: `${displayBndRect.width}px`,
+                height: `${displayBndRect.height}px`,
                 backgroundColor: bg,
                 borderColor,
                 borderStyle,
@@ -2286,6 +2381,26 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 isBndSelected ? 'ring-2 ring-cyan-400/60' : ''
               }`}
             >
+              {isBndSelected &&
+                doc.mode === 'editing' &&
+                bndEdges.map((edge) => (
+                  <div
+                    key={edge}
+                    data-testid={`mindmap-boundary-handle-${edge}`}
+                    onMouseDown={(e) =>
+                      handleSpanEdgeMouseDown('boundary', bnd.id, bBounds, edge, e)
+                    }
+                    className={
+                      edge === 'top'
+                        ? 'absolute -top-1.5 left-1/2 -translate-x-1/2 w-8 h-2.5 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ns-resize z-30'
+                        : edge === 'bottom'
+                        ? 'absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-8 h-2.5 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ns-resize z-30'
+                        : edge === 'left'
+                        ? 'absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-8 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ew-resize z-30'
+                        : 'absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-8 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ew-resize z-30'
+                    }
+                  />
+                ))}
               {editingBoundaryId === bnd.id ? (
                 <input
                   autoFocus
@@ -2376,6 +2491,65 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             })}
           </svg>
         )}
+
+        {/* Selected Summary Span Resize Frame (#66) */}
+        {doc.mode === 'editing' &&
+          liveDragDoc.summaries.map((sum) => {
+            const isSumActive =
+              selectedSummaryIds.has(sum.id) ||
+              (selectedSingleNode?.data.isSummaryNode &&
+                selectedSingleNode?.data.summaryId === sum.id);
+            if (!isSumActive) return null;
+            const bounds = computeMindMapSummaryBounds(liveDragDoc, sum);
+            if (!bounds) return null;
+            const baseRect = {
+              x: bounds.contentMinX - 10,
+              y: bounds.contentMinY - 10,
+              width: bounds.contentMaxX - bounds.contentMinX + 20,
+              height: bounds.contentMaxY - bounds.contentMinY + 20,
+            };
+            const displayRect =
+              spanDragPreview?.kind === 'summary' && spanDragPreview.id === sum.id
+                ? spanDragPreview.rect
+                : baseRect;
+            const sumEdges: ('top' | 'bottom' | 'left' | 'right')[] =
+              bounds.side === 'top' || bounds.side === 'bottom'
+                ? ['left', 'right']
+                : ['top', 'bottom'];
+            return (
+              <div
+                key={`sum-span-${sum.id}`}
+                data-testid={`mindmap-summary-span-box-${sum.id}`}
+                style={{
+                  transform: `translate(${displayRect.x}px, ${displayRect.y}px)`,
+                  width: `${displayRect.width}px`,
+                  height: `${displayRect.height}px`,
+                  zIndex: 4,
+                }}
+                className="absolute top-0 left-0 rounded-xl border-2 border-dashed border-cyan-400/80 bg-cyan-400/5 pointer-events-none"
+              >
+                {sumEdges.map((edge) => (
+                  <div
+                    key={edge}
+                    data-testid={`mindmap-summary-handle-${edge}`}
+                    onMouseDown={(e) =>
+                      handleSpanEdgeMouseDown('summary', sum.id, baseRect, edge, e)
+                    }
+                    style={{ pointerEvents: 'auto' }}
+                    className={
+                      edge === 'top'
+                        ? 'absolute -top-1.5 left-1/2 -translate-x-1/2 w-8 h-2.5 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ns-resize z-30'
+                        : edge === 'bottom'
+                        ? 'absolute -bottom-1.5 left-1/2 -translate-x-1/2 w-8 h-2.5 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ns-resize z-30'
+                        : edge === 'left'
+                        ? 'absolute -left-1.5 top-1/2 -translate-y-1/2 w-2.5 h-8 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ew-resize z-30'
+                        : 'absolute -right-1.5 top-1/2 -translate-y-1/2 w-2.5 h-8 rounded-full bg-cyan-400 border border-slate-900 shadow cursor-ew-resize z-30'
+                    }
+                  />
+                ))}
+              </div>
+            );
+          })}
 
         {/* SVG Edges Layer (Branches + Connectors) */}
         <MindMapEdgeSvgLayer
