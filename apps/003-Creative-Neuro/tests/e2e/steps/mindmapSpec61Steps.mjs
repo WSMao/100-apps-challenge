@@ -3163,6 +3163,74 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     throw new Error(`Dragging Summary bottom handle should expand siblingIds (>=2), got ${sumAfterDrag}`);
   }
 
+  // 4s. Boundary title input has translucent/readable styling and sits above the outer border
+  const createdBndId = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return s.addMindMapBoundary(['${mmInfo.id}'], ['${pr69Setup.childId}']);
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 100));
+
+  const bndEdgePt = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const el = modal?.querySelector("[data-testid='mindmap-boundary-${createdBndId}']");
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { x: r.left + 16, y: r.top + 6, top: r.top };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!bndEdgePt) {
+    throw new Error('Could not find created Boundary element in Focus Modal');
+  }
+
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: bndEdgePt.x,
+    y: bndEdgePt.y,
+    button: 'left',
+    clickCount: 2,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: bndEdgePt.x,
+    y: bndEdgePt.y,
+    button: 'left',
+    clickCount: 2,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const bndInputState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const inp = modal?.querySelector("[data-testid='mindmap-boundary-title-input-${createdBndId}']");
+        const bndEl = modal?.querySelector("[data-testid='mindmap-boundary-${createdBndId}']");
+        if (!inp || !bndEl) return null;
+        const ir = inp.getBoundingClientRect();
+        const br = bndEl.getBoundingClientRect();
+        const cs = getComputedStyle(inp);
+        return {
+          inputBottom: ir.bottom,
+          bndTop: br.top,
+          bg: cs.backgroundColor,
+          color: cs.color,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!bndInputState || bndInputState.inputBottom > bndInputState.bndTop + 2) {
+    throw new Error(`Boundary title input must sit above outer border: ${JSON.stringify(bndInputState)}`);
+  }
+
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
   });

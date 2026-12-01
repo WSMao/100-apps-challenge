@@ -2425,14 +2425,24 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }}
                   placeholder="Boundary title..."
                   data-testid={`mindmap-boundary-title-input-${bnd.id}`}
-                  className="ml-2 mt-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-white/95 dark:bg-slate-900/95 border border-cyan-500 outline-none w-36"
+                  className={`absolute -top-7 left-2 px-1.5 py-0.5 rounded text-[11px] font-semibold border border-cyan-500 outline-none w-36 backdrop-blur-[2px] ${
+                    isDark
+                      ? 'bg-slate-900/45 text-slate-100 placeholder:text-slate-400 caret-cyan-400'
+                      : 'bg-white/70 text-slate-900 placeholder:text-slate-500 caret-cyan-600'
+                  }`}
                 />
               ) : (
                 bnd.title && (
                   <span
                     data-testid={`mindmap-boundary-title-${bnd.id}`}
                     style={{ color: bnd.style?.color || borderColor }}
-                    className="inline-block ml-2.5 mt-1 px-1.5 py-0.5 rounded text-[11px] font-semibold pointer-events-none"
+                    onDoubleClick={(e) => {
+                      if (doc.mode === 'reading') return;
+                      e.stopPropagation();
+                      setEditingBoundaryId(bnd.id);
+                      setEditingBoundaryDraft(bnd.title || '');
+                    }}
+                    className="absolute -top-6 left-2 px-1.5 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-text"
                   >
                     {bnd.title}
                   </span>
