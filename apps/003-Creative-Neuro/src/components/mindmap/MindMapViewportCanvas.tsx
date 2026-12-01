@@ -40,6 +40,7 @@ import {
   clientPointToMindMapWorld,
   computeMindMapBoundaryBounds,
   computeMindMapDragPreview,
+  computeMindMapMarqueeSelection,
   computeMindMapSummaryBounds,
   computeMindMapViewportForFit,
   computeMindMapViewportToCenterNode,
@@ -298,6 +299,15 @@ export function getMindMapViewportContextMenuItems(
   return items;
 }
 
+export function resolveMindMapBackgroundLeftMouseAction(
+  mode: 'reading' | 'editing',
+  innerTool: InnerToolType
+): 'pan' | 'marquee' | 'spawn-tool' {
+  if (mode === 'reading') return 'pan';
+  if (innerTool !== 'select' && innerTool !== 'connect') return 'spawn-tool';
+  return 'marquee';
+}
+
 export interface MindMapViewportCanvasProps {
   mindmapPath: string[];
   doc: MindMapDocument;
@@ -389,6 +399,12 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     x: number;
     y: number;
   } | null>(null);
+  const [marqueeRect, setMarqueeRect] = useState<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
   const innerEditInputRef = useRef<HTMLInputElement>(null);
 
   const pathKey = mindmapPath.join('::');
@@ -459,6 +475,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     const onDismiss = () => {
       setNodeContextMenu(null);
       setViewportContextMenu(null);
+      setMarqueeRect(null);
       setShowShapeMenu(false);
       setShowInnerShapePicker(false);
       setShowUrlPrompt(false);
@@ -682,35 +699,213 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
     const isReading = doc.mode === 'reading';
     const isRightOrMiddle = e.button === 2 || e.button === 1;
+    const targetTestId = (e.target as HTMLElement)?.getAttribute?.('data-testid') || '';
     const isBackgroundTarget =
       e.target === viewportRef.current ||
       (e.target as HTMLElement)?.dataset?.mindmapWorld === 'true';
+    const isBoundaryInteriorTarget = targetTestId.startsWith('mindmap-boundary-');
+    const isMarqueeSurface = isBackgroundTarget || isBoundaryInteriorTarget;
 
-    if (
-      !isReading &&
-      e.button === 0 &&
-      isBackgroundTarget &&
-      innerTool !== 'select' &&
-      innerTool !== 'connect'
-    ) {
-      e.stopPropagation();
-      const rect = viewportRef.current?.getBoundingClientRect();
-      if (rect) {
-        const worldPos = clientPointToMindMapWorld(
-          e.clientX,
-          e.clientY,
-          rect,
-          frameWidth,
-          frameHeight,
-          doc.viewport
-        );
-        spawnToolObjectAtWorld(innerTool, worldPos);
+    if (e.button === 0 && isMarqueeSurface) {
+      const leftAction = resolveMindMapBackgroundLeftMouseAction(doc.mode, innerTool);
+      if (leftAction === 'spawn-tool') {
+        e.stopPropagation();
+        const rect = viewportRef.current?.getBoundingClientRect();
+        if (rect) {
+          const worldPos = clientPointToMindMapWorld(
+            e.clientX,
+            e.clientY,
+            rect,
+            frameWidth,
+            frameHeight,
+            doc.viewport
+          );
+          spawnToolObjectAtWorld(innerTool, worldPos);
+        }
+        return;
       }
-      return;
+
+      if (leftAction === 'marquee') {
+        e.stopPropagation();
+        setNodeContextMenu(null);
+        setViewportContextMenu(null);
+        setShowShapeMenu(false);
+        setShowInnerShapePicker(false);
+        setShowUrlPrompt(false);
+        setReplaceUrlNodeId(null);
+
+        if (!isFocusedModal && mindmapPath.length === 1) {
+          if (useProjectStore.getState().selectionFilter.diagram ?? true) {
+            setSelectedNodes([mindmapPath[0]]);
+          }
+          setSelectedEdges([]);
+        }
+
+        const startClientX = e.clientX;
+        const startClientY = e.clientY;
+        const isAdditive = e.shiftKey;
+        const initialNodeIds =
+          isAdditive && selectionBelongsHere && activeMindMapSelection
+            ? [...activeMindMapSelection.nodeIds]
+            : [];
+        const initialEdgeIds =
+          isAdditive && selectionBelongsHere && activeMindMapSelection
+            ? [...activeMindMapSelection.edgeIds]
+            : [];
+        const initialSummaryIds =
+          isAdditive && selectionBelongsHere && activeMindMapSelection
+            ? [...activeMindMapSelection.summaryIds]
+            : [];
+        const initialBoundaryIds =
+          isAdditive && selectionBelongsHere && activeMindMapSelection
+            ? [...activeMindMapSelection.boundaryIds]
+            : [];
+
+        let moved = false;
+        let cancelled = false;
+        let lastNodeIds = initialNodeIds;
+        let lastEdgeIds = initialEdgeIds;
+
+        const cleanupMarqueeListeners = () => {
+          window.removeEventListener('mousemove', onMarqueeMove);
+          window.removeEventListener('mouseup', onMarqueeUp);
+          window.removeEventListener('keydown', onMarqueeKeyDown, true);
+          window.removeEventListener(
+            'creative-neuro:mindmap-dismiss-transient',
+            onMarqueeDismiss
+          );
+        };
+
+        const cancelMarquee = () => {
+          if (cancelled) return;
+          cancelled = true;
+          setMarqueeRect(null);
+          cleanupMarqueeListeners();
+          if (
+            initialNodeIds.length > 0 ||
+            initialEdgeIds.length > 0 ||
+            initialSummaryIds.length > 0 ||
+            initialBoundaryIds.length > 0
+          ) {
+            setActiveMindMapSelection({
+              mindmapPath: [...latestRef.current.mindmapPath],
+              nodeIds: initialNodeIds,
+              edgeIds: initialEdgeIds,
+              summaryIds: initialSummaryIds,
+              boundaryIds: initialBoundaryIds,
+              editingItemId: null,
+            });
+          } else {
+            setActiveMindMapSelection(null);
+          }
+        };
+
+        const onMarqueeKeyDown = (ke: KeyboardEvent) => {
+          if (ke.key === 'Escape') {
+            ke.preventDefault();
+            ke.stopPropagation();
+            cancelMarquee();
+          }
+        };
+
+        const onMarqueeDismiss = () => {
+          cancelMarquee();
+        };
+
+        const onMarqueeMove = (ev: MouseEvent) => {
+          if (cancelled) return;
+          if (!moved && Math.hypot(ev.clientX - startClientX, ev.clientY - startClientY) <= 4) {
+            return;
+          }
+          moved = true;
+
+          const cur = latestRef.current;
+          const vpEl = viewportRef.current;
+          const rect = vpEl?.getBoundingClientRect();
+          if (!rect) return;
+
+          const fw = cur.frameWidth;
+          const fh = cur.frameHeight;
+          const scaleX = fw > 0 && rect.width > 0 ? rect.width / fw : 1;
+          const scaleY = fh > 0 && rect.height > 0 ? rect.height / fh : 1;
+
+          const x1 = Math.max(0, Math.min(fw, (startClientX - rect.left) / (scaleX || 1)));
+          const y1 = Math.max(0, Math.min(fh, (startClientY - rect.top) / (scaleY || 1)));
+          const x2 = Math.max(0, Math.min(fw, (ev.clientX - rect.left) / (scaleX || 1)));
+          const y2 = Math.max(0, Math.min(fh, (ev.clientY - rect.top) / (scaleY || 1)));
+
+          setMarqueeRect({
+            left: Math.min(x1, x2),
+            top: Math.min(y1, y2),
+            width: Math.abs(x2 - x1),
+            height: Math.abs(y2 - y1),
+          });
+
+          const worldStart = clientPointToMindMapWorld(
+            startClientX,
+            startClientY,
+            rect,
+            fw,
+            fh,
+            cur.doc.viewport
+          );
+          const worldEnd = clientPointToMindMapWorld(
+            ev.clientX,
+            ev.clientY,
+            rect,
+            fw,
+            fh,
+            cur.doc.viewport
+          );
+          const hit = computeMindMapMarqueeSelection(cur.doc, worldStart, worldEnd, {
+            additiveNodeIds: initialNodeIds,
+            additiveEdgeIds: initialEdgeIds,
+          });
+
+          const changed =
+            hit.nodeIds.length !== lastNodeIds.length ||
+            hit.edgeIds.length !== lastEdgeIds.length ||
+            hit.nodeIds.some((id, idx) => id !== lastNodeIds[idx]) ||
+            hit.edgeIds.some((id, idx) => id !== lastEdgeIds[idx]);
+
+          if (changed) {
+            lastNodeIds = hit.nodeIds;
+            lastEdgeIds = hit.edgeIds;
+            if (hit.nodeIds.length === 0 && hit.edgeIds.length === 0) {
+              setActiveMindMapSelection(null);
+            } else {
+              setActiveMindMapSelection({
+                mindmapPath: [...cur.mindmapPath],
+                nodeIds: hit.nodeIds,
+                edgeIds: hit.edgeIds,
+                summaryIds: [],
+                boundaryIds: [],
+                editingItemId: null,
+              });
+            }
+          }
+        };
+
+        const onMarqueeUp = () => {
+          cleanupMarqueeListeners();
+          setMarqueeRect(null);
+          if (!cancelled && !moved) {
+            setConnectorSourceId(null);
+            if (!isAdditive) {
+              setActiveMindMapSelection(null);
+            }
+          }
+        };
+
+        window.addEventListener('mousemove', onMarqueeMove);
+        window.addEventListener('mouseup', onMarqueeUp);
+        window.addEventListener('keydown', onMarqueeKeyDown, true);
+        window.addEventListener('creative-neuro:mindmap-dismiss-transient', onMarqueeDismiss);
+        return;
+      }
     }
 
-    const canStartPan =
-      isRightOrMiddle || (e.button === 0 && (isReading || isBackgroundTarget));
+    const canStartPan = isRightOrMiddle || (e.button === 0 && isReading);
 
     if (e.button === 0 && !isBackgroundTarget) {
       setNodeContextMenu(null);
@@ -1512,8 +1707,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               data-selected={isBndSelected ? 'true' : 'false'}
               onMouseDown={(e) => {
                 if (doc.mode === 'reading' || e.button !== 0) return;
-                e.stopPropagation();
                 if (innerTool === 'connect') {
+                  e.stopPropagation();
                   if (!connectorSourceId) {
                     setConnectorSourceId(bnd.id);
                   } else if (connectorSourceId !== bnd.id) {
@@ -1534,9 +1729,23 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                         editingItemId: null,
                       });
                     }
-                    return;
                   }
+                  return;
                 }
+                const rect = e.currentTarget.getBoundingClientRect();
+                const scaleX = rect.width > 0 ? rect.width / Math.max(1, bBounds.width) : 1;
+                const scaleY = rect.height > 0 ? rect.height / Math.max(1, bBounds.height) : 1;
+                const relX = (e.clientX - rect.left) / scaleX;
+                const relY = (e.clientY - rect.top) / scaleY;
+                const nearEdgeOrTitle =
+                  relX <= 12 ||
+                  relX >= bBounds.width - 12 ||
+                  relY <= 24 ||
+                  relY >= bBounds.height - 12;
+                if (!nearEdgeOrTitle) {
+                  return;
+                }
+                e.stopPropagation();
                 setActiveMindMapSelection({
                   mindmapPath: [...mindmapPath],
                   nodeIds: [],
@@ -3178,6 +3387,20 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             + Root
           </button>
         </div>
+      )}
+
+      {marqueeRect && (
+        <div
+          data-testid="mindmap-marquee-box"
+          data-mindmap-transient="true"
+          style={{
+            left: marqueeRect.left,
+            top: marqueeRect.top,
+            width: marqueeRect.width,
+            height: marqueeRect.height,
+          }}
+          className="pointer-events-none absolute z-40 border border-cyan-400 bg-cyan-400/15 rounded-sm"
+        />
       )}
     </div>
   );

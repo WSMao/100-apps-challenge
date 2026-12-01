@@ -2504,6 +2504,86 @@ export function buildMindMapEdgePath(
   };
 }
 
+export interface MindMapMarqueeSelectionResult {
+  nodeIds: string[];
+  edgeIds: string[];
+}
 
+export function computeMindMapMarqueeSelection(
+  doc: MindMapDocument,
+  worldStart: Point,
+  worldEnd: Point,
+  options?: { additiveNodeIds?: string[]; additiveEdgeIds?: string[] }
+): MindMapMarqueeSelectionResult {
+  const minX = Math.min(worldStart.x, worldEnd.x);
+  const maxX = Math.max(worldStart.x, worldEnd.x);
+  const minY = Math.min(worldStart.y, worldEnd.y);
+  const maxY = Math.max(worldStart.y, worldEnd.y);
 
+  const visibleNodeIds = new Set<string>();
+  const selectedNodeSet = new Set<string>();
+
+  for (const n of doc.nodes) {
+    if (n.hidden) continue;
+    visibleNodeIds.add(n.id);
+    const w =
+      n.width ??
+      n.measured?.width ??
+      (n.type === 'mindmap'
+        ? 380
+        : n.type === 'diagram'
+        ? 300
+        : n.type === 'image'
+        ? 220
+        : n.type === 'text'
+        ? 170
+        : 156);
+    const h =
+      n.height ??
+      n.measured?.height ??
+      (n.type === 'mindmap'
+        ? 260
+        : n.type === 'diagram'
+        ? 220
+        : n.type === 'image'
+        ? 160
+        : n.type === 'text'
+        ? 44
+        : 48);
+
+    const intersects =
+      n.position.x <= maxX &&
+      n.position.x + w >= minX &&
+      n.position.y <= maxY &&
+      n.position.y + h >= minY;
+    if (intersects) {
+      selectedNodeSet.add(n.id);
+    }
+  }
+
+  for (const id of options?.additiveNodeIds || []) {
+    if (visibleNodeIds.has(id)) {
+      selectedNodeSet.add(id);
+    }
+  }
+
+  const selectedEdgeSet = new Set<string>();
+  for (const edge of doc.edges) {
+    if (edge.data?.edgeKind !== 'connector') continue;
+    if (selectedNodeSet.has(edge.source) && selectedNodeSet.has(edge.target)) {
+      selectedEdgeSet.add(edge.id);
+    }
+  }
+
+  for (const edgeId of options?.additiveEdgeIds || []) {
+    if (doc.edges.some((e) => e.id === edgeId && e.data?.edgeKind === 'connector')) {
+      selectedEdgeSet.add(edgeId);
+    }
+  }
+
+  return {
+    nodeIds: Array.from(selectedNodeSet),
+    edgeIds: Array.from(selectedEdgeSet),
+  };
+}
 

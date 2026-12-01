@@ -2244,5 +2244,141 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
   await cdpClick(pageSend, 40, 200);
   await new Promise((r) => setTimeout(r, 100));
 
+  // 4l. Editing Mode Left-Drag Marquee Selection (Partial Intersection) vs Reading Mode Left-Drag Pan
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      s.setMindMapMode(['${mmInfo.id}'], 'editing');
+      s.setActiveMindMapSelection(null);
+      document.querySelector("[data-testid='mindmap-fit-${mmInfo.id}']")?.click();
+      document.querySelector("[data-testid='mindmap-tool-select-${mmInfo.id}']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 160));
+
+  const marqueeSetup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const vpEl = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const vr = vpEl?.getBoundingClientRect();
+        const visibleShapes = mm.nodes.filter((n) => !n.hidden && n.type === 'shape' && !n.data.isMindMapRoot);
+        const n1 = visibleShapes[0];
+        const n2 = visibleShapes[1];
+        const r1 = n1 && vpEl?.querySelector("[data-testid='mindmap-inner-node-" + n1.id + "']")?.getBoundingClientRect();
+        const r2 = n2 && vpEl?.querySelector("[data-testid='mindmap-inner-node-" + n2.id + "']")?.getBoundingClientRect();
+        if (!vr || !r1 || !r2) return null;
+        // Start slightly above n1 and end partially overlapping n2 (partial intersection, not full enclosure)
+        const startX = Math.round(Math.min(r1.left, r2.left) + Math.min(r1.width, r2.width) * 0.55);
+        const startY = Math.round(Math.max(vr.top + 8, Math.min(r1.top, r2.top) - 14));
+        const endX = Math.round(Math.max(r1.left, r2.left) + Math.min(r1.width, r2.width) * 0.75);
+        const endY = Math.round(Math.max(r1.top, r2.top) + Math.min(r1.height, r2.height) * 0.5);
+        return {
+          n1Id: n1.id,
+          n2Id: n2.id,
+          startX,
+          startY,
+          endX,
+          endY,
+          vpBefore: { ...mm.viewport },
+          blankX: Math.round(vr.left + 32),
+          blankY: Math.round(vr.bottom - 36),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!marqueeSetup) {
+    throw new Error('Failed to resolve targets for MindMap left-drag marquee E2E check');
+  }
+
+  await cdpMoveDrag(pageSend, marqueeSetup.startX, marqueeSetup.startY, marqueeSetup.endX, marqueeSetup.endY, 6);
+  await new Promise((r) => setTimeout(r, 80));
+  const duringMarquee = (
+    await pageSend('Runtime.evaluate', {
+      expression: `Boolean(document.querySelector("[data-testid='mindmap-marquee-box']"))`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!duringMarquee) {
+    throw new Error('Expected mindmap-marquee-box to render during Editing left-drag');
+  }
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: marqueeSetup.endX,
+    y: marqueeSetup.endY,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+
+  const afterMarquee = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const sel = s.activeMindMapSelection;
+        return {
+          boxGone: !document.querySelector("[data-testid='mindmap-marquee-box']"),
+          vp: mm.viewport,
+          nodeIds: sel?.nodeIds || [],
+          boundaryIds: sel?.boundaryIds || [],
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    !afterMarquee?.boxGone ||
+    Math.abs(afterMarquee.vp.x - marqueeSetup.vpBefore.x) > 0.5 ||
+    Math.abs(afterMarquee.vp.y - marqueeSetup.vpBefore.y) > 0.5 ||
+    !afterMarquee.nodeIds.includes(marqueeSetup.n1Id) ||
+    !afterMarquee.nodeIds.includes(marqueeSetup.n2Id) ||
+    afterMarquee.boundaryIds.length !== 0
+  ) {
+    throw new Error(`Editing MindMap left-drag marquee selection failed: before=${JSON.stringify(marqueeSetup.vpBefore)}, after=${JSON.stringify(afterMarquee)}`);
+  }
+
+  // Reading Mode left-drag pan still moves viewport without showing marquee box
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setMindMapMode(['${mmInfo.id}'], 'reading');`,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  await cdpMoveDrag(pageSend, marqueeSetup.blankX, marqueeSetup.blankY, marqueeSetup.blankX + 55, marqueeSetup.blankY - 30, 5);
+  await new Promise((r) => setTimeout(r, 80));
+  const readingDuringDragBox = (
+    await pageSend('Runtime.evaluate', {
+      expression: `Boolean(document.querySelector("[data-testid='mindmap-marquee-box']"))`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: marqueeSetup.blankX + 55,
+    y: marqueeSetup.blankY - 30,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  const afterReadingLeftDrag = (
+    await pageSend('Runtime.evaluate', {
+      expression: `window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap.viewport`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    readingDuringDragBox ||
+    Math.abs(afterReadingLeftDrag.x - marqueeSetup.vpBefore.x) < 15
+  ) {
+    throw new Error(`Reading Mode left-drag pan failed: box=${readingDuringDragBox}, after=${JSON.stringify(afterReadingLeftDrag)}`);
+  }
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setMindMapMode(['${mmInfo.id}'], 'editing');`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+
   console.log('  ✓ Spec #61 (#62-#67) Real-Browser Chrome CDP E2E Suite PASSED');
 }
