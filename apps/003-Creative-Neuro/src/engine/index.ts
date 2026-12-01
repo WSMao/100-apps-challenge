@@ -164,6 +164,8 @@ export {
   assignNodeToSummaryInMindMapDocument,
   addBoundaryToMindMapDocument,
   updateBoundaryInMindMapDocument,
+  updateSummarySpanInMindMapDocument,
+  updateBoundarySpanInMindMapDocument,
   computeNodePortPoint,
   buildMindMapEdgePath,
   computeMindMapMarqueeSelection,

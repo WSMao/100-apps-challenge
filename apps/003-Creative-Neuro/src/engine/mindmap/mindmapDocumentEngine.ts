@@ -2093,27 +2093,74 @@ export function navigateMindMapSelection(
 export function resolveSiblingSpanSelection(
   doc: MindMapDocument,
   selectedIds: string[],
-  minSiblings: number
+  minSiblings = 1
 ): { parentId: string | null; siblingIds: string[] } | null {
   const uniqueIds = Array.from(new Set(selectedIds));
   const validNodes = uniqueIds
     .map((id) => doc.nodes.find((n) => n.id === id && !n.hidden && !n.data.isSummaryNode))
     .filter((n): n is NeuroNode => Boolean(n));
 
-  if (validNodes.length < minSiblings) return null;
+  if (validNodes.length === 0) return null;
 
-  const firstParentId = getMindMapParentId(doc, validNodes[0].id);
-  const sameParentNodes = validNodes.filter(
-    (n) => getMindMapParentId(doc, n.id) === firstParentId
-  );
+  if (validNodes.length === 1) {
+    if (minSiblings > 1) return null;
+    const onlyId = validNodes[0].id;
+    return {
+      parentId: getMindMapParentId(doc, onlyId),
+      siblingIds: [onlyId],
+    };
+  }
 
-  if (sameParentNodes.length !== validNodes.length || sameParentNodes.length < minSiblings) {
+  // Build root-to-node ancestor paths for every selected node
+  const paths: string[][] = validNodes.map((n) => {
+    const chain: string[] = [];
+    const seen = new Set<string>();
+    let cur: string | null = n.id;
+    while (cur && !seen.has(cur)) {
+      seen.add(cur);
+      chain.unshift(cur);
+      cur = getMindMapParentId(doc, cur);
+    }
+    return chain;
+  });
+
+  // Must belong to the same tree (share the exact same root)
+  const rootId = paths[0][0];
+  if (!rootId || paths.some((p) => p[0] !== rootId)) {
+    return null;
+  }
+
+  // Find longest common ancestor prefix across all selected paths
+  const minLen = Math.min(...paths.map((p) => p.length));
+  let lcaDepth = 0;
+  for (let d = 1; d < minLen; d += 1) {
+    const candidate = paths[0][d];
+    if (paths.every((p) => p[d] === candidate)) {
+      lcaDepth = d;
+    } else {
+      break;
+    }
+  }
+  const lcaId = paths[0][lcaDepth];
+
+  // If the LCA itself is one of the selected nodes, it already encloses all others
+  if (validNodes.some((n) => n.id === lcaId)) {
+    if (minSiblings > 1) return null;
+    return {
+      parentId: getMindMapParentId(doc, lcaId),
+      siblingIds: [lcaId],
+    };
+  }
+
+  // Otherwise lift every deeper selected node up to the LCA's direct child layer
+  const siblingIds = Array.from(new Set(paths.map((p) => p[lcaDepth + 1])));
+  if (siblingIds.length < minSiblings) {
     return null;
   }
 
   return {
-    parentId: firstParentId,
-    siblingIds: sameParentNodes.map((n) => n.id),
+    parentId: lcaId,
+    siblingIds,
   };
 }
 
@@ -2182,9 +2229,13 @@ export function computeMindMapSummaryBounds(
 
   if (side === 'right') {
     const bx = contentMaxX + 16;
-    const midY = (contentMinY + contentMaxY) / 2;
-    const tipX = bx + 16;
-    const bracketPathD = `M ${bx} ${contentMinY + 4} Q ${bx + 10} ${contentMinY + 4} ${bx + 10} ${(contentMinY + midY) / 2} T ${tipX} ${midY} Q ${bx + 10} ${(midY + contentMaxY) / 2} ${bx + 10} ${contentMaxY - 4} Q ${bx + 10} ${contentMaxY - 4} ${bx} ${contentMaxY - 4}`;
+    const armX = bx + 10;
+    const tipX = bx + 22;
+    const topY = contentMinY + 4;
+    const botY = contentMaxY - 4;
+    const midY = (topY + botY) / 2;
+    const r = Math.min(6, Math.max(2, (botY - topY) / 4));
+    const bracketPathD = `M ${bx} ${topY} L ${armX - r} ${topY} Q ${armX} ${topY} ${armX} ${topY + r} L ${armX} ${botY - r} Q ${armX} ${botY} ${armX - r} ${botY} L ${bx} ${botY} M ${armX} ${midY} L ${tipX} ${midY}`;
     return {
       contentMinX,
       contentMinY,
@@ -2199,9 +2250,13 @@ export function computeMindMapSummaryBounds(
 
   if (side === 'left') {
     const bx = contentMinX - 16;
-    const midY = (contentMinY + contentMaxY) / 2;
-    const tipX = bx - 16;
-    const bracketPathD = `M ${bx} ${contentMinY + 4} Q ${bx - 10} ${contentMinY + 4} ${bx - 10} ${(contentMinY + midY) / 2} T ${tipX} ${midY} Q ${bx - 10} ${(midY + contentMaxY) / 2} ${bx - 10} ${contentMaxY - 4} Q ${bx - 10} ${contentMaxY - 4} ${bx} ${contentMaxY - 4}`;
+    const armX = bx - 10;
+    const tipX = bx - 22;
+    const topY = contentMinY + 4;
+    const botY = contentMaxY - 4;
+    const midY = (topY + botY) / 2;
+    const r = Math.min(6, Math.max(2, (botY - topY) / 4));
+    const bracketPathD = `M ${bx} ${topY} L ${armX + r} ${topY} Q ${armX} ${topY} ${armX} ${topY + r} L ${armX} ${botY - r} Q ${armX} ${botY} ${armX + r} ${botY} L ${bx} ${botY} M ${armX} ${midY} L ${tipX} ${midY}`;
     return {
       contentMinX,
       contentMinY,
@@ -2216,9 +2271,13 @@ export function computeMindMapSummaryBounds(
 
   if (side === 'bottom') {
     const by = contentMaxY + 16;
-    const midX = (contentMinX + contentMaxX) / 2;
-    const tipY = by + 16;
-    const bracketPathD = `M ${contentMinX + 4} ${by} Q ${contentMinX + 4} ${by + 10} ${(contentMinX + midX) / 2} ${by + 10} T ${midX} ${tipY} Q ${(midX + contentMaxX) / 2} ${by + 10} ${contentMaxX - 4} ${by + 10} Q ${contentMaxX - 4} ${by + 10} ${contentMaxX - 4} ${by}`;
+    const armY = by + 10;
+    const tipY = by + 22;
+    const leftX = contentMinX + 4;
+    const rightX = contentMaxX - 4;
+    const midX = (leftX + rightX) / 2;
+    const r = Math.min(6, Math.max(2, (rightX - leftX) / 4));
+    const bracketPathD = `M ${leftX} ${by} L ${leftX} ${armY - r} Q ${leftX} ${armY} ${leftX + r} ${armY} L ${rightX - r} ${armY} Q ${rightX} ${armY} ${rightX} ${armY - r} L ${rightX} ${by} M ${midX} ${armY} L ${midX} ${tipY}`;
     return {
       contentMinX,
       contentMinY,
@@ -2233,9 +2292,13 @@ export function computeMindMapSummaryBounds(
 
   // top
   const by = contentMinY - 16;
-  const midX = (contentMinX + contentMaxX) / 2;
-  const tipY = by - 16;
-  const bracketPathD = `M ${contentMinX + 4} ${by} Q ${contentMinX + 4} ${by - 10} ${(contentMinX + midX) / 2} ${by - 10} T ${midX} ${tipY} Q ${(midX + contentMaxX) / 2} ${by - 10} ${contentMaxX - 4} ${by - 10} Q ${contentMaxX - 4} ${by - 10} ${contentMaxX - 4} ${by}`;
+  const armY = by - 10;
+  const tipY = by - 22;
+  const leftX = contentMinX + 4;
+  const rightX = contentMaxX - 4;
+  const midX = (leftX + rightX) / 2;
+  const r = Math.min(6, Math.max(2, (rightX - leftX) / 4));
+  const bracketPathD = `M ${leftX} ${by} L ${leftX} ${armY + r} Q ${leftX} ${armY} ${leftX + r} ${armY} L ${rightX - r} ${armY} Q ${rightX} ${armY} ${rightX} ${armY + r} L ${rightX} ${by} M ${midX} ${armY} L ${midX} ${tipY}`;
   return {
     contentMinX,
     contentMinY,
@@ -2361,7 +2424,7 @@ export function addSummaryToMindMapDocument(
   selectedIds: string[],
   label = 'Summary'
 ): { doc: MindMapDocument; summaryId: string; summaryNodeId: string } | null {
-  const span = resolveSiblingSpanSelection(doc, selectedIds, 2);
+  const span = resolveSiblingSpanSelection(doc, selectedIds, 1);
   if (!span) return null;
 
   const summaryId = `mm_sum_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2526,6 +2589,127 @@ export function updateBoundaryInMindMapDocument(
     };
   });
   return changed ? { ...doc, boundaries: nextBoundaries } : doc;
+}
+
+/**
+ * Resolves which siblings under `parentId` are covered by a dragged preview rect
+ * along the layout's sibling-stacking axis (Y for horizontal trees, X for vertical trees).
+ */
+export function resolveSpanSiblingsFromBounds(
+  doc: MindMapDocument,
+  parentId: string | null,
+  currentSiblingIds: string[],
+  previewRect: { x: number; y: number; width: number; height: number }
+): string[] {
+  const candidateIds = parentId
+    ? getMindMapChildrenIds(doc, parentId)
+    : doc.nodes
+        .filter((n) => !n.hidden && !n.data.isSummaryNode && !getMindMapParentId(doc, n.id))
+        .map((n) => n.id);
+
+  const visibleCandidates = candidateIds.filter((id) => {
+    const n = doc.nodes.find((it) => it.id === id);
+    return Boolean(n && !n.hidden && !n.data.isSummaryNode);
+  });
+  if (visibleCandidates.length === 0) return currentSiblingIds;
+
+  const parentNode = parentId ? doc.nodes.find((n) => n.id === parentId) : undefined;
+  const layoutDir =
+    parentNode?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+  const useHorizontalAxis =
+    layoutDir === 'top-to-bottom' || layoutDir === 'bottom-to-top';
+
+  const rMin = useHorizontalAxis ? previewRect.x : previewRect.y;
+  const rMax = useHorizontalAxis
+    ? previewRect.x + previewRect.width
+    : previewRect.y + previewRect.height;
+  const rMid = (rMin + rMax) / 2;
+
+  const matched: string[] = [];
+  let closestId: string | null = null;
+  let closestDist = Infinity;
+
+  for (const sid of visibleCandidates) {
+    const subIds = getMindMapSubtreeIds(doc, sid, true);
+    let sMin = Infinity;
+    let sMax = -Infinity;
+    for (const id of subIds) {
+      const n = doc.nodes.find((it) => it.id === id && !it.hidden);
+      if (!n) continue;
+      const nw = n.width ?? n.measured?.width ?? 156;
+      const nh = n.height ?? n.measured?.height ?? 48;
+      if (useHorizontalAxis) {
+        sMin = Math.min(sMin, n.position.x);
+        sMax = Math.max(sMax, n.position.x + nw);
+      } else {
+        sMin = Math.min(sMin, n.position.y);
+        sMax = Math.max(sMax, n.position.y + nh);
+      }
+    }
+    if (sMin === Infinity) continue;
+    if (sMax >= rMin && sMin <= rMax) {
+      matched.push(sid);
+    }
+    const dist = Math.abs((sMin + sMax) / 2 - rMid);
+    if (dist < closestDist) {
+      closestDist = dist;
+      closestId = sid;
+    }
+  }
+
+  if (matched.length > 0) return matched;
+  if (closestId) return [closestId];
+  return currentSiblingIds;
+}
+
+export function updateSummarySpanInMindMapDocument(
+  doc: MindMapDocument,
+  summaryId: string,
+  previewRect: { x: number; y: number; width: number; height: number }
+): MindMapDocument {
+  const sum = doc.summaries.find((s) => s.id === summaryId);
+  if (!sum) return doc;
+  const nextSiblingIds = resolveSpanSiblingsFromBounds(
+    doc,
+    sum.parentId,
+    sum.siblingIds,
+    previewRect
+  );
+  if (
+    nextSiblingIds.length === sum.siblingIds.length &&
+    nextSiblingIds.every((id, idx) => id === sum.siblingIds[idx])
+  ) {
+    return doc;
+  }
+  const nextSummaries = doc.summaries.map((s) =>
+    s.id === summaryId ? { ...s, siblingIds: nextSiblingIds } : s
+  );
+  return syncMindMapSummaryNodes({ ...doc, summaries: nextSummaries });
+}
+
+export function updateBoundarySpanInMindMapDocument(
+  doc: MindMapDocument,
+  boundaryId: string,
+  previewRect: { x: number; y: number; width: number; height: number }
+): MindMapDocument {
+  const bnd = doc.boundaries.find((b) => b.id === boundaryId);
+  if (!bnd) return doc;
+  const nextSiblingIds = resolveSpanSiblingsFromBounds(
+    doc,
+    bnd.parentId,
+    bnd.siblingIds,
+    previewRect
+  );
+  if (
+    nextSiblingIds.length === bnd.siblingIds.length &&
+    nextSiblingIds.every((id, idx) => id === bnd.siblingIds[idx])
+  ) {
+    return doc;
+  }
+  const nextBoundaries = doc.boundaries.map((b) =>
+    b.id === boundaryId ? { ...b, siblingIds: nextSiblingIds } : b
+  );
+  return { ...doc, boundaries: nextBoundaries };
 }
 
 export interface MindMapEdgePathGeometry {
