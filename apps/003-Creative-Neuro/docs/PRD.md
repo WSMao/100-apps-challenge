@@ -81,6 +81,7 @@
 14. [ ] As a 心智圖發想者, I want 選取同層 2 個以上 Sibling Nodes 建立 **`Summary`** 大括號彙總（隨子節點收合／展開自適應涵蓋範圍），並可編輯、刪除或拖入任意節點作為 `Summary Node`（可繼續向下展開子節點）, so that 我能將多個平行分支收斂成共同結論並繼續延伸思考。
 15. [ ] As a 心智圖發想者, I want 建立獨立 **`Boundary`** 方框物件框選同層節點與後代（隨收合／移動自適應調整，預設虛線外框與透明背景），支援雙擊外框添加說明標題、自訂外框／背景 Style 及使用 `Connector` 連接, so that 我能在心智圖中劃分語意區塊並進行跨區關聯。
 16. [ ] As a 心智圖發想者, I want 在 Focus Mode 左側 Toggle 開啟 Mermaid 編輯區並點擊 `Import` 匯入檔案（格式錯誤時報錯並詢問是否僅顯示原始碼而不渲染），且透過上方 Checkbox 啟用雙向同步（遇到非心智圖支援物件時自動忽略而不刪除）, so that 我能安全結合文字語法與視覺化白板創作。
+17. [ ] As a 心智圖編輯者, I want 在 `MindMap` 內多選節點時透過 `Floating Action Bar` 執行靠左、水平置中、靠右、靠上、垂直置中、靠下對齊，以及 3 顆以上節點的水平均分與垂直均分（`Auto Layout: ON` 時僅在不打破樹狀排版原則下調整獨立 `Floating Node` 與其子樹；`Auto Layout: OFF` 時可自由對齊所有未鎖定節點）, so that 我能快速整理自由節點與手動版面的視覺對齊。
 
 #### 六、佈局、群組與容器 (Layout, Logical Group & Frame)
 1. [x] As a 畫布編輯者, I want 每個物件只保留一個 `Lock` 屬性（取代原本的 `auto-elk` / `manual` / `fixed` 三態標籤）；當 `Lock = true` 時，物件完全鎖定不可被滑鼠移動且不受 `Auto Layout` 影響，並可透過快速選單上的鎖頭圖示一鍵切換鎖定／解鎖, so that 我不用費心理解三態模式就能精準保護固定位置的元素。

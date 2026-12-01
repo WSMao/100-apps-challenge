@@ -2,7 +2,10 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
 import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
 import { createStandaloneMindMapPayload } from '../src/engine/index.ts';
-import { shouldMindMapViewportSyncInlineEdit } from '../src/components/mindmap/MindMapViewportCanvas.tsx';
+import {
+  shouldMindMapViewportSyncInlineEdit,
+  computeMindMapActionBarPosition,
+} from '../src/components/mindmap/MindMapViewportCanvas.tsx';
 
 describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inheritance & Auto Layout Toggle', () => {
   beforeEach(() => {
@@ -437,5 +440,64 @@ describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inhe
     } finally {
       (globalThis as any).HTMLElement = prevHTMLElement;
     }
+  });
+
+  it('computes MindMap Floating Action Bar position above the selected node / multi-selection bbox and clamps within viewport', () => {
+    const pos = computeMindMapActionBarPosition(
+      { worldX: 300, worldY: 200 },
+      { x: 50, y: 40, zoom: 1.5 },
+      { width: 1000, height: 700 }
+    );
+    // screenX = 300 * 1.5 + 50 = 500; screenY = 200 * 1.5 + 40 = 340 -> top = 340 - 46 = 294
+    expect(pos.left).toBe(500);
+    expect(pos.top).toBe(294);
+
+    // Clamps to top >= 8 and left within [120, width - 120]
+    const clamped = computeMindMapActionBarPosition(
+      { worldX: -200, worldY: -100 },
+      { x: 0, y: 0, zoom: 1 },
+      { width: 800, height: 600 }
+    );
+    expect(clamped.top).toBe(8);
+    expect(clamped.left).toBe(120);
+  });
+
+  it('aligns and distributes MindMap nodes when Auto Layout is OFF, and only aligns Floating/Root nodes without breaking trees when Auto Layout is ON', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 100, y: 100 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const childId = store.addMindMapChild([mmId], mainId, 'Main Child')!;
+    const float1 = store.addMindMapInnerNode([mmId], { position: { x: 600, y: 320 }, label: 'Float 1' })!;
+    const float1Child = store.addMindMapChild([mmId], float1, 'Float 1 Child')!;
+    const float2 = store.addMindMapInnerNode([mmId], { position: { x: 300, y: 420 }, label: 'Float 2' })!;
+
+    // 1. Auto Layout ON + selecting only child + main (fewer than 2 roots) => no-op
+    const docBeforeNoop = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const childPosBefore = { ...docBeforeNoop.nodes.find((n) => n.id === childId)!.position };
+    store.alignMindMapNodes([mmId], [mainId, childId], 'align-left');
+    const docAfterNoop = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(docAfterNoop.nodes.find((n) => n.id === childId)!.position).toEqual(childPosBefore);
+
+    // 2. Auto Layout ON + selecting 2 Floating roots => aligns float1 & float2 (and moves float1Child subtree along!)
+    const f1ChildBeforeX = docAfterNoop.nodes.find((n) => n.id === float1Child)!.position.x;
+    store.alignMindMapNodes([mmId], [float1, float2], 'align-left');
+    const docAfterRootAlign = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const f1After = docAfterRootAlign.nodes.find((n) => n.id === float1)!;
+    const f2After = docAfterRootAlign.nodes.find((n) => n.id === float2)!;
+    const f1ChildAfter = docAfterRootAlign.nodes.find((n) => n.id === float1Child)!;
+    // align-left aligns to minX (300), so float1 moves from 600 -> 300
+    expect(f1After.position.x).toBe(300);
+    expect(f2After.position.x).toBe(300);
+    // float1Child shifts left by 300 along with float1 under Auto Layout
+    expect(f1ChildAfter.position.x).toBe(f1ChildBeforeX - 300);
+
+    // 3. Auto Layout OFF + selecting 3 nodes => distribute-v works on all unlocked nodes
+    store.setMindMapAutoLayout([mmId], false);
+    store.updateMindMapInnerNode([mmId], mainId, { position: { x: 100, y: 100 }, height: 48 });
+    store.updateMindMapInnerNode([mmId], float1, { position: { x: 100, y: 200 }, height: 48 });
+    store.updateMindMapInnerNode([mmId], float2, { position: { x: 100, y: 400 }, height: 48 });
+    store.alignMindMapNodes([mmId], [mainId, float1, float2], 'distribute-v');
+    const docAfterDist = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(docAfterDist.nodes.find((n) => n.id === float1)!.position.y).toBe(250);
   });
 });

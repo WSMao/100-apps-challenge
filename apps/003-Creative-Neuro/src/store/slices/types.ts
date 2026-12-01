@@ -185,6 +185,11 @@ export interface ProjectActions {
     patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
     options?: { recordHistory?: boolean }
   ) => void;
+  alignMindMapNodes: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    action: AlignmentActionType
+  ) => void;
   updateMindMapInnerEdge: (
     mindmapPath: string[],
     edgeId: string,

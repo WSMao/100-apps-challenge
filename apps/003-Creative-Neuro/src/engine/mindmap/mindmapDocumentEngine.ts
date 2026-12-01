@@ -21,6 +21,10 @@ import type {
   Point,
   ShapeType,
 } from '../../types/index.ts';
+import {
+  calculateAlignmentPositions,
+  type AlignmentActionType,
+} from '../geometry/alignmentEngine.ts';
 
 export const DEFAULT_MINDMAP_THEME: MindMapThemeConfig = {
   level1: {
@@ -725,6 +729,66 @@ export function updateNodeInMindMapDocument(
     patch.height !== undefined ||
     patch.measured !== undefined;
   return resized && nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
+}
+
+/**
+ * Aligns or distributes selected inner MindMap nodes.
+ * - When `doc.autoLayout` is false: aligns all unlocked selected nodes freely.
+ * - When `doc.autoLayout` is true: aligns only unlocked Root / Floating nodes
+ *   (and translates their subtrees via `layoutMindMapDocument`), leaving tree
+ *   children governed by Auto Layout untouched. If fewer than 2 Root / Floating
+ *   nodes are selected, performs a silent no-op.
+ */
+export function alignMindMapNodesInDocument(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  action: AlignmentActionType
+): MindMapDocument {
+  const idSet = new Set(nodeIds);
+  const selectedNodes = doc.nodes.filter((n) => idSet.has(n.id) && !n.hidden);
+  if (selectedNodes.length < 2) return doc;
+
+  if (doc.autoLayout) {
+    const branchEdges = getBranchEdges(doc);
+    const hasIncoming = new Set<string>();
+    for (const e of branchEdges) {
+      hasIncoming.add(e.target);
+    }
+    const targetRoots = selectedNodes.filter(
+      (n) => !n.data.isSummaryNode && !hasIncoming.has(n.id)
+    );
+    if (targetRoots.length < 2) return doc;
+
+    const updates = calculateAlignmentPositions(targetRoots, action);
+    const updatedIds = Object.keys(updates);
+    if (updatedIds.length === 0) return doc;
+
+    let changed = false;
+    const nextNodes = doc.nodes.map((n) => {
+      const nextPos = updates[n.id];
+      if (!nextPos || n.locked || n.data?.locked) return n;
+      if (nextPos.x === n.position.x && nextPos.y === n.position.y) return n;
+      changed = true;
+      return { ...n, position: nextPos };
+    });
+    if (!changed) return doc;
+    return layoutMindMapDocument({ ...doc, nodes: nextNodes });
+  }
+
+  const updates = calculateAlignmentPositions(selectedNodes, action);
+  const updatedIds = Object.keys(updates);
+  if (updatedIds.length === 0) return doc;
+
+  let changed = false;
+  const nextNodes = doc.nodes.map((n) => {
+    const nextPos = updates[n.id];
+    if (!nextPos || n.locked || n.data?.locked) return n;
+    if (nextPos.x === n.position.x && nextPos.y === n.position.y) return n;
+    changed = true;
+    return { ...n, position: nextPos };
+  });
+  if (!changed) return doc;
+  return syncMindMapSummaryNodes({ ...doc, nodes: nextNodes });
 }
 
 export function updateEdgeInMindMapDocument(

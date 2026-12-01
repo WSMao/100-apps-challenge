@@ -40,6 +40,7 @@ import {
   updateBoundaryInMindMapDocument,
   updateEdgeInMindMapDocument,
   updateNodeInMindMapDocument,
+  alignMindMapNodesInDocument,
   type AddMindMapConnectorParams,
   type AddMindMapInnerNodeOptions,
   type MindMapDragPreview,
@@ -55,6 +56,7 @@ import type {
   StoreGet,
   StoreSet,
 } from './types.ts';
+import type { AlignmentActionType } from '../../engine/geometry/alignmentEngine.ts';
 
 export const createMindMapSlice = (
   set: StoreSet,
@@ -236,6 +238,16 @@ export const createMindMapSlice = (
         mindmapPath,
         (doc) => updateNodeInMindMapDocument(doc, nodeId, patch),
         options
+      );
+    },
+
+    alignMindMapNodes: (
+      mindmapPath: string[],
+      nodeIds: string[],
+      action: AlignmentActionType
+    ) => {
+      updateMindMapDocument(mindmapPath, (doc) =>
+        alignMindMapNodesInDocument(doc, nodeIds, action)
       );
     },
 
