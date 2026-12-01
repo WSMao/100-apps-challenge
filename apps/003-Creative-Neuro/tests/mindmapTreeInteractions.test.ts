@@ -323,4 +323,48 @@ describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inhe
     expect(shouldMindMapViewportSyncInlineEdit(false, 'mm-1')).toBe(false);
     expect(shouldMindMapViewportSyncInlineEdit(true, 'mm-1')).toBe(true);
   });
+
+  it('re-layouts neighboring child and sibling nodes when resizing a node with autoLayout ON, and preserves positions when autoLayout is OFF', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 100, y: 120 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const child1 = store.addMindMapChild([mmId], mainId, 'Child 1')!;
+    const child2 = store.addMindMapChild([mmId], mainId, 'Child 2')!;
+    const grandChild = store.addMindMapChild([mmId], child1, 'Grandchild')!;
+
+    const beforeDoc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const gcBeforeX = beforeDoc.nodes.find((n) => n.id === grandChild)!.position.x;
+    const c2BeforeY = beforeDoc.nodes.find((n) => n.id === child2)!.position.y;
+
+    // Resize child1 larger while autoLayout is ON
+    store.updateMindMapInnerNode([mmId], child1, {
+      position: { x: 0, y: 0 },
+      width: 320,
+      height: 180,
+    });
+
+    const afterDoc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const c1After = afterDoc.nodes.find((n) => n.id === child1)!;
+    const gcAfter = afterDoc.nodes.find((n) => n.id === grandChild)!;
+    const c2After = afterDoc.nodes.find((n) => n.id === child2)!;
+
+    expect(gcAfter.position.x).toBeGreaterThan(gcBeforeX);
+    expect(gcAfter.position.x).toBeGreaterThanOrEqual(c1After.position.x + 320);
+    expect(c2After.position.y).toBeGreaterThan(c2BeforeY);
+    expect(c2After.position.y).toBeGreaterThanOrEqual(c1After.position.y + 180);
+
+    // When autoLayout is OFF, resizing child1 must not move grandChild or child2
+    store.setMindMapAutoLayout([mmId], false);
+    const gcOffBefore = { ...gcAfter.position };
+    const c2OffBefore = { ...c2After.position };
+
+    store.updateMindMapInnerNode([mmId], child1, {
+      width: 140,
+      height: 48,
+    });
+
+    const offDoc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(offDoc.nodes.find((n) => n.id === grandChild)!.position).toEqual(gcOffBefore);
+    expect(offDoc.nodes.find((n) => n.id === child2)!.position).toEqual(c2OffBefore);
+  });
 });
