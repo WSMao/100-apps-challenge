@@ -718,7 +718,13 @@ export function updateNodeInMindMapDocument(
       data: patch.data ? { ...n.data, ...patch.data } : n.data,
     };
   });
-  return changed ? { ...doc, nodes: nextNodes } : doc;
+  if (!changed) return doc;
+  const nextDoc = { ...doc, nodes: nextNodes };
+  const resized =
+    patch.width !== undefined ||
+    patch.height !== undefined ||
+    patch.measured !== undefined;
+  return resized && nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
 }
 
 export function updateEdgeInMindMapDocument(

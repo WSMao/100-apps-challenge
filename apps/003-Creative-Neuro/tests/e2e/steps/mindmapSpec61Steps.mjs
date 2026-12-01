@@ -2827,6 +2827,108 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
   ) {
     throw new Error(`Focus Mode Space append or 2nd Enter sibling failed: ${JSON.stringify(afterSpaceAndSecondEnter)}`);
   }
+  // 4o. MindMap Auto Layout ON: resizing a node automatically re-layouts neighboring child & sibling nodes
+  const resizeSetup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.setMindMapAutoLayout(['${mmInfo.id}'], true);
+        const resizeChildId = s.addMindMapChild(['${mmInfo.id}'], '${pr69Setup.childId}', 'Resize Child');
+        s.setActiveMindMapSelection({
+          mindmapPath: ['${mmInfo.id}'],
+          nodeIds: ['${pr69Setup.childId}'],
+          edgeIds: [],
+          summaryIds: [],
+          boundaryIds: [],
+          editingItemId: null,
+        });
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        const c = mm.nodes.find((n) => n.id === '${pr69Setup.childId}');
+        const rc = mm.nodes.find((n) => n.id === resizeChildId);
+        const sibEdge = mm.edges.find(
+          (e) => e.source === '${pr69Setup.rootId}' && e.target !== '${pr69Setup.childId}' && (!e.data?.mindmapEdgeKind || e.data.mindmapEdgeKind === 'branch')
+        );
+        const sib = sibEdge ? mm.nodes.find((n) => n.id === sibEdge.target) : null;
+        return {
+          resizeChildId,
+          siblingId: sib?.id || null,
+          rcBeforeX: rc?.position?.x,
+          sibBeforeY: sib?.position?.y ?? null,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 120));
+
+  const seHandleRect = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const nodeEl = modal?.querySelector("[data-testid='mindmap-inner-node-${pr69Setup.childId}']");
+        const se = nodeEl?.querySelector("[data-testid='mindmap-inner-resize-se']");
+        if (!se) return null;
+        const r = se.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!seHandleRect) {
+    throw new Error('Could not find mindmap-inner-resize-se handle in Focus Modal');
+  }
+
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: seHandleRect.x,
+    y: seHandleRect.y,
+    button: 'left',
+    clickCount: 1,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: seHandleRect.x + 120,
+    y: seHandleRect.y + 80,
+    button: 'left',
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: seHandleRect.x + 120,
+    y: seHandleRect.y + 80,
+    button: 'left',
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+
+  const resizeAfter = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        const c = mm.nodes.find((n) => n.id === '${pr69Setup.childId}');
+        const rc = mm.nodes.find((n) => n.id === '${resizeSetup.resizeChildId}');
+        const sib = '${resizeSetup.siblingId}' ? mm.nodes.find((n) => n.id === '${resizeSetup.siblingId}') : null;
+        return {
+          cWidth: c?.width,
+          cHeight: c?.height,
+          cX: c?.position?.x,
+          cY: c?.position?.y,
+          rcX: rc?.position?.x,
+          sibY: sib?.position?.y ?? null,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    !(resizeAfter?.rcX > resizeSetup.rcBeforeX) ||
+    !(resizeAfter?.rcX >= resizeAfter.cX + resizeAfter.cWidth) ||
+    (resizeSetup.sibBeforeY !== null && !(resizeAfter.sibY > resizeSetup.sibBeforeY))
+  ) {
+    throw new Error(
+      `MindMap resize with Auto Layout ON did not re-layout neighbors: before=${JSON.stringify(resizeSetup)} after=${JSON.stringify(resizeAfter)}`
+    );
+  }
+
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
   });

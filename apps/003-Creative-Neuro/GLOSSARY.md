@@ -29,6 +29,9 @@ Canvas Object、Logical Group 或 Connector 的視覺外觀屬性，包含背景
 連接兩個 Canvas Object 的關係線段，支援 Straight（直線）、Smoothstep（直角折線）與 Bezier（貝茲曲線）三種幾何路徑。
 _Avoid_: Link, Wire, Arrow
 
+**Floating Action Bar**:
+選取單一或多個 Canvas Object 或 Connector 時，浮現於選取目標上方的情境式快捷工具列（依選取對象分為節點用與連線用，同時多選時會堆疊顯示），提供樣式 `Style`、形狀／路徑幾何、箭頭方向、`Lock`、群組、`Z-Order`、對齊與刪除等即時操作。
+
 **Line Jump**:
 畫布層級（Page 或 Diagram）的顯示選項，開啟後會在相交的 Connector 處繪製半圓跳線弧線，獨立於線條幾何類型之外。
 
@@ -38,6 +41,9 @@ _Avoid_: Layer（保留給 Phase 2 的多圖層面板系統）
 
 **Rotation**:
 Canvas Object 在畫布上的旋轉角度屬性（計畫於 Phase 2 實作），不同於 Diagram 或 Frame 的排版流向（Orientation）。
+
+**Floating Action Bar**:
+選取單一或多個 Canvas Object 或 Connector 時，浮現於選取目標上方的情境式快捷工具列（依選取對象分為節點用與連線用，同時多選時會堆疊顯示），提供樣式 `Style`、形狀／路徑幾何、箭頭方向、`Lock`、群組、`Z-Order`、對齊與刪除等即時操作。
 
 ### 群組、容器與排版 (Grouping, Containers & Layout)
 
