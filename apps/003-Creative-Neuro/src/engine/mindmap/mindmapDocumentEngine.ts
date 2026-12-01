@@ -2464,10 +2464,50 @@ export interface MindMapEdgePathGeometry {
   labelY: number;
 }
 
+export type MindMapPortSide = 'top' | 'right' | 'bottom' | 'left';
+
+export interface MindMapPortOptions {
+  sourceHandle?: string | null;
+  targetHandle?: string | null;
+  isBranch?: boolean;
+  branchLayout?: MindMapLayoutDirection;
+}
+
+function normalizePortSide(val: string | null | undefined): MindMapPortSide | null {
+  if (val === 'top' || val === 'right' || val === 'bottom' || val === 'left') {
+    return val;
+  }
+  return null;
+}
+
+function getPortPointOnSide(
+  node: NeuroNode,
+  side: MindMapPortSide
+): { x: number; y: number } {
+  const w = node.width ?? node.measured?.width ?? 156;
+  const h = node.height ?? node.measured?.height ?? 48;
+  const cx = node.position.x + w / 2;
+  const cy = node.position.y + h / 2;
+  if (side === 'right') return { x: node.position.x + w, y: cy };
+  if (side === 'left') return { x: node.position.x, y: cy };
+  if (side === 'bottom') return { x: cx, y: node.position.y + h };
+  return { x: cx, y: node.position.y };
+}
+
 export function computeNodePortPoint(
   node: NeuroNode,
-  other: NeuroNode
-): { sx: number; sy: number; tx: number; ty: number; dx: number; dy: number } {
+  other: NeuroNode,
+  options?: MindMapPortOptions
+): {
+  sx: number;
+  sy: number;
+  tx: number;
+  ty: number;
+  dx: number;
+  dy: number;
+  sourceSide: MindMapPortSide;
+  targetSide: MindMapPortSide;
+} {
   const sw = node.width ?? node.measured?.width ?? 156;
   const sh = node.height ?? node.measured?.height ?? 48;
   const tw = other.width ?? other.measured?.width ?? 156;
@@ -2481,54 +2521,69 @@ export function computeNodePortPoint(
   const dx = tcx - scx;
   const dy = tcy - scy;
 
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    if (dx >= 0) {
-      return {
-        sx: node.position.x + sw,
-        sy: scy,
-        tx: other.position.x,
-        ty: tcy,
-        dx,
-        dy,
-      };
+  const autoSide = (isSource: boolean): MindMapPortSide => {
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      return isSource ? (dx >= 0 ? 'right' : 'left') : dx >= 0 ? 'left' : 'right';
     }
-    return {
-      sx: node.position.x,
-      sy: scy,
-      tx: other.position.x + tw,
-      ty: tcy,
-      dx,
-      dy,
-    };
+    return isSource ? (dy >= 0 ? 'bottom' : 'top') : dy >= 0 ? 'top' : 'bottom';
+  };
+
+  let sourceSide: MindMapPortSide;
+  let targetSide: MindMapPortSide;
+
+  if (options?.isBranch && options?.branchLayout) {
+    const layout = options.branchLayout;
+    if (layout === 'left-to-right') {
+      sourceSide = 'right';
+      targetSide = 'left';
+    } else if (layout === 'right-to-left') {
+      sourceSide = 'left';
+      targetSide = 'right';
+    } else if (layout === 'top-to-bottom') {
+      sourceSide = 'bottom';
+      targetSide = 'top';
+    } else if (layout === 'bottom-to-top') {
+      sourceSide = 'top';
+      targetSide = 'bottom';
+    } else {
+      // radial strictly uses left/right sides
+      sourceSide = dx >= 0 ? 'right' : 'left';
+      targetSide = dx >= 0 ? 'left' : 'right';
+    }
+  } else {
+    sourceSide = normalizePortSide(options?.sourceHandle) ?? autoSide(true);
+    targetSide = normalizePortSide(options?.targetHandle) ?? autoSide(false);
   }
-  if (dy >= 0) {
-    return {
-      sx: scx,
-      sy: node.position.y + sh,
-      tx: tcx,
-      ty: other.position.y,
-      dx,
-      dy,
-    };
-  }
+
+  const sp = getPortPointOnSide(node, sourceSide);
+  const tp = getPortPointOnSide(other, targetSide);
+
   return {
-    sx: scx,
-    sy: node.position.y,
-    tx: tcx,
-    ty: other.position.y + th,
+    sx: sp.x,
+    sy: sp.y,
+    tx: tp.x,
+    ty: tp.y,
     dx,
     dy,
+    sourceSide,
+    targetSide,
   };
 }
 
 export function buildMindMapEdgePath(
   source: NeuroNode,
   target: NeuroNode,
-  routingType: EdgeRoutingType | undefined
+  routingType: EdgeRoutingType | undefined,
+  portOptions?: MindMapPortOptions
 ): MindMapEdgePathGeometry {
-  const { sx, sy, tx, ty, dx, dy } = computeNodePortPoint(source, target);
+  const { sx, sy, tx, ty, dx, dy, sourceSide } = computeNodePortPoint(
+    source,
+    target,
+    portOptions
+  );
   const labelX = (sx + tx) / 2;
   const labelY = (sy + ty) / 2;
+  const horizontalExit = sourceSide === 'left' || sourceSide === 'right';
 
   if (routingType === 'straight') {
     return {
@@ -2539,7 +2594,7 @@ export function buildMindMapEdgePath(
   }
 
   if (routingType === 'smoothstep') {
-    if (Math.abs(dx) >= Math.abs(dy)) {
+    if (horizontalExit) {
       const mx = (sx + tx) / 2;
       return {
         pathD: `M ${sx} ${sy} L ${mx} ${sy} L ${mx} ${ty} L ${tx} ${ty}`,
@@ -2555,9 +2610,10 @@ export function buildMindMapEdgePath(
     };
   }
 
-  if (Math.abs(dx) >= Math.abs(dy)) {
+  if (horizontalExit) {
     const offset = Math.max(32, Math.abs(tx - sx) * 0.45);
-    const c1x = sx + (dx >= 0 ? offset : -offset);
+    const sign = sourceSide === 'right' ? 1 : -1;
+    const c1x = sx + sign * offset;
     const c2x = tx - (dx >= 0 ? offset : -offset);
     return {
       pathD: `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ty}, ${tx} ${ty}`,
@@ -2567,7 +2623,8 @@ export function buildMindMapEdgePath(
   }
 
   const offsetY = Math.max(28, Math.abs(ty - sy) * 0.45);
-  const c1y = sy + (dy >= 0 ? offsetY : -offsetY);
+  const signY = sourceSide === 'bottom' ? 1 : -1;
+  const c1y = sy + signY * offsetY;
   const c2y = ty - (dy >= 0 ? offsetY : -offsetY);
   return {
     pathD: `M ${sx} ${sy} C ${sx} ${c1y}, ${tx} ${c2y}, ${tx} ${ty}`,

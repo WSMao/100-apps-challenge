@@ -9,7 +9,10 @@ import {
   createDefaultMindMapDocument,
   addNodeToMindMapDocument,
 } from '../src/engine/index.ts';
-import { MindMapInnerImageContent } from '../src/components/mindmap/MindMapInnerItems.tsx';
+import {
+  MindMapEdgeSvgLayer,
+  MindMapInnerImageContent,
+} from '../src/components/mindmap/MindMapInnerItems.tsx';
 import { resolveMindMapToolbarNodeAction } from '../src/components/mindmap/MindMapViewportCanvas.tsx';
 import { CONNECTOR_OPTIONS } from '../src/components/workspace/Toolbar.tsx';
 
@@ -326,5 +329,53 @@ describe('Ticket #63: Multi-type MindMap Nodes, Nested MindMap/Diagram & Floatin
 
     // 3. Shared CONNECTOR_OPTIONS provides all 3 routing types (smoothstep, bezier, straight)
     expect(CONNECTOR_OPTIONS.map((o) => o.type)).toEqual(['smoothstep', 'bezier', 'straight']);
+
+    // 4. MindMapEdgeSvgLayer honors explicit Connector handles & locks Branch edges to layout direction when |dy| > |dx|
+    const svgMarkup = renderToStaticMarkup(
+      React.createElement(MindMapEdgeSvgLayer as any, {
+        nodes: [
+          {
+            id: 'n_src',
+            type: 'shape',
+            position: { x: 0, y: 400 },
+            width: 156,
+            height: 48,
+            data: { label: 'Main', mindMapLayout: 'left-to-right' },
+          },
+          {
+            id: 'n_tgt',
+            type: 'image',
+            position: { x: 212, y: 0 },
+            width: 220,
+            height: 160,
+            data: { label: 'Img' },
+          },
+        ],
+        edges: [
+          {
+            id: 'e_branch',
+            source: 'n_src',
+            target: 'n_tgt',
+            type: 'bezier',
+            data: { edgeKind: 'branch', routingType: 'bezier' },
+          },
+          {
+            id: 'e_conn',
+            source: 'n_src',
+            target: 'n_tgt',
+            sourceHandle: 'top',
+            targetHandle: 'bottom',
+            type: 'straight',
+            data: { edgeKind: 'connector', routingType: 'straight' },
+          },
+        ],
+        selectedEdgeIds: new Set<string>(),
+        isDark: false,
+        isReading: false,
+        onSelectEdge: () => {},
+      })
+    );
+    expect(svgMarkup).toContain('M 156 424 ');
+    expect(svgMarkup).toContain('M 78 400 L 322 160');
   });
 });

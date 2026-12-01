@@ -11,6 +11,7 @@ import {
   commitMindMapDragDrop,
   computeMindMapLiveDragDocument,
   navigateMindMapSelection,
+  buildMindMapEdgePath,
   translateMindMapSubtree,
   nudgeInnerNodesInMindMapDocument,
   addSummaryToMindMapDocument,
@@ -507,5 +508,44 @@ describe('Ticket #64 Engine: 5 Inheritable Layouts, Branch vs Connector, Collaps
     );
     assert.equal(navigateMindMapSelection(navDoc, a.nodeId, 'ArrowDown'), b.nodeId);
     assert.equal(navigateMindMapSelection(navDoc, b.nodeId, 'ArrowDown'), c.nodeId);
+
+    // 6. Branch port locking in left-to-right when |dy| > |dx| (many/tall children) vs explicit Connector handles
+    const parentBox: NeuroNode = {
+      id: 'p',
+      type: 'shape',
+      position: { x: 100, y: 500 },
+      width: 156,
+      height: 48,
+      data: { label: 'Main', mindMapLayout: 'left-to-right' },
+    };
+    const farTopChild: NeuroNode = {
+      id: 'c_top',
+      type: 'image',
+      position: { x: 312, y: 40 },
+      width: 220,
+      height: 160,
+      data: { label: 'TopImg' },
+    };
+    const branchGeom = (buildMindMapEdgePath as any)(parentBox, farTopChild, 'bezier', {
+      isBranch: true,
+      branchLayout: 'left-to-right',
+    });
+    assert.equal(
+      branchGeom.pathD.startsWith('M 256 524 '),
+      true,
+      `Branch in left-to-right must exit parent right edge (256, 524) even when |dy|>|dx|, got: ${branchGeom.pathD}`
+    );
+    assert.equal(
+      branchGeom.pathD.endsWith(' 312 120'),
+      true,
+      `Branch in left-to-right must enter child left edge (312, 120), got: ${branchGeom.pathD}`
+    );
+
+    const explicitConnGeom = (buildMindMapEdgePath as any)(parentBox, farTopChild, 'straight', {
+      isBranch: false,
+      sourceHandle: 'top',
+      targetHandle: 'bottom',
+    });
+    assert.equal(explicitConnGeom.pathD, 'M 178 500 L 422 200');
   });
 });
