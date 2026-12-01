@@ -479,6 +479,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     height: number;
   } | null>(null);
   const innerEditInputRef = useRef<HTMLInputElement>(null);
+  const isComposingRef = useRef(false);
 
   const pathKey = mindmapPath.join('::');
   const currentMindMapId = mindmapPath[mindmapPath.length - 1];
@@ -507,17 +508,21 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           const baseText = targetNode.data.label || '';
           const initVal = activeMindMapSelection.editingInitialValue;
           setEditingInnerId(targetEditId);
-          setEditingInnerDraft(
-            initVal === ' '
-              ? baseText + ' '
-              : typeof initVal === 'string'
-              ? initVal
-              : baseText
-          );
+          if (!isComposingRef.current) {
+            setEditingInnerDraft(
+              initVal === ' '
+                ? baseText + ' '
+                : typeof initVal === 'string'
+                ? initVal
+                : baseText
+            );
+          }
           setTimeout(() => {
             const el = innerEditInputRef.current;
-            if (el) {
-              el.focus();
+            if (el && !isComposingRef.current) {
+              if (document.activeElement !== el) {
+                el.focus({ preventScroll: true });
+              }
               if (typeof initVal === 'string') {
                 const len = el.value.length;
                 el.setSelectionRange(len, len);
@@ -530,8 +535,32 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       }
     } else if (editingInnerId && !activeMindMapSelection.editingItemId) {
       setEditingInnerId(null);
+    } else if (
+      doc.mode !== 'reading' &&
+      !editingInnerId &&
+      activeMindMapSelection.nodeIds.length === 1
+    ) {
+      // Keep an invisible IME proxy <input> focused on single-selected node so OS Pinyin/IME
+      // never loses the first keystroke before React mounts the editor.
+      setTimeout(() => {
+        const el = innerEditInputRef.current;
+        if (!el || document.activeElement === el) return;
+        const active = document.activeElement as HTMLElement | null;
+        const activeTag = active?.tagName?.toLowerCase();
+        const isOtherEditable =
+          Boolean(active) &&
+          active?.getAttribute?.('data-mindmap-ime-proxy') !== 'true' &&
+          (activeTag === 'input' ||
+            activeTag === 'textarea' ||
+            activeTag === 'select' ||
+            active?.isContentEditable ||
+            Boolean(active?.closest?.('.cm-editor')));
+        if (!isOtherEditable) {
+          el.focus({ preventScroll: true });
+        }
+      }, 0);
     }
-  }, [activeMindMapSelection, pathKey, doc.nodes, editingInnerId, allowInlineEditHere]);
+  }, [activeMindMapSelection, pathKey, doc.nodes, doc.mode, editingInnerId, allowInlineEditHere]);
   const latestRef = useRef({
     doc,
     mindmapPath,
@@ -2357,6 +2386,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               : '10px';
 
           const isEditingThis = allowInlineEditHere && editingInnerId === n.id;
+          const isSingleInnerSelected =
+            allowInlineEditHere &&
+            doc.mode !== 'reading' &&
+            !isDiagram &&
+            !isImage &&
+            isInnerSelected &&
+            activeMindMapSelection?.nodeIds.length === 1;
+          const shouldRenderInnerInput = isEditingThis || isSingleInnerSelected;
 
           return (
             <div
@@ -2451,44 +2488,90 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     })
                   }
                 />
-              ) : isEditingThis ? (
-                <input
-                  ref={innerEditInputRef}
-                  autoFocus
-                  value={editingInnerDraft}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onDoubleClick={(e) => e.stopPropagation()}
-                  onChange={(e) => setEditingInnerDraft(e.target.value)}
-                  onBlur={() => commitInnerNodeLabel(n.id)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Tab' && !e.shiftKey) {
-                      e.preventDefault();
-                      commitInnerNodeLabel(n.id, e.currentTarget.value);
-                      const childId = addMindMapChild(mindmapPath, n.id);
-                      if (childId) selectInnerNode(childId);
-                      return;
-                    }
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      commitInnerNodeLabel(n.id, e.currentTarget.value);
-                    }
-                    if (e.key === 'Escape') {
-                      setEditingInnerId(null);
-                      if (activeMindMapSelection) {
-                        setActiveMindMapSelection({
-                          ...activeMindMapSelection,
-                          editingItemId: null,
-                          editingInitialValue: null,
-                        });
+              ) : shouldRenderInnerInput ? (
+                <>
+                  <input
+                    ref={innerEditInputRef}
+                    data-mindmap-ime-proxy={isEditingThis ? undefined : 'true'}
+                    value={isEditingThis ? editingInnerDraft : ''}
+                    onMouseDown={(e) => {
+                      if (isEditingThis) e.stopPropagation();
+                    }}
+                    onDoubleClick={(e) => {
+                      if (isEditingThis) e.stopPropagation();
+                    }}
+                    onChange={(e) => {
+                      if (!isEditingThis && !isComposingRef.current) return;
+                      setEditingInnerDraft(e.target.value);
+                    }}
+                    onCompositionStart={() => {
+                      isComposingRef.current = true;
+                      if (!isEditingThis) {
+                        setEditingInnerId(n.id);
+                        setEditingInnerDraft('');
+                        if (activeMindMapSelection) {
+                          setActiveMindMapSelection({
+                            ...activeMindMapSelection,
+                            editingItemId: n.id,
+                            editingInitialValue: '',
+                          });
+                        }
                       }
+                    }}
+                    onCompositionEnd={(e) => {
+                      isComposingRef.current = false;
+                      setEditingInnerDraft(e.currentTarget.value);
+                    }}
+                    onBlur={() => {
+                      isComposingRef.current = false;
+                      if (isEditingThis) {
+                        commitInnerNodeLabel(n.id);
+                      }
+                    }}
+                    onKeyDown={(e) => {
+                      if (!isEditingThis) return;
+                      e.stopPropagation();
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === 'Tab' && !e.shiftKey) {
+                        e.preventDefault();
+                        commitInnerNodeLabel(n.id, e.currentTarget.value);
+                        const childId = addMindMapChild(mindmapPath, n.id);
+                        if (childId) selectInnerNode(childId);
+                        return;
+                      }
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        commitInnerNodeLabel(n.id, e.currentTarget.value);
+                      }
+                      if (e.key === 'Escape') {
+                        setEditingInnerId(null);
+                        if (activeMindMapSelection) {
+                          setActiveMindMapSelection({
+                            ...activeMindMapSelection,
+                            editingItemId: null,
+                            editingInitialValue: null,
+                          });
+                        }
+                      }
+                    }}
+                    data-testid={`mindmap-inner-edit-input-${n.id}`}
+                    className={
+                      isEditingThis
+                        ? `relative z-10 w-full text-center bg-transparent outline-none border-b border-cyan-400 ${
+                            isDark ? 'text-white' : 'text-slate-900'
+                          }`
+                        : 'absolute inset-0 w-full h-full opacity-0 pointer-events-none bg-transparent outline-none'
                     }
-                  }}
-                  data-testid={`mindmap-inner-edit-input-${n.id}`}
-                  className={`relative z-10 w-full text-center bg-transparent outline-none border-b border-cyan-400 ${
-                    isDark ? 'text-white' : 'text-slate-900'
-                  }`}
-                />
+                  />
+                  {!isEditingThis && (
+                    <span
+                      style={{ textAlign: n.data.textAlign || (isText ? 'left' : 'center') }}
+                      className="relative z-10 truncate w-full pointer-events-none"
+                    >
+                      {n.data.label || ''}
+                    </span>
+                  )}
+                </>
               ) : (
                 <span
                   style={{ textAlign: n.data.textAlign || (isText ? 'left' : 'center') }}

@@ -2929,6 +2929,69 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     );
   }
 
+  // 4p. MindMap single-selected node keeps IME proxy <input> focused so Chinese Pinyin never loses first char
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      s.setActiveMindMapSelection({
+        mindmapPath: ['${mmInfo.id}'],
+        nodeIds: ['${pr69Setup.childId}'],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+      });
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+
+  const imeProxyState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const inp = modal?.querySelector("[data-testid='mindmap-inner-edit-input-${pr69Setup.childId}']");
+        return {
+          exists: Boolean(inp),
+          focused: document.activeElement === inp,
+          isProxy: inp?.getAttribute('data-mindmap-ime-proxy'),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!imeProxyState?.exists || !imeProxyState?.focused || imeProxyState?.isProxy !== 'true') {
+    throw new Error(`MindMap single-selected IME proxy input not focused: ${JSON.stringify(imeProxyState)}`);
+  }
+
+  // Simulate OS Pinyin IME composition starting with 'n' -> 'ni' -> '你好'
+  await pageSend('Input.imeSetComposition', { text: 'n', selectionStart: 1, selectionEnd: 1 });
+  await new Promise((r) => setTimeout(r, 40));
+  await pageSend('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 });
+  await new Promise((r) => setTimeout(r, 40));
+  await pageSend('Input.insertText', { text: '你好' });
+  await new Promise((r) => setTimeout(r, 60));
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter' });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const afterImeCommit = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const n = mm.nodes.find((it) => it.id === '${pr69Setup.childId}');
+        return {
+          label: n?.data?.label,
+          editingItemId: s.activeMindMapSelection?.editingItemId,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (afterImeCommit?.label !== '你好' || afterImeCommit?.editingItemId !== null) {
+    throw new Error(`MindMap IME Pinyin composition failed (expected '你好'): ${JSON.stringify(afterImeCommit)}`);
+  }
+
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
   });

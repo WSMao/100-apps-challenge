@@ -215,6 +215,9 @@ export function handleActiveMindMapKeyDown(e: {
  */
 function isEditableTarget(target: EventTarget | null): boolean {
   if (!target || !(target instanceof HTMLElement)) return false;
+  if (target.getAttribute?.('data-mindmap-ime-proxy') === 'true') {
+    return false;
+  }
   const tagName = target.tagName.toLowerCase();
   if (tagName === 'input' || tagName === 'textarea' || tagName === 'select') {
     return true;
