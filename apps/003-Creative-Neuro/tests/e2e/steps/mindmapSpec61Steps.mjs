@@ -1349,6 +1349,8 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
           const dr = dEl?.getBoundingClientRect();
           return rr && dr ? {
             childLabelsBefore,
+            researchId: researchNode.id,
+            researchLeftBefore: rr.left,
             dx: Math.round(dr.left + dr.width / 2),
             dy: Math.round(dr.top + dr.height / 2),
             tx: Math.round(rr.left + 12),
@@ -1370,16 +1372,30 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     await pageSend('Runtime.evaluate', {
       expression: `
         (() => {
-          const ind = document.querySelector("[data-testid='mindmap-focus-modal'] [data-testid='mindmap-drag-preview-swap']");
+          const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+          const ind = modal?.querySelector("[data-testid='mindmap-drag-preview-swap']");
+          const rEl = modal?.querySelector("[data-testid='mindmap-inner-node-${tbSwapSetup.researchId}']");
           const r = ind?.getBoundingClientRect();
-          return ind && r ? { present: true, width: r.width, height: r.height } : { present: false };
+          const rr = rEl?.getBoundingClientRect();
+          return ind && r && rr
+            ? {
+                present: true,
+                width: r.width,
+                height: r.height,
+                researchLeftDuringDrag: rr.left,
+              }
+            : { present: false };
         })()
       `,
       returnByValue: true,
     })
   ).result?.result?.value;
-  if (!swapIndicatorRes?.present || !(swapIndicatorRes.height > swapIndicatorRes.width)) {
-    throw new Error(`Expected vertical swap indicator in top-to-bottom layout, got ${JSON.stringify(swapIndicatorRes)}`);
+  if (
+    !swapIndicatorRes?.present ||
+    !(swapIndicatorRes.width > 40 && swapIndicatorRes.height > 20) ||
+    !(swapIndicatorRes.researchLeftDuringDrag > tbSwapSetup.researchLeftBefore + 20)
+  ) {
+    throw new Error(`Expected XMind live swap slot & real-time sibling reflow in top-to-bottom layout, got ${JSON.stringify({ swapIndicatorRes, before: tbSwapSetup.researchLeftBefore })}`);
   }
 
   await pageSend('Input.dispatchMouseEvent', {
@@ -2379,6 +2395,298 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setMindMapMode(['${mmInfo.id}'], 'editing');`,
   });
   await new Promise((r) => setTimeout(r, 80));
+
+  // 4m. PR #69 Feedback E2E: outer deselection on inner node click + Arrow spatial nav,
+  // auto-child Image tool with Upload/URL placeholder, 3-type Connector live preview, & Cmd free drag
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      s.setSelectedNodes(['${mmInfo.id}']);
+      document.querySelector("[data-testid='mindmap-fit-${mmInfo.id}']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 150));
+
+  const pr69Setup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mmNode = s.nodes['${mmInfo.id}'];
+        const mm = mmNode.data.mindmap;
+        const mainId = mm.mainRootId;
+        const vpEl = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const mainEl = vpEl?.querySelector("[data-testid='mindmap-inner-node-" + mainId + "']");
+        const mr = mainEl?.getBoundingClientRect();
+        const child = mm.nodes.find((n) => !n.hidden && n.id !== mainId && n.type === 'shape');
+        const childEl = child && vpEl?.querySelector("[data-testid='mindmap-inner-node-" + child.id + "']");
+        const cr = childEl?.getBoundingClientRect();
+        const vr = vpEl?.getBoundingClientRect();
+        if (!mr || !cr || !vr) return null;
+        return {
+          mainId,
+          childId: child.id,
+          outerPosBefore: { ...mmNode.position },
+          mainCx: Math.round(mr.left + mr.width / 2),
+          mainCy: Math.round(mr.top + mr.height / 2),
+          childCx: Math.round(cr.left + cr.width / 2),
+          childCy: Math.round(cr.top + cr.height / 2),
+          blankRightX: Math.round(mr.right + 40),
+          blankRightY: Math.round(mr.top + mr.height / 2),
+          vrBottom: Math.round(vr.bottom),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!pr69Setup) {
+    throw new Error('Failed to locate inner targets for PR #69 MindMap E2E check');
+  }
+
+  // Click inner Main node -> outer MindMapNode must be deselected & ArrowRight navigates without moving outer MindMap
+  await cdpClick(pageSend, pr69Setup.mainCx, pr69Setup.mainCy);
+  await new Promise((r) => setTimeout(r, 120));
+  const afterInnerClick = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return {
+          selectedPageIds: s.selectedNodeIds,
+          innerSelIds: s.activeMindMapSelection?.nodeIds || [],
+          hasToolbar: Boolean(document.querySelector("[data-testid='mindmap-inner-toolbar-${mmInfo.id}']")),
+          hasUnifiedImageTool: Boolean(document.querySelector("[data-testid='mindmap-tool-image-${mmInfo.id}']")),
+          hasLegacyUrlTool: Boolean(document.querySelector("[data-testid='mindmap-tool-image-url-${mmInfo.id}']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    afterInnerClick.selectedPageIds.length !== 0 ||
+    !afterInnerClick.innerSelIds.includes(pr69Setup.mainId) ||
+    !afterInnerClick.hasToolbar ||
+    !afterInnerClick.hasUnifiedImageTool ||
+    afterInnerClick.hasLegacyUrlTool
+  ) {
+    throw new Error(`PR #69 inner selection/toolbar check failed: ${JSON.stringify(afterInnerClick)}`);
+  }
+
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowRight', code: 'ArrowRight' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowRight', code: 'ArrowRight' });
+  await new Promise((r) => setTimeout(r, 120));
+  const afterArrowNav = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        return {
+          outerPosAfter: { ...s.nodes['${mmInfo.id}'].position },
+          selectedPageIds: s.selectedNodeIds,
+          innerSelIds: s.activeMindMapSelection?.nodeIds || [],
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    afterArrowNav.outerPosAfter.x !== pr69Setup.outerPosBefore.x ||
+    afterArrowNav.outerPosAfter.y !== pr69Setup.outerPosBefore.y ||
+    afterArrowNav.selectedPageIds.length !== 0 ||
+    afterArrowNav.innerSelIds[0] === pr69Setup.mainId
+  ) {
+    throw new Error(`PR #69 Arrow nav moved outer MindMap or failed spatial jump: before=${JSON.stringify(pr69Setup.outerPosBefore)}, after=${JSON.stringify(afterArrowNav)}`);
+  }
+
+  // Click single unified Image tool while inner node is selected -> immediately adds empty Image child with Upload & URL buttons
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-tool-image-${mmInfo.id}']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 150));
+  const afterAutoChildImage = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const imgId = s.activeMindMapSelection?.nodeIds?.[0];
+        const imgNode = mm.nodes.find((n) => n.id === imgId);
+        const vpEl = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        return {
+          imgId,
+          type: imgNode?.type,
+          hasBranch: mm.edges.some((e) => e.target === imgId && e.data?.edgeKind === 'branch'),
+          hasUploadBtn: Boolean(vpEl?.querySelector("[data-testid='mindmap-image-upload-" + imgId + "']")),
+          hasUrlBtn: Boolean(vpEl?.querySelector("[data-testid='mindmap-image-url-btn-" + imgId + "']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    afterAutoChildImage?.type !== 'image' ||
+    !afterAutoChildImage?.hasBranch ||
+    !afterAutoChildImage?.hasUploadBtn ||
+    !afterAutoChildImage?.hasUrlBtn
+  ) {
+    throw new Error(`PR #69 auto-child empty Image node failed: ${JSON.stringify(afterAutoChildImage)}`);
+  }
+
+  // Shared 3-type Connector selector + live SVG preview + 4-side connect
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-tool-connect-${mmInfo.id}']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+  const connMenuCheck = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const menu = document.querySelector("[data-testid='mindmap-connector-sub-selector-${mmInfo.id}']");
+        return {
+          hasMenu: Boolean(menu),
+          hasStep: Boolean(menu?.querySelector("[data-testid='mindmap-connector-option-smoothstep']")),
+          hasCurve: Boolean(menu?.querySelector("[data-testid='mindmap-connector-option-bezier']")),
+          hasLine: Boolean(menu?.querySelector("[data-testid='mindmap-connector-option-straight']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!connMenuCheck?.hasMenu || !connMenuCheck?.hasStep || !connMenuCheck?.hasCurve || !connMenuCheck?.hasLine) {
+    throw new Error(`PR #69 MindMap 3-type Connector selector missing options: ${JSON.stringify(connMenuCheck)}`);
+  }
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-connector-option-straight']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  await cdpClick(pageSend, pr69Setup.mainCx, pr69Setup.mainCy);
+  await new Promise((r) => setTimeout(r, 80));
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: pr69Setup.childCx,
+    y: pr69Setup.childCy - 30,
+    button: 'none',
+    buttons: 0,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const liveConnPreview = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const p = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}'] [data-testid='mindmap-connector-live-preview']");
+        return { exists: Boolean(p), routing: p?.getAttribute('data-routing-type') };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!liveConnPreview?.exists || liveConnPreview?.routing !== 'straight') {
+    throw new Error(`PR #69 MindMap Connector live preview missing or wrong routing: ${JSON.stringify(liveConnPreview)}`);
+  }
+  await cdpClick(pageSend, pr69Setup.childCx, pr69Setup.childCy);
+  await new Promise((r) => setTimeout(r, 120));
+  const createdStraightEdge = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        return mm.edges.some((e) => e.data?.edgeKind === 'connector' && e.data?.routingType === 'straight');
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!createdStraightEdge) {
+    throw new Error('PR #69 MindMap straight Connector edge was not created');
+  }
+
+  // Cmd (modifiers: 4) + Drag suppresses auto-attach so node can be placed freely near another node
+  const cmdFloatId = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const floatId = s.addMindMapInnerNode(['${mmInfo.id}'], {
+          type: 'shape',
+          position: { x: 40, y: 260 },
+          label: 'CmdFree',
+          isFloating: true,
+          isMindMapRoot: true,
+        });
+        return floatId;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 80));
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-fit-${mmInfo.id}']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+  const cmdDragSetup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const vpEl = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const flEl = vpEl?.querySelector("[data-testid='mindmap-inner-node-${cmdFloatId}']");
+        const mainEl = vpEl?.querySelector("[data-testid='mindmap-inner-node-${pr69Setup.mainId}']");
+        const fr = flEl?.getBoundingClientRect();
+        const mr = mainEl?.getBoundingClientRect();
+        return fr && mr
+          ? {
+              floatId: '${cmdFloatId}',
+              sx: Math.round(fr.left + fr.width / 2),
+              sy: Math.round(fr.top + fr.height / 2),
+              tx: Math.round(mr.right + 48),
+              ty: Math.round(mr.top + mr.height / 2),
+            }
+          : null;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!cmdDragSetup) throw new Error('Failed Cmd-drag setup');
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: cmdDragSetup.sx,
+    y: cmdDragSetup.sy,
+    button: 'left',
+    buttons: 1,
+    modifiers: 4,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: cmdDragSetup.tx,
+    y: cmdDragSetup.ty,
+    button: 'left',
+    buttons: 1,
+    modifiers: 4,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const hasAttachDuringCmd = (
+    await pageSend('Runtime.evaluate', {
+      expression: `Boolean(document.querySelector("[data-testid='mindmap-drag-preview-attach']"))`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: cmdDragSetup.tx,
+    y: cmdDragSetup.ty,
+    button: 'left',
+    buttons: 0,
+    modifiers: 4,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+  const afterCmdDrop = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        const n = mm.nodes.find((it) => it.id === '${cmdDragSetup.floatId}');
+        return {
+          hasAttachDuringCmd: ${Boolean(hasAttachDuringCmd)},
+          isFloating: Boolean(n?.data?.isFloating),
+          hasBranch: mm.edges.some((e) => e.target === '${cmdDragSetup.floatId}' && e.data?.edgeKind === 'branch'),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (afterCmdDrop?.hasAttachDuringCmd || !afterCmdDrop?.isFloating || afterCmdDrop?.hasBranch) {
+    throw new Error(`PR #69 Cmd+Drag must suppress auto-attach and keep node floating: ${JSON.stringify(afterCmdDrop)}`);
+  }
 
   console.log('  ✓ Spec #61 (#62-#67) Real-Browser Chrome CDP E2E Suite PASSED');
 }

@@ -9,6 +9,8 @@ import {
   toggleNodeCollapseInMindMapDocument,
   computeMindMapDragPreview,
   commitMindMapDragDrop,
+  computeMindMapLiveDragDocument,
+  navigateMindMapSelection,
   translateMindMapSubtree,
   nudgeInnerNodesInMindMapDocument,
   addSummaryToMindMapDocument,
@@ -298,5 +300,212 @@ describe('Ticket #64 Engine: 5 Inheritable Layouts, Branch vs Connector, Collaps
     // 5. Summary assignment refuses mainRootId and sibling ancestors
     const badAssignMain = assignNodeToSummaryInMindMapDocument(doc, sumRes.summaryId, rootId);
     assert.equal(badAssignMain.summaries[0].summaryNodeId, sumRes.summaryNodeId);
+  });
+
+  it('supports Image nodes as tree branches/parents, enforces layout directional attach sides (incl. radial left/right only), simulates live reflow drag docs, and navigates spatially', () => {
+    let doc = createDefaultMindMapDocument({ initialLabel: 'Main' });
+    const rootId = doc.mainRootId!;
+    const imgNodeRes = addNodeToMindMapDocument(doc, {
+      type: 'image',
+      position: { x: 40, y: 400 },
+      width: 200,
+      height: 140,
+      label: 'Photo',
+      isFloating: true,
+      isMindMapRoot: true,
+    });
+    doc = layoutMindMapDocument(imgNodeRes.doc);
+    const rootNode = doc.nodes.find((n) => n.id === rootId)!;
+    const rootW = rootNode.width ?? 156;
+    const rootH = rootNode.height ?? 48;
+
+    // 1. Left-to-right layout: dragging Image to right of Main attaches; above/below/left does NOT attach
+    const attachRight = computeMindMapDragPreview(doc, imgNodeRes.nodeId, {
+      x: rootNode.position.x + rootW + 18,
+      y: rootNode.position.y + rootH / 2 - 70,
+    });
+    assert.equal(attachRight.kind, 'attach');
+    assert.equal(attachRight.targetNodeId, rootId);
+
+    const rejectTop = computeMindMapDragPreview(doc, imgNodeRes.nodeId, {
+      x: rootNode.position.x + rootW / 2 - 100,
+      y: rootNode.position.y - 165,
+    });
+    assert.notEqual(rejectTop.kind, 'attach');
+
+    const rejectBottom = computeMindMapDragPreview(doc, imgNodeRes.nodeId, {
+      x: rootNode.position.x + rootW / 2 - 100,
+      y: rootNode.position.y + rootH + 22,
+    });
+    assert.notEqual(rejectBottom.kind, 'attach');
+
+    const rejectLeft = computeMindMapDragPreview(doc, imgNodeRes.nodeId, {
+      x: rootNode.position.x - 220,
+      y: rootNode.position.y + rootH / 2 - 70,
+    });
+    assert.notEqual(rejectLeft.kind, 'attach');
+
+    // Commit Image attach & verify Image itself can accept a child attached on its right
+    doc = commitMindMapDragDrop(doc, imgNodeRes.nodeId, attachRight);
+    assert.equal(
+      doc.edges.some((e) => e.source === rootId && e.target === imgNodeRes.nodeId && e.data?.edgeKind === 'branch'),
+      true
+    );
+    const imgInTree = doc.nodes.find((n) => n.id === imgNodeRes.nodeId)!;
+    const floatChild = addNodeToMindMapDocument(doc, {
+      type: 'shape',
+      position: { x: 20, y: 600 },
+      label: 'Caption Child',
+      isFloating: true,
+      isMindMapRoot: true,
+    });
+    doc = floatChild.doc;
+    const attachToImg = computeMindMapDragPreview(doc, floatChild.nodeId, {
+      x: imgInTree.position.x + (imgInTree.width ?? 200) + 18,
+      y: imgInTree.position.y + (imgInTree.height ?? 140) / 2 - 24,
+    });
+    assert.equal(attachToImg.kind, 'attach');
+    assert.equal(attachToImg.targetNodeId, imgNodeRes.nodeId);
+
+    // 2. Radial layout accepts left & right sides ONLY (rejects top & bottom)
+    let radialDoc = createDefaultMindMapDocument({ initialLabel: 'RadialMain' });
+    const radRootId = radialDoc.mainRootId!;
+    radialDoc = setNodeLayoutInMindMapDocument(radialDoc, radRootId, 'radial');
+    const radFloat = addNodeToMindMapDocument(radialDoc, {
+      type: 'shape',
+      position: { x: 20, y: 500 },
+      label: 'RF',
+      isFloating: true,
+      isMindMapRoot: true,
+    });
+    radialDoc = layoutMindMapDocument(radFloat.doc);
+    const radRoot = radialDoc.nodes.find((n) => n.id === radRootId)!;
+    assert.equal(
+      computeMindMapDragPreview(radialDoc, radFloat.nodeId, {
+        x: radRoot.position.x + (radRoot.width ?? 156) + 20,
+        y: radRoot.position.y,
+      }).kind,
+      'attach'
+    );
+    assert.equal(
+      computeMindMapDragPreview(radialDoc, radFloat.nodeId, {
+        x: radRoot.position.x - 176,
+        y: radRoot.position.y,
+      }).kind,
+      'attach'
+    );
+    assert.notEqual(
+      computeMindMapDragPreview(radialDoc, radFloat.nodeId, {
+        x: radRoot.position.x,
+        y: radRoot.position.y - 72,
+      }).kind,
+      'attach'
+    );
+    assert.notEqual(
+      computeMindMapDragPreview(radialDoc, radFloat.nodeId, {
+        x: radRoot.position.x,
+        y: radRoot.position.y + (radRoot.height ?? 48) + 24,
+      }).kind,
+      'attach'
+    );
+
+    // 3. Top-to-bottom & Bottom-to-top & Right-to-left directional guards
+    for (const [layoutDir, validOffset, invalidOffset] of [
+      ['right-to-left', { x: -176, y: 0 }, { x: 176, y: 0 }],
+      ['top-to-bottom', { x: 0, y: 70 }, { x: 0, y: -70 }],
+      ['bottom-to-top', { x: 0, y: -70 }, { x: 0, y: 70 }],
+    ] as const) {
+      let d = createDefaultMindMapDocument({ initialLabel: layoutDir });
+      const rid = d.mainRootId!;
+      d = setNodeLayoutInMindMapDocument(d, rid, layoutDir);
+      const fl = addNodeToMindMapDocument(d, {
+        type: 'shape',
+        position: { x: 0, y: 600 },
+        label: 'F',
+        isFloating: true,
+        isMindMapRoot: true,
+      });
+      d = layoutMindMapDocument(fl.doc);
+      const r = d.nodes.find((n) => n.id === rid)!;
+      assert.equal(
+        computeMindMapDragPreview(d, fl.nodeId, {
+          x: r.position.x + validOffset.x,
+          y: r.position.y + validOffset.y,
+        }).kind,
+        'attach',
+        `${layoutDir} must attach on valid direction`
+      );
+      assert.notEqual(
+        computeMindMapDragPreview(d, fl.nodeId, {
+          x: r.position.x + invalidOffset.x,
+          y: r.position.y + invalidOffset.y,
+        }).kind,
+        'attach',
+        `${layoutDir} must reject opposite direction`
+      );
+    }
+
+    // 4. Live XMind-style reflow document simulation: swap shifts siblings, detach breaks edge
+    let liveDoc = createDefaultMindMapDocument({ initialLabel: 'Main' });
+    const lRoot = liveDoc.mainRootId!;
+    const c1 = addNodeToMindMapDocument(liveDoc, { position: { x: 0, y: 0 }, parentId: lRoot, label: 'C1' });
+    liveDoc = c1.doc;
+    const c2 = addNodeToMindMapDocument(liveDoc, { position: { x: 0, y: 0 }, parentId: lRoot, label: 'C2' });
+    liveDoc = layoutMindMapDocument(c2.doc);
+    const n1 = liveDoc.nodes.find((n) => n.id === c1.nodeId)!;
+    const n2 = liveDoc.nodes.find((n) => n.id === c2.nodeId)!;
+
+    const swapPos = { x: n1.position.x, y: n1.position.y - 10 };
+    const swapPrev = computeMindMapDragPreview(liveDoc, c2.nodeId, swapPos);
+    assert.equal(swapPrev.kind, 'swap');
+    const liveSwap = computeMindMapLiveDragDocument(liveDoc, c2.nodeId, swapPrev, swapPos);
+    const liveN1 = liveSwap.nodes.find((n) => n.id === c1.nodeId)!;
+    const liveN2 = liveSwap.nodes.find((n) => n.id === c2.nodeId)!;
+    assert.ok(liveN1.position.y > n1.position.y, 'Non-dragged sibling C1 must shift down in real-time swap preview');
+    assert.deepEqual(liveN2.position, swapPos, 'Dragged node C2 tracks pointer position during live preview');
+
+    const detachPos = { x: n2.position.x + 480, y: n2.position.y + 420 };
+    const detachPrev = computeMindMapDragPreview(liveDoc, c2.nodeId, detachPos);
+    assert.equal(detachPrev.kind, 'detach');
+    const liveDetach = computeMindMapLiveDragDocument(liveDoc, c2.nodeId, detachPrev, detachPos);
+    assert.equal(
+      liveDetach.edges.some((e) => (e.data?.edgeKind || 'branch') === 'branch' && e.target === c2.nodeId),
+      false,
+      'Detach preview must immediately disconnect incoming branch edge'
+    );
+
+    // 5. Physical spatial navigation (Page-consistent geometry rather than topology index)
+    let navDoc = createDefaultMindMapDocument({ initialLabel: 'Main' });
+    navDoc.autoLayout = false;
+    const nmRoot = navDoc.mainRootId!;
+    const a = addNodeToMindMapDocument(navDoc, { position: { x: 300, y: 100 }, parentId: nmRoot, label: 'A' });
+    navDoc = a.doc;
+    const b = addNodeToMindMapDocument(navDoc, { position: { x: 300, y: 200 }, parentId: nmRoot, label: 'B' });
+    navDoc = b.doc;
+    const c = addNodeToMindMapDocument(navDoc, { position: { x: 300, y: 300 }, parentId: nmRoot, label: 'C' });
+    navDoc = c.doc;
+    // Physically position a child of A directly to the right of A, and a floating node directly below A? Wait: B is directly below A at (300, 200)
+    // Add a child of C positioned physically right next to A at (520, 100) -> ArrowRight from A should pick it physically!
+    const nearRight = addNodeToMindMapDocument(navDoc, {
+      position: { x: 520, y: 100 },
+      parentId: c.nodeId,
+      label: 'PhysRightOfA',
+    });
+    navDoc = nearRight.doc;
+    // Also add a child of A placed far away at (520, 380)
+    const farChildOfA = addNodeToMindMapDocument(navDoc, {
+      position: { x: 520, y: 380 },
+      parentId: a.nodeId,
+      label: 'FarChildOfA',
+    });
+    navDoc = farChildOfA.doc;
+
+    assert.equal(
+      navigateMindMapSelection(navDoc, a.nodeId, 'ArrowRight'),
+      nearRight.nodeId,
+      'ArrowRight must pick physically aligned neighbor rather than far topological child'
+    );
+    assert.equal(navigateMindMapSelection(navDoc, a.nodeId, 'ArrowDown'), b.nodeId);
+    assert.equal(navigateMindMapSelection(navDoc, b.nodeId, 'ArrowDown'), c.nodeId);
   });
 });

@@ -276,4 +276,44 @@ describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inhe
     // Sanity check mainId still exists
     expect(parentDocAfter.nodes.some((n) => n.id === mainId)).toBe(true);
   });
+
+  it('clears outer Page MindMap selection when selecting an inner node in Editing Mode so plain Arrow keys never move the outer MindMap', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 100, y: 120 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const childId = store.addMindMapChild([mmId], mainId, 'Child')!;
+
+    // Simulate outer MindMap selected on Page, then user selects an inner node in Direct Editing
+    store.setSelectedNodes([mmId]);
+    expect(useProjectStore.getState().selectedNodeIds).toEqual([mmId]);
+
+    store.setActiveMindMapSelection({
+      mindmapPath: [mmId],
+      nodeIds: [childId],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+
+    // Outer Page MindMapNode must be deselected while activeMindMapSelection holds the inner node
+    expect(useProjectStore.getState().selectedNodeIds).toEqual([]);
+    expect(useProjectStore.getState().activeMindMapSelection?.nodeIds).toEqual([childId]);
+
+    const outerPosBefore = { ...useProjectStore.getState().nodes[mmId].position };
+    let stopCalled = false;
+    expect(
+      handleGlobalKeyDown({
+        key: 'ArrowLeft',
+        preventDefault: () => {},
+        stopPropagation: () => {
+          stopCalled = true;
+        },
+      } as unknown as KeyboardEvent)
+    ).toBe(true);
+    expect(stopCalled).toBe(true);
+    expect(useProjectStore.getState().selectedNodeIds).toEqual([]);
+    expect(useProjectStore.getState().nodes[mmId].position).toEqual(outerPosBefore);
+    expect(useProjectStore.getState().activeMindMapSelection?.nodeIds).toEqual([mainId]);
+  });
 });

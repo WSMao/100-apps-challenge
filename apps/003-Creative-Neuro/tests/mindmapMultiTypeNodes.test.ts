@@ -1,10 +1,17 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
 import {
   createStandaloneMindMapPayload,
   resolveMindMapByPath,
   clientPointToMindMapWorld,
+  createDefaultMindMapDocument,
+  addNodeToMindMapDocument,
 } from '../src/engine/index.ts';
+import { MindMapInnerImageContent } from '../src/components/mindmap/MindMapInnerItems.tsx';
+import { resolveMindMapToolbarNodeAction } from '../src/components/mindmap/MindMapViewportCanvas.tsx';
+import { CONNECTOR_OPTIONS } from '../src/components/workspace/Toolbar.tsx';
 
 describe('Ticket #63: Multi-type MindMap Nodes, Nested MindMap/Diagram & Floating Nodes', () => {
   beforeEach(() => {
@@ -199,5 +206,125 @@ describe('Ticket #63: Multi-type MindMap Nodes, Nested MindMap/Diagram & Floatin
 
     store.setFocusedNestedDiagramTarget(null);
     expect(useProjectStore.getState().focusedNestedDiagramTarget).toBeNull();
+  });
+
+  it('adds typed Text, Shape, and empty Image child nodes directly via addMindMapChild while keeping string label compatibility', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 100, y: 100 }, false));
+    const rootId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+
+    const strChildId = store.addMindMapChild([mmId], rootId, 'Legacy String Child');
+    const textChildId = store.addMindMapChild([mmId], rootId, { type: 'text' } as unknown as string);
+    const diamondChildId = store.addMindMapChild([mmId], rootId, {
+      type: 'shape',
+      shapeType: 'diamond',
+    } as unknown as string);
+    const imgChildId = store.addMindMapChild([mmId], rootId, { type: 'image' } as unknown as string);
+
+    const doc = resolveMindMapByPath(useProjectStore.getState().nodes, [mmId])!.doc;
+    const strNode = doc.nodes.find((n) => n.id === strChildId)!;
+    const textNode = doc.nodes.find((n) => n.id === textChildId)!;
+    const diamondNode = doc.nodes.find((n) => n.id === diamondChildId)!;
+    const imgNode = doc.nodes.find((n) => n.id === imgChildId)!;
+
+    expect(strNode.type).toBe('shape');
+    expect(strNode.data.label).toBe('Legacy String Child');
+    expect(textNode.type).toBe('text');
+    expect(diamondNode.type).toBe('shape');
+    expect(diamondNode.data.shapeType).toBe('diamond');
+    expect(imgNode.type).toBe('image');
+    expect(imgNode.data.src).toBeUndefined();
+    expect(imgNode.data.assetId).toBeUndefined();
+
+    for (const cid of [strChildId, textChildId, diamondChildId, imgChildId]) {
+      expect(
+        doc.edges.some((e) => e.source === rootId && e.target === cid && e.data?.edgeKind === 'branch')
+      ).toBe(true);
+    }
+  });
+
+  it('renders Upload & URL options inside empty Image nodes, resolves toolbar auto-child vs canvas placement, and shares 3 Connector types', () => {
+    // 1. Empty Image node renders Upload and URL controls in Editing mode (matching Page ImageNode)
+    const emptyImgMarkup = renderToStaticMarkup(
+      React.createElement(MindMapInnerImageContent as any, {
+        node: {
+          id: 'img-empty-1',
+          type: 'image',
+          position: { x: 0, y: 0 },
+          width: 220,
+          height: 160,
+          data: { label: 'Image' },
+        },
+        isDark: false,
+        isReading: false,
+        onUpdateImageData: () => {},
+      })
+    );
+    expect(emptyImgMarkup).toContain('Upload');
+    expect(emptyImgMarkup).toContain('URL');
+
+    const readingEmptyMarkup = renderToStaticMarkup(
+      React.createElement(MindMapInnerImageContent as any, {
+        node: {
+          id: 'img-empty-2',
+          type: 'image',
+          position: { x: 0, y: 0 },
+          width: 220,
+          height: 160,
+          data: { label: 'Image' },
+        },
+        isDark: false,
+        isReading: true,
+        onUpdateImageData: () => {},
+      })
+    );
+    expect(readingEmptyMarkup).not.toContain('mindmap-image-upload-img-empty-2');
+
+    // 2. Toolbar node action helper: single selected shape/text/image adds child for text/shape/image ONLY (diagram/mindmap stay canvas-placed)
+    let doc = createDefaultMindMapDocument({ initialLabel: 'Main' });
+    const rootId = doc.mainRootId!;
+    const nestedDiag = addNodeToMindMapDocument(doc, {
+      type: 'diagram',
+      position: { x: 300, y: 200 },
+      label: 'Diag',
+    });
+    doc = nestedDiag.doc;
+
+    expect(resolveMindMapToolbarNodeAction(doc, new Set([rootId]), 'text')).toEqual({
+      mode: 'add-child',
+      parentId: rootId,
+      type: 'text',
+    });
+    expect(resolveMindMapToolbarNodeAction(doc, new Set([rootId]), 'shape', 'diamond')).toEqual({
+      mode: 'add-child',
+      parentId: rootId,
+      type: 'shape',
+      shapeType: 'diamond',
+    });
+    expect(resolveMindMapToolbarNodeAction(doc, new Set([rootId]), 'image')).toEqual({
+      mode: 'add-child',
+      parentId: rootId,
+      type: 'image',
+    });
+    expect(resolveMindMapToolbarNodeAction(doc, new Set([rootId]), 'diagram')).toEqual({
+      mode: 'arm-tool',
+      tool: 'diagram',
+    });
+    expect(resolveMindMapToolbarNodeAction(doc, new Set([rootId]), 'mindmap')).toEqual({
+      mode: 'arm-tool',
+      tool: 'mindmap',
+    });
+    // No node selected -> arm tool for empty-space click placement
+    expect(resolveMindMapToolbarNodeAction(doc, new Set(), 'text')).toEqual({
+      mode: 'arm-tool',
+      tool: 'text',
+    });
+    expect(resolveMindMapToolbarNodeAction(doc, new Set(), 'image')).toEqual({
+      mode: 'arm-tool',
+      tool: 'image',
+    });
+
+    // 3. Shared CONNECTOR_OPTIONS provides all 3 routing types (smoothstep, bezier, straight)
+    expect(CONNECTOR_OPTIONS.map((o) => o.type)).toEqual(['smoothstep', 'bezier', 'straight']);
   });
 });

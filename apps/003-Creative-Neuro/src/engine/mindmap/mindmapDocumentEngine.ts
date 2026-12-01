@@ -1512,7 +1512,7 @@ export function computeMindMapDragPreview(
     }
   }
 
-  // 2. Attach / Re-parent preview against non-descendant nodes
+  // 2. Attach / Re-parent preview against non-descendant nodes (strictly honoring candidate layout side)
   let bestAttach: { node: NeuroNode; score: number } | null = null;
   for (const cand of doc.nodes) {
     if (
@@ -1521,18 +1521,39 @@ export function computeMindMapDragPreview(
       cand.id === parentId ||
       cand.data.isSummaryNode ||
       cand.type === 'diagram' ||
-      cand.type === 'mindmap' ||
-      cand.type === 'image'
+      cand.type === 'mindmap'
     ) {
       continue;
     }
     const cw = cand.width ?? cand.measured?.width ?? 156;
     const ch = cand.height ?? cand.measured?.height ?? 48;
+    const candCx = cand.position.x + cw / 2;
+    const candCy = cand.position.y + ch / 2;
+    const relX = draggedCenter.x - candCx;
+    const relY = draggedCenter.y - candCy;
+    const nx = relX / Math.max(1, cw / 2);
+    const ny = relY / Math.max(1, ch / 2);
+    const candLayout = cand.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+
+    let sideEligible = false;
+    if (candLayout === 'left-to-right') {
+      sideEligible = relX >= 4 && Math.abs(nx) >= Math.abs(ny);
+    } else if (candLayout === 'right-to-left') {
+      sideEligible = relX <= -4 && Math.abs(nx) >= Math.abs(ny);
+    } else if (candLayout === 'top-to-bottom') {
+      sideEligible = relY >= 4 && Math.abs(ny) >= Math.abs(nx);
+    } else if (candLayout === 'bottom-to-top') {
+      sideEligible = relY <= -4 && Math.abs(ny) >= Math.abs(nx);
+    } else if (candLayout === 'radial') {
+      sideEligible = Math.abs(relX) >= 6 && Math.abs(nx) >= Math.abs(ny);
+    }
+    if (!sideEligible) continue;
+
     const centerDist = pointToNodeDistance(draggedCenter, cand);
     const bDist = boxToNodeDistance(proposedPosition, dw, dh, cand);
     if (centerDist <= 95 || bDist <= 42) {
-      const dy = Math.abs(draggedCenter.y - (cand.position.y + ch / 2));
-      const dx = Math.abs(draggedCenter.x - (cand.position.x + cw / 2));
+      const dy = Math.abs(relY);
+      const dx = Math.abs(relX);
       const alignBias = Math.min(dy, dx);
       const score = bDist * 3 + alignBias + centerDist * 0.25;
       if (!bestAttach || score < bestAttach.score) {
@@ -1742,11 +1763,78 @@ export function commitMindMapDragDrop(
   return doc;
 }
 
+export function computeMindMapLiveDragDocument(
+  doc: MindMapDocument,
+  draggedNodeId: string,
+  preview: MindMapDragPreview,
+  proposedPosition: Point
+): MindMapDocument {
+  const origNode = doc.nodes.find((n) => n.id === draggedNodeId);
+  if (!origNode) return doc;
+
+  const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+  const dx = proposedPosition.x - origNode.position.x;
+  const dy = proposedPosition.y - origNode.position.y;
+
+  if (preview.kind === 'none') {
+    return {
+      ...doc,
+      nodes: doc.nodes.map((n) =>
+        subtreeIds.has(n.id)
+          ? {
+              ...n,
+              position: {
+                x: Math.round(n.position.x + dx),
+                y: Math.round(n.position.y + dy),
+              },
+            }
+          : n
+      ),
+    };
+  }
+
+  // Simulate committed structural change (swap / attach / detach) without touching Store/Undo
+  const simDoc = commitMindMapDragDrop(doc, draggedNodeId, preview, proposedPosition);
+  const origPosMap = new Map<string, Point>();
+  for (const n of doc.nodes) {
+    if (subtreeIds.has(n.id)) {
+      origPosMap.set(n.id, n.position);
+    }
+  }
+
+  return {
+    ...simDoc,
+    nodes: simDoc.nodes.map((n) => {
+      if (!subtreeIds.has(n.id)) return n;
+      const origPos = origPosMap.get(n.id) || n.position;
+      return {
+        ...n,
+        position: {
+          x: Math.round(origPos.x + dx),
+          y: Math.round(origPos.y + dy),
+        },
+      };
+    }),
+  };
+}
+
+export interface AddMindMapChildOptions {
+  label?: string;
+  isDark?: boolean;
+  type?: NeuroNodeType;
+  shapeType?: ShapeType;
+  width?: number;
+  height?: number;
+  data?: Partial<NeuroNodeData>;
+}
+
 export function addMindMapChildNode(
   doc: MindMapDocument,
   parentId: string,
-  options: { label?: string; isDark?: boolean } = {}
+  labelOrOptions: string | AddMindMapChildOptions = {}
 ): { doc: MindMapDocument; nodeId: string } {
+  const options: AddMindMapChildOptions =
+    typeof labelOrOptions === 'string' ? { label: labelOrOptions } : labelOrOptions;
   const parent = doc.nodes.find((n) => n.id === parentId);
   const startPos = parent
     ? { x: parent.position.x + (parent.width ?? 156) + 56, y: parent.position.y }
@@ -1762,12 +1850,17 @@ export function addMindMapChildNode(
     });
   }
 
+  const resolvedType: NeuroNodeType = options.type || 'shape';
   const res = addNodeToMindMapDocument(prepared, {
-    type: 'shape',
+    type: resolvedType,
+    shapeType: options.shapeType,
+    width: options.width,
+    height: options.height,
     position: startPos,
     parentId,
-    label: options.label || 'Subtopic',
+    label: options.label ?? (resolvedType === 'shape' ? 'Subtopic' : undefined),
     isDark: options.isDark,
+    data: options.data,
   });
 
   const laidOut = res.doc.autoLayout ? layoutMindMapDocument(res.doc) : res.doc;
@@ -1858,90 +1951,69 @@ export function navigateMindMapSelection(
   const cx = current.position.x + cw / 2;
   const cy = current.position.y + ch / 2;
 
-  const parentId = getMindMapParentId(doc, currentId);
-  const parent = parentId ? doc.nodes.find((n) => n.id === parentId && !n.hidden) : undefined;
-  const visibleKids = getMindMapChildrenIds(doc, currentId)
-    .map((cid) => doc.nodes.find((n) => n.id === cid && !n.hidden))
-    .filter((n): n is NeuroNode => Boolean(n));
+  // Match Page's navigateSelectionDirectionally physical coordinate scoring:
+  // Primary pass requires strong primary-axis cone (|secondary| <= |primary| * 1.2),
+  // secondary pass falls back to strict half-plane when no node lies inside the primary cone.
+  let bestConeId: string | null = null;
+  let bestConeDist = Infinity;
+  let bestHalfPlaneId: string | null = null;
+  let bestHalfPlaneDist = Infinity;
 
-  const parentLayout = parent?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
-  const nodeLayout = current.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
-
-  // Direction check relative to parent/child geometry
-  const isParentInDir = (cand: NeuroNode | undefined): boolean => {
-    if (!cand) return false;
-    const pcx = cand.position.x + (cand.width ?? 156) / 2;
-    const pcy = cand.position.y + (cand.height ?? 48) / 2;
-    if (key === 'ArrowLeft') return pcx < cx - 10;
-    if (key === 'ArrowRight') return pcx > cx + 10;
-    if (key === 'ArrowUp') return pcy < cy - 10;
-    return pcy > cy + 10;
-  };
-
-  const kidsInDir = visibleKids.filter((k) => isParentInDir(k));
-  if (kidsInDir.length > 0) {
-    return kidsInDir[Math.floor(kidsInDir.length / 2)].id;
-  }
-
-  if (parent && isParentInDir(parent)) {
-    return parent.id;
-  }
-
-  // Sibling stepping along orthogonal axis
-  if (parentId) {
-    const siblings = getMindMapChildrenIds(doc, parentId)
-      .map((sid) => doc.nodes.find((n) => n.id === sid && !n.hidden))
-      .filter((n): n is NeuroNode => Boolean(n));
-
-    const idx = siblings.findIndex((s) => s.id === currentId);
-    const horizontalSibs = parentLayout === 'top-to-bottom' || parentLayout === 'bottom-to-top';
-    if (!horizontalSibs && (key === 'ArrowUp' || key === 'ArrowDown') && idx >= 0) {
-      const targetIdx = key === 'ArrowUp' ? idx - 1 : idx + 1;
-      if (targetIdx >= 0 && targetIdx < siblings.length) {
-        return siblings[targetIdx].id;
-      }
-    }
-    if (horizontalSibs && (key === 'ArrowLeft' || key === 'ArrowRight') && idx >= 0) {
-      const targetIdx = key === 'ArrowLeft' ? idx - 1 : idx + 1;
-      if (targetIdx >= 0 && targetIdx < siblings.length) {
-        return siblings[targetIdx].id;
-      }
-    }
-  }
-
-  // Spatial directional fallback across all visible nodes (reaches floating trees & radial opposites)
-  const dirVec =
-    key === 'ArrowLeft'
-      ? { x: -1, y: 0 }
-      : key === 'ArrowRight'
-      ? { x: 1, y: 0 }
-      : key === 'ArrowUp'
-      ? { x: 0, y: -1 }
-      : { x: 0, y: 1 };
-
-  let best: { id: string; score: number } | null = null;
   for (const cand of doc.nodes) {
     if (cand.hidden || cand.id === currentId) continue;
-    const kx = cand.position.x + (cand.width ?? 156) / 2;
-    const ky = cand.position.y + (cand.height ?? 48) / 2;
-    const vx = kx - cx;
-    const vy = ky - cy;
-    const dist = Math.hypot(vx, vy);
-    if (dist < 1) continue;
-    const dot = (vx * dirVec.x + vy * dirVec.y) / dist;
-    if (dot < 0.35) continue;
-    const score = dist / dot;
-    if (!best || score < best.score) {
-      best = { id: cand.id, score };
+    const kw = cand.width ?? cand.measured?.width ?? 156;
+    const kh = cand.height ?? cand.measured?.height ?? 48;
+    const kx = cand.position.x + kw / 2;
+    const ky = cand.position.y + kh / 2;
+    const dx = kx - cx;
+    const dy = ky - cy;
+
+    let inHalfPlane = false;
+    let inCone = false;
+    let coneScore = Infinity;
+    let halfPlaneScore = Infinity;
+
+    if (key === 'ArrowUp' && dy < -5) {
+      inHalfPlane = true;
+      halfPlaneScore = Math.abs(dy) * 1.0 + Math.abs(dx) * 2.8;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        inCone = true;
+        coneScore = Math.abs(dy) * 1.0 + Math.abs(dx) * 1.8;
+      }
+    } else if (key === 'ArrowDown' && dy > 5) {
+      inHalfPlane = true;
+      halfPlaneScore = Math.abs(dy) * 1.0 + Math.abs(dx) * 2.8;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
+        inCone = true;
+        coneScore = Math.abs(dy) * 1.0 + Math.abs(dx) * 1.8;
+      }
+    } else if (key === 'ArrowLeft' && dx < -5) {
+      inHalfPlane = true;
+      halfPlaneScore = Math.abs(dx) * 1.0 + Math.abs(dy) * 2.8;
+      if (Math.abs(dy) <= Math.abs(dx) * 1.2) {
+        inCone = true;
+        coneScore = Math.abs(dx) * 1.0 + Math.abs(dy) * 1.8;
+      }
+    } else if (key === 'ArrowRight' && dx > 5) {
+      inHalfPlane = true;
+      halfPlaneScore = Math.abs(dx) * 1.0 + Math.abs(dy) * 2.8;
+      if (Math.abs(dy) <= Math.abs(dx) * 1.2) {
+        inCone = true;
+        coneScore = Math.abs(dx) * 1.0 + Math.abs(dy) * 1.8;
+      }
+    }
+
+    if (inCone && coneScore < bestConeDist) {
+      bestConeDist = coneScore;
+      bestConeId = cand.id;
+    }
+    if (inHalfPlane && halfPlaneScore < bestHalfPlaneDist) {
+      bestHalfPlaneDist = halfPlaneScore;
+      bestHalfPlaneId = cand.id;
     }
   }
 
-  // Also allow ArrowRight/ArrowLeft shortcut if nodeLayout explicitly points there with 0 matching kids
-  if (!best && visibleKids.length > 0 && nodeLayout === 'left-to-right' && key === 'ArrowRight') {
-    return visibleKids[0].id;
-  }
-
-  return best ? best.id : null;
+  return bestConeId ?? bestHalfPlaneId;
 }
 
 // ============================================================================
