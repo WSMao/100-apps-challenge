@@ -526,6 +526,7 @@ export interface MindMapEdgeSvgLayerProps {
   isReading: boolean;
   connectorPreview?: {
     sourceId: string;
+    sourceHandle?: string | null;
     targetPoint: Point;
     routingType: EdgeRoutingType;
   } | null;
@@ -625,11 +626,19 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
 
         const routing: EdgeRoutingType =
           edge.data?.routingType || (isConnector ? 'smoothstep' : 'bezier');
+        const branchLayout =
+          source.data.mindMapLayout || docForBounds?.defaultLayout || 'left-to-right';
 
         const { pathD, labelX, labelY } = buildMindMapEdgePath(
           source,
           target,
-          routing
+          routing,
+          {
+            isBranch: !isConnector,
+            branchLayout,
+            sourceHandle: edge.sourceHandle,
+            targetHandle: edge.targetHandle,
+          }
         );
 
         const dashArray =
@@ -724,7 +733,11 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
         const previewGeom = buildMindMapEdgePath(
           src,
           cursorTarget,
-          connectorPreview.routingType
+          connectorPreview.routingType,
+          {
+            isBranch: false,
+            sourceHandle: connectorPreview.sourceHandle,
+          }
         );
         return (
           <path

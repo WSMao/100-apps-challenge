@@ -176,6 +176,8 @@ export {
   type AddMindMapInnerNodeOptions,
   type AddMindMapChildOptions,
   type AddMindMapConnectorParams,
+  type MindMapPortSide,
+  type MindMapPortOptions,
   type MindMapDragPreviewKind,
   type MindMapDragPreview,
 } from './mindmap/mindmapDocumentEngine.ts';

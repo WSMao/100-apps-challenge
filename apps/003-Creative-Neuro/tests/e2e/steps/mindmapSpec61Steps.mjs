@@ -2553,16 +2553,32 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
   await pageSend('Runtime.evaluate', {
     expression: `document.querySelector("[data-testid='mindmap-connector-option-straight']")?.click();`,
   });
-  await new Promise((r) => setTimeout(r, 80));
-  await cdpClick(pageSend, pr69Setup.mainCx, pr69Setup.mainCy);
-  await new Promise((r) => setTimeout(r, 80));
-  await pageSend('Input.dispatchMouseEvent', {
-    type: 'mouseMoved',
-    x: pr69Setup.childCx,
-    y: pr69Setup.childCy - 30,
-    button: 'none',
-    buttons: 0,
-  });
+  await new Promise((r) => setTimeout(r, 100));
+  const connHandlesCheck = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const vpEl = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const sides = ['top', 'right', 'bottom', 'left'];
+        const hasAll4 = sides.every((s) =>
+          Boolean(vpEl?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.mainId}-" + s + "']"))
+        );
+        const collapseHidden = !vpEl?.querySelector("[data-testid='mindmap-collapse-toggle-${pr69Setup.mainId}']");
+        const topHandle = vpEl?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.mainId}-top']")?.getBoundingClientRect();
+        const botTarget = vpEl?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.childId}-bottom']")?.getBoundingClientRect();
+        return {
+          hasAll4,
+          collapseHidden,
+          topPt: topHandle ? { x: Math.round(topHandle.left + topHandle.width / 2), y: Math.round(topHandle.top + topHandle.height / 2) } : null,
+          botPt: botTarget ? { x: Math.round(botTarget.left + botTarget.width / 2), y: Math.round(botTarget.top + botTarget.height / 2) } : null,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!connHandlesCheck?.hasAll4 || !connHandlesCheck?.collapseHidden || !connHandlesCheck?.topPt || !connHandlesCheck?.botPt) {
+    throw new Error(`PR #69 MindMap 4-way Connector handles check failed: ${JSON.stringify(connHandlesCheck)}`);
+  }
+  await cdpMoveDrag(pageSend, connHandlesCheck.topPt.x, connHandlesCheck.topPt.y, connHandlesCheck.botPt.x, connHandlesCheck.botPt.y, 4);
   await new Promise((r) => setTimeout(r, 80));
   const liveConnPreview = (
     await pageSend('Runtime.evaluate', {
@@ -2576,19 +2592,32 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
   if (!liveConnPreview?.exists || liveConnPreview?.routing !== 'straight') {
     throw new Error(`PR #69 MindMap Connector live preview missing or wrong routing: ${JSON.stringify(liveConnPreview)}`);
   }
-  await cdpClick(pageSend, pr69Setup.childCx, pr69Setup.childCy);
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: connHandlesCheck.botPt.x,
+    y: connHandlesCheck.botPt.y,
+    button: 'left',
+    buttons: 0,
+    clickCount: 1,
+  });
   await new Promise((r) => setTimeout(r, 120));
   const createdStraightEdge = (
     await pageSend('Runtime.evaluate', {
       expression: `(() => {
         const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
-        return mm.edges.some((e) => e.data?.edgeKind === 'connector' && e.data?.routingType === 'straight');
+        return mm.edges.some(
+          (e) =>
+            e.data?.edgeKind === 'connector' &&
+            e.data?.routingType === 'straight' &&
+            e.sourceHandle === 'top' &&
+            e.targetHandle === 'bottom'
+        );
       })()`,
       returnByValue: true,
     })
   ).result?.result?.value;
   if (!createdStraightEdge) {
-    throw new Error('PR #69 MindMap straight Connector edge was not created');
+    throw new Error('PR #69 MindMap drag-to-connect straight Connector edge (top->bottom) was not created');
   }
 
   // Cmd (modifiers: 4) + Drag suppresses auto-attach so node can be placed freely near another node

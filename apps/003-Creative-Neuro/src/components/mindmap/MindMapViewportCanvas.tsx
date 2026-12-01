@@ -53,6 +53,7 @@ import {
   hasMindMapContentOverflow,
   resolveSiblingSpanSelection,
   type MindMapDragPreview,
+  type MindMapPortSide,
 } from '../../engine/index.ts';
 import { saveAsset } from '../../db/index.ts';
 import {
@@ -436,6 +437,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [replaceUrlNodeId, setReplaceUrlNodeId] = useState<string | null>(null);
   const [replaceUrlDraft, setReplaceUrlDraft] = useState('');
   const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
+  const [connectorSourceHandle, setConnectorSourceHandle] = useState<MindMapPortSide | null>(null);
   const [connectorCursorWorld, setConnectorCursorWorld] = useState<Point | null>(null);
   const [editingInnerId, setEditingInnerId] = useState<string | null>(null);
   const [editingInnerDraft, setEditingInnerDraft] = useState('');
@@ -768,23 +770,30 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     return null;
   };
 
-  const createMindMapConnectorWithHandles = (sourceId: string, targetId: string) => {
+  const createMindMapConnectorWithHandles = (
+    sourceId: string,
+    targetId: string,
+    explicitSourceHandle?: MindMapPortSide | null,
+    explicitTargetHandle?: MindMapPortSide | null
+  ) => {
     const srcBox = resolveConnectorItemBounds(sourceId);
     const tgtBox = resolveConnectorItemBounds(targetId);
     const sourceHandle =
-      srcBox && tgtBox
+      explicitSourceHandle ??
+      (srcBox && tgtBox
         ? resolveNearestNodePortSide(srcBox, {
             x: tgtBox.position.x + tgtBox.width / 2,
             y: tgtBox.position.y + tgtBox.height / 2,
           })
-        : undefined;
+        : undefined);
     const targetHandle =
-      srcBox && tgtBox
+      explicitTargetHandle ??
+      (srcBox && tgtBox
         ? resolveNearestNodePortSide(tgtBox, {
             x: srcBox.position.x + srcBox.width / 2,
             y: srcBox.position.y + srcBox.height / 2,
           })
-        : undefined;
+        : undefined);
     const edgeId = addMindMapConnector(mindmapPath, {
       source: sourceId,
       target: targetId,
@@ -793,6 +802,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       routingType: selectedConnectorType,
     });
     setConnectorSourceId(null);
+    setConnectorSourceHandle(null);
     setConnectorCursorWorld(null);
     setInnerTool('select');
     if (edgeId) {
@@ -806,6 +816,121 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         editingItemId: null,
       });
     }
+  };
+
+  const handleConnectorHandleMouseDown = (
+    e: React.MouseEvent,
+    nodeId: string,
+    side: MindMapPortSide
+  ) => {
+    if (doc.mode === 'reading' || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    // If a source was already armed by clicking, clicking a target node's handle completes it immediately
+    if (connectorSourceId && connectorSourceId !== nodeId) {
+      createMindMapConnectorWithHandles(
+        connectorSourceId,
+        nodeId,
+        connectorSourceHandle,
+        side
+      );
+      return;
+    }
+
+    setConnectorSourceId(nodeId);
+    setConnectorSourceHandle(side);
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let moved = false;
+
+    const cleanup = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+
+    const onMove = (ev: MouseEvent) => {
+      if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 4) {
+        moved = true;
+      }
+      if (!moved) return;
+      const rect = viewportRef.current?.getBoundingClientRect();
+      if (rect) {
+        setConnectorCursorWorld(
+          clientPointToMindMapWorld(
+            ev.clientX,
+            ev.clientY,
+            rect,
+            frameWidth,
+            frameHeight,
+            latestRef.current.doc.viewport
+          )
+        );
+      }
+    };
+
+    const onUp = (ev: MouseEvent) => {
+      cleanup();
+      if (!moved) {
+        // Click-to-arm on this specific handle; user can move & click target node or handle next
+        return;
+      }
+      const hitEl =
+        typeof document !== 'undefined'
+          ? (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)
+          : null;
+      const handleEl = hitEl?.closest?.('[data-mm-conn-handle-node]') as HTMLElement | null;
+      const hitNodeId = handleEl?.dataset?.mmConnHandleNode;
+      const hitSide = handleEl?.dataset?.mmConnHandleSide as MindMapPortSide | undefined;
+      if (hitNodeId && hitNodeId !== nodeId) {
+        createMindMapConnectorWithHandles(nodeId, hitNodeId, side, hitSide);
+        return;
+      }
+      const nodeEl = hitEl?.closest?.('[data-testid^="mindmap-inner-node-"]') as HTMLElement | null;
+      const testId = nodeEl?.getAttribute('data-testid') || '';
+      const targetNodeId = testId.startsWith('mindmap-inner-node-')
+        ? testId.slice('mindmap-inner-node-'.length)
+        : null;
+      if (targetNodeId && targetNodeId !== nodeId) {
+        createMindMapConnectorWithHandles(nodeId, targetNodeId, side, null);
+        return;
+      }
+      setConnectorSourceId(null);
+      setConnectorSourceHandle(null);
+      setConnectorCursorWorld(null);
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const renderConnectorHandles = (nodeId: string) => {
+    if (doc.mode !== 'editing' || innerTool !== 'connect') return null;
+    const sides: { side: MindMapPortSide; posClass: string }[] = [
+      { side: 'top', posClass: 'left-1/2 top-0 -translate-x-1/2 -translate-y-1/2' },
+      { side: 'right', posClass: 'right-0 top-1/2 translate-x-1/2 -translate-y-1/2' },
+      { side: 'bottom', posClass: 'left-1/2 bottom-0 -translate-x-1/2 translate-y-1/2' },
+      { side: 'left', posClass: 'left-0 top-1/2 -translate-x-1/2 -translate-y-1/2' },
+    ];
+    return sides.map(({ side, posClass }) => {
+      const isArmed = connectorSourceId === nodeId && connectorSourceHandle === side;
+      return (
+        <button
+          key={side}
+          type="button"
+          data-testid={`mindmap-conn-handle-${nodeId}-${side}`}
+          data-mm-conn-handle-node={nodeId}
+          data-mm-conn-handle-side={side}
+          title={`Connect from ${side}`}
+          onMouseDown={(e) => handleConnectorHandleMouseDown(e, nodeId, side)}
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute ${posClass} z-30 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 shadow cursor-crosshair transition-transform hover:scale-125 ${
+            isArmed ? 'bg-cyan-400 scale-125' : 'bg-indigo-500 hover:bg-cyan-400'
+          }`}
+        />
+      );
+    });
   };
 
   const executeToolbarNodeTool = (
@@ -1240,9 +1365,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     if (innerTool === 'connect') {
       if (!connectorSourceId) {
         setConnectorSourceId(node.id);
+        setConnectorSourceHandle(null);
         selectInnerNode(node.id);
       } else if (connectorSourceId !== node.id) {
-        createMindMapConnectorWithHandles(connectorSourceId, node.id);
+        createMindMapConnectorWithHandles(
+          connectorSourceId,
+          node.id,
+          connectorSourceHandle
+        );
       }
       return;
     }
@@ -2112,6 +2242,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             connectorCursorWorld
               ? {
                   sourceId: connectorSourceId,
+                  sourceHandle: connectorSourceHandle,
                   targetPoint: connectorCursorWorld,
                   routingType: selectedConnectorType,
                 }
@@ -2164,6 +2295,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   onResizeMouseDown={(e, dir) => handleInnerNodeResize(n, e, dir)}
                   showPageActionBar={false}
                 />
+                {renderConnectorHandles(n.id)}
               </div>
             );
           }
@@ -2357,8 +2489,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 </span>
               )}
 
-              {/* Hover Collapse / Expand Toggle Pill on Parents (#64) */}
+              {/* Hover Collapse / Expand Toggle Pill on Parents (#64) — hidden in Connector mode so 4-way handles don't collide */}
               {doc.mode === 'editing' &&
+                innerTool !== 'connect' &&
                 !isDiagram &&
                 getMindMapDescendantCount(doc, n.id) > 0 && (() => {
                   const descCount = getMindMapDescendantCount(doc, n.id);
@@ -2394,6 +2527,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     </button>
                   );
                 })()}
+              {renderConnectorHandles(n.id)}
             </div>
           );
         })}
