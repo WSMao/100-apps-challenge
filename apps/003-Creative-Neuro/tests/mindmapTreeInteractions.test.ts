@@ -367,4 +367,75 @@ describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inhe
     expect(offDoc.nodes.find((n) => n.id === grandChild)!.position).toEqual(gcOffBefore);
     expect(offDoc.nodes.find((n) => n.id === child2)!.position).toEqual(c2OffBefore);
   });
+
+  it('treats data-mindmap-ime-proxy="true" inputs as non-blocking for MindMap shortcuts so IME proxy input stays focused without eating the first Pinyin key', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 100, y: 120 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const childId = store.addMindMapChild([mmId], mainId, 'Child')!;
+
+    store.setActiveMindMapSelection({
+      mindmapPath: [mmId],
+      nodeIds: [childId],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+
+    const prevHTMLElement = (globalThis as any).HTMLElement;
+    class MockHTMLElement {
+      tagName = 'INPUT';
+      isContentEditable = false;
+      private attrs: Record<string, string> = {};
+      setAttribute(k: string, v: string) {
+        this.attrs[k] = v;
+      }
+      getAttribute(k: string) {
+        return this.attrs[k] ?? null;
+      }
+      closest() {
+        return null;
+      }
+    }
+    (globalThis as any).HTMLElement = MockHTMLElement;
+    try {
+      const proxyInput = new MockHTMLElement();
+      proxyInput.setAttribute('data-mindmap-ime-proxy', 'true');
+
+      // Printable char on proxy input triggers Direct Type-to-Edit
+      expect(
+        handleGlobalKeyDown({
+          key: 'a',
+          target: proxyInput,
+          preventDefault: () => {},
+          stopPropagation: () => {},
+        } as unknown as KeyboardEvent)
+      ).toBe(true);
+      expect(useProjectStore.getState().activeMindMapSelection?.editingItemId).toBe(childId);
+      expect(useProjectStore.getState().activeMindMapSelection?.editingInitialValue).toBe('a');
+
+      // Normal input without data-mindmap-ime-proxy must NOT be hijacked
+      const normalInput = new MockHTMLElement();
+      store.setActiveMindMapSelection({
+        mindmapPath: [mmId],
+        nodeIds: [childId],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+      });
+      expect(
+        handleGlobalKeyDown({
+          key: 'a',
+          target: normalInput,
+          preventDefault: () => {},
+          stopPropagation: () => {},
+        } as unknown as KeyboardEvent)
+      ).toBe(false);
+      expect(useProjectStore.getState().activeMindMapSelection?.editingItemId).toBeNull();
+    } finally {
+      (globalThis as any).HTMLElement = prevHTMLElement;
+    }
+  });
 });
