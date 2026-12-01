@@ -135,6 +135,7 @@ export {
   addNodeToMindMapDocument,
   addConnectorToMindMapDocument,
   updateNodeInMindMapDocument,
+  alignMindMapNodesInDocument,
   updateEdgeInMindMapDocument,
   deleteSelectionFromMindMapDocument,
   getMindMapParentId,

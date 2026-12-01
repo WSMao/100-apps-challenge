@@ -23,7 +23,17 @@ import {
   LayoutGrid,
   Palette,
   Star,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartHorizontal,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
 } from 'lucide-react';
+import {
+  DistributeHorizontalIcon,
+  DistributeVerticalIcon,
+} from '../canvas/NodeFloatingActionBar.tsx';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type {
   EdgeRoutingType,
@@ -54,6 +64,7 @@ import {
   resolveSiblingSpanSelection,
   type MindMapDragPreview,
   type MindMapPortSide,
+  type AlignmentActionType,
 } from '../../engine/index.ts';
 import { saveAsset } from '../../db/index.ts';
 import {
@@ -372,6 +383,25 @@ export function shouldMindMapViewportSyncInlineEdit(
   return isFocusedModal || !focusedMindMapId;
 }
 
+/**
+ * Computes the screen-space position (relative to the MindMap viewport container)
+ * for the inner Floating Action Bar so it sits centered right above the selected
+ * node / multi-selection bounding box (topmost selected node), clamped to stay visible.
+ */
+export function computeMindMapActionBarPosition(
+  anchor: { worldX: number; worldY: number },
+  viewport: { x: number; y: number; zoom: number },
+  containerSize: { width: number; height: number }
+): { left: number; top: number } {
+  const screenX = anchor.worldX * viewport.zoom + viewport.x;
+  const screenY = anchor.worldY * viewport.zoom + viewport.y;
+  const maxLeft = Math.max(120, containerSize.width - 120);
+  const left = Math.min(Math.max(120, screenX), maxLeft);
+  const maxTop = Math.max(8, containerSize.height - 48);
+  const top = Math.min(Math.max(8, screenY - 46), maxTop);
+  return { left, top };
+}
+
 export interface MindMapViewportCanvasProps {
   mindmapPath: string[];
   doc: MindMapDocument;
@@ -433,6 +463,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const addMindMapBoundary = useProjectStore((s) => s.addMindMapBoundary);
   const updateMindMapBoundary = useProjectStore((s) => s.updateMindMapBoundary);
   const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
+  const alignMindMapNodes = useProjectStore((s) => s.alignMindMapNodes);
   const updateMindMapInnerEdge = useProjectStore((s) => s.updateMindMapInnerEdge);
   const deleteMindMapSelection = useProjectStore((s) => s.deleteMindMapSelection);
 
@@ -445,6 +476,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [showShapeMenu, setShowShapeMenu] = useState(false);
   const [showConnectorMenu, setShowConnectorMenu] = useState(false);
   const [showInnerShapePicker, setShowInnerShapePicker] = useState(false);
+  const [showInnerAlignMenu, setShowInnerAlignMenu] = useState(false);
   const [replaceImageTargetId, setReplaceImageTargetId] = useState<string | null>(null);
   const [replaceUrlNodeId, setReplaceUrlNodeId] = useState<string | null>(null);
   const [replaceUrlDraft, setReplaceUrlDraft] = useState('');
@@ -2025,6 +2057,76 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     [doc, selectedInnerNodeIds]
   );
 
+  const actionBarPos = useMemo(() => {
+    if (selectedInnerNodeIds.size > 0) {
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      for (const n of doc.nodes) {
+        if (!selectedInnerNodeIds.has(n.id) || n.hidden) continue;
+        const nw =
+          n.width ??
+          n.measured?.width ??
+          (n.type === 'mindmap' ? 380 : n.type === 'diagram' ? 300 : 156);
+        minX = Math.min(minX, n.position.x);
+        minY = Math.min(minY, n.position.y);
+        maxX = Math.max(maxX, n.position.x + nw);
+      }
+      if (minX < Infinity) {
+        return computeMindMapActionBarPosition(
+          { worldX: (minX + maxX) / 2, worldY: minY },
+          doc.viewport,
+          { width: frameWidth, height: frameHeight }
+        );
+      }
+    }
+    if (selectedSingleBoundary) {
+      const b = computeMindMapBoundaryBounds(doc, selectedSingleBoundary);
+      if (b) {
+        return computeMindMapActionBarPosition(
+          { worldX: b.x + b.width / 2, worldY: b.y },
+          doc.viewport,
+          { width: frameWidth, height: frameHeight }
+        );
+      }
+    }
+    if (selectedSingleSummary) {
+      const sBounds = computeMindMapSummaryBounds(doc, selectedSingleSummary);
+      if (sBounds) {
+        return computeMindMapActionBarPosition(
+          { worldX: sBounds.tipPoint.x, worldY: sBounds.contentMinY },
+          doc.viewport,
+          { width: frameWidth, height: frameHeight }
+        );
+      }
+    }
+    if (selectedSingleEdge) {
+      const src = doc.nodes.find((n) => n.id === selectedSingleEdge.source);
+      const tgt = doc.nodes.find((n) => n.id === selectedSingleEdge.target);
+      if (src && tgt) {
+        const sw = src.width ?? src.measured?.width ?? 156;
+        const tw = tgt.width ?? tgt.measured?.width ?? 156;
+        return computeMindMapActionBarPosition(
+          {
+            worldX: (src.position.x + sw / 2 + tgt.position.x + tw / 2) / 2,
+            worldY: Math.min(src.position.y, tgt.position.y),
+          },
+          doc.viewport,
+          { width: frameWidth, height: frameHeight }
+        );
+      }
+    }
+    return null;
+  }, [
+    selectedInnerNodeIds,
+    selectedSingleBoundary,
+    selectedSingleSummary,
+    selectedSingleEdge,
+    doc,
+    frameWidth,
+    frameHeight,
+  ]);
+
   const showInnerToolbar =
     doc.mode === 'editing' &&
     (isFocusedModal || isOuterSelected || selectionBelongsHere);
@@ -3275,12 +3377,162 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           data-testid={`mindmap-inner-actionbar-${currentMindMapId}`}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
-          className={`absolute top-2 right-2 z-30 flex items-center gap-1 px-2 py-1 rounded-xl border shadow-lg ${
+          style={
+            actionBarPos
+              ? {
+                  left: `${actionBarPos.left}px`,
+                  top: `${actionBarPos.top}px`,
+                  transform: 'translateX(-50%)',
+                }
+              : { top: '8px', right: '8px' }
+          }
+          className={`absolute z-30 flex items-center gap-1 px-2 py-1 rounded-xl border shadow-lg ${
             isDark
               ? 'bg-slate-900/95 border-slate-700 text-slate-200'
               : 'bg-white/95 border-slate-200 text-slate-800'
           }`}
         >
+          {selectedInnerNodeIds.size >= 2 && (
+            <div className="relative">
+              <button
+                type="button"
+                title="Align & Distribute"
+                data-testid="mindmap-inner-align-trigger"
+                onClick={() => setShowInnerAlignMenu((v) => !v)}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
+                  showInnerAlignMenu
+                    ? 'bg-cyan-500/20 text-cyan-400'
+                    : isDark
+                    ? 'hover:bg-slate-800 text-slate-200'
+                    : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <AlignCenterVertical className="w-3.5 h-3.5" />
+                <span>Align</span>
+              </button>
+              {showInnerAlignMenu && (
+                <div
+                  className={`absolute left-0 top-full mt-1.5 p-2 rounded-xl border shadow-2xl w-[152px] z-50 space-y-1.5 ${
+                    isDark
+                      ? 'bg-slate-900 border-slate-700 text-slate-200'
+                      : 'bg-white border-slate-200 text-slate-800'
+                  }`}
+                >
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Align Horizontal
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { action: 'align-left', label: 'Align Left', icon: AlignStartVertical },
+                        { action: 'align-center-h', label: 'Align Center H', icon: AlignCenterVertical },
+                        { action: 'align-right', label: 'Align Right', icon: AlignEndVertical },
+                      ] as const
+                    ).map(({ action, label, icon: Icon }) => (
+                      <button
+                        key={action}
+                        type="button"
+                        title={label}
+                        data-testid={`mindmap-${action}`}
+                        onClick={() => {
+                          alignMindMapNodes(
+                            mindmapPath,
+                            Array.from(selectedInnerNodeIds),
+                            action as AlignmentActionType
+                          );
+                          setShowInnerAlignMenu(false);
+                        }}
+                        className={`p-1.5 rounded-md flex items-center justify-center cursor-pointer transition ${
+                          isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </button>
+                    ))}
+                  </div>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Align Vertical
+                  </div>
+                  <div className="grid grid-cols-3 gap-1">
+                    {(
+                      [
+                        { action: 'align-top', label: 'Align Top', icon: AlignStartHorizontal },
+                        { action: 'align-center-v', label: 'Align Center V', icon: AlignCenterHorizontal },
+                        { action: 'align-bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+                      ] as const
+                    ).map(({ action, label, icon: Icon }) => (
+                      <button
+                        key={action}
+                        type="button"
+                        title={label}
+                        data-testid={`mindmap-${action}`}
+                        onClick={() => {
+                          alignMindMapNodes(
+                            mindmapPath,
+                            Array.from(selectedInnerNodeIds),
+                            action as AlignmentActionType
+                          );
+                          setShowInnerAlignMenu(false);
+                        }}
+                        className={`p-1.5 rounded-md flex items-center justify-center cursor-pointer transition ${
+                          isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <Icon className="w-3.5 h-3.5" />
+                      </button>
+                    ))}
+                  </div>
+                  {selectedInnerNodeIds.size >= 3 && (
+                    <>
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Distribute
+                      </div>
+                      <div className="grid grid-cols-2 gap-1">
+                        <button
+                          type="button"
+                          title="Distribute Horizontally"
+                          data-testid="mindmap-distribute-h"
+                          onClick={() => {
+                            alignMindMapNodes(
+                              mindmapPath,
+                              Array.from(selectedInnerNodeIds),
+                              'distribute-h'
+                            );
+                            setShowInnerAlignMenu(false);
+                          }}
+                          className={`p-1.5 rounded-md flex items-center justify-center gap-1 text-[11px] cursor-pointer transition ${
+                            isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          <DistributeHorizontalIcon className="w-3.5 h-3.5" />
+                          <span>Horiz</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="Distribute Vertically"
+                          data-testid="mindmap-distribute-v"
+                          onClick={() => {
+                            alignMindMapNodes(
+                              mindmapPath,
+                              Array.from(selectedInnerNodeIds),
+                              'distribute-v'
+                            );
+                            setShowInnerAlignMenu(false);
+                          }}
+                          className={`p-1.5 rounded-md flex items-center justify-center gap-1 text-[11px] cursor-pointer transition ${
+                            isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                          }`}
+                        >
+                          <DistributeVerticalIcon className="w-3.5 h-3.5" />
+                          <span>Vert</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
           {canCreateSummary && (
             <button
               type="button"

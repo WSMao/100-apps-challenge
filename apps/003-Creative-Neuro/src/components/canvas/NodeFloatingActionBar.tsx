@@ -81,7 +81,7 @@ const TEXT_ALIGN_OPTIONS: { value: 'left' | 'center' | 'right'; label: string; i
   { value: 'right', label: 'Align Right', icon: AlignRight },
 ];
 
-const DistributeHorizontalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+export const DistributeHorizontalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg
     viewBox="0 0 24 24"
     fill="none"
@@ -97,7 +97,7 @@ const DistributeHorizontalIcon: React.FC<{ className?: string }> = ({ className 
   </svg>
 );
 
-const DistributeVerticalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+export const DistributeVerticalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg
     viewBox="0 0 24 24"
     fill="none"

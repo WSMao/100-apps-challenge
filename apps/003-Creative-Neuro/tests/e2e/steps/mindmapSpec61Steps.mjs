@@ -2992,6 +2992,77 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     throw new Error(`MindMap IME Pinyin composition failed (expected '你好'): ${JSON.stringify(afterImeCommit)}`);
   }
 
+  // 4q. MindMap Floating Action Bar sits right above topmost selected node & Aligns Floating nodes
+  const alignSetup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const f1 = s.addMindMapInnerNode(['${mmInfo.id}'], { position: { x: 500, y: 260 }, label: 'Align F1' });
+        const f2 = s.addMindMapInnerNode(['${mmInfo.id}'], { position: { x: 750, y: 380 }, label: 'Align F2' });
+        s.setActiveMindMapSelection({
+          mindmapPath: ['${mmInfo.id}'],
+          nodeIds: [f1, f2],
+          edgeIds: [],
+          summaryIds: [],
+          boundaryIds: [],
+          editingItemId: null,
+        });
+        return { f1, f2 };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 120));
+
+  const actionBarGeom = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const bar = modal?.querySelector("[data-testid='mindmap-inner-actionbar-${mmInfo.id}']");
+        const f1El = modal?.querySelector("[data-testid='mindmap-inner-node-${alignSetup.f1}']");
+        if (!bar || !f1El) return null;
+        const br = bar.getBoundingClientRect();
+        const nr = f1El.getBoundingClientRect();
+        return { barBottom: br.bottom, barLeft: br.left, nodeTop: nr.top, nodeLeft: nr.left };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!actionBarGeom || actionBarGeom.barBottom > actionBarGeom.nodeTop + 12) {
+    throw new Error(`MindMap Action Bar must sit above topmost selected node: ${JSON.stringify(actionBarGeom)}`);
+  }
+
+  // Click Align trigger -> Align Left
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      modal?.querySelector("[data-testid='mindmap-inner-align-trigger']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      modal?.querySelector("[data-testid='mindmap-align-left']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const afterAlign = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        const n1 = mm.nodes.find((n) => n.id === '${alignSetup.f1}');
+        const n2 = mm.nodes.find((n) => n.id === '${alignSetup.f2}');
+        return { f1X: n1?.position?.x, f2X: n2?.position?.x, autoLayout: mm.autoLayout };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (afterAlign?.f1X !== 500 || afterAlign?.f2X !== 500 || !afterAlign?.autoLayout) {
+    throw new Error(`MindMap Floating Align Left failed: ${JSON.stringify(afterAlign)}`);
+  }
+
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
   });
