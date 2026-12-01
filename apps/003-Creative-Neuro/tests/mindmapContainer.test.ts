@@ -5,6 +5,13 @@ import {
   createStandaloneMindMapPayload,
   computeMindMapViewportForFit,
   computeMindMapWheelViewport,
+  computeMindMapMarqueeSelection,
+  createDefaultMindMapDocument,
+  addNodeToMindMapDocument,
+  addConnectorToMindMapDocument,
+  addMindMapChildNode,
+  toggleNodeCollapseInMindMapDocument,
+  addBoundaryToMindMapDocument,
 } from '../src/engine/index.ts';
 import {
   resolveMindMapSurfaceStyle,
@@ -14,6 +21,7 @@ import {
   handleMindMapContextMenuEvent,
   handleMindMapRightMouseUp,
   getMindMapViewportContextMenuItems,
+  resolveMindMapBackgroundLeftMouseAction,
 } from '../src/components/mindmap/MindMapViewportCanvas.tsx';
 import { handleFocusMindMapKeyDown } from '../src/components/mindmap/MindMapFocusModal.tsx';
 import { isNodeTypeSelectable } from '../src/components/canvas/Canvas.tsx';
@@ -349,5 +357,79 @@ describe('Ticket #62: Standalone MindMap Container, Viewport Zoom/Scroll & Readi
       'back-to-main',
       'switch-editing',
     ]);
+  });
+
+  it('resolves left-drag background action as marquee in Editing Mode (select/connect) and pan in Reading Mode', () => {
+    expect(resolveMindMapBackgroundLeftMouseAction('reading', 'select')).toBe('pan');
+    expect(resolveMindMapBackgroundLeftMouseAction('reading', 'text')).toBe('pan');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'select')).toBe('marquee');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'connect')).toBe('marquee');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'text')).toBe('spawn-tool');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'shape')).toBe('spawn-tool');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'diagram')).toBe('spawn-tool');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'mindmap')).toBe('spawn-tool');
+  });
+
+  it('computes MindMap marquee selection using partial intersection (excludes hidden/branches/boundaries, includes dual-hit connectors & Shift additive)', () => {
+    let doc = createDefaultMindMapDocument({ isDark: false, initialLabel: 'Main' });
+    const rootId = doc.mainRootId!;
+
+    const c1 = addMindMapChildNode(doc, rootId, 'Research');
+    doc = c1.doc;
+    const c2 = addMindMapChildNode(doc, rootId, 'Design');
+    doc = c2.doc;
+    const c1a = addMindMapChildNode(doc, c1.nodeId!, 'Interview');
+    doc = c1a.doc;
+
+    // Add a standalone floating node with free Connector from c2
+    const floatRes = addNodeToMindMapDocument(doc, {
+      type: 'shape',
+      position: { x: 600, y: 20 },
+      width: 140,
+      height: 50,
+      label: 'Floating',
+      isFloating: true,
+      isMindMapRoot: true,
+    });
+    doc = floatRes.doc;
+    const connRes = addConnectorToMindMapDocument(doc, {
+      source: c2.nodeId!,
+      target: floatRes.nodeId,
+    });
+    doc = connRes!.doc;
+    const conn2Res = addConnectorToMindMapDocument(doc, {
+      source: rootId,
+      target: c2.nodeId!,
+    });
+    doc = conn2Res!.doc;
+
+    // Wrap c1 & c2 in a Boundary (boundary should never pollute node/edge marquee selection)
+    doc = addBoundaryToMindMapDocument(doc, [c1.nodeId!, c2.nodeId!], 'Group').doc;
+
+    // Collapse c1 so c1a becomes hidden
+    doc = toggleNodeCollapseInMindMapDocument(doc, c1.nodeId!);
+
+    const n1 = doc.nodes.find((n) => n.id === c1.nodeId!)!;
+    const n2 = doc.nodes.find((n) => n.id === c2.nodeId!)!;
+
+    // Drag BR -> TL touching only a small slice of n1 and n2 (partial intersection!)
+    const startPt = { x: Math.max(n1.position.x, n2.position.x) + 25, y: n2.position.y + 20 };
+    const endPt = { x: Math.min(n1.position.x, n2.position.x) + 5, y: n1.position.y + 10 };
+    const res = computeMindMapMarqueeSelection(doc, startPt, endPt);
+
+    expect(res.nodeIds).toContain(c1.nodeId!);
+    expect(res.nodeIds).toContain(c2.nodeId!);
+    expect(res.nodeIds).not.toContain(rootId);
+    expect(res.nodeIds).not.toContain(c1a.nodeId!); // hidden collapsed descendant excluded
+    expect(res.edgeIds).toEqual([]); // neither connector has both endpoints in selection
+
+    // Shift-additive preserves existing Floating + its endpoint, selecting the connector between c2 & Floating
+    const additiveRes = computeMindMapMarqueeSelection(doc, startPt, endPt, {
+      additiveNodeIds: [floatRes.nodeId],
+    });
+    expect(additiveRes.nodeIds).toContain(c1.nodeId!);
+    expect(additiveRes.nodeIds).toContain(c2.nodeId!);
+    expect(additiveRes.nodeIds).toContain(floatRes.nodeId);
+    expect(additiveRes.edgeIds).toEqual([connRes!.edgeId]); // branch edges & half-covered conn2 excluded
   });
 });
