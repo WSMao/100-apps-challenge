@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
 import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
 import { createStandaloneMindMapPayload } from '../src/engine/index.ts';
+import { shouldMindMapViewportSyncInlineEdit } from '../src/components/mindmap/MindMapViewportCanvas.tsx';
 
 describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inheritance & Auto Layout Toggle', () => {
   beforeEach(() => {
@@ -315,5 +316,11 @@ describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inhe
     expect(useProjectStore.getState().selectedNodeIds).toEqual([]);
     expect(useProjectStore.getState().nodes[mmId].position).toEqual(outerPosBefore);
     expect(useProjectStore.getState().activeMindMapSelection?.nodeIds).toEqual([mainId]);
+  });
+
+  it('suppresses background Page MindMap inline edit sync when MindMapFocusModal is open so Focus input never loses focus on blur', () => {
+    expect(shouldMindMapViewportSyncInlineEdit(false, null)).toBe(true);
+    expect(shouldMindMapViewportSyncInlineEdit(false, 'mm-1')).toBe(false);
+    expect(shouldMindMapViewportSyncInlineEdit(true, 'mm-1')).toBe(true);
   });
 });
