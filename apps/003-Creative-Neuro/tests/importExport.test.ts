@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import * as exportUtils from '../src/utils/exportUtils.ts';
+import { createStandaloneMindMapPayload } from '../src/engine/index.ts';
 
 describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
   beforeEach(() => {
@@ -193,5 +194,64 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
     expect(embeddedRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
     expect(embeddedRes.compressedPayload.length).toBeGreaterThan(0);
     expect(embeddedRes.base64Payload.length).toBeGreaterThan(0);
+  });
+
+  it('exports standalone and nested MindMaps (shapes, curved edges, Boundaries, Summaries, images) cleanly in SVG and JSON round-trip', () => {
+    const store = useProjectStore.getState();
+    store.createProject('MindMap SVG & JSON');
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 60, y: 80 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const aId = store.addMindMapChild([mmId], mainId, 'Topic A')!;
+    const bId = store.addMindMapChild([mmId], mainId, 'Topic B')!;
+    store.updateMindMapInnerNode([mmId], aId, { data: { shapeType: 'diamond' } });
+    store.addMindMapSummary([mmId], [aId, bId], 'AB Group');
+    const bndId = store.addMindMapBoundary([mmId], [aId, bId], 'Boundary Box')!;
+    const imgId = store.addMindMapInnerNode([mmId], {
+      type: 'image',
+      position: { x: 420, y: 40 },
+      width: 100,
+      height: 60,
+      label: 'Img',
+      data: { src: 'data:image/png;base64,iVBORw0KGgo=', assetId: 'asset-nested-mm' },
+    })!;
+    store.addMindMapConnector([mmId], { source: bndId, target: imgId, label: 'links' });
+    const nestedId = store.addMindMapInnerNode([mmId], {
+      type: 'mindmap',
+      position: { x: 260, y: 180 },
+      width: 240,
+      height: 150,
+      label: 'Nested Map',
+    })!;
+    const nestedMainId =
+      useProjectStore
+        .getState()
+        .nodes[mmId].data.mindmap!.nodes.find((n) => n.id === nestedId)!
+        .data.mindmap!.mainRootId!;
+    store.addMindMapChild([mmId, nestedId], nestedMainId, 'Inner Leaf');
+
+    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    expect(svg).toContain('Topic A');
+    expect(svg).toContain('Boundary Box');
+    expect(svg).toContain('<polygon '); // diamond inner node
+    expect(svg).toContain('<image href="data:image/png;base64,iVBORw0KGgo="');
+    expect(svg).toContain('Inner Leaf');
+    expect(svg).toContain('links');
+    expect(svg).toContain('marker-end="url(#neuro-arrow)"');
+
+    // JSON export + re-import restores nested MindMap + Summary + Boundary + image assetId
+    const exportedJson = exportUtils.exportProjectAsJson();
+    expect(exportedJson).toContain('asset-nested-mm');
+    const parsed = exportUtils.importProjectFromJson(exportedJson);
+    useProjectStore.getState().resetToSeed();
+    exportUtils.applyImportedProjectToStore(parsed);
+    const restoredMm = useProjectStore.getState().nodes[mmId]?.data.mindmap;
+    expect(restoredMm).toBeTruthy();
+    expect(restoredMm!.boundaries.length).toBe(1);
+    expect(restoredMm!.summaries.length).toBe(1);
+    expect(
+      restoredMm!.nodes
+        .find((n) => n.id === nestedId)!
+        .data.mindmap!.nodes.some((n) => n.data.label === 'Inner Leaf')
+    ).toBe(true);
   });
 });

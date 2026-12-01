@@ -1,0 +1,762 @@
+/**
+ * Creative-Neuro Standalone MindMap Focus Editing Modal
+ * Full-screen isolated workspace for focused MindMap editing with double-Esc exit.
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  ChevronRight,
+  Code2,
+  Crosshair,
+  Edit3,
+  LayoutGrid,
+  Palette,
+  Scan,
+  Upload,
+  X,
+} from 'lucide-react';
+import type { MindMapDocument } from '../../types/index.ts';
+import {
+  computeMindMapViewportForFit,
+  resolveMindMapByPath,
+  serializeMindMapDocumentToMermaid,
+} from '../../engine/index.ts';
+import { useProjectStore } from '../../store/useProjectStore.ts';
+import { MermaidEditor } from '../editor/MermaidEditor.tsx';
+import { MindMapThemeMenu } from './MindMapInnerItems.tsx';
+import { MindMapViewportCanvas } from './MindMapViewportCanvas.tsx';
+
+export interface FocusMindMapKeyInput {
+  key: string;
+  now: number;
+  lastEscTime: number | null;
+  hasTransientState: boolean;
+}
+
+export interface FocusMindMapKeyResult {
+  shouldClose: boolean;
+  nextLastEscTime: number | null;
+  clearTransient?: boolean;
+}
+
+export function handleFocusMindMapKeyDown(
+  input: FocusMindMapKeyInput
+): FocusMindMapKeyResult {
+  if (input.key !== 'Escape') {
+    return {
+      shouldClose: false,
+      nextLastEscTime: null,
+    };
+  }
+  if (input.hasTransientState) {
+    return {
+      shouldClose: false,
+      nextLastEscTime: null,
+      clearTransient: true,
+    };
+  }
+  if (input.lastEscTime !== null && input.now - input.lastEscTime <= 600) {
+    return {
+      shouldClose: true,
+      nextLastEscTime: null,
+    };
+  }
+  return {
+    shouldClose: false,
+    nextLastEscTime: input.now,
+  };
+}
+
+export interface ResolveSyncedMermaidDraftParams {
+  doc: MindMapDocument;
+  currentDraft: string;
+  hasUnsavedDraft: boolean;
+  contextChanged: boolean;
+}
+
+export interface ResolveSyncedMermaidDraftResult {
+  shouldUpdate: boolean;
+  nextDraft: string;
+  nextHasUnsavedDraft: boolean;
+}
+
+export function resolveSyncedMermaidDraft(
+  params: ResolveSyncedMermaidDraftParams
+): ResolveSyncedMermaidDraftResult {
+  const { doc, currentDraft, hasUnsavedDraft, contextChanged } = params;
+  const docMermaidCode = doc.mermaidCode;
+  const docMermaidSync = Boolean(doc.mermaidSyncEnabled);
+  const docMermaidRaw = Boolean(doc.mermaidRawMode);
+
+  if (docMermaidRaw && docMermaidCode !== undefined) {
+    return {
+      shouldUpdate: true,
+      nextDraft: docMermaidCode,
+      nextHasUnsavedDraft: false,
+    };
+  }
+
+  if (docMermaidSync) {
+    return {
+      shouldUpdate: true,
+      nextDraft: docMermaidCode || serializeMindMapDocumentToMermaid(doc),
+      nextHasUnsavedDraft: false,
+    };
+  }
+
+  if (!contextChanged && hasUnsavedDraft) {
+    return {
+      shouldUpdate: false,
+      nextDraft: currentDraft,
+      nextHasUnsavedDraft: true,
+    };
+  }
+
+  return {
+    shouldUpdate: true,
+    nextDraft: serializeMindMapDocumentToMermaid(doc),
+    nextHasUnsavedDraft: false,
+  };
+}
+
+export const MindMapFocusModal: React.FC = () => {
+  const focusedMindMapId = useProjectStore((s) => s.focusedMindMapId);
+  const focusedMindMapPath = useProjectStore((s) => s.focusedMindMapPath);
+  const focusedNestedDiagramTarget = useProjectStore(
+    (s) => s.focusedNestedDiagramTarget
+  );
+  const nodes = useProjectStore((s) => s.nodes);
+  const themeMode = useProjectStore((s) => s.themeMode);
+  const activeMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
+  const setFocusedMindMapId = useProjectStore((s) => s.setFocusedMindMapId);
+  const setActiveMindMapSelection = useProjectStore(
+    (s) => s.setActiveMindMapSelection
+  );
+  const setMindMapMode = useProjectStore((s) => s.setMindMapMode);
+  const setMindMapAutoLayout = useProjectStore((s) => s.setMindMapAutoLayout);
+  const setMindMapViewport = useProjectStore((s) => s.setMindMapViewport);
+  const setMindMapTheme = useProjectStore((s) => s.setMindMapTheme);
+  const focusMainRootInMindMap = useProjectStore((s) => s.focusMainRootInMindMap);
+  const importMermaidIntoMindMap = useProjectStore(
+    (s) => s.importMermaidIntoMindMap
+  );
+  const setMindMapMermaidRawTextOnly = useProjectStore(
+    (s) => s.setMindMapMermaidRawTextOnly
+  );
+  const setMindMapMermaidSync = useProjectStore((s) => s.setMindMapMermaidSync);
+  const syncMindMapMermaidCode = useProjectStore(
+    (s) => s.syncMindMapMermaidCode
+  );
+
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const mermaidFileInputRef = useRef<HTMLInputElement>(null);
+  const [bodySize, setBodySize] = useState({ width: 1200, height: 720 });
+  const [escArmed, setEscArmed] = useState(false);
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [showMermaidPanel, setShowMermaidPanel] = useState(false);
+  const [mermaidDraft, setMermaidDraft] = useState('');
+  const [mermaidLiveError, setMermaidLiveError] = useState<string | null>(null);
+  const [mermaidImportPrompt, setMermaidImportPrompt] = useState<{
+    rawText: string;
+    error: string;
+  } | null>(null);
+  const lastEscTimeRef = useRef<number | null>(null);
+  const prevContextKeyRef = useRef<string>('');
+  const hasUnsavedDraftRef = useRef<boolean>(false);
+  const mermaidDraftRef = useRef<string>(mermaidDraft);
+  mermaidDraftRef.current = mermaidDraft;
+
+  const effectivePath =
+    focusedMindMapPath.length > 0
+      ? focusedMindMapPath
+      : focusedMindMapId
+      ? [focusedMindMapId]
+      : [];
+
+  const resolved =
+    focusedMindMapId && effectivePath.length > 0
+      ? resolveMindMapByPath(nodes, effectivePath)
+      : null;
+
+  useEffect(() => {
+    const onDismissTransient = () => {
+      setShowThemeMenu(false);
+    };
+    window.addEventListener('creative-neuro:mindmap-dismiss-transient', onDismissTransient);
+    return () => {
+      window.removeEventListener('creative-neuro:mindmap-dismiss-transient', onDismissTransient);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!focusedMindMapId) {
+      lastEscTimeRef.current = null;
+      setEscArmed(false);
+      setShowThemeMenu(false);
+      return;
+    }
+
+    const el = bodyRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setBodySize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+
+    const ro = new ResizeObserver(updateSize);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [focusedMindMapId]);
+
+  useEffect(() => {
+    if (!focusedMindMapId) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      // Yield to FocusDiagramModal when editing a nested Mermaid diagram on top
+      if (focusedNestedDiagramTarget) return;
+
+      const curSel = useProjectStore.getState().activeMindMapSelection;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const isEditingOtherField = Boolean(
+        activeEl &&
+          (['INPUT', 'TEXTAREA', 'SELECT'].includes(activeEl.tagName) ||
+            activeEl.isContentEditable ||
+            activeEl.closest('.cm-editor'))
+      );
+      const hasOpenTransientUi = Boolean(
+        document.querySelector('[data-mindmap-transient="true"]')
+      );
+      const hasTransientState = Boolean(
+        curSel?.editingItemId ||
+          mermaidImportPrompt !== null ||
+          isEditingOtherField ||
+          hasOpenTransientUi
+      );
+
+      // When user is typing inside Boundary/Edge/CodeMirror/transient inputs (not inner node inline input),
+      // let those inputs receive Escape cleanly without arming Focus Mode exit.
+      if (e.key === 'Escape' && isEditingOtherField && !curSel?.editingItemId) {
+        lastEscTimeRef.current = null;
+        if (escArmed) setEscArmed(false);
+        return;
+      }
+
+      const res = handleFocusMindMapKeyDown({
+        key: e.key,
+        now: Date.now(),
+        lastEscTime: lastEscTimeRef.current,
+        hasTransientState,
+      });
+
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        lastEscTimeRef.current = res.nextLastEscTime;
+        setEscArmed(res.nextLastEscTime !== null);
+
+        if (res.clearTransient) {
+          if (mermaidImportPrompt) {
+            setMermaidImportPrompt(null);
+          } else if (curSel?.editingItemId) {
+            setActiveMindMapSelection({
+              ...curSel,
+              editingItemId: null,
+              editingInitialValue: null,
+            });
+          } else {
+            window.dispatchEvent(new CustomEvent('creative-neuro:mindmap-dismiss-transient'));
+          }
+        } else if (res.shouldClose) {
+          setFocusedMindMapId(null);
+        }
+      } else {
+        lastEscTimeRef.current = null;
+        if (escArmed) setEscArmed(false);
+      }
+    };
+
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [
+    focusedMindMapId,
+    focusedNestedDiagramTarget,
+    escArmed,
+    mermaidImportPrompt,
+    setActiveMindMapSelection,
+    setFocusedMindMapId,
+  ]);
+
+  const docMermaidCode = resolved?.doc.mermaidCode;
+  const docMermaidSync = resolved?.doc.mermaidSyncEnabled;
+  const docMermaidRaw = resolved?.doc.mermaidRawMode;
+  const docNodesRef = resolved?.doc.nodes;
+  const docEdgesRef = resolved?.doc.edges;
+  const docMainRootRef = resolved?.doc.mainRootId;
+  const effectivePathKey = effectivePath.join('::');
+
+  useEffect(() => {
+    if (!resolved || !showMermaidPanel) {
+      if (!showMermaidPanel) {
+        prevContextKeyRef.current = '';
+        hasUnsavedDraftRef.current = false;
+      }
+      return;
+    }
+
+    const contextKey = `${focusedMindMapId || ''}::${effectivePathKey}`;
+    const contextChanged = contextKey !== prevContextKeyRef.current;
+    prevContextKeyRef.current = contextKey;
+
+    const synced = resolveSyncedMermaidDraft({
+      doc: resolved.doc,
+      currentDraft: mermaidDraftRef.current,
+      hasUnsavedDraft: hasUnsavedDraftRef.current,
+      contextChanged,
+    });
+    hasUnsavedDraftRef.current = synced.nextHasUnsavedDraft;
+    if (synced.shouldUpdate) {
+      setMermaidDraft(synced.nextDraft);
+      setMermaidLiveError(null);
+    }
+  }, [
+    focusedMindMapId,
+    effectivePathKey,
+    showMermaidPanel,
+    docMermaidCode,
+    docMermaidSync,
+    docMermaidRaw,
+    docNodesRef,
+    docEdgesRef,
+    docMainRootRef,
+  ]);
+
+  if (!focusedMindMapId || !resolved) {
+    return null;
+  }
+
+  const isDark = themeMode === 'dark';
+  const { targetNode, doc } = resolved;
+  const title = targetNode.data?.title || targetNode.data?.label || 'MindMap';
+
+  const handleFit = () => {
+    const vp = computeMindMapViewportForFit(
+      doc.nodes,
+      bodySize.width,
+      bodySize.height,
+      36
+    );
+    setMindMapViewport(effectivePath, vp);
+  };
+
+  const handleBackToMain = () => {
+    focusMainRootInMindMap(effectivePath, bodySize.width, bodySize.height);
+  };
+
+  const handleImportMermaidText = (rawText: string) => {
+    const res = importMermaidIntoMindMap(effectivePath, rawText);
+    if (res.ok) {
+      hasUnsavedDraftRef.current = false;
+      setMermaidImportPrompt(null);
+      setMermaidLiveError(null);
+      setMermaidDraft(rawText);
+    } else {
+      setMermaidImportPrompt({
+        rawText,
+        error: res.error || 'Invalid Mermaid mindmap syntax.',
+      });
+    }
+  };
+
+  const handleImportMermaidFile = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    const text = await file.text();
+    setShowMermaidPanel(true);
+    handleImportMermaidText(text);
+  };
+
+  const handleMermaidEditorChange = (nextCode: string) => {
+    setMermaidDraft(nextCode);
+    if (doc.mermaidSyncEnabled) {
+      hasUnsavedDraftRef.current = false;
+      const syncRes = syncMindMapMermaidCode(effectivePath, nextCode);
+      setMermaidLiveError(syncRes.ok ? null : syncRes.error || 'Syntax error');
+    } else {
+      hasUnsavedDraftRef.current = true;
+      setMermaidLiveError(null);
+    }
+  };
+
+  return (
+    <div
+      data-testid="mindmap-focus-modal"
+      className={`fixed inset-0 z-[1000000] flex flex-col ${
+        isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
+      }`}
+    >
+      {/* Focus Top Bar */}
+      <header
+        className={`h-12 shrink-0 px-4 flex items-center justify-between gap-3 border-b ${
+          isDark
+            ? 'bg-slate-900/95 border-slate-800'
+            : 'bg-white/95 border-slate-200'
+        }`}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {effectivePath.length > 1 &&
+            effectivePath.slice(0, -1).map((ancestorId, idx) => {
+              const ancestorPath = effectivePath.slice(0, idx + 1);
+              const ancestorTitle =
+                resolveMindMapByPath(nodes, ancestorPath)?.targetNode.data?.title ||
+                'MindMap';
+              return (
+                <React.Fragment key={ancestorId}>
+                  <button
+                    type="button"
+                    onClick={() => setFocusedMindMapId(ancestorId, ancestorPath)}
+                    className="text-xs font-medium text-indigo-400 hover:underline cursor-pointer truncate max-w-[140px]"
+                  >
+                    {ancestorTitle}
+                  </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </React.Fragment>
+              );
+            })}
+          <span
+            data-testid="mindmap-focus-title"
+            className="text-sm font-bold truncate"
+          >
+            {title}
+          </span>
+          {escArmed && (
+            <span
+              data-testid="mindmap-focus-esc-hint"
+              className="ml-2 px-2 py-0.5 rounded-full text-[11px] bg-amber-500/20 text-amber-500 border border-amber-500/30"
+            >
+              Press Esc again to exit
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowMermaidPanel((p) => !p)}
+            data-testid="mindmap-focus-mermaid-toggle"
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+              showMermaidPanel
+                ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-400'
+                : isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span>Mermaid</span>
+          </button>
+
+          <label
+            className={`px-2 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+              doc.mermaidSyncEnabled
+                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-500'
+                : isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-300'
+                : 'bg-slate-50 border-slate-200 text-slate-700'
+            }`}
+            title="Enable bidirectional Mermaid sync (non-destructive)"
+          >
+            <input
+              type="checkbox"
+              checked={Boolean(doc.mermaidSyncEnabled)}
+              onChange={(e) =>
+                setMindMapMermaidSync(effectivePath, e.target.checked)
+              }
+              data-testid="mindmap-mermaid-sync-checkbox"
+              className="accent-cyan-500 cursor-pointer"
+            />
+            <span>Sync</span>
+          </label>
+
+          <button
+            type="button"
+            onClick={() => setMindMapAutoLayout(effectivePath, !doc.autoLayout)}
+            data-testid="mindmap-focus-autolayout-toggle"
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+              doc.autoLayout
+                ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-500'
+                : isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100'
+            }`}
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>Auto Layout: {doc.autoLayout ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              setMindMapMode(
+                effectivePath,
+                doc.mode === 'reading' ? 'editing' : 'reading'
+              )
+            }
+            data-testid="mindmap-focus-mode-toggle"
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+              doc.mode === 'reading'
+                ? 'bg-amber-500/20 border-amber-500/40 text-amber-500'
+                : isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            {doc.mode === 'reading' ? (
+              <>
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Reading Mode</span>
+              </>
+            ) : (
+              <>
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>Editing Mode</span>
+              </>
+            )}
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => setShowThemeMenu((p) => !p)}
+              data-testid="mindmap-focus-theme-toggle"
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+                isDark
+                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span>Theme</span>
+            </button>
+            {showThemeMenu && (
+              <div data-mindmap-transient="true" className="absolute right-0 top-full mt-1.5 z-50">
+                <MindMapThemeMenu
+                  doc={doc}
+                  isDark={isDark}
+                  onSelectTheme={(theme) => setMindMapTheme(effectivePath, theme)}
+                  onClose={() => setShowThemeMenu(false)}
+                />
+              </div>
+            )}
+          </div>
+
+          {doc.mainRootId && (
+            <button
+              type="button"
+              onClick={handleBackToMain}
+              data-testid="mindmap-focus-back-to-main"
+              className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+                isDark
+                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                  : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>Back to Main</span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleFit}
+            data-testid="mindmap-focus-fit"
+            className={`px-2.5 py-1 rounded-lg text-xs font-medium flex items-center gap-1.5 border cursor-pointer transition ${
+              isDark
+                ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700'
+                : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+            }`}
+          >
+            <Scan className="w-3.5 h-3.5" />
+            <span>Fit</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFocusedMindMapId(null)}
+            data-testid="mindmap-focus-exit"
+            className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 border border-rose-500/30 cursor-pointer transition"
+          >
+            <X className="w-3.5 h-3.5" />
+            <span>Exit Focus</span>
+          </button>
+        </div>
+      </header>
+
+      {/* Isolated Split Workspace: Optional Left Mermaid Panel + MindMap Viewport Canvas */}
+      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+        {showMermaidPanel && (
+          <aside
+            data-testid="mindmap-mermaid-panel"
+            className={`w-[380px] shrink-0 h-full flex flex-col border-r ${
+              isDark
+                ? 'bg-slate-900 border-slate-800 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <div
+              className={`px-3 py-2 flex items-center justify-between gap-2 border-b shrink-0 ${
+                isDark ? 'border-slate-800' : 'border-slate-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-xs font-semibold">Mermaid MindMap</span>
+                {doc.mermaidRawMode && (
+                  <span
+                    data-testid="mindmap-mermaid-raw-badge"
+                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-500 border border-amber-500/30"
+                  >
+                    Raw Text
+                  </span>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <input
+                  ref={mermaidFileInputRef}
+                  type="file"
+                  accept=".mmd,.md,.txt,text/plain"
+                  onChange={handleImportMermaidFile}
+                  data-testid="mindmap-mermaid-file-input"
+                  className="hidden"
+                />
+                <button
+                  type="button"
+                  onClick={() => mermaidFileInputRef.current?.click()}
+                  data-testid="mindmap-mermaid-import-btn"
+                  className={`px-2 py-1 rounded text-[11px] font-medium flex items-center gap-1 border cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 hover:bg-slate-700'
+                      : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  <Upload className="w-3 h-3" />
+                  <span>Import File</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleImportMermaidText(mermaidDraft)}
+                  data-testid="mindmap-mermaid-apply-btn"
+                  className="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
+                >
+                  Import
+                </button>
+              </div>
+            </div>
+
+            {mermaidLiveError && (
+              <div
+                data-testid="mindmap-mermaid-syntax-warning"
+                className="px-3 py-1.5 text-[11px] bg-rose-500/15 text-rose-400 border-b border-rose-500/30 shrink-0"
+              >
+                {mermaidLiveError}
+              </div>
+            )}
+
+            <div className="flex-1 min-h-0 overflow-hidden">
+              <MermaidEditor
+                value={mermaidDraft}
+                onChange={handleMermaidEditorChange}
+                error={mermaidLiveError}
+                allowInvalidOnChange={true}
+                debounceMs={80}
+                isOpen={true}
+                className="!static !w-full !h-full !border-0"
+              />
+            </div>
+          </aside>
+        )}
+
+        <div ref={bodyRef} className="flex-1 min-h-0 relative overflow-hidden">
+          <MindMapViewportCanvas
+            mindmapPath={effectivePath}
+            doc={doc}
+            frameWidth={bodySize.width}
+            frameHeight={bodySize.height}
+            isDark={isDark}
+            isFocusedModal={true}
+          />
+        </div>
+
+        {/* Syntax Error Dialog on Mermaid Import */}
+        {mermaidImportPrompt && (
+          <div
+            data-testid="mindmap-mermaid-error-dialog"
+            className="fixed inset-0 z-[1000040] bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4"
+          >
+            <div
+              className={`w-full max-w-md rounded-2xl border p-5 shadow-2xl flex flex-col gap-3 ${
+                isDark
+                  ? 'bg-slate-900 border-slate-700 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex items-center gap-2 text-amber-500">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <h3 className="text-sm font-bold">Mermaid Syntax Error</h3>
+              </div>
+              <p className="text-xs opacity-80 leading-relaxed">
+                {mermaidImportPrompt.error}
+              </p>
+              <p className="text-xs opacity-70">
+                Choose Cancel to leave your visual MindMap unchanged, or Display Raw Text to view/edit the source without rendering.
+              </p>
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  data-testid="mindmap-mermaid-error-cancel"
+                  onClick={() => setMermaidImportPrompt(null)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                    isDark
+                      ? 'bg-slate-800 border-slate-700 hover:bg-slate-700'
+                      : 'bg-slate-100 border-slate-300 hover:bg-slate-200'
+                  }`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  data-testid="mindmap-mermaid-error-raw"
+                  onClick={() => {
+                    hasUnsavedDraftRef.current = false;
+                    setMindMapMermaidRawTextOnly(
+                      effectivePath,
+                      mermaidImportPrompt.rawText
+                    );
+                    setMermaidDraft(mermaidImportPrompt.rawText);
+                    setMermaidLiveError(mermaidImportPrompt.error);
+                    setMermaidImportPrompt(null);
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
+                >
+                  Display Raw Text
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export default MindMapFocusModal;

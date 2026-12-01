@@ -31,8 +31,33 @@ import type {
   EdgeRoutingType,
   SelectionFilter,
   NodeStyle,
+  MindMapDocument,
+  MindMapInteractionMode,
+  MindMapViewport,
 } from '../../types/index.ts';
-import type { AlignmentActionType, AlignmentGuide } from '../../engine/index.ts';
+import type {
+  AlignmentActionType,
+  AlignmentGuide,
+  AddMindMapInnerNodeOptions,
+  AddMindMapConnectorParams,
+  MindMapDragPreview,
+} from '../../engine/index.ts';
+import type { MindMapLayoutDirection, MindMapThemeConfig } from '../../types/index.ts';
+
+export interface ActiveMindMapSelection {
+  mindmapPath: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  summaryIds: string[];
+  boundaryIds: string[];
+  editingItemId: string | null;
+  editingInitialValue?: string | null;
+}
+
+export interface FocusedNestedDiagramTarget {
+  mindmapPath: string[];
+  nodeId: string;
+}
 
 export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
   boards: Record<string, Board>;
@@ -55,6 +80,10 @@ export interface ProjectState {
   selectedNodeIds: string[];
   selectedEdgeIds: string[];
   focusedDiagramId: string | null;
+  focusedMindMapId: string | null;
+  focusedMindMapPath: string[];
+  activeMindMapSelection: ActiveMindMapSelection | null;
+  focusedNestedDiagramTarget: FocusedNestedDiagramTarget | null;
   hoveredNodeId: string | null;
   hoveredGroupId: string | null;
   editingGroupId: string | null;
@@ -132,6 +161,103 @@ export interface ProjectActions {
   setSelectedEdges: (ids: string[]) => void;
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
+  setFocusedMindMapId: (id: string | null, path?: string[]) => void;
+  setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => void;
+  setFocusedNestedDiagramTarget: (target: FocusedNestedDiagramTarget | null) => void;
+  updateMindMapDocument: (
+    mindmapPath: string[],
+    updater: (doc: MindMapDocument) => MindMapDocument,
+    options?: { recordHistory?: boolean }
+  ) => void;
+  setMindMapMode: (mindmapPath: string[], mode: MindMapInteractionMode) => void;
+  setMindMapViewport: (mindmapPath: string[], viewport: MindMapViewport) => void;
+  addMindMapInnerNode: (
+    mindmapPath: string[],
+    options: AddMindMapInnerNodeOptions
+  ) => string | null;
+  addMindMapConnector: (
+    mindmapPath: string[],
+    params: AddMindMapConnectorParams
+  ) => string | null;
+  updateMindMapInnerNode: (
+    mindmapPath: string[],
+    nodeId: string,
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
+    options?: { recordHistory?: boolean }
+  ) => void;
+  updateMindMapInnerEdge: (
+    mindmapPath: string[],
+    edgeId: string,
+    patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+  ) => void;
+  deleteMindMapSelection: (
+    mindmapPath: string[],
+    selection: {
+      nodeIds?: string[];
+      edgeIds?: string[];
+      summaryIds?: string[];
+      boundaryIds?: string[];
+      deleteSubtree?: boolean;
+    }
+  ) => void;
+  addMindMapChild: (mindmapPath: string[], parentId: string, label?: string) => string | null;
+  addMindMapSibling: (mindmapPath: string[], nodeId: string, label?: string) => string | null;
+  setMindMapAutoLayout: (mindmapPath: string[], enabled: boolean) => void;
+  setMindMapNodeLayout: (
+    mindmapPath: string[],
+    nodeId: string,
+    layout: MindMapLayoutDirection
+  ) => void;
+  toggleMindMapNodeCollapse: (mindmapPath: string[], nodeId: string) => void;
+  nudgeMindMapInnerNodes: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
+  ) => void;
+  commitMindMapNodeDragDrop: (
+    mindmapPath: string[],
+    nodeId: string,
+    preview: MindMapDragPreview,
+    finalPosition?: Point
+  ) => void;
+  setMindMapMainRoot: (mindmapPath: string[], rootId: string) => void;
+  focusMainRootInMindMap: (
+    mindmapPath: string[],
+    frameWidth: number,
+    frameHeight: number
+  ) => void;
+  setMindMapTheme: (mindmapPath: string[], theme: MindMapThemeConfig) => void;
+  addMindMapSummary: (
+    mindmapPath: string[],
+    siblingIds: string[],
+    label?: string
+  ) => string | null;
+  assignNodeToMindMapSummary: (
+    mindmapPath: string[],
+    summaryId: string,
+    nodeId: string
+  ) => void;
+  addMindMapBoundary: (
+    mindmapPath: string[],
+    siblingIds: string[],
+    title?: string
+  ) => string | null;
+  updateMindMapBoundary: (
+    mindmapPath: string[],
+    boundaryId: string,
+    patch: { title?: string; style?: Partial<NodeStyle> }
+  ) => void;
+  importMermaidIntoMindMap: (
+    mindmapPath: string[],
+    code: string
+  ) => { ok: boolean; error?: string };
+  setMindMapMermaidRawTextOnly: (mindmapPath: string[], rawCode: string) => void;
+  setMindMapMermaidSync: (mindmapPath: string[], enabled: boolean) => void;
+  syncMindMapMermaidCode: (
+    mindmapPath: string[],
+    code: string
+  ) => { ok: boolean; error?: string };
   setHoveredNodeId: (id: string | null) => void;
   setHoveredGroupId: (groupId: string | null) => void;
   setEditingGroupId: (groupId: string | null) => void;

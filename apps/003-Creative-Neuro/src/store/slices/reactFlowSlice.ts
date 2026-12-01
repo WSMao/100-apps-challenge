@@ -169,6 +169,13 @@ export const createReactFlowSlice = (
               state.editingNodeId = null;
               state.editingInitialValue = null;
             }
+            if (
+              state.activeMindMapSelection &&
+              (nextSelected.size !== 1 ||
+                !nextSelected.has(state.activeMindMapSelection.mindmapPath[0]))
+            ) {
+              state.activeMindMapSelection = null;
+            }
           }
         }
 
@@ -216,6 +223,19 @@ export const createReactFlowSlice = (
               }
 
               delete state.nodes[change.id];
+              if (
+                state.focusedMindMapId === change.id ||
+                state.focusedMindMapPath[0] === change.id
+              ) {
+                state.focusedMindMapId = null;
+                state.focusedMindMapPath = [];
+              }
+              if (state.activeMindMapSelection?.mindmapPath[0] === change.id) {
+                state.activeMindMapSelection = null;
+              }
+              if (state.focusedNestedDiagramTarget?.mindmapPath[0] === change.id) {
+                state.focusedNestedDiagramTarget = null;
+              }
 
               for (const page of Object.values(state.pages)) {
                 page.nodeIds = page.nodeIds.filter((nid) => nid !== change.id);

@@ -10,6 +10,7 @@ import {
   Link2,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { createStandaloneMindMapPayload } from '../../engine/index.ts';
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
 import { saveAsset } from '../../db/index.ts';
 import {
@@ -158,35 +159,79 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               Node: {targetNode.data?.label || targetNode.id}
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                spawnChildNode(targetNode.id);
-                onClose();
-              }}
-              className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
-                isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5 text-indigo-500" />
-              <span>Add Child Node</span>
-              <kbd className="ml-auto text-[10px] opacity-60">Tab</kbd>
-            </button>
+            {targetNode.type === 'mindmap' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    useProjectStore.getState().setFocusedMindMapId(targetNode.id, [targetNode.id]);
+                    onClose();
+                  }}
+                  data-testid="context-mindmap-focus"
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  <span>Focus Editing</span>
+                  <kbd className="ml-auto text-[10px] opacity-60">Enter×2</kbd>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const currentMode = targetNode.data?.mindmap?.mode || 'editing';
+                    useProjectStore
+                      .getState()
+                      .setMindMapMode(
+                        [targetNode.id],
+                        currentMode === 'reading' ? 'editing' : 'reading'
+                      );
+                    onClose();
+                  }}
+                  data-testid="context-mindmap-mode"
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  <span>
+                    {targetNode.data?.mindmap?.mode === 'reading'
+                      ? 'Switch to Direct Editing'
+                      : 'Switch to Reading Mode'}
+                  </span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    spawnChildNode(targetNode.id);
+                    onClose();
+                  }}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5 text-indigo-500" />
+                  <span>Add Child Node</span>
+                  <kbd className="ml-auto text-[10px] opacity-60">Tab</kbd>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                spawnSiblingNode(targetNode.id);
-                onClose();
-              }}
-              className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
-                isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
-              }`}
-            >
-              <Plus className="w-3.5 h-3.5 text-cyan-500" />
-              <span>Add Sibling Node</span>
-              <kbd className="ml-auto text-[10px] opacity-60">Enter</kbd>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    spawnSiblingNode(targetNode.id);
+                    onClose();
+                  }}
+                  className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                    isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                  }`}
+                >
+                  <Plus className="w-3.5 h-3.5 text-cyan-500" />
+                  <span>Add Sibling Node</span>
+                  <kbd className="ml-auto text-[10px] opacity-60">Enter</kbd>
+                </button>
+              </>
+            )}
 
             <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
 
@@ -402,6 +447,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             >
               <FileCode2 className="w-3.5 h-3.5 text-purple-400" />
               <span>Create Mermaid Diagram</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                const newId = addNode(
+                  createStandaloneMindMapPayload({ x: flowX, y: flowY }, isDark)
+                );
+                useProjectStore.getState().setSelectedNodes([newId]);
+                onClose();
+              }}
+              data-testid="context-create-mindmap"
+              className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+              }`}
+            >
+              <span>Create MindMap</span>
             </button>
           </>
         )}

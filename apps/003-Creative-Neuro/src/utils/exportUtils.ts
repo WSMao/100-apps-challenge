@@ -23,9 +23,15 @@ import type {
   NeuroNode,
   NeuroEdge,
   FlowDirection,
+  MindMapDocument,
   SerializedAsset,
   SerializedProjectPayload,
 } from '../types/index.ts';
+import {
+  buildMindMapEdgePath,
+  computeMindMapBoundaryBounds,
+  computeMindMapSummaryBounds,
+} from '../engine/mindmap/mindmapDocumentEngine.ts';
 import type {
   ProjectRecord,
   ProjectState,
@@ -303,11 +309,20 @@ export async function exportProjectAsJsonWithAssets(
   };
 
   const referencedAssetIds = new Set<string>();
-  for (const node of Object.values(payload.nodes)) {
+  const collectAssetIdsFromNode = (node: NeuroNode) => {
     const aid = node?.data?.assetId;
     if (typeof aid === 'string' && aid) {
       referencedAssetIds.add(aid);
     }
+    const mmNodes = node?.data?.mindmap?.nodes;
+    if (Array.isArray(mmNodes)) {
+      for (const inner of mmNodes) {
+        collectAssetIdsFromNode(inner);
+      }
+    }
+  };
+  for (const node of Object.values(payload.nodes)) {
+    collectAssetIdsFromNode(node);
   }
 
   for (const assetId of referencedAssetIds) {
@@ -920,6 +935,190 @@ export function exportCanvasAsSvg(
 
     if (n.type === 'image' && n.data.src) {
       return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/></g>`;
+    }
+
+    if (n.type === 'mindmap' && n.data.mindmap) {
+      const renderMindMapDocSvg = (
+        doc: MindMapDocument,
+        ox: number,
+        oy: number,
+        mw: number,
+        mh: number,
+        clipId: string,
+        boxTitle: string,
+        boxBg?: string,
+        boxBorder?: string
+      ): string => {
+        const headerH = 32;
+        const innerBg = boxBg && boxBg !== 'transparent' ? boxBg : 'none';
+        const innerBorder = boxBorder && boxBorder !== 'transparent' ? boxBorder : 'none';
+        const vx = doc.viewport?.x ?? 0;
+        const vy = doc.viewport?.y ?? 0;
+        const vz = doc.viewport?.zoom ?? 1;
+
+        const boundariesMarkup = (doc.boundaries || [])
+          .map((b) => {
+            const bb = computeMindMapBoundaryBounds(doc, b);
+            if (!bb) return '';
+            const bFill = b.style?.backgroundColor && b.style.backgroundColor !== 'transparent' ? b.style.backgroundColor : 'none';
+            const bStroke = b.style?.borderColor || '#6366f1';
+            const titleEl = b.title
+              ? `<text x="${bb.x + 10}" y="${bb.y + 18}" fill="${bStroke}" font-size="11" font-weight="600">${escapeXml(b.title)}</text>`
+              : '';
+            return `<rect x="${bb.x}" y="${bb.y}" width="${bb.width}" height="${bb.height}" rx="12" fill="${bFill}" stroke="${bStroke}" stroke-width="1.5" stroke-dasharray="6 4"/>${titleEl}`;
+          })
+          .join('');
+
+        const summariesMarkup = (doc.summaries || [])
+          .map((s) => {
+            const sb = computeMindMapSummaryBounds(doc, s);
+            if (!sb) return '';
+            const stroke = s.style?.borderColor || '#7c3aed';
+            return `<path d="${sb.bracketPathD}" fill="none" stroke="${stroke}" stroke-width="2" stroke-linecap="round"/>`;
+          })
+          .join('');
+
+        const edgeLookup = new Map<string, NeuroNode>();
+        for (const inNode of doc.nodes || []) {
+          if (!inNode.hidden) edgeLookup.set(inNode.id, inNode);
+        }
+        for (const b of doc.boundaries || []) {
+          const bb = computeMindMapBoundaryBounds(doc, b);
+          if (bb) {
+            edgeLookup.set(b.id, {
+              id: b.id,
+              type: 'frame',
+              position: { x: bb.x, y: bb.y },
+              width: bb.width,
+              height: bb.height,
+              data: { label: b.title || 'Boundary' },
+            });
+          }
+        }
+
+        const edgesMarkup = (doc.edges || [])
+          .map((edge) => {
+            const srcNode = edgeLookup.get(edge.source);
+            const tgtNode = edgeLookup.get(edge.target);
+            if (!srcNode || !tgtNode) return '';
+            const isConnector = edge.data?.edgeKind === 'connector';
+            const routing = edge.data?.routingType || (isConnector ? 'smoothstep' : 'bezier');
+            const geom = buildMindMapEdgePath(srcNode, tgtNode, routing);
+            const stroke = edge.data?.color || (isConnector ? '#64748b' : '#4f46e5');
+            const markerAttr =
+              isConnector && edge.data?.arrowEnd !== false
+                ? ` marker-end="url(#${getMarkerId(stroke)})"`
+                : '';
+            const dashAttr = isConnector
+              ? edge.data?.lineStyle === 'solid'
+                ? ''
+                : ' stroke-dasharray="6 4"'
+              : '';
+            const edgeLabel = edge.data?.label || edge.label;
+            const labelEl = edgeLabel
+              ? `<text x="${geom.labelX.toFixed(1)}" y="${(geom.labelY - 6).toFixed(1)}" fill="${stroke}" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`
+              : '';
+            return `<path d="${geom.pathD}" fill="none" stroke="${stroke}" stroke-width="${isConnector ? 1.8 : 2.2}" stroke-linecap="round"${dashAttr}${markerAttr}/>${labelEl}`;
+          })
+          .join('');
+
+        const innerNodesMarkup = (doc.nodes || [])
+          .filter((inNode) => !inNode.hidden)
+          .map((inNode) => {
+            const iw =
+              inNode.width ??
+              inNode.measured?.width ??
+              (inNode.type === 'diagram' ? 300 : inNode.type === 'image' ? 220 : 156);
+            const ih =
+              inNode.height ??
+              inNode.measured?.height ??
+              (inNode.type === 'diagram' ? 220 : inNode.type === 'image' ? 160 : 48);
+            if (inNode.type === 'mindmap' && inNode.data.mindmap) {
+              return renderMindMapDocSvg(
+                inNode.data.mindmap,
+                inNode.position.x,
+                inNode.position.y,
+                iw,
+                ih,
+                `${clipId}-${escapeXml(inNode.id)}`,
+                inNode.data.title || inNode.data.label || 'Nested MindMap',
+                inNode.data.backgroundColor,
+                inNode.data.borderColor
+              );
+            }
+            if (inNode.type === 'image') {
+              if (inNode.data.src) {
+                return `<image href="${escapeXml(inNode.data.src)}" x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" preserveAspectRatio="xMidYMid meet"/>`;
+              }
+              return `<g><rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="8" fill="#e2e8f0" stroke="#94a3b8" stroke-dasharray="4 3"/><text x="${inNode.position.x + iw / 2}" y="${inNode.position.y + ih / 2 + 4}" text-anchor="middle" font-size="11" fill="#475569">${escapeXml(inNode.data.fileName || inNode.data.label || 'Image')}</text></g>`;
+            }
+            const ibg = inNode.data.backgroundColor && inNode.data.backgroundColor !== 'transparent' ? inNode.data.backgroundColor : 'none';
+            const ibdr = inNode.data.borderColor && inNode.data.borderColor !== 'transparent' ? inNode.data.borderColor : 'none';
+            const itxt = inNode.data.color || '#0f172a';
+            const iFontSize = inNode.data.fontSize ?? 12;
+            const iAlign = inNode.data.textAlign ?? (inNode.type === 'text' ? 'left' : 'center');
+            if (inNode.type === 'diagram') {
+              const cardFill = ibg === 'none' ? '#ffffff' : ibg;
+              const cardStroke = ibdr === 'none' ? '#cbd5e1' : ibdr;
+              return `<g><rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="10" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1.5"/><text x="${inNode.position.x + 12}" y="${inNode.position.y + 20}" font-size="11" font-weight="600" fill="#4f46e5">${escapeXml(inNode.data.title || inNode.data.label || 'Nested Diagram')}</text><text x="${inNode.position.x + iw / 2}" y="${inNode.position.y + ih / 2 + 6}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(inNode.data.diagramKind || 'mermaid')}</text></g>`;
+            }
+            if (inNode.type === 'text') {
+              const bgBox = ibg !== 'none' || ibdr !== 'none'
+                ? `<rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="8" fill="${ibg}" stroke="${ibdr}" stroke-width="${inNode.data.borderWidth ?? 1}"/>`
+                : '';
+              const textEl = renderSvgMultiLineText(
+                inNode.data.label || '',
+                inNode.position.x + iw / 2,
+                inNode.position.y + ih / 2,
+                Math.max(40, iw - 16),
+                iFontSize,
+                itxt,
+                iAlign,
+                inNode.position.x,
+                iw
+              );
+              return `<g>${bgBox}${textEl}</g>`;
+            }
+            const shapeSvg = renderShapeSvgGeometry(
+              inNode.position.x,
+              inNode.position.y,
+              iw,
+              ih,
+              inNode.data.shapeType,
+              ibg,
+              ibdr,
+              inNode.data.borderWidth ?? 1.5
+            );
+            const labelSvg = renderSvgMultiLineText(
+              inNode.data.label || '',
+              inNode.position.x + iw / 2,
+              inNode.position.y + ih / 2,
+              Math.max(40, iw - 16),
+              iFontSize,
+              itxt,
+              iAlign,
+              inNode.position.x,
+              iw
+            );
+            return `<g>${shapeSvg}${labelSvg}</g>`;
+          })
+          .join('');
+
+        return `<g><clipPath id="${clipId}"><rect x="${ox}" y="${oy}" width="${mw}" height="${mh}" rx="14"/></clipPath><rect x="${ox}" y="${oy}" width="${mw}" height="${mh}" rx="14" fill="${innerBg}" stroke="${innerBorder}" stroke-width="1.5"/><text x="${ox + 12}" y="${oy + 21}" font-size="12" font-weight="600" fill="#475569">${escapeXml(boxTitle)}</text><g clip-path="url(#${clipId})"><g transform="translate(${ox + vx}, ${oy + headerH + vy}) scale(${vz})">${boundariesMarkup}${summariesMarkup}${edgesMarkup}${innerNodesMarkup}</g></g></g>`;
+      };
+
+      const safeClipId = `mm-clip-${escapeXml(n.id).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+      return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}>${renderMindMapDocSvg(
+        n.data.mindmap,
+        x,
+        y,
+        w,
+        h,
+        safeClipId,
+        n.data.title || n.data.label || 'Untitled',
+        n.data.backgroundColor,
+        n.data.borderColor
+      )}</g>`;
     }
 
     const fontSize = n.data.fontSize ?? n.data.style?.fontSize ?? 13;

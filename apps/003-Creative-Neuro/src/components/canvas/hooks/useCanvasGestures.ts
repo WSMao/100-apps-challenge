@@ -12,7 +12,7 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ToolMode, Point } from '../../../types/index.ts';
-import { createMindMapDiagramPayload } from '../../../engine/index.ts';
+import { createStandaloneMindMapPayload } from '../../../engine/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface ContextMenuState {
@@ -269,7 +269,7 @@ export function useCanvasGestures({
       });
 
       if (toolMode === 'mindmap') {
-        addNode(createMindMapDiagramPayload(position, isDark));
+        addNode(createStandaloneMindMapPayload(position, isDark));
         setToolMode('select');
       } else if (toolMode === 'shape') {
         const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';

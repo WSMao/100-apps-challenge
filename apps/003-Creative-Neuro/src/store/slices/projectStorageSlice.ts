@@ -193,6 +193,10 @@ export const createProjectStorageSlice = (
       state.selectedNodeIds = [];
       state.selectedEdgeIds = [];
       state.focusedDiagramId = null;
+      state.focusedMindMapId = null;
+      state.focusedMindMapPath = [];
+      state.activeMindMapSelection = null;
+      state.focusedNestedDiagramTarget = null;
       state.editingNodeId = null;
       state.editingInitialValue = null;
       state.isDragging = false;
@@ -253,6 +257,10 @@ export const createProjectStorageSlice = (
       s.selectedNodeIds = [];
       s.selectedEdgeIds = [];
       s.focusedDiagramId = null;
+      s.focusedMindMapId = null;
+      s.focusedMindMapPath = [];
+      s.activeMindMapSelection = null;
+      s.focusedNestedDiagramTarget = null;
 
       // Update available project list
       const summary: ProjectSummary = {
@@ -348,11 +356,21 @@ export const createProjectStorageSlice = (
         // Sanitize ghost selections if undone node/edge disappeared
         if (
           current.selectedNodeIds.some((id) => !current.nodes[id]) ||
-          current.selectedEdgeIds.some((id) => !current.edges[id])
+          current.selectedEdgeIds.some((id) => !current.edges[id]) ||
+          (current.focusedMindMapId && !current.nodes[current.focusedMindMapPath[0] || current.focusedMindMapId]) ||
+          (current.activeMindMapSelection && !current.nodes[current.activeMindMapSelection.mindmapPath[0]])
         ) {
           set((s) => {
             s.selectedNodeIds = s.selectedNodeIds.filter((id) => Boolean(s.nodes[id]));
             s.selectedEdgeIds = s.selectedEdgeIds.filter((id) => Boolean(s.edges[id]));
+            if (s.focusedMindMapId && !s.nodes[s.focusedMindMapPath[0] || s.focusedMindMapId]) {
+              s.focusedMindMapId = null;
+              s.focusedMindMapPath = [];
+              s.focusedNestedDiagramTarget = null;
+            }
+            if (s.activeMindMapSelection && !s.nodes[s.activeMindMapSelection.mindmapPath[0]]) {
+              s.activeMindMapSelection = null;
+            }
           });
         }
         // Fallback if active page was deleted in undo
@@ -386,11 +404,21 @@ export const createProjectStorageSlice = (
       try {
         if (
           current.selectedNodeIds.some((id) => !current.nodes[id]) ||
-          current.selectedEdgeIds.some((id) => !current.edges[id])
+          current.selectedEdgeIds.some((id) => !current.edges[id]) ||
+          (current.focusedMindMapId && !current.nodes[current.focusedMindMapPath[0] || current.focusedMindMapId]) ||
+          (current.activeMindMapSelection && !current.nodes[current.activeMindMapSelection.mindmapPath[0]])
         ) {
           set((s) => {
             s.selectedNodeIds = s.selectedNodeIds.filter((id) => Boolean(s.nodes[id]));
             s.selectedEdgeIds = s.selectedEdgeIds.filter((id) => Boolean(s.edges[id]));
+            if (s.focusedMindMapId && !s.nodes[s.focusedMindMapPath[0] || s.focusedMindMapId]) {
+              s.focusedMindMapId = null;
+              s.focusedMindMapPath = [];
+              s.focusedNestedDiagramTarget = null;
+            }
+            if (s.activeMindMapSelection && !s.nodes[s.activeMindMapSelection.mindmapPath[0]]) {
+              s.activeMindMapSelection = null;
+            }
           });
         }
         if (!current.pages[current.activePageId]) {

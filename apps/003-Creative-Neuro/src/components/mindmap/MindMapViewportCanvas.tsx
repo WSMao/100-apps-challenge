@@ -1,0 +1,3004 @@
+/**
+ * Creative-Neuro Standalone MindMap Viewport Canvas & Container Box
+ * Shared internal viewport renderer used by Direct/Reading Page container, nested MindMaps,
+ * and MindMapFocusModal without circular imports or nested ReactFlow hooks.
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  BookOpen,
+  Crosshair,
+  Edit3,
+  Image as ImageIcon,
+  Lock,
+  Maximize2,
+  MousePointer2,
+  Scan,
+  Spline,
+  Square,
+  Trash2,
+  Type,
+  Unlock,
+  Workflow,
+  Link2,
+  LayoutGrid,
+  Palette,
+  Star,
+} from 'lucide-react';
+import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
+import type {
+  EdgeRoutingType,
+  MindMapDocument,
+  MindMapLayoutDirection,
+  NeuroEdge,
+  NeuroNode,
+  NeuroNodeData,
+  Point,
+  ShapeType,
+} from '../../types/index.ts';
+import {
+  clientPointToMindMapWorld,
+  computeMindMapBoundaryBounds,
+  computeMindMapDragPreview,
+  computeMindMapSummaryBounds,
+  computeMindMapViewportForFit,
+  computeMindMapViewportToCenterNode,
+  computeMindMapWheelViewport,
+  createDefaultMindMapDocument,
+  getMindMapDescendantCount,
+  getMindMapParentId,
+  getMindMapSubtreeIds,
+  hasMindMapContentOverflow,
+  resolveSiblingSpanSelection,
+  type MindMapDragPreview,
+} from '../../engine/mindmap/mindmapDocumentEngine.ts';
+import { saveAsset } from '../../db/index.ts';
+import {
+  cacheAssetPreviewUrl,
+  isImageFile,
+  isImageUrlCandidate,
+  measureImageBlobDimensions,
+} from '../../utils/imageImport.ts';
+import { useProjectStore } from '../../store/useProjectStore.ts';
+import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
+import {
+  ResizeHandles,
+  computeResizedBounds,
+  type ResizeDirection,
+} from '../canvas/nodes/ResizeHandles.tsx';
+import {
+  InnerNodeResizeHandles,
+  MINDMAP_INNER_COLOR_SWATCHES,
+  MINDMAP_SHAPE_OPTIONS,
+  MindMapEdgeSvgLayer,
+  MindMapInnerDiagramContent,
+  MindMapInnerImageContent,
+  MindMapThemeMenu,
+  renderInnerShapeBackdrop,
+} from './MindMapInnerItems.tsx';
+
+export interface MindMapSurfaceStyle {
+  isTransparent: boolean;
+  hasCustomBg: boolean;
+  hasCustomBorder: boolean;
+  backgroundColor: string;
+  borderColor: string;
+  borderWidth: number;
+  borderStyle: 'solid' | 'dashed' | 'dotted';
+}
+
+export function resolveMindMapSurfaceStyle(
+  data: Partial<NeuroNodeData> | undefined,
+  _themeMode: 'light' | 'dark'
+): MindMapSurfaceStyle {
+  const rawBg = data?.backgroundColor ?? data?.style?.backgroundColor;
+  const rawBorder = data?.borderColor ?? data?.style?.borderColor;
+  const hasCustomBg = Boolean(rawBg && rawBg !== 'transparent');
+  const hasCustomBorder = Boolean(rawBorder && rawBorder !== 'transparent');
+  const isTransparent = !hasCustomBg && !hasCustomBorder;
+
+  return {
+    isTransparent,
+    hasCustomBg,
+    hasCustomBorder,
+    backgroundColor: hasCustomBg ? (rawBg as string) : 'transparent',
+    borderColor: hasCustomBorder ? (rawBorder as string) : 'transparent',
+    borderWidth:
+      data?.borderWidth ?? data?.style?.borderWidth ?? (hasCustomBorder ? 1.5 : 1),
+    borderStyle:
+      data?.borderStyle ?? data?.style?.borderStyle ?? (hasCustomBorder ? 'solid' : 'dashed'),
+  };
+}
+
+type InnerToolType =
+  | 'select'
+  | 'text'
+  | 'shape'
+  | 'connect'
+  | 'diagram'
+  | 'mindmap';
+
+export interface MindMapViewportCanvasProps {
+  mindmapPath: string[];
+  doc: MindMapDocument;
+  frameWidth: number;
+  frameHeight: number;
+  isDark: boolean;
+  isFocusedModal?: boolean;
+  isOuterSelected?: boolean;
+  onRequestFocusMindMap?: (path: string[]) => void;
+  className?: string;
+  children?: React.ReactNode;
+}
+
+export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
+  mindmapPath,
+  doc,
+  frameWidth,
+  frameHeight,
+  isDark,
+  isFocusedModal = false,
+  isOuterSelected = false,
+  onRequestFocusMindMap,
+  className = '',
+  children,
+}) => {
+  const viewportRef = useRef<HTMLDivElement>(null);
+  const scaleProbeRef = useRef<HTMLDivElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const replaceImageInputRef = useRef<HTMLInputElement>(null);
+
+  const projectId = useProjectStore((s) => s.project.id);
+  const pageToolMode = useProjectStore((s) => s.toolMode);
+  const setMindMapViewport = useProjectStore((s) => s.setMindMapViewport);
+  const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
+  const setSelectedEdges = useProjectStore((s) => s.setSelectedEdges);
+  const activeMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
+  const setActiveMindMapSelection = useProjectStore((s) => s.setActiveMindMapSelection);
+  const setFocusedNestedDiagramTarget = useProjectStore(
+    (s) => s.setFocusedNestedDiagramTarget
+  );
+  const setFocusedMindMapId = useProjectStore((s) => s.setFocusedMindMapId);
+  const addMindMapInnerNode = useProjectStore((s) => s.addMindMapInnerNode);
+  const addMindMapConnector = useProjectStore((s) => s.addMindMapConnector);
+  const addMindMapChild = useProjectStore((s) => s.addMindMapChild);
+  const addMindMapSibling = useProjectStore((s) => s.addMindMapSibling);
+  const setMindMapAutoLayout = useProjectStore((s) => s.setMindMapAutoLayout);
+  const setMindMapNodeLayout = useProjectStore((s) => s.setMindMapNodeLayout);
+  const toggleMindMapNodeCollapse = useProjectStore((s) => s.toggleMindMapNodeCollapse);
+  const commitMindMapNodeDragDrop = useProjectStore((s) => s.commitMindMapNodeDragDrop);
+  const setMindMapMainRoot = useProjectStore((s) => s.setMindMapMainRoot);
+  const addMindMapSummary = useProjectStore((s) => s.addMindMapSummary);
+  const assignNodeToMindMapSummary = useProjectStore((s) => s.assignNodeToMindMapSummary);
+  const addMindMapBoundary = useProjectStore((s) => s.addMindMapBoundary);
+  const updateMindMapBoundary = useProjectStore((s) => s.updateMindMapBoundary);
+  const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
+  const updateMindMapInnerEdge = useProjectStore((s) => s.updateMindMapInnerEdge);
+  const deleteMindMapSelection = useProjectStore((s) => s.deleteMindMapSelection);
+
+  const [isPanning, setIsPanning] = useState(false);
+  const [innerTool, setInnerTool] = useState<InnerToolType>('select');
+  const [selectedInnerShape, setSelectedInnerShape] = useState<ShapeType>('rounded');
+  const [showShapeMenu, setShowShapeMenu] = useState(false);
+  const [showInnerShapePicker, setShowInnerShapePicker] = useState(false);
+  const [showUrlPrompt, setShowUrlPrompt] = useState(false);
+  const [imageUrlDraft, setImageUrlDraft] = useState('');
+  const [replaceImageTargetId, setReplaceImageTargetId] = useState<string | null>(null);
+  const [replaceUrlNodeId, setReplaceUrlNodeId] = useState<string | null>(null);
+  const [replaceUrlDraft, setReplaceUrlDraft] = useState('');
+  const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
+  const [editingInnerId, setEditingInnerId] = useState<string | null>(null);
+  const [editingInnerDraft, setEditingInnerDraft] = useState('');
+  const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
+  const [editingEdgeDraft, setEditingEdgeDraft] = useState('');
+  const [editingBoundaryId, setEditingBoundaryId] = useState<string | null>(null);
+  const [editingBoundaryDraft, setEditingBoundaryDraft] = useState('');
+  const [dragVisualState, setDragVisualState] = useState<{
+    draggedNodeId: string;
+    offsets: Map<string, Point>;
+    preview: MindMapDragPreview;
+  } | null>(null);
+  const [nodeContextMenu, setNodeContextMenu] = useState<{
+    nodeId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const innerEditInputRef = useRef<HTMLInputElement>(null);
+
+  const pathKey = mindmapPath.join('::');
+  const currentMindMapId = mindmapPath[mindmapPath.length - 1];
+
+  // Sync keyboard-triggered inline edit (Space append / F2) into inner input
+  useEffect(() => {
+    if (
+      !activeMindMapSelection ||
+      activeMindMapSelection.mindmapPath.join('::') !== pathKey
+    ) {
+      return;
+    }
+    const targetEditId = activeMindMapSelection.editingItemId;
+    if (targetEditId) {
+      const targetNode = doc.nodes.find((n) => n.id === targetEditId);
+      if (targetNode && targetNode.type !== 'diagram' && targetNode.type !== 'mindmap' && targetNode.type !== 'image') {
+        if (editingInnerId !== targetEditId) {
+          const baseText = targetNode.data.label || '';
+          const initVal = activeMindMapSelection.editingInitialValue;
+          setEditingInnerId(targetEditId);
+          setEditingInnerDraft(
+            initVal === ' '
+              ? baseText + ' '
+              : typeof initVal === 'string'
+              ? initVal
+              : baseText
+          );
+          setTimeout(() => {
+            const el = innerEditInputRef.current;
+            if (el) {
+              el.focus();
+              if (typeof initVal === 'string') {
+                const len = el.value.length;
+                el.setSelectionRange(len, len);
+              } else {
+                el.select();
+              }
+            }
+          }, 0);
+        }
+      }
+    } else if (editingInnerId && !activeMindMapSelection.editingItemId) {
+      setEditingInnerId(null);
+    }
+  }, [activeMindMapSelection, pathKey, doc.nodes, editingInnerId]);
+  const latestRef = useRef({
+    doc,
+    mindmapPath,
+    frameWidth,
+    frameHeight,
+    isFocusedModal,
+    innerTool,
+    selectedInnerShape,
+  });
+  latestRef.current = {
+    doc,
+    mindmapPath,
+    frameWidth,
+    frameHeight,
+    isFocusedModal,
+    innerTool,
+    selectedInnerShape,
+  };
+
+  // Dismiss transient MindMap popovers/menus on Focus Modal Escape or external dismissal event
+  useEffect(() => {
+    const onDismiss = () => {
+      setNodeContextMenu(null);
+      setShowShapeMenu(false);
+      setShowInnerShapePicker(false);
+      setShowUrlPrompt(false);
+      setReplaceUrlNodeId(null);
+      setEditingEdgeId(null);
+      setEditingBoundaryId(null);
+    };
+    window.addEventListener('creative-neuro:mindmap-dismiss-transient', onDismiss);
+    return () => {
+      window.removeEventListener('creative-neuro:mindmap-dismiss-transient', onDismiss);
+    };
+  }, []);
+
+  // Native non-passive wheel listener on this MindMap viewport (bottom-up priority)
+  useEffect(() => {
+    const el = viewportRef.current;
+    if (!el) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      const {
+        doc: curDoc,
+        mindmapPath: curPath,
+        frameWidth: fw,
+        frameHeight: fh,
+        isFocusedModal: focused,
+      } = latestRef.current;
+
+      const unitScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
+      const dx = e.deltaX * unitScale;
+      const dy = e.deltaY * unitScale;
+
+      const isZoomGesture =
+        e.metaKey || e.ctrlKey || (!e.shiftKey && dx !== 0 && Math.abs(dy) === 0);
+
+      const overflow = hasMindMapContentOverflow(curDoc.nodes, curDoc.viewport, fw, fh);
+      const isPannedOrZoomed =
+        Math.abs(curDoc.viewport.zoom - 1) > 0.001 ||
+        Math.abs(curDoc.viewport.x) > 0.5 ||
+        Math.abs(curDoc.viewport.y) > 0.5;
+
+      const shouldHandleScroll =
+        overflow || focused || curDoc.mode === 'reading' || isPannedOrZoomed;
+
+      if (!isZoomGesture && !shouldHandleScroll) {
+        return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+
+      const rect = el.getBoundingClientRect();
+      const scaleX = fw > 0 && rect.width > 0 ? rect.width / fw : 1;
+      const scaleY = fh > 0 && rect.height > 0 ? rect.height / fh : 1;
+      const pointerX = (e.clientX - rect.left) / (scaleX || 1);
+      const pointerY = (e.clientY - rect.top) / (scaleY || 1);
+
+      const nextViewport = computeMindMapWheelViewport(curDoc.viewport, {
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        shiftKey: e.shiftKey,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+        pointerX,
+        pointerY,
+      });
+
+      setMindMapViewport(curPath, nextViewport);
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleWheel);
+    };
+  }, [setMindMapViewport]);
+
+  const getCumulativeContainerScale = (): number => {
+    const vpEl = viewportRef.current;
+    const fw = latestRef.current.frameWidth;
+    if (vpEl && fw > 0) {
+      const r = vpEl.getBoundingClientRect();
+      if (r.width > 0) return r.width / fw;
+    }
+    const probe = scaleProbeRef.current?.getBoundingClientRect();
+    if (probe && probe.width > 0) {
+      const z = latestRef.current.doc.viewport.zoom || 1;
+      return probe.width / (100 * z);
+    }
+    return 1;
+  };
+
+  const getCumulativeWorldScale = (): number => {
+    const probe = scaleProbeRef.current?.getBoundingClientRect();
+    if (probe && probe.width > 0) {
+      return probe.width / 100;
+    }
+    return latestRef.current.doc.viewport.zoom || 1;
+  };
+
+  const panStateRef = useRef<{
+    startClientX: number;
+    startClientY: number;
+    startVpX: number;
+    startVpY: number;
+    containerScale: number;
+    moved: boolean;
+    button: number;
+  } | null>(null);
+  const suppressContextMenuRef = useRef(false);
+
+  const selectionBelongsHere = Boolean(
+    activeMindMapSelection &&
+      activeMindMapSelection.mindmapPath.join('::') === pathKey
+  );
+
+  const selectedInnerNodeIds = useMemo(() => {
+    if (!selectionBelongsHere || !activeMindMapSelection) return new Set<string>();
+    return new Set(activeMindMapSelection.nodeIds);
+  }, [selectionBelongsHere, activeMindMapSelection]);
+
+  const selectedInnerEdgeIds = useMemo(() => {
+    if (!selectionBelongsHere || !activeMindMapSelection) return new Set<string>();
+    return new Set(activeMindMapSelection.edgeIds);
+  }, [selectionBelongsHere, activeMindMapSelection]);
+
+  const selectedSummaryIds = useMemo(() => {
+    if (!selectionBelongsHere || !activeMindMapSelection) return new Set<string>();
+    return new Set(activeMindMapSelection.summaryIds);
+  }, [selectionBelongsHere, activeMindMapSelection]);
+
+  const selectedBoundaryIds = useMemo(() => {
+    if (!selectionBelongsHere || !activeMindMapSelection) return new Set<string>();
+    return new Set(activeMindMapSelection.boundaryIds);
+  }, [selectionBelongsHere, activeMindMapSelection]);
+
+  const selectInnerNode = (nodeId: string, multi = false) => {
+    const prevIds =
+      selectionBelongsHere && activeMindMapSelection
+        ? activeMindMapSelection.nodeIds
+        : [];
+    const nextNodeIds = multi
+      ? prevIds.includes(nodeId)
+        ? prevIds.filter((id) => id !== nodeId)
+        : [...prevIds, nodeId]
+      : [nodeId];
+
+    setActiveMindMapSelection({
+      mindmapPath: [...mindmapPath],
+      nodeIds: nextNodeIds,
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+    if (!isFocusedModal) {
+      if (useProjectStore.getState().selectionFilter.diagram ?? true) {
+        setSelectedNodes([mindmapPath[0]]);
+      }
+      setSelectedEdges([]);
+    }
+  };
+
+  const spawnToolObjectAtWorld = (tool: InnerToolType, worldPos: { x: number; y: number }) => {
+    let newId: string | null = null;
+    if (tool === 'text') {
+      newId = addMindMapInnerNode(mindmapPath, {
+        type: 'text',
+        position: { x: worldPos.x - 85, y: worldPos.y - 22 },
+        label: 'Type text here...',
+      });
+    } else if (tool === 'shape') {
+      newId = addMindMapInnerNode(mindmapPath, {
+        type: 'shape',
+        shapeType: selectedInnerShape,
+        position: { x: worldPos.x - 78, y: worldPos.y - 24 },
+        label: 'Shape Node',
+      });
+    } else if (tool === 'diagram') {
+      newId = addMindMapInnerNode(mindmapPath, {
+        type: 'diagram',
+        position: { x: worldPos.x - 150, y: worldPos.y - 110 },
+        label: 'Nested Diagram',
+      });
+    } else if (tool === 'mindmap') {
+      newId = addMindMapInnerNode(mindmapPath, {
+        type: 'mindmap',
+        position: { x: worldPos.x - 190, y: worldPos.y - 130 },
+        label: 'Nested MindMap',
+      });
+    }
+    if (newId) {
+      selectInnerNode(newId);
+    }
+    setInnerTool('select');
+    setShowShapeMenu(false);
+  };
+
+  const handleMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const isReading = doc.mode === 'reading';
+    const isRightOrMiddle = e.button === 2 || e.button === 1;
+    const isBackgroundTarget =
+      e.target === viewportRef.current ||
+      (e.target as HTMLElement)?.dataset?.mindmapWorld === 'true';
+
+    if (
+      !isReading &&
+      e.button === 0 &&
+      isBackgroundTarget &&
+      innerTool !== 'select' &&
+      innerTool !== 'connect'
+    ) {
+      e.stopPropagation();
+      const rect = viewportRef.current?.getBoundingClientRect();
+      if (rect) {
+        const worldPos = clientPointToMindMapWorld(
+          e.clientX,
+          e.clientY,
+          rect,
+          frameWidth,
+          frameHeight,
+          doc.viewport
+        );
+        spawnToolObjectAtWorld(innerTool, worldPos);
+      }
+      return;
+    }
+
+    const canStartPan =
+      isRightOrMiddle || (e.button === 0 && (isReading || isBackgroundTarget));
+
+    if (e.button === 0 && !isBackgroundTarget) {
+      setNodeContextMenu(null);
+      setShowInnerShapePicker(false);
+    }
+
+    if (!canStartPan) return;
+
+    setNodeContextMenu(null);
+    setShowShapeMenu(false);
+    setShowInnerShapePicker(false);
+    setShowUrlPrompt(false);
+    setReplaceUrlNodeId(null);
+
+    e.stopPropagation();
+    if (isRightOrMiddle) {
+      e.preventDefault();
+    }
+
+    const containerScale = getCumulativeContainerScale();
+    const vp = doc.viewport;
+    panStateRef.current = {
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      startVpX: vp.x,
+      startVpY: vp.y,
+      containerScale: containerScale || 1,
+      moved: false,
+      button: e.button,
+    };
+    setIsPanning(true);
+
+    const onMove = (ev: MouseEvent) => {
+      const st = panStateRef.current;
+      if (!st) return;
+      const dxScreen = ev.clientX - st.startClientX;
+      const dyScreen = ev.clientY - st.startClientY;
+      if (!st.moved && Math.hypot(dxScreen, dyScreen) > 4) {
+        st.moved = true;
+      }
+      if (!st.moved) return;
+
+      const cur = latestRef.current;
+      const dxLocal = dxScreen / (st.containerScale || 1);
+      const dyLocal = dyScreen / (st.containerScale || 1);
+      setMindMapViewport(cur.mindmapPath, {
+        ...cur.doc.viewport,
+        x: st.startVpX + dxLocal,
+        y: st.startVpY + dyLocal,
+      });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      const st = panStateRef.current;
+      panStateRef.current = null;
+      setIsPanning(false);
+
+      if (st?.button === 2 && st.moved) {
+        suppressContextMenuRef.current = true;
+        setTimeout(() => {
+          suppressContextMenuRef.current = false;
+        }, 50);
+      }
+
+      if (st?.button === 0 && !st.moved) {
+        setConnectorSourceId(null);
+        setShowShapeMenu(false);
+        setShowUrlPrompt(false);
+        setNodeContextMenu(null);
+        setActiveMindMapSelection(null);
+        if (!isFocusedModal) {
+          if (useProjectStore.getState().selectionFilter.diagram ?? true) {
+            setSelectedNodes([mindmapPath[0]]);
+          }
+          setSelectedEdges([]);
+        }
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // Double-click empty space inside MindMap -> Floating Node (independent root)
+  const handleViewportDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    if (doc.mode === 'reading' || e.button !== 0) return;
+
+    const target = e.target as HTMLElement;
+    const isBackgroundTarget =
+      target === viewportRef.current || target?.dataset?.mindmapWorld === 'true';
+    if (!isBackgroundTarget) return;
+
+    const rect = viewportRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const worldPos = clientPointToMindMapWorld(
+      e.clientX,
+      e.clientY,
+      rect,
+      frameWidth,
+      frameHeight,
+      doc.viewport
+    );
+    const floatingId = addMindMapInnerNode(mindmapPath, {
+      type: 'shape',
+      position: { x: Math.round(worldPos.x - 78), y: Math.round(worldPos.y - 24) },
+      label: 'Floating Topic',
+      isFloating: true,
+      isMindMapRoot: true,
+      isMainRoot: false,
+    });
+    if (floatingId) {
+      selectInnerNode(floatingId);
+    }
+  };
+
+  const handleInnerNodeMouseDown = (
+    e: React.MouseEvent,
+    node: NeuroNode
+  ) => {
+    if (doc.mode === 'reading') {
+      // Allow Reading mode viewport pan to start cleanly
+      return;
+    }
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    setNodeContextMenu(null);
+    setShowShapeMenu(false);
+    setShowInnerShapePicker(false);
+    setShowUrlPrompt(false);
+
+    if (innerTool === 'connect') {
+      if (!connectorSourceId) {
+        setConnectorSourceId(node.id);
+        selectInnerNode(node.id);
+      } else if (connectorSourceId !== node.id) {
+        const edgeId = addMindMapConnector(mindmapPath, {
+          source: connectorSourceId,
+          target: node.id,
+          routingType: 'smoothstep',
+        });
+        setConnectorSourceId(null);
+        setInnerTool('select');
+        if (edgeId) {
+          setActiveMindMapSelection({
+            mindmapPath: [...mindmapPath],
+            nodeIds: [],
+            edgeIds: [edgeId],
+            summaryIds: [],
+            boundaryIds: [],
+            editingItemId: null,
+          });
+        }
+      }
+      return;
+    }
+
+    const isMulti = e.metaKey || e.ctrlKey || e.shiftKey;
+    selectInnerNode(node.id, isMulti);
+
+    if (node.locked || node.data.locked || isMulti) return;
+
+    // Nested MindMap drags only from its header bar, matching Container Frame UX
+    if (node.type === 'mindmap') {
+      const targetEl = e.target as HTMLElement;
+      if (!targetEl.closest('.mindmap-drag-handle')) {
+        return;
+      }
+    }
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const origX = node.position.x;
+    const origY = node.position.y;
+    const worldScale = getCumulativeWorldScale() || 1;
+    const subtreeIds = getMindMapSubtreeIds(doc, node.id, true);
+    const isTreeBranchCapable = node.type === 'shape' || node.type === 'text';
+    let moved = false;
+    let cancelled = false;
+    let latestPreview: MindMapDragPreview = { kind: 'none', draggedNodeId: node.id };
+    let latestFinalPos: Point = { x: origX, y: origY };
+
+    const cleanupDragListeners = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('keydown', onDragKeyDown, true);
+    };
+
+    const onDragKeyDown = (ke: KeyboardEvent) => {
+      if (ke.key === 'Escape') {
+        ke.preventDefault();
+        ke.stopPropagation();
+        cancelled = true;
+        setDragVisualState(null);
+        cleanupDragListeners();
+      }
+    };
+
+    const onMove = (ev: MouseEvent) => {
+      if (cancelled) return;
+      const dxScreen = ev.clientX - startX;
+      const dyScreen = ev.clientY - startY;
+      if (!moved && Math.hypot(dxScreen, dyScreen) < 3) return;
+      moved = true;
+
+      const dxWorld = dxScreen / worldScale;
+      const dyWorld = dyScreen / worldScale;
+      latestFinalPos = {
+        x: Math.round(origX + dxWorld),
+        y: Math.round(origY + dyWorld),
+      };
+
+      const offsets = new Map<string, Point>();
+      for (const sid of subtreeIds) {
+        offsets.set(sid, { x: dxWorld, y: dyWorld });
+      }
+
+      if (isTreeBranchCapable) {
+        latestPreview = computeMindMapDragPreview(doc, node.id, latestFinalPos);
+      }
+
+      setDragVisualState({
+        draggedNodeId: node.id,
+        offsets,
+        preview: latestPreview,
+      });
+    };
+
+    const onUp = () => {
+      cleanupDragListeners();
+      setDragVisualState(null);
+      if (cancelled || !moved) return;
+
+      // Check if dragged node was dropped near a Summary bracket tip to assign into Summary
+      if (isTreeBranchCapable && doc.summaries.length > 0 && !node.data.isSummaryNode) {
+        const dropCx = latestFinalPos.x + (node.width ?? 156) / 2;
+        const dropCy = latestFinalPos.y + (node.height ?? 48) / 2;
+        for (const sum of doc.summaries) {
+          if (sum.siblingIds.includes(node.id)) continue;
+          const b = computeMindMapSummaryBounds(doc, sum);
+          if (!b) continue;
+          const sumAnchorCx = b.summaryAnchor.x + 75;
+          const sumAnchorCy = b.summaryAnchor.y + 22;
+          if (
+            Math.hypot(dropCx - sumAnchorCx, dropCy - sumAnchorCy) < 70 ||
+            Math.hypot(dropCx - b.tipPoint.x, dropCy - b.tipPoint.y) < 60
+          ) {
+            assignNodeToMindMapSummary(mindmapPath, sum.id, node.id);
+            return;
+          }
+        }
+      }
+
+      if (isTreeBranchCapable || subtreeIds.length > 1) {
+        commitMindMapNodeDragDrop(
+          mindmapPath,
+          node.id,
+          isTreeBranchCapable ? latestPreview : { kind: 'none', draggedNodeId: node.id },
+          latestFinalPos
+        );
+      } else {
+        updateMindMapInnerNode(
+          mindmapPath,
+          node.id,
+          { position: latestFinalPos },
+          { recordHistory: true }
+        );
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('keydown', onDragKeyDown, true);
+  };
+
+  const handleInnerNodeResize = (
+    node: NeuroNode,
+    e: React.MouseEvent,
+    dir: ResizeDirection
+  ) => {
+    if (doc.mode === 'reading' || e.button !== 0 || node.locked || node.data.locked) {
+      return;
+    }
+    e.stopPropagation();
+    e.preventDefault();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const startBounds = {
+      x: node.position.x,
+      y: node.position.y,
+      width: node.width ?? node.measured?.width ?? (node.type === 'mindmap' ? 380 : node.type === 'diagram' ? 300 : 156),
+      height: node.height ?? node.measured?.height ?? (node.type === 'mindmap' ? 260 : node.type === 'diagram' ? 220 : 48),
+    };
+    const worldScale = getCumulativeWorldScale() || 1;
+    const isImage = node.type === 'image';
+    const minW = node.type === 'mindmap' ? 240 : node.type === 'diagram' ? 200 : 60;
+    const minH = node.type === 'mindmap' ? 160 : node.type === 'diagram' ? 140 : 32;
+
+    const curState = useProjectStore.getState();
+    const startSnapshot = {
+      project: curState.project,
+      boards: curState.boards,
+      pages: curState.pages,
+      nodes: JSON.parse(JSON.stringify(curState.nodes)),
+      edges: curState.edges,
+      activePageId: curState.activePageId,
+    };
+    const temporal = useProjectStore.temporal.getState();
+    const wasTracking = temporal.isTracking;
+    if (wasTracking) {
+      temporal.pause();
+    }
+
+    const onMove = (ev: MouseEvent) => {
+      const dx = (ev.clientX - startX) / worldScale;
+      const dy = (ev.clientY - startY) / worldScale;
+      const next = computeResizedBounds(startBounds, dir, dx, dy, {
+        minWidth: minW,
+        minHeight: minH,
+        maxWidth: 2400,
+        maxHeight: 1800,
+        shiftKey: isImage ? !ev.shiftKey : ev.shiftKey,
+      });
+      updateMindMapInnerNode(
+        mindmapPath,
+        node.id,
+        {
+          position: { x: next.x, y: next.y },
+          width: next.width,
+          height: next.height,
+        },
+        { recordHistory: false }
+      );
+    };
+
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      const dx = (ev.clientX - startX) / worldScale;
+      const dy = (ev.clientY - startY) / worldScale;
+      const next = computeResizedBounds(startBounds, dir, dx, dy, {
+        minWidth: minW,
+        minHeight: minH,
+        maxWidth: 2400,
+        maxHeight: 1800,
+        shiftKey: isImage ? !ev.shiftKey : ev.shiftKey,
+      });
+      updateMindMapInnerNode(
+        mindmapPath,
+        node.id,
+        {
+          position: { x: next.x, y: next.y },
+          width: next.width,
+          height: next.height,
+        },
+        { recordHistory: false }
+      );
+
+      const hasChanged =
+        next.width !== startBounds.width ||
+        next.height !== startBounds.height ||
+        next.x !== startBounds.x ||
+        next.y !== startBounds.y;
+
+      if (wasTracking) {
+        temporal.resume();
+      }
+      if (hasChanged) {
+        useProjectStore.temporal.setState((t) => {
+          const pastStates = [...t.pastStates, startSnapshot];
+          if (pastStates.length > 100) pastStates.shift();
+          return { pastStates, futureStates: [] };
+        });
+      }
+    };
+
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const handleImportImageFiles = async (
+    files: FileList | null,
+    clientPos?: { x: number; y: number }
+  ) => {
+    if (!files || files.length === 0) return;
+    const file = Array.from(files).find(isImageFile);
+    if (!file) return;
+
+    const dims = await measureImageBlobDimensions(file);
+    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await saveAsset({
+      id: assetId,
+      projectId,
+      mimeType: file.type || 'image/png',
+      blob: file,
+      fileName: file.name,
+      width: dims.width,
+      height: dims.height,
+      createdAt: Date.now(),
+    });
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
+    }
+
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const worldPos =
+      rect && clientPos
+        ? clientPointToMindMapWorld(
+            clientPos.x,
+            clientPos.y,
+            rect,
+            frameWidth,
+            frameHeight,
+            doc.viewport
+          )
+        : rect
+        ? clientPointToMindMapWorld(
+            rect.left + rect.width / 2,
+            rect.top + rect.height / 2,
+            rect,
+            frameWidth,
+            frameHeight,
+            doc.viewport
+          )
+        : { x: 160, y: 120 };
+
+    const targetW = Math.min(280, Math.max(140, dims.width));
+    const targetH =
+      dims.width > 0 ? Math.max(60, Math.round(targetW * (dims.height / dims.width))) : 160;
+
+    const newId = addMindMapInnerNode(mindmapPath, {
+      type: 'image',
+      position: { x: Math.round(worldPos.x - targetW / 2), y: Math.round(worldPos.y - targetH / 2) },
+      width: targetW,
+      height: targetH,
+      label: file.name || 'Image',
+      data: {
+        assetId,
+        fileName: file.name,
+        naturalWidth: dims.width,
+        naturalHeight: dims.height,
+      },
+    });
+    if (newId) selectInnerNode(newId);
+  };
+
+  const handleViewportDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    if (doc.mode === 'reading') return;
+    const hasFiles = e.dataTransfer?.files && e.dataTransfer.files.length > 0;
+    if (hasFiles) {
+      e.preventDefault();
+      e.stopPropagation();
+      await handleImportImageFiles(e.dataTransfer.files, { x: e.clientX, y: e.clientY });
+      return;
+    }
+    const uri =
+      e.dataTransfer?.getData('text/uri-list') ||
+      e.dataTransfer?.getData('text/plain') ||
+      '';
+    if (isImageUrlCandidate(uri)) {
+      e.preventDefault();
+      e.stopPropagation();
+      const rect = viewportRef.current?.getBoundingClientRect();
+      const worldPos = rect
+        ? clientPointToMindMapWorld(
+            e.clientX,
+            e.clientY,
+            rect,
+            frameWidth,
+            frameHeight,
+            doc.viewport
+          )
+        : { x: 160, y: 120 };
+      const newId = addMindMapInnerNode(mindmapPath, {
+        type: 'image',
+        position: { x: worldPos.x - 110, y: worldPos.y - 80 },
+        width: 220,
+        height: 160,
+        label: 'Image',
+        data: { src: uri.trim() },
+      });
+      if (newId) selectInnerNode(newId);
+    }
+  };
+
+  const handleSubmitImageUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isImageUrlCandidate(imageUrlDraft)) return;
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const worldPos = rect
+      ? clientPointToMindMapWorld(
+          rect.left + rect.width / 2,
+          rect.top + rect.height / 2,
+          rect,
+          frameWidth,
+          frameHeight,
+          doc.viewport
+        )
+      : { x: 180, y: 140 };
+    const newId = addMindMapInnerNode(mindmapPath, {
+      type: 'image',
+      position: { x: worldPos.x - 110, y: worldPos.y - 80 },
+      width: 220,
+      height: 160,
+      label: 'Image URL',
+      data: { src: imageUrlDraft.trim() },
+    });
+    setImageUrlDraft('');
+    setShowUrlPrompt(false);
+    if (newId) selectInnerNode(newId);
+  };
+
+  const startEditingInnerNode = (node: NeuroNode) => {
+    if (doc.mode === 'reading') return;
+    if (node.type === 'diagram') {
+      setFocusedNestedDiagramTarget({ mindmapPath: [...mindmapPath], nodeId: node.id });
+      return;
+    }
+    if (node.type === 'mindmap') {
+      const nextPath = [...mindmapPath, node.id];
+      if (onRequestFocusMindMap) {
+        onRequestFocusMindMap(nextPath);
+      } else {
+        setFocusedMindMapId(node.id, nextPath);
+      }
+      return;
+    }
+    if (node.type === 'image') return;
+    setEditingInnerId(node.id);
+    setEditingInnerDraft(node.data.label || '');
+    setActiveMindMapSelection({
+      mindmapPath: [...mindmapPath],
+      nodeIds: [node.id],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: node.id,
+    });
+  };
+
+  const commitInnerNodeLabel = (nodeId: string, overrideDraft?: string) => {
+    if (editingInnerId !== nodeId) return;
+    const rawDraft = overrideDraft !== undefined ? overrideDraft : editingInnerDraft;
+    updateMindMapInnerNode(mindmapPath, nodeId, {
+      data: { label: rawDraft.trim() || 'Untitled' },
+    });
+    setEditingInnerId(null);
+    if (activeMindMapSelection) {
+      setActiveMindMapSelection({
+        ...activeMindMapSelection,
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+    }
+  };
+
+  const handleReplaceImageFile = async (targetNodeId: string, files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = Array.from(files).find(isImageFile);
+    if (!file) return;
+    const dims = await measureImageBlobDimensions(file);
+    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await saveAsset({
+      id: assetId,
+      projectId,
+      blob: file,
+      mimeType: file.type || 'image/png',
+      fileName: file.name,
+      width: dims.width,
+      height: dims.height,
+      createdAt: Date.now(),
+    });
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
+    }
+    updateMindMapInnerNode(mindmapPath, targetNodeId, {
+      data: {
+        label: file.name || 'Image',
+        assetId,
+        src: undefined,
+        fileName: file.name,
+        naturalWidth: dims.width,
+        naturalHeight: dims.height,
+      },
+    });
+  };
+
+  const renderedDocNodes = useMemo(() => {
+    if (!dragVisualState) return doc.nodes;
+    return doc.nodes.map((n) => {
+      const off = dragVisualState.offsets.get(n.id);
+      if (!off) return n;
+      return {
+        ...n,
+        position: {
+          x: n.position.x + off.x,
+          y: n.position.y + off.y,
+        },
+      };
+    });
+  }, [doc.nodes, dragVisualState]);
+
+  const visibleNodes = useMemo(
+    () => renderedDocNodes.filter((n) => !n.hidden),
+    [renderedDocNodes]
+  );
+
+  const openInnerNodeContextMenu = (e: React.MouseEvent, node: NeuroNode) => {
+    if (doc.mode === 'reading') return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectInnerNode(node.id);
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const scaleX = rect && frameWidth > 0 && rect.width > 0 ? rect.width / frameWidth : 1;
+    const scaleY = rect && frameHeight > 0 && rect.height > 0 ? rect.height / frameHeight : 1;
+    const relX = rect ? (e.clientX - rect.left) / (scaleX || 1) : 100;
+    const relY = rect ? (e.clientY - rect.top) / (scaleY || 1) : 100;
+    setNodeContextMenu({
+      nodeId: node.id,
+      x: Math.max(8, Math.min(frameWidth - 190, relX)),
+      y: Math.max(8, Math.min(frameHeight - 240, relY)),
+    });
+  };
+
+  const selectedSingleNode =
+    selectedInnerNodeIds.size === 1
+      ? doc.nodes.find((n) => selectedInnerNodeIds.has(n.id))
+      : undefined;
+
+  const selectedSingleEdge =
+    selectedInnerEdgeIds.size === 1
+      ? doc.edges.find((e) => selectedInnerEdgeIds.has(e.id))
+      : undefined;
+
+  const selectedSingleBoundary =
+    selectedBoundaryIds.size === 1
+      ? doc.boundaries.find((b) => selectedBoundaryIds.has(b.id))
+      : undefined;
+
+  const selectedSingleSummary =
+    selectedSummaryIds.size === 1
+      ? doc.summaries.find((s) => selectedSummaryIds.has(s.id))
+      : undefined;
+
+  const canCreateBoundary = useMemo(
+    () =>
+      selectedInnerNodeIds.size >= 1 &&
+      resolveSiblingSpanSelection(doc, Array.from(selectedInnerNodeIds), 1) !== null,
+    [doc, selectedInnerNodeIds]
+  );
+
+  const canCreateSummary = useMemo(
+    () =>
+      selectedInnerNodeIds.size >= 2 &&
+      resolveSiblingSpanSelection(doc, Array.from(selectedInnerNodeIds), 2) !== null,
+    [doc, selectedInnerNodeIds]
+  );
+
+  const showInnerToolbar =
+    doc.mode === 'editing' &&
+    (isFocusedModal || isOuterSelected || selectionBelongsHere);
+
+  return (
+    <div
+      ref={viewportRef}
+      data-mindmap-viewport="true"
+      data-testid={`mindmap-viewport-${currentMindMapId}`}
+      data-mode={doc.mode}
+      onMouseDown={handleMouseDown}
+      onClick={(e) => {
+        if (!isFocusedModal && pageToolMode === 'connect') {
+          return;
+        }
+        e.stopPropagation();
+      }}
+      onDoubleClick={handleViewportDoubleClick}
+      onDragOver={(e) => {
+        if (doc.mode !== 'reading') {
+          e.preventDefault();
+        }
+      }}
+      onDrop={handleViewportDrop}
+      onContextMenu={(e) => {
+        e.stopPropagation();
+        if (suppressContextMenuRef.current) {
+          e.preventDefault();
+        }
+      }}
+      className={`relative w-full h-full overflow-hidden select-none ${
+        doc.mode === 'reading'
+          ? isPanning
+            ? 'cursor-grabbing'
+            : 'cursor-grab'
+          : innerTool !== 'select'
+          ? 'cursor-crosshair'
+          : isPanning
+          ? 'cursor-grabbing'
+          : 'cursor-default'
+      } ${className}`}
+    >
+      <div
+        data-mindmap-world="true"
+        style={{
+          transform: `translate(${doc.viewport.x}px, ${doc.viewport.y}px) scale(${doc.viewport.zoom})`,
+          transformOrigin: '0 0',
+        }}
+        className="absolute top-0 left-0 w-full h-full"
+      >
+        <div
+          ref={scaleProbeRef}
+          aria-hidden="true"
+          className="pointer-events-none absolute top-0 left-0 w-[100px] h-[1px] opacity-0"
+        />
+
+        {/* Independent Boundary Boxes Layer (#66) */}
+        {doc.boundaries.map((bnd) => {
+          const effectiveDoc = dragVisualState
+            ? { ...doc, nodes: renderedDocNodes }
+            : doc;
+          const bBounds = computeMindMapBoundaryBounds(effectiveDoc, bnd);
+          if (!bBounds) return null;
+          const isBndSelected = selectedBoundaryIds.has(bnd.id);
+          const bg = bnd.style?.backgroundColor || 'transparent';
+          const borderColor = isBndSelected
+            ? '#06b6d4'
+            : bnd.style?.borderColor || '#6366f1';
+          const borderStyle = bnd.style?.borderStyle || 'dashed';
+          const borderWidth = bnd.style?.borderWidth ?? 1.5;
+
+          return (
+            <div
+              key={bnd.id}
+              data-testid={`mindmap-boundary-${bnd.id}`}
+              data-selected={isBndSelected ? 'true' : 'false'}
+              onMouseDown={(e) => {
+                if (doc.mode === 'reading' || e.button !== 0) return;
+                e.stopPropagation();
+                if (innerTool === 'connect') {
+                  if (!connectorSourceId) {
+                    setConnectorSourceId(bnd.id);
+                  } else if (connectorSourceId !== bnd.id) {
+                    const edgeId = addMindMapConnector(mindmapPath, {
+                      source: connectorSourceId,
+                      target: bnd.id,
+                      routingType: 'smoothstep',
+                    });
+                    setConnectorSourceId(null);
+                    setInnerTool('select');
+                    if (edgeId) {
+                      setActiveMindMapSelection({
+                        mindmapPath: [...mindmapPath],
+                        nodeIds: [],
+                        edgeIds: [edgeId],
+                        summaryIds: [],
+                        boundaryIds: [],
+                        editingItemId: null,
+                      });
+                    }
+                    return;
+                  }
+                }
+                setActiveMindMapSelection({
+                  mindmapPath: [...mindmapPath],
+                  nodeIds: [],
+                  edgeIds: [],
+                  summaryIds: [],
+                  boundaryIds: [bnd.id],
+                  editingItemId: null,
+                });
+              }}
+              onDoubleClick={(e) => {
+                if (doc.mode === 'reading') return;
+                e.stopPropagation();
+                setEditingBoundaryId(bnd.id);
+                setEditingBoundaryDraft(bnd.title || '');
+              }}
+              style={{
+                transform: `translate(${bBounds.x}px, ${bBounds.y}px)`,
+                width: `${bBounds.width}px`,
+                height: `${bBounds.height}px`,
+                backgroundColor: bg,
+                borderColor,
+                borderStyle,
+                borderWidth: `${borderWidth}px`,
+                zIndex: 2,
+              }}
+              className={`absolute top-0 left-0 rounded-2xl cursor-pointer transition-all ${
+                isBndSelected ? 'ring-2 ring-cyan-400/60' : ''
+              }`}
+            >
+              {editingBoundaryId === bnd.id ? (
+                <input
+                  autoFocus
+                  value={editingBoundaryDraft}
+                  onChange={(e) => setEditingBoundaryDraft(e.target.value)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onBlur={() => {
+                    updateMindMapBoundary(mindmapPath, bnd.id, {
+                      title: editingBoundaryDraft.trim() || undefined,
+                    });
+                    setEditingBoundaryId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') {
+                      updateMindMapBoundary(mindmapPath, bnd.id, {
+                        title: editingBoundaryDraft.trim() || undefined,
+                      });
+                      setEditingBoundaryId(null);
+                    }
+                    if (e.key === 'Escape') setEditingBoundaryId(null);
+                  }}
+                  placeholder="Boundary title..."
+                  data-testid={`mindmap-boundary-title-input-${bnd.id}`}
+                  className="ml-2 mt-1 px-1.5 py-0.5 rounded text-[11px] font-semibold bg-white/95 dark:bg-slate-900/95 border border-cyan-500 outline-none w-36"
+                />
+              ) : (
+                bnd.title && (
+                  <span
+                    data-testid={`mindmap-boundary-title-${bnd.id}`}
+                    style={{ color: bnd.style?.color || borderColor }}
+                    className="inline-block ml-2.5 mt-1 px-1.5 py-0.5 rounded text-[11px] font-semibold pointer-events-none"
+                  >
+                    {bnd.title}
+                  </span>
+                )
+              )}
+            </div>
+          );
+        })}
+
+        {/* Summary Brackets SVG Layer (#66) */}
+        {doc.summaries.length > 0 && (
+          <svg
+            data-testid="mindmap-summaries-svg"
+            className="absolute top-0 left-0 overflow-visible pointer-events-none"
+            style={{ width: 1, height: 1, zIndex: 3 }}
+          >
+            {doc.summaries.map((sum) => {
+              const effectiveDoc = dragVisualState
+                ? { ...doc, nodes: renderedDocNodes }
+                : doc;
+              const bounds = computeMindMapSummaryBounds(effectiveDoc, sum);
+              if (!bounds) return null;
+              const isSumSelected = selectedSummaryIds.has(sum.id);
+              const strokeColor = isSumSelected
+                ? '#06b6d4'
+                : sum.style?.borderColor || '#7c3aed';
+              return (
+                <g key={sum.id} data-testid={`mindmap-summary-${sum.id}`}>
+                  {doc.mode === 'editing' && (
+                    <path
+                      d={bounds.bracketPathD}
+                      fill="none"
+                      stroke="transparent"
+                      strokeWidth={14}
+                      style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                      onMouseDown={(e) => {
+                        e.stopPropagation();
+                        setActiveMindMapSelection({
+                          mindmapPath: [...mindmapPath],
+                          nodeIds: [],
+                          edgeIds: [],
+                          summaryIds: [sum.id],
+                          boundaryIds: [],
+                          editingItemId: null,
+                        });
+                      }}
+                    />
+                  )}
+                  <path
+                    d={bounds.bracketPathD}
+                    fill="none"
+                    stroke={strokeColor}
+                    strokeWidth={isSumSelected ? 3 : 2.2}
+                    strokeLinecap="round"
+                  />
+                </g>
+              );
+            })}
+          </svg>
+        )}
+
+        {/* SVG Edges Layer (Branches + Connectors) */}
+        <MindMapEdgeSvgLayer
+          nodes={renderedDocNodes}
+          edges={doc.edges}
+          boundaries={doc.boundaries}
+          docForBounds={doc}
+          selectedEdgeIds={selectedInnerEdgeIds}
+          isDark={isDark}
+          isReading={doc.mode === 'reading'}
+          onSelectEdge={(edge) => {
+            setActiveMindMapSelection({
+              mindmapPath: [...mindmapPath],
+              nodeIds: [],
+              edgeIds: [edge.id],
+              summaryIds: [],
+              boundaryIds: [],
+              editingItemId: null,
+            });
+          }}
+          onDoubleClickEdge={(edge) => {
+            setEditingEdgeId(edge.id);
+            setEditingEdgeDraft(edge.label || '');
+          }}
+        />
+
+        {/* Inner Nodes Layer */}
+        {visibleNodes.map((n) => {
+          const isInnerSelected = selectedInnerNodeIds.has(n.id);
+
+          if (n.type === 'mindmap') {
+            const nw = n.width ?? n.measured?.width ?? 380;
+            const nh = n.height ?? n.measured?.height ?? 260;
+            return (
+              <div
+                key={n.id}
+                data-testid={`mindmap-inner-node-${n.id}`}
+                data-node-type="mindmap"
+                data-selected={isInnerSelected ? 'true' : 'false'}
+                style={{
+                  transform: `translate(${n.position.x}px, ${n.position.y}px)`,
+                  width: `${nw}px`,
+                  height: `${nh}px`,
+                  zIndex: isInnerSelected ? 20 : 5,
+                }}
+                onMouseDown={(e) => handleInnerNodeMouseDown(e, n)}
+                onContextMenu={(e) => openInnerNodeContextMenu(e, n)}
+                className="absolute top-0 left-0"
+              >
+                <MindMapContainerBox
+                  node={n}
+                  mindmapPath={[...mindmapPath, n.id]}
+                  isOuterSelected={isInnerSelected}
+                  isDark={isDark}
+                  onResizeMouseDown={(e, dir) => handleInnerNodeResize(n, e, dir)}
+                  showPageActionBar={false}
+                />
+              </div>
+            );
+          }
+
+          const w =
+            n.width ??
+            n.measured?.width ??
+            (n.type === 'diagram' ? 300 : n.type === 'image' ? 220 : 156);
+          const h =
+            n.height ??
+            n.measured?.height ??
+            (n.type === 'diagram' ? 220 : n.type === 'image' ? 160 : 48);
+
+          const isText = n.type === 'text';
+          const isImage = n.type === 'image';
+          const isDiagram = n.type === 'diagram';
+          const shapeType = n.data.shapeType || 'rounded';
+          const isCustomSvgShape =
+            n.type === 'shape' &&
+            (shapeType === 'diamond' ||
+              shapeType === 'hexagon' ||
+              shapeType === 'cylinder' ||
+              shapeType === 'database');
+
+          const bg =
+            n.data.backgroundColor ||
+            (isText || isImage ? 'transparent' : isDark ? '#1e293b' : '#ffffff');
+          const border =
+            n.data.borderColor ||
+            (isText || isImage ? 'transparent' : isDark ? '#475569' : '#94a3b8');
+          const textColor = n.data.color || (isDark ? '#f8fafc' : '#0f172a');
+          const strokeWidth = n.data.borderWidth ?? (isText || isImage ? 0 : 1.5);
+          const borderStyle = n.data.borderStyle || 'solid';
+          const borderRadius =
+            shapeType === 'pill' || shapeType === 'stadium' || shapeType === 'circle'
+              ? '9999px'
+              : shapeType === 'rectangle'
+              ? '4px'
+              : '10px';
+
+          const isEditingThis = editingInnerId === n.id;
+
+          return (
+            <div
+              key={n.id}
+              data-testid={`mindmap-inner-node-${n.id}`}
+              data-node-type={n.type}
+              data-is-root={n.data.isMindMapRoot ? 'true' : 'false'}
+              data-is-main-root={n.data.isMainRoot ? 'true' : 'false'}
+              data-is-floating={n.data.isFloating ? 'true' : 'false'}
+              data-selected={isInnerSelected ? 'true' : 'false'}
+              onMouseDown={(e) => handleInnerNodeMouseDown(e, n)}
+              onContextMenu={(e) => openInnerNodeContextMenu(e, n)}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                startEditingInnerNode(n);
+              }}
+              style={{
+                transform: `translate(${n.position.x}px, ${n.position.y}px)`,
+                width: `${w}px`,
+                height: `${h}px`,
+                backgroundColor: isCustomSvgShape || isDiagram ? 'transparent' : bg,
+                borderColor:
+                  isCustomSvgShape || isDiagram
+                    ? 'transparent'
+                    : isInnerSelected
+                    ? '#06b6d4'
+                    : border,
+                borderWidth:
+                  isCustomSvgShape || isDiagram ? 0 : `${strokeWidth}px`,
+                borderStyle,
+                color: textColor,
+                fontSize: `${n.data.fontSize ?? 14}px`,
+                fontWeight: n.data.fontWeight ?? 'normal',
+                borderRadius,
+                zIndex: isInnerSelected ? 15 : 4,
+              }}
+              className={`group/mmnode absolute top-0 left-0 flex items-center justify-center transition-shadow ${
+                doc.mode === 'reading' ? '' : 'cursor-pointer'
+              } ${
+                isInnerSelected
+                  ? 'ring-2 ring-cyan-400 shadow-md shadow-cyan-500/20'
+                  : ''
+              } ${isDiagram || isImage ? '' : 'px-3 py-1.5'}`}
+            >
+              {doc.mode === 'editing' && (
+                <InnerNodeResizeHandles
+                  isSelected={isInnerSelected}
+                  onResizeMouseDown={(e, dir) => handleInnerNodeResize(n, e, dir)}
+                  disabled={Boolean(n.locked || n.data.locked)}
+                />
+              )}
+
+              {isCustomSvgShape &&
+                renderInnerShapeBackdrop(
+                  shapeType,
+                  bg,
+                  isInnerSelected ? '#06b6d4' : border,
+                  strokeWidth,
+                  borderStyle
+                )}
+
+              {isImage ? (
+                <MindMapInnerImageContent node={n} isDark={isDark} />
+              ) : isDiagram ? (
+                <MindMapInnerDiagramContent
+                  node={n}
+                  isDark={isDark}
+                  onFocusDiagram={() =>
+                    setFocusedNestedDiagramTarget({
+                      mindmapPath: [...mindmapPath],
+                      nodeId: n.id,
+                    })
+                  }
+                />
+              ) : isEditingThis ? (
+                <input
+                  ref={innerEditInputRef}
+                  autoFocus
+                  value={editingInnerDraft}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onDoubleClick={(e) => e.stopPropagation()}
+                  onChange={(e) => setEditingInnerDraft(e.target.value)}
+                  onBlur={() => commitInnerNodeLabel(n.id)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Tab' && !e.shiftKey) {
+                      e.preventDefault();
+                      commitInnerNodeLabel(n.id, e.currentTarget.value);
+                      const childId = addMindMapChild(mindmapPath, n.id);
+                      if (childId) selectInnerNode(childId);
+                      return;
+                    }
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitInnerNodeLabel(n.id, e.currentTarget.value);
+                    }
+                    if (e.key === 'Escape') {
+                      setEditingInnerId(null);
+                      if (activeMindMapSelection) {
+                        setActiveMindMapSelection({
+                          ...activeMindMapSelection,
+                          editingItemId: null,
+                          editingInitialValue: null,
+                        });
+                      }
+                    }
+                  }}
+                  data-testid={`mindmap-inner-edit-input-${n.id}`}
+                  className={`relative z-10 w-full text-center bg-transparent outline-none border-b border-cyan-400 ${
+                    isDark ? 'text-white' : 'text-slate-900'
+                  }`}
+                />
+              ) : (
+                <span
+                  style={{ textAlign: n.data.textAlign || (isText ? 'left' : 'center') }}
+                  className="relative z-10 truncate w-full pointer-events-none"
+                >
+                  {n.data.label || ''}
+                </span>
+              )}
+
+              {n.data.isMainRoot && (
+                <span
+                  data-testid={`mindmap-main-badge-${n.id}`}
+                  title="Main Root"
+                  className="absolute -top-2 -left-1.5 z-20 px-1 py-0 rounded-full text-[9px] font-bold bg-amber-400 text-slate-950 shadow-sm pointer-events-none flex items-center gap-0.5"
+                >
+                  <Star className="w-2.5 h-2.5 fill-current" />
+                  <span>Main</span>
+                </span>
+              )}
+
+              {/* Hover Collapse / Expand Toggle Pill on Parents (#64) */}
+              {doc.mode === 'editing' &&
+                !isImage &&
+                !isDiagram &&
+                getMindMapDescendantCount(doc, n.id) > 0 && (() => {
+                  const descCount = getMindMapDescendantCount(doc, n.id);
+                  const isCollapsedNode = Boolean(n.data.mindMapCollapsed);
+                  const nodeDir = n.data.mindMapLayout || doc.defaultLayout;
+                  const posClass =
+                    nodeDir === 'right-to-left'
+                      ? '-left-3 top-1/2 -translate-y-1/2'
+                      : nodeDir === 'top-to-bottom'
+                      ? 'left-1/2 -bottom-3 -translate-x-1/2'
+                      : nodeDir === 'bottom-to-top'
+                      ? 'left-1/2 -top-3 -translate-x-1/2'
+                      : '-right-3 top-1/2 -translate-y-1/2';
+                  return (
+                    <button
+                      type="button"
+                      data-testid={`mindmap-collapse-toggle-${n.id}`}
+                      onMouseDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        toggleMindMapNodeCollapse(mindmapPath, n.id);
+                      }}
+                      title={isCollapsedNode ? `Expand (${descCount})` : 'Collapse subtree'}
+                      className={`absolute ${posClass} z-20 min-w-[20px] h-5 px-1 rounded-full text-[10px] font-bold flex items-center justify-center border shadow-sm cursor-pointer transition-opacity ${
+                        isCollapsedNode
+                          ? 'opacity-100 bg-indigo-600 border-indigo-400 text-white'
+                          : isDark
+                          ? 'opacity-0 group-hover/mmnode:opacity-100 bg-slate-800 border-slate-600 text-slate-200 hover:bg-indigo-600 hover:text-white'
+                          : 'opacity-0 group-hover/mmnode:opacity-100 bg-white border-slate-300 text-slate-700 hover:bg-indigo-600 hover:text-white'
+                      }`}
+                    >
+                      {isCollapsedNode ? `+${descCount}` : '−'}
+                    </button>
+                  );
+                })()}
+            </div>
+          );
+        })}
+
+        {/* Live Drag-and-Drop Attach / Detach / Swap Previews (#64) */}
+        {dragVisualState && <div data-mindmap-transient="true" className="hidden" />}
+        {dragVisualState && dragVisualState.preview.kind === 'attach' && dragVisualState.preview.previewLine && (
+          <svg
+            data-testid="mindmap-drag-preview-attach"
+            className="absolute top-0 left-0 overflow-visible pointer-events-none"
+            style={{ width: 1, height: 1, zIndex: 35 }}
+          >
+            <line
+              x1={dragVisualState.preview.previewLine.x1}
+              y1={dragVisualState.preview.previewLine.y1}
+              x2={dragVisualState.preview.previewLine.x2}
+              y2={dragVisualState.preview.previewLine.y2}
+              stroke="#10b981"
+              strokeWidth={2.5}
+              strokeDasharray="6 4"
+            />
+          </svg>
+        )}
+
+        {dragVisualState && dragVisualState.preview.kind === 'detach' && (() => {
+          const dn = renderedDocNodes.find((item) => item.id === dragVisualState.draggedNodeId);
+          if (!dn) return null;
+          return (
+            <div
+              data-testid="mindmap-drag-preview-detach"
+              style={{ transform: `translate(${dn.position.x}px, ${dn.position.y - 26}px)`, zIndex: 40 }}
+              className="absolute top-0 left-0 pointer-events-none px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500 text-slate-950 shadow-md"
+            >
+              Detach → Floating
+            </div>
+          );
+        })()}
+
+        {dragVisualState && dragVisualState.preview.kind === 'swap' && dragVisualState.preview.targetNodeId && (() => {
+          const tn = renderedDocNodes.find((item) => item.id === dragVisualState.preview.targetNodeId);
+          if (!tn) return null;
+          const tw = tn.width ?? tn.measured?.width ?? 156;
+          const th = tn.height ?? tn.measured?.height ?? 48;
+          const pId = getMindMapParentId(doc, tn.id);
+          const pNode = pId ? doc.nodes.find((item) => item.id === pId) : undefined;
+          const pLayout = pNode?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+          const verticalBar = pLayout === 'top-to-bottom' || pLayout === 'bottom-to-top';
+          return (
+            <div
+              data-testid="mindmap-drag-preview-swap"
+              style={
+                verticalBar
+                  ? {
+                      transform: `translate(${tn.position.x - 5}px, ${tn.position.y}px)`,
+                      width: '4px',
+                      height: `${th}px`,
+                      zIndex: 40,
+                    }
+                  : {
+                      transform: `translate(${tn.position.x}px, ${tn.position.y - 5}px)`,
+                      width: `${tw}px`,
+                      height: '4px',
+                      zIndex: 40,
+                    }
+              }
+              className="absolute top-0 left-0 rounded-full bg-cyan-400 pointer-events-none shadow"
+            />
+          );
+        })()}
+
+        {children}
+      </div>
+
+      {/* MindMap Inner Node Context Menu (Add Child/Sibling, Collapse, 5 Inheritable Layouts, Delete) */}
+      {nodeContextMenu && (() => {
+        const ctxNode = doc.nodes.find((item) => item.id === nodeContextMenu.nodeId);
+        if (!ctxNode) return null;
+        const currentNodeLayout: MindMapLayoutDirection =
+          ctxNode.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+        const hasChildren = getMindMapDescendantCount(doc, ctxNode.id) > 0;
+        const LAYOUT_OPTIONS: { dir: MindMapLayoutDirection; label: string }[] = [
+          { dir: 'left-to-right', label: 'Left to Right' },
+          { dir: 'right-to-left', label: 'Right to Left' },
+          { dir: 'top-to-bottom', label: 'Top to Bottom' },
+          { dir: 'bottom-to-top', label: 'Bottom to Top' },
+          { dir: 'radial', label: 'Radial' },
+        ];
+        return (
+          <div
+            data-testid="mindmap-node-context-menu"
+            data-mindmap-transient="true"
+            style={{ left: nodeContextMenu.x, top: nodeContextMenu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            className={`absolute z-50 w-52 py-1.5 rounded-xl border shadow-2xl text-xs ${
+              isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-200'
+                : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <button
+              type="button"
+              data-testid="mindmap-ctx-add-child"
+              onClick={() => {
+                const cid = addMindMapChild(mindmapPath, ctxNode.id);
+                if (cid) selectInnerNode(cid);
+                setNodeContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-left flex justify-between hover:bg-cyan-500/15 cursor-pointer"
+            >
+              <span>Add Child</span>
+              <kbd className="text-[10px] opacity-60">Tab</kbd>
+            </button>
+            <button
+              type="button"
+              data-testid="mindmap-ctx-add-sibling"
+              onClick={() => {
+                const sid = addMindMapSibling(mindmapPath, ctxNode.id);
+                if (sid) selectInnerNode(sid);
+                setNodeContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-left flex justify-between hover:bg-cyan-500/15 cursor-pointer"
+            >
+              <span>Add Sibling</span>
+              <kbd className="text-[10px] opacity-60">Enter</kbd>
+            </button>
+            {hasChildren && (
+              <button
+                type="button"
+                data-testid="mindmap-ctx-collapse"
+                onClick={() => {
+                  toggleMindMapNodeCollapse(mindmapPath, ctxNode.id);
+                  setNodeContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-cyan-500/15 cursor-pointer"
+              >
+                {ctxNode.data.mindMapCollapsed ? 'Expand Subtree' : 'Collapse Subtree'}
+              </button>
+            )}
+            {getMindMapParentId(doc, ctxNode.id) === null &&
+              !ctxNode.data.isSummaryNode &&
+              doc.mainRootId !== ctxNode.id && (
+                <button
+                  type="button"
+                  data-testid="mindmap-ctx-set-main"
+                  onClick={() => {
+                    setMindMapMainRoot(mindmapPath, ctxNode.id);
+                    setNodeContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left flex items-center gap-1.5 text-amber-500 hover:bg-amber-500/15 cursor-pointer font-medium"
+                >
+                  <Star className="w-3 h-3 fill-current" />
+                  <span>Set as Main</span>
+                </button>
+              )}
+            <div className="my-1 border-t border-slate-500/20" />
+            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
+              Layout (Inheritable)
+            </div>
+            {LAYOUT_OPTIONS.map((opt) => (
+              <button
+                key={opt.dir}
+                type="button"
+                data-testid={`mindmap-ctx-layout-${opt.dir}`}
+                onClick={() => {
+                  setMindMapNodeLayout(mindmapPath, ctxNode.id, opt.dir);
+                  setNodeContextMenu(null);
+                }}
+                className={`w-full px-3 py-1 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                  currentNodeLayout === opt.dir ? 'text-cyan-400 font-semibold' : ''
+                }`}
+              >
+                <span>{opt.label}</span>
+                {currentNodeLayout === opt.dir && <span>✓</span>}
+              </button>
+            ))}
+            <div className="my-1 border-t border-slate-500/20" />
+            <button
+              type="button"
+              data-testid="mindmap-ctx-add-boundary"
+              onClick={() => {
+                const targetIds =
+                  selectedInnerNodeIds.has(ctxNode.id) && canCreateBoundary
+                    ? Array.from(selectedInnerNodeIds)
+                    : [ctxNode.id];
+                const bid = addMindMapBoundary(mindmapPath, targetIds);
+                if (bid) {
+                  setActiveMindMapSelection({
+                    mindmapPath: [...mindmapPath],
+                    nodeIds: [],
+                    edgeIds: [],
+                    summaryIds: [],
+                    boundaryIds: [bid],
+                    editingItemId: null,
+                  });
+                }
+                setNodeContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-indigo-500/15 text-indigo-400 cursor-pointer"
+            >
+              Add Boundary
+            </button>
+            {canCreateSummary && selectedInnerNodeIds.has(ctxNode.id) && (
+              <button
+                type="button"
+                data-testid="mindmap-ctx-add-summary"
+                onClick={() => {
+                  const sid = addMindMapSummary(
+                    mindmapPath,
+                    Array.from(selectedInnerNodeIds)
+                  );
+                  if (sid) {
+                    setActiveMindMapSelection({
+                      mindmapPath: [...mindmapPath],
+                      nodeIds: [],
+                      edgeIds: [],
+                      summaryIds: [sid],
+                      boundaryIds: [],
+                      editingItemId: null,
+                    });
+                  }
+                  setNodeContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-purple-500/15 text-purple-400 cursor-pointer"
+              >
+                Add Summary
+              </button>
+            )}
+            <div className="my-1 border-t border-slate-500/20" />
+            {ctxNode.type === 'image' && (
+              <>
+                <button
+                  type="button"
+                  data-testid="mindmap-ctx-replace-image-file"
+                  onClick={() => {
+                    setReplaceImageTargetId(ctxNode.id);
+                    setNodeContextMenu(null);
+                    setTimeout(() => replaceImageInputRef.current?.click(), 0);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-cyan-500/15 cursor-pointer"
+                >
+                  Replace Image File...
+                </button>
+                <button
+                  type="button"
+                  data-testid="mindmap-ctx-replace-image-url"
+                  onClick={() => {
+                    setReplaceUrlNodeId(ctxNode.id);
+                    setReplaceUrlDraft(ctxNode.data.src || '');
+                    setNodeContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left hover:bg-cyan-500/15 cursor-pointer"
+                >
+                  Replace Image URL...
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              data-testid="mindmap-ctx-toggle-lock"
+              onClick={() => {
+                const nextLocked = !(ctxNode.locked || ctxNode.data.locked);
+                updateMindMapInnerNode(mindmapPath, ctxNode.id, {
+                  locked: nextLocked,
+                  data: { locked: nextLocked },
+                });
+                setNodeContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer"
+            >
+              <span>{ctxNode.locked || ctxNode.data.locked ? 'Unlock Node' : 'Lock Node'}</span>
+              <span className="text-[10px] opacity-60">
+                {ctxNode.locked || ctxNode.data.locked ? 'Locked' : 'Unlocked'}
+              </span>
+            </button>
+            <button
+              type="button"
+              data-testid="mindmap-ctx-delete"
+              onClick={() => {
+                deleteMindMapSelection(mindmapPath, {
+                  nodeIds: [ctxNode.id],
+                  deleteSubtree: true,
+                });
+                setNodeContextMenu(null);
+              }}
+              className="w-full px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/15 cursor-pointer"
+            >
+              Delete Node
+            </button>
+          </div>
+        );
+      })()}
+
+      {/* Replace Inner Image URL Modal Prompt */}
+      {replaceUrlNodeId && (
+        <form
+          data-mindmap-transient="true"
+          data-testid="mindmap-replace-image-url-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!isImageUrlCandidate(replaceUrlDraft)) return;
+            updateMindMapInnerNode(mindmapPath, replaceUrlNodeId, {
+              data: {
+                src: replaceUrlDraft.trim(),
+                assetId: undefined,
+                fileName: undefined,
+              },
+            });
+            setReplaceUrlNodeId(null);
+            setReplaceUrlDraft('');
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-lg ${
+            isDark
+              ? 'bg-slate-900 border-slate-700 text-slate-100'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
+          <span className="text-[11px] opacity-70">Image URL:</span>
+          <input
+            autoFocus
+            value={replaceUrlDraft}
+            onChange={(e) => setReplaceUrlDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') setReplaceUrlNodeId(null);
+            }}
+            placeholder="https://..."
+            className="text-xs px-1.5 py-0.5 rounded border border-cyan-500 bg-transparent outline-none w-44"
+          />
+          <button
+            type="submit"
+            className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
+          >
+            Apply
+          </button>
+        </form>
+      )}
+
+      {/* Inline Connector Edge Label Editor */}
+      {editingEdgeId && (
+        <form
+          data-mindmap-transient="true"
+          onSubmit={(e) => {
+            e.preventDefault();
+            updateMindMapInnerEdge(mindmapPath, editingEdgeId, {
+              label: editingEdgeDraft.trim() || undefined,
+              data: { label: editingEdgeDraft.trim() || undefined },
+            });
+            setEditingEdgeId(null);
+          }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-lg ${
+            isDark
+              ? 'bg-slate-900 border-slate-700 text-slate-100'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
+          <span className="text-[11px] opacity-70">Edge Label:</span>
+          <input
+            autoFocus
+            value={editingEdgeDraft}
+            data-testid={`mindmap-edge-label-input-${editingEdgeId}`}
+            onChange={(e) => setEditingEdgeDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') setEditingEdgeId(null);
+            }}
+            className="text-xs px-1.5 py-0.5 rounded border border-cyan-500 bg-transparent outline-none w-36"
+          />
+          <button
+            type="submit"
+            className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
+          >
+            Save
+          </button>
+        </form>
+      )}
+
+      {/* Selected Inner Node / Multi-Sibling / Edge / Boundary / Summary Quick Controls */}
+      {doc.mode === 'editing' &&
+        (selectedInnerNodeIds.size > 0 ||
+          selectedSingleEdge ||
+          selectedSingleBoundary ||
+          selectedSingleSummary) && (
+        <div
+          data-testid={`mindmap-inner-actionbar-${currentMindMapId}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute top-2 right-2 z-30 flex items-center gap-1 px-2 py-1 rounded-xl border shadow-lg ${
+            isDark
+              ? 'bg-slate-900/95 border-slate-700 text-slate-200'
+              : 'bg-white/95 border-slate-200 text-slate-800'
+          }`}
+        >
+          {canCreateSummary && (
+            <button
+              type="button"
+              data-testid="mindmap-action-add-summary"
+              onClick={() => {
+                const sid = addMindMapSummary(
+                  mindmapPath,
+                  Array.from(selectedInnerNodeIds)
+                );
+                if (sid) {
+                  setActiveMindMapSelection({
+                    mindmapPath: [...mindmapPath],
+                    nodeIds: [],
+                    edgeIds: [],
+                    summaryIds: [sid],
+                    boundaryIds: [],
+                    editingItemId: null,
+                  });
+                }
+              }}
+              className="px-2 py-0.5 rounded bg-purple-500/20 text-purple-400 hover:bg-purple-500/30 text-[10px] font-semibold cursor-pointer"
+            >
+              + Summary
+            </button>
+          )}
+          {canCreateBoundary && (
+            <button
+              type="button"
+              data-testid="mindmap-action-add-boundary"
+              onClick={() => {
+                const bid = addMindMapBoundary(
+                  mindmapPath,
+                  Array.from(selectedInnerNodeIds)
+                );
+                if (bid) {
+                  setActiveMindMapSelection({
+                    mindmapPath: [...mindmapPath],
+                    nodeIds: [],
+                    edgeIds: [],
+                    summaryIds: [],
+                    boundaryIds: [bid],
+                    editingItemId: null,
+                  });
+                }
+              }}
+              className="px-2 py-0.5 rounded bg-indigo-500/20 text-indigo-400 hover:bg-indigo-500/30 text-[10px] font-semibold cursor-pointer"
+            >
+              + Boundary
+            </button>
+          )}
+          {selectedSingleBoundary && (
+            <>
+              {MINDMAP_INNER_COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.label}
+                  type="button"
+                  title={`Boundary Style: ${sw.label}`}
+                  onClick={() =>
+                    updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
+                      style: {
+                        backgroundColor:
+                          sw.bg === 'transparent' ? 'transparent' : `${sw.bg}22`,
+                        borderColor:
+                          sw.border === 'transparent' ? '#6366f1' : sw.border,
+                        borderStyle: 'dashed',
+                      },
+                    })
+                  }
+                  style={{
+                    backgroundColor: sw.bg,
+                    borderColor: sw.border === 'transparent' ? '#94a3b8' : sw.border,
+                  }}
+                  className="w-4 h-4 rounded border cursor-pointer hover:scale-110 transition"
+                />
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingBoundaryId(selectedSingleBoundary.id);
+                  setEditingBoundaryDraft(selectedSingleBoundary.title || '');
+                }}
+                className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
+              >
+                Title
+              </button>
+              <button
+                type="button"
+                title="Delete Boundary"
+                data-testid="mindmap-boundary-delete"
+                onClick={() =>
+                  deleteMindMapSelection(mindmapPath, {
+                    boundaryIds: [selectedSingleBoundary.id],
+                  })
+                }
+                className="p-1 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+          {selectedSingleSummary && (
+            <button
+              type="button"
+              title="Delete Summary"
+              data-testid="mindmap-summary-delete"
+              onClick={() =>
+                deleteMindMapSelection(mindmapPath, {
+                  summaryIds: [selectedSingleSummary.id],
+                })
+              }
+              className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-semibold cursor-pointer flex items-center gap-1"
+            >
+              <Trash2 className="w-3 h-3" />
+              <span>Delete Summary</span>
+            </button>
+          )}
+          {selectedSingleNode && (
+            <>
+              {MINDMAP_INNER_COLOR_SWATCHES.slice(0, 6).map((sw) => (
+                <button
+                  key={sw.label}
+                  type="button"
+                  title={`Style: ${sw.label}`}
+                  onClick={() =>
+                    updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                      data: {
+                        backgroundColor: sw.bg,
+                        borderColor: sw.border,
+                        color: sw.color,
+                        mindMapStyleOverrides: Array.from(
+                          new Set([
+                            ...(selectedSingleNode.data.mindMapStyleOverrides || []),
+                            'backgroundColor',
+                            'borderColor',
+                            'color',
+                          ])
+                        ),
+                      },
+                    })
+                  }
+                  style={{ backgroundColor: sw.bg, borderColor: sw.border }}
+                  className="w-4 h-4 rounded border cursor-pointer hover:scale-110 transition"
+                />
+              ))}
+              {selectedSingleNode.type === 'shape' && (
+                <div className="relative">
+                  <button
+                    type="button"
+                    title="Change Node Shape"
+                    data-testid={`mindmap-inner-shape-btn-${currentMindMapId}`}
+                    onClick={() => setShowInnerShapePicker((p) => !p)}
+                    className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer capitalize"
+                  >
+                    {selectedSingleNode.data.shapeType || 'rounded'}
+                  </button>
+                  {showInnerShapePicker && (
+                    <div
+                      data-mindmap-transient="true"
+                      className={`absolute top-full right-0 mt-1 p-1.5 w-36 rounded-xl border shadow-xl grid grid-cols-2 gap-1 z-50 ${
+                        isDark
+                          ? 'bg-slate-900 border-slate-700 text-slate-200'
+                          : 'bg-white border-slate-200 text-slate-800'
+                      }`}
+                    >
+                      {MINDMAP_SHAPE_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.shape}
+                          type="button"
+                          onClick={() => {
+                            updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                              data: { shapeType: opt.shape },
+                            });
+                            setShowInnerShapePicker(false);
+                          }}
+                          className={`px-1.5 py-1 rounded text-[10px] text-left cursor-pointer ${
+                            (selectedSingleNode.data.shapeType || 'rounded') === opt.shape
+                              ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                              : 'hover:bg-slate-500/15'
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {(selectedSingleNode.type === 'shape' || selectedSingleNode.type === 'text') && (
+                <>
+                  <button
+                    type="button"
+                    title="Decrease Font Size"
+                    onClick={() =>
+                      updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                        data: { fontSize: Math.max(10, (selectedSingleNode.data.fontSize ?? 14) - 2) },
+                      })
+                    }
+                    className="px-1 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
+                  >
+                    A-
+                  </button>
+                  <button
+                    type="button"
+                    title="Increase Font Size"
+                    onClick={() =>
+                      updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                        data: { fontSize: Math.min(28, (selectedSingleNode.data.fontSize ?? 14) + 2) },
+                      })
+                    }
+                    className="px-1 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
+                  >
+                    A+
+                  </button>
+                  <button
+                    type="button"
+                    title="Toggle Dashed Border"
+                    onClick={() =>
+                      updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                        data: {
+                          borderStyle:
+                            selectedSingleNode.data.borderStyle === 'dashed' ? 'solid' : 'dashed',
+                        },
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
+                      selectedSingleNode.data.borderStyle === 'dashed'
+                        ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                        : 'hover:bg-slate-500/20'
+                    }`}
+                  >
+                    Dash
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                title={selectedSingleNode.locked || selectedSingleNode.data.locked ? 'Unlock Node' : 'Lock Node'}
+                data-testid={`mindmap-inner-lock-${selectedSingleNode.id}`}
+                onClick={() => {
+                  const nextLocked = !(selectedSingleNode.locked || selectedSingleNode.data.locked);
+                  updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                    locked: nextLocked,
+                    data: { locked: nextLocked },
+                  });
+                }}
+                className={`p-1 rounded cursor-pointer ${
+                  selectedSingleNode.locked || selectedSingleNode.data.locked
+                    ? 'bg-amber-500/20 text-amber-400'
+                    : 'hover:bg-slate-500/20'
+                }`}
+              >
+                {selectedSingleNode.locked || selectedSingleNode.data.locked ? (
+                  <Lock className="w-3.5 h-3.5" />
+                ) : (
+                  <Unlock className="w-3.5 h-3.5" />
+                )}
+              </button>
+            </>
+          )}
+          {selectedInnerNodeIds.size > 0 && (
+            <button
+              type="button"
+              title="Delete Selected"
+              data-testid={`mindmap-inner-delete-${currentMindMapId}`}
+              onClick={() =>
+                deleteMindMapSelection(mindmapPath, {
+                  nodeIds: Array.from(selectedInnerNodeIds),
+                })
+              }
+              className="p-1 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+            </button>
+          )}
+
+          {selectedSingleEdge && (
+            <>
+              {(['smoothstep', 'bezier', 'straight'] as EdgeRoutingType[]).map((rt) => (
+                <button
+                  key={rt}
+                  type="button"
+                  onClick={() =>
+                    updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                      type: rt,
+                      data: { routingType: rt },
+                    })
+                  }
+                  className={`px-1.5 py-0.5 rounded text-[10px] capitalize cursor-pointer ${
+                    (selectedSingleEdge.data?.routingType || 'smoothstep') === rt
+                      ? 'bg-cyan-500 text-slate-950 font-semibold'
+                      : 'hover:bg-slate-500/20'
+                  }`}
+                >
+                  {rt}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() =>
+                  updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                    data: { arrowEnd: selectedSingleEdge.data?.arrowEnd === false },
+                  })
+                }
+                className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
+              >
+                Arrow
+              </button>
+              <button
+                type="button"
+                title="Delete Edge"
+                onClick={() =>
+                  deleteMindMapSelection(mindmapPath, {
+                    edgeIds: Array.from(selectedInnerEdgeIds),
+                  })
+                }
+                className="p-1 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* MindMap Internal Multi-Type Creation Toolbar */}
+      {showInnerToolbar && (
+        <div
+          data-testid={`mindmap-inner-toolbar-${currentMindMapId}`}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2 py-1 rounded-xl border shadow-lg backdrop-blur-md ${
+            isDark
+              ? 'bg-slate-900/90 border-slate-700 text-slate-200'
+              : 'bg-white/95 border-slate-200 text-slate-700'
+          }`}
+        >
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              handleImportImageFiles(e.target.files);
+              e.target.value = '';
+            }}
+          />
+          <input
+            ref={replaceImageInputRef}
+            type="file"
+            accept="image/*"
+            className="hidden"
+            onChange={(e) => {
+              if (replaceImageTargetId) {
+                handleReplaceImageFile(replaceImageTargetId, e.target.files);
+                setReplaceImageTargetId(null);
+              }
+              e.target.value = '';
+            }}
+          />
+
+          <button
+            type="button"
+            title="Select"
+            onClick={() => {
+              setInnerTool('select');
+              setConnectorSourceId(null);
+            }}
+            data-testid={`mindmap-tool-select-${currentMindMapId}`}
+            className={`p-1.5 rounded-lg cursor-pointer transition ${
+              innerTool === 'select' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <MousePointer2 className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            title="Add Text (click canvas or double-click icon)"
+            onClick={() => setInnerTool('text')}
+            onDoubleClick={() =>
+              spawnToolObjectAtWorld('text', { x: 220, y: 120 })
+            }
+            data-testid={`mindmap-tool-text-${currentMindMapId}`}
+            className={`p-1.5 rounded-lg cursor-pointer transition ${
+              innerTool === 'text' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <Type className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              title="Add Shape"
+              onClick={() => {
+                setInnerTool('shape');
+                setShowShapeMenu((p) => !p);
+              }}
+              onDoubleClick={() =>
+                spawnToolObjectAtWorld('shape', { x: 240, y: 140 })
+              }
+              data-testid={`mindmap-tool-shape-${currentMindMapId}`}
+              className={`p-1.5 rounded-lg cursor-pointer transition ${
+                innerTool === 'shape' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+              }`}
+            >
+              <Square className="w-3.5 h-3.5" />
+            </button>
+            {showShapeMenu && (
+              <div
+                data-mindmap-transient="true"
+                className={`absolute bottom-full left-0 mb-1.5 p-1.5 w-36 rounded-xl border shadow-xl grid grid-cols-2 gap-1 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 text-slate-200'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                {MINDMAP_SHAPE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.shape}
+                    type="button"
+                    onClick={() => {
+                      setSelectedInnerShape(opt.shape);
+                      setInnerTool('shape');
+                      setShowShapeMenu(false);
+                    }}
+                    className={`px-1.5 py-1 rounded text-[10px] text-left cursor-pointer ${
+                      selectedInnerShape === opt.shape
+                        ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                        : 'hover:bg-slate-500/15'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            title="Connector (click source then target node)"
+            onClick={() => {
+              setInnerTool((p) => (p === 'connect' ? 'select' : 'connect'));
+              setConnectorSourceId(null);
+            }}
+            data-testid={`mindmap-tool-connect-${currentMindMapId}`}
+            className={`p-1.5 rounded-lg cursor-pointer transition ${
+              innerTool === 'connect' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <Spline className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            title="Upload Image File"
+            onClick={() => imageInputRef.current?.click()}
+            data-testid={`mindmap-tool-image-file-${currentMindMapId}`}
+            className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer transition"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              title="Insert Image URL"
+              onClick={() => setShowUrlPrompt((p) => !p)}
+              data-testid={`mindmap-tool-image-url-${currentMindMapId}`}
+              className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer transition"
+            >
+              <Link2 className="w-3.5 h-3.5" />
+            </button>
+            {showUrlPrompt && (
+              <form
+                data-mindmap-transient="true"
+                onSubmit={handleSubmitImageUrl}
+                className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 p-1.5 rounded-xl border shadow-xl flex items-center gap-1 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700'
+                    : 'bg-white border-slate-200'
+                }`}
+              >
+                <input
+                  autoFocus
+                  value={imageUrlDraft}
+                  onChange={(e) => setImageUrlDraft(e.target.value)}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setShowUrlPrompt(false);
+                    }
+                  }}
+                  placeholder="https://..."
+                  className="w-36 px-2 py-0.5 rounded border border-slate-500/40 bg-transparent text-[11px] outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[10px] font-semibold cursor-pointer"
+                >
+                  Add
+                </button>
+              </form>
+            )}
+          </div>
+
+          <button
+            type="button"
+            title="Nested Diagram"
+            onClick={() => setInnerTool('diagram')}
+            onDoubleClick={() =>
+              spawnToolObjectAtWorld('diagram', { x: 260, y: 160 })
+            }
+            data-testid={`mindmap-tool-diagram-${currentMindMapId}`}
+            className={`p-1.5 rounded-lg cursor-pointer transition ${
+              innerTool === 'diagram' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <Workflow className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            title="Nested MindMap"
+            onClick={() => setInnerTool('mindmap')}
+            onDoubleClick={() =>
+              spawnToolObjectAtWorld('mindmap', { x: 300, y: 180 })
+            }
+            data-testid={`mindmap-tool-mindmap-${currentMindMapId}`}
+            className={`p-1.5 rounded-lg cursor-pointer transition ${
+              innerTool === 'mindmap' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+            }`}
+          >
+            <RadialMindMapIcon className="w-3.5 h-3.5" />
+          </button>
+
+          <button
+            type="button"
+            title="Add Root Topic"
+            onClick={() => {
+              const rect = viewportRef.current?.getBoundingClientRect();
+              const wp = rect
+                ? clientPointToMindMapWorld(
+                    rect.left + rect.width * 0.5,
+                    rect.top + rect.height * 0.72,
+                    rect,
+                    frameWidth,
+                    frameHeight,
+                    doc.viewport
+                  )
+                : { x: 180, y: 240 };
+              const rid = addMindMapInnerNode(mindmapPath, {
+                type: 'shape',
+                position: { x: Math.round(wp.x - 78), y: Math.round(wp.y - 24) },
+                label: 'New Root',
+                isFloating: true,
+                isMindMapRoot: true,
+                isMainRoot: false,
+              });
+              if (rid) selectInnerNode(rid);
+            }}
+            data-testid={`mindmap-tool-add-root-${currentMindMapId}`}
+            className="px-2 py-1 rounded-lg text-[10px] font-semibold bg-indigo-500/15 text-indigo-400 hover:bg-indigo-500/25 cursor-pointer transition"
+          >
+            + Root
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const HEADER_HEIGHT = 34;
+
+export interface MindMapContainerBoxProps {
+  node: NeuroNode;
+  mindmapPath: string[];
+  isOuterSelected: boolean;
+  isDark: boolean;
+  onResizeMouseDown: (e: React.MouseEvent, dir: ResizeDirection) => void;
+  showPageActionBar?: boolean;
+  onSelectSelf?: () => void;
+}
+
+export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
+  node,
+  mindmapPath,
+  isOuterSelected,
+  isDark,
+  onResizeMouseDown,
+  showPageActionBar = false,
+  onSelectSelf,
+}) => {
+  const id = node.id;
+  const data = node.data || ({} as NeuroNodeData);
+  const doc: MindMapDocument =
+    data.mindmap || createDefaultMindMapDocument({ isDark });
+
+  const setMindMapMode = useProjectStore((s) => s.setMindMapMode);
+  const setMindMapAutoLayout = useProjectStore((s) => s.setMindMapAutoLayout);
+  const setMindMapViewport = useProjectStore((s) => s.setMindMapViewport);
+  const setMindMapTheme = useProjectStore((s) => s.setMindMapTheme);
+  const focusMainRootInMindMap = useProjectStore((s) => s.focusMainRootInMindMap);
+  const setFocusedMindMapId = useProjectStore((s) => s.setFocusedMindMapId);
+  const setActiveMindMapSelection = useProjectStore((s) => s.setActiveMindMapSelection);
+  const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
+  const updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const updateMindMapDocument = useProjectStore((s) => s.updateMindMapDocument);
+  const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
+  const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
+  const activeMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
+  const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
+
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [showThemeMenu, setShowThemeMenu] = useState(false);
+  const [titleDraft, setTitleDraft] = useState(data.title || data.label || 'Untitled');
+  const titleInputRef = useRef<HTMLInputElement>(null);
+
+  const editingActive = isEditingTitle || isEditingStore;
+
+  useEffect(() => {
+    if (!editingActive) {
+      setTitleDraft(data.title || data.label || 'Untitled');
+    }
+  }, [data.title, data.label, editingActive]);
+
+  useEffect(() => {
+    if (editingActive && titleInputRef.current) {
+      titleInputRef.current.focus({ preventScroll: true });
+      titleInputRef.current.select();
+    }
+  }, [editingActive]);
+
+  useEffect(() => {
+    const onDismiss = () => setShowThemeMenu(false);
+    window.addEventListener('creative-neuro:mindmap-dismiss-transient', onDismiss);
+    return () => {
+      window.removeEventListener('creative-neuro:mindmap-dismiss-transient', onDismiss);
+    };
+  }, []);
+
+  const W = node.width ?? node.measured?.width ?? (mindmapPath.length > 1 ? 380 : 520);
+  const H = node.height ?? node.measured?.height ?? (mindmapPath.length > 1 ? 260 : 340);
+  const viewportHeight = Math.max(80, H - HEADER_HEIGHT);
+
+  const surface = resolveMindMapSurfaceStyle(data, isDark ? 'dark' : 'light');
+  const isLocked = Boolean(node.locked || data.locked);
+  const hasInnerSelection = Boolean(
+    activeMindMapSelection &&
+      activeMindMapSelection.mindmapPath.join('::') === mindmapPath.join('::') &&
+      (activeMindMapSelection.nodeIds.length > 0 ||
+        activeMindMapSelection.edgeIds.length > 0 ||
+        activeMindMapSelection.summaryIds.length > 0 ||
+        activeMindMapSelection.boundaryIds.length > 0)
+  );
+
+  const commitTitle = () => {
+    if (!editingActive) return;
+    const trimmed = titleDraft.trim() || 'Untitled';
+    setIsEditingTitle(false);
+    if (isEditingStore) {
+      setEditingNodeId(null);
+    }
+    if (mindmapPath.length === 1) {
+      updateNodeData(id, { title: trimmed, label: trimmed });
+    } else {
+      updateMindMapDocument(mindmapPath.slice(0, -1), (parentDoc) => ({
+        ...parentDoc,
+        nodes: parentDoc.nodes.map((n) =>
+          n.id === id
+            ? { ...n, data: { ...n.data, title: trimmed, label: trimmed } }
+            : n
+        ),
+      }));
+    }
+  };
+
+  const handleHeaderMouseDown = () => {
+    if (onSelectSelf) {
+      onSelectSelf();
+    } else if (mindmapPath.length === 1) {
+      setActiveMindMapSelection(null);
+      if (useProjectStore.getState().selectionFilter.diagram ?? true) {
+        setSelectedNodes([id]);
+      }
+    }
+  };
+
+  const handleFitView = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const fitVp = computeMindMapViewportForFit(doc.nodes, W, viewportHeight, 24);
+    setMindMapViewport(mindmapPath, fitVp);
+  };
+
+  const handleToggleMode = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setMindMapMode(mindmapPath, doc.mode === 'reading' ? 'editing' : 'reading');
+  };
+
+  const handleBackToMain = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    focusMainRootInMindMap(mindmapPath, W, viewportHeight);
+  };
+
+  const handleEnterFocus = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    setFocusedMindMapId(id, mindmapPath);
+  };
+
+  return (
+    <div
+      data-testid={`mindmap-node-${id}`}
+      data-mindmap-container="true"
+      data-mode={doc.mode}
+      data-transparent={surface.isTransparent ? 'true' : 'false'}
+      style={{
+        width: W,
+        height: H,
+        backgroundColor: surface.backgroundColor,
+        ...(isOuterSelected || surface.hasCustomBorder
+          ? { borderColor: isOuterSelected ? '#06b6d4' : surface.borderColor }
+          : {}),
+        borderWidth: isOuterSelected ? Math.max(1.5, surface.borderWidth) : surface.borderWidth,
+        borderStyle: surface.borderStyle,
+        opacity: data.opacity ?? data.style?.opacity ?? 1,
+      }}
+      className={`group relative rounded-2xl flex flex-col overflow-visible transition-shadow pointer-events-auto ${
+        isOuterSelected
+          ? 'ring-2 ring-cyan-400/70 shadow-lg shadow-cyan-500/10'
+          : surface.isTransparent
+          ? 'border-transparent hover:border-slate-400/40'
+          : 'shadow-sm'
+      }`}
+    >
+      <ResizeHandles
+        isSelected={isOuterSelected}
+        testIdPrefix="mindmap"
+        onResizeMouseDown={onResizeMouseDown}
+        disabled={isLocked}
+      />
+
+      {showPageActionBar &&
+        isOuterSelected &&
+        selectedNodeCount <= 1 &&
+        !hasInnerSelection && <NodeFloatingActionBar nodeId={id} />}
+
+      <div
+        data-testid={`mindmap-header-${id}`}
+        onMouseDown={handleHeaderMouseDown}
+        className={`mindmap-drag-handle h-[34px] shrink-0 px-2.5 flex items-center justify-between gap-2 rounded-t-2xl cursor-grab active:cursor-grabbing transition-opacity ${
+          surface.isTransparent && !isOuterSelected
+            ? 'opacity-85 group-hover:opacity-100'
+            : 'opacity-100'
+        } ${
+          isDark
+            ? surface.isTransparent
+              ? 'bg-slate-900/45 text-slate-200 backdrop-blur-[2px]'
+              : 'bg-slate-900/70 border-b border-slate-700/60 text-slate-100'
+            : surface.isTransparent
+            ? 'bg-white/60 text-slate-800 backdrop-blur-[2px]'
+            : 'bg-slate-50/85 border-b border-slate-200/80 text-slate-800'
+        }`}
+      >
+        <div
+          className="flex items-center gap-1.5 min-w-0 flex-1"
+          onDoubleClick={(e) => {
+            e.stopPropagation();
+            if (!isLocked) {
+              setIsEditingTitle(true);
+            }
+          }}
+        >
+          <span
+            className="w-2 h-2 rounded-full bg-indigo-500 shrink-0"
+            aria-hidden="true"
+          />
+          {editingActive ? (
+            <input
+              ref={titleInputRef}
+              value={titleDraft}
+              onMouseDown={(e) => e.stopPropagation()}
+              onDoubleClick={(e) => e.stopPropagation()}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={commitTitle}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') commitTitle();
+                if (e.key === 'Escape') {
+                  setIsEditingTitle(false);
+                  if (isEditingStore) setEditingNodeId(null);
+                }
+              }}
+              data-testid={`mindmap-title-input-${id}`}
+              className={`nodrag nopan w-full text-xs font-semibold px-1.5 py-0.5 rounded border outline-none ${
+                isDark
+                  ? 'bg-slate-950 border-cyan-500 text-white'
+                  : 'bg-white border-cyan-500 text-slate-900'
+              }`}
+            />
+          ) : (
+            <span
+              data-testid={`mindmap-title-${id}`}
+              className="text-xs font-semibold truncate"
+            >
+              {data.title || data.label || 'Untitled'}
+            </span>
+          )}
+        </div>
+
+        <div className="nodrag nopan flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMindMapAutoLayout(mindmapPath, !doc.autoLayout);
+            }}
+            data-testid={`mindmap-autolayout-toggle-${id}`}
+            title={doc.autoLayout ? 'Auto Layout: ON' : 'Auto Layout: OFF'}
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition ${
+              doc.autoLayout
+                ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/40'
+                : isDark
+                ? 'hover:bg-slate-800 text-slate-400'
+                : 'hover:bg-slate-200/80 text-slate-500'
+            }`}
+          >
+            <LayoutGrid className="w-3 h-3" />
+            <span>Auto</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleMode}
+            data-testid={`mindmap-mode-toggle-${id}`}
+            title={
+              doc.mode === 'reading'
+                ? 'Reading Mode (Click to switch to Editing)'
+                : 'Editing Mode (Click to switch to Reading)'
+            }
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition ${
+              doc.mode === 'reading'
+                ? 'bg-amber-500/20 text-amber-500 border border-amber-500/40'
+                : isDark
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-slate-200/80 text-slate-600'
+            }`}
+          >
+            {doc.mode === 'reading' ? (
+              <>
+                <BookOpen className="w-3 h-3" />
+                <span>Reading</span>
+              </>
+            ) : (
+              <>
+                <Edit3 className="w-3 h-3" />
+                <span>Edit</span>
+              </>
+            )}
+          </button>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setShowThemeMenu((p) => !p);
+              }}
+              data-testid={`mindmap-theme-toggle-${id}`}
+              title="MindMap Multi-Level Theme"
+              className={`p-1 rounded cursor-pointer transition ${
+                isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-200/80 text-slate-600'
+              }`}
+            >
+              <Palette className="w-3 h-3" />
+            </button>
+            {showThemeMenu && (
+              <div
+                data-mindmap-transient="true"
+                className="absolute right-0 top-full mt-1 z-50"
+              >
+                <MindMapThemeMenu
+                  doc={doc}
+                  isDark={isDark}
+                  onSelectTheme={(theme) => setMindMapTheme(mindmapPath, theme)}
+                  onClose={() => setShowThemeMenu(false)}
+                />
+              </div>
+            )}
+          </div>
+
+          {doc.mainRootId && (
+            <button
+              type="button"
+              onClick={handleBackToMain}
+              data-testid={`mindmap-back-to-main-${id}`}
+              title="Back to Main"
+              className={`p-1 rounded cursor-pointer transition ${
+                isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-200/80 text-slate-600'
+              }`}
+            >
+              <Crosshair className="w-3 h-3" />
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={handleFitView}
+            data-testid={`mindmap-fit-${id}`}
+            title="Fit MindMap Content"
+            className={`p-1 rounded cursor-pointer transition ${
+              isDark
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-slate-200/80 text-slate-600'
+            }`}
+          >
+            <Scan className="w-3 h-3" />
+          </button>
+
+          <button
+            type="button"
+            onClick={handleEnterFocus}
+            data-testid={`mindmap-focus-${id}`}
+            title="Focus Editing"
+            className={`p-1 rounded cursor-pointer transition ${
+              isDark
+                ? 'hover:bg-indigo-500/25 text-indigo-400'
+                : 'hover:bg-indigo-100 text-indigo-600'
+            }`}
+          >
+            <Maximize2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+
+      <div className="nodrag nopan flex-1 min-h-0 overflow-hidden rounded-b-2xl">
+        <MindMapViewportCanvas
+          mindmapPath={mindmapPath}
+          doc={doc}
+          frameWidth={W}
+          frameHeight={viewportHeight}
+          isDark={isDark}
+          isOuterSelected={isOuterSelected}
+        />
+      </div>
+    </div>
+  );
+};

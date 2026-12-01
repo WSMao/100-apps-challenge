@@ -1,0 +1,279 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { useProjectStore } from '../src/store/useProjectStore.ts';
+import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
+import { createStandaloneMindMapPayload } from '../src/engine/index.ts';
+
+describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inheritance & Auto Layout Toggle', () => {
+  beforeEach(() => {
+    useProjectStore.getState().resetToSeed();
+    useProjectStore.temporal.getState().clear();
+  });
+
+  it('creates child with Tab, sibling with Enter, enters append-edit on Space, navigates with Arrow keys, and exits edit with Esc', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+
+    store.setSelectedNodes([mmId]);
+    store.setActiveMindMapSelection({
+      mindmapPath: [mmId],
+      nodeIds: [mainId],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+
+    // Tab -> adds child under Main and selects child
+    expect(handleGlobalKeyDown({ key: 'Tab', preventDefault: () => {} })).toBe(true);
+    let doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.nodes.length).toBe(2);
+    const child1Id = useProjectStore.getState().activeMindMapSelection!.nodeIds[0];
+    expect(child1Id).not.toBe(mainId);
+    expect(
+      doc.edges.some(
+        (e) => e.source === mainId && e.target === child1Id && e.data?.edgeKind === 'branch'
+      )
+    ).toBe(true);
+
+    // Single Enter on inner child -> adds sibling sharing Main (NOT Focus Mode!)
+    expect(handleGlobalKeyDown({ key: 'Enter', preventDefault: () => {} })).toBe(true);
+    expect(useProjectStore.getState().focusedMindMapId).toBeNull();
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.nodes.length).toBe(3);
+    const child2Id = useProjectStore.getState().activeMindMapSelection!.nodeIds[0];
+    expect(child2Id).not.toBe(child1Id);
+    expect(
+      doc.edges.some(
+        (e) => e.source === mainId && e.target === child2Id && e.data?.edgeKind === 'branch'
+      )
+    ).toBe(true);
+
+    // ArrowLeft from child -> navigates back to parent Main; ArrowRight -> goes to child
+    expect(handleGlobalKeyDown({ key: 'ArrowLeft', preventDefault: () => {} })).toBe(true);
+    expect(useProjectStore.getState().activeMindMapSelection!.nodeIds).toEqual([mainId]);
+
+    expect(handleGlobalKeyDown({ key: 'ArrowRight', preventDefault: () => {} })).toBe(true);
+    expect([child1Id, child2Id]).toContain(
+      useProjectStore.getState().activeMindMapSelection!.nodeIds[0]
+    );
+
+    // Space -> enters inline editing preserving text (editingItemId set)
+    expect(handleGlobalKeyDown({ key: ' ', preventDefault: () => {} })).toBe(true);
+    expect(useProjectStore.getState().activeMindMapSelection!.editingItemId).toBeTruthy();
+    expect(useProjectStore.getState().activeMindMapSelection!.editingInitialValue).toBe(' ');
+
+    // Esc -> exits editing item without clearing selection or entering/leaving Page unexpectedly
+    expect(handleGlobalKeyDown({ key: 'Escape', preventDefault: () => {} })).toBe(true);
+    expect(useProjectStore.getState().activeMindMapSelection!.editingItemId).toBeNull();
+    expect(useProjectStore.getState().activeMindMapSelection!.editingInitialValue).toBeNull();
+  });
+
+  it('toggles Auto Layout and inherits per-node Layout changes across descendants via store actions', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+
+    const aId = store.addMindMapInnerNode([mmId], {
+      type: 'shape',
+      position: { x: 300, y: 120 },
+      parentId: mainId,
+      label: 'A',
+    })!;
+    const a1Id = store.addMindMapInnerNode([mmId], {
+      type: 'shape',
+      position: { x: 500, y: 120 },
+      parentId: aId,
+      label: 'A1',
+    })!;
+
+    store.setMindMapNodeLayout([mmId], aId, 'top-to-bottom');
+    let doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    const nodeA = doc.nodes.find((n) => n.id === aId)!;
+    const nodeA1 = doc.nodes.find((n) => n.id === a1Id)!;
+    expect(nodeA.data.mindMapLayout).toBe('top-to-bottom');
+    expect(nodeA1.data.mindMapLayout).toBe('top-to-bottom');
+    expect(nodeA1.position.y).toBeGreaterThan(nodeA.position.y);
+
+    // Collapse / Expand via store action
+    store.toggleMindMapNodeCollapse([mmId], aId);
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.nodes.find((n) => n.id === a1Id)?.hidden).toBe(true);
+
+    store.toggleMindMapNodeCollapse([mmId], aId);
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.nodes.find((n) => n.id === a1Id)?.hidden).toBe(false);
+
+    // Toggle Auto Layout OFF & verify manual moves are NOT overwritten
+    store.setMindMapAutoLayout([mmId], false);
+    expect(useProjectStore.getState().nodes[mmId].data.mindmap!.autoLayout).toBe(false);
+    store.updateMindMapInnerNode([mmId], a1Id, { position: { x: 999, y: 777 } });
+    expect(
+      useProjectStore.getState().nodes[mmId].data.mindmap!.nodes.find((n) => n.id === a1Id)!.position
+    ).toEqual({ x: 999, y: 777 });
+  });
+
+  it('nudges inner MindMap nodes on Cmd+Arrow without moving outer Page container, supports Direct Type-to-Edit, and handles Focus Mode fallback', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 100, y: 120 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const c1 = store.addMindMapChild([mmId], mainId, 'Child 1')!;
+
+    store.setSelectedNodes([mmId]);
+    store.setActiveMindMapSelection({
+      mindmapPath: [mmId],
+      nodeIds: [c1],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+
+    const outerPosBefore = { ...useProjectStore.getState().nodes[mmId].position };
+    const innerPosBefore = {
+      ...useProjectStore.getState().nodes[mmId].data.mindmap!.nodes.find((n) => n.id === c1)!.position,
+    };
+
+    // Cmd + Shift + ArrowRight nudges inner node +10px without moving outer container!
+    expect(
+      handleGlobalKeyDown({
+        key: 'ArrowRight',
+        metaKey: true,
+        shiftKey: true,
+        preventDefault: () => {},
+      })
+    ).toBe(true);
+    expect(useProjectStore.getState().nodes[mmId].position).toEqual(outerPosBefore);
+    expect(
+      useProjectStore.getState().nodes[mmId].data.mindmap!.nodes.find((n) => n.id === c1)!.position
+    ).toEqual({ x: innerPosBefore.x + 10, y: innerPosBefore.y });
+
+    // Direct Type-to-Edit: typing printable char 'z' starts inline edit with editingInitialValue = 'z'
+    expect(handleGlobalKeyDown({ key: 'z', preventDefault: () => {} })).toBe(true);
+    expect(useProjectStore.getState().activeMindMapSelection!.editingItemId).toBe(c1);
+    expect(useProjectStore.getState().activeMindMapSelection!.editingInitialValue).toBe('z');
+
+    // Focus Mode opened with NO inner node selected: Cmd+Arrow must NOT nudge outer container; Tab falls back to mainRootId!
+    store.setActiveMindMapSelection(null);
+    store.setFocusedMindMapId(mmId, [mmId]);
+    expect(
+      handleGlobalKeyDown({
+        key: 'ArrowDown',
+        metaKey: true,
+        preventDefault: () => {},
+      })
+    ).toBe(false);
+    expect(useProjectStore.getState().nodes[mmId].position).toEqual(outerPosBefore);
+
+    expect(handleGlobalKeyDown({ key: 'Tab', preventDefault: () => {} })).toBe(true);
+    expect(useProjectStore.getState().nodes[mmId].data.mindmap!.nodes.length).toBe(3);
+  });
+
+  it('ignores F2 and Shift+Enter when standalone mindmap, diagram, or image container is selected on Page', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    store.setSelectedNodes([mmId]);
+    store.setActiveMindMapSelection(null);
+
+    expect(handleGlobalKeyDown({ key: 'F2', preventDefault: () => {} })).toBe(false);
+    expect(useProjectStore.getState().editingNodeId).toBeNull();
+
+    expect(handleGlobalKeyDown({ key: 'Enter', shiftKey: true, preventDefault: () => {} })).toBe(false);
+    expect(useProjectStore.getState().editingNodeId).toBeNull();
+  });
+
+  it('ignores Direct Type-to-Edit on image, diagram, and mindmap Page containers', () => {
+    const store = useProjectStore.getState();
+    const imgId = store.addNode({
+      type: 'image',
+      position: { x: 120, y: 120 },
+      width: 240,
+      height: 160,
+      data: { label: 'Image Node', imageUrl: 'data:image/png;base64,iVBORw0KGgo=' },
+    });
+    store.setSelectedNodes([imgId]);
+    store.setActiveMindMapSelection(null);
+
+    expect(handleGlobalKeyDown({ key: ' ', preventDefault: () => {} })).toBe(false);
+    expect(useProjectStore.getState().editingNodeId).toBeNull();
+
+    expect(handleGlobalKeyDown({ key: 'a', preventDefault: () => {} })).toBe(false);
+    expect(useProjectStore.getState().editingNodeId).toBeNull();
+  });
+
+  it('isolates nested MindMap focus selection from parent MindMap and preserves activeMindMapSelection behind nested Diagram Focus', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const nestedId = store.addMindMapInnerNode([mmId], {
+      type: 'mindmap',
+      position: { x: 360, y: 120 },
+      width: 280,
+      height: 165,
+      label: 'Nested Map',
+    })!;
+    const diagId = store.addMindMapInnerNode([mmId], {
+      type: 'diagram',
+      position: { x: 360, y: 320 },
+      width: 260,
+      height: 160,
+      label: 'Nested Flow',
+    })!;
+
+    // Selecting nestedId in parent MindMap and opening Focus Mode on nestedId clears stale parent selection
+    store.setActiveMindMapSelection({
+      mindmapPath: [mmId],
+      nodeIds: [nestedId],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+    store.setFocusedMindMapId(nestedId, [mmId, nestedId]);
+    expect(useProjectStore.getState().activeMindMapSelection).toBeNull();
+
+    // Even if a stale [mmId] selection somehow lingers while focused on [mmId, nestedId], Delete must NOT delete nestedId from parent,
+    // and Tab must add a child inside nestedId rather than parent mmId.
+    useProjectStore.setState((state) => {
+      state.activeMindMapSelection = {
+        mindmapPath: [mmId],
+        nodeIds: [nestedId],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      };
+    });
+    const parentCountBefore = useProjectStore.getState().nodes[mmId].data.mindmap!.nodes.length;
+    handleGlobalKeyDown({ key: 'Delete', preventDefault: () => {} });
+    expect(
+      useProjectStore.getState().nodes[mmId].data.mindmap!.nodes.some((n) => n.id === nestedId)
+    ).toBe(true);
+
+    expect(handleGlobalKeyDown({ key: 'Tab', preventDefault: () => {} })).toBe(true);
+    const parentDocAfter = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(parentDocAfter.nodes.length).toBe(parentCountBefore);
+    const nestedDocAfter = parentDocAfter.nodes.find((n) => n.id === nestedId)!.data.mindmap!;
+    expect(nestedDocAfter.nodes.length).toBe(2);
+    expect(useProjectStore.getState().activeMindMapSelection?.mindmapPath).toEqual([mmId, nestedId]);
+
+    // Opening nested Diagram Focus from parent MindMap keeps activeMindMapSelection intact on Esc
+    store.setFocusedMindMapId(null);
+    store.setActiveMindMapSelection({
+      mindmapPath: [mmId],
+      nodeIds: [diagId],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+    store.setFocusedNestedDiagramTarget({ mindmapPath: [mmId], nodeId: diagId });
+    expect(handleGlobalKeyDown({ key: 'Escape', preventDefault: () => {} })).toBe(false);
+    expect(useProjectStore.getState().activeMindMapSelection?.nodeIds).toEqual([diagId]);
+    expect(useProjectStore.getState().activeMindMapSelection?.mindmapPath).toEqual([mmId]);
+
+    // Sanity check mainId still exists
+    expect(parentDocAfter.nodes.some((n) => n.id === mainId)).toBe(true);
+  });
+});

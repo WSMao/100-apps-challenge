@@ -1,0 +1,2509 @@
+/**
+ * Creative-Neuro Algorithmic Subsystem - Standalone MindMap Document Engine
+ * Layer 2 Zero-DOM Pure TypeScript Engine
+ */
+
+import type {
+  EdgeRoutingType,
+  MindMapBoundary,
+  MindMapDocument,
+  MindMapLayoutDirection,
+  MindMapSummary,
+  MindMapThemeConfig,
+  MindMapThemeLevelStyle,
+  MindMapViewport,
+  NeuroEdge,
+  NeuroEdgeData,
+  NeuroNode,
+  NeuroNodeData,
+  NeuroNodeType,
+  NodeStyle,
+  Point,
+  ShapeType,
+} from '../../types/index.ts';
+
+export const DEFAULT_MINDMAP_THEME: MindMapThemeConfig = {
+  level1: {
+    backgroundColor: '#4f46e5',
+    borderColor: '#4338ca',
+    color: '#ffffff',
+    borderWidth: 2,
+  },
+  level2: {
+    backgroundColor: '#e0f2fe',
+    borderColor: '#0284c7',
+    color: '#0c4a6e',
+    borderWidth: 1.5,
+  },
+  level3Plus: {
+    backgroundColor: '#ffffff',
+    borderColor: '#94a3b8',
+    color: '#0f172a',
+    borderWidth: 1.5,
+  },
+};
+
+export const MINDMAP_THEME_PRESETS: Array<{
+  id: string;
+  name: string;
+  theme: MindMapThemeConfig;
+}> = [
+  {
+    id: 'indigo',
+    name: 'Classic Indigo',
+    theme: DEFAULT_MINDMAP_THEME,
+  },
+  {
+    id: 'teal',
+    name: 'Ocean Teal',
+    theme: {
+      level1: { backgroundColor: '#0f766e', borderColor: '#115e59', color: '#ffffff', borderWidth: 2 },
+      level2: { backgroundColor: '#ccfbf1', borderColor: '#0d9488', color: '#134e4a', borderWidth: 1.5 },
+      level3Plus: { backgroundColor: '#f0fdfa', borderColor: '#5eead4', color: '#115e59', borderWidth: 1.5 },
+    },
+  },
+  {
+    id: 'emerald',
+    name: 'Emerald Forest',
+    theme: {
+      level1: { backgroundColor: '#047857', borderColor: '#065f46', color: '#ffffff', borderWidth: 2 },
+      level2: { backgroundColor: '#d1fae5', borderColor: '#10b981', color: '#064e3b', borderWidth: 1.5 },
+      level3Plus: { backgroundColor: '#ecfdf5', borderColor: '#6ee7b7', color: '#065f46', borderWidth: 1.5 },
+    },
+  },
+  {
+    id: 'amber',
+    name: 'Sunset Amber',
+    theme: {
+      level1: { backgroundColor: '#b45309', borderColor: '#92400e', color: '#ffffff', borderWidth: 2 },
+      level2: { backgroundColor: '#fef3c7', borderColor: '#f59e0b', color: '#78350f', borderWidth: 1.5 },
+      level3Plus: { backgroundColor: '#fffbeb', borderColor: '#fcd34d', color: '#92400e', borderWidth: 1.5 },
+    },
+  },
+  {
+    id: 'slate',
+    name: 'Midnight Slate',
+    theme: {
+      level1: { backgroundColor: '#334155', borderColor: '#06b6d4', color: '#f8fafc', borderWidth: 2 },
+      level2: { backgroundColor: '#1e293b', borderColor: '#38bdf8', color: '#e2e8f0', borderWidth: 1.5 },
+      level3Plus: { backgroundColor: '#0f172a', borderColor: '#475569', color: '#cbd5e1', borderWidth: 1.5 },
+    },
+  },
+];
+
+export function createDefaultMindMapTheme(isDark = false): MindMapThemeConfig {
+  if (!isDark) {
+    return {
+      level1: { ...DEFAULT_MINDMAP_THEME.level1 },
+      level2: { ...DEFAULT_MINDMAP_THEME.level2 },
+      level3Plus: { ...DEFAULT_MINDMAP_THEME.level3Plus },
+    };
+  }
+  return {
+    level1: {
+      backgroundColor: '#4f46e5',
+      borderColor: '#6366f1',
+      color: '#ffffff',
+      borderWidth: 2,
+    },
+    level2: {
+      backgroundColor: '#0f172a',
+      borderColor: '#0284c7',
+      color: '#e0f2fe',
+      borderWidth: 1.5,
+    },
+    level3Plus: {
+      backgroundColor: '#1e293b',
+      borderColor: '#475569',
+      color: '#f1f5f9',
+      borderWidth: 1.5,
+    },
+  };
+}
+
+export function getThemeStyleForLevel(
+  theme: MindMapThemeConfig,
+  depth: number
+): MindMapThemeLevelStyle {
+  if (depth <= 0) return theme.level1;
+  if (depth === 1) return theme.level2;
+  return theme.level3Plus;
+}
+
+export function normalizeMindMapLayoutDirection(
+  dir?: string
+): MindMapLayoutDirection {
+  if (dir === 'right' || dir === 'left-to-right') return 'left-to-right';
+  if (dir === 'left' || dir === 'right-to-left') return 'right-to-left';
+  if (dir === 'down' || dir === 'top-to-bottom') return 'top-to-bottom';
+  if (dir === 'up' || dir === 'bottom-to-top') return 'bottom-to-top';
+  if (dir === 'radial') return 'radial';
+  return 'left-to-right';
+}
+
+export function createDefaultMindMapDocument(
+  options: { isDark?: boolean; initialLabel?: string } = {}
+): MindMapDocument {
+  const theme = createDefaultMindMapTheme(options.isDark);
+  const rootId = `mm_root_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const rootNode: NeuroNode = {
+    id: rootId,
+    type: 'shape',
+    position: { x: 80, y: 120 },
+    width: 170,
+    height: 54,
+    locked: false,
+    data: {
+      label: options.initialLabel || 'Main Topic',
+      shapeType: 'pill',
+      locked: false,
+      isMindMapRoot: true,
+      isMainRoot: true,
+      mindMapLayout: 'left-to-right',
+      backgroundColor: theme.level1.backgroundColor,
+      borderColor: theme.level1.borderColor,
+      color: theme.level1.color,
+      borderWidth: theme.level1.borderWidth ?? 2,
+      fontSize: 15,
+      fontWeight: 'bold',
+      textAlign: 'center',
+    },
+  };
+
+  return {
+    nodes: [rootNode],
+    edges: [],
+    summaries: [],
+    boundaries: [],
+    mainRootId: rootId,
+    autoLayout: true,
+    defaultLayout: 'left-to-right',
+    mode: 'editing',
+    viewport: { x: 0, y: 0, zoom: 1 },
+    theme,
+    mermaidCode: `mindmap\n  root((${rootNode.data.label}))`,
+    mermaidSyncEnabled: false,
+    mermaidRawMode: false,
+  };
+}
+
+export function createStandaloneMindMapPayload(
+  position: Point,
+  isDark = false
+) {
+  const doc = createDefaultMindMapDocument({ isDark });
+  return {
+    type: 'mindmap' as const,
+    position,
+    width: 520,
+    height: 340,
+    locked: false,
+    data: {
+      label: 'Untitled',
+      title: 'Untitled',
+      locked: false,
+      backgroundColor: 'transparent',
+      borderColor: 'transparent',
+      mindmap: doc,
+    },
+  };
+}
+
+export function computeMindMapViewportForFit(
+  nodes: NeuroNode[],
+  frameWidth: number,
+  frameHeight: number,
+  padding = 28
+): MindMapViewport {
+  const safeW = Math.max(120, frameWidth);
+  const safeH = Math.max(80, frameHeight);
+  const visibleNodes = nodes.filter((n) => !n.hidden);
+
+  if (visibleNodes.length === 0) {
+    return { x: 0, y: 0, zoom: 1 };
+  }
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const n of visibleNodes) {
+    const w = n.width ?? n.measured?.width ?? 160;
+    const h = n.height ?? n.measured?.height ?? 52;
+    minX = Math.min(minX, n.position.x);
+    minY = Math.min(minY, n.position.y);
+    maxX = Math.max(maxX, n.position.x + w);
+    maxY = Math.max(maxY, n.position.y + h);
+  }
+
+  const contentW = Math.max(1, maxX - minX);
+  const contentH = Math.max(1, maxY - minY);
+  const availW = Math.max(40, safeW - padding * 2);
+  const availH = Math.max(40, safeH - padding * 2);
+
+  const rawZoom = Math.min(availW / contentW, availH / contentH, 1.5);
+  const zoom = Math.max(0.15, Math.min(2.5, Number(rawZoom.toFixed(4))));
+
+  const x = (safeW - contentW * zoom) / 2 - minX * zoom;
+  const y = (safeH - contentH * zoom) / 2 - minY * zoom;
+
+  return { x, y, zoom };
+}
+
+export function computeMindMapViewportToCenterNode(
+  nodes: NeuroNode[],
+  nodeId: string,
+  frameWidth: number,
+  frameHeight: number,
+  currentZoom = 1
+): MindMapViewport {
+  const target = nodes.find((n) => n.id === nodeId);
+  if (!target) {
+    return { x: 0, y: 0, zoom: currentZoom };
+  }
+  const zoom = Math.max(0.15, Math.min(2.5, currentZoom));
+  const w = target.width ?? target.measured?.width ?? 160;
+  const h = target.height ?? target.measured?.height ?? 52;
+  const cx = target.position.x + w / 2;
+  const cy = target.position.y + h / 2;
+
+  return {
+    x: frameWidth / 2 - cx * zoom,
+    y: frameHeight / 2 - cy * zoom,
+    zoom,
+  };
+}
+
+export interface MindMapWheelEventInput {
+  deltaX: number;
+  deltaY: number;
+  deltaMode?: number;
+  shiftKey: boolean;
+  metaKey: boolean;
+  ctrlKey: boolean;
+  pointerX: number;
+  pointerY: number;
+}
+
+export function computeMindMapWheelViewport(
+  viewport: MindMapViewport,
+  input: MindMapWheelEventInput
+): MindMapViewport {
+  const unitScale = input.deltaMode === 1 ? 16 : input.deltaMode === 2 ? 100 : 1;
+  const dx = input.deltaX * unitScale;
+  const dy = input.deltaY * unitScale;
+
+  // 1. Shift + vertical wheel (or Shift + horizontal converted by OS) -> horizontal scroll
+  if (input.shiftKey) {
+    const scrollDelta = dy !== 0 ? dy : dx;
+    if (scrollDelta === 0) return viewport;
+    return {
+      ...viewport,
+      x: viewport.x - scrollDelta * 0.6,
+    };
+  }
+
+  // 2. Cmd/Ctrl + wheel (trackpad pinch) OR pure side-wheel (deltaX !== 0 && deltaY === 0) -> zoom
+  const isPinchZoom = input.metaKey || input.ctrlKey;
+  const isSideWheelZoom = !isPinchZoom && dx !== 0 && Math.abs(dy) === 0;
+  if (isPinchZoom || isSideWheelZoom) {
+    const zoomDelta = dy !== 0 ? dy : dx;
+    if (zoomDelta === 0) return viewport;
+    const factor = Math.exp(-zoomDelta * 0.002);
+    const nextZoom = Math.min(2.5, Math.max(0.15, viewport.zoom * factor));
+    const ratio = nextZoom / viewport.zoom;
+    return {
+      x: input.pointerX - (input.pointerX - viewport.x) * ratio,
+      y: input.pointerY - (input.pointerY - viewport.y) * ratio,
+      zoom: nextZoom,
+    };
+  }
+
+  // 3. Vertical wheel -> vertical scroll (plus any diagonal deltaX)
+  if (dy !== 0 || dx !== 0) {
+    return {
+      ...viewport,
+      x: viewport.x - dx * 0.6,
+      y: viewport.y - dy * 0.6,
+    };
+  }
+
+  return viewport;
+}
+
+export function hasMindMapContentOverflow(
+  nodes: NeuroNode[],
+  viewport: MindMapViewport,
+  frameWidth: number,
+  frameHeight: number
+): boolean {
+  const visible = nodes.filter((n) => !n.hidden);
+  if (visible.length === 0) return false;
+  for (const n of visible) {
+    const w = n.width ?? n.measured?.width ?? 160;
+    const h = n.height ?? n.measured?.height ?? 52;
+    const left = n.position.x * viewport.zoom + viewport.x;
+    const top = n.position.y * viewport.zoom + viewport.y;
+    const right = (n.position.x + w) * viewport.zoom + viewport.x;
+    const bottom = (n.position.y + h) * viewport.zoom + viewport.y;
+    if (left < 0 || top < 0 || right > frameWidth || bottom > frameHeight) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export interface ResolvedMindMapPath {
+  rootPageNode: NeuroNode;
+  targetNode: NeuroNode;
+  doc: MindMapDocument;
+}
+
+export function resolveMindMapByPath(
+  nodes: Record<string, NeuroNode>,
+  mindmapPath: string[]
+): ResolvedMindMapPath | null {
+  if (!Array.isArray(mindmapPath) || mindmapPath.length === 0) return null;
+  const rootPageNode = nodes[mindmapPath[0]];
+  if (!rootPageNode || rootPageNode.type !== 'mindmap' || !rootPageNode.data?.mindmap) {
+    return null;
+  }
+  let currentNode: NeuroNode = rootPageNode;
+  let currentDoc: MindMapDocument = rootPageNode.data.mindmap;
+  for (let i = 1; i < mindmapPath.length; i++) {
+    const child = currentDoc.nodes.find((n) => n.id === mindmapPath[i]);
+    if (!child || child.type !== 'mindmap' || !child.data?.mindmap) {
+      return null;
+    }
+    currentNode = child;
+    currentDoc = child.data.mindmap;
+  }
+  return {
+    rootPageNode,
+    targetNode: currentNode,
+    doc: currentDoc,
+  };
+}
+
+export interface ViewportRectLike {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+export function clientPointToMindMapWorld(
+  clientX: number,
+  clientY: number,
+  viewportRect: ViewportRectLike,
+  frameWidth: number,
+  frameHeight: number,
+  viewport: MindMapViewport
+): Point {
+  const scaleX =
+    frameWidth > 0 && viewportRect.width > 0 ? viewportRect.width / frameWidth : 1;
+  const scaleY =
+    frameHeight > 0 && viewportRect.height > 0 ? viewportRect.height / frameHeight : 1;
+  const localX = (clientX - viewportRect.left) / (scaleX || 1);
+  const localY = (clientY - viewportRect.top) / (scaleY || 1);
+  const z = viewport.zoom || 1;
+  return {
+    x: (localX - viewport.x) / z,
+    y: (localY - viewport.y) / z,
+  };
+}
+
+export function getBranchEdges(doc: MindMapDocument): NeuroEdge[] {
+  return doc.edges.filter((e) => (e.data?.edgeKind || 'branch') !== 'connector');
+}
+
+export function getNodeDepthInMindMap(
+  doc: MindMapDocument,
+  nodeId: string
+): number {
+  const parentMap = new Map<string, string>();
+  for (const e of getBranchEdges(doc)) {
+    if (!parentMap.has(e.target)) {
+      parentMap.set(e.target, e.source);
+    }
+  }
+  let depth = 0;
+  let curr: string | undefined = nodeId;
+  const seen = new Set<string>();
+  while (curr && parentMap.has(curr) && !seen.has(curr)) {
+    seen.add(curr);
+    curr = parentMap.get(curr);
+    depth += 1;
+  }
+  return depth;
+}
+
+export interface AddMindMapInnerNodeOptions {
+  id?: string;
+  type?: NeuroNodeType;
+  shapeType?: ShapeType;
+  position: Point;
+  width?: number;
+  height?: number;
+  label?: string;
+  parentId?: string;
+  isFloating?: boolean;
+  isMindMapRoot?: boolean;
+  isMainRoot?: boolean;
+  isDark?: boolean;
+  data?: Partial<NeuroNodeData>;
+}
+
+export function addNodeToMindMapDocument(
+  doc: MindMapDocument,
+  options: AddMindMapInnerNodeOptions
+): { doc: MindMapDocument; nodeId: string; edgeId?: string } {
+  const resolvedType: NeuroNodeType = options.type || 'shape';
+  const isDark = Boolean(options.isDark);
+  const nodeId =
+    options.id ||
+    `mm_n_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+
+  const parentNode = options.parentId
+    ? doc.nodes.find((n) => n.id === options.parentId)
+    : undefined;
+
+  const isRootNode = Boolean(
+    options.isFloating || options.isMindMapRoot || options.isMainRoot
+  );
+  const depth = parentNode
+    ? getNodeDepthInMindMap(doc, parentNode.id) + 1
+    : 0;
+  const levelStyle = getThemeStyleForLevel(doc.theme, depth);
+
+  const isText = resolvedType === 'text';
+  const isImage = resolvedType === 'image';
+  const isDiagram = resolvedType === 'diagram';
+  const isMindMap = resolvedType === 'mindmap';
+
+  const defaultW = isMindMap
+    ? 380
+    : isDiagram
+    ? 300
+    : isImage
+    ? 220
+    : isText
+    ? 170
+    : 156;
+  const defaultH = isMindMap
+    ? 260
+    : isDiagram
+    ? 220
+    : isImage
+    ? 160
+    : isText
+    ? 44
+    : options.shapeType === 'diamond'
+    ? 76
+    : 48;
+
+  const defaultLabel =
+    options.label ??
+    options.data?.label ??
+    (isText
+      ? 'Type text here...'
+      : isImage
+      ? 'Image'
+      : isDiagram
+      ? 'Nested Diagram'
+      : isMindMap
+      ? 'Nested MindMap'
+      : options.isFloating
+      ? 'Floating Topic'
+      : isRootNode
+      ? 'Topic'
+      : 'Subtopic');
+
+  const resolvedBg =
+    options.data?.backgroundColor ??
+    (doc.themeCustomized
+      ? levelStyle.backgroundColor
+      : isText || isImage || isMindMap
+      ? 'transparent'
+      : isDiagram
+      ? isDark
+        ? '#0f172a'
+        : '#ffffff'
+      : levelStyle.backgroundColor);
+
+  const resolvedBorder =
+    options.data?.borderColor ??
+    (doc.themeCustomized
+      ? levelStyle.borderColor
+      : isText || isImage || isMindMap
+      ? 'transparent'
+      : isDiagram
+      ? isDark
+        ? '#334155'
+        : '#cbd5e1'
+      : levelStyle.borderColor);
+
+  const resolvedTextColor =
+    options.data?.color ??
+    (doc.themeCustomized
+      ? levelStyle.color
+      : isText || isDiagram
+      ? isDark
+        ? '#f8fafc'
+        : '#0f172a'
+      : levelStyle.color);
+
+  const resolvedLayout =
+    options.data?.mindMapLayout ??
+    parentNode?.data?.mindMapLayout ??
+    doc.defaultLayout ??
+    'left-to-right';
+
+  const newNodeData: NeuroNodeData = {
+    ...options.data,
+    label: defaultLabel,
+    ...(isDiagram
+      ? {
+          title: options.data?.title || defaultLabel,
+          diagramKind: options.data?.diagramKind || 'flowchart',
+          diagramMode: 'embedded',
+          diagramOrientation: options.data?.diagramOrientation || 'TB',
+          mermaidCode:
+            options.data?.mermaidCode ||
+            'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
+        }
+      : {}),
+    ...(isMindMap
+      ? {
+          title: options.data?.title || defaultLabel,
+          mindmap:
+            options.data?.mindmap ||
+            createDefaultMindMapDocument({ isDark, initialLabel: defaultLabel }),
+        }
+      : {}),
+    shapeType:
+      options.shapeType ||
+      options.data?.shapeType ||
+      (isText || isImage || isDiagram || isMindMap
+        ? undefined
+        : isRootNode
+        ? 'pill'
+        : 'rounded'),
+    isMindMapRoot: isRootNode,
+    isMainRoot: Boolean(options.isMainRoot),
+    isFloating: Boolean(options.isFloating),
+    mindMapLayout: resolvedLayout,
+    backgroundColor: resolvedBg,
+    borderColor: resolvedBorder,
+    borderWidth:
+      options.data?.borderWidth ??
+      (doc.themeCustomized
+        ? levelStyle.borderWidth ?? 1.5
+        : isText || isImage || isMindMap
+        ? 0
+        : levelStyle.borderWidth ?? 1.5),
+    color: resolvedTextColor,
+    fontSize: options.data?.fontSize ?? (depth === 0 ? 15 : 13),
+    fontWeight: options.data?.fontWeight ?? (depth === 0 ? 'bold' : 'normal'),
+    textAlign: options.data?.textAlign ?? (isText ? 'left' : 'center'),
+  };
+
+  const newNode: NeuroNode = {
+    id: nodeId,
+    type: resolvedType,
+    position: { ...options.position },
+    width: options.width ?? defaultW,
+    height: options.height ?? defaultH,
+    locked: false,
+    data: newNodeData,
+  };
+
+  let nextEdges = doc.edges;
+  let edgeId: string | undefined;
+  if (parentNode) {
+    edgeId = `mm_e_${parentNode.id}_${nodeId}_${Math.random().toString(36).slice(2, 6)}`;
+    const branchEdge: NeuroEdge = {
+      id: edgeId,
+      source: parentNode.id,
+      target: nodeId,
+      type: 'bezier',
+      data: {
+        edgeKind: 'branch',
+        routingType: 'bezier',
+        arrowEnd: false,
+      },
+    };
+    nextEdges = [...doc.edges, branchEdge];
+  }
+
+  return {
+    nodeId,
+    edgeId,
+    doc: {
+      ...doc,
+      nodes: [...doc.nodes, newNode],
+      edges: nextEdges,
+    },
+  };
+}
+
+export interface AddMindMapConnectorParams {
+  source: string;
+  target: string;
+  sourceHandle?: string;
+  targetHandle?: string;
+  routingType?: EdgeRoutingType;
+  label?: string;
+  data?: Partial<NeuroEdgeData>;
+}
+
+export function addConnectorToMindMapDocument(
+  doc: MindMapDocument,
+  params: AddMindMapConnectorParams
+): { doc: MindMapDocument; edgeId: string } | null {
+  if (!params.source || !params.target || params.source === params.target) {
+    return null;
+  }
+  const hasSource =
+    doc.nodes.some((n) => n.id === params.source) ||
+    doc.boundaries.some((b) => b.id === params.source);
+  const hasTarget =
+    doc.nodes.some((n) => n.id === params.target) ||
+    doc.boundaries.some((b) => b.id === params.target);
+  if (!hasSource || !hasTarget) return null;
+
+  const edgeId = `mm_conn_${params.source}_${params.target}_${Math.random().toString(36).slice(2, 6)}`;
+  const routing = params.routingType || 'smoothstep';
+  const newEdge: NeuroEdge = {
+    id: edgeId,
+    source: params.source,
+    target: params.target,
+    sourceHandle: params.sourceHandle,
+    targetHandle: params.targetHandle,
+    type: routing,
+    label: params.label,
+    data: {
+      arrowEnd: true,
+      jumpArc: false,
+      ...params.data,
+      label: params.label ?? params.data?.label,
+      routingType: routing,
+      edgeKind: 'connector',
+    },
+  };
+
+  return {
+    edgeId,
+    doc: {
+      ...doc,
+      edges: [...doc.edges, newEdge],
+    },
+  };
+}
+
+export function updateNodeInMindMapDocument(
+  doc: MindMapDocument,
+  nodeId: string,
+  patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> }
+): MindMapDocument {
+  let changed = false;
+  const nextNodes = doc.nodes.map((n) => {
+    if (n.id !== nodeId) return n;
+    changed = true;
+    return {
+      ...n,
+      ...patch,
+      position: patch.position ? { ...patch.position } : n.position,
+      data: patch.data ? { ...n.data, ...patch.data } : n.data,
+    };
+  });
+  return changed ? { ...doc, nodes: nextNodes } : doc;
+}
+
+export function updateEdgeInMindMapDocument(
+  doc: MindMapDocument,
+  edgeId: string,
+  patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+): MindMapDocument {
+  let changed = false;
+  const nextEdges = doc.edges.map((e) => {
+    if (e.id !== edgeId) return e;
+    changed = true;
+    return {
+      ...e,
+      ...patch,
+      data: patch.data ? { ...e.data, ...patch.data } : e.data,
+    };
+  });
+  return changed ? { ...doc, edges: nextEdges } : doc;
+}
+
+export function deleteSelectionFromMindMapDocument(
+  doc: MindMapDocument,
+  selection: {
+    nodeIds?: string[];
+    edgeIds?: string[];
+    summaryIds?: string[];
+    boundaryIds?: string[];
+    deleteSubtree?: boolean;
+  }
+): MindMapDocument {
+  const nodeIdSet = new Set(selection.nodeIds || []);
+  if (selection.deleteSubtree) {
+    for (const nid of [...nodeIdSet]) {
+      for (const subId of getMindMapSubtreeIds(doc, nid, true)) {
+        nodeIdSet.add(subId);
+      }
+    }
+  }
+  const edgeIdSet = new Set(selection.edgeIds || []);
+  const summaryIdSet = new Set(selection.summaryIds || []);
+  const boundaryIdSet = new Set(selection.boundaryIds || []);
+
+  // Deleting a Summary entry removes its summaryNodeId too, and deleting a summaryNode removes its Summary entry
+  for (const s of doc.summaries) {
+    if (summaryIdSet.has(s.id) && s.summaryNodeId) {
+      nodeIdSet.add(s.summaryNodeId);
+    }
+    if (s.summaryNodeId && nodeIdSet.has(s.summaryNodeId)) {
+      summaryIdSet.add(s.id);
+    }
+  }
+
+  const nextNodes = doc.nodes.filter((n) => !nodeIdSet.has(n.id));
+  const nextEdges = doc.edges.filter(
+    (e) =>
+      !edgeIdSet.has(e.id) &&
+      !nodeIdSet.has(e.source) &&
+      !nodeIdSet.has(e.target) &&
+      !boundaryIdSet.has(e.source) &&
+      !boundaryIdSet.has(e.target)
+  );
+  const nextSummaries = doc.summaries
+    .filter((s) => !summaryIdSet.has(s.id))
+    .map((s) => ({
+      ...s,
+      siblingIds: s.siblingIds.filter((sid) => !nodeIdSet.has(sid)),
+    }))
+    .filter((s) => s.siblingIds.length >= 2);
+
+  const nextBoundaries = doc.boundaries
+    .filter((b) => !boundaryIdSet.has(b.id))
+    .map((b) => ({
+      ...b,
+      siblingIds: b.siblingIds.filter((sid) => !nodeIdSet.has(sid)),
+    }))
+    .filter((b) => b.siblingIds.length >= 1);
+
+  let nextMainRootId = doc.mainRootId;
+  if (nextMainRootId && nodeIdSet.has(nextMainRootId)) {
+    const fallback =
+      nextNodes.find((n) => n.data.isMindMapRoot) || nextNodes[0] || null;
+    nextMainRootId = fallback ? fallback.id : null;
+  }
+
+  const resDoc: MindMapDocument = {
+    ...doc,
+    nodes: nextNodes.map((n) =>
+      n.id === nextMainRootId
+        ? { ...n, data: { ...n.data, isMainRoot: true, isMindMapRoot: true } }
+        : n
+    ),
+    edges: nextEdges,
+    summaries: nextSummaries,
+    boundaries: nextBoundaries,
+    mainRootId: nextMainRootId,
+  };
+  return resDoc.autoLayout ? layoutMindMapDocument(resDoc) : resDoc;
+}
+
+// ============================================================================
+// Ticket #64: Tree Hierarchy, 5 Inheritable Layouts, Collapse/Expand & Drag
+// ============================================================================
+
+export function getMindMapParentId(
+  doc: MindMapDocument,
+  nodeId: string
+): string | null {
+  for (const e of getBranchEdges(doc)) {
+    if (e.target === nodeId) {
+      return e.source;
+    }
+  }
+  return null;
+}
+
+export function getMindMapChildrenIds(
+  doc: MindMapDocument,
+  nodeId: string
+): string[] {
+  const res: string[] = [];
+  for (const e of getBranchEdges(doc)) {
+    if (e.source === nodeId) {
+      res.push(e.target);
+    }
+  }
+  return res;
+}
+
+export function getMindMapSubtreeIds(
+  doc: MindMapDocument,
+  rootId: string,
+  includeSelf = true
+): string[] {
+  const childrenMap = new Map<string, string[]>();
+  for (const e of getBranchEdges(doc)) {
+    const arr = childrenMap.get(e.source) || [];
+    arr.push(e.target);
+    childrenMap.set(e.source, arr);
+  }
+  const visited = new Set<string>();
+  const result: string[] = [];
+  const dfs = (curr: string) => {
+    if (visited.has(curr)) return;
+    visited.add(curr);
+    if (curr !== rootId || includeSelf) {
+      result.push(curr);
+    }
+    const kids = childrenMap.get(curr) || [];
+    for (const k of kids) {
+      dfs(k);
+    }
+  };
+  dfs(rootId);
+  return result;
+}
+
+export function getMindMapDescendantCount(
+  doc: MindMapDocument,
+  nodeId: string
+): number {
+  return getMindMapSubtreeIds(doc, nodeId, false).length;
+}
+
+function isInnerNodeLocked(node: NeuroNode): boolean {
+  return Boolean(node.locked || node.data?.locked);
+}
+
+function getEffectiveDirectionForNode(
+  node: NeuroNode,
+  defaultLayout: MindMapLayoutDirection,
+  radialWingSide?: 'left-to-right' | 'right-to-left'
+): MindMapLayoutDirection {
+  const raw = normalizeMindMapLayoutDirection(
+    node.data.mindMapLayout || defaultLayout
+  );
+  if (raw === 'radial' && radialWingSide) {
+    return radialWingSide;
+  }
+  return raw;
+}
+
+interface SubtreeBox {
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+}
+
+interface SubtreeLayoutCalc {
+  offsets: Map<string, Point>;
+  bbox: SubtreeBox;
+}
+
+const MM_H_GAP = 56;
+const MM_V_GAP = 46;
+const MM_SIBLING_V_GAP = 20;
+const MM_SIBLING_H_GAP = 24;
+
+export function layoutMindMapDocument(
+  doc: MindMapDocument,
+  options: { force?: boolean } = {}
+): MindMapDocument {
+  if (!options.force && !doc.autoLayout) {
+    return doc;
+  }
+
+  const nodeMap = new Map<string, NeuroNode>();
+  for (const n of doc.nodes) {
+    nodeMap.set(n.id, n);
+  }
+
+  const branchEdges = getBranchEdges(doc);
+  const childrenMap = new Map<string, string[]>();
+  const hasIncoming = new Set<string>();
+  for (const e of branchEdges) {
+    if (!nodeMap.has(e.source) || !nodeMap.has(e.target)) continue;
+    hasIncoming.add(e.target);
+    const list = childrenMap.get(e.source) || [];
+    list.push(e.target);
+    childrenMap.set(e.source, list);
+  }
+
+  const roots = doc.nodes.filter(
+    (n) => !n.hidden && !n.data.isSummaryNode && !hasIncoming.has(n.id)
+  );
+
+  const visitedLayout = new Set<string>();
+
+  const computeSubtree = (
+    uId: string,
+    radialWingSide?: 'left-to-right' | 'right-to-left'
+  ): SubtreeLayoutCalc => {
+    const u = nodeMap.get(uId)!;
+    const uw = u.width ?? u.measured?.width ?? 156;
+    const uh = u.height ?? u.measured?.height ?? 48;
+
+    const offsets = new Map<string, Point>();
+    offsets.set(uId, { x: 0, y: 0 });
+    visitedLayout.add(uId);
+
+    const visibleKids = (childrenMap.get(uId) || []).filter((cid) => {
+      const child = nodeMap.get(cid);
+      return Boolean(child && !child.hidden && !visitedLayout.has(cid));
+    });
+
+    if (visibleKids.length === 0 || u.data.mindMapCollapsed) {
+      return {
+        offsets,
+        bbox: { minX: 0, minY: 0, maxX: uw, maxY: uh },
+      };
+    }
+
+    const dir = getEffectiveDirectionForNode(
+      u,
+      doc.defaultLayout,
+      radialWingSide
+    );
+    const childWingSide = dir === 'radial' ? undefined : radialWingSide;
+
+    const layoutVerticalStack = (
+      kidIds: string[],
+      side: 'left-to-right' | 'right-to-left',
+      wingFallback?: 'left-to-right' | 'right-to-left'
+    ): Array<{ cid: string; calc: SubtreeLayoutCalc; dx: number; dy: number }> => {
+      const calcs = kidIds.map((cid) => ({
+        cid,
+        calc: computeSubtree(cid, wingFallback),
+      }));
+      const totalH =
+        calcs.reduce(
+          (sum, item) => sum + (item.calc.bbox.maxY - item.calc.bbox.minY),
+          0
+        ) +
+        MM_SIBLING_V_GAP * Math.max(0, calcs.length - 1);
+
+      let cursorY = uh / 2 - totalH / 2;
+      const placed: Array<{
+        cid: string;
+        calc: SubtreeLayoutCalc;
+        dx: number;
+        dy: number;
+      }> = [];
+
+      for (const item of calcs) {
+        const boxH = item.calc.bbox.maxY - item.calc.bbox.minY;
+        const dx =
+          side === 'left-to-right'
+            ? uw + MM_H_GAP - item.calc.bbox.minX
+            : -MM_H_GAP - item.calc.bbox.maxX;
+        const dy = cursorY - item.calc.bbox.minY;
+        placed.push({ ...item, dx, dy });
+        cursorY += boxH + MM_SIBLING_V_GAP;
+      }
+      return placed;
+    };
+
+    const layoutHorizontalStack = (
+      kidIds: string[],
+      side: 'top-to-bottom' | 'bottom-to-top',
+      wingFallback?: 'left-to-right' | 'right-to-left'
+    ): Array<{ cid: string; calc: SubtreeLayoutCalc; dx: number; dy: number }> => {
+      const calcs = kidIds.map((cid) => ({
+        cid,
+        calc: computeSubtree(cid, wingFallback),
+      }));
+      const totalW =
+        calcs.reduce(
+          (sum, item) => sum + (item.calc.bbox.maxX - item.calc.bbox.minX),
+          0
+        ) +
+        MM_SIBLING_H_GAP * Math.max(0, calcs.length - 1);
+
+      let cursorX = uw / 2 - totalW / 2;
+      const placed: Array<{
+        cid: string;
+        calc: SubtreeLayoutCalc;
+        dx: number;
+        dy: number;
+      }> = [];
+
+      for (const item of calcs) {
+        const boxW = item.calc.bbox.maxX - item.calc.bbox.minX;
+        const dx = cursorX - item.calc.bbox.minX;
+        const dy =
+          side === 'top-to-bottom'
+            ? uh + MM_V_GAP - item.calc.bbox.minY
+            : -MM_V_GAP - item.calc.bbox.maxY;
+        placed.push({ ...item, dx, dy });
+        cursorX += boxW + MM_SIBLING_H_GAP;
+      }
+      return placed;
+    };
+
+    let placedGroups: Array<{
+      cid: string;
+      calc: SubtreeLayoutCalc;
+      dx: number;
+      dy: number;
+    }> = [];
+
+    if (dir === 'left-to-right') {
+      placedGroups = layoutVerticalStack(visibleKids, 'left-to-right', childWingSide);
+    } else if (dir === 'right-to-left') {
+      placedGroups = layoutVerticalStack(visibleKids, 'right-to-left', childWingSide);
+    } else if (dir === 'top-to-bottom') {
+      placedGroups = layoutHorizontalStack(visibleKids, 'top-to-bottom', childWingSide);
+    } else if (dir === 'bottom-to-top') {
+      placedGroups = layoutHorizontalStack(visibleKids, 'bottom-to-top', childWingSide);
+    } else {
+      // Radial: balance kids between right & left sides around parent
+      const splitIdx = Math.ceil(visibleKids.length / 2);
+      const rightKids = visibleKids.slice(0, splitIdx);
+      const leftKids = visibleKids.slice(splitIdx);
+      placedGroups = [
+        ...layoutVerticalStack(rightKids, 'left-to-right', 'left-to-right'),
+        ...layoutVerticalStack(leftKids, 'right-to-left', 'right-to-left'),
+      ];
+    }
+
+    let minX = 0;
+    let minY = 0;
+    let maxX = uw;
+    let maxY = uh;
+
+    for (const grp of placedGroups) {
+      for (const [subId, pt] of grp.calc.offsets.entries()) {
+        offsets.set(subId, {
+          x: Math.round(pt.x + grp.dx),
+          y: Math.round(pt.y + grp.dy),
+        });
+      }
+      minX = Math.min(minX, grp.calc.bbox.minX + grp.dx);
+      minY = Math.min(minY, grp.calc.bbox.minY + grp.dy);
+      maxX = Math.max(maxX, grp.calc.bbox.maxX + grp.dx);
+      maxY = Math.max(maxY, grp.calc.bbox.maxY + grp.dy);
+    }
+
+    return {
+      offsets,
+      bbox: { minX, minY, maxX, maxY },
+    };
+  };
+
+  const finalPositions = new Map<string, Point>();
+  for (const root of roots) {
+    const kids = childrenMap.get(root.id) || [];
+    if (kids.length === 0 && !root.data.isMindMapRoot) {
+      // Unattached multi-type items keep exact placement
+      finalPositions.set(root.id, { ...root.position });
+      continue;
+    }
+    const calc = computeSubtree(root.id);
+    const anchor = root.position;
+    for (const [nid, localPt] of calc.offsets.entries()) {
+      const targetNode = nodeMap.get(nid);
+      if (targetNode && isInnerNodeLocked(targetNode) && nid !== root.id) {
+        finalPositions.set(nid, { ...targetNode.position });
+      } else {
+        finalPositions.set(nid, {
+          x: Math.round(anchor.x + localPt.x),
+          y: Math.round(anchor.y + localPt.y),
+        });
+      }
+    }
+  }
+
+  const primaryLaidOutDoc: MindMapDocument = {
+    ...doc,
+    nodes: doc.nodes.map((n) => {
+      const pos = finalPositions.get(n.id);
+      return pos ? { ...n, position: pos } : n;
+    }),
+  };
+
+  const syncedSummaryDoc = syncMindMapSummaryNodes(primaryLaidOutDoc);
+
+  // Layout subtrees rooted at Summary Nodes so multi-child branches from Summary never overlap
+  const summaryNodes = syncedSummaryDoc.nodes.filter(
+    (n) => !n.hidden && Boolean(n.data.isSummaryNode)
+  );
+  if (summaryNodes.length === 0) {
+    return syncedSummaryDoc;
+  }
+
+  for (const sn of syncedSummaryDoc.nodes) {
+    nodeMap.set(sn.id, sn);
+  }
+  const summaryChildPositions = new Map<string, Point>();
+  for (const sumNode of summaryNodes) {
+    const sumKids = childrenMap.get(sumNode.id) || [];
+    if (sumKids.length === 0) continue;
+    const calc = computeSubtree(sumNode.id);
+    const anchor = sumNode.position;
+    for (const [nid, localPt] of calc.offsets.entries()) {
+      if (nid === sumNode.id) continue;
+      const targetNode = nodeMap.get(nid);
+      if (targetNode && isInnerNodeLocked(targetNode)) {
+        summaryChildPositions.set(nid, { ...targetNode.position });
+      } else {
+        summaryChildPositions.set(nid, {
+          x: Math.round(anchor.x + localPt.x),
+          y: Math.round(anchor.y + localPt.y),
+        });
+      }
+    }
+  }
+
+  if (summaryChildPositions.size === 0) {
+    return syncedSummaryDoc;
+  }
+
+  return {
+    ...syncedSummaryDoc,
+    nodes: syncedSummaryDoc.nodes.map((n) => {
+      const pos = summaryChildPositions.get(n.id);
+      return pos ? { ...n, position: pos } : n;
+    }),
+  };
+}
+
+function applyThemeColorForDepth(
+  node: NeuroNode,
+  theme: MindMapThemeConfig,
+  depth: number,
+  forceAllTypes = false
+): NeuroNode {
+  if (
+    !forceAllTypes &&
+    (node.type === 'text' ||
+      node.type === 'image' ||
+      node.type === 'diagram' ||
+      node.type === 'mindmap')
+  ) {
+    return node;
+  }
+  const overrides = new Set(node.data.mindMapStyleOverrides || []);
+  const style = getThemeStyleForLevel(theme, depth);
+  const nextData = { ...node.data };
+  if (!overrides.has('backgroundColor')) {
+    nextData.backgroundColor = style.backgroundColor;
+  }
+  if (!overrides.has('borderColor')) {
+    nextData.borderColor = style.borderColor;
+  }
+  if (!overrides.has('color')) {
+    nextData.color = style.color;
+  }
+  if (!overrides.has('borderWidth') && style.borderWidth !== undefined) {
+    nextData.borderWidth = style.borderWidth;
+  }
+  return {
+    ...node,
+    data: nextData,
+  };
+}
+
+export function setMainRootInMindMapDocument(
+  doc: MindMapDocument,
+  rootId: string
+): MindMapDocument {
+  const target = doc.nodes.find((n) => n.id === rootId);
+  if (!target || getMindMapParentId(doc, rootId) !== null || target.data.isSummaryNode) {
+    return doc;
+  }
+  return {
+    ...doc,
+    mainRootId: rootId,
+    nodes: doc.nodes.map((n) => {
+      if (n.id === rootId) {
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            isMainRoot: true,
+            isMindMapRoot: true,
+          },
+        };
+      }
+      if (n.data.isMainRoot) {
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            isMainRoot: false,
+          },
+        };
+      }
+      return n;
+    }),
+  };
+}
+
+export function applyThemeToMindMapDocument(
+  doc: MindMapDocument,
+  theme: MindMapThemeConfig
+): MindMapDocument {
+  const nextTheme: MindMapThemeConfig = {
+    level1: { ...theme.level1 },
+    level2: { ...theme.level2 },
+    level3Plus: { ...theme.level3Plus },
+  };
+  return {
+    ...doc,
+    theme: nextTheme,
+    themeCustomized: true,
+    nodes: doc.nodes.map((n) => {
+      if (n.data.isSummaryNode) return n;
+      const depth = getNodeDepthInMindMap(doc, n.id);
+      return applyThemeColorForDepth(n, nextTheme, depth, true);
+    }),
+  };
+}
+
+export function setNodeLayoutInMindMapDocument(
+  doc: MindMapDocument,
+  nodeId: string,
+  layout: MindMapLayoutDirection
+): MindMapDocument {
+  const targetSubtree = new Set(getMindMapSubtreeIds(doc, nodeId, true));
+  const updated: MindMapDocument = {
+    ...doc,
+    defaultLayout: doc.mainRootId === nodeId ? layout : doc.defaultLayout,
+    nodes: doc.nodes.map((n) =>
+      targetSubtree.has(n.id)
+        ? { ...n, data: { ...n.data, mindMapLayout: layout } }
+        : n
+    ),
+  };
+  return updated.autoLayout ? layoutMindMapDocument(updated) : updated;
+}
+
+export function recomputeCollapseVisibility(
+  doc: MindMapDocument
+): MindMapDocument {
+  const parentMap = new Map<string, string>();
+  for (const e of getBranchEdges(doc)) {
+    if (!parentMap.has(e.target)) {
+      parentMap.set(e.target, e.source);
+    }
+  }
+  const nodeMap = new Map<string, NeuroNode>();
+  for (const n of doc.nodes) {
+    nodeMap.set(n.id, n);
+  }
+
+  const hasCollapsedAncestor = (nid: string): boolean => {
+    let curr = parentMap.get(nid);
+    const seen = new Set<string>();
+    while (curr && !seen.has(curr)) {
+      seen.add(curr);
+      const pNode = nodeMap.get(curr);
+      if (!pNode) break;
+      if (pNode.data.mindMapCollapsed) return true;
+      curr = parentMap.get(curr);
+    }
+    return false;
+  };
+
+  return {
+    ...doc,
+    nodes: doc.nodes.map((n) => ({
+      ...n,
+      hidden: hasCollapsedAncestor(n.id),
+    })),
+  };
+}
+
+export function toggleNodeCollapseInMindMapDocument(
+  doc: MindMapDocument,
+  nodeId: string
+): MindMapDocument {
+  const children = getMindMapChildrenIds(doc, nodeId);
+  if (children.length === 0) return doc;
+
+  const toggled: MindMapDocument = {
+    ...doc,
+    nodes: doc.nodes.map((n) =>
+      n.id === nodeId
+        ? { ...n, data: { ...n.data, mindMapCollapsed: !Boolean(n.data.mindMapCollapsed) } }
+        : n
+    ),
+  };
+
+  const withVisibility = recomputeCollapseVisibility(toggled);
+  return withVisibility.autoLayout
+    ? layoutMindMapDocument(withVisibility)
+    : syncMindMapSummaryNodes(withVisibility);
+}
+
+export function nudgeInnerNodesInMindMapDocument(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  dx: number,
+  dy: number
+): MindMapDocument {
+  if ((dx === 0 && dy === 0) || nodeIds.length === 0) return doc;
+  const targetSet = new Set(nodeIds);
+  let changed = false;
+  const nextNodes = doc.nodes.map((n) => {
+    if (!targetSet.has(n.id) || isInnerNodeLocked(n)) return n;
+    changed = true;
+    return {
+      ...n,
+      position: {
+        x: Math.round(n.position.x + dx),
+        y: Math.round(n.position.y + dy),
+      },
+    };
+  });
+  if (!changed) return doc;
+  return syncMindMapSummaryNodes({
+    ...doc,
+    nodes: nextNodes,
+  });
+}
+
+export function translateMindMapSubtree(
+  doc: MindMapDocument,
+  rootNodeId: string,
+  dx: number,
+  dy: number
+): MindMapDocument {
+  const ids = new Set(getMindMapSubtreeIds(doc, rootNodeId, true));
+  return {
+    ...doc,
+    nodes: doc.nodes.map((n) =>
+      ids.has(n.id)
+        ? {
+            ...n,
+            position: {
+              x: Math.round(n.position.x + dx),
+              y: Math.round(n.position.y + dy),
+            },
+          }
+        : n
+    ),
+  };
+}
+
+export type MindMapDragPreviewKind = 'none' | 'swap' | 'attach' | 'detach';
+
+export interface MindMapDragPreview {
+  kind: MindMapDragPreviewKind;
+  draggedNodeId: string;
+  targetNodeId?: string;
+  insertIndex?: number;
+  previewLine?: { x1: number; y1: number; x2: number; y2: number };
+}
+
+function pointToNodeDistance(pt: Point, node: NeuroNode): number {
+  const w = node.width ?? node.measured?.width ?? 156;
+  const h = node.height ?? node.measured?.height ?? 48;
+  const clampedX = Math.max(node.position.x, Math.min(pt.x, node.position.x + w));
+  const clampedY = Math.max(node.position.y, Math.min(pt.y, node.position.y + h));
+  return Math.hypot(pt.x - clampedX, pt.y - clampedY);
+}
+
+function boxToNodeDistance(
+  pos: Point,
+  w: number,
+  h: number,
+  node: NeuroNode
+): number {
+  const nw = node.width ?? node.measured?.width ?? 156;
+  const nh = node.height ?? node.measured?.height ?? 48;
+  const dx = Math.max(0, node.position.x - (pos.x + w), pos.x - (node.position.x + nw));
+  const dy = Math.max(0, node.position.y - (pos.y + h), pos.y - (node.position.y + nh));
+  return Math.hypot(dx, dy);
+}
+
+export function computeMindMapDragPreview(
+  doc: MindMapDocument,
+  draggedNodeId: string,
+  proposedPosition: Point
+): MindMapDragPreview {
+  const dragged = doc.nodes.find((n) => n.id === draggedNodeId);
+  if (
+    !dragged ||
+    isInnerNodeLocked(dragged) ||
+    draggedNodeId === doc.mainRootId ||
+    dragged.data.isMainRoot
+  ) {
+    return { kind: 'none', draggedNodeId };
+  }
+
+  const dw = dragged.width ?? dragged.measured?.width ?? 156;
+  const dh = dragged.height ?? dragged.measured?.height ?? 48;
+  const draggedCenter = {
+    x: proposedPosition.x + dw / 2,
+    y: proposedPosition.y + dh / 2,
+  };
+  const origCenter = {
+    x: dragged.position.x + dw / 2,
+    y: dragged.position.y + dh / 2,
+  };
+
+  if (Math.hypot(draggedCenter.x - origCenter.x, draggedCenter.y - origCenter.y) < 16) {
+    return { kind: 'none', draggedNodeId };
+  }
+
+  const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+  const parentId = getMindMapParentId(doc, draggedNodeId);
+  const siblings = parentId ? getMindMapChildrenIds(doc, parentId) : [];
+
+  // 1. Sibling swap preview when dragging along sibling axis
+  if (parentId && siblings.length >= 2) {
+    const parent = doc.nodes.find((p) => p.id === parentId);
+    const pLayout = parent?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+    const horizontalSibs = pLayout === 'top-to-bottom' || pLayout === 'bottom-to-top';
+
+    let bestSib: { id: string; dist: number; idx: number; before: boolean } | null = null;
+    for (let i = 0; i < siblings.length; i++) {
+      const sid = siblings[i];
+      if (sid === draggedNodeId) continue;
+      const sib = doc.nodes.find((n) => n.id === sid);
+      if (!sib || sib.hidden) continue;
+      const sw = sib.width ?? sib.measured?.width ?? 156;
+      const sh = sib.height ?? sib.measured?.height ?? 48;
+      const scx = sib.position.x + sw / 2;
+      const scy = sib.position.y + sh / 2;
+
+      if (horizontalSibs) {
+        if (Math.abs(draggedCenter.y - scy) < 56 && Math.abs(draggedCenter.x - scx) < sw / 2 + 44) {
+          const dist = Math.hypot(draggedCenter.x - scx, draggedCenter.y - scy);
+          if (!bestSib || dist < bestSib.dist) {
+            bestSib = { id: sid, dist, idx: i, before: draggedCenter.x <= scx };
+          }
+        }
+      } else {
+        if (Math.abs(draggedCenter.x - scx) < 95 && Math.abs(draggedCenter.y - scy) < sh / 2 + 36) {
+          const dist = Math.hypot(draggedCenter.x - scx, draggedCenter.y - scy);
+          if (!bestSib || dist < bestSib.dist) {
+            bestSib = { id: sid, dist, idx: i, before: draggedCenter.y <= scy };
+          }
+        }
+      }
+    }
+
+    if (bestSib) {
+      const origIdx = siblings.indexOf(draggedNodeId);
+      const rawInsert = bestSib.before ? bestSib.idx : bestSib.idx + 1;
+      const adjusted = origIdx < rawInsert ? rawInsert - 1 : rawInsert;
+      if (adjusted !== origIdx) {
+        return {
+          kind: 'swap',
+          draggedNodeId,
+          targetNodeId: bestSib.id,
+          insertIndex: adjusted,
+        };
+      }
+    }
+  }
+
+  // 2. Attach / Re-parent preview against non-descendant nodes
+  let bestAttach: { node: NeuroNode; score: number } | null = null;
+  for (const cand of doc.nodes) {
+    if (
+      cand.hidden ||
+      subtreeIds.has(cand.id) ||
+      cand.id === parentId ||
+      cand.data.isSummaryNode ||
+      cand.type === 'diagram' ||
+      cand.type === 'mindmap' ||
+      cand.type === 'image'
+    ) {
+      continue;
+    }
+    const cw = cand.width ?? cand.measured?.width ?? 156;
+    const ch = cand.height ?? cand.measured?.height ?? 48;
+    const centerDist = pointToNodeDistance(draggedCenter, cand);
+    const bDist = boxToNodeDistance(proposedPosition, dw, dh, cand);
+    if (centerDist <= 95 || bDist <= 42) {
+      const dy = Math.abs(draggedCenter.y - (cand.position.y + ch / 2));
+      const dx = Math.abs(draggedCenter.x - (cand.position.x + cw / 2));
+      const alignBias = Math.min(dy, dx);
+      const score = bDist * 3 + alignBias + centerDist * 0.25;
+      if (!bestAttach || score < bestAttach.score) {
+        bestAttach = { node: cand, score };
+      }
+    }
+  }
+
+  if (bestAttach) {
+    const cw = bestAttach.node.width ?? bestAttach.node.measured?.width ?? 156;
+    const ch = bestAttach.node.height ?? bestAttach.node.measured?.height ?? 48;
+    return {
+      kind: 'attach',
+      draggedNodeId,
+      targetNodeId: bestAttach.node.id,
+      previewLine: {
+        x1: bestAttach.node.position.x + cw / 2,
+        y1: bestAttach.node.position.y + ch / 2,
+        x2: draggedCenter.x,
+        y2: draggedCenter.y,
+      },
+    };
+  }
+
+  // 3. Detach to Floating Node when dragged far outside existing parent tree
+  if (parentId) {
+    const parent = doc.nodes.find((p) => p.id === parentId);
+    const distFromOrig = Math.hypot(
+      draggedCenter.x - origCenter.x,
+      draggedCenter.y - origCenter.y
+    );
+    const distFromParent = parent ? pointToNodeDistance(draggedCenter, parent) : 999;
+    if (distFromOrig >= 180 && distFromParent >= 150) {
+      return {
+        kind: 'detach',
+        draggedNodeId,
+      };
+    }
+  }
+
+  return { kind: 'none', draggedNodeId };
+}
+
+export function commitMindMapDragDrop(
+  doc: MindMapDocument,
+  draggedNodeId: string,
+  preview: MindMapDragPreview,
+  finalPosition?: Point
+): MindMapDocument {
+  const origNode = doc.nodes.find((n) => n.id === draggedNodeId);
+  if (!origNode || isInnerNodeLocked(origNode)) return doc;
+
+  if (preview.kind === 'none') {
+    const isRoot = getMindMapParentId(doc, draggedNodeId) === null;
+    if (finalPosition && (!doc.autoLayout || isRoot)) {
+      const moved = translateMindMapSubtree(
+        doc,
+        draggedNodeId,
+        finalPosition.x - origNode.position.x,
+        finalPosition.y - origNode.position.y
+      );
+      return doc.autoLayout ? layoutMindMapDocument(moved) : moved;
+    }
+    return doc.autoLayout ? layoutMindMapDocument(doc) : doc;
+  }
+
+  if (preview.kind === 'swap' && typeof preview.insertIndex === 'number') {
+    const parentId = getMindMapParentId(doc, draggedNodeId);
+    if (!parentId) return doc;
+    const parentBranches = doc.edges.filter(
+      (e) => (e.data?.edgeKind || 'branch') !== 'connector' && e.source === parentId
+    );
+    const draggedEdge = parentBranches.find((e) => e.target === draggedNodeId);
+    if (!draggedEdge) return doc;
+
+    const withoutDragged = parentBranches.filter((e) => e.target !== draggedNodeId);
+    const clampedIdx = Math.max(0, Math.min(withoutDragged.length, preview.insertIndex));
+    withoutDragged.splice(clampedIdx, 0, draggedEdge);
+
+    let ptr = 0;
+    const nextEdges = doc.edges.map((e) => {
+      if ((e.data?.edgeKind || 'branch') !== 'connector' && e.source === parentId) {
+        return withoutDragged[ptr++];
+      }
+      return e;
+    });
+    const nextDoc = { ...doc, edges: nextEdges };
+    return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
+  }
+
+  if (preview.kind === 'attach' && preview.targetNodeId) {
+    const targetParent = doc.nodes.find((n) => n.id === preview.targetNodeId);
+    if (!targetParent) return doc;
+
+    // Cycle safety guard
+    const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+    if (subtreeIds.has(targetParent.id)) return doc;
+
+    const filteredEdges = doc.edges.filter(
+      (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === draggedNodeId)
+    );
+    const newBranch: NeuroEdge = {
+      id: `mm_e_${targetParent.id}_${draggedNodeId}_${Date.now()}`,
+      source: targetParent.id,
+      target: draggedNodeId,
+      type: 'bezier',
+      data: {
+        edgeKind: 'branch',
+        routingType: 'bezier',
+        arrowEnd: false,
+      },
+    };
+    const inheritedLayout = targetParent.data.mindMapLayout || doc.defaultLayout;
+    const withEdge: MindMapDocument = {
+      ...doc,
+      nodes: doc.nodes.map((n) => {
+        if (n.id === draggedNodeId) {
+          return {
+            ...n,
+            data: {
+              ...n.data,
+              isFloating: false,
+              isMindMapRoot: false,
+              isMainRoot: false,
+              mindMapLayout: inheritedLayout,
+            },
+          };
+        }
+        if (subtreeIds.has(n.id)) {
+          return {
+            ...n,
+            data: { ...n.data, mindMapLayout: inheritedLayout },
+          };
+        }
+        if (n.id === targetParent.id && n.data.mindMapCollapsed) {
+          return { ...n, data: { ...n.data, mindMapCollapsed: false } };
+        }
+        return n;
+      }),
+      edges: [...filteredEdges, newBranch],
+    };
+    // Update theme colors on re-attached subtree (preserving user overrides)
+    const parentDepth = getNodeDepthInMindMap(withEdge, targetParent.id);
+    const themed: MindMapDocument = {
+      ...withEdge,
+      nodes: withEdge.nodes.map((n) =>
+        subtreeIds.has(n.id)
+          ? applyThemeColorForDepth(
+              n,
+              withEdge.theme,
+              n.id === draggedNodeId ? parentDepth + 1 : getNodeDepthInMindMap(withEdge, n.id),
+              Boolean(withEdge.themeCustomized)
+            )
+          : n
+      ),
+    };
+    const visibleDoc = recomputeCollapseVisibility(themed);
+    return visibleDoc.autoLayout ? layoutMindMapDocument(visibleDoc) : visibleDoc;
+  }
+
+  if (preview.kind === 'detach') {
+    const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+    let nextDoc: MindMapDocument = {
+      ...doc,
+      edges: doc.edges.filter(
+        (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === draggedNodeId)
+      ),
+      nodes: doc.nodes.map((n) => {
+        if (n.id !== draggedNodeId) return n;
+        const base = {
+          ...n,
+          data: {
+            ...n.data,
+            isFloating: true,
+            isMindMapRoot: true,
+            isMainRoot: false,
+          },
+        };
+        return applyThemeColorForDepth(base, doc.theme, 0, Boolean(doc.themeCustomized));
+      }),
+    };
+    if (finalPosition) {
+      nextDoc = translateMindMapSubtree(
+        nextDoc,
+        draggedNodeId,
+        finalPosition.x - origNode.position.x,
+        finalPosition.y - origNode.position.y
+      );
+    }
+    // Re-color descendants starting from depth 1 under newly detached root
+    nextDoc = {
+      ...nextDoc,
+      nodes: nextDoc.nodes.map((n) =>
+        subtreeIds.has(n.id) && n.id !== draggedNodeId
+          ? applyThemeColorForDepth(
+              n,
+              nextDoc.theme,
+              getNodeDepthInMindMap(nextDoc, n.id),
+              Boolean(nextDoc.themeCustomized)
+            )
+          : n
+      ),
+    };
+    return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
+  }
+
+  return doc;
+}
+
+export function addMindMapChildNode(
+  doc: MindMapDocument,
+  parentId: string,
+  options: { label?: string; isDark?: boolean } = {}
+): { doc: MindMapDocument; nodeId: string } {
+  const parent = doc.nodes.find((n) => n.id === parentId);
+  const startPos = parent
+    ? { x: parent.position.x + (parent.width ?? 156) + 56, y: parent.position.y }
+    : { x: 240, y: 120 };
+
+  let prepared = doc;
+  if (parent?.data.mindMapCollapsed) {
+    prepared = recomputeCollapseVisibility({
+      ...doc,
+      nodes: doc.nodes.map((n) =>
+        n.id === parentId ? { ...n, data: { ...n.data, mindMapCollapsed: false } } : n
+      ),
+    });
+  }
+
+  const res = addNodeToMindMapDocument(prepared, {
+    type: 'shape',
+    position: startPos,
+    parentId,
+    label: options.label || 'Subtopic',
+    isDark: options.isDark,
+  });
+
+  const laidOut = res.doc.autoLayout ? layoutMindMapDocument(res.doc) : res.doc;
+  return { doc: laidOut, nodeId: res.nodeId };
+}
+
+export function addMindMapSiblingNode(
+  doc: MindMapDocument,
+  nodeId: string,
+  options: { label?: string; isDark?: boolean } = {}
+): { doc: MindMapDocument; nodeId: string } {
+  const target = doc.nodes.find((n) => n.id === nodeId);
+  if (!target) {
+    const res = addNodeToMindMapDocument(doc, {
+      type: 'shape',
+      position: { x: 120, y: 120 },
+      label: options.label || 'Topic',
+      isFloating: true,
+      isMindMapRoot: true,
+      isDark: options.isDark,
+    });
+    return { doc: res.doc, nodeId: res.nodeId };
+  }
+
+  const parentId = getMindMapParentId(doc, nodeId);
+  if (!parentId) {
+    const res = addNodeToMindMapDocument(doc, {
+      type: 'shape',
+      position: {
+        x: target.position.x,
+        y: target.position.y + (target.height ?? 48) + 40,
+      },
+      label: options.label || 'Floating Topic',
+      isFloating: true,
+      isMindMapRoot: true,
+      isDark: options.isDark,
+    });
+    return {
+      doc: res.doc.autoLayout ? layoutMindMapDocument(res.doc) : res.doc,
+      nodeId: res.nodeId,
+    };
+  }
+
+  const added = addNodeToMindMapDocument(doc, {
+    type: 'shape',
+    position: {
+      x: target.position.x,
+      y: target.position.y + (target.height ?? 48) + 20,
+    },
+    parentId,
+    label: options.label || 'Subtopic',
+    isDark: options.isDark,
+  });
+
+  // Insert the newly added Branch edge right after nodeId's incoming Branch edge for predictable sibling order
+  const newEdge = added.edgeId
+    ? added.doc.edges.find((e) => e.id === added.edgeId)
+    : undefined;
+  let reorderedEdges = added.doc.edges;
+  if (newEdge) {
+    const withoutNew = added.doc.edges.filter((e) => e.id !== newEdge.id);
+    const siblingEdgeIdx = withoutNew.findIndex(
+      (e) => (e.data?.edgeKind || 'branch') !== 'connector' && e.target === nodeId
+    );
+    if (siblingEdgeIdx >= 0) {
+      withoutNew.splice(siblingEdgeIdx + 1, 0, newEdge);
+      reorderedEdges = withoutNew;
+    }
+  }
+
+  const withOrder = { ...added.doc, edges: reorderedEdges };
+  return {
+    doc: withOrder.autoLayout ? layoutMindMapDocument(withOrder) : withOrder,
+    nodeId: added.nodeId,
+  };
+}
+
+export function navigateMindMapSelection(
+  doc: MindMapDocument,
+  currentId: string,
+  key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+): string | null {
+  const current = doc.nodes.find((n) => n.id === currentId && !n.hidden);
+  if (!current) return null;
+
+  const cw = current.width ?? current.measured?.width ?? 156;
+  const ch = current.height ?? current.measured?.height ?? 48;
+  const cx = current.position.x + cw / 2;
+  const cy = current.position.y + ch / 2;
+
+  const parentId = getMindMapParentId(doc, currentId);
+  const parent = parentId ? doc.nodes.find((n) => n.id === parentId && !n.hidden) : undefined;
+  const visibleKids = getMindMapChildrenIds(doc, currentId)
+    .map((cid) => doc.nodes.find((n) => n.id === cid && !n.hidden))
+    .filter((n): n is NeuroNode => Boolean(n));
+
+  const parentLayout = parent?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+  const nodeLayout = current.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+
+  // Direction check relative to parent/child geometry
+  const isParentInDir = (cand: NeuroNode | undefined): boolean => {
+    if (!cand) return false;
+    const pcx = cand.position.x + (cand.width ?? 156) / 2;
+    const pcy = cand.position.y + (cand.height ?? 48) / 2;
+    if (key === 'ArrowLeft') return pcx < cx - 10;
+    if (key === 'ArrowRight') return pcx > cx + 10;
+    if (key === 'ArrowUp') return pcy < cy - 10;
+    return pcy > cy + 10;
+  };
+
+  const kidsInDir = visibleKids.filter((k) => isParentInDir(k));
+  if (kidsInDir.length > 0) {
+    return kidsInDir[Math.floor(kidsInDir.length / 2)].id;
+  }
+
+  if (parent && isParentInDir(parent)) {
+    return parent.id;
+  }
+
+  // Sibling stepping along orthogonal axis
+  if (parentId) {
+    const siblings = getMindMapChildrenIds(doc, parentId)
+      .map((sid) => doc.nodes.find((n) => n.id === sid && !n.hidden))
+      .filter((n): n is NeuroNode => Boolean(n));
+
+    const idx = siblings.findIndex((s) => s.id === currentId);
+    const horizontalSibs = parentLayout === 'top-to-bottom' || parentLayout === 'bottom-to-top';
+    if (!horizontalSibs && (key === 'ArrowUp' || key === 'ArrowDown') && idx >= 0) {
+      const targetIdx = key === 'ArrowUp' ? idx - 1 : idx + 1;
+      if (targetIdx >= 0 && targetIdx < siblings.length) {
+        return siblings[targetIdx].id;
+      }
+    }
+    if (horizontalSibs && (key === 'ArrowLeft' || key === 'ArrowRight') && idx >= 0) {
+      const targetIdx = key === 'ArrowLeft' ? idx - 1 : idx + 1;
+      if (targetIdx >= 0 && targetIdx < siblings.length) {
+        return siblings[targetIdx].id;
+      }
+    }
+  }
+
+  // Spatial directional fallback across all visible nodes (reaches floating trees & radial opposites)
+  const dirVec =
+    key === 'ArrowLeft'
+      ? { x: -1, y: 0 }
+      : key === 'ArrowRight'
+      ? { x: 1, y: 0 }
+      : key === 'ArrowUp'
+      ? { x: 0, y: -1 }
+      : { x: 0, y: 1 };
+
+  let best: { id: string; score: number } | null = null;
+  for (const cand of doc.nodes) {
+    if (cand.hidden || cand.id === currentId) continue;
+    const kx = cand.position.x + (cand.width ?? 156) / 2;
+    const ky = cand.position.y + (cand.height ?? 48) / 2;
+    const vx = kx - cx;
+    const vy = ky - cy;
+    const dist = Math.hypot(vx, vy);
+    if (dist < 1) continue;
+    const dot = (vx * dirVec.x + vy * dirVec.y) / dist;
+    if (dot < 0.35) continue;
+    const score = dist / dot;
+    if (!best || score < best.score) {
+      best = { id: cand.id, score };
+    }
+  }
+
+  // Also allow ArrowRight/ArrowLeft shortcut if nodeLayout explicitly points there with 0 matching kids
+  if (!best && visibleKids.length > 0 && nodeLayout === 'left-to-right' && key === 'ArrowRight') {
+    return visibleKids[0].id;
+  }
+
+  return best ? best.id : null;
+}
+
+// ============================================================================
+// Ticket #66: Summary Brackets & Independent Boundary Objects
+// ============================================================================
+
+export function resolveSiblingSpanSelection(
+  doc: MindMapDocument,
+  selectedIds: string[],
+  minSiblings: number
+): { parentId: string | null; siblingIds: string[] } | null {
+  const uniqueIds = Array.from(new Set(selectedIds));
+  const validNodes = uniqueIds
+    .map((id) => doc.nodes.find((n) => n.id === id && !n.hidden && !n.data.isSummaryNode))
+    .filter((n): n is NeuroNode => Boolean(n));
+
+  if (validNodes.length < minSiblings) return null;
+
+  const firstParentId = getMindMapParentId(doc, validNodes[0].id);
+  const sameParentNodes = validNodes.filter(
+    (n) => getMindMapParentId(doc, n.id) === firstParentId
+  );
+
+  if (sameParentNodes.length !== validNodes.length || sameParentNodes.length < minSiblings) {
+    return null;
+  }
+
+  return {
+    parentId: firstParentId,
+    siblingIds: sameParentNodes.map((n) => n.id),
+  };
+}
+
+export interface MindMapSummaryBounds {
+  contentMinX: number;
+  contentMinY: number;
+  contentMaxX: number;
+  contentMaxY: number;
+  side: 'right' | 'left' | 'bottom' | 'top';
+  bracketPathD: string;
+  tipPoint: Point;
+  summaryAnchor: Point;
+}
+
+export function computeMindMapSummaryBounds(
+  doc: MindMapDocument,
+  summary: MindMapSummary
+): MindMapSummaryBounds | null {
+  const spanNodeIds = new Set<string>();
+  for (const sid of summary.siblingIds) {
+    for (const id of getMindMapSubtreeIds(doc, sid, true)) {
+      spanNodeIds.add(id);
+    }
+  }
+
+  const visibleSpanNodes = doc.nodes.filter(
+    (n) => !n.hidden && spanNodeIds.has(n.id)
+  );
+  if (visibleSpanNodes.length === 0) return null;
+
+  let contentMinX = Infinity;
+  let contentMinY = Infinity;
+  let contentMaxX = -Infinity;
+  let contentMaxY = -Infinity;
+
+  for (const n of visibleSpanNodes) {
+    const nw = n.width ?? n.measured?.width ?? 156;
+    const nh = n.height ?? n.measured?.height ?? 48;
+    contentMinX = Math.min(contentMinX, n.position.x);
+    contentMinY = Math.min(contentMinY, n.position.y);
+    contentMaxX = Math.max(contentMaxX, n.position.x + nw);
+    contentMaxY = Math.max(contentMaxY, n.position.y + nh);
+  }
+
+  const parentNode = summary.parentId
+    ? doc.nodes.find((n) => n.id === summary.parentId)
+    : undefined;
+  const parentLayout =
+    parentNode?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
+
+  let side: 'right' | 'left' | 'bottom' | 'top' = 'right';
+  if (parentLayout === 'right-to-left') side = 'left';
+  else if (parentLayout === 'top-to-bottom') side = 'bottom';
+  else if (parentLayout === 'bottom-to-top') side = 'top';
+  else if (parentLayout === 'radial' && parentNode) {
+    const pCx = parentNode.position.x + (parentNode.width ?? 156) / 2;
+    const spanCx = (contentMinX + contentMaxX) / 2;
+    side = spanCx < pCx ? 'left' : 'right';
+  }
+
+  const summaryNode = summary.summaryNodeId
+    ? doc.nodes.find((n) => n.id === summary.summaryNodeId)
+    : undefined;
+  const sw = summaryNode?.width ?? 150;
+  const sh = summaryNode?.height ?? 44;
+
+  if (side === 'right') {
+    const bx = contentMaxX + 16;
+    const midY = (contentMinY + contentMaxY) / 2;
+    const tipX = bx + 16;
+    const bracketPathD = `M ${bx} ${contentMinY + 4} Q ${bx + 10} ${contentMinY + 4} ${bx + 10} ${(contentMinY + midY) / 2} T ${tipX} ${midY} Q ${bx + 10} ${(midY + contentMaxY) / 2} ${bx + 10} ${contentMaxY - 4} Q ${bx + 10} ${contentMaxY - 4} ${bx} ${contentMaxY - 4}`;
+    return {
+      contentMinX,
+      contentMinY,
+      contentMaxX,
+      contentMaxY,
+      side,
+      bracketPathD,
+      tipPoint: { x: tipX, y: midY },
+      summaryAnchor: { x: Math.round(tipX + 12), y: Math.round(midY - sh / 2) },
+    };
+  }
+
+  if (side === 'left') {
+    const bx = contentMinX - 16;
+    const midY = (contentMinY + contentMaxY) / 2;
+    const tipX = bx - 16;
+    const bracketPathD = `M ${bx} ${contentMinY + 4} Q ${bx - 10} ${contentMinY + 4} ${bx - 10} ${(contentMinY + midY) / 2} T ${tipX} ${midY} Q ${bx - 10} ${(midY + contentMaxY) / 2} ${bx - 10} ${contentMaxY - 4} Q ${bx - 10} ${contentMaxY - 4} ${bx} ${contentMaxY - 4}`;
+    return {
+      contentMinX,
+      contentMinY,
+      contentMaxX,
+      contentMaxY,
+      side,
+      bracketPathD,
+      tipPoint: { x: tipX, y: midY },
+      summaryAnchor: { x: Math.round(tipX - 12 - sw), y: Math.round(midY - sh / 2) },
+    };
+  }
+
+  if (side === 'bottom') {
+    const by = contentMaxY + 16;
+    const midX = (contentMinX + contentMaxX) / 2;
+    const tipY = by + 16;
+    const bracketPathD = `M ${contentMinX + 4} ${by} Q ${contentMinX + 4} ${by + 10} ${(contentMinX + midX) / 2} ${by + 10} T ${midX} ${tipY} Q ${(midX + contentMaxX) / 2} ${by + 10} ${contentMaxX - 4} ${by + 10} Q ${contentMaxX - 4} ${by + 10} ${contentMaxX - 4} ${by}`;
+    return {
+      contentMinX,
+      contentMinY,
+      contentMaxX,
+      contentMaxY,
+      side,
+      bracketPathD,
+      tipPoint: { x: midX, y: tipY },
+      summaryAnchor: { x: Math.round(midX - sw / 2), y: Math.round(tipY + 12) },
+    };
+  }
+
+  // top
+  const by = contentMinY - 16;
+  const midX = (contentMinX + contentMaxX) / 2;
+  const tipY = by - 16;
+  const bracketPathD = `M ${contentMinX + 4} ${by} Q ${contentMinX + 4} ${by - 10} ${(contentMinX + midX) / 2} ${by - 10} T ${midX} ${tipY} Q ${(midX + contentMaxX) / 2} ${by - 10} ${contentMaxX - 4} ${by - 10} Q ${contentMaxX - 4} ${by - 10} ${contentMaxX - 4} ${by}`;
+  return {
+    contentMinX,
+    contentMinY,
+    contentMaxX,
+    contentMaxY,
+    side,
+    bracketPathD,
+    tipPoint: { x: midX, y: tipY },
+    summaryAnchor: { x: Math.round(midX - sw / 2), y: Math.round(tipY - 12 - sh) },
+  };
+}
+
+export interface MindMapBoundaryBounds {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export function computeMindMapBoundaryBounds(
+  doc: MindMapDocument,
+  boundary: MindMapBoundary
+): MindMapBoundaryBounds | null {
+  const spanIds = new Set<string>();
+  for (const sid of boundary.siblingIds) {
+    for (const id of getMindMapSubtreeIds(doc, sid, true)) {
+      spanIds.add(id);
+    }
+  }
+  const visibleNodes = doc.nodes.filter((n) => !n.hidden && spanIds.has(n.id));
+  if (visibleNodes.length === 0) return null;
+
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+
+  for (const n of visibleNodes) {
+    const nw = n.width ?? n.measured?.width ?? 156;
+    const nh = n.height ?? n.measured?.height ?? 48;
+    minX = Math.min(minX, n.position.x);
+    minY = Math.min(minY, n.position.y);
+    maxX = Math.max(maxX, n.position.x + nw);
+    maxY = Math.max(maxY, n.position.y + nh);
+  }
+
+  const padX = 16;
+  const padBottom = 16;
+  const padTop = boundary.title ? 30 : 16;
+
+  return {
+    x: Math.round(minX - padX),
+    y: Math.round(minY - padTop),
+    width: Math.round(maxX - minX + padX * 2),
+    height: Math.round(maxY - minY + padTop + padBottom),
+  };
+}
+
+export function syncMindMapSummaryNodes(doc: MindMapDocument): MindMapDocument {
+  if (!doc.summaries || doc.summaries.length === 0) return doc;
+  let updatedDoc = doc;
+
+  for (const s of doc.summaries) {
+    const bounds = computeMindMapSummaryBounds(updatedDoc, s);
+    if (!s.summaryNodeId) continue;
+
+    if (!bounds) {
+      // Hide summary node if all spanned siblings became hidden
+      updatedDoc = {
+        ...updatedDoc,
+        nodes: updatedDoc.nodes.map((n) =>
+          n.id === s.summaryNodeId ? { ...n, hidden: true } : n
+        ),
+      };
+      continue;
+    }
+
+    const oldNode = updatedDoc.nodes.find((n) => n.id === s.summaryNodeId);
+    if (!oldNode) continue;
+
+    const dx = bounds.summaryAnchor.x - oldNode.position.x;
+    const dy = bounds.summaryAnchor.y - oldNode.position.y;
+    const subtreeIds = new Set(getMindMapSubtreeIds(updatedDoc, s.summaryNodeId, true));
+    const sideDir: MindMapLayoutDirection =
+      bounds.side === 'left'
+        ? 'right-to-left'
+        : bounds.side === 'bottom'
+        ? 'top-to-bottom'
+        : bounds.side === 'top'
+        ? 'bottom-to-top'
+        : 'left-to-right';
+
+    updatedDoc = {
+      ...updatedDoc,
+      nodes: updatedDoc.nodes.map((n) => {
+        if (n.id === s.summaryNodeId) {
+          return {
+            ...n,
+            hidden: false,
+            position: { ...bounds.summaryAnchor },
+            data: { ...n.data, mindMapLayout: sideDir },
+          };
+        }
+        if (subtreeIds.has(n.id)) {
+          return {
+            ...n,
+            position: {
+              x: Math.round(n.position.x + dx),
+              y: Math.round(n.position.y + dy),
+            },
+          };
+        }
+        return n;
+      }),
+    };
+  }
+
+  return updatedDoc;
+}
+
+export function addSummaryToMindMapDocument(
+  doc: MindMapDocument,
+  selectedIds: string[],
+  label = 'Summary'
+): { doc: MindMapDocument; summaryId: string; summaryNodeId: string } | null {
+  const span = resolveSiblingSpanSelection(doc, selectedIds, 2);
+  if (!span) return null;
+
+  const summaryId = `mm_sum_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const summaryNodeId = `mm_sumnode_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+
+  const tempSummary: MindMapSummary = {
+    id: summaryId,
+    parentId: span.parentId,
+    siblingIds: span.siblingIds,
+    summaryNodeId,
+    label,
+  };
+
+  const bounds = computeMindMapSummaryBounds(doc, tempSummary);
+  const anchor = bounds?.summaryAnchor || { x: 420, y: 120 };
+  const sideDir: MindMapLayoutDirection =
+    bounds?.side === 'left'
+      ? 'right-to-left'
+      : bounds?.side === 'bottom'
+      ? 'top-to-bottom'
+      : bounds?.side === 'top'
+      ? 'bottom-to-top'
+      : 'left-to-right';
+
+  const summaryNode: NeuroNode = {
+    id: summaryNodeId,
+    type: 'shape',
+    position: anchor,
+    width: 150,
+    height: 44,
+    locked: false,
+    data: {
+      label,
+      shapeType: 'rounded',
+      isSummaryNode: true,
+      summaryId,
+      mindMapLayout: sideDir,
+      backgroundColor: '#f5f3ff',
+      borderColor: '#7c3aed',
+      color: '#4c1d95',
+      borderWidth: 1.5,
+      fontSize: 13,
+      fontWeight: 'bold',
+      textAlign: 'center',
+    },
+  };
+
+  const nextDoc: MindMapDocument = {
+    ...doc,
+    nodes: [...doc.nodes, summaryNode],
+    summaries: [...doc.summaries, tempSummary],
+  };
+
+  return {
+    summaryId,
+    summaryNodeId,
+    doc: syncMindMapSummaryNodes(nextDoc),
+  };
+}
+
+export function assignNodeToSummaryInMindMapDocument(
+  doc: MindMapDocument,
+  summaryId: string,
+  nodeId: string
+): MindMapDocument {
+  const summary = doc.summaries.find((s) => s.id === summaryId);
+  const candidate = doc.nodes.find((n) => n.id === nodeId);
+  if (!summary || !candidate) return doc;
+  if (summary.siblingIds.includes(nodeId)) return doc;
+  if (nodeId === doc.mainRootId || candidate.data.isMainRoot || candidate.data.isSummaryNode) {
+    return doc;
+  }
+  const candidateSubtree = new Set(getMindMapSubtreeIds(doc, nodeId, true));
+  if (summary.siblingIds.some((sid) => candidateSubtree.has(sid))) {
+    return doc;
+  }
+
+  const oldSummaryNodeId = summary.summaryNodeId;
+
+  // Detach incoming Branch edge if candidate came from elsewhere
+  const nextEdges = doc.edges.filter(
+    (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === nodeId)
+  );
+
+  const nextNodes = doc.nodes
+    .filter((n) => n.id !== oldSummaryNodeId || oldSummaryNodeId === nodeId)
+    .map((n) =>
+      n.id === nodeId
+        ? {
+            ...n,
+            data: {
+              ...n.data,
+              isSummaryNode: true,
+              isFloating: false,
+              isMindMapRoot: false,
+              isMainRoot: false,
+              summaryId,
+            },
+          }
+        : n
+    );
+
+  const nextSummaries = doc.summaries.map((s) =>
+    s.id === summaryId
+      ? { ...s, summaryNodeId: nodeId, label: candidate.data.label }
+      : s
+  );
+
+  const nextDoc = {
+    ...doc,
+    nodes: nextNodes,
+    edges: nextEdges,
+    summaries: nextSummaries,
+  };
+  return syncMindMapSummaryNodes(nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc);
+}
+
+export function addBoundaryToMindMapDocument(
+  doc: MindMapDocument,
+  selectedIds: string[],
+  title?: string
+): { doc: MindMapDocument; boundaryId: string } | null {
+  const span = resolveSiblingSpanSelection(doc, selectedIds, 1);
+  if (!span) return null;
+
+  const boundaryId = `mm_bnd_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+  const newBoundary: MindMapBoundary = {
+    id: boundaryId,
+    parentId: span.parentId,
+    siblingIds: span.siblingIds,
+    title,
+    style: {
+      backgroundColor: 'transparent',
+      borderColor: '#6366f1',
+      borderStyle: 'dashed',
+      borderWidth: 1.5,
+    },
+  };
+
+  return {
+    boundaryId,
+    doc: {
+      ...doc,
+      boundaries: [...doc.boundaries, newBoundary],
+    },
+  };
+}
+
+export function updateBoundaryInMindMapDocument(
+  doc: MindMapDocument,
+  boundaryId: string,
+  patch: { title?: string; style?: Partial<NodeStyle> }
+): MindMapDocument {
+  let changed = false;
+  const nextBoundaries = doc.boundaries.map((b) => {
+    if (b.id !== boundaryId) return b;
+    changed = true;
+    return {
+      ...b,
+      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      style: patch.style ? { ...b.style, ...patch.style } : b.style,
+    };
+  });
+  return changed ? { ...doc, boundaries: nextBoundaries } : doc;
+}
+
+export interface MindMapEdgePathGeometry {
+  pathD: string;
+  labelX: number;
+  labelY: number;
+}
+
+export function computeNodePortPoint(
+  node: NeuroNode,
+  other: NeuroNode
+): { sx: number; sy: number; tx: number; ty: number; dx: number; dy: number } {
+  const sw = node.width ?? node.measured?.width ?? 156;
+  const sh = node.height ?? node.measured?.height ?? 48;
+  const tw = other.width ?? other.measured?.width ?? 156;
+  const th = other.height ?? other.measured?.height ?? 48;
+
+  const scx = node.position.x + sw / 2;
+  const scy = node.position.y + sh / 2;
+  const tcx = other.position.x + tw / 2;
+  const tcy = other.position.y + th / 2;
+
+  const dx = tcx - scx;
+  const dy = tcy - scy;
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    if (dx >= 0) {
+      return {
+        sx: node.position.x + sw,
+        sy: scy,
+        tx: other.position.x,
+        ty: tcy,
+        dx,
+        dy,
+      };
+    }
+    return {
+      sx: node.position.x,
+      sy: scy,
+      tx: other.position.x + tw,
+      ty: tcy,
+      dx,
+      dy,
+    };
+  }
+  if (dy >= 0) {
+    return {
+      sx: scx,
+      sy: node.position.y + sh,
+      tx: tcx,
+      ty: other.position.y,
+      dx,
+      dy,
+    };
+  }
+  return {
+    sx: scx,
+    sy: node.position.y,
+    tx: tcx,
+    ty: other.position.y + th,
+    dx,
+    dy,
+  };
+}
+
+export function buildMindMapEdgePath(
+  source: NeuroNode,
+  target: NeuroNode,
+  routingType: EdgeRoutingType | undefined
+): MindMapEdgePathGeometry {
+  const { sx, sy, tx, ty, dx, dy } = computeNodePortPoint(source, target);
+  const labelX = (sx + tx) / 2;
+  const labelY = (sy + ty) / 2;
+
+  if (routingType === 'straight') {
+    return {
+      pathD: `M ${sx} ${sy} L ${tx} ${ty}`,
+      labelX,
+      labelY,
+    };
+  }
+
+  if (routingType === 'smoothstep') {
+    if (Math.abs(dx) >= Math.abs(dy)) {
+      const mx = (sx + tx) / 2;
+      return {
+        pathD: `M ${sx} ${sy} L ${mx} ${sy} L ${mx} ${ty} L ${tx} ${ty}`,
+        labelX,
+        labelY,
+      };
+    }
+    const my = (sy + ty) / 2;
+    return {
+      pathD: `M ${sx} ${sy} L ${sx} ${my} L ${tx} ${my} L ${tx} ${ty}`,
+      labelX,
+      labelY,
+    };
+  }
+
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    const offset = Math.max(32, Math.abs(tx - sx) * 0.45);
+    const c1x = sx + (dx >= 0 ? offset : -offset);
+    const c2x = tx - (dx >= 0 ? offset : -offset);
+    return {
+      pathD: `M ${sx} ${sy} C ${c1x} ${sy}, ${c2x} ${ty}, ${tx} ${ty}`,
+      labelX,
+      labelY,
+    };
+  }
+
+  const offsetY = Math.max(28, Math.abs(ty - sy) * 0.45);
+  const c1y = sy + (dy >= 0 ? offsetY : -offsetY);
+  const c2y = ty - (dy >= 0 ? offsetY : -offsetY);
+  return {
+    pathD: `M ${sx} ${sy} C ${sx} ${c1y}, ${tx} ${c2y}, ${tx} ${ty}`,
+    labelX,
+    labelY,
+  };
+}
+
+
+
+
