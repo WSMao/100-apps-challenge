@@ -391,6 +391,7 @@ export interface ResizeHandlesProps {
   testIdPrefix: string;
   onResizeMouseDown: (e: React.MouseEvent, dir: ResizeDirection) => void;
   disabled?: boolean;
+  hoverGroupClassName?: string;
 }
 
 const CORNER_CLASS_BASE =
@@ -401,10 +402,11 @@ export const ResizeHandles: React.FC<ResizeHandlesProps> = ({
   testIdPrefix,
   onResizeMouseDown,
   disabled = false,
+  hoverGroupClassName = 'group-hover:opacity-100',
 }) => {
   if (disabled) return null;
 
-  const visibilityClass = isSelected ? 'opacity-100' : 'opacity-0 group-hover:opacity-100';
+  const visibilityClass = isSelected ? 'opacity-100' : `opacity-0 ${hoverGroupClassName}`;
 
   return (
     <>

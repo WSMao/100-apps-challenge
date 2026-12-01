@@ -11,6 +11,7 @@
 import { useRef, useCallback, useEffect } from 'react';
 import type { OnNodeDrag, Node } from '@xyflow/react';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
+import { isNodeTypeSelectable } from '../../../store/slices/selectionSlice.ts';
 import type { NeuroNode } from '../../../types/index.ts';
 import { calculateFrameAutoGrowth } from '../../../engine/index.ts';
 
@@ -129,15 +130,17 @@ export function useDragCoordinator() {
     const state = useProjectStore.getState();
     if (node) {
       const storeNode = state.nodes[node.id];
-      const gid = storeNode?.groupId || storeNode?.data?.groupId;
-      if (gid && state.editingGroupId === gid) {
-        if (!state.selectedNodeIds.includes(node.id)) {
+      if (isNodeTypeSelectable(storeNode?.type, state.selectionFilter)) {
+        const gid = storeNode?.groupId || storeNode?.data?.groupId;
+        if (gid && state.editingGroupId === gid) {
+          if (!state.selectedNodeIds.includes(node.id)) {
+            state.setSelectedNodes([node.id]);
+            state.setSelectedEdges([]);
+          }
+        } else if (!state.selectedNodeIds.includes(node.id)) {
           state.setSelectedNodes([node.id]);
           state.setSelectedEdges([]);
         }
-      } else if (!state.selectedNodeIds.includes(node.id)) {
-        state.setSelectedNodes([node.id]);
-        state.setSelectedEdges([]);
       }
     }
     const latestState = useProjectStore.getState();

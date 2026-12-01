@@ -65,6 +65,10 @@ export interface MermaidEditorProps {
   onClose?: () => void;
   /** Optional container className */
   className?: string;
+  /** Skip flowchart-specific validation & always forward raw changes (used by MindMap Focus Mode) */
+  allowInvalidOnChange?: boolean;
+  /** Optional custom debounce duration in ms (defaults to 300ms) */
+  debounceMs?: number;
 }
 
 export interface SyntaxErrorDetail {
@@ -141,6 +145,8 @@ export function MermaidEditor({
   isOpen = true,
   onClose,
   className = '',
+  allowInvalidOnChange = false,
+  debounceMs = 300,
 }: MermaidEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
@@ -170,10 +176,12 @@ export function MermaidEditor({
   // Apply parsed code back to store (or controlled callback)
   const applyMermaidToCanvas = useCallback(
     (code: string) => {
-      const err = validateMermaidCode(code);
-      if (err) {
-        setSyntaxError(err);
-        return;
+      if (!allowInvalidOnChange) {
+        const err = validateMermaidCode(code);
+        if (err) {
+          setSyntaxError(err);
+          return;
+        }
       }
 
       setSyntaxError(null);
@@ -269,9 +277,9 @@ export function MermaidEditor({
         setTimeout(() => {
           isUserTypingRef.current = false;
         }, 50);
-      }, 300);
+      }, debounceMs);
     },
-    [applyMermaidToCanvas]
+    [applyMermaidToCanvas, debounceMs]
   );
 
   // Compute current code from props or store

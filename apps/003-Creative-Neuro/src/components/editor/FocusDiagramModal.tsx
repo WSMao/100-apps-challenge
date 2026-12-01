@@ -54,6 +54,7 @@ import {
   findAttachTargetNode,
   serializeMindMapMermaid,
   resolveMindMapRootId,
+  resolveMindMapByPath,
 } from '../../engine/index.ts';
 import type {
   NeuroNode,
@@ -371,11 +372,21 @@ export function nudgeSubNodes(
 
 export function FocusDiagramModal() {
   const focusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
+  const focusedNestedDiagramTarget = useProjectStore((s) => s.focusedNestedDiagramTarget);
   const setFocusedDiagramId = useProjectStore((s) => s.setFocusedDiagramId);
+  const setFocusedNestedDiagramTarget = useProjectStore((s) => s.setFocusedNestedDiagramTarget);
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
-  const parentNode = useProjectStore((s) =>
-    focusedDiagramId ? s.nodes[focusedDiagramId] : undefined
-  );
+  const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
+  const parentNode = useProjectStore((s) => {
+    if (s.focusedNestedDiagramTarget) {
+      const resolved = resolveMindMapByPath(s.nodes, s.focusedNestedDiagramTarget.mindmapPath);
+      return resolved?.doc.nodes.find((n) => n.id === s.focusedNestedDiagramTarget!.nodeId);
+    }
+    return s.focusedDiagramId ? s.nodes[s.focusedDiagramId] : undefined;
+  });
+  const activeFocusKey = focusedNestedDiagramTarget
+    ? `nested:${focusedNestedDiagramTarget.mindmapPath.join('::')}:${focusedNestedDiagramTarget.nodeId}`
+    : focusedDiagramId;
 
   const initialCode =
     parentNode?.data?.mermaidCode ||
@@ -507,59 +518,62 @@ export function FocusDiagramModal() {
     }, 60);
   }, []);
 
-  // Initialize modal state whenever focusedDiagramId transitions to a valid diagram node
+  // Initialize modal state whenever focusedDiagramId / nested target transitions to a valid diagram node
+  const parentNodeRef = useRef(parentNode);
+  parentNodeRef.current = parentNode;
   useEffect(() => {
-    if (!focusedDiagramId || !parentNode) return;
+    const targetNode = parentNodeRef.current;
+    if (!activeFocusKey || !targetNode) return;
 
     const mermaid =
-      parentNode.data?.mermaidCode ||
+      targetNode.data?.mermaidCode ||
       'flowchart TD\n  Start([Start]) --> End([End])';
     const nodeTitle =
-      parentNode.data?.title || parentNode.data?.label || 'Sub-Diagram';
+      targetNode.data?.title || targetNode.data?.label || 'Sub-Diagram';
     const orient =
-      (parentNode.data?.diagramOrientation as FlowDirection) || 'TB';
-    const rawRouting = parentNode.data?.customData?.edgeRouting as string | undefined;
+      (targetNode.data?.diagramOrientation as FlowDirection) || 'TB';
+    const rawRouting = targetNode.data?.customData?.edgeRouting as string | undefined;
     const savedRouting: EdgeRoutingType =
       rawRouting === 'jump' ? 'straight' : ((rawRouting as EdgeRoutingType) || 'smoothstep');
     const savedLineJump =
-      parentNode.data?.lineJump ??
-      (parentNode.data?.customData?.lineJump as boolean | undefined) ??
+      targetNode.data?.lineJump ??
+      (targetNode.data?.customData?.lineJump as boolean | undefined) ??
       true;
     setLineJump(savedLineJump);
     const savedSpacing =
-      (parentNode.data?.customData?.spacingPreset as ElkSpacingPreset) || 'normal';
+      (targetNode.data?.customData?.spacingPreset as ElkSpacingPreset) || 'normal';
 
     setCode(mermaid);
     setTitle(nodeTitle);
     setDirection(orient);
-    setMindMapDirection((parentNode.data?.mindMapDirection as MindMapDirection) || 'radial');
+    setMindMapDirection((targetNode.data?.mindMapDirection as MindMapDirection) || 'radial');
     setShowMermaidEditor(
-      !(parentNode.data?.diagramKind === 'mindmap' || mermaid.trimStart().startsWith('mindmap'))
+      !(targetNode.data?.diagramKind === 'mindmap' || mermaid.trimStart().startsWith('mindmap'))
     );
     setAttachPreview(null);
     setEdgeRouting(savedRouting);
     setSpacingPreset(savedSpacing);
-    setContinuousLayout(Boolean(parentNode.data?.continuousLayout));
+    setContinuousLayout(Boolean(targetNode.data?.continuousLayout));
     setSyntaxError(null);
 
-    const savedSubNodes = parentNode.data?.customData?.subNodes as
+    const savedSubNodes = targetNode.data?.customData?.subNodes as
       | NeuroNode[]
       | undefined;
-    const savedSubEdges = parentNode.data?.customData?.subEdges as
+    const savedSubEdges = targetNode.data?.customData?.subEdges as
       | NeuroEdge[]
       | undefined;
 
     try {
       const mindMapFlag =
-        parentNode.data?.diagramKind === 'mindmap' || mermaid.trimStart().startsWith('mindmap');
+        targetNode.data?.diagramKind === 'mindmap' || mermaid.trimStart().startsWith('mindmap');
       const compiled = DiagramPipeline.compile({
         mermaidCode: mermaid,
         savedSubNodes,
         savedSubEdges,
         direction: orient,
         diagramKind: mindMapFlag ? 'mindmap' : 'flowchart',
-        mindMapDirection: (parentNode.data?.mindMapDirection as MindMapDirection) || 'radial',
-        continuousLayout: Boolean(parentNode.data?.continuousLayout),
+        mindMapDirection: (targetNode.data?.mindMapDirection as MindMapDirection) || 'radial',
+        continuousLayout: Boolean(targetNode.data?.continuousLayout),
         spacingPreset: savedSpacing,
         edgeRouting: savedRouting,
       });
@@ -571,18 +585,18 @@ export function FocusDiagramModal() {
       setNodes(savedSubNodes || []);
       setEdges(savedSubEdges || []);
     }
-  }, [focusedDiagramId, parentNode, scheduleFitView]);
+  }, [activeFocusKey, scheduleFitView]);
 
   // Close & Sync Back to Parent Node
   const handleClose = useCallback(() => {
-    if (!focusedDiagramId) return;
-    updateNodeData(focusedDiagramId, {
+    if (!activeFocusKey) return;
+    const dataPatch = {
       title,
       label: title,
       mermaidCode: code,
       isFocused: false,
-      diagramMode: 'embedded',
-      diagramKind: isMindMapMode ? 'mindmap' : 'flowchart',
+      diagramMode: 'embedded' as const,
+      diagramKind: (isMindMapMode ? 'mindmap' : 'flowchart') as 'mindmap' | 'flowchart',
       mindMapDirection,
       diagramOrientation: direction,
       continuousLayout,
@@ -595,12 +609,28 @@ export function FocusDiagramModal() {
         lineJump,
         spacingPreset,
       },
-    });
-    setFocusedDiagramId(null);
+    };
+    if (focusedNestedDiagramTarget) {
+      updateMindMapInnerNode(
+        focusedNestedDiagramTarget.mindmapPath,
+        focusedNestedDiagramTarget.nodeId,
+        { data: dataPatch }
+      );
+      setFocusedNestedDiagramTarget(null);
+      return;
+    }
+    if (focusedDiagramId) {
+      updateNodeData(focusedDiagramId, dataPatch);
+      setFocusedDiagramId(null);
+    }
   }, [
+    activeFocusKey,
     focusedDiagramId,
+    focusedNestedDiagramTarget,
     title,
     code,
+    isMindMapMode,
+    mindMapDirection,
     direction,
     edgeRouting,
     lineJump,
@@ -610,12 +640,14 @@ export function FocusDiagramModal() {
     continuousLayout,
     parentNode?.data?.customData,
     updateNodeData,
+    updateMindMapInnerNode,
     setFocusedDiagramId,
+    setFocusedNestedDiagramTarget,
   ]);
 
   // Global Escape Key Listener (bubble phase so inline node input Escape can cancel editing first)
   useEffect(() => {
-    if (!focusedDiagramId) return;
+    if (!activeFocusKey) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -625,7 +657,7 @@ export function FocusDiagramModal() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [focusedDiagramId, handleClose]);
+  }, [activeFocusKey, handleClose]);
 
   // CodeMirror -> Sub-Canvas Sync with ELK or MindMap Auto-Layout
   const handleCodeChange = useCallback(
@@ -1002,7 +1034,7 @@ export function FocusDiagramModal() {
   );
 
   useEffect(() => {
-    if (!focusedDiagramId || !isMindMapMode) return;
+    if (!activeFocusKey || !isMindMapMode) return;
     const onMindMapKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       const target = e.target as HTMLElement | null;
@@ -1056,9 +1088,9 @@ export function FocusDiagramModal() {
     };
     window.addEventListener('keydown', onMindMapKeyDown);
     return () => window.removeEventListener('keydown', onMindMapKeyDown);
-  }, [focusedDiagramId, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
+  }, [activeFocusKey, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
 
-  if (!focusedDiagramId || !parentNode) return null;
+  if (!activeFocusKey || !parentNode) return null;
 
   const renderedEdges: Edge[] = (
     attachPreview
@@ -1080,7 +1112,7 @@ export function FocusDiagramModal() {
   return (
     <div
       data-testid="focus-diagram-modal"
-      className="fixed inset-0 z-[1000000] flex flex-col bg-slate-950/95 text-slate-100 backdrop-blur-xl"
+      className="fixed inset-0 z-[1000050] flex flex-col bg-slate-950/95 text-slate-100 backdrop-blur-xl"
     >
       {/* Top Header Bar */}
       <header className="h-14 px-4 border-b border-slate-800 bg-slate-900/90 flex items-center justify-between shrink-0">

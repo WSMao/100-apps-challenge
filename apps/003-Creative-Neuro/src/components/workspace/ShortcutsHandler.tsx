@@ -19,8 +19,188 @@ import { useProjectStore } from '../../store/projectStore.ts';
 import {
   findCollisionFreePosition,
   findSiblingPosition,
+  navigateMindMapSelection,
+  resolveMindMapByPath,
   type PlacementDirection,
 } from '../../engine/index.ts';
+
+let lastMindMapFrameEnter: { nodeId: string; timestamp: number } | null = null;
+
+export function handleActiveMindMapKeyDown(e: {
+  key: string;
+  metaKey?: boolean;
+  ctrlKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  isComposing?: boolean;
+  keyCode?: number;
+  preventDefault?: () => void;
+}): boolean {
+  const state = useProjectStore.getState();
+  const sel = state.activeMindMapSelection;
+  if (!sel || sel.mindmapPath.length === 0) return false;
+
+  const resolved = resolveMindMapByPath(state.nodes, sel.mindmapPath);
+  if (!resolved || resolved.doc.mode === 'reading') return false;
+
+  const isMod = Boolean(e.metaKey || e.ctrlKey);
+
+  // Cmd/Ctrl + Arrow nudges selected inner MindMap nodes by 1px (or 10px with Shift)
+  if (
+    isMod &&
+    !e.altKey &&
+    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+    sel.nodeIds.length > 0 &&
+    !sel.editingItemId
+  ) {
+    e.preventDefault?.();
+    const step = e.shiftKey ? 10 : 1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    state.nudgeMindMapInnerNodes(sel.mindmapPath, sel.nodeIds, dx, dy);
+    return true;
+  }
+
+  if (isMod || e.altKey) return false;
+
+  if (sel.editingItemId) {
+    if (e.key === 'Escape') {
+      e.preventDefault?.();
+      state.setActiveMindMapSelection({
+        ...sel,
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  if (e.key === 'Tab' && !e.shiftKey && sel.nodeIds.length === 1) {
+    e.preventDefault?.();
+    const childId = state.addMindMapChild(sel.mindmapPath, sel.nodeIds[0]);
+    if (childId) {
+      state.setActiveMindMapSelection({
+        ...sel,
+        nodeIds: [childId],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+    }
+    return true;
+  }
+
+  if (e.key === 'Enter' && !e.shiftKey && sel.nodeIds.length === 1) {
+    e.preventDefault?.();
+    const sibId = state.addMindMapSibling(sel.mindmapPath, sel.nodeIds[0]);
+    if (sibId) {
+      state.setActiveMindMapSelection({
+        ...sel,
+        nodeIds: [sibId],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+    }
+    return true;
+  }
+
+  if (
+    (e.key === ' ' || e.key === 'F2' || (e.key === 'Enter' && e.shiftKey)) &&
+    sel.nodeIds.length === 1
+  ) {
+    const targetNode = resolved.doc.nodes.find((n) => n.id === sel.nodeIds[0]);
+    if (targetNode && targetNode.type !== 'diagram' && targetNode.type !== 'mindmap' && targetNode.type !== 'image') {
+      e.preventDefault?.();
+      state.setActiveMindMapSelection({
+        ...sel,
+        editingItemId: sel.nodeIds[0],
+        editingInitialValue: e.key === ' ' ? ' ' : null,
+      });
+      return true;
+    }
+  }
+
+  if (
+    ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key) &&
+    !e.shiftKey &&
+    sel.nodeIds.length === 1
+  ) {
+    e.preventDefault?.();
+    const nextId = navigateMindMapSelection(
+      resolved.doc,
+      sel.nodeIds[0],
+      e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
+    );
+    if (nextId) {
+      state.setActiveMindMapSelection({
+        ...sel,
+        nodeIds: [nextId],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+    }
+    return true;
+  }
+
+  if (e.key === 'Delete' || e.key === 'Backspace') {
+    if (
+      sel.nodeIds.length > 0 ||
+      sel.edgeIds.length > 0 ||
+      sel.summaryIds.length > 0 ||
+      sel.boundaryIds.length > 0
+    ) {
+      e.preventDefault?.();
+      state.deleteMindMapSelection(sel.mindmapPath, {
+        nodeIds: sel.nodeIds,
+        edgeIds: sel.edgeIds,
+        summaryIds: sel.summaryIds,
+        boundaryIds: sel.boundaryIds,
+        deleteSubtree: true,
+      });
+      return true;
+    }
+  }
+
+  // Direct Type-to-Edit & IME composition on a single selected text-editable inner MindMap node
+  if (sel.nodeIds.length === 1) {
+    const targetNode = resolved.doc.nodes.find((n) => n.id === sel.nodeIds[0]);
+    if (targetNode && targetNode.type !== 'diagram' && targetNode.type !== 'mindmap' && targetNode.type !== 'image') {
+      const isIme =
+        e.key === 'Process' ||
+        Boolean(e.isComposing) ||
+        e.keyCode === 229 ||
+        /[^\x00-\x7F]/.test(e.key);
+      if (isIme) {
+        state.setActiveMindMapSelection({
+          ...sel,
+          editingItemId: targetNode.id,
+          editingInitialValue: '',
+        });
+        return true;
+      }
+      if (e.key.length === 1) {
+        e.preventDefault?.();
+        state.setActiveMindMapSelection({
+          ...sel,
+          editingItemId: targetNode.id,
+          editingInitialValue: e.key,
+        });
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
 
 /**
  * Checks whether the keyboard event originated inside an editable text field or CodeMirror editor.
@@ -431,12 +611,25 @@ export function handleGlobalKeyDown(e: {
   const state = useProjectStore.getState();
   const isMod = Boolean(e.metaKey || e.ctrlKey);
 
+  if (e.key !== 'Enter') {
+    lastMindMapFrameEnter = null;
+  }
+
   // 1. Escape works globally to exit focused diagram mode, cancel inline editing, or reset tool mode
   if (e.key === 'Escape') {
     if (state.editingNodeId) {
       e.preventDefault?.();
       state.setEditingNodeId(null);
       return true;
+    }
+    if (state.focusedMindMapId) {
+      if (
+        typeof document !== 'undefined' &&
+        document.querySelector('[data-testid="mindmap-focus-modal"]')
+      ) {
+        return false;
+      }
+      return false;
     }
     if (state.focusedDiagramId) {
       if (typeof document !== 'undefined' && document.querySelector('[data-testid="focus-diagram-modal"]')) {
@@ -451,6 +644,32 @@ export function handleGlobalKeyDown(e: {
           diagramMode: 'embedded',
         });
       }
+      return true;
+    }
+    if (state.focusedNestedDiagramTarget) {
+      return false;
+    }
+    if (state.activeMindMapSelection?.editingItemId) {
+      e.preventDefault?.();
+      state.setActiveMindMapSelection({
+        ...state.activeMindMapSelection,
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+      return true;
+    }
+    if (
+      !state.focusedMindMapId &&
+      typeof document !== 'undefined' &&
+      document.querySelector('[data-mindmap-transient="true"]')
+    ) {
+      e.preventDefault?.();
+      window.dispatchEvent(new CustomEvent('creative-neuro:mindmap-dismiss-transient'));
+      return true;
+    }
+    if (state.activeMindMapSelection) {
+      e.preventDefault?.();
+      state.setActiveMindMapSelection(null);
       return true;
     }
     if (state.connectorSourceNodeId) {
@@ -475,8 +694,8 @@ export function handleGlobalKeyDown(e: {
     }
   }
 
-  // Guard: When FocusDiagramModal is open, do not fire Page-level shortcuts behind the modal
-  if (state.focusedDiagramId) {
+  // Guard: When FocusDiagramModal (or nested Diagram) is open, do not fire Page-level shortcuts behind the modal
+  if (state.focusedDiagramId || state.focusedNestedDiagramTarget) {
     return false;
   }
 
@@ -507,6 +726,63 @@ export function handleGlobalKeyDown(e: {
       state.redo();
       return true;
     }
+  }
+
+  // Handle active MindMap inner shortcuts (Cmd+Arrow nudge, Tab, Enter, Space, Type-to-Edit, Arrow, Delete) before Page fallbacks (#64)
+  const focusPath = state.focusedMindMapId
+    ? state.focusedMindMapPath.length > 0
+      ? state.focusedMindMapPath
+      : [state.focusedMindMapId]
+    : null;
+  const selectionMatchesFocus =
+    !focusPath ||
+    (state.activeMindMapSelection !== null &&
+      state.activeMindMapSelection.mindmapPath.length === focusPath.length &&
+      state.activeMindMapSelection.mindmapPath.every((seg, i) => seg === focusPath[i]));
+
+  const hasInnerMindMapSelection = Boolean(
+    selectionMatchesFocus &&
+      state.activeMindMapSelection &&
+      (state.activeMindMapSelection.editingItemId ||
+        state.activeMindMapSelection.nodeIds.length > 0 ||
+        state.activeMindMapSelection.edgeIds.length > 0 ||
+        state.activeMindMapSelection.summaryIds.length > 0 ||
+        state.activeMindMapSelection.boundaryIds.length > 0)
+  );
+  if (hasInnerMindMapSelection) {
+    return handleActiveMindMapKeyDown(e);
+  }
+
+  // Guard: When MindMapFocusModal is open without an inner item selected, allow Focus tree fallback on Main root and block Page shortcuts underneath
+  if (state.focusedMindMapId) {
+    if (!isMod && !e.altKey && (e.key === 'Tab' || e.key === 'Enter' || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key))) {
+      const focusPath = state.focusedMindMapPath.length > 0 ? state.focusedMindMapPath : [state.focusedMindMapId];
+      const resolved = resolveMindMapByPath(state.nodes, focusPath);
+      const fallbackRootId = resolved
+        ? resolved.doc.mainRootId || resolved.doc.nodes.find((n) => !n.hidden)?.id || null
+        : null;
+      if (resolved && fallbackRootId) {
+        state.setActiveMindMapSelection({
+          mindmapPath: focusPath,
+          nodeIds: [fallbackRootId],
+          edgeIds: [],
+          summaryIds: [],
+          boundaryIds: [],
+          editingItemId: null,
+          editingInitialValue: null,
+        });
+        if (e.key === 'Tab' || e.key === 'Enter') {
+          return handleActiveMindMapKeyDown(e);
+        }
+        e.preventDefault?.();
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (isMod && !e.altKey) {
+    const lowerKey = e.key.toLowerCase();
     if (lowerKey === 'g') {
       e.preventDefault?.();
       if (e.shiftKey) {
@@ -575,16 +851,37 @@ export function handleGlobalKeyDown(e: {
   // 4. Tab -> Create Child Node to the Right (per README.md)
   if (e.key === 'Tab' && !isMod && !e.altKey && !e.shiftKey) {
     if (state.selectedNodeIds.length > 0) {
+      if (
+        state.selectedNodeIds.length === 1 &&
+        state.nodes[state.selectedNodeIds[0]]?.type === 'mindmap'
+      ) {
+        return false;
+      }
       e.preventDefault?.();
       spawnChildNode();
       return true;
     }
   }
 
-  // 5. Enter -> Sibling Node for Shape / Inline Edit for Text & Frame
+  // 5. Enter -> Double-Enter opens MindMap Focus Editing; Sibling Node for Shape / Inline Edit for Text & Frame
   if (e.key === 'Enter' && !isMod && !e.altKey && !e.shiftKey) {
     if (state.selectedNodeIds.length === 1) {
       const singleNode = state.nodes[state.selectedNodeIds[0]];
+      if (singleNode?.type === 'mindmap') {
+        e.preventDefault?.();
+        const now = Date.now();
+        if (
+          lastMindMapFrameEnter &&
+          lastMindMapFrameEnter.nodeId === singleNode.id &&
+          now - lastMindMapFrameEnter.timestamp <= 600
+        ) {
+          lastMindMapFrameEnter = null;
+          state.setFocusedMindMapId(singleNode.id, [singleNode.id]);
+          return true;
+        }
+        lastMindMapFrameEnter = { nodeId: singleNode.id, timestamp: now };
+        return true;
+      }
       if (singleNode?.type === 'text' || singleNode?.type === 'frame') {
         e.preventDefault?.();
         state.setEditingNodeId(singleNode.id, null);
@@ -600,12 +897,20 @@ export function handleGlobalKeyDown(e: {
     }
   }
 
-  // 5.5 F2 or Shift+Enter -> Explicitly Activate Inline Editing
+  // 5.5 F2 or Shift+Enter -> Explicitly Activate Inline Editing (shape/text/frame only)
   if ((e.key === 'F2' || (e.key === 'Enter' && e.shiftKey)) && !isMod && !e.altKey) {
     if (state.selectedNodeIds.length === 1) {
-      e.preventDefault?.();
-      state.setEditingNodeId(state.selectedNodeIds[0], null);
-      return true;
+      const targetNode = state.nodes[state.selectedNodeIds[0]];
+      if (
+        targetNode &&
+        targetNode.type !== 'diagram' &&
+        targetNode.type !== 'mindmap' &&
+        targetNode.type !== 'image'
+      ) {
+        e.preventDefault?.();
+        state.setEditingNodeId(targetNode.id, null);
+        return true;
+      }
     }
   }
 
@@ -623,8 +928,13 @@ export function handleGlobalKeyDown(e: {
     const targetNodeId = state.selectedNodeIds[0];
     const targetNode = state.nodes[targetNodeId];
 
-    // Only shape, text, and frame nodes support inline text editing (exclude diagram nodes)
-    if (targetNode && targetNode.type !== 'diagram') {
+    // Only shape, text, and frame nodes support Page-level inline text editing (exclude diagram, mindmap, and image containers)
+    if (
+      targetNode &&
+      targetNode.type !== 'diagram' &&
+      targetNode.type !== 'mindmap' &&
+      targetNode.type !== 'image'
+    ) {
       // Space key: Append from the last character of existing text
       if (e.key === ' ') {
         e.preventDefault?.();
@@ -688,9 +998,34 @@ export const ShortcutsHandler: React.FC = () => {
 
     const handleCompositionStart = () => {
       const state = useProjectStore.getState();
+      const innerSel = state.activeMindMapSelection;
+      if (innerSel && innerSel.nodeIds.length === 1 && !innerSel.editingItemId) {
+        const resolved = resolveMindMapByPath(state.nodes, innerSel.mindmapPath);
+        const innerNode = resolved?.doc.nodes.find((n) => n.id === innerSel.nodeIds[0]);
+        if (
+          resolved &&
+          resolved.doc.mode !== 'reading' &&
+          innerNode &&
+          innerNode.type !== 'diagram' &&
+          innerNode.type !== 'mindmap' &&
+          innerNode.type !== 'image'
+        ) {
+          state.setActiveMindMapSelection({
+            ...innerSel,
+            editingItemId: innerNode.id,
+            editingInitialValue: '',
+          });
+          return;
+        }
+      }
       if (state.selectedNodeIds.length === 1) {
         const targetNode = state.nodes[state.selectedNodeIds[0]];
-        if (targetNode && targetNode.type !== 'diagram') {
+        if (
+          targetNode &&
+          targetNode.type !== 'diagram' &&
+          targetNode.type !== 'mindmap' &&
+          targetNode.type !== 'image'
+        ) {
           state.setEditingNodeId(targetNode.id, '');
         }
       }

@@ -18,6 +18,10 @@ import type {
 import { calculateElkLayoutSync } from '../../engine/layout/elkEngine.ts';
 import { createMindMapDiagramPayload } from '../../engine/mindmap/mindmapEngine.ts';
 import {
+  createDefaultMindMapDocument,
+  createStandaloneMindMapPayload,
+} from '../../engine/mindmap/mindmapDocumentEngine.ts';
+import {
   calculateAlignmentPositions,
   type AlignmentActionType,
 } from '../../engine/geometry/alignmentEngine.ts';
@@ -140,16 +144,17 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const isTextType = resolvedType === 'text';
       const isFrameType = resolvedType === 'frame';
       const isImageType = resolvedType === 'image';
+      const isMindMapType = resolvedType === 'mindmap';
       const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const isDark = state.themeMode === 'dark';
-      const defaultBg = isTextType || isImageType
+      const defaultBg = isTextType || isImageType || isMindMapType
         ? 'transparent'
         : isFrameType
         ? isDark
           ? 'rgba(15, 23, 42, 0.55)'
           : '#ffffff'
         : '#ffffff';
-      const defaultBorder = isTextType
+      const defaultBorder = isTextType || isMindMapType
         ? 'transparent'
         : isFrameType
         ? isDark
@@ -167,11 +172,23 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
             ? 'Container Frame'
             : isImageType
             ? 'Image'
+            : isMindMapType
+            ? 'Untitled'
             : 'New Node'),
+        ...(isMindMapType
+          ? {
+              title: nodeData.data?.title || nodeData.data?.label || 'Untitled',
+              mindmap:
+                nodeData.data?.mindmap ||
+                createDefaultMindMapDocument({ isDark }),
+            }
+          : {}),
         locked: isLocked,
         shapeType:
           nodeData.data?.shapeType ||
-          (isTextType || isFrameType || isImageType ? undefined : 'rounded'),
+          (isTextType || isFrameType || isImageType || isMindMapType
+            ? undefined
+            : 'rounded'),
         backgroundColor: nodeData.data?.backgroundColor || defaultBg,
         borderColor: nodeData.data?.borderColor || defaultBorder,
         borderWidth: isTextType
@@ -188,8 +205,12 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         id,
         type: resolvedType,
         position: nodeData.position || { x: 100, y: 100 },
-        width: nodeData.width || (isFrameType ? 360 : isImageType ? 240 : 160),
-        height: nodeData.height || (isFrameType ? 260 : isImageType ? 180 : 60),
+        width:
+          nodeData.width ||
+          (isMindMapType ? 520 : isFrameType ? 360 : isImageType ? 240 : 160),
+        height:
+          nodeData.height ||
+          (isMindMapType ? 340 : isFrameType ? 260 : isImageType ? 180 : 60),
         parentId: nodeData.parentId,
         extent: nodeData.extent,
         locked: isLocked,
@@ -204,6 +225,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         resolvedType === 'text' ||
         resolvedType === 'frame' ||
         resolvedType === 'diagram' ||
+        resolvedType === 'mindmap' ||
         resolvedType === 'image'
       ) {
         state.lastCreatedNodeType = resolvedType;
@@ -301,6 +323,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           },
         });
       }
+    } else if (targetType === 'mindmap') {
+      newNodeId = state.addNode(
+        createStandaloneMindMapPayload(
+          { x: Math.round(centerPos.x - 260), y: Math.round(centerPos.y - 170) },
+          isDark
+        )
+      );
     } else if (targetType === 'image') {
       newNodeId = state.addNode({
         type: 'image',
@@ -561,6 +590,16 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       state.selectedEdgeIds = state.selectedEdgeIds.filter(
         (eid) => !edgesToDelete.includes(eid)
       );
+      if (state.focusedMindMapId === id || state.focusedMindMapPath[0] === id) {
+        state.focusedMindMapId = null;
+        state.focusedMindMapPath = [];
+      }
+      if (state.activeMindMapSelection?.mindmapPath[0] === id) {
+        state.activeMindMapSelection = null;
+      }
+      if (state.focusedNestedDiagramTarget?.mindmapPath[0] === id) {
+        state.focusedNestedDiagramTarget = null;
+      }
 
       const page = state.pages[state.activePageId];
       if (page) {
@@ -631,6 +670,25 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       if (state.editingNodeId && idSet.has(state.editingNodeId)) {
         state.editingNodeId = null;
         state.editingInitialValue = null;
+      }
+      if (
+        (state.focusedMindMapId && idSet.has(state.focusedMindMapId)) ||
+        (state.focusedMindMapPath[0] && idSet.has(state.focusedMindMapPath[0]))
+      ) {
+        state.focusedMindMapId = null;
+        state.focusedMindMapPath = [];
+      }
+      if (
+        state.activeMindMapSelection?.mindmapPath[0] &&
+        idSet.has(state.activeMindMapSelection.mindmapPath[0])
+      ) {
+        state.activeMindMapSelection = null;
+      }
+      if (
+        state.focusedNestedDiagramTarget?.mindmapPath[0] &&
+        idSet.has(state.focusedNestedDiagramTarget.mindmapPath[0])
+      ) {
+        state.focusedNestedDiagramTarget = null;
       }
 
       // 6. Update timestamps
@@ -866,6 +924,25 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       if (state.editingNodeId && nodeIdSet.has(state.editingNodeId)) {
         state.editingNodeId = null;
         state.editingInitialValue = null;
+      }
+      if (
+        (state.focusedMindMapId && nodeIdSet.has(state.focusedMindMapId)) ||
+        (state.focusedMindMapPath[0] && nodeIdSet.has(state.focusedMindMapPath[0]))
+      ) {
+        state.focusedMindMapId = null;
+        state.focusedMindMapPath = [];
+      }
+      if (
+        state.activeMindMapSelection?.mindmapPath[0] &&
+        nodeIdSet.has(state.activeMindMapSelection.mindmapPath[0])
+      ) {
+        state.activeMindMapSelection = null;
+      }
+      if (
+        state.focusedNestedDiagramTarget?.mindmapPath[0] &&
+        nodeIdSet.has(state.focusedNestedDiagramTarget.mindmapPath[0])
+      ) {
+        state.focusedNestedDiagramTarget = null;
       }
 
       // 6. Timestamps

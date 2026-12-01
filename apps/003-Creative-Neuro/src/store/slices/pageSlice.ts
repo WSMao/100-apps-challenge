@@ -49,6 +49,10 @@ export const createPageSlice = (
       state.selectedNodeIds = [];
       state.selectedEdgeIds = [];
       state.focusedDiagramId = null;
+      state.focusedMindMapId = null;
+      state.focusedMindMapPath = [];
+      state.activeMindMapSelection = null;
+      state.focusedNestedDiagramTarget = null;
       state.project.updatedAt = Date.now();
     });
 
@@ -67,6 +71,10 @@ export const createPageSlice = (
           state.selectedNodeIds = [];
           state.selectedEdgeIds = [];
           state.focusedDiagramId = null;
+          state.focusedMindMapId = null;
+          state.focusedMindMapPath = [];
+          state.activeMindMapSelection = null;
+          state.focusedNestedDiagramTarget = null;
           state.editingNodeId = null;
           state.editingInitialValue = null;
 
@@ -113,6 +121,10 @@ export const createPageSlice = (
             state.selectedNodeIds = [];
             state.selectedEdgeIds = [];
             state.focusedDiagramId = null;
+            state.focusedMindMapId = null;
+            state.focusedMindMapPath = [];
+            state.activeMindMapSelection = null;
+            state.focusedNestedDiagramTarget = null;
             state.editingNodeId = null;
             state.editingInitialValue = null;
 
@@ -147,6 +159,10 @@ export const createPageSlice = (
           state.selectedNodeIds = [];
           state.selectedEdgeIds = [];
           state.focusedDiagramId = null;
+          state.focusedMindMapId = null;
+          state.focusedMindMapPath = [];
+          state.activeMindMapSelection = null;
+          state.focusedNestedDiagramTarget = null;
           state.editingNodeId = null;
           state.editingInitialValue = null;
 
@@ -213,6 +229,11 @@ export const createPageSlice = (
 
       state.selectedNodeIds = [];
       state.selectedEdgeIds = [];
+      state.focusedDiagramId = null;
+      state.focusedMindMapId = null;
+      state.focusedMindMapPath = [];
+      state.activeMindMapSelection = null;
+      state.focusedNestedDiagramTarget = null;
       state.editingNodeId = null;
       state.editingInitialValue = null;
       state.project.updatedAt = Date.now();

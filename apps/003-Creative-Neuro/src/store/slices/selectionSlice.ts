@@ -3,7 +3,17 @@
  * Path: src/store/slices/selectionSlice.ts
  */
 
+import type { SelectionFilter } from '../../types/index.ts';
 import type { ProjectStore, StoreSet, StoreGet } from './types.ts';
+
+export function isNodeTypeSelectable(
+  nodeType: string | undefined,
+  selectionFilter: Partial<SelectionFilter>
+): boolean {
+  const rawType = nodeType === 'mindmap' ? 'diagram' : nodeType;
+  const typeKey = (rawType || 'shape') as keyof SelectionFilter;
+  return selectionFilter[typeKey] ?? true;
+}
 
 export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
   setToolMode: (toolMode: ProjectStore['toolMode']) => set({ toolMode }),
@@ -45,11 +55,17 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
       state.editingNodeId && expanded.has(state.editingNodeId)
         ? state.editingNodeId
         : null;
+    const nextIds = Array.from(expanded);
+    const keepMindMapSelection =
+      Boolean(state.activeMindMapSelection) &&
+      nextIds.length === 1 &&
+      nextIds[0] === state.activeMindMapSelection?.mindmapPath[0];
     set({
-      selectedNodeIds: Array.from(expanded),
+      selectedNodeIds: nextIds,
       editingGroupId: nextEditingGroupId,
       editingNodeId: nextEditingId,
       editingInitialValue: nextEditingId ? state.editingInitialValue : null,
+      activeMindMapSelection: keepMindMapSelection ? state.activeMindMapSelection : null,
     });
   },
 
@@ -70,7 +86,10 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
     ) {
       return;
     }
-    set({ selectedEdgeIds });
+    set({
+      selectedEdgeIds,
+      activeMindMapSelection: selectedEdgeIds.length > 0 ? null : state.activeMindMapSelection,
+    });
   },
 
   setFocusedDiagramId: (focusedDiagramId: string | null) =>

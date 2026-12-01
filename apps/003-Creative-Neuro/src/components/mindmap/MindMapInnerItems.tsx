@@ -1,0 +1,695 @@
+/**
+ * Creative-Neuro Standalone MindMap Inner Multi-Type Node & Edge Renderers
+ * Zero-ReactFlow-hook implementation supporting Page Direct Editing, Focus Modal,
+ * and arbitrary-depth nested MindMaps.
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Image as ImageIcon,
+  Maximize2,
+  Workflow,
+  Trash2,
+  ArrowRight,
+  Spline,
+} from 'lucide-react';
+import type {
+  EdgeRoutingType,
+  MindMapBoundary,
+  MindMapDocument,
+  MindMapThemeConfig,
+  MindMapThemeLevelStyle,
+  NeuroEdge,
+  NeuroNode,
+  ShapeType,
+} from '../../types/index.ts';
+import {
+  DiagramPipeline,
+  MINDMAP_THEME_PRESETS,
+  buildMindMapEdgePath,
+  computeMindMapBoundaryBounds,
+  computeNodePortPoint,
+  type MindMapEdgePathGeometry,
+} from '../../engine/index.ts';
+import { resolveAssetPreviewUrl } from '../../utils/imageImport.ts';
+import {
+  ResizeHandles,
+  type ResizeDirection,
+} from '../canvas/nodes/ResizeHandles.tsx';
+
+export const MINDMAP_SHAPE_OPTIONS: { shape: ShapeType; label: string }[] = [
+  { shape: 'rounded', label: 'Rounded' },
+  { shape: 'rectangle', label: 'Rectangle' },
+  { shape: 'pill', label: 'Pill' },
+  { shape: 'diamond', label: 'Diamond' },
+  { shape: 'circle', label: 'Circle' },
+  { shape: 'hexagon', label: 'Hexagon' },
+  { shape: 'cylinder', label: 'Cylinder' },
+  { shape: 'subroutine', label: 'Subroutine' },
+];
+
+export const MINDMAP_INNER_COLOR_SWATCHES = [
+  { label: 'Default', bg: '#ffffff', border: '#94a3b8', color: '#0f172a' },
+  { label: 'Indigo', bg: '#4f46e5', border: '#4338ca', color: '#ffffff' },
+  { label: 'Sky', bg: '#e0f2fe', border: '#0284c7', color: '#0c4a6e' },
+  { label: 'Emerald', bg: '#d1fae5', border: '#059669', color: '#064e3b' },
+  { label: 'Amber', bg: '#fef3c7', border: '#d97706', color: '#78350f' },
+  { label: 'Rose', bg: '#ffe4e6', border: '#e11d48', color: '#881337' },
+  { label: 'Slate', bg: '#1e293b', border: '#475569', color: '#f8fafc' },
+  { label: 'Clear', bg: 'transparent', border: 'transparent', color: '#0f172a' },
+];
+
+export function renderInnerShapeBackdrop(
+  shapeType: ShapeType | undefined,
+  bg: string,
+  border: string,
+  strokeWidth: number,
+  borderStyle: 'solid' | 'dashed' | 'dotted'
+): React.ReactNode {
+  const dashArray =
+    borderStyle === 'dashed'
+      ? '6 4'
+      : borderStyle === 'dotted'
+      ? '2 3'
+      : undefined;
+
+  if (shapeType === 'diamond') {
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      >
+        <polygon
+          points="50,3 97,50 50,97 3,50"
+          fill={bg}
+          stroke={border}
+          strokeWidth={strokeWidth * 1.4}
+          strokeDasharray={dashArray}
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    );
+  }
+  if (shapeType === 'hexagon') {
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      >
+        <polygon
+          points="15,4 85,4 97,50 85,96 15,96 3,50"
+          fill={bg}
+          stroke={border}
+          strokeWidth={strokeWidth * 1.3}
+          strokeDasharray={dashArray}
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    );
+  }
+  if (shapeType === 'cylinder' || shapeType === 'database') {
+    return (
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+      >
+        <path
+          d="M 4,18 C 4,8 96,8 96,18 L 96,82 C 96,92 4,92 4,82 Z"
+          fill={bg}
+          stroke={border}
+          strokeWidth={strokeWidth * 1.2}
+          strokeDasharray={dashArray}
+          vectorEffect="non-scaling-stroke"
+        />
+        <ellipse
+          cx="50"
+          cy="18"
+          rx="46"
+          ry="10"
+          fill={bg}
+          stroke={border}
+          strokeWidth={strokeWidth * 1.1}
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+    );
+  }
+  return null;
+}
+
+export const MindMapInnerImageContent: React.FC<{
+  node: NeuroNode;
+  isDark: boolean;
+}> = ({ node, isDark }) => {
+  const [resolvedUrl, setResolvedUrl] = useState<string | null>(
+    node.data.src || null
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (node.data.src) {
+      setResolvedUrl(node.data.src);
+      return;
+    }
+    if (node.data.assetId) {
+      resolveAssetPreviewUrl(node.data.assetId)
+        .then((url) => {
+          if (!cancelled) setResolvedUrl(url);
+        })
+        .catch(() => {
+          if (!cancelled) setResolvedUrl(null);
+        });
+    } else {
+      setResolvedUrl(null);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [node.data.assetId, node.data.src]);
+
+  if (!resolvedUrl) {
+    return (
+      <div
+        className={`w-full h-full flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed ${
+          isDark
+            ? 'bg-slate-900/60 border-slate-700 text-slate-400'
+            : 'bg-slate-100/80 border-slate-300 text-slate-500'
+        }`}
+      >
+        <ImageIcon className="w-5 h-5 opacity-70" />
+        <span className="text-[11px] truncate max-w-[90%]">
+          {node.data.label || 'Image'}
+        </span>
+      </div>
+    );
+  }
+
+  return (
+    <img
+      src={resolvedUrl}
+      alt={node.data.alt || node.data.label || 'Image'}
+      draggable={false}
+      style={{ objectFit: node.data.objectFit || 'contain' }}
+      className="w-full h-full rounded-lg pointer-events-none select-none"
+    />
+  );
+};
+
+export const MindMapInnerDiagramContent: React.FC<{
+  node: NeuroNode;
+  isDark: boolean;
+  onFocusDiagram: () => void;
+}> = ({ node, isDark, onFocusDiagram }) => {
+  const mermaidCode =
+    node.data.mermaidCode ||
+    'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])';
+
+  const compiled = useMemo(() => {
+    try {
+      return DiagramPipeline.compile({
+        mermaidCode,
+        savedSubNodes: node.data.customData?.subNodes as NeuroNode[] | undefined,
+        savedSubEdges: node.data.customData?.subEdges as NeuroEdge[] | undefined,
+        direction: node.data.diagramOrientation || 'TB',
+        diagramKind: node.data.diagramKind || 'flowchart',
+      });
+    } catch {
+      return null;
+    }
+  }, [
+    mermaidCode,
+    node.data.customData?.subNodes,
+    node.data.customData?.subEdges,
+    node.data.diagramOrientation,
+    node.data.diagramKind,
+  ]);
+
+  const previewNodes = compiled?.nodes || [];
+  const previewEdges = compiled?.edges || [];
+
+  const viewBox = useMemo(() => {
+    if (previewNodes.length === 0) return '0 0 260 140';
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const n of previewNodes) {
+      const nw = n.width ?? 120;
+      const nh = n.height ?? 44;
+      minX = Math.min(minX, n.position.x);
+      minY = Math.min(minY, n.position.y);
+      maxX = Math.max(maxX, n.position.x + nw);
+      maxY = Math.max(maxY, n.position.y + nh);
+    }
+    const pad = 16;
+    return `${minX - pad} ${minY - pad} ${Math.max(80, maxX - minX + pad * 2)} ${Math.max(60, maxY - minY + pad * 2)}`;
+  }, [previewNodes]);
+
+  return (
+    <div
+      style={{
+        backgroundColor:
+          node.data.backgroundColor && node.data.backgroundColor !== 'transparent'
+            ? node.data.backgroundColor
+            : undefined,
+        borderColor:
+          node.data.borderColor && node.data.borderColor !== 'transparent'
+            ? node.data.borderColor
+            : undefined,
+        borderWidth:
+          node.data.borderColor && node.data.borderColor !== 'transparent'
+            ? `${node.data.borderWidth ?? 1.5}px`
+            : undefined,
+      }}
+      className={`w-full h-full rounded-xl flex flex-col overflow-hidden border ${
+        isDark
+          ? 'bg-slate-900/90 border-slate-700 text-slate-100'
+          : 'bg-white/95 border-slate-300 text-slate-800'
+      }`}
+    >
+      <div
+        className={`h-7 px-2 flex items-center justify-between border-b shrink-0 ${
+          isDark
+            ? 'bg-slate-800/80 border-slate-700'
+            : 'bg-slate-50 border-slate-200'
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <Workflow className="w-3.5 h-3.5 text-purple-400 shrink-0" />
+          <span className="text-[11px] font-semibold truncate">
+            {node.data.title || node.data.label || 'Diagram'}
+          </span>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onFocusDiagram();
+          }}
+          data-testid={`mindmap-nested-diagram-focus-${node.id}`}
+          title="Edit Diagram in Focus Mode"
+          className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-500/15 hover:bg-indigo-500/30 text-indigo-400 flex items-center gap-1 cursor-pointer"
+        >
+          <Maximize2 className="w-2.5 h-2.5" />
+          <span>Edit</span>
+        </button>
+      </div>
+
+      <div className="flex-1 min-h-0 p-1.5 flex items-center justify-center">
+        {previewNodes.length > 0 ? (
+          <svg viewBox={viewBox} className="w-full h-full">
+            {previewEdges.map((e) => {
+              const s = previewNodes.find((n) => n.id === e.source);
+              const t = previewNodes.find((n) => n.id === e.target);
+              if (!s || !t) return null;
+              const sx = s.position.x + (s.width ?? 120) / 2;
+              const sy = s.position.y + (s.height ?? 44) / 2;
+              const tx = t.position.x + (t.width ?? 120) / 2;
+              const ty = t.position.y + (t.height ?? 44) / 2;
+              return (
+                <line
+                  key={e.id}
+                  x1={sx}
+                  y1={sy}
+                  x2={tx}
+                  y2={ty}
+                  stroke="#818cf8"
+                  strokeWidth={2}
+                />
+              );
+            })}
+            {previewNodes.map((pn) => (
+              <g key={pn.id}>
+                <rect
+                  x={pn.position.x}
+                  y={pn.position.y}
+                  width={pn.width ?? 120}
+                  height={pn.height ?? 44}
+                  rx={8}
+                  fill={isDark ? '#1e293b' : '#f8fafc'}
+                  stroke={isDark ? '#475569' : '#94a3b8'}
+                  strokeWidth={1.5}
+                />
+                <text
+                  x={pn.position.x + (pn.width ?? 120) / 2}
+                  y={pn.position.y + (pn.height ?? 44) / 2 + 4}
+                  textAnchor="middle"
+                  fontSize="11"
+                  fill={isDark ? '#f1f5f9' : '#0f172a'}
+                >
+                  {(pn.data?.label || pn.id).slice(0, 16)}
+                </text>
+              </g>
+            ))}
+          </svg>
+        ) : (
+          <span className="text-[11px] opacity-60">Empty Diagram</span>
+        )}
+      </div>
+    </div>
+  );
+};
+
+export {
+  buildMindMapEdgePath,
+  computeNodePortPoint,
+  type MindMapEdgePathGeometry,
+};
+
+export interface MindMapEdgeSvgLayerProps {
+  nodes: NeuroNode[];
+  edges: NeuroEdge[];
+  boundaries?: MindMapBoundary[];
+  docForBounds?: MindMapDocument;
+  selectedEdgeIds: Set<string>;
+  isDark: boolean;
+  isReading: boolean;
+  onSelectEdge: (edge: NeuroEdge, e: React.MouseEvent) => void;
+  onDoubleClickEdge?: (edge: NeuroEdge, e: React.MouseEvent) => void;
+}
+
+export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
+  nodes,
+  edges,
+  boundaries = [],
+  docForBounds,
+  selectedEdgeIds,
+  isDark,
+  isReading,
+  onSelectEdge,
+  onDoubleClickEdge,
+}) => {
+  const nodeMap = useMemo(() => {
+    const map = new Map<string, NeuroNode>();
+    for (const n of nodes) {
+      if (!n.hidden) map.set(n.id, n);
+    }
+    if (docForBounds && boundaries.length > 0) {
+      const effectiveDoc = { ...docForBounds, nodes };
+      for (const b of boundaries) {
+        const bBounds = computeMindMapBoundaryBounds(effectiveDoc, b);
+        if (bBounds) {
+          map.set(b.id, {
+            id: b.id,
+            type: 'frame',
+            position: { x: bBounds.x, y: bBounds.y },
+            width: bBounds.width,
+            height: bBounds.height,
+            data: { label: b.title || 'Boundary' },
+          });
+        }
+      }
+    }
+    return map;
+  }, [nodes, boundaries, docForBounds]);
+
+  const markerSuffix = isDark ? 'dark' : 'light';
+
+  return (
+    <svg
+      className="absolute top-0 left-0 overflow-visible pointer-events-none"
+      style={{ width: 1, height: 1, zIndex: 1 }}
+      data-testid="mindmap-edges-svg"
+    >
+      <defs>
+        <marker
+          id={`mm-arrow-${markerSuffix}`}
+          markerWidth="10"
+          markerHeight="10"
+          refX="8"
+          refY="5"
+          orient="auto"
+          markerUnits="strokeWidth"
+        >
+          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#64748b" />
+        </marker>
+        <marker
+          id="mm-arrow-selected"
+          markerWidth="10"
+          markerHeight="10"
+          refX="8"
+          refY="5"
+          orient="auto"
+          markerUnits="strokeWidth"
+        >
+          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#06b6d4" />
+        </marker>
+      </defs>
+
+      {edges.map((edge) => {
+        const source = nodeMap.get(edge.source);
+        const target = nodeMap.get(edge.target);
+        if (!source || !target) return null;
+
+        const kind = edge.data?.edgeKind || 'branch';
+        const isConnector = kind === 'connector';
+        const isSelected = selectedEdgeIds.has(edge.id);
+
+        const defaultStroke = isConnector
+          ? isDark
+            ? '#94a3b8'
+            : '#475569'
+          : isDark
+          ? '#818cf8'
+          : '#4f46e5';
+
+        const stroke = isSelected
+          ? '#06b6d4'
+          : edge.data?.color || (edge.style?.stroke as string) || defaultStroke;
+
+        const routing: EdgeRoutingType =
+          edge.data?.routingType || (isConnector ? 'smoothstep' : 'bezier');
+
+        const { pathD, labelX, labelY } = buildMindMapEdgePath(
+          source,
+          target,
+          routing
+        );
+
+        const dashArray =
+          edge.data?.lineStyle === 'dashed'
+            ? '6 4'
+            : edge.data?.lineStyle === 'dotted'
+            ? '2 3'
+            : undefined;
+
+        const hasArrowEnd = isConnector && edge.data?.arrowEnd !== false;
+
+        return (
+          <g
+            key={edge.id}
+            data-testid={`mindmap-edge-${edge.id}`}
+            data-edge-kind={kind}
+          >
+            {/* Invisible wider hit path */}
+            {!isReading && (
+              <path
+                d={pathD}
+                fill="none"
+                stroke="transparent"
+                strokeWidth={14}
+                style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
+                onMouseDown={(e) => {
+                  e.stopPropagation();
+                  onSelectEdge(edge, e);
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  onDoubleClickEdge?.(edge, e);
+                }}
+              />
+            )}
+            <path
+              d={pathD}
+              fill="none"
+              stroke={stroke}
+              strokeWidth={edge.data?.strokeWidth ?? (isConnector ? 2 : 2.2)}
+              strokeDasharray={dashArray}
+              strokeLinecap="round"
+              markerEnd={
+                hasArrowEnd
+                  ? isSelected
+                    ? 'url(#mm-arrow-selected)'
+                    : `url(#mm-arrow-${markerSuffix})`
+                  : undefined
+              }
+            />
+            {edge.label && (
+              <g transform={`translate(${labelX}, ${labelY})`}>
+                <rect
+                  x={-Math.max(24, edge.label.length * 3.8 + 8)}
+                  y={-10}
+                  width={Math.max(48, edge.label.length * 7.6 + 16)}
+                  height={20}
+                  rx={6}
+                  fill={isDark ? '#0f172a' : '#ffffff'}
+                  stroke={isSelected ? '#06b6d4' : stroke}
+                  strokeWidth={1}
+                />
+                <text
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  fontSize="11"
+                  fill={isDark ? '#f1f5f9' : '#0f172a'}
+                >
+                  {edge.label}
+                </text>
+              </g>
+            )}
+          </g>
+        );
+      })}
+    </svg>
+  );
+};
+
+export interface InnerNodeResizeHandleWrapperProps {
+  isSelected: boolean;
+  onResizeMouseDown: (e: React.MouseEvent, dir: ResizeDirection) => void;
+  disabled?: boolean;
+}
+
+export const InnerNodeResizeHandles: React.FC<InnerNodeResizeHandleWrapperProps> = ({
+  isSelected,
+  onResizeMouseDown,
+  disabled = false,
+}) => (
+  <ResizeHandles
+    isSelected={isSelected}
+    testIdPrefix="mindmap-inner"
+    onResizeMouseDown={onResizeMouseDown}
+    disabled={disabled}
+    hoverGroupClassName="group-hover/mmnode:opacity-100"
+  />
+);
+
+export const MindMapThemeMenu: React.FC<{
+  doc: MindMapDocument;
+  isDark: boolean;
+  onSelectTheme: (theme: MindMapThemeConfig) => void;
+  onClose?: () => void;
+}> = ({ doc, isDark, onSelectTheme, onClose }) => {
+  const updateLevelColor = (
+    levelKey: 'level1' | 'level2' | 'level3Plus',
+    field: keyof MindMapThemeLevelStyle,
+    value: string
+  ) => {
+    onSelectTheme({
+      ...doc.theme,
+      [levelKey]: {
+        ...doc.theme[levelKey],
+        [field]: value,
+      },
+    });
+  };
+
+  return (
+    <div
+      data-testid="mindmap-theme-popover"
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      className={`w-64 p-3 rounded-xl border shadow-2xl text-xs flex flex-col gap-2.5 ${
+        isDark
+          ? 'bg-slate-900 border-slate-700 text-slate-100'
+          : 'bg-white border-slate-200 text-slate-800'
+      }`}
+    >
+      <div className="flex items-center justify-between">
+        <span className="font-semibold text-[11px] uppercase tracking-wider opacity-70">
+          MindMap Theme
+        </span>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="text-[11px] opacity-60 hover:opacity-100 cursor-pointer"
+          >
+            Done
+          </button>
+        )}
+      </div>
+
+      <div className="flex flex-wrap gap-1.5">
+        {MINDMAP_THEME_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            data-testid={`mindmap-theme-preset-${preset.id}`}
+            onClick={() => onSelectTheme(preset.theme)}
+            className={`px-2 py-1 rounded-lg border text-[11px] font-medium flex items-center gap-1.5 cursor-pointer transition ${
+              isDark
+                ? 'border-slate-700 hover:bg-slate-800'
+                : 'border-slate-200 hover:bg-slate-100'
+            }`}
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-full"
+              style={{ backgroundColor: preset.theme.level1.backgroundColor }}
+            />
+            <span>{preset.name}</span>
+          </button>
+        ))}
+      </div>
+
+      <div className="border-t border-slate-500/20 pt-2 flex flex-col gap-1.5">
+        {(
+          [
+            { key: 'level1', label: 'Level 1 (Root)' },
+            { key: 'level2', label: 'Level 2' },
+            { key: 'level3Plus', label: 'Level 3+' },
+          ] as const
+        ).map((row) => {
+          const st = doc.theme[row.key];
+          return (
+            <div key={row.key} className="flex items-center justify-between gap-2">
+              <span className="text-[11px] opacity-80 truncate">{row.label}</span>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <label className="flex items-center gap-0.5 text-[10px]" title="Background">
+                  Bg
+                  <input
+                    type="color"
+                    value={st.backgroundColor}
+                    data-testid={`mindmap-theme-${row.key}-bg`}
+                    onChange={(e) =>
+                      updateLevelColor(row.key, 'backgroundColor', e.target.value)
+                    }
+                    className="w-4 h-4 rounded border-0 bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center gap-0.5 text-[10px]" title="Outline">
+                  Line
+                  <input
+                    type="color"
+                    value={st.borderColor}
+                    data-testid={`mindmap-theme-${row.key}-border`}
+                    onChange={(e) =>
+                      updateLevelColor(row.key, 'borderColor', e.target.value)
+                    }
+                    className="w-4 h-4 rounded border-0 bg-transparent cursor-pointer"
+                  />
+                </label>
+                <label className="flex items-center gap-0.5 text-[10px]" title="Text Color">
+                  Txt
+                  <input
+                    type="color"
+                    value={st.color}
+                    data-testid={`mindmap-theme-${row.key}-color`}
+                    onChange={(e) =>
+                      updateLevelColor(row.key, 'color', e.target.value)
+                    }
+                    className="w-4 h-4 rounded border-0 bg-transparent cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};
+
+export { Trash2, ArrowRight, Spline };

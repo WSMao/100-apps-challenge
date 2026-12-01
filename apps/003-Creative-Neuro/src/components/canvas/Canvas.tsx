@@ -45,6 +45,8 @@ import {
   useActivePageNodes,
   useActivePageEdges,
 } from '../../store/useProjectStore.ts';
+import { isNodeTypeSelectable } from '../../store/slices/selectionSlice.ts';
+export { isNodeTypeSelectable };
 import type { NeuroNode, NeuroEdge, Point } from '../../types/index.ts';
 import {
   calculateFrameAutoGrowth,
@@ -63,6 +65,7 @@ import TextNode from './nodes/TextNode.tsx';
 import FrameNode from './nodes/FrameNode.tsx';
 import DiagramNode from './nodes/DiagramNode.tsx';
 import ImageNode from './nodes/ImageNode.tsx';
+import MindMapNode from '../mindmap/MindMapNode.tsx';
 import JumpConnectorEdge from './edges/JumpConnectorEdge.tsx';
 import {
   importImageFileAsNode,
@@ -72,6 +75,7 @@ import {
 } from '../../utils/imageImport.ts';
 import FreehandOverlay from './freehand/FreehandOverlay.tsx';
 import FocusDiagramModal from '../editor/FocusDiagramModal.tsx';
+import MindMapFocusModal from '../mindmap/MindMapFocusModal.tsx';
 import { ContextMenu } from './ContextMenu.tsx';
 import { NodeFloatingActionBar } from './NodeFloatingActionBar.tsx';
 import { EdgeFloatingActionBar } from './edges/EdgeFloatingActionBar.tsx';
@@ -107,6 +111,7 @@ const nodeTypes: NodeTypes = {
   text: TextNode,
   frame: FrameNode,
   diagram: DiagramNode,
+  mindmap: MindMapNode,
   image: ImageNode,
 };
 
@@ -425,6 +430,7 @@ export function CanvasContent() {
       // Ignore if double-clicking on an existing node, edge, handle, or overlay control
       if (
         target.closest('.react-flow__node') ||
+        target.closest('[data-mindmap-container="true"]') ||
         target.closest('.react-flow__edge') ||
         target.closest('.react-flow__handle') ||
         target.closest('.react-flow__panel') ||
@@ -497,6 +503,9 @@ export function CanvasContent() {
       if (toolMode === 'select') {
         const isMulti = event.metaKey || event.ctrlKey || event.shiftKey;
         const targetNode = nodes.find((n) => n.id === node.id);
+        if (!isNodeTypeSelectable(targetNode?.type, selectionFilter)) {
+          return;
+        }
         const gid = targetNode?.groupId || targetNode?.data?.groupId;
         if (gid && editingGroupId !== gid) {
           const groupMemberIds = nodes
@@ -522,7 +531,7 @@ export function CanvasContent() {
         }
       }
     },
-    [toolMode, handleConnectorNodeClick, nodes, selectedNodeIds, editingGroupId, setSelectedNodes, setSelectedEdges]
+    [toolMode, handleConnectorNodeClick, nodes, selectionFilter, selectedNodeIds, editingGroupId, setSelectedNodes, setSelectedEdges]
   );
 
   // Double-click a Logical Group member to enter in-group individual editing mode
@@ -599,10 +608,9 @@ export function CanvasContent() {
       }
 
       // 1. Filter nodes based on selectionFilter
-      const filteredSelNodes = selNodes.filter((n) => {
-        const typeKey = (n.type || 'shape') as keyof typeof selectionFilter;
-        return selectionFilter[typeKey] ?? true;
-      });
+      const filteredSelNodes = selNodes.filter((n) =>
+        isNodeTypeSelectable(n.type, selectionFilter)
+      );
 
       const targetNodeIds = filteredSelNodes.map((n) => n.id);
 
@@ -929,8 +937,7 @@ export function CanvasContent() {
     return nodes
       .filter((n) => n.type !== 'freehand')
       .map((n) => {
-        const typeKey = (n.type || 'shape') as keyof typeof selectionFilter;
-        const isSelectable = selectionFilter[typeKey] ?? true;
+        const isSelectable = isNodeTypeSelectable(n.type, selectionFilter);
         const w = n.width ?? n.measured?.width ?? 160;
         const h = n.height ?? n.measured?.height ?? 60;
         const measured = getStableMeasured(n.id, w, h);
@@ -940,7 +947,12 @@ export function CanvasContent() {
           width: w,
           height: h,
           draggable: !Boolean(n.locked || n.data?.locked),
-          dragHandle: n.type === 'frame' ? '.frame-drag-handle' : undefined,
+          dragHandle:
+            n.type === 'frame'
+              ? '.frame-drag-handle'
+              : n.type === 'mindmap'
+              ? '.mindmap-drag-handle'
+              : undefined,
           selected: selectedSet.has(n.id),
           selectable: isSelectable,
           measured,
@@ -1096,6 +1108,10 @@ export function CanvasContent() {
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
       onWheelCapture={(e) => {
+        const targetEl = e.target as HTMLElement | null;
+        if (targetEl?.closest?.('[data-mindmap-viewport="true"]')) {
+          return;
+        }
         if (e.metaKey || e.ctrlKey) {
           e.stopPropagation();
           const vp = getViewport();
@@ -1334,6 +1350,9 @@ export function CanvasContent() {
 
       {/* Focused Sub-Diagram Modal Overlay (State B) */}
       <FocusDiagramModal />
+
+      {/* Standalone MindMap Focus Editing Overlay (#62-#67) */}
+      <MindMapFocusModal />
     </div>
   );
 }

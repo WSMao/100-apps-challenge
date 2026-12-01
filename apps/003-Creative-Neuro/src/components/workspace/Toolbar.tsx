@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../../types/index.ts';
+import { createStandaloneMindMapPayload } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
 
@@ -62,7 +63,7 @@ const TOOL_ITEMS: ToolItemConfig[] = [
   { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
   { mode: 'frame', label: 'Container Frame', shortcut: 'F', icon: Frame },
   { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: Workflow },
-  { mode: 'mindmap', label: 'MindMap Diagram', shortcut: 'M', icon: RadialMindMapIcon },
+  { mode: 'mindmap', label: 'MindMap', shortcut: 'M', icon: RadialMindMapIcon },
   { mode: 'image', label: 'Image Asset', shortcut: 'I', icon: ImageIcon },
 ];
 
@@ -272,6 +273,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           locked: false,
         },
       });
+      setSelectedNodes([newId]);
+    } else if (mode === 'mindmap') {
+      const isDarkMode = useProjectStore.getState().themeMode === 'dark';
+      const newId = addNode(
+        createStandaloneMindMapPayload(
+          { x: 200 + offset, y: 140 + offset },
+          isDarkMode
+        )
+      );
       setSelectedNodes([newId]);
     }
   };

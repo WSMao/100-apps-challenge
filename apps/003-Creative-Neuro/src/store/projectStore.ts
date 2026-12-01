@@ -24,6 +24,7 @@ import {
   createGraphSlice,
   createReactFlowSlice,
   createProjectStorageSlice,
+  createMindMapSlice,
   findOptimalHandlePair,
 } from './slices/index.ts';
 import type {
@@ -67,6 +68,7 @@ export const useProjectStore: BoundProjectStore = create<ProjectStore>()(
       ...createGraphSlice(set as unknown as StoreSet, get as unknown as StoreGet),
       ...createReactFlowSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
       ...createProjectStorageSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
+      ...createMindMapSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
     })),
     createHistoryConfig(() => (useProjectStore as any)?.getState?.())
   )

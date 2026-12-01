@@ -14,6 +14,7 @@
 
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -27,6 +28,7 @@ import {
   runStep23ThemeAndLogoDropdown,
   runStep24DiagramInlineAndAtomicUndo,
 } from './steps/phase1GapSteps.mjs';
+import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -65,8 +67,7 @@ console.log('  ✓ Detected Chrome binary at:', chromePath);
 
 // 3. Launch Chrome with CDP over pipes
 console.log('\n[E2E Step 3] Launching Headless Chrome via CDP pipe transport...');
-const tempProfileDir = path.join(__dirname, '.temp-e2e-profile');
-fs.mkdirSync(tempProfileDir, { recursive: true });
+const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-neuro-e2e-'));
 
 const chrome = spawn(
   chromePath,
@@ -87,6 +88,8 @@ const chrome = spawn(
 
 const toChrome = chrome.stdio[3];
 const fromChrome = chrome.stdio[4];
+toChrome.on('error', () => {});
+fromChrome.on('error', () => {});
 
 let buffer = '';
 let msgId = 1;
@@ -152,6 +155,7 @@ async function runE2EScenario() {
     const pageSend = (method, params = {}) => sendCdp(method, params, sessionId);
 
     await pageSend('Page.enable');
+    await pageSend('DOM.enable');
     await pageSend('Runtime.enable');
     await pageSend('Input.enable');
 
@@ -2063,6 +2067,7 @@ async function runE2EScenario() {
     await runStep25FrameAndGroupFeedback(pageSend);
     await runStep26Pr49Feedback(pageSend);
     await runStep27MindMapSurfaceAndFocusParity(pageSend);
+    await runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');
@@ -2097,8 +2102,40 @@ async function runE2EScenario() {
     console.log('🎉 ALL REAL BROWSER E2E TESTS PASSED WITH ZERO ERRORS');
     console.log('=================================================================\n');
   } finally {
-    chrome.kill('SIGKILL');
-    fs.rmSync(tempProfileDir, { recursive: true, force: true });
+    try {
+      await Promise.race([
+        sendCdp('Browser.close').catch(() => {}),
+        new Promise((r) => setTimeout(r, 800)),
+      ]);
+    } catch {
+      // ignore CDP close errors
+    }
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      chrome.kill('SIGKILL');
+    }
+    await new Promise((resolve) => {
+      if (chrome.exitCode !== null || chrome.signalCode !== null) {
+        resolve();
+        return;
+      }
+      const timer = setTimeout(resolve, 1500);
+      chrome.once('exit', () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        fs.rmSync(tempProfileDir, { recursive: true, force: true });
+        break;
+      } catch (cleanupErr) {
+        if (attempt === 4) {
+          console.warn(`  ⚠️ Temp profile cleanup warning: ${cleanupErr.message}`);
+        } else {
+          await new Promise((r) => setTimeout(r, 120));
+        }
+      }
+    }
   }
 }
 
@@ -3239,7 +3276,7 @@ async function runStep27MindMapSurfaceAndFocusParity(pageSend) {
           newCount: newIds.length,
           toolMode: s.toolMode,
           createdType: created?.type,
-          createdKind: created?.data?.diagramKind,
+          createdHasMainRoot: Boolean(created?.data?.mindmap?.mainRootId),
           createdTitle: created?.data?.title,
         };
       })()
@@ -3251,8 +3288,8 @@ async function runStep27MindMapSurfaceAndFocusParity(pageSend) {
     mmSingle?.countAfter !== mmSingle?.countBefore + 1 ||
     mmSingle?.newCount !== 1 ||
     mmSingle?.toolMode !== 'select' ||
-    mmSingle?.createdType !== 'diagram' ||
-    mmSingle?.createdKind !== 'mindmap' ||
+    mmSingle?.createdType !== 'mindmap' ||
+    !mmSingle?.createdHasMainRoot ||
     mmSingle?.createdTitle !== 'Untitled'
   ) {
     throw new Error(`MindMap single-click creation failed: ${JSON.stringify(mmSingle)}`);

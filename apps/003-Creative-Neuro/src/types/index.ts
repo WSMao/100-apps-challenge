@@ -69,6 +69,7 @@ export type NeuroNodeType =
   | 'text'
   | 'frame'
   | 'diagram'
+  | 'mindmap'
   | 'freehand'
   | 'pageCard'
   | 'image';
@@ -106,7 +107,68 @@ export type DiagramMode = 'embedded' | 'focused';
  */
 export type DiagramOrientation = 'TB' | 'LR' | 'BT' | 'RL' | 'TD';
 export type FlowDirection = DiagramOrientation;
-export type MindMapDirection = 'radial' | 'right' | 'down';
+export type MindMapLayoutDirection =
+  | 'left-to-right'
+  | 'right-to-left'
+  | 'top-to-bottom'
+  | 'bottom-to-top'
+  | 'radial';
+export type MindMapDirection = 'radial' | 'right' | 'down' | MindMapLayoutDirection;
+export type MindMapInteractionMode = 'reading' | 'editing';
+export type MindMapEdgeKind = 'branch' | 'connector';
+
+export interface MindMapThemeLevelStyle {
+  backgroundColor: string;
+  borderColor: string;
+  color: string;
+  borderWidth?: number;
+}
+
+export interface MindMapThemeConfig {
+  level1: MindMapThemeLevelStyle;
+  level2: MindMapThemeLevelStyle;
+  level3Plus: MindMapThemeLevelStyle;
+}
+
+export interface MindMapSummary {
+  id: string;
+  parentId: string | null;
+  siblingIds: string[];
+  summaryNodeId?: string;
+  label?: string;
+  style?: NodeStyle;
+}
+
+export interface MindMapBoundary {
+  id: string;
+  parentId: string | null;
+  siblingIds: string[];
+  title?: string;
+  style?: NodeStyle;
+}
+
+export interface MindMapViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface MindMapDocument {
+  nodes: NeuroNode[];
+  edges: NeuroEdge[];
+  summaries: MindMapSummary[];
+  boundaries: MindMapBoundary[];
+  mainRootId: string | null;
+  autoLayout: boolean;
+  defaultLayout: MindMapLayoutDirection;
+  mode: MindMapInteractionMode;
+  viewport: MindMapViewport;
+  theme: MindMapThemeConfig;
+  themeCustomized?: boolean;
+  mermaidCode?: string;
+  mermaidSyncEnabled?: boolean;
+  mermaidRawMode?: boolean;
+}
 
 export type ThemeMode = 'light' | 'dark';
 export type SpawnDirection = 'top' | 'right' | 'bottom' | 'left';
@@ -163,13 +225,21 @@ export interface NeuroNodeData {
   textAlign?: 'left' | 'center' | 'right';
   opacity?: number;
 
-  // Diagram Node specific properties (Mermaid DSL & MindMap Mode)
+  // Diagram Node & Standalone MindMap properties (Mermaid DSL & MindMap Object)
   mermaidCode?: string;
   diagramMode?: DiagramMode;
   diagramKind?: 'flowchart' | 'mindmap';
   diagramOrientation?: DiagramOrientation;
   mindMapDirection?: MindMapDirection;
   isMindMapRoot?: boolean;
+  isMainRoot?: boolean;
+  isFloating?: boolean;
+  isSummaryNode?: boolean;
+  summaryId?: string;
+  mindMapLayout?: MindMapLayoutDirection;
+  mindMapCollapsed?: boolean;
+  mindMapStyleOverrides?: string[];
+  mindmap?: MindMapDocument;
   continuousLayout?: boolean;
   isFocused?: boolean;
   lineJump?: boolean;
@@ -210,6 +280,7 @@ export interface NeuroNodeData {
 
 export interface NeuroEdgeData {
   label?: string;
+  edgeKind?: MindMapEdgeKind;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
   routingType?: EdgeRoutingType;
   arrowStart?: boolean;
