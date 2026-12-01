@@ -334,8 +334,7 @@ describe('Ticket #62: Standalone MindMap Container, Viewport Zoom/Scroll & Readi
       'text',
       'shape',
       'connect',
-      'image-file',
-      'image-url',
+      'image',
       'diagram',
       'mindmap',
     ]);
@@ -366,6 +365,7 @@ describe('Ticket #62: Standalone MindMap Container, Viewport Zoom/Scroll & Readi
     expect(resolveMindMapBackgroundLeftMouseAction('editing', 'connect')).toBe('marquee');
     expect(resolveMindMapBackgroundLeftMouseAction('editing', 'text')).toBe('spawn-tool');
     expect(resolveMindMapBackgroundLeftMouseAction('editing', 'shape')).toBe('spawn-tool');
+    expect(resolveMindMapBackgroundLeftMouseAction('editing', 'image' as any)).toBe('spawn-tool');
     expect(resolveMindMapBackgroundLeftMouseAction('editing', 'diagram')).toBe('spawn-tool');
     expect(resolveMindMapBackgroundLeftMouseAction('editing', 'mindmap')).toBe('spawn-tool');
   });

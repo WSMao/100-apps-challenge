@@ -200,7 +200,20 @@ export interface ProjectActions {
       deleteSubtree?: boolean;
     }
   ) => void;
-  addMindMapChild: (mindmapPath: string[], parentId: string, label?: string) => string | null;
+  addMindMapChild: (
+    mindmapPath: string[],
+    parentId: string,
+    labelOrOptions?:
+      | string
+      | {
+          label?: string;
+          type?: NeuroNodeType;
+          shapeType?: ShapeType;
+          width?: number;
+          height?: number;
+          data?: Partial<NeuroNodeData>;
+        }
+  ) => string | null;
   addMindMapSibling: (mindmapPath: string[], nodeId: string, label?: string) => string | null;
   setMindMapAutoLayout: (mindmapPath: string[], enabled: boolean) => void;
   setMindMapNodeLayout: (

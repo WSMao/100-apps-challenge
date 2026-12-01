@@ -43,11 +43,20 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
         }
       }
     }
+    const nextIds = Array.from(expanded);
+    const keepMindMapSelection =
+      Boolean(state.activeMindMapSelection) &&
+      nextIds.length === 1 &&
+      nextIds[0] === state.activeMindMapSelection?.mindmapPath[0];
+    const shouldClearMindMapSelection =
+      Boolean(state.activeMindMapSelection) && !keepMindMapSelection;
+
     const currentSet = new Set(state.selectedNodeIds);
     if (
       currentSet.size === expanded.size &&
       Array.from(expanded).every((id) => currentSet.has(id)) &&
-      state.editingGroupId === nextEditingGroupId
+      state.editingGroupId === nextEditingGroupId &&
+      !shouldClearMindMapSelection
     ) {
       return;
     }
@@ -55,11 +64,6 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
       state.editingNodeId && expanded.has(state.editingNodeId)
         ? state.editingNodeId
         : null;
-    const nextIds = Array.from(expanded);
-    const keepMindMapSelection =
-      Boolean(state.activeMindMapSelection) &&
-      nextIds.length === 1 &&
-      nextIds[0] === state.activeMindMapSelection?.mindmapPath[0];
     set({
       selectedNodeIds: nextIds,
       editingGroupId: nextEditingGroupId,

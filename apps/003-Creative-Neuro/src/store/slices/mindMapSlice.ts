@@ -14,8 +14,10 @@ import type {
   NeuroEdgeData,
   NeuroNode,
   NeuroNodeData,
+  NeuroNodeType,
   NodeStyle,
   Point,
+  ShapeType,
 } from '../../types/index.ts';
 import {
   addBoundaryToMindMapDocument,
@@ -134,8 +136,25 @@ export const createMindMapSlice = (
         }
       }),
 
-    setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) =>
-      set({ activeMindMapSelection: selection }),
+    setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => {
+      const hasInnerItems = Boolean(
+        selection &&
+          (selection.nodeIds.length > 0 ||
+            selection.edgeIds.length > 0 ||
+            selection.summaryIds.length > 0 ||
+            selection.boundaryIds.length > 0 ||
+            Boolean(selection.editingItemId))
+      );
+      if (hasInnerItems && !get().focusedMindMapId) {
+        set({
+          activeMindMapSelection: selection,
+          selectedNodeIds: [],
+          selectedEdgeIds: [],
+        });
+      } else {
+        set({ activeMindMapSelection: selection });
+      }
+    },
 
     setFocusedNestedDiagramTarget: (target: FocusedNestedDiagramTarget | null) =>
       set({ focusedNestedDiagramTarget: target }),
@@ -271,12 +290,25 @@ export const createMindMapSlice = (
     addMindMapChild: (
       mindmapPath: string[],
       parentId: string,
-      label?: string
+      labelOrOptions?:
+        | string
+        | {
+            label?: string;
+            type?: NeuroNodeType;
+            shapeType?: ShapeType;
+            width?: number;
+            height?: number;
+            data?: Partial<NeuroNodeData>;
+          }
     ): string | null => {
       let createdId: string | null = null;
       const isDark = get().themeMode === 'dark';
+      const childOptions =
+        typeof labelOrOptions === 'string'
+          ? { label: labelOrOptions, isDark }
+          : { ...(labelOrOptions || {}), isDark };
       updateMindMapDocument(mindmapPath, (doc) => {
-        const res = addMindMapChildNode(doc, parentId, { label, isDark });
+        const res = addMindMapChildNode(doc, parentId, childOptions);
         createdId = res.nodeId;
         return res.doc;
       });

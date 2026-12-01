@@ -35,6 +35,7 @@ export function handleActiveMindMapKeyDown(e: {
   isComposing?: boolean;
   keyCode?: number;
   preventDefault?: () => void;
+  stopPropagation?: () => void;
 }): boolean {
   const state = useProjectStore.getState();
   const sel = state.activeMindMapSelection;
@@ -54,6 +55,7 @@ export function handleActiveMindMapKeyDown(e: {
     !sel.editingItemId
   ) {
     e.preventDefault?.();
+    e.stopPropagation?.();
     const step = e.shiftKey ? 10 : 1;
     const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
     const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
@@ -66,6 +68,7 @@ export function handleActiveMindMapKeyDown(e: {
   if (sel.editingItemId) {
     if (e.key === 'Escape') {
       e.preventDefault?.();
+      e.stopPropagation?.();
       state.setActiveMindMapSelection({
         ...sel,
         editingItemId: null,
@@ -78,6 +81,7 @@ export function handleActiveMindMapKeyDown(e: {
 
   if (e.key === 'Tab' && !e.shiftKey && sel.nodeIds.length === 1) {
     e.preventDefault?.();
+    e.stopPropagation?.();
     const childId = state.addMindMapChild(sel.mindmapPath, sel.nodeIds[0]);
     if (childId) {
       state.setActiveMindMapSelection({
@@ -95,6 +99,7 @@ export function handleActiveMindMapKeyDown(e: {
 
   if (e.key === 'Enter' && !e.shiftKey && sel.nodeIds.length === 1) {
     e.preventDefault?.();
+    e.stopPropagation?.();
     const sibId = state.addMindMapSibling(sel.mindmapPath, sel.nodeIds[0]);
     if (sibId) {
       state.setActiveMindMapSelection({
@@ -117,6 +122,7 @@ export function handleActiveMindMapKeyDown(e: {
     const targetNode = resolved.doc.nodes.find((n) => n.id === sel.nodeIds[0]);
     if (targetNode && targetNode.type !== 'diagram' && targetNode.type !== 'mindmap' && targetNode.type !== 'image') {
       e.preventDefault?.();
+      e.stopPropagation?.();
       state.setActiveMindMapSelection({
         ...sel,
         editingItemId: sel.nodeIds[0],
@@ -132,6 +138,7 @@ export function handleActiveMindMapKeyDown(e: {
     sel.nodeIds.length === 1
   ) {
     e.preventDefault?.();
+    e.stopPropagation?.();
     const nextId = navigateMindMapSelection(
       resolved.doc,
       sel.nodeIds[0],
@@ -159,6 +166,7 @@ export function handleActiveMindMapKeyDown(e: {
       sel.boundaryIds.length > 0
     ) {
       e.preventDefault?.();
+      e.stopPropagation?.();
       state.deleteMindMapSelection(sel.mindmapPath, {
         nodeIds: sel.nodeIds,
         edgeIds: sel.edgeIds,

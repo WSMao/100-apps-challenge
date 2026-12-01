@@ -7,7 +7,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
+  Link2,
   Maximize2,
+  Upload,
   Workflow,
   Trash2,
   ArrowRight,
@@ -21,6 +23,8 @@ import type {
   MindMapThemeLevelStyle,
   NeuroEdge,
   NeuroNode,
+  NeuroNodeData,
+  Point,
   ShapeType,
 } from '../../types/index.ts';
 import {
@@ -31,7 +35,14 @@ import {
   computeNodePortPoint,
   type MindMapEdgePathGeometry,
 } from '../../engine/index.ts';
-import { resolveAssetPreviewUrl } from '../../utils/imageImport.ts';
+import { saveAsset } from '../../db/index.ts';
+import {
+  cacheAssetPreviewUrl,
+  isImageFile,
+  isImageUrlCandidate,
+  measureImageBlobDimensions,
+  resolveAssetPreviewUrl,
+} from '../../utils/imageImport.ts';
 import {
   ResizeHandles,
   type ResizeDirection,
@@ -143,13 +154,24 @@ export function renderInnerShapeBackdrop(
 export const MindMapInnerImageContent: React.FC<{
   node: NeuroNode;
   isDark: boolean;
-}> = ({ node, isDark }) => {
+  isReading?: boolean;
+  projectId?: string;
+  onUpdateImageData?: (
+    patch: Partial<NeuroNodeData>,
+    dims?: { width: number; height: number }
+  ) => void;
+}> = ({ node, isDark, isReading = false, projectId = 'default', onUpdateImageData }) => {
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(
     node.data.src || null
   );
+  const [showUrlPrompt, setShowUrlPrompt] = useState(false);
+  const [urlInput, setUrlInput] = useState('');
+  const [loadError, setLoadError] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setLoadError(false);
     if (node.data.src) {
       setResolvedUrl(node.data.src);
       return;
@@ -170,19 +192,153 @@ export const MindMapInnerImageContent: React.FC<{
     };
   }, [node.data.assetId, node.data.src]);
 
-  if (!resolvedUrl) {
+  const handleFileUpload = async (file: File) => {
+    if (!onUpdateImageData || !isImageFile(file)) return;
+    const dims = await measureImageBlobDimensions(file);
+    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    await saveAsset({
+      id: assetId,
+      projectId,
+      mimeType: file.type || 'image/png',
+      blob: file,
+      fileName: file.name,
+      width: dims.width,
+      height: dims.height,
+      createdAt: Date.now(),
+    });
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
+    }
+    const targetW = Math.min(280, Math.max(140, dims.width));
+    const targetH =
+      dims.width > 0 ? Math.max(60, Math.round(targetW * (dims.height / dims.width))) : 160;
+    onUpdateImageData(
+      {
+        label: file.name || 'Image',
+        assetId,
+        src: undefined,
+        fileName: file.name,
+        naturalWidth: dims.width,
+        naturalHeight: dims.height,
+      },
+      { width: targetW, height: targetH }
+    );
+  };
+
+  const handleApplyUrl = (e: React.FormEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const trimmed = urlInput.trim();
+    if (!onUpdateImageData || !isImageUrlCandidate(trimmed)) return;
+    onUpdateImageData({
+      label: 'Image URL',
+      src: trimmed,
+      assetId: undefined,
+      fileName: undefined,
+    });
+    setUrlInput('');
+    setShowUrlPrompt(false);
+  };
+
+  if (!resolvedUrl || loadError) {
     return (
       <div
-        className={`w-full h-full flex flex-col items-center justify-center gap-1 rounded-xl border border-dashed ${
+        className={`w-full h-full flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl border border-dashed text-center ${
           isDark
-            ? 'bg-slate-900/60 border-slate-700 text-slate-400'
-            : 'bg-slate-100/80 border-slate-300 text-slate-500'
+            ? 'bg-slate-900/60 border-slate-700 text-slate-300'
+            : 'bg-slate-100/80 border-slate-300 text-slate-600'
         }`}
       >
-        <ImageIcon className="w-5 h-5 opacity-70" />
-        <span className="text-[11px] truncate max-w-[90%]">
-          {node.data.label || 'Image'}
+        <ImageIcon className="w-5 h-5 opacity-70 shrink-0" />
+        <span className="text-[11px] font-medium truncate max-w-[92%]">
+          {loadError ? 'Failed to load image' : 'No image selected'}
         </span>
+        {!isReading && onUpdateImageData && (
+          <>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                data-testid={`mindmap-image-upload-${node.id}`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  fileInputRef.current?.click();
+                }}
+                className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-600 text-white hover:bg-indigo-500 flex items-center gap-1 cursor-pointer"
+              >
+                <Upload className="w-3 h-3" />
+                Upload
+              </button>
+              <button
+                type="button"
+                data-testid={`mindmap-image-url-btn-${node.id}`}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setShowUrlPrompt((v) => !v);
+                }}
+                className={`px-2 py-0.5 rounded-md text-[10px] font-medium border flex items-center gap-1 cursor-pointer ${
+                  isDark
+                    ? 'border-slate-700 hover:bg-slate-800'
+                    : 'border-slate-300 hover:bg-slate-100'
+                }`}
+              >
+                <Link2 className="w-3 h-3" />
+                URL
+              </button>
+            </div>
+            {showUrlPrompt && (
+              <form
+                data-mindmap-transient="true"
+                onSubmit={handleApplyUrl}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => e.stopPropagation()}
+                className="flex items-center gap-1 w-full max-w-[190px]"
+              >
+                <input
+                  type="url"
+                  autoFocus
+                  data-testid={`mindmap-image-url-input-${node.id}`}
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setShowUrlPrompt(false);
+                    }
+                  }}
+                  placeholder="https://..."
+                  className={`flex-1 min-w-0 px-1.5 py-0.5 rounded text-[10px] border outline-none ${
+                    isDark
+                      ? 'bg-slate-900 border-slate-700 text-slate-100'
+                      : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                />
+                <button
+                  type="submit"
+                  data-testid={`mindmap-image-url-submit-${node.id}`}
+                  className="px-1.5 py-0.5 rounded text-[10px] bg-cyan-500 text-slate-950 font-semibold cursor-pointer"
+                >
+                  OK
+                </button>
+              </form>
+            )}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) void handleFileUpload(file);
+                e.target.value = '';
+              }}
+            />
+          </>
+        )}
       </div>
     );
   }
@@ -192,6 +348,7 @@ export const MindMapInnerImageContent: React.FC<{
       src={resolvedUrl}
       alt={node.data.alt || node.data.label || 'Image'}
       draggable={false}
+      onError={() => setLoadError(true)}
       style={{ objectFit: node.data.objectFit || 'contain' }}
       className="w-full h-full rounded-lg pointer-events-none select-none"
     />
@@ -367,6 +524,11 @@ export interface MindMapEdgeSvgLayerProps {
   selectedEdgeIds: Set<string>;
   isDark: boolean;
   isReading: boolean;
+  connectorPreview?: {
+    sourceId: string;
+    targetPoint: Point;
+    routingType: EdgeRoutingType;
+  } | null;
   onSelectEdge: (edge: NeuroEdge, e: React.MouseEvent) => void;
   onDoubleClickEdge?: (edge: NeuroEdge, e: React.MouseEvent) => void;
 }
@@ -379,6 +541,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
   selectedEdgeIds,
   isDark,
   isReading,
+  connectorPreview = null,
   onSelectEdge,
   onDoubleClickEdge,
 }) => {
@@ -543,6 +706,40 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
           </g>
         );
       })}
+
+      {connectorPreview && (() => {
+        const src = nodeMap.get(connectorPreview.sourceId);
+        if (!src) return null;
+        const cursorTarget: NeuroNode = {
+          id: '__connector_cursor__',
+          type: 'shape',
+          position: {
+            x: connectorPreview.targetPoint.x - 1,
+            y: connectorPreview.targetPoint.y - 1,
+          },
+          width: 2,
+          height: 2,
+          data: { label: '' },
+        };
+        const previewGeom = buildMindMapEdgePath(
+          src,
+          cursorTarget,
+          connectorPreview.routingType
+        );
+        return (
+          <path
+            data-testid="mindmap-connector-live-preview"
+            data-routing-type={connectorPreview.routingType}
+            d={previewGeom.pathD}
+            fill="none"
+            stroke="#06b6d4"
+            strokeWidth={2}
+            strokeDasharray="6 4"
+            strokeLinecap="round"
+            markerEnd="url(#mm-arrow-selected)"
+          />
+        );
+      })()}
     </svg>
   );
 };

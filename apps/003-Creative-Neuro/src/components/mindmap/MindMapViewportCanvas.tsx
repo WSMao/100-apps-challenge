@@ -20,7 +20,6 @@ import {
   Type,
   Unlock,
   Workflow,
-  Link2,
   LayoutGrid,
   Palette,
   Star,
@@ -38,8 +37,10 @@ import type {
 } from '../../types/index.ts';
 import {
   clientPointToMindMapWorld,
+  commitMindMapDragDrop,
   computeMindMapBoundaryBounds,
   computeMindMapDragPreview,
+  computeMindMapLiveDragDocument,
   computeMindMapMarqueeSelection,
   computeMindMapSummaryBounds,
   computeMindMapViewportForFit,
@@ -52,7 +53,7 @@ import {
   hasMindMapContentOverflow,
   resolveSiblingSpanSelection,
   type MindMapDragPreview,
-} from '../../engine/mindmap/mindmapDocumentEngine.ts';
+} from '../../engine/index.ts';
 import { saveAsset } from '../../db/index.ts';
 import {
   cacheAssetPreviewUrl,
@@ -61,6 +62,7 @@ import {
   measureImageBlobDimensions,
 } from '../../utils/imageImport.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
+import { CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import {
   ResizeHandles,
@@ -116,6 +118,7 @@ type InnerToolType =
   | 'text'
   | 'shape'
   | 'connect'
+  | 'image'
   | 'diagram'
   | 'mindmap';
 
@@ -138,8 +141,7 @@ export type MindMapViewportMenuItemId =
   | 'text'
   | 'shape'
   | 'connect'
-  | 'image-file'
-  | 'image-url'
+  | 'image'
   | 'diagram'
   | 'mindmap'
   | 'fit'
@@ -286,8 +288,7 @@ export function getMindMapViewportContextMenuItems(
       'text',
       'shape',
       'connect',
-      'image-file',
-      'image-url',
+      'image',
       'diagram',
       'mindmap',
     ];
@@ -297,6 +298,61 @@ export function getMindMapViewportContextMenuItems(
   items.push('switch-editing');
   if (!isFocusedModal) items.push('enter-focus');
   return items;
+}
+
+export function resolveMindMapToolbarNodeAction(
+  doc: MindMapDocument,
+  selectedInnerNodeIds: ReadonlySet<string>,
+  tool: 'text' | 'shape' | 'image' | 'diagram' | 'mindmap',
+  shapeType?: ShapeType
+):
+  | {
+      mode: 'add-child';
+      parentId: string;
+      type: 'text' | 'shape' | 'image';
+      shapeType?: ShapeType;
+    }
+  | {
+      mode: 'arm-tool';
+      tool: InnerToolType;
+      shapeType?: ShapeType;
+    } {
+  if (
+    (tool === 'text' || tool === 'shape' || tool === 'image') &&
+    selectedInnerNodeIds.size === 1
+  ) {
+    const parentId = Array.from(selectedInnerNodeIds)[0];
+    const parent = doc.nodes.find((n) => n.id === parentId);
+    if (parent && parent.type !== 'diagram' && parent.type !== 'mindmap') {
+      return shapeType !== undefined
+        ? { mode: 'add-child', parentId, type: tool, shapeType }
+        : { mode: 'add-child', parentId, type: tool };
+    }
+  }
+  return shapeType !== undefined
+    ? { mode: 'arm-tool', tool, shapeType }
+    : { mode: 'arm-tool', tool };
+}
+
+export function resolveNearestNodePortSide(
+  source: {
+    position: Point;
+    width?: number;
+    height?: number;
+    measured?: { width?: number; height?: number };
+  },
+  targetCenter: Point
+): 'top' | 'right' | 'bottom' | 'left' {
+  const w = source.width ?? source.measured?.width ?? 156;
+  const h = source.height ?? source.measured?.height ?? 48;
+  const cx = source.position.x + w / 2;
+  const cy = source.position.y + h / 2;
+  const nx = (targetCenter.x - cx) / Math.max(1, w / 2);
+  const ny = (targetCenter.y - cy) / Math.max(1, h / 2);
+  if (Math.abs(nx) >= Math.abs(ny)) {
+    return nx >= 0 ? 'right' : 'left';
+  }
+  return ny >= 0 ? 'bottom' : 'top';
 }
 
 export function resolveMindMapBackgroundLeftMouseAction(
@@ -335,7 +391,6 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 }) => {
   const viewportRef = useRef<HTMLDivElement>(null);
   const scaleProbeRef = useRef<HTMLDivElement>(null);
-  const imageInputRef = useRef<HTMLInputElement>(null);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
 
   const projectId = useProjectStore((s) => s.project.id);
@@ -371,14 +426,17 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [isPanning, setIsPanning] = useState(false);
   const [innerTool, setInnerTool] = useState<InnerToolType>('select');
   const [selectedInnerShape, setSelectedInnerShape] = useState<ShapeType>('rounded');
+  const [selectedConnectorType, setSelectedConnectorType] = useState<EdgeRoutingType>(
+    () => useProjectStore.getState().defaultEdgeRoutingType || 'smoothstep'
+  );
   const [showShapeMenu, setShowShapeMenu] = useState(false);
+  const [showConnectorMenu, setShowConnectorMenu] = useState(false);
   const [showInnerShapePicker, setShowInnerShapePicker] = useState(false);
-  const [showUrlPrompt, setShowUrlPrompt] = useState(false);
-  const [imageUrlDraft, setImageUrlDraft] = useState('');
   const [replaceImageTargetId, setReplaceImageTargetId] = useState<string | null>(null);
   const [replaceUrlNodeId, setReplaceUrlNodeId] = useState<string | null>(null);
   const [replaceUrlDraft, setReplaceUrlDraft] = useState('');
   const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
+  const [connectorCursorWorld, setConnectorCursorWorld] = useState<Point | null>(null);
   const [editingInnerId, setEditingInnerId] = useState<string | null>(null);
   const [editingInnerDraft, setEditingInnerDraft] = useState('');
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
@@ -389,6 +447,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     draggedNodeId: string;
     offsets: Map<string, Point>;
     preview: MindMapDragPreview;
+    proposedPosition: Point;
   } | null>(null);
   const [nodeContextMenu, setNodeContextMenu] = useState<{
     nodeId: string;
@@ -477,8 +536,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       setViewportContextMenu(null);
       setMarqueeRect(null);
       setShowShapeMenu(false);
+      setShowConnectorMenu(false);
       setShowInnerShapePicker(false);
-      setShowUrlPrompt(false);
+      setConnectorSourceId(null);
+      setConnectorCursorWorld(null);
       setReplaceUrlNodeId(null);
       setEditingEdgeId(null);
       setEditingBoundaryId(null);
@@ -634,6 +695,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     return new Set(activeMindMapSelection.boundaryIds);
   }, [selectionBelongsHere, activeMindMapSelection]);
 
+  const blurOuterReactFlowFocus = () => {
+    if (typeof document !== 'undefined') {
+      const activeEl = document.activeElement as HTMLElement | null;
+      if (activeEl?.closest?.('.react-flow__node')) {
+        activeEl.blur?.();
+      }
+    }
+  };
+
   const selectInnerNode = (nodeId: string, multi = false) => {
     const prevIds =
       selectionBelongsHere && activeMindMapSelection
@@ -645,6 +715,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         : [...prevIds, nodeId]
       : [nodeId];
 
+    blurOuterReactFlowFocus();
     setActiveMindMapSelection({
       mindmapPath: [...mindmapPath],
       nodeIds: nextNodeIds,
@@ -653,11 +724,116 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       boundaryIds: [],
       editingItemId: null,
     });
-    if (!isFocusedModal) {
-      if (useProjectStore.getState().selectionFilter.diagram ?? true) {
-        setSelectedNodes([mindmapPath[0]]);
+  };
+
+  const clearInnerItemsKeepingScope = () => {
+    setActiveMindMapSelection({
+      mindmapPath: [...mindmapPath],
+      nodeIds: [],
+      edgeIds: [],
+      summaryIds: [],
+      boundaryIds: [],
+      editingItemId: null,
+    });
+  };
+
+  const resolveConnectorItemBounds = (
+    itemId: string
+  ): { position: Point; width: number; height: number } | null => {
+    const foundNode = doc.nodes.find((n) => n.id === itemId && !n.hidden);
+    if (foundNode) {
+      return {
+        position: foundNode.position,
+        width:
+          foundNode.width ??
+          foundNode.measured?.width ??
+          (foundNode.type === 'diagram' ? 300 : foundNode.type === 'image' ? 220 : 156),
+        height:
+          foundNode.height ??
+          foundNode.measured?.height ??
+          (foundNode.type === 'diagram' ? 220 : foundNode.type === 'image' ? 160 : 48),
+      };
+    }
+    const foundBoundary = doc.boundaries.find((b) => b.id === itemId);
+    if (foundBoundary) {
+      const bBounds = computeMindMapBoundaryBounds(doc, foundBoundary);
+      if (bBounds) {
+        return {
+          position: { x: bBounds.x, y: bBounds.y },
+          width: bBounds.width,
+          height: bBounds.height,
+        };
       }
-      setSelectedEdges([]);
+    }
+    return null;
+  };
+
+  const createMindMapConnectorWithHandles = (sourceId: string, targetId: string) => {
+    const srcBox = resolveConnectorItemBounds(sourceId);
+    const tgtBox = resolveConnectorItemBounds(targetId);
+    const sourceHandle =
+      srcBox && tgtBox
+        ? resolveNearestNodePortSide(srcBox, {
+            x: tgtBox.position.x + tgtBox.width / 2,
+            y: tgtBox.position.y + tgtBox.height / 2,
+          })
+        : undefined;
+    const targetHandle =
+      srcBox && tgtBox
+        ? resolveNearestNodePortSide(tgtBox, {
+            x: srcBox.position.x + srcBox.width / 2,
+            y: srcBox.position.y + srcBox.height / 2,
+          })
+        : undefined;
+    const edgeId = addMindMapConnector(mindmapPath, {
+      source: sourceId,
+      target: targetId,
+      sourceHandle,
+      targetHandle,
+      routingType: selectedConnectorType,
+    });
+    setConnectorSourceId(null);
+    setConnectorCursorWorld(null);
+    setInnerTool('select');
+    if (edgeId) {
+      blurOuterReactFlowFocus();
+      setActiveMindMapSelection({
+        mindmapPath: [...mindmapPath],
+        nodeIds: [],
+        edgeIds: [edgeId],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+      });
+    }
+  };
+
+  const executeToolbarNodeTool = (
+    tool: 'text' | 'shape' | 'image' | 'diagram' | 'mindmap',
+    shapeOverride?: ShapeType
+  ) => {
+    const action = resolveMindMapToolbarNodeAction(
+      doc,
+      selectedInnerNodeIds,
+      tool,
+      shapeOverride ?? selectedInnerShape
+    );
+    setConnectorSourceId(null);
+    setConnectorCursorWorld(null);
+    setShowConnectorMenu(false);
+    if (action.mode === 'add-child') {
+      const childId = addMindMapChild(mindmapPath, action.parentId, {
+        type: action.type,
+        shapeType: action.shapeType,
+      });
+      if (childId) selectInnerNode(childId);
+      setInnerTool('select');
+      setShowShapeMenu(false);
+      return;
+    }
+    setInnerTool(action.tool);
+    if (tool !== 'shape') {
+      setShowShapeMenu(false);
     }
   };
 
@@ -675,6 +851,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         shapeType: selectedInnerShape,
         position: { x: worldPos.x - 78, y: worldPos.y - 24 },
         label: 'Shape Node',
+      });
+    } else if (tool === 'image') {
+      newId = addMindMapInnerNode(mindmapPath, {
+        type: 'image',
+        position: { x: Math.round(worldPos.x - 110), y: Math.round(worldPos.y - 80) },
+        width: 220,
+        height: 160,
+        label: 'Image',
       });
     } else if (tool === 'diagram') {
       newId = addMindMapInnerNode(mindmapPath, {
@@ -730,16 +914,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         setNodeContextMenu(null);
         setViewportContextMenu(null);
         setShowShapeMenu(false);
+        setShowConnectorMenu(false);
         setShowInnerShapePicker(false);
-        setShowUrlPrompt(false);
         setReplaceUrlNodeId(null);
-
-        if (!isFocusedModal && mindmapPath.length === 1) {
-          if (useProjectStore.getState().selectionFilter.diagram ?? true) {
-            setSelectedNodes([mindmapPath[0]]);
-          }
-          setSelectedEdges([]);
-        }
 
         const startClientX = e.clientX;
         const startClientY = e.clientY;
@@ -796,7 +973,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               editingItemId: null,
             });
           } else {
-            setActiveMindMapSelection(null);
+            clearInnerItemsKeepingScope();
           }
         };
 
@@ -872,8 +1049,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             lastNodeIds = hit.nodeIds;
             lastEdgeIds = hit.edgeIds;
             if (hit.nodeIds.length === 0 && hit.edgeIds.length === 0) {
-              setActiveMindMapSelection(null);
+              clearInnerItemsKeepingScope();
             } else {
+              blurOuterReactFlowFocus();
               setActiveMindMapSelection({
                 mindmapPath: [...cur.mindmapPath],
                 nodeIds: hit.nodeIds,
@@ -891,8 +1069,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           setMarqueeRect(null);
           if (!cancelled && !moved) {
             setConnectorSourceId(null);
+            setConnectorCursorWorld(null);
             if (!isAdditive) {
-              setActiveMindMapSelection(null);
+              clearInnerItemsKeepingScope();
             }
           }
         };
@@ -918,8 +1097,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     setNodeContextMenu(null);
     setViewportContextMenu(null);
     setShowShapeMenu(false);
+    setShowConnectorMenu(false);
     setShowInnerShapePicker(false);
-    setShowUrlPrompt(false);
     setReplaceUrlNodeId(null);
 
     e.stopPropagation();
@@ -991,8 +1170,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
       if (st?.button === 0 && !st.moved) {
         setConnectorSourceId(null);
+        setConnectorCursorWorld(null);
         setShowShapeMenu(false);
-        setShowUrlPrompt(false);
+        setShowConnectorMenu(false);
         setNodeContextMenu(null);
         setViewportContextMenu(null);
         setActiveMindMapSelection(null);
@@ -1054,44 +1234,39 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     e.stopPropagation();
     setNodeContextMenu(null);
     setShowShapeMenu(false);
+    setShowConnectorMenu(false);
     setShowInnerShapePicker(false);
-    setShowUrlPrompt(false);
 
     if (innerTool === 'connect') {
       if (!connectorSourceId) {
         setConnectorSourceId(node.id);
         selectInnerNode(node.id);
       } else if (connectorSourceId !== node.id) {
-        const edgeId = addMindMapConnector(mindmapPath, {
-          source: connectorSourceId,
-          target: node.id,
-          routingType: 'smoothstep',
-        });
-        setConnectorSourceId(null);
-        setInnerTool('select');
-        if (edgeId) {
-          setActiveMindMapSelection({
-            mindmapPath: [...mindmapPath],
-            nodeIds: [],
-            edgeIds: [edgeId],
-            summaryIds: [],
-            boundaryIds: [],
-            editingItemId: null,
-          });
-        }
+        createMindMapConnectorWithHandles(connectorSourceId, node.id);
       }
       return;
     }
 
-    const isMulti = e.metaKey || e.ctrlKey || e.shiftKey;
-    selectInnerNode(node.id, isMulti);
+    const startedWithShift = Boolean(e.shiftKey);
+    const startedWithCmd = Boolean(e.metaKey || e.ctrlKey);
+    if (startedWithShift) {
+      selectInnerNode(node.id, true);
+      return;
+    }
+    if (!startedWithCmd) {
+      selectInnerNode(node.id, false);
+    }
 
-    if (node.locked || node.data.locked || isMulti) return;
+    if (node.locked || node.data.locked) {
+      if (startedWithCmd) selectInnerNode(node.id, true);
+      return;
+    }
 
     // Nested MindMap drags only from its header bar, matching Container Frame UX
     if (node.type === 'mindmap') {
       const targetEl = e.target as HTMLElement;
       if (!targetEl.closest('.mindmap-drag-handle')) {
+        if (startedWithCmd) selectInnerNode(node.id, true);
         return;
       }
     }
@@ -1102,16 +1277,35 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     const origY = node.position.y;
     const worldScale = getCumulativeWorldScale() || 1;
     const subtreeIds = getMindMapSubtreeIds(doc, node.id, true);
-    const isTreeBranchCapable = node.type === 'shape' || node.type === 'text';
+    const isTreeBranchCapable =
+      node.type === 'shape' || node.type === 'text' || node.type === 'image';
     let moved = false;
     let cancelled = false;
+    let cmdSuppressed = startedWithCmd;
     let latestPreview: MindMapDragPreview = { kind: 'none', draggedNodeId: node.id };
     let latestFinalPos: Point = { x: origX, y: origY };
+    let latestOffsets = new Map<string, Point>();
+
+    const updateDragState = () => {
+      if (!moved || cancelled) return;
+      if (isTreeBranchCapable && !cmdSuppressed) {
+        latestPreview = computeMindMapDragPreview(doc, node.id, latestFinalPos);
+      } else {
+        latestPreview = { kind: 'none', draggedNodeId: node.id };
+      }
+      setDragVisualState({
+        draggedNodeId: node.id,
+        offsets: latestOffsets,
+        preview: latestPreview,
+        proposedPosition: latestFinalPos,
+      });
+    };
 
     const cleanupDragListeners = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       window.removeEventListener('keydown', onDragKeyDown, true);
+      window.removeEventListener('keyup', onDragKeyUp, true);
     };
 
     const onDragKeyDown = (ke: KeyboardEvent) => {
@@ -1121,6 +1315,23 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         cancelled = true;
         setDragVisualState(null);
         cleanupDragListeners();
+        return;
+      }
+      if (ke.key === 'Meta' || ke.key === 'Control' || ke.metaKey || ke.ctrlKey) {
+        if (!cmdSuppressed) {
+          cmdSuppressed = true;
+          updateDragState();
+        }
+      }
+    };
+
+    const onDragKeyUp = (ke: KeyboardEvent) => {
+      if (ke.key === 'Meta' || ke.key === 'Control') {
+        const nextCmd = Boolean(ke.metaKey || ke.ctrlKey);
+        if (cmdSuppressed !== nextCmd) {
+          cmdSuppressed = nextCmd;
+          updateDragState();
+        }
       }
     };
 
@@ -1129,8 +1340,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       const dxScreen = ev.clientX - startX;
       const dyScreen = ev.clientY - startY;
       if (!moved && Math.hypot(dxScreen, dyScreen) < 3) return;
-      moved = true;
+      if (!moved) {
+        moved = true;
+        if (startedWithCmd && !selectedInnerNodeIds.has(node.id)) {
+          selectInnerNode(node.id, false);
+        }
+      }
 
+      cmdSuppressed = Boolean(ev.metaKey || ev.ctrlKey);
       const dxWorld = dxScreen / worldScale;
       const dyWorld = dyScreen / worldScale;
       latestFinalPos = {
@@ -1142,22 +1359,43 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       for (const sid of subtreeIds) {
         offsets.set(sid, { x: dxWorld, y: dyWorld });
       }
-
-      if (isTreeBranchCapable) {
-        latestPreview = computeMindMapDragPreview(doc, node.id, latestFinalPos);
-      }
-
-      setDragVisualState({
-        draggedNodeId: node.id,
-        offsets,
-        preview: latestPreview,
-      });
+      latestOffsets = offsets;
+      updateDragState();
     };
 
-    const onUp = () => {
+    const onUp = (ev: MouseEvent) => {
       cleanupDragListeners();
       setDragVisualState(null);
-      if (cancelled || !moved) return;
+      if (cancelled) return;
+      if (!moved) {
+        if (startedWithCmd) {
+          selectInnerNode(node.id, true);
+        }
+        return;
+      }
+
+      const suppressedOnDrop = cmdSuppressed || Boolean(ev.metaKey || ev.ctrlKey);
+      if (suppressedOnDrop) {
+        const hasParent = getMindMapParentId(doc, node.id) !== null;
+        if (isTreeBranchCapable || subtreeIds.length > 1) {
+          commitMindMapNodeDragDrop(
+            mindmapPath,
+            node.id,
+            hasParent
+              ? { kind: 'detach', draggedNodeId: node.id }
+              : { kind: 'none', draggedNodeId: node.id },
+            latestFinalPos
+          );
+        } else {
+          updateMindMapInnerNode(
+            mindmapPath,
+            node.id,
+            { position: latestFinalPos },
+            { recordHistory: true }
+          );
+        }
+        return;
+      }
 
       // Check if dragged node was dropped near a Summary bracket tip to assign into Summary
       if (isTreeBranchCapable && doc.summaries.length > 0 && !node.data.isSummaryNode) {
@@ -1199,6 +1437,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
     window.addEventListener('keydown', onDragKeyDown, true);
+    window.addEventListener('keyup', onDragKeyUp, true);
   };
 
   const handleInnerNodeResize = (
@@ -1412,33 +1651,6 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     }
   };
 
-  const handleSubmitImageUrl = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!isImageUrlCandidate(imageUrlDraft)) return;
-    const rect = viewportRef.current?.getBoundingClientRect();
-    const worldPos = rect
-      ? clientPointToMindMapWorld(
-          rect.left + rect.width / 2,
-          rect.top + rect.height / 2,
-          rect,
-          frameWidth,
-          frameHeight,
-          doc.viewport
-        )
-      : { x: 180, y: 140 };
-    const newId = addMindMapInnerNode(mindmapPath, {
-      type: 'image',
-      position: { x: worldPos.x - 110, y: worldPos.y - 80 },
-      width: 220,
-      height: 160,
-      label: 'Image URL',
-      data: { src: imageUrlDraft.trim() },
-    });
-    setImageUrlDraft('');
-    setShowUrlPrompt(false);
-    if (newId) selectInnerNode(newId);
-  };
-
   const startEditingInnerNode = (node: NeuroNode) => {
     if (doc.mode === 'reading') return;
     if (node.type === 'diagram') {
@@ -1514,20 +1726,33 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     });
   };
 
-  const renderedDocNodes = useMemo(() => {
-    if (!dragVisualState) return doc.nodes;
-    return doc.nodes.map((n) => {
-      const off = dragVisualState.offsets.get(n.id);
-      if (!off) return n;
-      return {
-        ...n,
-        position: {
-          x: n.position.x + off.x,
-          y: n.position.y + off.y,
-        },
-      };
-    });
-  }, [doc.nodes, dragVisualState]);
+  const liveDragDoc = useMemo(() => {
+    if (!dragVisualState) return doc;
+    return computeMindMapLiveDragDocument(
+      doc,
+      dragVisualState.draggedNodeId,
+      dragVisualState.preview,
+      dragVisualState.proposedPosition
+    );
+  }, [doc, dragVisualState]);
+
+  const liveDragSlotNode = useMemo(() => {
+    if (
+      !dragVisualState ||
+      (dragVisualState.preview.kind !== 'attach' && dragVisualState.preview.kind !== 'swap')
+    ) {
+      return null;
+    }
+    const committed = commitMindMapDragDrop(
+      doc,
+      dragVisualState.draggedNodeId,
+      dragVisualState.preview,
+      dragVisualState.proposedPosition
+    );
+    return committed.nodes.find((n) => n.id === dragVisualState.draggedNodeId) ?? null;
+  }, [doc, dragVisualState]);
+
+  const renderedDocNodes = liveDragDoc.nodes;
 
   const visibleNodes = useMemo(
     () => renderedDocNodes.filter((n) => !n.hidden),
@@ -1633,6 +1858,30 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       data-mode={doc.mode}
       data-active-tool={innerTool}
       onMouseDown={handleMouseDown}
+      onMouseMove={(e) => {
+        if (doc.mode === 'editing' && innerTool === 'connect' && connectorSourceId) {
+          const rect = viewportRef.current?.getBoundingClientRect();
+          if (rect) {
+            setConnectorCursorWorld(
+              clientPointToMindMapWorld(
+                e.clientX,
+                e.clientY,
+                rect,
+                frameWidth,
+                frameHeight,
+                doc.viewport
+              )
+            );
+          }
+        } else if (connectorCursorWorld !== null) {
+          setConnectorCursorWorld(null);
+        }
+      }}
+      onMouseLeave={() => {
+        if (connectorCursorWorld !== null) {
+          setConnectorCursorWorld(null);
+        }
+      }}
       onClick={(e) => {
         if (!isFocusedModal && pageToolMode === 'connect') {
           return;
@@ -1686,11 +1935,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         />
 
         {/* Independent Boundary Boxes Layer (#66) */}
-        {doc.boundaries.map((bnd) => {
-          const effectiveDoc = dragVisualState
-            ? { ...doc, nodes: renderedDocNodes }
-            : doc;
-          const bBounds = computeMindMapBoundaryBounds(effectiveDoc, bnd);
+        {liveDragDoc.boundaries.map((bnd) => {
+          const bBounds = computeMindMapBoundaryBounds(liveDragDoc, bnd);
           if (!bBounds) return null;
           const isBndSelected = selectedBoundaryIds.has(bnd.id);
           const bg = bnd.style?.backgroundColor || 'transparent';
@@ -1712,23 +1958,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   if (!connectorSourceId) {
                     setConnectorSourceId(bnd.id);
                   } else if (connectorSourceId !== bnd.id) {
-                    const edgeId = addMindMapConnector(mindmapPath, {
-                      source: connectorSourceId,
-                      target: bnd.id,
-                      routingType: 'smoothstep',
-                    });
-                    setConnectorSourceId(null);
-                    setInnerTool('select');
-                    if (edgeId) {
-                      setActiveMindMapSelection({
-                        mindmapPath: [...mindmapPath],
-                        nodeIds: [],
-                        edgeIds: [edgeId],
-                        summaryIds: [],
-                        boundaryIds: [],
-                        editingItemId: null,
-                      });
-                    }
+                    createMindMapConnectorWithHandles(connectorSourceId, bnd.id);
                   }
                   return;
                 }
@@ -1817,17 +2047,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         })}
 
         {/* Summary Brackets SVG Layer (#66) */}
-        {doc.summaries.length > 0 && (
+        {liveDragDoc.summaries.length > 0 && (
           <svg
             data-testid="mindmap-summaries-svg"
             className="absolute top-0 left-0 overflow-visible pointer-events-none"
             style={{ width: 1, height: 1, zIndex: 3 }}
           >
-            {doc.summaries.map((sum) => {
-              const effectiveDoc = dragVisualState
-                ? { ...doc, nodes: renderedDocNodes }
-                : doc;
-              const bounds = computeMindMapSummaryBounds(effectiveDoc, sum);
+            {liveDragDoc.summaries.map((sum) => {
+              const bounds = computeMindMapSummaryBounds(liveDragDoc, sum);
               if (!bounds) return null;
               const isSumSelected = selectedSummaryIds.has(sum.id);
               const strokeColor = isSumSelected
@@ -1872,12 +2099,24 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         {/* SVG Edges Layer (Branches + Connectors) */}
         <MindMapEdgeSvgLayer
           nodes={renderedDocNodes}
-          edges={doc.edges}
-          boundaries={doc.boundaries}
-          docForBounds={doc}
+          edges={liveDragDoc.edges}
+          boundaries={liveDragDoc.boundaries}
+          docForBounds={liveDragDoc}
           selectedEdgeIds={selectedInnerEdgeIds}
           isDark={isDark}
           isReading={doc.mode === 'reading'}
+          connectorPreview={
+            doc.mode === 'editing' &&
+            innerTool === 'connect' &&
+            connectorSourceId &&
+            connectorCursorWorld
+              ? {
+                  sourceId: connectorSourceId,
+                  targetPoint: connectorCursorWorld,
+                  routingType: selectedConnectorType,
+                }
+              : null
+          }
           onSelectEdge={(edge) => {
             setActiveMindMapSelection({
               mindmapPath: [...mindmapPath],
@@ -1984,6 +2223,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               }}
               style={{
                 transform: `translate(${n.position.x}px, ${n.position.y}px)`,
+                transition:
+                  dragVisualState && dragVisualState.draggedNodeId !== n.id
+                    ? 'transform 140ms ease-out'
+                    : undefined,
                 width: `${w}px`,
                 height: `${h}px`,
                 backgroundColor: isCustomSvgShape || isDiagram ? 'transparent' : bg,
@@ -2028,7 +2271,23 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 )}
 
               {isImage ? (
-                <MindMapInnerImageContent node={n} isDark={isDark} />
+                <MindMapInnerImageContent
+                  node={n}
+                  isDark={isDark}
+                  isReading={doc.mode === 'reading'}
+                  projectId={projectId}
+                  onUpdateImageData={(patch, dims) =>
+                    updateMindMapInnerNode(
+                      mindmapPath,
+                      n.id,
+                      {
+                        ...(dims ? { width: dims.width, height: dims.height } : {}),
+                        data: patch,
+                      },
+                      { recordHistory: true }
+                    )
+                  }
+                />
               ) : isDiagram ? (
                 <MindMapInnerDiagramContent
                   node={n}
@@ -2100,7 +2359,6 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
               {/* Hover Collapse / Expand Toggle Pill on Parents (#64) */}
               {doc.mode === 'editing' &&
-                !isImage &&
                 !isDiagram &&
                 getMindMapDescendantCount(doc, n.id) > 0 && (() => {
                   const descCount = getMindMapDescendantCount(doc, n.id);
@@ -2140,24 +2398,19 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           );
         })}
 
-        {/* Live Drag-and-Drop Attach / Detach / Swap Previews (#64) */}
+        {/* Live Drag-and-Drop XMind-Style Reflow Previews (#64) */}
         {dragVisualState && <div data-mindmap-transient="true" className="hidden" />}
-        {dragVisualState && dragVisualState.preview.kind === 'attach' && dragVisualState.preview.previewLine && (
-          <svg
+        {dragVisualState && dragVisualState.preview.kind === 'attach' && liveDragSlotNode && (
+          <div
             data-testid="mindmap-drag-preview-attach"
-            className="absolute top-0 left-0 overflow-visible pointer-events-none"
-            style={{ width: 1, height: 1, zIndex: 35 }}
-          >
-            <line
-              x1={dragVisualState.preview.previewLine.x1}
-              y1={dragVisualState.preview.previewLine.y1}
-              x2={dragVisualState.preview.previewLine.x2}
-              y2={dragVisualState.preview.previewLine.y2}
-              stroke="#10b981"
-              strokeWidth={2.5}
-              strokeDasharray="6 4"
-            />
-          </svg>
+            style={{
+              transform: `translate(${liveDragSlotNode.position.x}px, ${liveDragSlotNode.position.y}px)`,
+              width: `${liveDragSlotNode.width ?? 156}px`,
+              height: `${liveDragSlotNode.height ?? 48}px`,
+              zIndex: 2,
+            }}
+            className="absolute top-0 left-0 pointer-events-none rounded-xl border-2 border-dashed border-emerald-400/90 bg-emerald-400/15 shadow-sm"
+          />
         )}
 
         {dragVisualState && dragVisualState.preview.kind === 'detach' && (() => {
@@ -2166,45 +2419,26 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           return (
             <div
               data-testid="mindmap-drag-preview-detach"
-              style={{ transform: `translate(${dn.position.x}px, ${dn.position.y - 26}px)`, zIndex: 40 }}
-              className="absolute top-0 left-0 pointer-events-none px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500 text-slate-950 shadow-md"
+              style={{ transform: `translate(${dn.position.x}px, ${dn.position.y - 24}px)`, zIndex: 40 }}
+              className="absolute top-0 left-0 pointer-events-none px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/90 text-slate-950 shadow-md"
             >
-              Detach → Floating
+              Floating
             </div>
           );
         })()}
 
-        {dragVisualState && dragVisualState.preview.kind === 'swap' && dragVisualState.preview.targetNodeId && (() => {
-          const tn = renderedDocNodes.find((item) => item.id === dragVisualState.preview.targetNodeId);
-          if (!tn) return null;
-          const tw = tn.width ?? tn.measured?.width ?? 156;
-          const th = tn.height ?? tn.measured?.height ?? 48;
-          const pId = getMindMapParentId(doc, tn.id);
-          const pNode = pId ? doc.nodes.find((item) => item.id === pId) : undefined;
-          const pLayout = pNode?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
-          const verticalBar = pLayout === 'top-to-bottom' || pLayout === 'bottom-to-top';
-          return (
-            <div
-              data-testid="mindmap-drag-preview-swap"
-              style={
-                verticalBar
-                  ? {
-                      transform: `translate(${tn.position.x - 5}px, ${tn.position.y}px)`,
-                      width: '4px',
-                      height: `${th}px`,
-                      zIndex: 40,
-                    }
-                  : {
-                      transform: `translate(${tn.position.x}px, ${tn.position.y - 5}px)`,
-                      width: `${tw}px`,
-                      height: '4px',
-                      zIndex: 40,
-                    }
-              }
-              className="absolute top-0 left-0 rounded-full bg-cyan-400 pointer-events-none shadow"
-            />
-          );
-        })()}
+        {dragVisualState && dragVisualState.preview.kind === 'swap' && liveDragSlotNode && (
+          <div
+            data-testid="mindmap-drag-preview-swap"
+            style={{
+              transform: `translate(${liveDragSlotNode.position.x}px, ${liveDragSlotNode.position.y}px)`,
+              width: `${liveDragSlotNode.width ?? 156}px`,
+              height: `${liveDragSlotNode.height ?? 48}px`,
+              zIndex: 2,
+            }}
+            className="absolute top-0 left-0 pointer-events-none rounded-xl border-2 border-dashed border-cyan-400/90 bg-cyan-400/15 shadow-sm"
+          />
+        )}
 
         {children}
       </div>
@@ -2441,7 +2675,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           isFocusedModal
         );
         const ensureOuterSelectedForPage = () => {
-          if (!isFocusedModal && mindmapPath.length === 1) {
+          if (!isFocusedModal && mindmapPath.length === 1 && !selectionBelongsHere) {
             if (useProjectStore.getState().selectionFilter.diagram ?? true) {
               setSelectedNodes([mindmapPath[0]]);
             }
@@ -2450,8 +2684,12 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         const activateTool = (tool: InnerToolType) => {
           setInnerTool(tool);
           setConnectorSourceId(null);
+          setConnectorCursorWorld(null);
           setShowShapeMenu(false);
-          ensureOuterSelectedForPage();
+          setShowConnectorMenu(false);
+          if (selectedInnerNodeIds.size === 0) {
+            ensureOuterSelectedForPage();
+          }
           setViewportContextMenu(null);
         };
         return (
@@ -2551,39 +2789,22 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   </button>
                 );
               }
-              if (itemId === 'image-file') {
+              if (itemId === 'image') {
                 return (
                   <button
                     key={itemId}
                     type="button"
-                    data-testid="mindmap-vp-ctx-tool-image-file"
-                    onClick={() => {
-                      ensureOuterSelectedForPage();
-                      setViewportContextMenu(null);
-                      setTimeout(() => imageInputRef.current?.click(), 0);
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+                    data-testid="mindmap-vp-ctx-tool-image"
+                    onClick={() => activateTool('image')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'image' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
                   >
-                    <ImageIcon className="w-3.5 h-3.5" />
-                    <span>Upload Image...</span>
-                  </button>
-                );
-              }
-              if (itemId === 'image-url') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-image-url"
-                    onClick={() => {
-                      ensureOuterSelectedForPage();
-                      setViewportContextMenu(null);
-                      setShowUrlPrompt(true);
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
-                  >
-                    <Link2 className="w-3.5 h-3.5" />
-                    <span>Image from URL...</span>
+                    <span className="flex items-center gap-2">
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>Image</span>
+                    </span>
+                    {innerTool === 'image' && <span>✓</span>}
                   </button>
                 );
               }
@@ -2706,17 +2927,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         );
       })()}
 
-      {/* Hidden File Inputs (available even when bottom toolbar is hidden) */}
-      <input
-        ref={imageInputRef}
-        type="file"
-        accept="image/*"
-        className="hidden"
-        onChange={(e) => {
-          handleImportImageFiles(e.target.files);
-          e.target.value = '';
-        }}
-      />
+      {/* Hidden Replace Image File Input (for node context menu Replace Image File) */}
       <input
         ref={replaceImageInputRef}
         type="file"
@@ -2730,44 +2941,6 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           e.target.value = '';
         }}
       />
-
-      {/* Insert Image URL Prompt (available from toolbar or viewport context menu) */}
-      {showUrlPrompt && (
-        <form
-          data-mindmap-transient="true"
-          data-testid="mindmap-insert-image-url-form"
-          onSubmit={handleSubmitImageUrl}
-          onMouseDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-          className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-lg ${
-            isDark
-              ? 'bg-slate-900 border-slate-700 text-slate-100'
-              : 'bg-white border-slate-200 text-slate-900'
-          }`}
-        >
-          <span className="text-[11px] opacity-70">Image URL:</span>
-          <input
-            autoFocus
-            value={imageUrlDraft}
-            onChange={(e) => setImageUrlDraft(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                setShowUrlPrompt(false);
-              }
-            }}
-            placeholder="https://..."
-            className="w-44 px-1.5 py-0.5 rounded border border-cyan-500 bg-transparent text-xs outline-none"
-          />
-          <button
-            type="submit"
-            className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
-          >
-            Add
-          </button>
-        </form>
-      )}
 
       {/* Replace Inner Image URL Modal Prompt */}
       {replaceUrlNodeId && (
@@ -3218,6 +3391,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             onClick={() => {
               setInnerTool('select');
               setConnectorSourceId(null);
+              setConnectorCursorWorld(null);
+              setShowShapeMenu(false);
+              setShowConnectorMenu(false);
             }}
             data-testid={`mindmap-tool-select-${currentMindMapId}`}
             className={`p-1.5 rounded-lg cursor-pointer transition ${
@@ -3229,8 +3405,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Add Text (click canvas or double-click icon)"
-            onClick={() => setInnerTool('text')}
+            title="Add Text (adds child if node selected, or click canvas)"
+            onClick={() => executeToolbarNodeTool('text')}
             onDoubleClick={() =>
               spawnToolObjectAtWorld('text', { x: 220, y: 120 })
             }
@@ -3247,7 +3423,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               type="button"
               title="Add Shape"
               onClick={() => {
-                setInnerTool('shape');
+                setShowConnectorMenu(false);
+                if (selectedInnerNodeIds.size !== 1) {
+                  setInnerTool('shape');
+                }
                 setShowShapeMenu((p) => !p);
               }}
               onDoubleClick={() =>
@@ -3273,9 +3452,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   <button
                     key={opt.shape}
                     type="button"
+                    data-testid={`mindmap-shape-option-${opt.shape}`}
                     onClick={() => {
                       setSelectedInnerShape(opt.shape);
-                      setInnerTool('shape');
+                      executeToolbarNodeTool('shape', opt.shape);
                       setShowShapeMenu(false);
                     }}
                     className={`px-1.5 py-1 rounded text-[10px] text-left cursor-pointer ${
@@ -3291,39 +3471,85 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             )}
           </div>
 
+          <div className="relative">
+            {(() => {
+              const ActiveConnOpt =
+                CONNECTOR_OPTIONS.find((o) => o.type === selectedConnectorType) ||
+                CONNECTOR_OPTIONS[0];
+              const ActiveConnIcon = ActiveConnOpt.icon;
+              return (
+                <button
+                  type="button"
+                  title={`Connector: ${ActiveConnOpt.label} (click source then target)`}
+                  onClick={() => {
+                    setShowShapeMenu(false);
+                    setShowConnectorMenu((p) => !p);
+                    setInnerTool('connect');
+                    setConnectorSourceId(null);
+                    setConnectorCursorWorld(null);
+                  }}
+                  data-testid={`mindmap-tool-connect-${currentMindMapId}`}
+                  className={`p-1.5 rounded-lg cursor-pointer transition ${
+                    innerTool === 'connect' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+                  }`}
+                >
+                  <ActiveConnIcon className="w-3.5 h-3.5" />
+                </button>
+              );
+            })()}
+            {showConnectorMenu && (
+              <div
+                data-mindmap-transient="true"
+                data-testid={`mindmap-connector-sub-selector-${currentMindMapId}`}
+                className={`absolute bottom-full left-0 mb-1.5 p-1 rounded-xl border shadow-xl flex items-center gap-1 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 text-slate-200'
+                    : 'bg-white border-slate-200 text-slate-800'
+                }`}
+              >
+                {CONNECTOR_OPTIONS.map((opt) => {
+                  const Icon = opt.icon;
+                  const active = selectedConnectorType === opt.type;
+                  return (
+                    <button
+                      key={opt.type}
+                      type="button"
+                      data-testid={`mindmap-connector-option-${opt.type}`}
+                      onClick={() => {
+                        setSelectedConnectorType(opt.type);
+                        setInnerTool('connect');
+                        setConnectorSourceId(null);
+                        setConnectorCursorWorld(null);
+                        setShowConnectorMenu(false);
+                      }}
+                      className={`px-2 py-1 rounded-lg text-[10px] flex items-center gap-1 cursor-pointer whitespace-nowrap ${
+                        active
+                          ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                          : 'hover:bg-slate-500/15'
+                      }`}
+                    >
+                      <Icon className="w-3 h-3" />
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
-            title="Connector (click source then target node)"
-            onClick={() => {
-              setInnerTool((p) => (p === 'connect' ? 'select' : 'connect'));
-              setConnectorSourceId(null);
-            }}
-            data-testid={`mindmap-tool-connect-${currentMindMapId}`}
+            title="Add Image (adds child if node selected, or click canvas)"
+            onClick={() => executeToolbarNodeTool('image')}
+            onDoubleClick={() =>
+              spawnToolObjectAtWorld('image', { x: 260, y: 160 })
+            }
+            data-testid={`mindmap-tool-image-${currentMindMapId}`}
             className={`p-1.5 rounded-lg cursor-pointer transition ${
-              innerTool === 'connect' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
+              innerTool === 'image' ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/15'
             }`}
           >
-            <Spline className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            title="Upload Image File"
-            onClick={() => imageInputRef.current?.click()}
-            data-testid={`mindmap-tool-image-file-${currentMindMapId}`}
-            className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer transition"
-          >
             <ImageIcon className="w-3.5 h-3.5" />
-          </button>
-
-          <button
-            type="button"
-            title="Insert Image URL"
-            onClick={() => setShowUrlPrompt((p) => !p)}
-            data-testid={`mindmap-tool-image-url-${currentMindMapId}`}
-            className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer transition"
-          >
-            <Link2 className="w-3.5 h-3.5" />
           </button>
 
           <button

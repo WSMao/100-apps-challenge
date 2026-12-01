@@ -690,12 +690,21 @@ export function CanvasContent() {
         targetNodeIds.some((id) => !currNodeSet.has(id));
 
       const isBoxSelecting = userSelectionActive || nodesSelectionActive;
+      const activeMmSel = useProjectStore.getState().activeMindMapSelection;
+      const hasActiveMindMapInnerSel = Boolean(
+        activeMmSel &&
+          (activeMmSel.nodeIds.length > 0 ||
+            activeMmSel.edgeIds.length > 0 ||
+            activeMmSel.summaryIds.length > 0 ||
+            activeMmSel.boundaryIds.length > 0 ||
+            Boolean(activeMmSel.editingItemId))
+      );
 
       // Only allow React Flow's onSelectionChange to overwrite node selection if:
       // - The user is actively marquee-selecting (isBoxSelecting), OR
-      // - The store currently has NO selected nodes (e.g. initial empty selection sync)
+      // - The store currently has NO selected nodes AND no active MindMap inner selection is intentionally holding outer Page deselected
       if (nodesChanged) {
-        if (isBoxSelecting || currNodeIds.length === 0) {
+        if (!hasActiveMindMapInnerSel && (isBoxSelecting || currNodeIds.length === 0)) {
           setSelectedNodes(targetNodeIds);
         }
       }
