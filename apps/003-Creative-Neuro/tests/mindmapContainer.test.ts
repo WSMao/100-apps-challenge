@@ -6,7 +6,15 @@ import {
   computeMindMapViewportForFit,
   computeMindMapWheelViewport,
 } from '../src/engine/index.ts';
-import { resolveMindMapSurfaceStyle } from '../src/components/mindmap/MindMapNode.tsx';
+import {
+  resolveMindMapSurfaceStyle,
+  createMindMapRightClickState,
+  handleMindMapRightMouseDown,
+  handleMindMapRightMouseMove,
+  handleMindMapContextMenuEvent,
+  handleMindMapRightMouseUp,
+  getMindMapViewportContextMenuItems,
+} from '../src/components/mindmap/MindMapViewportCanvas.tsx';
 import { handleFocusMindMapKeyDown } from '../src/components/mindmap/MindMapFocusModal.tsx';
 import { isNodeTypeSelectable } from '../src/components/canvas/Canvas.tsx';
 
@@ -213,5 +221,133 @@ describe('Ticket #62: Standalone MindMap Container, Viewport Zoom/Scroll & Readi
     expect(isNodeTypeSelectable('diagram', updatedFilter)).toBe(false);
     expect(isNodeTypeSelectable('mindmap', updatedFilter)).toBe(false);
     expect(isNodeTypeSelectable('shape', updatedFilter)).toBe(true);
+  });
+
+  it('discriminates MindMap right-click drag (>5px) vs context menu across macOS, Windows/Linux, and synthetic contextmenu events', () => {
+    // 1. macOS right-drag on blank viewport: mousedown -> contextmenu -> mousemove(>5px) -> mouseup => NO menu
+    const macBlankDrag = createMindMapRightClickState();
+    handleMindMapRightMouseDown(macBlankDrag, 200, 200);
+    expect(handleMindMapContextMenuEvent(macBlankDrag, 200, 200, null, 'editing', 1000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapRightMouseMove(macBlankDrag, 220, 205)).toBe(true);
+    expect(handleMindMapRightMouseUp(macBlankDrag, 220, 205, 'editing', 1040)).toEqual({
+      type: 'none',
+    });
+
+    // 2. macOS right-drag starting on an inner node: mousedown -> contextmenu -> mousemove(>5px) -> mouseup => NO node menu
+    const macNodeDrag = createMindMapRightClickState();
+    handleMindMapRightMouseDown(macNodeDrag, 300, 300);
+    expect(handleMindMapContextMenuEvent(macNodeDrag, 300, 300, 'n1', 'editing', 2000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapRightMouseMove(macNodeDrag, 315, 312)).toBe(true);
+    expect(handleMindMapRightMouseUp(macNodeDrag, 315, 312, 'editing', 2050)).toEqual({
+      type: 'none',
+    });
+
+    // 3. macOS stationary right-click (<=5px): opens viewport menu on blank space, node menu on inner node (editing), viewport menu in reading mode
+    const macBlankClick = createMindMapRightClickState();
+    handleMindMapRightMouseDown(macBlankClick, 250, 250);
+    expect(handleMindMapContextMenuEvent(macBlankClick, 250, 250, null, 'editing', 3000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapRightMouseUp(macBlankClick, 252, 251, 'editing', 3030)).toEqual({
+      type: 'open-viewport',
+      clientX: 250,
+      clientY: 250,
+    });
+
+    const macNodeClick = createMindMapRightClickState();
+    handleMindMapRightMouseDown(macNodeClick, 320, 320);
+    expect(handleMindMapContextMenuEvent(macNodeClick, 320, 320, 'n1', 'editing', 4000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapRightMouseUp(macNodeClick, 321, 321, 'editing', 4020)).toEqual({
+      type: 'open-node',
+      nodeId: 'n1',
+      clientX: 320,
+      clientY: 320,
+    });
+
+    const macReadingNodeClick = createMindMapRightClickState();
+    handleMindMapRightMouseDown(macReadingNodeClick, 320, 320);
+    expect(handleMindMapContextMenuEvent(macReadingNodeClick, 320, 320, 'n1', 'reading', 5000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapRightMouseUp(macReadingNodeClick, 320, 320, 'reading', 5020)).toEqual({
+      type: 'open-viewport',
+      clientX: 320,
+      clientY: 320,
+    });
+
+    // 4. Windows/Linux sequence: mousedown -> mousemove(>5px) -> mouseup -> trailing contextmenu suppressed; <=5px opens on contextmenu
+    const winDrag = createMindMapRightClickState();
+    handleMindMapRightMouseDown(winDrag, 100, 100);
+    expect(handleMindMapRightMouseMove(winDrag, 118, 100)).toBe(true);
+    expect(handleMindMapRightMouseUp(winDrag, 118, 100, 'editing', 6000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapContextMenuEvent(winDrag, 118, 100, null, 'editing', 6010)).toEqual({
+      type: 'none',
+    });
+
+    const winClick = createMindMapRightClickState();
+    handleMindMapRightMouseDown(winClick, 100, 100);
+    expect(handleMindMapRightMouseUp(winClick, 101, 102, 'editing', 7000)).toEqual({
+      type: 'none',
+    });
+    expect(handleMindMapContextMenuEvent(winClick, 101, 102, 'n2', 'editing', 7010)).toEqual({
+      type: 'open-node',
+      nodeId: 'n2',
+      clientX: 101,
+      clientY: 102,
+    });
+
+    // 5. Standalone synthetic contextmenu event (e.g. dispatchEvent without prior mousedown)
+    const synthetic = createMindMapRightClickState();
+    expect(handleMindMapContextMenuEvent(synthetic, 400, 300, null, 'editing', 8000)).toEqual({
+      type: 'open-viewport',
+      clientX: 400,
+      clientY: 300,
+    });
+    expect(handleMindMapContextMenuEvent(synthetic, 420, 310, 'n3', 'editing', 8500)).toEqual({
+      type: 'open-node',
+      nodeId: 'n3',
+      clientX: 420,
+      clientY: 310,
+    });
+  });
+
+  it('builds MindMap Viewport context menu items strictly per mode (Editing tools-only vs Reading compact)', () => {
+    const editingItems = getMindMapViewportContextMenuItems('editing', true, false);
+    expect(editingItems).toEqual([
+      'select',
+      'text',
+      'shape',
+      'connect',
+      'image-file',
+      'image-url',
+      'diagram',
+      'mindmap',
+    ]);
+    expect(editingItems).not.toContain('fit');
+
+    expect(getMindMapViewportContextMenuItems('reading', true, false)).toEqual([
+      'fit',
+      'back-to-main',
+      'switch-editing',
+      'enter-focus',
+    ]);
+    expect(getMindMapViewportContextMenuItems('reading', false, false)).toEqual([
+      'fit',
+      'switch-editing',
+      'enter-focus',
+    ]);
+    expect(getMindMapViewportContextMenuItems('reading', true, true)).toEqual([
+      'fit',
+      'back-to-main',
+      'switch-editing',
+    ]);
   });
 });
