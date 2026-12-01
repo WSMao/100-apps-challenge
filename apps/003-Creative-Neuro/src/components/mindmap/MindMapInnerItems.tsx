@@ -493,6 +493,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
                 strokeWidth={14}
                 style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                 onMouseDown={(e) => {
+                  if (e.button !== 0) return;
                   e.stopPropagation();
                   onSelectEdge(edge, e);
                 }}

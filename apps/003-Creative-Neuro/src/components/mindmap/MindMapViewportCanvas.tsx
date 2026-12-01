@@ -118,6 +118,186 @@ type InnerToolType =
   | 'diagram'
   | 'mindmap';
 
+export type MindMapRightClickAction =
+  | { type: 'none' }
+  | { type: 'open-viewport'; clientX: number; clientY: number }
+  | { type: 'open-node'; nodeId: string; clientX: number; clientY: number };
+
+export interface MindMapRightClickState {
+  start: { x: number; y: number } | null;
+  moved: boolean;
+  pending: { clientX: number; clientY: number; targetNodeId: string | null } | null;
+  readyToOpen: boolean;
+  readyAt: number;
+  lastDragEndedAt: number;
+}
+
+export type MindMapViewportMenuItemId =
+  | 'select'
+  | 'text'
+  | 'shape'
+  | 'connect'
+  | 'image-file'
+  | 'image-url'
+  | 'diagram'
+  | 'mindmap'
+  | 'fit'
+  | 'back-to-main'
+  | 'switch-editing'
+  | 'enter-focus';
+
+function resolveRightClickTargetAction(
+  clientX: number,
+  clientY: number,
+  targetNodeId: string | null,
+  mode: 'reading' | 'editing'
+): MindMapRightClickAction {
+  if (targetNodeId && mode === 'editing') {
+    return { type: 'open-node', nodeId: targetNodeId, clientX, clientY };
+  }
+  return { type: 'open-viewport', clientX, clientY };
+}
+
+export function createMindMapRightClickState(): MindMapRightClickState {
+  return {
+    start: null,
+    moved: false,
+    pending: null,
+    readyToOpen: false,
+    readyAt: 0,
+    lastDragEndedAt: 0,
+  };
+}
+
+export function handleMindMapRightMouseDown(
+  state: MindMapRightClickState,
+  clientX: number,
+  clientY: number
+): void {
+  state.start = { x: clientX, y: clientY };
+  state.moved = false;
+  state.pending = null;
+  state.readyToOpen = false;
+  state.readyAt = 0;
+}
+
+export function handleMindMapRightMouseMove(
+  state: MindMapRightClickState,
+  clientX: number,
+  clientY: number
+): boolean {
+  if (!state.start) return false;
+  if (!state.moved && Math.hypot(clientX - state.start.x, clientY - state.start.y) > 5) {
+    state.moved = true;
+    state.pending = null;
+    state.readyToOpen = false;
+  }
+  return state.moved;
+}
+
+export function handleMindMapContextMenuEvent(
+  state: MindMapRightClickState,
+  clientX: number,
+  clientY: number,
+  targetNodeId: string | null,
+  mode: 'reading' | 'editing',
+  now = Date.now()
+): MindMapRightClickAction {
+  if (state.start) {
+    if (
+      state.moved ||
+      Math.hypot(clientX - state.start.x, clientY - state.start.y) > 5
+    ) {
+      state.moved = true;
+      state.pending = null;
+      state.readyToOpen = false;
+      return { type: 'none' };
+    }
+    state.pending = { clientX, clientY, targetNodeId };
+    return { type: 'none' };
+  }
+
+  if (state.lastDragEndedAt > 0 && now - state.lastDragEndedAt <= 250) {
+    state.lastDragEndedAt = 0;
+    state.readyToOpen = false;
+    return { type: 'none' };
+  }
+
+  if (state.readyToOpen && now - state.readyAt <= 300) {
+    state.readyToOpen = false;
+    state.readyAt = 0;
+    return resolveRightClickTargetAction(clientX, clientY, targetNodeId, mode);
+  }
+
+  return resolveRightClickTargetAction(clientX, clientY, targetNodeId, mode);
+}
+
+export function handleMindMapRightMouseUp(
+  state: MindMapRightClickState,
+  clientX: number,
+  clientY: number,
+  mode: 'reading' | 'editing',
+  now = Date.now()
+): MindMapRightClickAction {
+  const start = state.start;
+  const wasMoved =
+    state.moved ||
+    (start !== null && Math.hypot(clientX - start.x, clientY - start.y) > 5);
+  const pending = state.pending;
+
+  state.start = null;
+  state.moved = false;
+  state.pending = null;
+
+  if (wasMoved) {
+    state.readyToOpen = false;
+    state.readyAt = 0;
+    state.lastDragEndedAt = now;
+    return { type: 'none' };
+  }
+
+  if (pending) {
+    state.readyToOpen = false;
+    state.readyAt = 0;
+    state.lastDragEndedAt = 0;
+    return resolveRightClickTargetAction(
+      pending.clientX,
+      pending.clientY,
+      pending.targetNodeId,
+      mode
+    );
+  }
+
+  state.readyToOpen = true;
+  state.readyAt = now;
+  state.lastDragEndedAt = 0;
+  return { type: 'none' };
+}
+
+export function getMindMapViewportContextMenuItems(
+  mode: 'reading' | 'editing',
+  hasMainRoot: boolean,
+  isFocusedModal: boolean
+): MindMapViewportMenuItemId[] {
+  if (mode === 'editing') {
+    return [
+      'select',
+      'text',
+      'shape',
+      'connect',
+      'image-file',
+      'image-url',
+      'diagram',
+      'mindmap',
+    ];
+  }
+  const items: MindMapViewportMenuItemId[] = ['fit'];
+  if (hasMainRoot) items.push('back-to-main');
+  items.push('switch-editing');
+  if (!isFocusedModal) items.push('enter-focus');
+  return items;
+}
+
 export interface MindMapViewportCanvasProps {
   mindmapPath: string[];
   doc: MindMapDocument;
@@ -151,6 +331,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const projectId = useProjectStore((s) => s.project.id);
   const pageToolMode = useProjectStore((s) => s.toolMode);
   const setMindMapViewport = useProjectStore((s) => s.setMindMapViewport);
+  const setMindMapMode = useProjectStore((s) => s.setMindMapMode);
+  const focusMainRootInMindMap = useProjectStore((s) => s.focusMainRootInMindMap);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
   const setSelectedEdges = useProjectStore((s) => s.setSelectedEdges);
   const activeMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
@@ -200,6 +382,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   } | null>(null);
   const [nodeContextMenu, setNodeContextMenu] = useState<{
     nodeId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [viewportContextMenu, setViewportContextMenu] = useState<{
     x: number;
     y: number;
   } | null>(null);
@@ -272,6 +458,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   useEffect(() => {
     const onDismiss = () => {
       setNodeContextMenu(null);
+      setViewportContextMenu(null);
       setShowShapeMenu(false);
       setShowInnerShapePicker(false);
       setShowUrlPrompt(false);
@@ -284,6 +471,27 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       window.removeEventListener('creative-neuro:mindmap-dismiss-transient', onDismiss);
     };
   }, []);
+
+  const hasOpenContextMenu = Boolean(nodeContextMenu || viewportContextMenu);
+  useEffect(() => {
+    if (!hasOpenContextMenu) return;
+    const handleOutsideMouseDown = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (
+        target?.closest(
+          '[data-testid="mindmap-node-context-menu"], [data-testid="mindmap-viewport-context-menu"]'
+        )
+      ) {
+        return;
+      }
+      setNodeContextMenu(null);
+      setViewportContextMenu(null);
+    };
+    window.addEventListener('mousedown', handleOutsideMouseDown, true);
+    return () => {
+      window.removeEventListener('mousedown', handleOutsideMouseDown, true);
+    };
+  }, [hasOpenContextMenu]);
 
   // Native non-passive wheel listener on this MindMap viewport (bottom-up priority)
   useEffect(() => {
@@ -380,7 +588,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     moved: boolean;
     button: number;
   } | null>(null);
-  const suppressContextMenuRef = useRef(false);
+  const rightClickStateRef = useRef<MindMapRightClickState>(
+    createMindMapRightClickState()
+  );
 
   const selectionBelongsHere = Boolean(
     activeMindMapSelection &&
@@ -504,12 +714,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
     if (e.button === 0 && !isBackgroundTarget) {
       setNodeContextMenu(null);
+      setViewportContextMenu(null);
       setShowInnerShapePicker(false);
     }
 
     if (!canStartPan) return;
 
     setNodeContextMenu(null);
+    setViewportContextMenu(null);
     setShowShapeMenu(false);
     setShowInnerShapePicker(false);
     setShowUrlPrompt(false);
@@ -518,6 +730,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     e.stopPropagation();
     if (isRightOrMiddle) {
       e.preventDefault();
+    }
+    if (e.button === 2) {
+      handleMindMapRightMouseDown(rightClickStateRef.current, e.clientX, e.clientY);
     }
 
     const containerScale = getCumulativeContainerScale();
@@ -538,8 +753,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       if (!st) return;
       const dxScreen = ev.clientX - st.startClientX;
       const dyScreen = ev.clientY - st.startClientY;
-      if (!st.moved && Math.hypot(dxScreen, dyScreen) > 4) {
+      if (!st.moved && Math.hypot(dxScreen, dyScreen) > 5) {
         st.moved = true;
+      }
+      if (st.button === 2) {
+        handleMindMapRightMouseMove(
+          rightClickStateRef.current,
+          ev.clientX,
+          ev.clientY
+        );
       }
       if (!st.moved) return;
 
@@ -553,18 +775,23 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       });
     };
 
-    const onUp = () => {
+    const onUp = (ev: MouseEvent) => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
       const st = panStateRef.current;
       panStateRef.current = null;
       setIsPanning(false);
 
-      if (st?.button === 2 && st.moved) {
-        suppressContextMenuRef.current = true;
-        setTimeout(() => {
-          suppressContextMenuRef.current = false;
-        }, 50);
+      if (st?.button === 2) {
+        const action = handleMindMapRightMouseUp(
+          rightClickStateRef.current,
+          ev.clientX,
+          ev.clientY,
+          latestRef.current.doc.mode,
+          Date.now()
+        );
+        applyRightClickAction(action);
+        return;
       }
 
       if (st?.button === 0 && !st.moved) {
@@ -572,6 +799,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         setShowShapeMenu(false);
         setShowUrlPrompt(false);
         setNodeContextMenu(null);
+        setViewportContextMenu(null);
         setActiveMindMapSelection(null);
         if (!isFocusedModal) {
           if (useProjectStore.getState().selectionFilter.diagram ?? true) {
@@ -1111,21 +1339,57 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     [renderedDocNodes]
   );
 
+  const computeClampedMenuPos = (
+    clientX: number,
+    clientY: number,
+    menuW: number,
+    menuH: number
+  ) => {
+    const fw = latestRef.current.frameWidth;
+    const fh = latestRef.current.frameHeight;
+    const rect = viewportRef.current?.getBoundingClientRect();
+    const scaleX = rect && fw > 0 && rect.width > 0 ? rect.width / fw : 1;
+    const scaleY = rect && fh > 0 && rect.height > 0 ? rect.height / fh : 1;
+    const relX = rect ? (clientX - rect.left) / (scaleX || 1) : 100;
+    const relY = rect ? (clientY - rect.top) / (scaleY || 1) : 100;
+    return {
+      x: Math.max(8, Math.min(Math.max(8, fw - menuW), relX)),
+      y: Math.max(8, Math.min(Math.max(8, fh - menuH), relY)),
+    };
+  };
+
+  const applyRightClickAction = (action: MindMapRightClickAction) => {
+    if (action.type === 'open-node') {
+      selectInnerNode(action.nodeId);
+      const pos = computeClampedMenuPos(action.clientX, action.clientY, 212, 260);
+      setViewportContextMenu(null);
+      setNodeContextMenu({
+        nodeId: action.nodeId,
+        x: pos.x,
+        y: pos.y,
+      });
+    } else if (action.type === 'open-viewport') {
+      const pos = computeClampedMenuPos(action.clientX, action.clientY, 196, 268);
+      setNodeContextMenu(null);
+      setViewportContextMenu({
+        x: pos.x,
+        y: pos.y,
+      });
+    }
+  };
+
   const openInnerNodeContextMenu = (e: React.MouseEvent, node: NeuroNode) => {
-    if (doc.mode === 'reading') return;
     e.preventDefault();
     e.stopPropagation();
-    selectInnerNode(node.id);
-    const rect = viewportRef.current?.getBoundingClientRect();
-    const scaleX = rect && frameWidth > 0 && rect.width > 0 ? rect.width / frameWidth : 1;
-    const scaleY = rect && frameHeight > 0 && rect.height > 0 ? rect.height / frameHeight : 1;
-    const relX = rect ? (e.clientX - rect.left) / (scaleX || 1) : 100;
-    const relY = rect ? (e.clientY - rect.top) / (scaleY || 1) : 100;
-    setNodeContextMenu({
-      nodeId: node.id,
-      x: Math.max(8, Math.min(frameWidth - 190, relX)),
-      y: Math.max(8, Math.min(frameHeight - 240, relY)),
-    });
+    const action = handleMindMapContextMenuEvent(
+      rightClickStateRef.current,
+      e.clientX,
+      e.clientY,
+      node.id,
+      doc.mode,
+      Date.now()
+    );
+    applyRightClickAction(action);
   };
 
   const selectedSingleNode =
@@ -1172,6 +1436,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       data-mindmap-viewport="true"
       data-testid={`mindmap-viewport-${currentMindMapId}`}
       data-mode={doc.mode}
+      data-active-tool={innerTool}
       onMouseDown={handleMouseDown}
       onClick={(e) => {
         if (!isFocusedModal && pageToolMode === 'connect') {
@@ -1187,10 +1452,17 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       }}
       onDrop={handleViewportDrop}
       onContextMenu={(e) => {
+        e.preventDefault();
         e.stopPropagation();
-        if (suppressContextMenuRef.current) {
-          e.preventDefault();
-        }
+        const action = handleMindMapContextMenuEvent(
+          rightClickStateRef.current,
+          e.clientX,
+          e.clientY,
+          null,
+          doc.mode,
+          Date.now()
+        );
+        applyRightClickAction(action);
       }}
       className={`relative w-full h-full overflow-hidden select-none ${
         doc.mode === 'reading'
@@ -1362,6 +1634,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                       strokeWidth={14}
                       style={{ pointerEvents: 'stroke', cursor: 'pointer' }}
                       onMouseDown={(e) => {
+                        if (e.button !== 0) return;
                         e.stopPropagation();
                         setActiveMindMapSelection({
                           mindmapPath: [...mindmapPath],
@@ -1748,6 +2021,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             style={{ left: nodeContextMenu.x, top: nodeContextMenu.y }}
             onMouseDown={(e) => e.stopPropagation()}
             onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
             className={`absolute z-50 w-52 py-1.5 rounded-xl border shadow-2xl text-xs ${
               isDark
                 ? 'bg-slate-900 border-slate-700 text-slate-200'
@@ -1946,6 +2223,342 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           </div>
         );
       })()}
+
+      {/* MindMap Viewport Right-Click Context Menu (Editing tools-only vs Reading compact) */}
+      {viewportContextMenu && (() => {
+        const menuItems = getMindMapViewportContextMenuItems(
+          doc.mode,
+          Boolean(doc.mainRootId),
+          isFocusedModal
+        );
+        const ensureOuterSelectedForPage = () => {
+          if (!isFocusedModal && mindmapPath.length === 1) {
+            if (useProjectStore.getState().selectionFilter.diagram ?? true) {
+              setSelectedNodes([mindmapPath[0]]);
+            }
+          }
+        };
+        const activateTool = (tool: InnerToolType) => {
+          setInnerTool(tool);
+          setConnectorSourceId(null);
+          setShowShapeMenu(false);
+          ensureOuterSelectedForPage();
+          setViewportContextMenu(null);
+        };
+        return (
+          <div
+            data-testid="mindmap-viewport-context-menu"
+            data-mindmap-transient="true"
+            style={{ left: viewportContextMenu.x, top: viewportContextMenu.y }}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            className={`absolute z-50 w-48 max-h-[calc(100%-16px)] overflow-y-auto py-1.5 rounded-xl border shadow-2xl text-xs ${
+              isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-200'
+                : 'bg-white border-slate-200 text-slate-800'
+            }`}
+          >
+            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
+              {doc.mode === 'reading' ? 'Reading Mode' : 'Tools'}
+            </div>
+            {menuItems.map((itemId) => {
+              if (itemId === 'select') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-select"
+                    onClick={() => activateTool('select')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'select' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <MousePointer2 className="w-3.5 h-3.5" />
+                      <span>Select</span>
+                    </span>
+                    {innerTool === 'select' && <span>✓</span>}
+                  </button>
+                );
+              }
+              if (itemId === 'text') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-text"
+                    onClick={() => activateTool('text')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'text' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Type className="w-3.5 h-3.5" />
+                      <span>Text</span>
+                    </span>
+                    {innerTool === 'text' && <span>✓</span>}
+                  </button>
+                );
+              }
+              if (itemId === 'shape') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-shape"
+                    onClick={() => activateTool('shape')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'shape' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Square className="w-3.5 h-3.5" />
+                      <span>Shape</span>
+                    </span>
+                    {innerTool === 'shape' && <span>✓</span>}
+                  </button>
+                );
+              }
+              if (itemId === 'connect') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-connect"
+                    onClick={() => activateTool('connect')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'connect' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Spline className="w-3.5 h-3.5" />
+                      <span>Connector</span>
+                    </span>
+                    {innerTool === 'connect' && <span>✓</span>}
+                  </button>
+                );
+              }
+              if (itemId === 'image-file') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-image-file"
+                    onClick={() => {
+                      ensureOuterSelectedForPage();
+                      setViewportContextMenu(null);
+                      setTimeout(() => imageInputRef.current?.click(), 0);
+                    }}
+                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>Upload Image...</span>
+                  </button>
+                );
+              }
+              if (itemId === 'image-url') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-image-url"
+                    onClick={() => {
+                      ensureOuterSelectedForPage();
+                      setViewportContextMenu(null);
+                      setShowUrlPrompt(true);
+                    }}
+                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+                  >
+                    <Link2 className="w-3.5 h-3.5" />
+                    <span>Image from URL...</span>
+                  </button>
+                );
+              }
+              if (itemId === 'diagram') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-diagram"
+                    onClick={() => activateTool('diagram')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'diagram' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <Workflow className="w-3.5 h-3.5" />
+                      <span>Diagram</span>
+                    </span>
+                    {innerTool === 'diagram' && <span>✓</span>}
+                  </button>
+                );
+              }
+              if (itemId === 'mindmap') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-tool-mindmap"
+                    onClick={() => activateTool('mindmap')}
+                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                      innerTool === 'mindmap' ? 'text-cyan-400 font-semibold' : ''
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <RadialMindMapIcon className="w-3.5 h-3.5" />
+                      <span>MindMap</span>
+                    </span>
+                    {innerTool === 'mindmap' && <span>✓</span>}
+                  </button>
+                );
+              }
+              if (itemId === 'fit') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-fit"
+                    onClick={() => {
+                      const fitVp = computeMindMapViewportForFit(
+                        doc.nodes,
+                        frameWidth,
+                        frameHeight,
+                        24
+                      );
+                      setMindMapViewport(mindmapPath, fitVp);
+                      setViewportContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+                  >
+                    <Scan className="w-3.5 h-3.5" />
+                    <span>Fit</span>
+                  </button>
+                );
+              }
+              if (itemId === 'back-to-main') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-back-to-main"
+                    onClick={() => {
+                      focusMainRootInMindMap(mindmapPath, frameWidth, frameHeight);
+                      setViewportContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+                  >
+                    <Crosshair className="w-3.5 h-3.5" />
+                    <span>Back to Main</span>
+                  </button>
+                );
+              }
+              if (itemId === 'switch-editing') {
+                return (
+                  <button
+                    key={itemId}
+                    type="button"
+                    data-testid="mindmap-vp-ctx-switch-editing"
+                    onClick={() => {
+                      setMindMapMode(mindmapPath, 'editing');
+                      setViewportContextMenu(null);
+                    }}
+                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-cyan-400 hover:bg-cyan-500/15 cursor-pointer font-medium"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                    <span>Switch to Editing Mode</span>
+                  </button>
+                );
+              }
+              return (
+                <button
+                  key={itemId}
+                  type="button"
+                  data-testid="mindmap-vp-ctx-enter-focus"
+                  onClick={() => {
+                    setViewportContextMenu(null);
+                    if (onRequestFocusMindMap) {
+                      onRequestFocusMindMap(mindmapPath);
+                    } else {
+                      setFocusedMindMapId(currentMindMapId, mindmapPath);
+                    }
+                  }}
+                  className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-indigo-400 hover:bg-indigo-500/15 cursor-pointer font-medium"
+                >
+                  <Maximize2 className="w-3.5 h-3.5" />
+                  <span>Enter Focus</span>
+                </button>
+              );
+            })}
+          </div>
+        );
+      })()}
+
+      {/* Hidden File Inputs (available even when bottom toolbar is hidden) */}
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          handleImportImageFiles(e.target.files);
+          e.target.value = '';
+        }}
+      />
+      <input
+        ref={replaceImageInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          if (replaceImageTargetId) {
+            handleReplaceImageFile(replaceImageTargetId, e.target.files);
+            setReplaceImageTargetId(null);
+          }
+          e.target.value = '';
+        }}
+      />
+
+      {/* Insert Image URL Prompt (available from toolbar or viewport context menu) */}
+      {showUrlPrompt && (
+        <form
+          data-mindmap-transient="true"
+          data-testid="mindmap-insert-image-url-form"
+          onSubmit={handleSubmitImageUrl}
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => e.stopPropagation()}
+          className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-lg ${
+            isDark
+              ? 'bg-slate-900 border-slate-700 text-slate-100'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
+          <span className="text-[11px] opacity-70">Image URL:</span>
+          <input
+            autoFocus
+            value={imageUrlDraft}
+            onChange={(e) => setImageUrlDraft(e.target.value)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                setShowUrlPrompt(false);
+              }
+            }}
+            placeholder="https://..."
+            className="w-44 px-1.5 py-0.5 rounded border border-cyan-500 bg-transparent text-xs outline-none"
+          />
+          <button
+            type="submit"
+            className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
+          >
+            Add
+          </button>
+        </form>
+      )}
 
       {/* Replace Inner Image URL Modal Prompt */}
       {replaceUrlNodeId && (
@@ -2379,35 +2992,16 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           data-testid={`mindmap-inner-toolbar-${currentMindMapId}`}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+          }}
           className={`absolute bottom-2 left-1/2 -translate-x-1/2 z-30 flex items-center gap-1 px-2 py-1 rounded-xl border shadow-lg backdrop-blur-md ${
             isDark
               ? 'bg-slate-900/90 border-slate-700 text-slate-200'
               : 'bg-white/95 border-slate-200 text-slate-700'
           }`}
         >
-          <input
-            ref={imageInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              handleImportImageFiles(e.target.files);
-              e.target.value = '';
-            }}
-          />
-          <input
-            ref={replaceImageInputRef}
-            type="file"
-            accept="image/*"
-            className="hidden"
-            onChange={(e) => {
-              if (replaceImageTargetId) {
-                handleReplaceImageFile(replaceImageTargetId, e.target.files);
-                setReplaceImageTargetId(null);
-              }
-              e.target.value = '';
-            }}
-          />
 
           <button
             type="button"
@@ -2513,49 +3107,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             <ImageIcon className="w-3.5 h-3.5" />
           </button>
 
-          <div className="relative">
-            <button
-              type="button"
-              title="Insert Image URL"
-              onClick={() => setShowUrlPrompt((p) => !p)}
-              data-testid={`mindmap-tool-image-url-${currentMindMapId}`}
-              className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer transition"
-            >
-              <Link2 className="w-3.5 h-3.5" />
-            </button>
-            {showUrlPrompt && (
-              <form
-                data-mindmap-transient="true"
-                onSubmit={handleSubmitImageUrl}
-                className={`absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 p-1.5 rounded-xl border shadow-xl flex items-center gap-1 ${
-                  isDark
-                    ? 'bg-slate-900 border-slate-700'
-                    : 'bg-white border-slate-200'
-                }`}
-              >
-                <input
-                  autoFocus
-                  value={imageUrlDraft}
-                  onChange={(e) => setImageUrlDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Escape') {
-                      e.preventDefault();
-                      setShowUrlPrompt(false);
-                    }
-                  }}
-                  placeholder="https://..."
-                  className="w-36 px-2 py-0.5 rounded border border-slate-500/40 bg-transparent text-[11px] outline-none"
-                />
-                <button
-                  type="submit"
-                  className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[10px] font-semibold cursor-pointer"
-                >
-                  Add
-                </button>
-              </form>
-            )}
-          </div>
+          <button
+            type="button"
+            title="Insert Image URL"
+            onClick={() => setShowUrlPrompt((p) => !p)}
+            data-testid={`mindmap-tool-image-url-${currentMindMapId}`}
+            className="p-1.5 rounded-lg hover:bg-slate-500/15 cursor-pointer transition"
+          >
+            <Link2 className="w-3.5 h-3.5" />
+          </button>
 
           <button
             type="button"

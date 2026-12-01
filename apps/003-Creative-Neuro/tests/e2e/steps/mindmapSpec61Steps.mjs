@@ -64,6 +64,74 @@ async function cdpClick(pageSend, x, y) {
   });
 }
 
+async function cdpRightClick(pageSend, x, y) {
+  const px = Math.round(x);
+  const py = Math.round(y);
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: px,
+    y: py,
+    button: 'none',
+    buttons: 0,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: px,
+    y: py,
+    button: 'right',
+    buttons: 2,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: px,
+    y: py,
+    button: 'right',
+    buttons: 0,
+    clickCount: 1,
+  });
+}
+
+async function cdpRightDrag(pageSend, startX, startY, endX, endY, steps = 6) {
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: Math.round(startX),
+    y: Math.round(startY),
+    button: 'none',
+    buttons: 0,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: Math.round(startX),
+    y: Math.round(startY),
+    button: 'right',
+    buttons: 2,
+    clickCount: 1,
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  for (let i = 1; i <= steps; i++) {
+    const mx = Math.round(startX + ((endX - startX) * i) / steps);
+    const my = Math.round(startY + ((endY - startY) * i) / steps);
+    await pageSend('Input.dispatchMouseEvent', {
+      type: 'mouseMoved',
+      x: mx,
+      y: my,
+      button: 'right',
+      buttons: 2,
+    });
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: Math.round(endX),
+    y: Math.round(endY),
+    button: 'right',
+    buttons: 0,
+    clickCount: 1,
+  });
+}
+
 export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot) {
   console.log('\n[E2E Step 28] Testing Spec #61 Independent MindMap Suite (#62-#67)...');
 
@@ -1952,6 +2020,229 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
   ) {
     throw new Error(`Nested FocusDiagramModal Esc close/save verification failed: ${JSON.stringify(afterNestedDiagEsc)}`);
   }
+
+  // 4k. MindMap Viewport Right-Click Drag Pan (blank & over inner node), Editing Tool Menu, Reading Menu & Header Context Menu
+  const rcSetup = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.setMindMapMode(['${mmInfo.id}'], 'editing');
+        const vpEl = document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const vr = vpEl?.getBoundingClientRect();
+        let blankX = null;
+        let blankY = null;
+        if (vpEl && vr) {
+          for (const [ox, oy] of [
+            [40, vr.height - 45],
+            [vr.width - 45, 40],
+            [40, 40],
+            [vr.width * 0.25, vr.height * 0.8],
+          ]) {
+            const cx = Math.round(vr.left + ox);
+            const cy = Math.round(vr.top + oy);
+            const hit = document.elementFromPoint(cx, cy);
+            if (hit === vpEl || hit?.dataset?.mindmapWorld === 'true') {
+              blankX = cx;
+              blankY = cy;
+              break;
+            }
+          }
+        }
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const innerTarget = mm.nodes.find((n) => !n.hidden && n.type === 'shape');
+        const innerEl = innerTarget && vpEl?.querySelector("[data-testid='mindmap-inner-node-" + innerTarget.id + "']");
+        const ir = innerEl?.getBoundingClientRect();
+        const hdrEl = document.querySelector("[data-testid='mindmap-header-${mmInfo.id}']");
+        const hr = hdrEl?.getBoundingClientRect();
+        const pageTransform = document.querySelector('.react-flow__viewport')?.style.transform || '';
+        return {
+          blankX,
+          blankY,
+          innerX: ir ? Math.round(ir.left + ir.width / 2) : null,
+          innerY: ir ? Math.round(ir.top + ir.height / 2) : null,
+          hdrX: hr ? Math.round(hr.left + 40) : null,
+          hdrY: hr ? Math.round(hr.top + hr.height / 2) : null,
+          vpBefore: { ...mm.viewport },
+          pageTransform,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!rcSetup?.blankX || !rcSetup?.innerX || !rcSetup?.hdrX) {
+    throw new Error(`Missing targets for MindMap right-click E2E checks: ${JSON.stringify(rcSetup)}`);
+  }
+
+  // Right-drag on blank MindMap viewport (>5px) -> pans MindMap viewport, NOT Page, and opens NO menu
+  await cdpRightDrag(pageSend, rcSetup.blankX, rcSetup.blankY, rcSetup.blankX + 60, rcSetup.blankY + 35);
+  await new Promise((r) => setTimeout(r, 140));
+  const afterBlankRightDrag = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        return {
+          vp: mm.viewport,
+          pageTransform: document.querySelector('.react-flow__viewport')?.style.transform || '',
+          hasVpMenu: Boolean(document.querySelector("[data-testid='mindmap-viewport-context-menu']")),
+          hasNodeMenu: Boolean(document.querySelector("[data-testid='mindmap-node-context-menu']")),
+          hasPageMenu: Boolean(document.querySelector("[data-testid='context-delete-node']") || document.body.textContent.includes('Canvas Actions')),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    Math.abs(afterBlankRightDrag.vp.x - rcSetup.vpBefore.x) < 15 ||
+    afterBlankRightDrag.pageTransform !== rcSetup.pageTransform ||
+    afterBlankRightDrag.hasVpMenu ||
+    afterBlankRightDrag.hasNodeMenu ||
+    afterBlankRightDrag.hasPageMenu
+  ) {
+    throw new Error(`Blank MindMap right-drag pan check failed: before=${JSON.stringify(rcSetup.vpBefore)}, after=${JSON.stringify(afterBlankRightDrag)}`);
+  }
+
+  // Right-drag starting over an inner MindMap node (>5px) -> pans MindMap viewport, NO node context menu
+  const freshInnerPt = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const mm = s.nodes['${mmInfo.id}'].data.mindmap;
+        const n = mm.nodes.find((it) => !it.hidden && it.type === 'shape');
+        const el = n && document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}'] [data-testid='mindmap-inner-node-" + n.id + "']");
+        const r = el?.getBoundingClientRect();
+        return r ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), vp: { ...mm.viewport } } : null;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!freshInnerPt) throw new Error('Inner node missing for right-drag check');
+  await cdpRightDrag(pageSend, freshInnerPt.x, freshInnerPt.y, freshInnerPt.x - 50, freshInnerPt.y - 25);
+  await new Promise((r) => setTimeout(r, 140));
+  const afterInnerRightDrag = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap;
+        return {
+          vp: mm.viewport,
+          hasVpMenu: Boolean(document.querySelector("[data-testid='mindmap-viewport-context-menu']")),
+          hasNodeMenu: Boolean(document.querySelector("[data-testid='mindmap-node-context-menu']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    Math.abs(afterInnerRightDrag.vp.x - freshInnerPt.vp.x) < 15 ||
+    afterInnerRightDrag.hasVpMenu ||
+    afterInnerRightDrag.hasNodeMenu
+  ) {
+    throw new Error(`Inner-node start right-drag pan check failed: before=${JSON.stringify(freshInnerPt.vp)}, after=${JSON.stringify(afterInnerRightDrag)}`);
+  }
+
+  // Right-click (no drag) on blank MindMap viewport in Editing Mode -> tool quick-switcher menu only (no Fit)
+  await cdpRightClick(pageSend, rcSetup.blankX, rcSetup.blankY);
+  await new Promise((r) => setTimeout(r, 150));
+  const editVpMenuState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const menu = document.querySelector("[data-testid='mindmap-viewport-context-menu']");
+        return {
+          open: Boolean(menu),
+          hasTextTool: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-tool-text']")),
+          hasFit: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-fit']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!editVpMenuState?.open || !editVpMenuState?.hasTextTool || editVpMenuState?.hasFit) {
+    throw new Error(`Editing MindMap viewport context menu mismatch: ${JSON.stringify(editVpMenuState)}`);
+  }
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-vp-ctx-tool-text']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+  const afterPickTextTool = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => ({
+        menuClosed: !document.querySelector("[data-testid='mindmap-viewport-context-menu']"),
+        activeTool: document.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']")?.getAttribute('data-active-tool'),
+      }))()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!afterPickTextTool?.menuClosed || afterPickTextTool?.activeTool !== 'text') {
+    throw new Error(`Selecting tool from MindMap viewport context menu failed: ${JSON.stringify(afterPickTextTool)}`);
+  }
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-tool-select-${mmInfo.id}']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+
+  // Right-click (no drag) on blank MindMap viewport in Reading Mode -> compact Fit / Back to Main / Editing / Focus menu
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().setMindMapMode(['${mmInfo.id}'], 'reading');`,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+  await cdpRightClick(pageSend, rcSetup.blankX, rcSetup.blankY);
+  await new Promise((r) => setTimeout(r, 150));
+  const readingVpMenuState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const menu = document.querySelector("[data-testid='mindmap-viewport-context-menu']");
+        return {
+          open: Boolean(menu),
+          hasFit: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-fit']")),
+          hasBackToMain: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-back-to-main']")),
+          hasSwitchEdit: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-switch-editing']")),
+          hasEnterFocus: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-enter-focus']")),
+          hasTextTool: Boolean(menu?.querySelector("[data-testid='mindmap-vp-ctx-tool-text']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    !readingVpMenuState?.open ||
+    !readingVpMenuState?.hasFit ||
+    !readingVpMenuState?.hasBackToMain ||
+    !readingVpMenuState?.hasSwitchEdit ||
+    !readingVpMenuState?.hasEnterFocus ||
+    readingVpMenuState?.hasTextTool
+  ) {
+    throw new Error(`Reading MindMap viewport context menu mismatch: ${JSON.stringify(readingVpMenuState)}`);
+  }
+  await pageSend('Runtime.evaluate', {
+    expression: `document.querySelector("[data-testid='mindmap-vp-ctx-switch-editing']")?.click();`,
+  });
+  await new Promise((r) => setTimeout(r, 120));
+  const switchedToEdit = (
+    await pageSend('Runtime.evaluate', {
+      expression: `window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap.mode`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (switchedToEdit !== 'editing') {
+    throw new Error(`Reading menu switch-editing did not restore editing mode: ${switchedToEdit}`);
+  }
+
+  // Right-click MindMap header on Page -> opens Page ContextMenu for the MindMap object
+  await cdpRightClick(pageSend, rcSetup.hdrX, rcSetup.hdrY);
+  await new Promise((r) => setTimeout(r, 150));
+  const hdrPageMenu = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => ({
+        hasPageDelete: Boolean(document.querySelector("[data-testid='context-delete-node']")),
+        hasVpMenu: Boolean(document.querySelector("[data-testid='mindmap-viewport-context-menu']")),
+      }))()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!hdrPageMenu?.hasPageDelete || hdrPageMenu?.hasVpMenu) {
+    throw new Error(`Header right-click must open Page ContextMenu only: ${JSON.stringify(hdrPageMenu)}`);
+  }
+  await cdpClick(pageSend, 40, 200);
+  await new Promise((r) => setTimeout(r, 100));
 
   console.log('  ✓ Spec #61 (#62-#67) Real-Browser Chrome CDP E2E Suite PASSED');
 }
