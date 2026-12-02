@@ -13,7 +13,7 @@ import type { OnNodeDrag, Node } from '@xyflow/react';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { isNodeTypeSelectable } from '../../../store/slices/selectionSlice.ts';
 import type { NeuroNode } from '../../../types/index.ts';
-import { calculateFrameAutoGrowth } from '../../../engine/index.ts';
+import { applyFrameDropContainment } from '../../../utils/frameContainment.ts';
 
 export function constrainDeltaToDominantAxis(
   dx: number,
@@ -243,83 +243,9 @@ export function useDragCoordinator() {
               delete node.dragging;
             }
           }
-          const currentNodes = Object.values(state.nodes);
 
-          for (const dn of draggedNodesList) {
-            const storeNode = state.nodes[dn.id];
-            if (!storeNode) continue;
-
-            delete storeNode.dragging;
-
-            // 1. Frame container attachment check (exclude frame and macro diagram cards)
-            if (dn.type !== 'frame' && dn.type !== 'diagram') {
-              const frames = currentNodes.filter(
-                (n) => n.type === 'frame' && n.id !== dn.id && !n.data?.collapsed
-              );
-
-              const oldParent = storeNode.parentId ? state.nodes[storeNode.parentId] : null;
-              const currentRelOrAbsPos = storeNode.position ?? dn.position;
-              const absPos = oldParent
-                ? {
-                    x: oldParent.position.x + currentRelOrAbsPos.x,
-                    y: oldParent.position.y + currentRelOrAbsPos.y,
-                  }
-                : currentRelOrAbsPos;
-
-              const nodeW = dn.width ?? storeNode.width ?? 160;
-              const nodeH = dn.height ?? storeNode.height ?? 60;
-              const nodeCenter = {
-                x: absPos.x + nodeW / 2,
-                y: absPos.y + nodeH / 2,
-              };
-
-              let matchedFrame: NeuroNode | null = null;
-              for (const frame of frames) {
-                const fw = frame.width ?? 360;
-                const fh = frame.height ?? 260;
-                if (
-                  nodeCenter.x >= frame.position.x &&
-                  nodeCenter.x <= frame.position.x + fw &&
-                  nodeCenter.y >= frame.position.y &&
-                  nodeCenter.y <= frame.position.y + fh
-                ) {
-                  matchedFrame = frame;
-                  break;
-                }
-              }
-
-              if (matchedFrame && storeNode.parentId !== matchedFrame.id) {
-                // Attach to frame and convert position to relative coordinates
-                storeNode.parentId = matchedFrame.id;
-                storeNode.position = {
-                  x: absPos.x - matchedFrame.position.x,
-                  y: absPos.y - matchedFrame.position.y,
-                };
-                storeNode.zIndex = Math.max(storeNode.zIndex ?? 1, (matchedFrame.zIndex ?? 0) + 1);
-                // Auto expand frame if near border
-                const children = currentNodes.filter(
-                  (n) => n.parentId === matchedFrame!.id
-                );
-                const newDims = calculateFrameAutoGrowth(
-                  matchedFrame,
-                  children,
-                  storeNode.position,
-                  { width: nodeW, height: nodeH },
-                  40
-                );
-                const targetFrame = state.nodes[matchedFrame.id];
-                if (targetFrame) {
-                  targetFrame.width = newDims.width;
-                  targetFrame.height = newDims.height;
-                }
-              } else if (!matchedFrame && storeNode.parentId) {
-                // Detached from frame: convert relative position back to absolute
-                storeNode.position = absPos;
-                delete storeNode.parentId;
-                delete storeNode.extent;
-              }
-            }
-          }
+          const activePage = state.pages[state.activePageId];
+          applyFrameDropContainment(state.nodes, draggedNodesList, activePage?.nodeIds);
         });
 
         // Check if positions actually changed compared to startSnapshot

@@ -59,6 +59,7 @@ import {
   constrainDeltaToDominantAxis,
 } from './hooks/useDragCoordinator.ts';
 import { useSelectionSync } from './hooks/useSelectionSync.ts';
+import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
 import TextNode from './nodes/TextNode.tsx';
@@ -816,9 +817,12 @@ export function CanvasContent() {
           primaryChange.position &&
           !(primaryNode.locked || primaryNode.data?.locked)
         ) {
-          const parent = primaryNode.parentId ? store.nodes[primaryNode.parentId] : null;
-          const absX = parent ? parent.position.x + primaryChange.position.x : primaryChange.position.x;
-          const absY = parent ? parent.position.y + primaryChange.position.y : primaryChange.position.y;
+          const primaryAbs = resolveAbsoluteNodePos(
+            { ...primaryNode, position: primaryChange.position },
+            store.nodes
+          );
+          const absX = primaryAbs.x;
+          const absY = primaryAbs.y;
           const w = primaryNode.width ?? primaryNode.measured?.width ?? 160;
           const h = primaryNode.height ?? primaryNode.measured?.height ?? 60;
 
@@ -827,11 +831,11 @@ export function CanvasContent() {
             if (draggedIds.has(nid)) continue;
             const n = store.nodes[nid];
             if (!n || n.hidden || n.type === 'freehand') continue;
-            const nParent = n.parentId ? store.nodes[n.parentId] : null;
+            const nAbs = resolveAbsoluteNodePos(n, store.nodes);
             otherRects.push({
               id: n.id,
-              x: nParent ? nParent.position.x + n.position.x : n.position.x,
-              y: nParent ? nParent.position.y + n.position.y : n.position.y,
+              x: nAbs.x,
+              y: nAbs.y,
               width: n.width ?? n.measured?.width ?? 160,
               height: n.height ?? n.measured?.height ?? 60,
             });
