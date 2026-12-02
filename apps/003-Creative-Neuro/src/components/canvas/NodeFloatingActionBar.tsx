@@ -31,6 +31,10 @@ import {
   AlignCenterVertical,
   AlignEndHorizontal,
   AlignEndVertical,
+  Minus,
+  RotateCw,
+  ArrowRight,
+  ArrowLeftRight,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import type { NeuroNode, ShapeType, NodeStyle } from '../../types/index.ts';
@@ -124,7 +128,23 @@ const SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{
   { type: 'hexagon', label: 'Hexagon', icon: Hexagon },
   { type: 'pill', label: 'Pill / Stadium', icon: Pill },
   { type: 'subroutine', label: 'Subroutine', icon: Columns3 },
+  { type: 'line', label: 'Line', icon: Minus },
 ];
+
+const LINE_STYLE_OPTIONS: { value: 'solid' | 'dashed' | 'dotted'; label: string }[] = [
+  { value: 'solid', label: 'Solid' },
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'dotted', label: 'Dotted' },
+];
+
+const ARROW_SIZE_OPTIONS: { label: string; value: number }[] = [
+  { label: 'S', value: 6 },
+  { label: 'M', value: 10 },
+  { label: 'L', value: 14 },
+  { label: 'XL', value: 18 },
+];
+
+const ROTATION_PRESET_ANGLES = [0, 30, 45, 60, 90];
 
 export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   nodeId,
@@ -149,8 +169,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
 
-  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'opacity' | 'groupStyle' | 'align' | null>(null);
-  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'opacity' | 'groupStyle' | 'align') =>
+  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | null>(null);
+  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align') =>
     setOpenMenu((prev) => (prev === menu ? null : menu));
 
   // Resolve target nodes (either from multi-selection nodeIds or single nodeId)
@@ -182,6 +202,11 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const currentTextColor = primaryNode?.data?.color || '#0f172a';
   const currentStrokeColor = primaryNode?.data?.borderColor || '#94a3b8';
   const currentStrokeWidth = primaryNode?.data?.borderWidth ?? 1.5;
+  const currentBorderStyle = primaryNode?.data?.borderStyle ?? primaryNode?.data?.style?.borderStyle ?? 'solid';
+  const currentArrowStart = Boolean(primaryNode?.data?.arrowStart ?? primaryNode?.data?.style?.arrowStart);
+  const currentArrowEnd = Boolean(primaryNode?.data?.arrowEnd ?? primaryNode?.data?.style?.arrowEnd);
+  const currentArrowSize = primaryNode?.data?.arrowSize ?? primaryNode?.data?.style?.arrowSize ?? 10;
+  const currentRotation = primaryNode?.data?.rotation ?? primaryNode?.data?.style?.rotation ?? 0;
   const currentFontSize = primaryNode?.data?.fontSize ?? primaryNode?.data?.style?.fontSize ?? 14;
   const currentTextAlign = primaryNode?.data?.textAlign ?? primaryNode?.data?.style?.textAlign ?? 'center';
   const currentOpacity = primaryNode?.data?.opacity ?? primaryNode?.data?.style?.opacity ?? 1;
@@ -197,6 +222,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   // Shape resolution
   const shapeNodes = targetNodes.filter((n) => n.type === 'shape' || !n.type);
   const hasShapeNodes = shapeNodes.length > 0;
+  const hasLineNodes = shapeNodes.some((n) => n.data?.shapeType === 'line');
   const firstShape = shapeNodes[0]?.data?.shapeType || 'rounded';
   const isUniformShape = shapeNodes.every((n) => (n.data?.shapeType || 'rounded') === firstShape);
   const currentShape = isUniformShape ? firstShape : 'shapes';
@@ -507,9 +533,184 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 </button>
               ))}
             </div>
+            <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
+              {LINE_STYLE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`stroke-style-${opt.value}`}
+                  onClick={() => {
+                    applyStylePatch({ borderStyle: opt.value });
+                    setOpenMenu(null);
+                  }}
+                  className={`flex-1 py-0.5 rounded text-[10px] font-medium cursor-pointer transition ${
+                    currentBorderStyle === opt.value
+                      ? 'bg-cyan-500 text-slate-950 font-bold'
+                      : isDark
+                      ? 'hover:bg-slate-800 text-slate-300'
+                      : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
         )}
       </div>
+
+      {hasLineNodes && (
+        <>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('arrows')}
+              title="Line Arrows & Arrow Size"
+              data-testid="action-line-arrows"
+              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+                currentArrowStart || currentArrowEnd
+                  ? 'bg-cyan-500/20 text-cyan-400'
+                  : isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              {currentArrowStart && currentArrowEnd ? (
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+              ) : (
+                <ArrowRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {openMenu === 'arrows' && (
+              <div
+                className={`absolute top-full left-0 mt-1 p-2 w-48 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+                  isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+                data-testid="line-arrows-menu"
+              >
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="line-arrow-start"
+                    onClick={() => applyStylePatch({ arrowStart: !currentArrowStart })}
+                    className={`flex-1 py-1 rounded text-[10px] font-medium cursor-pointer transition ${
+                      currentArrowStart
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    Start Arrow
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="line-arrow-end"
+                    onClick={() => applyStylePatch({ arrowEnd: !currentArrowEnd })}
+                    className={`flex-1 py-1 rounded text-[10px] font-medium cursor-pointer transition ${
+                      currentArrowEnd
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    End Arrow
+                  </button>
+                </div>
+                <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
+                  <span className="text-[10px] opacity-70 mr-1">Size</span>
+                  {ARROW_SIZE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={`line-arrow-size-${opt.value}`}
+                      onClick={() => applyStylePatch({ arrowSize: opt.value })}
+                      className={`flex-1 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
+                        currentArrowSize === opt.value
+                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          : isDark
+                          ? 'hover:bg-slate-800 text-slate-300'
+                          : 'hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('rotation')}
+              title="Rotation Angle"
+              data-testid="action-line-rotation"
+              className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>{currentRotation}°</span>
+            </button>
+            {openMenu === 'rotation' && (
+              <div
+                className={`absolute top-full left-0 mt-1 p-2 w-52 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+                  isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+                data-testid="line-rotation-menu"
+              >
+                <div className="flex items-center gap-1">
+                  {ROTATION_PRESET_ANGLES.map((deg) => (
+                    <button
+                      key={deg}
+                      type="button"
+                      data-testid={`line-rotation-${deg}`}
+                      onClick={() => {
+                        applyStylePatch({ rotation: deg });
+                        setOpenMenu(null);
+                      }}
+                      className={`flex-1 py-0.5 rounded text-[10px] font-mono cursor-pointer transition ${
+                        currentRotation === deg
+                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          : isDark
+                          ? 'hover:bg-slate-800 text-slate-300'
+                          : 'hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {deg}°
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 pt-1 border-t border-slate-700/30">
+                  <span className="text-[10px] opacity-70">Angle</span>
+                  <input
+                    type="number"
+                    min={-180}
+                    max={180}
+                    value={currentRotation}
+                    data-testid="line-rotation-input"
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isNaN(val)) {
+                        applyStylePatch({ rotation: Math.max(-180, Math.min(180, Math.round(val))) });
+                      }
+                    }}
+                    className={`w-16 px-1.5 py-0.5 rounded text-[11px] font-mono border outline-none ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-100'
+                        : 'bg-slate-50 border-slate-300 text-slate-800'
+                    }`}
+                  />
+                  <span className="text-[10px] opacity-70">°</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
 
       <div className="relative">
         <button

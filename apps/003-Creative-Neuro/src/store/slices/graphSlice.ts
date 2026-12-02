@@ -162,11 +162,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           : '#94a3b8'
         : '#94a3b8';
 
+      const isLineShape = nodeData.data?.shapeType === 'line';
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
         label:
-          nodeData.data?.label ||
-          (isTextType
+          nodeData.data?.label !== undefined
+            ? nodeData.data.label
+            : isTextType
             ? 'Type text here...'
             : isFrameType
             ? 'Container Frame'
@@ -174,7 +176,9 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
             ? 'Image'
             : isMindMapType
             ? 'Untitled'
-            : 'New Node'),
+            : isLineShape
+            ? ''
+            : 'New Node',
         ...(isMindMapType
           ? {
               title: nodeData.data?.title || nodeData.data?.label || 'Untitled',
@@ -344,8 +348,9 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       });
     } else {
       const shapeType = state.lastCreatedShapeType || 'rounded';
+      const isLine = shapeType === 'line';
       const w = shapeType === 'diamond' ? 150 : 160;
-      const h = shapeType === 'diamond' ? 90 : 60;
+      const h = isLine ? 32 : shapeType === 'diamond' ? 90 : 60;
       newNodeId = state.addNode({
         type: 'shape',
         position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
@@ -353,12 +358,14 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         height: h,
         locked: false,
         data: {
-          label: 'New Idea',
+          label: isLine ? '' : 'New Idea',
           locked: false,
           shapeType,
-          backgroundColor: isDark ? '#1e293b' : '#ffffff',
+          backgroundColor: isLine ? 'transparent' : isDark ? '#1e293b' : '#ffffff',
           borderColor: isDark ? '#475569' : '#cbd5e1',
+          borderWidth: isLine ? 2 : 1.5,
           color: isDark ? '#f8fafc' : '#0f172a',
+          ...(isLine ? { rotation: 0, arrowStart: false, arrowEnd: false, arrowSize: 10 } : {}),
         },
       });
     }

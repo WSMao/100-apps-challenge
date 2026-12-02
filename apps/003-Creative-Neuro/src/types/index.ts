@@ -59,7 +59,8 @@ export type ShapeType =
   | 'stadium'
   | 'subroutine'
   | 'note'
-  | 'hexagon';
+  | 'hexagon'
+  | 'line';
 
 /**
  * Registered canvas node component types in React Flow.
@@ -199,6 +200,10 @@ export interface NodeStyle {
   textAlign?: 'left' | 'center' | 'right';
   opacity?: number;
   strokeDasharray?: string;
+  rotation?: number;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  arrowSize?: number;
 }
 
 export interface EdgeStyle {
@@ -228,6 +233,10 @@ export interface NeuroNodeData {
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
   opacity?: number;
+  rotation?: number;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  arrowSize?: number;
 
   // Diagram Node & Standalone MindMap properties (Mermaid DSL & MindMap Object)
   mermaidCode?: string;
