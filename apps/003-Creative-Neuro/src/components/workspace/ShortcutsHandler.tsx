@@ -982,7 +982,8 @@ export function handleGlobalKeyDown(e: {
         targetNode &&
         targetNode.type !== 'diagram' &&
         targetNode.type !== 'mindmap' &&
-        targetNode.type !== 'image'
+        targetNode.type !== 'image' &&
+        targetNode.type !== 'line'
       ) {
         e.preventDefault?.();
         state.setEditingNodeId(targetNode.id, null);
@@ -1005,12 +1006,13 @@ export function handleGlobalKeyDown(e: {
     const targetNodeId = state.selectedNodeIds[0];
     const targetNode = state.nodes[targetNodeId];
 
-    // Only shape, text, and frame nodes support Page-level inline text editing (exclude diagram, mindmap, and image containers)
+    // Only shape, text, and frame nodes support Page-level inline text editing (exclude diagram, mindmap, image, and line)
     if (
       targetNode &&
       targetNode.type !== 'diagram' &&
       targetNode.type !== 'mindmap' &&
-      targetNode.type !== 'image'
+      targetNode.type !== 'image' &&
+      targetNode.type !== 'line'
     ) {
       // Space key: Append from the last character of existing text
       if (e.key === ' ') {
@@ -1074,6 +1076,7 @@ export function handleGlobalKeyDown(e: {
     const keyMap: Record<string, ToolMode> = {
       v: 'select',
       r: 'shape',
+      l: 'line',
       t: 'text',
       c: 'connect',
       p: 'draw',

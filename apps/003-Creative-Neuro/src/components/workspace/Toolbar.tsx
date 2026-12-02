@@ -56,9 +56,10 @@ interface ToolItemConfig {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const TOOL_ITEMS: ToolItemConfig[] = [
+export const TOOL_ITEMS: ToolItemConfig[] = [
   { mode: 'select', label: 'Select & Move', shortcut: 'V', icon: MousePointer2 },
   { mode: 'shape', label: 'Shape Node', shortcut: 'R', icon: Square },
+  { mode: 'line', label: 'Line', shortcut: 'L', icon: Minus },
   { mode: 'text', label: 'Text Block', shortcut: 'T', icon: Type },
   { mode: 'connect', label: 'Connector Line', shortcut: 'C', icon: Spline },
   { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
@@ -83,7 +84,6 @@ export const SHAPE_OPTIONS: ShapeOptionConfig[] = [
   { shape: 'hexagon', label: 'Hexagon Step', icon: Hexagon },
   { shape: 'pill', label: 'Pill / Stadium', icon: Pill },
   { shape: 'subroutine', label: 'Subroutine', icon: Columns3 },
-  { shape: 'line', label: 'Line', icon: Minus },
 ];
 
 export interface ConnectorOptionConfig {
@@ -256,6 +256,25 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           label: `${targetShape.charAt(0).toUpperCase() + targetShape.slice(1)} Node`,
           shapeType: targetShape,
           locked: false,
+        },
+      });
+      setSelectedNodes([newId]);
+    } else if (mode === 'line') {
+      const newId = addNode({
+        type: 'line',
+        position: { x: 260 + offset, y: 200 + offset },
+        width: 160,
+        height: 32,
+        locked: false,
+        data: {
+          label: '',
+          locked: false,
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          rotation: 0,
+          arrowStart: false,
+          arrowEnd: false,
+          arrowSize: 10,
         },
       });
       setSelectedNodes([newId]);

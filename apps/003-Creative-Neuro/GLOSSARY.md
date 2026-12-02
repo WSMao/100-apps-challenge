@@ -19,7 +19,7 @@ _Avoid_: Sheet, Tab
 ### 畫布物件與關聯 (Canvas Objects & Relationships)
 
 **Canvas Object**:
-放置於 Page 或 Diagram 內的任何視覺元素（Shape、Text、Image、Freehand、Frame 或 Diagram），由內容、Style、Lock 狀態與 Z-Order 構成。
+放置於 Page 或 Diagram 內的任何視覺元素（Shape、Line、Text、Image、Freehand、Frame 或 Diagram），由內容、Style、Lock 狀態與 Z-Order 構成。
 _Avoid_: CanvasItem, Widget, Element
 
 **Style**:

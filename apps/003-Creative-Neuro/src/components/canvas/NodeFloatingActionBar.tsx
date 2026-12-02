@@ -376,7 +376,6 @@ const SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{
   { type: 'hexagon', label: 'Hexagon', icon: Hexagon },
   { type: 'pill', label: 'Pill / Stadium', icon: Pill },
   { type: 'subroutine', label: 'Subroutine', icon: Columns3 },
-  { type: 'line', label: 'Line', icon: Minus },
 ];
 
 const LINE_STYLE_OPTIONS: { value: 'solid' | 'dashed' | 'dotted'; label: string }[] = [
@@ -520,7 +519,10 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   }, [nodeId, nodeIds]);
 
   const targetNodes = useMemo(() => {
-    return targetIds.map((id) => nodes[id]).filter((n): n is NeuroNode => Boolean(n));
+    const liveNodes = useProjectStore.getState().nodes;
+    return targetIds
+      .map((id) => nodes[id] ?? liveNodes[id])
+      .filter((n): n is NeuroNode => Boolean(n));
   }, [targetIds, nodes]);
 
   if (targetNodes.length === 0) return null;
@@ -539,8 +541,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const primaryNode = targetNodes[0];
   const currentBg = primaryNode?.data?.backgroundColor || '#ffffff';
   const currentTextColor = primaryNode?.data?.color || '#0f172a';
-  const currentStrokeColor = primaryNode?.data?.borderColor || '#94a3b8';
-  const currentStrokeWidth = primaryNode?.data?.borderWidth ?? 1.5;
+  const currentStrokeColor = primaryNode?.data?.borderColor ?? primaryNode?.data?.style?.borderColor ?? '#94a3b8';
+  const currentStrokeWidth = primaryNode?.data?.borderWidth ?? primaryNode?.data?.style?.borderWidth ?? 1.5;
   const currentBorderStyle = primaryNode?.data?.borderStyle ?? primaryNode?.data?.style?.borderStyle ?? 'solid';
   const currentArrowStart = Boolean(primaryNode?.data?.arrowStart ?? primaryNode?.data?.style?.arrowStart);
   const currentArrowEnd = Boolean(primaryNode?.data?.arrowEnd ?? primaryNode?.data?.style?.arrowEnd);
@@ -559,10 +561,11 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const firstGid = targetNodes[0]?.groupId || targetNodes[0]?.data?.groupId;
   const isAllGrouped = Boolean(firstGid) && targetNodes.every((n) => (n.groupId || n.data?.groupId) === firstGid);
 
-  // Shape resolution
+  // Shape & Line resolution
   const shapeNodes = targetNodes.filter((n) => n.type === 'shape' || !n.type);
   const hasShapeNodes = shapeNodes.length > 0;
-  const hasLineNodes = shapeNodes.some((n) => n.data?.shapeType === 'line');
+  const hasLineNodes = targetNodes.some((n) => n.type === 'line');
+  const isOnlyLineNodes = hasLineNodes && targetNodes.every((n) => n.type === 'line');
   const hasImageNodes = targetNodes.some((n) => n.type === 'image');
   const primaryCaptionConfig = resolveImageCaptionConfig(primaryNode?.data);
   const firstShape = shapeNodes[0]?.data?.shapeType || 'rounded';
@@ -679,86 +682,90 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         </div>
       )}
 
-      {/* 1.5 Style Controls: Background Color, Text Color, Stroke Color & Width */}
-      <div className="relative">
-        <button
-          type="button"
-          onClick={() => toggleMenu('bg')}
-          title="Background Color"
-          data-testid="action-style-bg"
-          className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
-            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
-          }`}
-        >
-          <Palette className="w-3.5 h-3.5" />
-          <span
-            className="w-2.5 h-2.5 rounded-full border border-slate-400"
-            style={{ backgroundColor: currentBg === 'transparent' ? 'transparent' : currentBg }}
-          />
-        </button>
-        {openMenu === 'bg' && (
-          <div
-            className={`absolute top-full left-0 mt-1 p-2 w-44 rounded-lg shadow-xl border z-[100000] grid grid-cols-5 gap-1.5 ${
-              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
-            }`}
-            data-testid="style-bg-palette"
-          >
-            {COLOR_SWATCHES.map((sw) => (
-              <button
-                key={sw.value}
-                type="button"
-                title={sw.label}
-                data-testid={`bg-color-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
-                onClick={() => {
-                  applyStylePatch({ backgroundColor: sw.value });
-                  setOpenMenu(null);
-                }}
-                className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
-                  currentBg === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
-                }`}
-                style={{
-                  backgroundColor: sw.value === 'transparent' ? 'transparent' : sw.value,
-                }}
+      {/* 1.5 Style Controls: Background Color, Text Color, Stroke/Line Color & Width */}
+      {!isOnlyLineNodes && (
+        <>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('bg')}
+              title="Background Color"
+              data-testid="action-style-bg"
+              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-slate-400"
+                style={{ backgroundColor: currentBg === 'transparent' ? 'transparent' : currentBg }}
               />
-            ))}
+            </button>
+            {openMenu === 'bg' && (
+              <div
+                className={`absolute top-full left-0 mt-1 p-2 w-44 rounded-lg shadow-xl border z-[100000] grid grid-cols-5 gap-1.5 ${
+                  isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+                data-testid="style-bg-palette"
+              >
+                {COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.value}
+                    type="button"
+                    title={sw.label}
+                    data-testid={`bg-color-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
+                    onClick={() => {
+                      applyStylePatch({ backgroundColor: sw.value });
+                      setOpenMenu(null);
+                    }}
+                    className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
+                      currentBg === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
+                    }`}
+                    style={{
+                      backgroundColor: sw.value === 'transparent' ? 'transparent' : sw.value,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
           </div>
-        )}
-      </div>
 
-      <div className="relative">
-        <button
-          type="button"
-          onClick={() => toggleMenu('text')}
-          title="Text Color"
-          data-testid="action-style-text"
-          className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
-            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
-          }`}
-        >
-          <Type className="w-3.5 h-3.5" />
-          <span
-            className="w-2.5 h-1 rounded-full"
-            style={{ backgroundColor: currentTextColor }}
-          />
-        </button>
-        {openMenu === 'text' && (
-          <TextStylePalette
-            color={currentTextColor}
-            fontSize={currentFontSize}
-            textAlign={currentTextAlign}
-            verticalAlign={currentVerticalAlign}
-            isDark={isDark}
-            onApplyStyle={applyStylePatch}
-            onClose={() => setOpenMenu(null)}
-          />
-        )}
-      </div>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('text')}
+              title="Text Color"
+              data-testid="action-style-text"
+              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <Type className="w-3.5 h-3.5" />
+              <span
+                className="w-2.5 h-1 rounded-full"
+                style={{ backgroundColor: currentTextColor }}
+              />
+            </button>
+            {openMenu === 'text' && (
+              <TextStylePalette
+                color={currentTextColor}
+                fontSize={currentFontSize}
+                textAlign={currentTextAlign}
+                verticalAlign={currentVerticalAlign}
+                isDark={isDark}
+                onApplyStyle={applyStylePatch}
+                onClose={() => setOpenMenu(null)}
+              />
+            )}
+          </div>
+        </>
+      )}
 
       <div className="relative">
         <button
           type="button"
           onClick={() => toggleMenu('stroke')}
-          title="Stroke Color & Width"
+          title={isOnlyLineNodes ? 'Line Color & Width' : 'Stroke Color & Width'}
           data-testid="action-style-stroke"
           className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'

@@ -48,13 +48,14 @@
 7. [ ] As a 思考工作者, I want 透過「Import Page」讀取其他 `.neuro.json` 專案檔，並勾選要匯入的一個或多個 Page（含節點、連線與 Asset）加入目前專案, so that 我能靈活複用其他專案的既有頁面。
 
 #### 三、物件與多媒體 (Canvas Objects & Media)
-1. [x] As a 畫布使用者, I want 透過左側工具列切換並建立多樣化 `Canvas Object`（Shape、Text、Image、Freehand、Frame、Diagram）, so that 我能在同一張無限畫布上混合使用各種視覺元素。
+1. [x] As a 畫布使用者, I want 透過左側工具列切換並建立多樣化 `Canvas Object`（Shape、Line、Text、Image、Freehand、Frame、Diagram）, so that 我能在同一張無限畫布上混合使用各種視覺元素。
 2. [x] As a 畫布編輯者, I want 所有物件均採用一致的 8 向縮放把手（按住 `Shift` 等比例縮放）與 4 邊「+」連接點設計（除非有額外聲明）, so that 我能以統一的操作手感自由調整物件尺寸並建立連線。
 3. [x] As a 畫布使用者, I want 透過拖拉檔案或匯入按鈕將圖片加入畫布成為 `Image` 物件（運行時二進位存於 IndexedDB Asset 表，匯出 `.neuro.json` 時轉為內嵌 Data URL；外部連結亦可存為 URL），並支援調整大小、使用 `Connector` 連接，以及透過右鍵選單的 `Replace With File` / `Replace With URL` 更換圖片, so that 我能在思考白板中自然整合截圖與視覺參考資料。
 4. [x] As a 畫布使用者, I want 在手繪模式（`Freehand Draw`）繪製具擬真筆壓感的手繪塗鴉, so that 我能像在實體白板上一樣快速草繪與標註。
 5. [x] As a 畫布筆記使用者, I want 文字物件（Text）預設無實體背景色（`transparent`）與無邊框，僅在選取或懸停時保留細緻高亮外框, so that 純文字標註能自然融入白板背景。
 6. [ ] As a 畫布使用者, I want 在 `Image` 物件上方或下方雙擊輸入同寬標題（支援靠左、置中、靠右對齊，以及截斷隱藏、自動換行或不截斷顯示）, so that 我能為圖片加上清楚的圖說標註。
 7. [ ] As a 畫布編輯者, I want `Text` 物件的四邊採用與 `Shape`、`Frame` 一致的雙層重疊「+」號四向 `Connector` 連結點（平時隱藏、Hover 顯示 `+` 號、中心精確對齊邊框交點並支援拖曳拉線與點擊快速衍生）, so that 所有 `Canvas Object` 的連線操作手感與視覺完全統一。
+8. [ ] As a 畫布使用者, I want 透過獨立的 `Line` 一級工具（快捷鍵 `L`）建立純粹 1D 線段物件（無文字輸入、點選線段任一處皆可選中、端點延伸 `Shift` 鎖定方向、旋轉 `Shift` 鎖定 `0/30/45/60/90°`、支援線段顏色／線寬／線種與同 `Connector` 款式頭尾箭頭）, so that 我能高效率繪製精確的獨立線段與箭頭標註。
 
 #### 四、連線與對齊 (Connectors & Alignment)
 1. [x] As a 流程圖繪製者, I want 在 `Connector` 模式下點選既有連線進行調整（包含拖曳尾端或起點重新指向其他物件），並支援依序點擊兩個物件自動挑選最近端點進行連續連接（按 `Esc` 取消）, so that 我能靈活建立與修正物件關係。

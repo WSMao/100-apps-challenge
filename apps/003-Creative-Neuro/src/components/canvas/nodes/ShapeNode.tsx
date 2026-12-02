@@ -18,9 +18,6 @@ import type { NeuroNode, ShapeType } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import {
   findCollisionFreePosition,
-  getLineArrowPoints,
-  computeLineEndpointDrag,
-  snapLineRotationAngle,
   type PlacementDirection,
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
@@ -46,8 +43,7 @@ export type NormalizedShape =
   | 'asymmetry'
   | 'inverted_trapezoid'
   | 'parallelogram'
-  | 'hexagon'
-  | 'line';
+  | 'hexagon';
 
 export function normalizeShapeType(raw?: ShapeType | string): NormalizedShape {
   const s = raw?.toLowerCase().replace(/[-_ ]/g, '') || 'rectangle';
@@ -62,7 +58,6 @@ export function normalizeShapeType(raw?: ShapeType | string): NormalizedShape {
   if (s.includes('trapezoid')) return 'inverted_trapezoid';
   if (s === 'parallelogram') return 'parallelogram';
   if (s === 'hexagon') return 'hexagon';
-  if (s === 'line') return 'line';
   return 'rectangle';
 }
 
@@ -95,13 +90,6 @@ export function getShapeHandleIntersections(
   } else if (shapeType === 'parallelogram') {
     leftX = 9.5;
     rightX = W - 9.5;
-  } else if (shapeType === 'line') {
-    return {
-      top: { x: W / 2, y: H / 2 },
-      right: { x: W - 1, y: H / 2 },
-      bottom: { x: W / 2, y: H / 2 },
-      left: { x: 1, y: H / 2 },
-    };
   }
 
   return {
@@ -211,169 +199,6 @@ export function quickAddDirectionalNode(
   store.setSelectedNodes([result.nodeId]);
 
   return result;
-}
-
-interface LineTemporalSession {
-  startW: number;
-  startH: number;
-  startRot: number;
-  startPosX: number;
-  startPosY: number;
-  commit: () => void;
-}
-
-function startLineTemporalSession(
-  id: string,
-  fallbackWidth = 160,
-  fallbackHeight = 32
-): LineTemporalSession | null {
-  const state = useProjectStore.getState();
-  const startNode = state.nodes[id];
-  if (!startNode || startNode.locked || startNode.data?.locked) return null;
-
-  const startW = startNode.width || fallbackWidth;
-  const startH = startNode.height || fallbackHeight;
-  const startRot = startNode.data?.rotation ?? 0;
-  const startPosX = startNode.position.x;
-  const startPosY = startNode.position.y;
-
-  const startSnapshot = {
-    project: state.project,
-    boards: state.boards,
-    pages: state.pages,
-    nodes: JSON.parse(JSON.stringify(state.nodes)),
-    edges: state.edges,
-    activePageId: state.activePageId,
-  };
-
-  useProjectStore.temporal.getState().pause();
-  useProjectStore.setState({ isResizing: true });
-
-  const commit = () => {
-    useProjectStore.setState((s) => {
-      s.isResizing = false;
-      const page = s.pages[s.activePageId];
-      if (page) page.updatedAt = Date.now();
-      s.project.updatedAt = Date.now();
-    });
-
-    const endNode = useProjectStore.getState().nodes[id];
-    const hasChanged = Boolean(
-      endNode &&
-        (endNode.width !== startW ||
-          endNode.position.x !== startPosX ||
-          endNode.position.y !== startPosY ||
-          (endNode.data?.rotation ?? 0) !== startRot)
-    );
-
-    if (hasChanged) {
-      useProjectStore.temporal.setState((t) => {
-        const pastStates = [...t.pastStates, startSnapshot];
-        if (pastStates.length > 100) pastStates.shift();
-        return {
-          pastStates,
-          futureStates: [],
-        };
-      });
-    }
-
-    useProjectStore.temporal.getState().resume();
-  };
-
-  return { startW, startH, startRot, startPosX, startPosY, commit };
-}
-
-export function createLineEndpointDragHandlers(params: {
-  id: string;
-  endpoint: 'start' | 'end';
-  startClientX: number;
-  startClientY: number;
-  getZoom: () => number;
-  fallbackWidth?: number;
-  fallbackHeight?: number;
-}): {
-  onMouseMove: (moveEvent: { clientX: number; clientY: number; shiftKey: boolean }) => void;
-  onMouseUp: () => void;
-} | null {
-  const { id, endpoint, startClientX, startClientY, getZoom, fallbackWidth, fallbackHeight } = params;
-  const session = startLineTemporalSession(id, fallbackWidth, fallbackHeight);
-  if (!session) return null;
-
-  const { startW, startH, startRot, startPosX, startPosY, commit } = session;
-  const startCenter = {
-    x: startPosX + startW / 2,
-    y: startPosY + startH / 2,
-  };
-
-  return {
-    onMouseMove: (moveEvent) => {
-      const zoom = getZoom() || 1;
-      const dx = (moveEvent.clientX - startClientX) / zoom;
-      const dy = (moveEvent.clientY - startClientY) / zoom;
-
-      const next = computeLineEndpointDrag({
-        center: startCenter,
-        length: startW,
-        rotationDeg: startRot,
-        endpoint,
-        delta: { x: dx, y: dy },
-        shiftKey: moveEvent.shiftKey,
-        minLength: 24,
-      });
-
-      const nextPos = {
-        x: Math.round(next.center.x - next.length / 2),
-        y: Math.round(next.center.y - startH / 2),
-      };
-      const nextWidth = Math.round(next.length);
-      useProjectStore.setState((s) => {
-        const n = s.nodes[id];
-        if (!n) return;
-        n.position = nextPos;
-        n.width = nextWidth;
-        n.height = startH;
-        n.measured = { width: nextWidth, height: startH };
-        if (!moveEvent.shiftKey) {
-          n.data.rotation = Math.round(next.rotationDeg);
-        }
-      });
-    },
-    onMouseUp: commit,
-  };
-}
-
-export function createLineRotateDragHandlers(params: {
-  id: string;
-  centerClientX: number;
-  centerClientY: number;
-  fallbackWidth?: number;
-  fallbackHeight?: number;
-}): {
-  onMouseMove: (moveEvent: { clientX: number; clientY: number; shiftKey: boolean }) => void;
-  onMouseUp: () => void;
-} | null {
-  const { id, centerClientX, centerClientY, fallbackWidth, fallbackHeight } = params;
-  const session = startLineTemporalSession(id, fallbackWidth, fallbackHeight);
-  if (!session) return null;
-
-  const { commit } = session;
-
-  return {
-    onMouseMove: (moveEvent) => {
-      const dx = moveEvent.clientX - centerClientX;
-      const dy = moveEvent.clientY - centerClientY;
-      // Handle is placed at -90 deg (top of line), so add 90 deg to align 0 deg with horizontal
-      const rawAngle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
-      const snapped = snapLineRotationAngle(rawAngle, moveEvent.shiftKey);
-      useProjectStore.setState((s) => {
-        const n = s.nodes[id];
-        if (n) {
-          n.data.rotation = snapped;
-        }
-      });
-    },
-    onMouseUp: commit,
-  };
 }
 
 export function ShapeNode({
@@ -601,52 +426,6 @@ export function ShapeNode({
           />
         );
       }
-      case 'line': {
-        const lineStroke = data?.borderColor || '#94a3b8';
-        const lineStrokeWidth = data?.borderWidth ?? 2;
-        const arrowSize = data?.arrowSize ?? data?.style?.arrowSize ?? 10;
-        const arrowStart = Boolean(data?.arrowStart ?? data?.style?.arrowStart);
-        const arrowEnd = Boolean(data?.arrowEnd ?? data?.style?.arrowEnd);
-        const cy = H / 2;
-        const x1 = arrowStart ? arrowSize : 1;
-        const x2 = W - (arrowEnd ? arrowSize : 1);
-        return (
-          <g>
-            <line
-              x1={x1}
-              y1={cy}
-              x2={x2}
-              y2={cy}
-              stroke={lineStroke}
-              strokeWidth={lineStrokeWidth}
-              strokeDasharray={strokeDasharray}
-              strokeLinecap="round"
-            />
-            {arrowStart && (
-              <polygon
-                points={getLineArrowPoints({
-                  tipX: 1,
-                  tipY: cy,
-                  direction: 'start',
-                  arrowSize,
-                })}
-                fill={lineStroke}
-              />
-            )}
-            {arrowEnd && (
-              <polygon
-                points={getLineArrowPoints({
-                  tipX: W - 1,
-                  tipY: cy,
-                  direction: 'end',
-                  arrowSize,
-                })}
-                fill={lineStroke}
-              />
-            )}
-          </g>
-        );
-      }
       case 'rectangle':
       default:
         return (
@@ -690,71 +469,6 @@ export function ShapeNode({
     textAlign: 'center',
     verticalAlign: 'middle',
   });
-  const isLineShape = shapeType === 'line';
-  const lineRotation = data?.rotation ?? data?.style?.rotation ?? 0;
-
-  const handleLineEndpointMouseDown = useCallback(
-    (e: React.MouseEvent, endpoint: 'start' | 'end') => {
-      if (e.button !== 0 || subCanvas) return;
-      e.stopPropagation();
-      e.preventDefault();
-      const handlers = createLineEndpointDragHandlers({
-        id,
-        endpoint,
-        startClientX: e.clientX,
-        startClientY: e.clientY,
-        getZoom: () => {
-          const rfTransform = storeApi.getState().transform;
-          return rfTransform && rfTransform[2] ? rfTransform[2] : 1;
-        },
-        fallbackWidth: W,
-        fallbackHeight: H,
-      });
-      if (!handlers) return;
-
-      const onMouseMove = (moveEvent: MouseEvent) => handlers.onMouseMove(moveEvent);
-      const onMouseUp = () => {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
-        handlers.onMouseUp();
-      };
-
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
-    },
-    [id, W, H, storeApi, subCanvas]
-  );
-
-  const handleLineRotateMouseDown = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.button !== 0 || subCanvas) return;
-      e.stopPropagation();
-      e.preventDefault();
-      const nodeEl = (e.currentTarget as HTMLElement).closest('.react-flow__node');
-      const rect = nodeEl?.getBoundingClientRect();
-      const centerClientX = rect ? rect.left + rect.width / 2 : e.clientX;
-      const centerClientY = rect ? rect.top + rect.height / 2 : e.clientY;
-      const handlers = createLineRotateDragHandlers({
-        id,
-        centerClientX,
-        centerClientY,
-        fallbackWidth: W,
-        fallbackHeight: H,
-      });
-      if (!handlers) return;
-
-      const onMouseMove = (moveEvent: MouseEvent) => handlers.onMouseMove(moveEvent);
-      const onMouseUp = () => {
-        window.removeEventListener('mousemove', onMouseMove);
-        window.removeEventListener('mouseup', onMouseUp);
-        handlers.onMouseUp();
-      };
-
-      window.addEventListener('mousemove', onMouseMove);
-      window.addEventListener('mouseup', onMouseUp);
-    },
-    [id, W, H, subCanvas]
-  );
 
   return (
     <div
@@ -767,7 +481,7 @@ export function ShapeNode({
       className={`relative group flex justify-center cursor-pointer transition-shadow ${
         isConnectorSource
           ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(52,211,153,0.7)] animate-pulse rounded-lg'
-          : isNodeSelected && !isLineShape
+          : isNodeSelected
           ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)] rounded-lg'
           : ''
       }`}
@@ -792,58 +506,12 @@ export function ShapeNode({
       {/* Horizontal Floating Quick-Action Menu directly above node when single node is selected */}
       {!subCanvas && isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
 
-      {/* 8-Direction Corner & Edge Resize Handles (hidden for line shapes which use endpoint + rotation handles) */}
-      {!isLineShape && (
-        <ResizeHandles
-          isSelected={isNodeSelected}
-          testIdPrefix="shape"
-          onResizeMouseDown={handleResizeMouseDown}
-        />
-      )}
-
-      {/* Line-specific endpoint & rotation handles when selected */}
-      {isLineShape && (
-        <div
-          className="absolute inset-0 pointer-events-none"
-          style={{
-            transform: `rotate(${lineRotation}deg)`,
-            transformOrigin: 'center center',
-          }}
-        >
-          <svg
-            width={W}
-            height={H}
-            className="absolute inset-0 pointer-events-none drop-shadow-sm overflow-visible"
-          >
-            {shapeSvg}
-          </svg>
-          {isNodeSelected && !subCanvas && (
-            <>
-              <div
-                data-testid="line-handle-start"
-                title="Drag to extend/rotate (Shift locks direction)"
-                onMouseDown={(e) => handleLineEndpointMouseDown(e, 'start')}
-                className="nodrag nopan pointer-events-auto absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
-              />
-              <div
-                data-testid="line-handle-end"
-                title="Drag to extend/rotate (Shift locks direction)"
-                onMouseDown={(e) => handleLineEndpointMouseDown(e, 'end')}
-                className="nodrag nopan pointer-events-auto absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
-              />
-              <div
-                className="pointer-events-none absolute left-1/2 -top-5 -translate-x-1/2 w-px h-5 bg-cyan-400/70"
-              />
-              <div
-                data-testid="line-handle-rotate"
-                title="Drag to rotate (Shift locks 0°, 30°, 45°, 60°, 90°)"
-                onMouseDown={handleLineRotateMouseDown}
-                className="nodrag nopan pointer-events-auto absolute left-1/2 -top-7 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-950 shadow cursor-grab active:cursor-grabbing z-30 hover:scale-125 transition-transform"
-              />
-            </>
-          )}
-        </div>
-      )}
+      {/* 8-Direction Corner & Edge Resize Handles */}
+      <ResizeHandles
+        isSelected={isNodeSelected}
+        testIdPrefix="shape"
+        onResizeMouseDown={handleResizeMouseDown}
+      />
 
       {/* Connector Source Selection Badge */}
       {isConnectorSource && (
@@ -852,16 +520,14 @@ export function ShapeNode({
         </div>
       )}
 
-      {/* SVG Shape Geometry (non-line shapes) */}
-      {!isLineShape && (
-        <svg
-          width={W}
-          height={H}
-          className="absolute inset-0 pointer-events-none drop-shadow-sm"
-        >
-          {shapeSvg}
-        </svg>
-      )}
+      {/* SVG Shape Geometry */}
+      <svg
+        width={W}
+        height={H}
+        className="absolute inset-0 pointer-events-none drop-shadow-sm"
+      >
+        {shapeSvg}
+      </svg>
 
       {/* Label / Inline Input */}
       <div className="relative z-10 px-3 py-1.5 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
@@ -1049,7 +715,7 @@ export function ShapeNode({
               textAlign: resolvedStyle.textAlign,
             }}
           />
-        ) : !isLineShape || label ? (
+        ) : (
           <span
             style={{
               color: data?.color || '#f8fafc',
@@ -1061,7 +727,7 @@ export function ShapeNode({
           >
             {label || 'Empty Node'}
           </span>
-        ) : null}
+        )}
       </div>
 
       {/* Unified Dual-Layer 4-Direction (+) Connection Handles — Centered precisely at border intersections */}

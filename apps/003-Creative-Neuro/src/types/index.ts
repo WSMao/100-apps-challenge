@@ -59,14 +59,14 @@ export type ShapeType =
   | 'stadium'
   | 'subroutine'
   | 'note'
-  | 'hexagon'
-  | 'line';
+  | 'hexagon';
 
 /**
  * Registered canvas node component types in React Flow.
  */
 export type NeuroNodeType =
   | 'shape'
+  | 'line'
   | 'text'
   | 'frame'
   | 'diagram'
@@ -81,6 +81,7 @@ export type NeuroNodeType =
 export type ToolMode =
   | 'select'
   | 'shape'
+  | 'line'
   | 'text'
   | 'connect'
   | 'draw'

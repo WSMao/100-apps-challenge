@@ -62,6 +62,7 @@ import { useSelectionSync } from './hooks/useSelectionSync.ts';
 import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
+import LineNode from './nodes/LineNode.tsx';
 import TextNode from './nodes/TextNode.tsx';
 import FrameNode from './nodes/FrameNode.tsx';
 import DiagramNode from './nodes/DiagramNode.tsx';
@@ -109,6 +110,7 @@ function getStableMeasured(id: string, width?: number, height?: number): { width
 // Custom Node & Edge Types Registration
 const nodeTypes: NodeTypes = {
   shape: ShapeNode,
+  line: LineNode,
   text: TextNode,
   frame: FrameNode,
   diagram: DiagramNode,

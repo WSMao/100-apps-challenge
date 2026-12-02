@@ -713,7 +713,6 @@ function normalizeExportShapeType(raw?: string): string {
   if (s.includes('trapezoid')) return 'inverted_trapezoid';
   if (s === 'parallelogram') return 'parallelogram';
   if (s === 'hexagon') return 'hexagon';
-  if (s === 'line') return 'line';
   return 'rectangle';
 }
 
@@ -764,30 +763,6 @@ function renderShapeSvgGeometry(
     case 'hexagon': {
       const off = 16;
       return `<polygon points="${x + off},${y + 1} ${x + W - off},${y + 1} ${x + W - 1},${y + H / 2} ${x + W - off},${y + H - 1} ${x + off},${y + H - 1} ${x + 1},${y + H / 2}" ${attrs}/>`;
-    }
-    case 'line': {
-      const rotation = nodeData?.rotation ?? nodeData?.style?.rotation ?? 0;
-      const borderStyle = nodeData?.borderStyle ?? nodeData?.style?.borderStyle;
-      const dash =
-        borderStyle === 'dashed'
-          ? ' stroke-dasharray="6 4"'
-          : borderStyle === 'dotted'
-          ? ' stroke-dasharray="2 3"'
-          : '';
-      const arrowSize = nodeData?.arrowSize ?? nodeData?.style?.arrowSize ?? 10;
-      const arrowStart = Boolean(nodeData?.arrowStart ?? nodeData?.style?.arrowStart);
-      const arrowEnd = Boolean(nodeData?.arrowEnd ?? nodeData?.style?.arrowEnd);
-      const cy = y + H / 2;
-      const x1 = x + (arrowStart ? arrowSize : 1);
-      const x2 = x + W - (arrowEnd ? arrowSize : 1);
-      const startPoly = arrowStart
-        ? `<polygon points="${getLineArrowPoints({ tipX: x + 1, tipY: cy, direction: 'start', arrowSize })}" fill="${stroke}"/>`
-        : '';
-      const endPoly = arrowEnd
-        ? `<polygon points="${getLineArrowPoints({ tipX: x + W - 1, tipY: cy, direction: 'end', arrowSize })}" fill="${stroke}"/>`
-        : '';
-      const transform = rotation ? ` transform="rotate(${rotation} ${x + W / 2} ${cy})"` : '';
-      return `<g${transform}><line x1="${x1}" y1="${cy}" x2="${x2}" y2="${cy}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round"${dash}/>${startPoly}${endPoly}</g>`;
     }
     case 'rectangle':
     default:
@@ -1433,6 +1408,35 @@ export function exportCanvasAsSvg(
         n.data.backgroundColor,
         n.data.borderColor
       )}</g>`;
+    }
+
+    if (n.type === 'line') {
+      const lineStroke = n.data.borderColor ?? n.data.style?.borderColor ?? stroke;
+      const lineStrokeWidth = n.data.borderWidth ?? n.data.style?.borderWidth ?? 2;
+      const rotation = n.data.rotation ?? n.data.style?.rotation ?? 0;
+      const borderStyle = n.data.borderStyle ?? n.data.style?.borderStyle;
+      const dash =
+        borderStyle === 'dashed'
+          ? ' stroke-dasharray="6 4"'
+          : borderStyle === 'dotted'
+          ? ' stroke-dasharray="2 3"'
+          : '';
+      const arrowSize = n.data.arrowSize ?? n.data.style?.arrowSize ?? 10;
+      const arrowStart = Boolean(n.data.arrowStart ?? n.data.style?.arrowStart);
+      const arrowEnd = Boolean(n.data.arrowEnd ?? n.data.style?.arrowEnd);
+      const cy = y + h / 2;
+      const x1 = x + (arrowStart ? Math.max(2, arrowSize * 0.4) : 1);
+      const x2 = x + w - (arrowEnd ? Math.max(2, arrowSize * 0.4) : 1);
+      const safeLineId = escapeXml(n.id).replace(/[^A-Za-z0-9_-]/g, '_');
+      const lineMarkerId = `line-arrow-${safeLineId}`;
+      const lineMarkerDef =
+        arrowStart || arrowEnd
+          ? `<defs><marker id="${lineMarkerId}" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="${arrowSize}" markerHeight="${arrowSize}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 2 2 L 10 6 L 2 10 z" fill="${escapeXml(lineStroke)}"/></marker></defs>`
+          : '';
+      const markerStartAttr = arrowStart ? ` marker-start="url(#${lineMarkerId})"` : '';
+      const markerEndAttr = arrowEnd ? ` marker-end="url(#${lineMarkerId})"` : '';
+      const transform = rotation ? ` transform="rotate(${rotation} ${x + w / 2} ${cy})"` : '';
+      return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}${transform}>${lineMarkerDef}<line x1="${x1}" y1="${cy}" x2="${x2}" y2="${cy}" stroke="${escapeXml(lineStroke)}" stroke-width="${lineStrokeWidth}" stroke-linecap="round"${dash}${markerStartAttr}${markerEndAttr}/></g>`;
     }
 
     const fontSize = n.data.fontSize ?? n.data.style?.fontSize ?? 13;

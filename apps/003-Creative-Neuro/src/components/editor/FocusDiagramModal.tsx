@@ -66,6 +66,7 @@ import type {
 } from '../../types/index.ts';
 import { MermaidEditor } from './MermaidEditor.tsx';
 import ShapeNode from '../canvas/nodes/ShapeNode.tsx';
+import LineNode from '../canvas/nodes/LineNode.tsx';
 import TextNode from '../canvas/nodes/TextNode.tsx';
 import FrameNode from '../canvas/nodes/FrameNode.tsx';
 import {
@@ -88,6 +89,7 @@ export const SPACING_PRESETS: Record<
 
 const subNodeTypes: NodeTypes = {
   shape: ShapeNode,
+  line: LineNode,
   text: TextNode,
   frame: FrameNode,
 };

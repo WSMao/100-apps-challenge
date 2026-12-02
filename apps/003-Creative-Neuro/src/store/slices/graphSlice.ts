@@ -146,13 +146,14 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
     set((state) => {
       const resolvedType: NeuroNodeType = nodeData.type || 'shape';
+      const isLineType = resolvedType === 'line';
       const isTextType = resolvedType === 'text';
       const isFrameType = resolvedType === 'frame';
       const isImageType = resolvedType === 'image';
       const isMindMapType = resolvedType === 'mindmap';
       const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const isDark = state.themeMode === 'dark';
-      const defaultBg = isTextType || isImageType || isMindMapType
+      const defaultBg = isTextType || isImageType || isMindMapType || isLineType
         ? 'transparent'
         : isFrameType
         ? isDark
@@ -167,7 +168,6 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           : '#94a3b8'
         : '#94a3b8';
 
-      const isLineShape = nodeData.data?.shapeType === 'line';
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
         label:
@@ -181,7 +181,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
             ? 'Image'
             : isMindMapType
             ? 'Untitled'
-            : isLineShape
+            : isLineType
             ? ''
             : 'New Node',
         ...(isMindMapType
@@ -192,16 +192,26 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
                 createDefaultMindMapDocument({ isDark }),
             }
           : {}),
+        ...(isLineType
+          ? {
+              rotation: nodeData.data?.rotation ?? 0,
+              arrowStart: nodeData.data?.arrowStart ?? false,
+              arrowEnd: nodeData.data?.arrowEnd ?? false,
+              arrowSize: nodeData.data?.arrowSize ?? 10,
+            }
+          : {}),
         locked: isLocked,
         shapeType:
           nodeData.data?.shapeType ||
-          (isTextType || isFrameType || isImageType || isMindMapType
+          (isTextType || isFrameType || isImageType || isMindMapType || isLineType
             ? undefined
             : 'rounded'),
         backgroundColor: nodeData.data?.backgroundColor || defaultBg,
         borderColor: nodeData.data?.borderColor || defaultBorder,
         borderWidth: isTextType
           ? (nodeData.data?.borderWidth ?? 0)
+          : isLineType
+          ? (nodeData.data?.borderWidth ?? 2)
           : (nodeData.data?.borderWidth ?? 1.5),
         color:
           nodeData.data?.color ||
@@ -219,7 +229,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           (isMindMapType ? 520 : isFrameType ? 360 : isImageType ? 240 : 160),
         height:
           nodeData.height ||
-          (isMindMapType ? 340 : isFrameType ? 260 : isImageType ? 180 : 60),
+          (isMindMapType ? 340 : isFrameType ? 260 : isImageType ? 180 : isLineType ? 32 : 60),
         parentId: nodeData.parentId,
         extent: nodeData.extent,
         locked: isLocked,
@@ -231,6 +241,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
       if (
         resolvedType === 'shape' ||
+        resolvedType === 'line' ||
         resolvedType === 'text' ||
         resolvedType === 'frame' ||
         resolvedType === 'diagram' ||
@@ -339,6 +350,27 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           isDark
         )
       );
+    } else if (targetType === 'line') {
+      const w = 160;
+      const h = 32;
+      newNodeId = state.addNode({
+        type: 'line',
+        position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
+        width: w,
+        height: h,
+        locked: false,
+        data: {
+          label: '',
+          locked: false,
+          backgroundColor: 'transparent',
+          borderColor: isDark ? '#475569' : '#94a3b8',
+          borderWidth: 2,
+          rotation: 0,
+          arrowStart: false,
+          arrowEnd: false,
+          arrowSize: 10,
+        },
+      });
     } else if (targetType === 'image') {
       newNodeId = state.addNode({
         type: 'image',
@@ -353,9 +385,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       });
     } else {
       const shapeType = state.lastCreatedShapeType || 'rounded';
-      const isLine = shapeType === 'line';
       const w = shapeType === 'diamond' ? 150 : 160;
-      const h = isLine ? 32 : shapeType === 'diamond' ? 90 : 60;
+      const h = shapeType === 'diamond' ? 90 : 60;
       newNodeId = state.addNode({
         type: 'shape',
         position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
@@ -363,14 +394,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         height: h,
         locked: false,
         data: {
-          label: isLine ? '' : 'New Idea',
+          label: 'New Idea',
           locked: false,
           shapeType,
-          backgroundColor: isLine ? 'transparent' : isDark ? '#1e293b' : '#ffffff',
+          backgroundColor: isDark ? '#1e293b' : '#ffffff',
           borderColor: isDark ? '#475569' : '#cbd5e1',
-          borderWidth: isLine ? 2 : 1.5,
+          borderWidth: 1.5,
           color: isDark ? '#f8fafc' : '#0f172a',
-          ...(isLine ? { rotation: 0, arrowStart: false, arrowEnd: false, arrowSize: 10 } : {}),
         },
       });
     }

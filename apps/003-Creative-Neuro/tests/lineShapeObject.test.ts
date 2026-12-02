@@ -1,3 +1,6 @@
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ReactFlowProvider } from '@xyflow/react';
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   snapLineRotationAngle,
@@ -5,13 +8,13 @@ import {
   getLineArrowPoints,
 } from '../src/engine/index.ts';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
-import {
-  normalizeShapeType,
-  getShapeHandleIntersections,
+import LineNode, {
   createLineEndpointDragHandlers,
   createLineRotateDragHandlers,
-} from '../src/components/canvas/nodes/ShapeNode.tsx';
-import { SHAPE_OPTIONS } from '../src/components/workspace/Toolbar.tsx';
+} from '../src/components/canvas/nodes/LineNode.tsx';
+import { SHAPE_OPTIONS, TOOL_ITEMS } from '../src/components/workspace/Toolbar.tsx';
+import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
+import { NodeFloatingActionBar } from '../src/components/canvas/NodeFloatingActionBar.tsx';
 import { exportCanvasAsSvg } from '../src/utils/exportUtils.ts';
 
 describe('Issue #68: Line Shape Object', () => {
@@ -119,23 +122,28 @@ describe('Issue #68: Line Shape Object', () => {
     });
   });
 
-  describe('Slice 4: Store creation & style persistence for line shape', () => {
+  describe('Slice 4: Store creation & style persistence for standalone line node', () => {
     beforeEach(() => {
       useProjectStore.getState().resetToSeed();
     });
 
-    it('creates a line shape node with line defaults via spawnNodeForLastCreatedType and updates line styles', () => {
-      useProjectStore.setState({ lastCreatedNodeType: 'shape', lastCreatedShapeType: 'line' });
+    it('creates a standalone line node with line defaults via spawnNodeForLastCreatedType and updates line styles', () => {
+      useProjectStore.setState({ lastCreatedNodeType: 'line' });
       const nodeId = useProjectStore.getState().spawnNodeForLastCreatedType({ x: 400, y: 300 });
 
       const created = useProjectStore.getState().nodes[nodeId];
       expect(created).toBeDefined();
-      expect(created.type).toBe('shape');
-      expect(created.data.shapeType).toBe('line');
+      expect(created.type).toBe('line');
+      expect(created.data.shapeType).toBeUndefined();
       expect(created.width).toBe(160);
       expect(created.height).toBe(32);
       expect(created.data.backgroundColor).toBe('transparent');
+      expect(created.data.borderWidth).toBe(2);
       expect(created.data.label).toBe('');
+      expect(created.data.rotation).toBe(0);
+      expect(created.data.arrowStart).toBe(false);
+      expect(created.data.arrowEnd).toBe(false);
+      expect(created.data.arrowSize).toBe(10);
 
       useProjectStore.getState().updateNodeData(nodeId, {
         rotation: 45,
@@ -158,26 +166,103 @@ describe('Issue #68: Line Shape Object', () => {
     });
   });
 
-  describe('Slice 5: ShapeNode normalization, Toolbar options & SVG export for line shape', () => {
-    it('normalizes "line" shapeType, includes it in SHAPE_OPTIONS, and computes endpoint handle intersections', () => {
-      expect(normalizeShapeType('line')).toBe('line');
-      expect(SHAPE_OPTIONS.some((opt) => opt.shape === 'line')).toBe(true);
-
-      const handles = getShapeHandleIntersections(160, 32, 'line');
-      expect(handles.left).toEqual({ x: 1, y: 16 });
-      expect(handles.right).toEqual({ x: 159, y: 16 });
+  describe('Slice 5: LineNode rendering, Toolbar/Shortcuts, FloatingActionBar & SVG export', () => {
+    beforeEach(() => {
+      useProjectStore.getState().resetToSeed();
+      useProjectStore.getState().setToolMode('select');
     });
 
-    it('exports a rotated, dashed line shape with arrowheads in standalone SVG', () => {
-      useProjectStore.getState().resetToSeed();
+    it('renders standalone LineNode without input/box-ring, with pointer-events-none outer, wide hit-area line, borderColor & marker arrowheads', () => {
+      const html = renderToStaticMarkup(
+        React.createElement(
+          ReactFlowProvider,
+          null,
+          React.createElement(LineNode, {
+            id: 'line-1',
+            type: 'line',
+            selected: true,
+            width: 180,
+            height: 32,
+            data: {
+              label: '',
+              locked: false,
+              style: { borderColor: '#06b6d4' },
+              borderWidth: 3,
+              borderStyle: 'dashed',
+              rotation: 30,
+              arrowStart: true,
+              arrowEnd: true,
+              arrowSize: 14,
+            },
+          } as any)
+        )
+      );
+
+      expect(html).not.toContain('<input');
+      expect(html).not.toContain('<textarea');
+      expect(html).not.toContain('ring-2');
+      expect(html).toContain('pointer-events-none');
+      expect(html).toContain('stroke="transparent"');
+      expect(html).toContain('stroke-width="18"');
+      expect(html).toContain('pointer-events-auto');
+      expect(html).toContain('stroke="#06b6d4"');
+      expect(html).toContain('<marker');
+      expect(html).toContain('M 2 2 L 10 6 L 2 10 z');
+      expect(html).toContain('marker-start="url(#');
+      expect(html).toContain('marker-end="url(#');
+      expect(html).toContain('data-testid="line-handle-start"');
+      expect(html).toContain('data-testid="line-handle-end"');
+      expect(html).toContain('data-testid="line-handle-rotate"');
+    });
+
+    it('removes line from SHAPE_OPTIONS, adds Line (L) to TOOL_ITEMS, and handles L shortcut without text-editing on printable keys', () => {
+      expect(SHAPE_OPTIONS.some((opt) => (opt.shape as string) === 'line')).toBe(false);
+      expect(TOOL_ITEMS.some((item) => item.mode === 'line' && item.shortcut === 'L')).toBe(true);
+
+      const handledL = handleGlobalKeyDown({ key: 'l', preventDefault: () => {} });
+      expect(handledL).toBe(true);
+      expect(useProjectStore.getState().toolMode).toBe('line');
+
+      const lineId = useProjectStore.getState().addNode({
+        type: 'line',
+        position: { x: 100, y: 100 },
+        width: 160,
+        height: 32,
+      });
+      useProjectStore.getState().setSelectedNodes([lineId]);
+      handleGlobalKeyDown({ key: 'a', preventDefault: () => {} });
+      expect(useProjectStore.getState().editingNodeId).toBeNull();
+    });
+
+    it('hides Shape Switcher, Background Color, and Text Style in NodeFloatingActionBar when selecting a line node', () => {
+      const lineId = useProjectStore.getState().addNode({
+        type: 'line',
+        position: { x: 100, y: 100 },
+        width: 160,
+        height: 32,
+        data: { borderColor: '#f43f5e', arrowEnd: true },
+      });
+      const barHtml = renderToStaticMarkup(
+        React.createElement(NodeFloatingActionBar, { nodeId: lineId })
+      );
+
+      expect(barHtml).not.toContain('data-testid="action-switch-shape"');
+      expect(barHtml).not.toContain('data-testid="action-style-bg"');
+      expect(barHtml).not.toContain('data-testid="action-style-text"');
+      expect(barHtml).toContain('data-testid="action-style-stroke"');
+      expect(barHtml).toContain('data-testid="action-line-arrows"');
+      expect(barHtml).toContain('data-testid="action-line-rotation"');
+      expect(barHtml).toContain('data-testid="toggle-node-lock"');
+    });
+
+    it('exports a rotated, dashed standalone line node with Connector-style <marker> arrowheads in SVG', () => {
       const id = useProjectStore.getState().addNode({
-        type: 'shape',
+        type: 'line',
         position: { x: 100, y: 100 },
         width: 160,
         height: 32,
         data: {
           label: '',
-          shapeType: 'line',
           borderColor: '#f43f5e',
           borderWidth: 3,
           borderStyle: 'dashed',
@@ -193,7 +278,11 @@ describe('Issue #68: Line Shape Object', () => {
       expect(svg).toContain('stroke="#f43f5e"');
       expect(svg).toContain('stroke-dasharray="6 4"');
       expect(svg).toContain('rotate(30');
-      expect(svg).toContain('<polygon');
+      expect(svg).toContain('<marker');
+      expect(svg).toContain('M 2 2 L 10 6 L 2 10 z');
+      expect(svg).toContain('marker-start="url(#');
+      expect(svg).toContain('marker-end="url(#');
+      expect(svg).not.toContain('<polygon');
     });
   });
 
@@ -205,11 +294,11 @@ describe('Issue #68: Line Shape Object', () => {
 
     it('atomically undoes and redoes line endpoint drag via temporal history', () => {
       const id = useProjectStore.getState().addNode({
-        type: 'shape',
+        type: 'line',
         position: { x: 100, y: 100 },
         width: 160,
         height: 32,
-        data: { label: '', shapeType: 'line', rotation: 0 },
+        data: { label: '', rotation: 0 },
       });
       useProjectStore.temporal.getState().clear();
 
@@ -242,11 +331,11 @@ describe('Issue #68: Line Shape Object', () => {
 
     it('atomically undoes and redoes line rotation drag via temporal history', () => {
       const id = useProjectStore.getState().addNode({
-        type: 'shape',
+        type: 'line',
         position: { x: 100, y: 100 },
         width: 160,
         height: 32,
-        data: { label: '', shapeType: 'line', rotation: 0 },
+        data: { label: '', rotation: 0 },
       });
       useProjectStore.temporal.getState().clear();
 
@@ -273,11 +362,11 @@ describe('Issue #68: Line Shape Object', () => {
 
     it('does not push a temporal snapshot when mouseup occurs without changes', () => {
       const id = useProjectStore.getState().addNode({
-        type: 'shape',
+        type: 'line',
         position: { x: 100, y: 100 },
         width: 160,
         height: 32,
-        data: { label: '', shapeType: 'line', rotation: 0 },
+        data: { label: '', rotation: 0 },
       });
       useProjectStore.temporal.getState().clear();
 

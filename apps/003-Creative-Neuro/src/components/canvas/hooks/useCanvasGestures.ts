@@ -271,11 +271,30 @@ export function useCanvasGestures({
       if (toolMode === 'mindmap') {
         addNode(createStandaloneMindMapPayload(position, isDark));
         setToolMode('select');
+      } else if (toolMode === 'line') {
+        addNode({
+          type: 'line',
+          position,
+          width: 160,
+          height: 32,
+          locked: false,
+          data: {
+            label: '',
+            locked: false,
+            backgroundColor: 'transparent',
+            borderColor: isDark ? '#475569' : '#94a3b8',
+            borderWidth: 2,
+            rotation: 0,
+            arrowStart: false,
+            arrowEnd: false,
+            arrowSize: 10,
+          },
+        });
+        setToolMode('select');
       } else if (toolMode === 'shape') {
         const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
-        const isLine = shapeType === 'line';
         const w = shapeType === 'diamond' ? 150 : 160;
-        const h = isLine ? 32 : shapeType === 'diamond' ? 90 : 60;
+        const h = shapeType === 'diamond' ? 90 : 60;
         addNode({
           type: 'shape',
           position,
@@ -283,14 +302,13 @@ export function useCanvasGestures({
           height: h,
           locked: false,
           data: {
-            label: isLine ? '' : 'New Node',
+            label: 'New Node',
             locked: false,
             shapeType,
-            backgroundColor: isLine ? 'transparent' : isDark ? '#1e293b' : '#ffffff',
+            backgroundColor: isDark ? '#1e293b' : '#ffffff',
             borderColor: isDark ? '#475569' : '#cbd5e1',
-            borderWidth: isLine ? 2 : 1.5,
+            borderWidth: 1.5,
             color: isDark ? '#f8fafc' : '#0f172a',
-            ...(isLine ? { rotation: 0, arrowStart: false, arrowEnd: false, arrowSize: 10 } : {}),
           },
         });
         setToolMode('select');
