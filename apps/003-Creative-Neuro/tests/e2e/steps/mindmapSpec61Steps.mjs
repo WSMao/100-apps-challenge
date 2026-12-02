@@ -3182,7 +3182,7 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
         const el = modal?.querySelector("[data-testid='mindmap-boundary-${createdBndId}']");
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        return { x: r.left + 16, y: r.top + 6, top: r.top };
+        return { x: r.left + 16, y: r.top + 6, top: r.top, height: r.height };
       })()`,
       returnByValue: true,
     })
@@ -3217,18 +3217,95 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
         const ir = inp.getBoundingClientRect();
         const br = bndEl.getBoundingClientRect();
         const cs = getComputedStyle(inp);
+        const pcs = getComputedStyle(inp.parentElement);
         return {
           inputBottom: ir.bottom,
           bndTop: br.top,
           bg: cs.backgroundColor,
           color: cs.color,
+          zIndex: Number(pcs.zIndex || 0),
         };
       })()`,
       returnByValue: true,
     })
   ).result?.result?.value;
-  if (!bndInputState || bndInputState.inputBottom > bndInputState.bndTop + 2) {
-    throw new Error(`Boundary title input must sit above outer border: ${JSON.stringify(bndInputState)}`);
+  if (
+    !bndInputState ||
+    bndInputState.inputBottom > bndInputState.bndTop + 2 ||
+    bndInputState.zIndex < 25
+  ) {
+    throw new Error(`Boundary title input must sit above outer border with high zIndex: ${JSON.stringify(bndInputState)}`);
+  }
+
+  // Type 'Scope A' + Enter -> height unchanged, Action Bar sits above title
+  await pageSend('Input.insertText', { text: 'Scope A' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter' });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const bndTitleAfterCommit = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        s.setActiveMindMapSelection({
+          mindmapPath: ['${mmInfo.id}'],
+          nodeIds: [],
+          edgeIds: [],
+          summaryIds: [],
+          boundaryIds: ['${createdBndId}'],
+          editingItemId: null,
+        });
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const bndEl = modal?.querySelector("[data-testid='mindmap-boundary-${createdBndId}']");
+        const titleEl = modal?.querySelector("[data-testid='mindmap-boundary-title-${createdBndId}']");
+        const barEl = modal?.querySelector("[data-testid='mindmap-inner-actionbar-${mmInfo.id}']");
+        return {
+          bndHeight: bndEl?.getBoundingClientRect().height,
+          titleBottom: titleEl?.getBoundingClientRect().bottom,
+          titleTop: titleEl?.getBoundingClientRect().top,
+          barBottom: barEl?.getBoundingClientRect().bottom,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 80));
+  const barAboveTitle = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const titleEl = modal?.querySelector("[data-testid='mindmap-boundary-title-${createdBndId}']");
+        const barEl = modal?.querySelector("[data-testid='mindmap-inner-actionbar-${mmInfo.id}']");
+        return {
+          titleTop: titleEl?.getBoundingClientRect().top,
+          barBottom: barEl?.getBoundingClientRect().bottom,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    Math.abs((bndTitleAfterCommit?.bndHeight ?? 0) - bndEdgePt.height) > 2 ||
+    !(barAboveTitle?.barBottom <= barAboveTitle?.titleTop + 4)
+  ) {
+    throw new Error(
+      `Boundary title height or Action Bar offset check failed: before=${JSON.stringify(bndEdgePt)} after=${JSON.stringify(bndTitleAfterCommit)} bar=${JSON.stringify(barAboveTitle)}`
+    );
+  }
+
+  // Clearing title via empty string works
+  await pageSend('Runtime.evaluate', {
+    expression: `window.__CREATIVE_NEURO_STORE__.getState().updateMindMapBoundary(['${mmInfo.id}'], '${createdBndId}', { title: '' });`,
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  const bndClearedTitle = (
+    await pageSend('Runtime.evaluate', {
+      expression: `window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap.boundaries.find((b) => b.id === '${createdBndId}')?.title ?? null`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (bndClearedTitle !== null) {
+    throw new Error(`Expected cleared Boundary title to be null/undefined, got: ${bndClearedTitle}`);
   }
 
   await pageSend('Runtime.evaluate', {

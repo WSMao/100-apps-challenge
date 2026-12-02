@@ -2347,7 +2347,7 @@ export function computeMindMapBoundaryBounds(
 
   const padX = 16;
   const padBottom = 16;
-  const padTop = boundary.title ? 30 : 16;
+  const padTop = 16;
 
   return {
     x: Math.round(minX - padX),
@@ -2582,9 +2582,16 @@ export function updateBoundaryInMindMapDocument(
   const nextBoundaries = doc.boundaries.map((b) => {
     if (b.id !== boundaryId) return b;
     changed = true;
+    const hasTitlePatch = 'title' in patch;
+    const normalizedTitle =
+      hasTitlePatch && typeof patch.title === 'string'
+        ? patch.title.trim() || undefined
+        : hasTitlePatch
+        ? undefined
+        : b.title;
     return {
       ...b,
-      ...(patch.title !== undefined ? { title: patch.title } : {}),
+      title: normalizedTitle,
       style: patch.style ? { ...b.style, ...patch.style } : b.style,
     };
   });

@@ -2165,8 +2165,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     if (selectedSingleBoundary) {
       const b = computeMindMapBoundaryBounds(doc, selectedSingleBoundary);
       if (b) {
+        const hasTitleSpace =
+          Boolean(selectedSingleBoundary.title) ||
+          editingBoundaryId === selectedSingleBoundary.id;
         return computeMindMapActionBarPosition(
-          { worldX: b.x + b.width / 2, worldY: b.y },
+          { worldX: b.x + b.width / 2, worldY: hasTitleSpace ? b.y - 30 : b.y },
           doc.viewport,
           { width: frameWidth, height: frameHeight }
         );
@@ -2202,6 +2205,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   }, [
     selectedInnerNodeIds,
     selectedSingleBoundary,
+    editingBoundaryId,
     selectedSingleSummary,
     selectedSingleEdge,
     doc,
@@ -2401,6 +2405,32 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     }
                   />
                 ))}
+            </div>
+          );
+        })}
+
+        {/* Boundary Titles & Title Inputs Overlay (high z-index so never covered by nodes) */}
+        {liveDragDoc.boundaries.map((bnd) => {
+          const bBounds = computeMindMapBoundaryBounds(liveDragDoc, bnd);
+          if (!bBounds) return null;
+          const displayBndRect =
+            spanDragPreview?.kind === 'boundary' && spanDragPreview.id === bnd.id
+              ? spanDragPreview.rect
+              : bBounds;
+          const isBndSelected = selectedBoundaryIds.has(bnd.id);
+          const borderColor = isBndSelected
+            ? '#06b6d4'
+            : bnd.style?.borderColor || '#6366f1';
+          if (editingBoundaryId !== bnd.id && !bnd.title) return null;
+          return (
+            <div
+              key={`bnd-title-${bnd.id}`}
+              style={{
+                transform: `translate(${displayBndRect.x + 8}px, ${displayBndRect.y - 26}px)`,
+                zIndex: editingBoundaryId === bnd.id ? 30 : 25,
+              }}
+              className="absolute top-0 left-0 pointer-events-auto"
+            >
               {editingBoundaryId === bnd.id ? (
                 <input
                   autoFocus
@@ -2409,7 +2439,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   onMouseDown={(e) => e.stopPropagation()}
                   onBlur={() => {
                     updateMindMapBoundary(mindmapPath, bnd.id, {
-                      title: editingBoundaryDraft.trim() || undefined,
+                      title: editingBoundaryDraft.trim(),
                     });
                     setEditingBoundaryId(null);
                   }}
@@ -2417,7 +2447,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     e.stopPropagation();
                     if (e.key === 'Enter') {
                       updateMindMapBoundary(mindmapPath, bnd.id, {
-                        title: editingBoundaryDraft.trim() || undefined,
+                        title: editingBoundaryDraft.trim(),
                       });
                       setEditingBoundaryId(null);
                     }
@@ -2425,28 +2455,26 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }}
                   placeholder="Boundary title..."
                   data-testid={`mindmap-boundary-title-input-${bnd.id}`}
-                  className={`absolute -top-7 left-2 px-1.5 py-0.5 rounded text-[11px] font-semibold border border-cyan-500 outline-none w-36 backdrop-blur-[2px] ${
+                  className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border border-cyan-500 outline-none w-36 backdrop-blur-[2px] shadow-sm ${
                     isDark
-                      ? 'bg-slate-900/45 text-slate-100 placeholder:text-slate-400 caret-cyan-400'
-                      : 'bg-white/70 text-slate-900 placeholder:text-slate-500 caret-cyan-600'
+                      ? 'bg-slate-900/55 text-slate-100 placeholder:text-slate-400 caret-cyan-400'
+                      : 'bg-white/75 text-slate-900 placeholder:text-slate-500 caret-cyan-600'
                   }`}
                 />
               ) : (
-                bnd.title && (
-                  <span
-                    data-testid={`mindmap-boundary-title-${bnd.id}`}
-                    style={{ color: bnd.style?.color || borderColor }}
-                    onDoubleClick={(e) => {
-                      if (doc.mode === 'reading') return;
-                      e.stopPropagation();
-                      setEditingBoundaryId(bnd.id);
-                      setEditingBoundaryDraft(bnd.title || '');
-                    }}
-                    className="absolute -top-6 left-2 px-1.5 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-text"
-                  >
-                    {bnd.title}
-                  </span>
-                )
+                <span
+                  data-testid={`mindmap-boundary-title-${bnd.id}`}
+                  style={{ color: bnd.style?.color || borderColor }}
+                  onDoubleClick={(e) => {
+                    if (doc.mode === 'reading') return;
+                    e.stopPropagation();
+                    setEditingBoundaryId(bnd.id);
+                    setEditingBoundaryDraft(bnd.title || '');
+                  }}
+                  className="inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-text"
+                >
+                  {bnd.title}
+                </span>
               )}
             </div>
           );
