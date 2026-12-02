@@ -1,7 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
 import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
-import { createStandaloneMindMapPayload } from '../src/engine/index.ts';
+import {
+  createStandaloneMindMapPayload,
+  buildMindMapEdgePath,
+} from '../src/engine/index.ts';
 import {
   shouldMindMapViewportSyncInlineEdit,
   computeMindMapActionBarPosition,
@@ -499,5 +502,180 @@ describe('Ticket #64 UI/Store: MindMap Keyboard Shortcuts, Collapse, Layout Inhe
     store.alignMindMapNodes([mmId], [mainId, float1, float2], 'distribute-v');
     const docAfterDist = useProjectStore.getState().nodes[mmId].data.mindmap!;
     expect(docAfterDist.nodes.find((n) => n.id === float1)!.position.y).toBe(250);
+  });
+
+  it('routes perpendicular smoothstep MindMap Connectors as a single-turn L-bend (matching Page) and persists arrow/line styles', () => {
+    const src = {
+      id: 's',
+      type: 'shape' as const,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 50,
+      data: { label: 'S' },
+    };
+    const tgt = {
+      id: 't',
+      type: 'shape' as const,
+      position: { x: 300, y: 260 },
+      width: 100,
+      height: 50,
+      data: { label: 'T' },
+    };
+    const geom = buildMindMapEdgePath(src, tgt, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'top',
+    });
+    // Single-turn L-bend: goes right to x=350 (target top center) and down to y=260 — at most 2 L commands, never a 3-segment staircase at mx=250
+    const lMatches = geom.pathD.match(/\bL\b/g) || [];
+    expect(lMatches.length).toBeLessThanOrEqual(2);
+    expect(geom.pathD).not.toContain('L 250 ');
+
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    const mainId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+    const c1 = store.addMindMapChild([mmId], mainId, 'C1')!;
+    const c2 = store.addMindMapChild([mmId], mainId, 'C2')!;
+    const edgeId = store.addMindMapConnector([mmId], { source: c1, target: c2 })!;
+
+    store.updateMindMapInnerEdge([mmId], edgeId, {
+      data: {
+        arrowStart: true,
+        arrowEnd: false,
+        lineStyle: 'dashed',
+        strokeWidth: 4,
+        color: '#06b6d4',
+      },
+    });
+    const edge = useProjectStore
+      .getState()
+      .nodes[mmId].data.mindmap!.edges.find((e) => e.id === edgeId)!;
+    expect(edge.data?.arrowStart).toBe(true);
+    expect(edge.data?.arrowEnd).toBe(false);
+    expect(edge.data?.lineStyle).toBe('dashed');
+    expect(edge.data?.strokeWidth).toBe(4);
+    expect(edge.data?.color).toBe('#06b6d4');
+  });
+
+  it('routes MindMap smoothstep Connectors with perpendicular entry/exit stubs (0-bend straight, 3-bend same-side, 4-bend reverse) and avoids obstacles', () => {
+    const src = {
+      id: 's',
+      type: 'shape' as const,
+      position: { x: 100, y: 100 },
+      width: 100,
+      height: 50,
+      data: { label: 'S' },
+    };
+    // 1. Same-side right -> right where target is bottom-left => C-shape with 2 bends (3 segments): exits right and enters horizontally from right
+    const tgtBottomLeft = {
+      id: 't1',
+      type: 'shape' as const,
+      position: { x: 20, y: 240 },
+      width: 100,
+      height: 50,
+      data: { label: 'T1' },
+    };
+    const sameSideGeom = buildMindMapEdgePath(src, tgtBottomLeft, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'right',
+    });
+    const qCountSameSide = (sameSideGeom.pathD.match(/\bQ\b/g) || []).length;
+    expect(qCountSameSide).toBe(2);
+
+    // 2. Straight aligned right -> left => 0 bends
+    const tgtAligned = {
+      id: 't2',
+      type: 'shape' as const,
+      position: { x: 300, y: 100 },
+      width: 100,
+      height: 50,
+      data: { label: 'T2' },
+    };
+    const straightGeom = buildMindMapEdgePath(src, tgtAligned, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'left',
+    });
+    expect(straightGeom.pathD).toBe('M 200 125 L 300 125');
+
+    // 3. Reverse perpendicular right -> bottom where target is bottom-left => wraps around with 3 or 4 bends
+    const revPerpGeom = buildMindMapEdgePath(src, tgtBottomLeft, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'bottom',
+    });
+    const qCountRev = (revPerpGeom.pathD.match(/\bQ\b/g) || []).length;
+    expect(qCountRev).toBeGreaterThanOrEqual(3);
+
+    // 4. Thick strokeWidth (4px) scales STUB (> 34px arrowhead) so right -> right extends past x = 200 + 34 = 234
+    const thickGeom = buildMindMapEdgePath(src, tgtBottomLeft, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'right',
+      strokeWidth: 4,
+    });
+    const xMatches = Array.from(thickGeom.pathD.matchAll(/[MLQ]\s*(-?\d+(?:\.\d+)?)\s+/g)).map((m) => Number(m[1]));
+    expect(Math.max(...xMatches)).toBeGreaterThanOrEqual(240);
+  });
+
+  it('allows MindMap Connector self-loops on same node handles with collision-free orthogonal bends', () => {
+    const store = useProjectStore.getState();
+    const mmId = store.addNode(createStandaloneMindMapPayload({ x: 80, y: 80 }, false));
+    const rootId = useProjectStore.getState().nodes[mmId].data.mindmap!.mainRootId!;
+
+    const edgeSameSide = store.addMindMapConnector([mmId], {
+      source: rootId,
+      target: rootId,
+      sourceHandle: 'right',
+      targetHandle: 'right',
+      routingType: 'smoothstep',
+    });
+    expect(edgeSameSide).toBeTruthy();
+
+    const edgeAdjacent = store.addMindMapConnector([mmId], {
+      source: rootId,
+      target: rootId,
+      sourceHandle: 'right',
+      targetHandle: 'top',
+      routingType: 'smoothstep',
+    });
+    expect(edgeAdjacent).toBeTruthy();
+
+    const selfNode = {
+      id: rootId,
+      type: 'shape' as const,
+      position: { x: 100, y: 100 },
+      width: 120,
+      height: 50,
+      data: { label: 'Self' },
+    };
+
+    // Same-side self-loop (right -> right): 2-bend loop outside right edge (x >= 220) with distinct start/end Y
+    const sameSideGeom = buildMindMapEdgePath(selfNode, selfNode, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'right',
+    });
+    const sameBends = (sameSideGeom.pathD.match(/\bQ\b/g) || []).length;
+    expect(sameBends).toBe(2);
+
+    // Adjacent-side self-loop (right -> top): 3-bend loop around top-right corner
+    const adjGeom = buildMindMapEdgePath(selfNode, selfNode, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'top',
+    });
+    const adjBends = (adjGeom.pathD.match(/\bQ\b/g) || []).length;
+    expect(adjBends).toBe(3);
+
+    // Opposite-side self-loop (right -> left): 4-bend loop around top or bottom
+    const oppGeom = buildMindMapEdgePath(selfNode, selfNode, 'smoothstep', {
+      isBranch: false,
+      sourceHandle: 'right',
+      targetHandle: 'left',
+    });
+    const oppBends = (oppGeom.pathD.match(/\bQ\b/g) || []).length;
+    expect(oppBends).toBe(4);
   });
 });

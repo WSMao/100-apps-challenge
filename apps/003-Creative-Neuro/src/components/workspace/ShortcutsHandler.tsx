@@ -205,6 +205,20 @@ export function handleActiveMindMapKeyDown(e: {
         return true;
       }
     }
+  } else if (sel.nodeIds.length === 0 && !isMod && !e.altKey && !e.shiftKey) {
+    const lowerKey = e.key.toLowerCase();
+    if (lowerKey === 'c' || lowerKey === 'v') {
+      const targetMmId = sel.mindmapPath[sel.mindmapPath.length - 1];
+      if (targetMmId && typeof window !== 'undefined') {
+        e.preventDefault?.();
+        window.dispatchEvent(
+          new CustomEvent('creative-neuro:mindmap-tool', {
+            detail: { mindmapId: targetMmId, tool: lowerKey === 'c' ? 'connect' : 'select' },
+          })
+        );
+        return true;
+      }
+    }
   }
 
   return false;
@@ -766,6 +780,21 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: When MindMapFocusModal is open without an inner item selected, allow Focus tree fallback on Main root and block Page shortcuts underneath
   if (state.focusedMindMapId) {
+    const lowerKey = e.key.toLowerCase();
+    if (!isMod && !e.altKey && !e.shiftKey && (lowerKey === 'c' || lowerKey === 'v')) {
+      if (typeof window !== 'undefined') {
+        e.preventDefault?.();
+        window.dispatchEvent(
+          new CustomEvent('creative-neuro:mindmap-tool', {
+            detail: {
+              mindmapId: state.focusedMindMapId,
+              tool: lowerKey === 'c' ? 'connect' : 'select',
+            },
+          })
+        );
+        return true;
+      }
+    }
     if (!isMod && !e.altKey && (e.key === 'Tab' || e.key === 'Enter' || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key))) {
       const focusPath = state.focusedMindMapPath.length > 0 ? state.focusedMindMapPath : [state.focusedMindMapId];
       const resolved = resolveMindMapByPath(state.nodes, focusPath);
@@ -979,6 +1008,38 @@ export function handleGlobalKeyDown(e: {
 
   // 7. Single-Key Tool Mode Shortcuts (V, R, T, C, P, F, D)
   if (!isMod && !e.altKey && !e.shiftKey) {
+    const lowerKey = e.key.toLowerCase();
+    // When inside an editing MindMap with NO inner nodes selected, C / V switches the MindMap's inner tool
+    if (lowerKey === 'c' || lowerKey === 'v') {
+      const innerSel = state.activeMindMapSelection;
+      const focusedMmId = state.focusedMindMapId;
+      const singleOuterMmId =
+        state.selectedNodeIds.length === 1 &&
+        state.nodes[state.selectedNodeIds[0]]?.type === 'mindmap' &&
+        state.nodes[state.selectedNodeIds[0]]?.data.mindmap?.mode === 'editing'
+          ? state.selectedNodeIds[0]
+          : null;
+      const noInnerNodesSelected = !innerSel || innerSel.nodeIds.length === 0;
+      const targetMmId =
+        focusedMmId ||
+        (innerSel && innerSel.nodeIds.length === 0
+          ? innerSel.mindmapPath[innerSel.mindmapPath.length - 1]
+          : null) ||
+        singleOuterMmId;
+      if (targetMmId && noInnerNodesSelected && typeof window !== 'undefined') {
+        e.preventDefault?.();
+        window.dispatchEvent(
+          new CustomEvent('creative-neuro:mindmap-tool', {
+            detail: {
+              mindmapId: targetMmId,
+              tool: lowerKey === 'c' ? 'connect' : 'select',
+            },
+          })
+        );
+        return true;
+      }
+    }
+
     const keyMap: Record<string, ToolMode> = {
       v: 'select',
       r: 'shape',
