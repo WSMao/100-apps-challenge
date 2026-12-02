@@ -52,6 +52,10 @@ export default defineConfig({
       'tests/alignmentGuides.test.ts',
       'tests/shortcutsNudgeAndOptDrag.test.ts',
       'tests/frameNesting.test.ts',
+      'tests/textNodeHandles.test.ts',
+      'tests/shapeConnectorUx.test.ts',
+      'tests/lineShapeObject.test.ts',
+      'tests/unifiedTextStyle.test.ts',
     ],
   },
 });

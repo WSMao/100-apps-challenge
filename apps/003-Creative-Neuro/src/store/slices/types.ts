@@ -98,6 +98,7 @@ export interface ProjectState {
   lastDirection: SpawnDirection;
   connectorSourceNodeId: string | null;
   defaultEdgeRoutingType: EdgeRoutingType;
+  toolFeedback: { message: string; routingType?: EdgeRoutingType; timestamp: number } | null;
   availableProjects: ProjectSummary[];
   selectionFilter: SelectionFilter;
   lastCreatedNodeType: NeuroNodeType;
@@ -157,6 +158,9 @@ export interface ProjectActions {
   togglePageLineJump: (pageId?: string) => void;
   setViewport: (pageId: string, viewport: Viewport) => void;
   setToolMode: (mode: ToolMode) => void;
+  setToolFeedback: (
+    feedback: { message: string; routingType?: EdgeRoutingType; timestamp: number } | null
+  ) => void;
   setSelectedNodes: (ids: string[]) => void;
   setSelectedEdges: (ids: string[]) => void;
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;

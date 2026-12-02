@@ -17,6 +17,7 @@ export function isNodeTypeSelectable(
 
 export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
   setToolMode: (toolMode: ProjectStore['toolMode']) => set({ toolMode }),
+  setToolFeedback: (toolFeedback: ProjectStore['toolFeedback']) => set({ toolFeedback }),
 
   setSelectedNodes: (selectedNodeIds: string[]) => {
     const state = get();

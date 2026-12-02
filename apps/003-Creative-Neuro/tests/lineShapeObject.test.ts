@@ -1,0 +1,197 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  snapLineRotationAngle,
+  computeLineEndpointDrag,
+  getLineArrowPoints,
+} from '../src/engine/index.ts';
+import { useProjectStore } from '../src/store/useProjectStore.ts';
+import {
+  normalizeShapeType,
+  getShapeHandleIntersections,
+} from '../src/components/canvas/nodes/ShapeNode.tsx';
+import { SHAPE_OPTIONS } from '../src/components/workspace/Toolbar.tsx';
+import { exportCanvasAsSvg } from '../src/utils/exportUtils.ts';
+
+describe('Issue #68: Line Shape Object', () => {
+  describe('Slice 1: Rotation angle snapping with Shift', () => {
+    it('snaps to specific angles (0, 30, 45, 60, 90 and quadrant equivalents) when shiftKey is true', () => {
+      expect(snapLineRotationAngle(4, true)).toBe(0);
+      expect(snapLineRotationAngle(28, true)).toBe(30);
+      expect(snapLineRotationAngle(43, true)).toBe(45);
+      expect(snapLineRotationAngle(58, true)).toBe(60);
+      expect(snapLineRotationAngle(87, true)).toBe(90);
+      expect(snapLineRotationAngle(122, true)).toBe(120);
+      expect(snapLineRotationAngle(137, true)).toBe(135);
+      expect(snapLineRotationAngle(-43, true)).toBe(-45);
+      expect(snapLineRotationAngle(-88, true)).toBe(-90);
+      expect(snapLineRotationAngle(178, true)).toBe(180);
+    });
+
+    it('returns free rounded angle when shiftKey is false', () => {
+      expect(snapLineRotationAngle(23.4, false)).toBe(23);
+      expect(snapLineRotationAngle(-17.8, false)).toBe(-18);
+      expect(snapLineRotationAngle(372, false)).toBe(12);
+    });
+  });
+
+  describe('Slice 2: Extending line length & Shift direction lock', () => {
+    it('locks direction (rotation unchanged) when dragging end handle with shiftKey=true', () => {
+      // Line centered at (100, 100), length 100, rotated 45 deg
+      const result = computeLineEndpointDrag({
+        center: { x: 100, y: 100 },
+        length: 100,
+        rotationDeg: 45,
+        endpoint: 'end',
+        delta: { x: 40, y: 10 }, // off-axis drag
+        shiftKey: true,
+      });
+
+      expect(result.rotationDeg).toBe(45);
+      // Projection of (40, 10) onto unit(45 deg) = (40 + 10) / sqrt(2) ~= 35.355
+      expect(result.length).toBeCloseTo(100 + 50 / Math.SQRT2, 2);
+    });
+
+    it('updates both length and rotation freely when dragging end handle with shiftKey=false', () => {
+      // Horizontal line centered at (50, 50), length 100 -> start=(0,50), end=(100,50)
+      // Dragging end by (0, 100) -> newEnd=(100, 150), dx=100, dy=100 -> 45 deg, length=100*sqrt(2)
+      const result = computeLineEndpointDrag({
+        center: { x: 50, y: 50 },
+        length: 100,
+        rotationDeg: 0,
+        endpoint: 'end',
+        delta: { x: 0, y: 100 },
+        shiftKey: false,
+      });
+
+      expect(result.rotationDeg).toBeCloseTo(45, 2);
+      expect(result.length).toBeCloseTo(100 * Math.SQRT2, 2);
+      expect(result.center.x).toBeCloseTo(50, 2);
+      expect(result.center.y).toBeCloseTo(100, 2);
+    });
+
+    it('keeps end endpoint anchored when dragging start handle with shiftKey=true and clamps to minLength', () => {
+      const result = computeLineEndpointDrag({
+        center: { x: 100, y: 50 },
+        length: 100,
+        rotationDeg: 0,
+        endpoint: 'start',
+        delta: { x: 200, y: 40 }, // would invert/shrink past minLength
+        shiftKey: true,
+        minLength: 20,
+      });
+
+      expect(result.rotationDeg).toBe(0);
+      expect(result.length).toBe(20);
+      // End was at x=150, y=50; with length=20, center should be at x=140, y=50
+      expect(result.center.x).toBeCloseTo(140, 2);
+      expect(result.center.y).toBeCloseTo(50, 2);
+    });
+  });
+
+  describe('Slice 3: Arrowhead geometry & arrow size scaling', () => {
+    it('computes start and end arrowhead polygon points scaled by arrowSize', () => {
+      const endSmall = getLineArrowPoints({
+        tipX: 160,
+        tipY: 16,
+        direction: 'end',
+        arrowSize: 6,
+      });
+      const endLarge = getLineArrowPoints({
+        tipX: 160,
+        tipY: 16,
+        direction: 'end',
+        arrowSize: 18,
+      });
+      // Tip is at (160, 16); wings extend backward to tipX - arrowSize
+      expect(endSmall).toBe('160,16 154,12.4 154,19.6');
+      expect(endLarge).toBe('160,16 142,5.2 142,26.8');
+
+      const startArrow = getLineArrowPoints({
+        tipX: 2,
+        tipY: 16,
+        direction: 'start',
+        arrowSize: 10,
+      });
+      // Tip at (2, 16); wings extend forward to tipX + 10
+      expect(startArrow).toBe('2,16 12,10 12,22');
+    });
+  });
+
+  describe('Slice 4: Store creation & style persistence for line shape', () => {
+    beforeEach(() => {
+      useProjectStore.getState().resetToSeed();
+    });
+
+    it('creates a line shape node with line defaults via spawnNodeForLastCreatedType and updates line styles', () => {
+      useProjectStore.setState({ lastCreatedNodeType: 'shape', lastCreatedShapeType: 'line' });
+      const nodeId = useProjectStore.getState().spawnNodeForLastCreatedType({ x: 400, y: 300 });
+
+      const created = useProjectStore.getState().nodes[nodeId];
+      expect(created).toBeDefined();
+      expect(created.type).toBe('shape');
+      expect(created.data.shapeType).toBe('line');
+      expect(created.width).toBe(160);
+      expect(created.height).toBe(32);
+      expect(created.data.backgroundColor).toBe('transparent');
+      expect(created.data.label).toBe('');
+
+      useProjectStore.getState().updateNodeData(nodeId, {
+        rotation: 45,
+        borderColor: '#06b6d4',
+        borderWidth: 3,
+        borderStyle: 'dashed',
+        arrowStart: true,
+        arrowEnd: true,
+        arrowSize: 14,
+      });
+
+      const updated = useProjectStore.getState().nodes[nodeId];
+      expect(updated.data.rotation).toBe(45);
+      expect(updated.data.borderColor).toBe('#06b6d4');
+      expect(updated.data.borderWidth).toBe(3);
+      expect(updated.data.borderStyle).toBe('dashed');
+      expect(updated.data.arrowStart).toBe(true);
+      expect(updated.data.arrowEnd).toBe(true);
+      expect(updated.data.arrowSize).toBe(14);
+    });
+  });
+
+  describe('Slice 5: ShapeNode normalization, Toolbar options & SVG export for line shape', () => {
+    it('normalizes "line" shapeType, includes it in SHAPE_OPTIONS, and computes endpoint handle intersections', () => {
+      expect(normalizeShapeType('line')).toBe('line');
+      expect(SHAPE_OPTIONS.some((opt) => opt.shape === 'line')).toBe(true);
+
+      const handles = getShapeHandleIntersections(160, 32, 'line');
+      expect(handles.left).toEqual({ x: 1, y: 16 });
+      expect(handles.right).toEqual({ x: 159, y: 16 });
+    });
+
+    it('exports a rotated, dashed line shape with arrowheads in standalone SVG', () => {
+      useProjectStore.getState().resetToSeed();
+      const id = useProjectStore.getState().addNode({
+        type: 'shape',
+        position: { x: 100, y: 100 },
+        width: 160,
+        height: 32,
+        data: {
+          label: '',
+          shapeType: 'line',
+          borderColor: '#f43f5e',
+          borderWidth: 3,
+          borderStyle: 'dashed',
+          rotation: 30,
+          arrowStart: true,
+          arrowEnd: true,
+          arrowSize: 12,
+        },
+      });
+      const node = useProjectStore.getState().nodes[id];
+      const svg = exportCanvasAsSvg([node], []);
+      expect(svg).toContain('<line');
+      expect(svg).toContain('stroke="#f43f5e"');
+      expect(svg).toContain('stroke-dasharray="6 4"');
+      expect(svg).toContain('rotate(30');
+      expect(svg).toContain('<polygon');
+    });
+  });
+});

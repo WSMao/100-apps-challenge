@@ -28,6 +28,9 @@ import type {
   SerializedProjectPayload,
 } from '../types/index.ts';
 import {
+  getLineArrowPoints,
+} from '../engine/index.ts';
+import {
   buildMindMapEdgePath,
   computeMindMapBoundaryBounds,
   computeMindMapSummaryBounds,
@@ -493,6 +496,7 @@ function normalizeExportShapeType(raw?: string): string {
   if (s.includes('trapezoid')) return 'inverted_trapezoid';
   if (s === 'parallelogram') return 'parallelogram';
   if (s === 'hexagon') return 'hexagon';
+  if (s === 'line') return 'line';
   return 'rectangle';
 }
 
@@ -504,7 +508,8 @@ function renderShapeSvgGeometry(
   rawShapeType: string | undefined,
   fill: string,
   stroke: string,
-  strokeWidth: number
+  strokeWidth: number,
+  nodeData?: NeuroNode['data']
 ): string {
   const shapeType = normalizeExportShapeType(rawShapeType);
   const attrs = `fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"`;
@@ -542,6 +547,30 @@ function renderShapeSvgGeometry(
     case 'hexagon': {
       const off = 16;
       return `<polygon points="${x + off},${y + 1} ${x + W - off},${y + 1} ${x + W - 1},${y + H / 2} ${x + W - off},${y + H - 1} ${x + off},${y + H - 1} ${x + 1},${y + H / 2}" ${attrs}/>`;
+    }
+    case 'line': {
+      const rotation = nodeData?.rotation ?? nodeData?.style?.rotation ?? 0;
+      const borderStyle = nodeData?.borderStyle ?? nodeData?.style?.borderStyle;
+      const dash =
+        borderStyle === 'dashed'
+          ? ' stroke-dasharray="6 4"'
+          : borderStyle === 'dotted'
+          ? ' stroke-dasharray="2 3"'
+          : '';
+      const arrowSize = nodeData?.arrowSize ?? nodeData?.style?.arrowSize ?? 10;
+      const arrowStart = Boolean(nodeData?.arrowStart ?? nodeData?.style?.arrowStart);
+      const arrowEnd = Boolean(nodeData?.arrowEnd ?? nodeData?.style?.arrowEnd);
+      const cy = y + H / 2;
+      const x1 = x + (arrowStart ? arrowSize : 1);
+      const x2 = x + W - (arrowEnd ? arrowSize : 1);
+      const startPoly = arrowStart
+        ? `<polygon points="${getLineArrowPoints({ tipX: x + 1, tipY: cy, direction: 'start', arrowSize })}" fill="${stroke}"/>`
+        : '';
+      const endPoly = arrowEnd
+        ? `<polygon points="${getLineArrowPoints({ tipX: x + W - 1, tipY: cy, direction: 'end', arrowSize })}" fill="${stroke}"/>`
+        : '';
+      const transform = rotation ? ` transform="rotate(${rotation} ${x + W / 2} ${cy})"` : '';
+      return `<g${transform}><line x1="${x1}" y1="${cy}" x2="${x2}" y2="${cy}" stroke="${stroke}" stroke-width="${strokeWidth}" stroke-linecap="round"${dash}/>${startPoly}${endPoly}</g>`;
     }
     case 'rectangle':
     default:
@@ -1129,7 +1158,7 @@ export function exportCanvasAsSvg(
 
     const shapeMarkup = isText || isFrame
       ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidthAttr}" rx="8"/>`
-      : renderShapeSvgGeometry(x, y, w, h, n.data.shapeType, fill, stroke, strokeWidthAttr);
+      : renderShapeSvgGeometry(x, y, w, h, n.data.shapeType, fill, stroke, strokeWidthAttr, n.data);
 
     const textMarkup = renderSvgMultiLineText(
       rawLabel,

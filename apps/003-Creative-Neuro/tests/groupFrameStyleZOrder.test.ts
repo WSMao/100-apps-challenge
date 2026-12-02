@@ -249,21 +249,25 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
       expect(resolveNodeStyle(state.nodes[shapeId].data, { fontSize: 12, textAlign: 'center' })).toEqual({
         fontSize: 18,
         textAlign: 'right',
+        verticalAlign: 'middle',
         opacity: 0.5,
       });
       expect(resolveNodeStyle(state.nodes[textId].data, { fontSize: 14, textAlign: 'left' })).toEqual({
         fontSize: 24,
         textAlign: 'center',
+        verticalAlign: 'middle',
         opacity: 0.75,
       });
       expect(resolveNodeStyle(state.nodes[frameId].data, { fontSize: 12, textAlign: 'left' })).toEqual({
         fontSize: 24,
         textAlign: 'center',
+        verticalAlign: 'middle',
         opacity: 0.75,
       });
       expect(resolveNodeStyle(state.nodes[imageId].data, { fontSize: 12, textAlign: 'center' })).toEqual({
         fontSize: 24,
         textAlign: 'center',
+        verticalAlign: 'middle',
         opacity: 0.75,
       });
 
@@ -276,12 +280,14 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
       ).toEqual({
         fontSize: 16,
         textAlign: 'left',
+        verticalAlign: 'middle',
         opacity: 0.25,
       });
 
       expect(resolveNodeStyle({ label: 'Default' }, { fontSize: 12, textAlign: 'center' })).toEqual({
         fontSize: 12,
         textAlign: 'center',
+        verticalAlign: 'middle',
         opacity: 1,
       });
     });

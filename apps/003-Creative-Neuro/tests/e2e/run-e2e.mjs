@@ -28,8 +28,10 @@ import {
   runStep23ThemeAndLogoDropdown,
   runStep24DiagramInlineAndAtomicUndo,
   runStep29Issue73FrameNesting,
+  runStep29TextNodeHandlesParity,
 } from './steps/phase1GapSteps.mjs';
 import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
+import { runStep29UnifiedTextStyleSuite } from './steps/unifiedTextStyleSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2070,6 +2072,8 @@ async function runE2EScenario() {
     await runStep27MindMapSurfaceAndFocusParity(pageSend);
     await runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot);
     await runStep29Issue73FrameNesting(pageSend);
+    await runStep29TextNodeHandlesParity(pageSend);
+    await runStep29UnifiedTextStyleSuite(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');

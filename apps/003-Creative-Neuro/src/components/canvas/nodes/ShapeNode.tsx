@@ -12,18 +12,21 @@
  */
 
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Plus } from 'lucide-react';
+import { useStoreApi, type NodeProps } from '@xyflow/react';
 
 import type { NeuroNode, ShapeType } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import {
   findCollisionFreePosition,
+  getLineArrowPoints,
+  computeLineEndpointDrag,
+  snapLineRotationAngle,
   type PlacementDirection,
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize, useSubCanvasContext } from './ResizeHandles.tsx';
-import { resolveNodeStyle } from './nodeStyleUtils.ts';
+import { ConnectorHandles } from './ConnectorHandles.tsx';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   spawnSiblingNode,
@@ -43,7 +46,8 @@ export type NormalizedShape =
   | 'asymmetry'
   | 'inverted_trapezoid'
   | 'parallelogram'
-  | 'hexagon';
+  | 'hexagon'
+  | 'line';
 
 export function normalizeShapeType(raw?: ShapeType | string): NormalizedShape {
   const s = raw?.toLowerCase().replace(/[-_ ]/g, '') || 'rectangle';
@@ -58,6 +62,7 @@ export function normalizeShapeType(raw?: ShapeType | string): NormalizedShape {
   if (s.includes('trapezoid')) return 'inverted_trapezoid';
   if (s === 'parallelogram') return 'parallelogram';
   if (s === 'hexagon') return 'hexagon';
+  if (s === 'line') return 'line';
   return 'rectangle';
 }
 
@@ -90,6 +95,13 @@ export function getShapeHandleIntersections(
   } else if (shapeType === 'parallelogram') {
     leftX = 9.5;
     rightX = W - 9.5;
+  } else if (shapeType === 'line') {
+    return {
+      top: { x: W / 2, y: H / 2 },
+      right: { x: W - 1, y: H / 2 },
+      bottom: { x: W / 2, y: H / 2 },
+      left: { x: 1, y: H / 2 },
+    };
   }
 
   return {
@@ -121,11 +133,11 @@ export function quickAddDirectionalNode(
   if (!targetNode) return null;
 
   const W =
-    targetNode.type === 'frame' || targetNode.type === 'image'
+    targetNode.type === 'frame' || targetNode.type === 'image' || targetNode.type === 'text'
       ? 160
       : targetNode.width || 160;
   const H =
-    targetNode.type === 'frame' || targetNode.type === 'image'
+    targetNode.type === 'frame' || targetNode.type === 'image' || targetNode.type === 'text'
       ? 60
       : targetNode.height || 60;
 
@@ -219,6 +231,7 @@ export function ShapeNode({
   const [label, setLabel] = useState(data?.label || 'New Node');
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const storeApi = useStoreApi();
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
   const connectorSourceNodeId = useProjectStore((s) => s.connectorSourceNodeId);
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
@@ -425,6 +438,52 @@ export function ShapeNode({
           />
         );
       }
+      case 'line': {
+        const lineStroke = data?.borderColor || '#94a3b8';
+        const lineStrokeWidth = data?.borderWidth ?? 2;
+        const arrowSize = data?.arrowSize ?? data?.style?.arrowSize ?? 10;
+        const arrowStart = Boolean(data?.arrowStart ?? data?.style?.arrowStart);
+        const arrowEnd = Boolean(data?.arrowEnd ?? data?.style?.arrowEnd);
+        const cy = H / 2;
+        const x1 = arrowStart ? arrowSize : 1;
+        const x2 = W - (arrowEnd ? arrowSize : 1);
+        return (
+          <g>
+            <line
+              x1={x1}
+              y1={cy}
+              x2={x2}
+              y2={cy}
+              stroke={lineStroke}
+              strokeWidth={lineStrokeWidth}
+              strokeDasharray={strokeDasharray}
+              strokeLinecap="round"
+            />
+            {arrowStart && (
+              <polygon
+                points={getLineArrowPoints({
+                  tipX: 1,
+                  tipY: cy,
+                  direction: 'start',
+                  arrowSize,
+                })}
+                fill={lineStroke}
+              />
+            )}
+            {arrowEnd && (
+              <polygon
+                points={getLineArrowPoints({
+                  tipX: W - 1,
+                  tipY: cy,
+                  direction: 'end',
+                  arrowSize,
+                })}
+                fill={lineStroke}
+              />
+            )}
+          </g>
+        );
+      }
       case 'rectangle':
       default:
         return (
@@ -463,15 +522,137 @@ export function ShapeNode({
     }
   }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData, subCanvas]);
 
-  const resolvedStyle = resolveNodeStyle(data, { fontSize: 13, textAlign: 'center' });
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 13,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  });
+  const isLineShape = shapeType === 'line';
+  const lineRotation = data?.rotation ?? data?.style?.rotation ?? 0;
+
+  const handleLineEndpointMouseDown = useCallback(
+    (e: React.MouseEvent, endpoint: 'start' | 'end') => {
+      if (e.button !== 0 || subCanvas) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const store = useProjectStore.getState();
+      const startNode = store.nodes[id];
+      if (!startNode || startNode.locked || startNode.data?.locked) return;
+
+      const startClientX = e.clientX;
+      const startClientY = e.clientY;
+      const startW = startNode.width || W;
+      const startH = startNode.height || H;
+      const startRot = startNode.data?.rotation ?? 0;
+      const startCenter = {
+        x: startNode.position.x + startW / 2,
+        y: startNode.position.y + startH / 2,
+      };
+      useProjectStore.temporal.getState().pause();
+      useProjectStore.setState({ isResizing: true });
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        const rfTransform = storeApi.getState().transform;
+        const zoom = rfTransform && rfTransform[2] ? rfTransform[2] : 1;
+        const dx = (moveEvent.clientX - startClientX) / zoom;
+        const dy = (moveEvent.clientY - startClientY) / zoom;
+
+        const next = computeLineEndpointDrag({
+          center: startCenter,
+          length: startW,
+          rotationDeg: startRot,
+          endpoint,
+          delta: { x: dx, y: dy },
+          shiftKey: moveEvent.shiftKey,
+          minLength: 24,
+        });
+
+        const nextPos = {
+          x: Math.round(next.center.x - next.length / 2),
+          y: Math.round(next.center.y - startH / 2),
+        };
+        const nextWidth = Math.round(next.length);
+        useProjectStore.setState((s) => {
+          const n = s.nodes[id];
+          if (!n) return;
+          n.position = nextPos;
+          n.width = nextWidth;
+          n.height = startH;
+          n.measured = { width: nextWidth, height: startH };
+          if (!moveEvent.shiftKey) {
+            n.data.rotation = Math.round(next.rotationDeg);
+          }
+        });
+      };
+
+      const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        useProjectStore.setState({ isResizing: false });
+        useProjectStore.temporal.getState().resume();
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    },
+    [id, W, H, storeApi, subCanvas]
+  );
+
+  const handleLineRotateMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.button !== 0 || subCanvas) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const store = useProjectStore.getState();
+      const startNode = store.nodes[id];
+      if (!startNode || startNode.locked || startNode.data?.locked) return;
+
+      const nodeEl = (e.currentTarget as HTMLElement).closest('.react-flow__node');
+      const rect = nodeEl?.getBoundingClientRect();
+      const centerClientX = rect ? rect.left + rect.width / 2 : e.clientX;
+      const centerClientY = rect ? rect.top + rect.height / 2 : e.clientY;
+      useProjectStore.temporal.getState().pause();
+      useProjectStore.setState({ isResizing: true });
+
+      const onMouseMove = (moveEvent: MouseEvent) => {
+        const dx = moveEvent.clientX - centerClientX;
+        const dy = moveEvent.clientY - centerClientY;
+        // Handle is placed at -90 deg (top of line), so add 90 deg to align 0 deg with horizontal
+        const rawAngle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+        const snapped = snapLineRotationAngle(rawAngle, moveEvent.shiftKey);
+        useProjectStore.setState((s) => {
+          const n = s.nodes[id];
+          if (n) {
+            n.data.rotation = snapped;
+          }
+        });
+      };
+
+      const onMouseUp = () => {
+        window.removeEventListener('mousemove', onMouseMove);
+        window.removeEventListener('mouseup', onMouseUp);
+        useProjectStore.setState({ isResizing: false });
+        useProjectStore.temporal.getState().resume();
+      };
+
+      window.addEventListener('mousemove', onMouseMove);
+      window.addEventListener('mouseup', onMouseUp);
+    },
+    [id, subCanvas]
+  );
 
   return (
     <div
-      style={{ width: W, height: H, opacity: resolvedStyle.opacity }}
-      className={`relative group flex items-center justify-center cursor-pointer transition-shadow ${
+      style={{
+        width: W,
+        height: H,
+        opacity: resolvedStyle.opacity,
+        alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign),
+      }}
+      className={`relative group flex justify-center cursor-pointer transition-shadow ${
         isConnectorSource
           ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(52,211,153,0.7)] animate-pulse rounded-lg'
-          : isNodeSelected
+          : isNodeSelected && !isLineShape
           ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)] rounded-lg'
           : ''
       }`}
@@ -496,12 +677,58 @@ export function ShapeNode({
       {/* Horizontal Floating Quick-Action Menu directly above node when single node is selected */}
       {!subCanvas && isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
 
-      {/* 8-Direction Corner & Edge Resize Handles */}
-      <ResizeHandles
-        isSelected={isNodeSelected}
-        testIdPrefix="shape"
-        onResizeMouseDown={handleResizeMouseDown}
-      />
+      {/* 8-Direction Corner & Edge Resize Handles (hidden for line shapes which use endpoint + rotation handles) */}
+      {!isLineShape && (
+        <ResizeHandles
+          isSelected={isNodeSelected}
+          testIdPrefix="shape"
+          onResizeMouseDown={handleResizeMouseDown}
+        />
+      )}
+
+      {/* Line-specific endpoint & rotation handles when selected */}
+      {isLineShape && (
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            transform: `rotate(${lineRotation}deg)`,
+            transformOrigin: 'center center',
+          }}
+        >
+          <svg
+            width={W}
+            height={H}
+            className="absolute inset-0 pointer-events-none drop-shadow-sm overflow-visible"
+          >
+            {shapeSvg}
+          </svg>
+          {isNodeSelected && !subCanvas && (
+            <>
+              <div
+                data-testid="line-handle-start"
+                title="Drag to extend/rotate (Shift locks direction)"
+                onMouseDown={(e) => handleLineEndpointMouseDown(e, 'start')}
+                className="nodrag nopan pointer-events-auto absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
+              />
+              <div
+                data-testid="line-handle-end"
+                title="Drag to extend/rotate (Shift locks direction)"
+                onMouseDown={(e) => handleLineEndpointMouseDown(e, 'end')}
+                className="nodrag nopan pointer-events-auto absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
+              />
+              <div
+                className="pointer-events-none absolute left-1/2 -top-5 -translate-x-1/2 w-px h-5 bg-cyan-400/70"
+              />
+              <div
+                data-testid="line-handle-rotate"
+                title="Drag to rotate (Shift locks 0°, 30°, 45°, 60°, 90°)"
+                onMouseDown={handleLineRotateMouseDown}
+                className="nodrag nopan pointer-events-auto absolute left-1/2 -top-7 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-950 shadow cursor-grab active:cursor-grabbing z-30 hover:scale-125 transition-transform"
+              />
+            </>
+          )}
+        </div>
+      )}
 
       {/* Connector Source Selection Badge */}
       {isConnectorSource && (
@@ -510,17 +737,19 @@ export function ShapeNode({
         </div>
       )}
 
-      {/* SVG Shape Geometry */}
-      <svg
-        width={W}
-        height={H}
-        className="absolute inset-0 pointer-events-none drop-shadow-sm"
-      >
-        {shapeSvg}
-      </svg>
+      {/* SVG Shape Geometry (non-line shapes) */}
+      {!isLineShape && (
+        <svg
+          width={W}
+          height={H}
+          className="absolute inset-0 pointer-events-none drop-shadow-sm"
+        >
+          {shapeSvg}
+        </svg>
+      )}
 
       {/* Label / Inline Input */}
-      <div className="relative z-10 px-3 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
+      <div className="relative z-10 px-3 py-1.5 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
         {shouldRenderInput ? (
           <input
             ref={inputRef}
@@ -705,11 +934,11 @@ export function ShapeNode({
               textAlign: resolvedStyle.textAlign,
             }}
           />
-        ) : (
+        ) : !isLineShape || label ? (
           <span
             style={{
               color: data?.color || '#f8fafc',
-              fontSize: data?.fontSize ?? data?.style?.fontSize ?? 12,
+              fontSize: resolvedStyle.fontSize,
               fontWeight: data?.fontWeight || 'normal',
               textAlign: resolvedStyle.textAlign,
             }}
@@ -717,155 +946,11 @@ export function ShapeNode({
           >
             {label || 'Empty Node'}
           </span>
-        )}
+        ) : null}
       </div>
 
-      {/* 4-Way Inward Target Connection Handles (Centered on border intersections) */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="top"
-        style={{
-          left: `${handlePositions.top.x}px`,
-          top: `${handlePositions.top.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-      <Handle
-        type="target"
-        position={Position.Right}
-        id="right"
-        style={{
-          left: `${handlePositions.right.x}px`,
-          top: `${handlePositions.right.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-      <Handle
-        type="target"
-        position={Position.Bottom}
-        id="bottom"
-        style={{
-          left: `${handlePositions.bottom.x}px`,
-          top: `${handlePositions.bottom.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="left"
-        style={{
-          left: `${handlePositions.left.x}px`,
-          top: `${handlePositions.left.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-
-      {/* Unified 4-Direction Connection Handles — Centered precisely at horizontal/vertical centerline border intersections */}
-      <Handle
-        type="source"
-        position={Position.Top}
-        id="top"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('top');
-        }}
-        title="Click to add up, or drag to connect"
-        style={{
-          left: `${handlePositions.top.x}px`,
-          top: `${handlePositions.top.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
-
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="right"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('right');
-        }}
-        title="Click to add right, or drag to connect"
-        style={{
-          left: `${handlePositions.right.x}px`,
-          top: `${handlePositions.right.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
-
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="bottom"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('bottom');
-        }}
-        title="Click to add down, or drag to connect"
-        style={{
-          left: `${handlePositions.bottom.x}px`,
-          top: `${handlePositions.bottom.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
-
-      <Handle
-        type="source"
-        position={Position.Left}
-        id="left"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('left');
-        }}
-        title="Click to add left, or drag to connect"
-        style={{
-          left: `${handlePositions.left.x}px`,
-          top: `${handlePositions.left.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
+      {/* Unified Dual-Layer 4-Direction (+) Connection Handles — Centered precisely at border intersections */}
+      <ConnectorHandles positions={handlePositions} onQuickAdd={handleQuickAdd} />
     </div>
   );
 }

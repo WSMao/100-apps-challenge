@@ -273,8 +273,9 @@ export function useCanvasGestures({
         setToolMode('select');
       } else if (toolMode === 'shape') {
         const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
+        const isLine = shapeType === 'line';
         const w = shapeType === 'diamond' ? 150 : 160;
-        const h = shapeType === 'diamond' ? 90 : 60;
+        const h = isLine ? 32 : shapeType === 'diamond' ? 90 : 60;
         addNode({
           type: 'shape',
           position,
@@ -282,12 +283,14 @@ export function useCanvasGestures({
           height: h,
           locked: false,
           data: {
-            label: 'New Node',
+            label: isLine ? '' : 'New Node',
             locked: false,
             shapeType,
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
+            backgroundColor: isLine ? 'transparent' : isDark ? '#1e293b' : '#ffffff',
             borderColor: isDark ? '#475569' : '#cbd5e1',
+            borderWidth: isLine ? 2 : 1.5,
             color: isDark ? '#f8fafc' : '#0f172a',
+            ...(isLine ? { rotation: 0, arrowStart: false, arrowEnd: false, arrowSize: 10 } : {}),
           },
         });
         setToolMode('select');
