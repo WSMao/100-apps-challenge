@@ -666,7 +666,7 @@ export function addConnectorToMindMapDocument(
   doc: MindMapDocument,
   params: AddMindMapConnectorParams
 ): { doc: MindMapDocument; edgeId: string } | null {
-  if (!params.source || !params.target || params.source === params.target) {
+  if (!params.source || !params.target) {
     return null;
   }
   const hasSource =
@@ -2799,6 +2799,7 @@ export interface MindMapPortOptions {
   targetHandle?: string | null;
   isBranch?: boolean;
   branchLayout?: MindMapLayoutDirection;
+  strokeWidth?: number;
 }
 
 function normalizePortSide(val: string | null | undefined): MindMapPortSide | null {
@@ -2859,6 +2860,8 @@ export function computeNodePortPoint(
   let sourceSide: MindMapPortSide;
   let targetSide: MindMapPortSide;
 
+  const isSelfLoop = node.id === other.id;
+
   if (options?.isBranch && options?.branchLayout) {
     const layout = options.branchLayout;
     if (layout === 'left-to-right') {
@@ -2878,13 +2881,34 @@ export function computeNodePortPoint(
       sourceSide = dx >= 0 ? 'right' : 'left';
       targetSide = dx >= 0 ? 'left' : 'right';
     }
+  } else if (isSelfLoop) {
+    sourceSide = normalizePortSide(options?.sourceHandle) ?? 'right';
+    const fallbackAdj: Record<MindMapPortSide, MindMapPortSide> = {
+      right: 'top',
+      top: 'left',
+      left: 'bottom',
+      bottom: 'right',
+    };
+    targetSide = normalizePortSide(options?.targetHandle) ?? fallbackAdj[sourceSide];
   } else {
     sourceSide = normalizePortSide(options?.sourceHandle) ?? autoSide(true);
     targetSide = normalizePortSide(options?.targetHandle) ?? autoSide(false);
   }
 
-  const sp = getPortPointOnSide(node, sourceSide);
-  const tp = getPortPointOnSide(other, targetSide);
+  let sp = getPortPointOnSide(node, sourceSide);
+  let tp = getPortPointOnSide(other, targetSide);
+
+  if (isSelfLoop && sourceSide === targetSide) {
+    if (sourceSide === 'left' || sourceSide === 'right') {
+      const offset = Math.min(10, sh * 0.25);
+      sp = { x: sp.x, y: scy - offset };
+      tp = { x: tp.x, y: scy + offset };
+    } else {
+      const offset = Math.min(10, sw * 0.25);
+      sp = { x: scx - offset, y: sp.y };
+      tp = { x: scx + offset, y: tp.y };
+    }
+  }
 
   return {
     sx: sp.x,
@@ -2898,13 +2922,253 @@ export function computeNodePortPoint(
   };
 }
 
+interface StepRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+function segmentIntersectsRect(a: Point, b: Point, r: StepRect): boolean {
+  const minX = Math.min(a.x, b.x);
+  const maxX = Math.max(a.x, b.x);
+  const minY = Math.min(a.y, b.y);
+  const maxY = Math.max(a.y, b.y);
+  // Strict interior overlap (touching boundary does not count as collision)
+  return maxX > r.x + 1 && minX < r.x + r.w - 1 && maxY > r.y + 1 && minY < r.y + r.h - 1;
+}
+
+function simplifyOrthogonalPoints(pts: Point[]): Point[] {
+  const deduped: Point[] = [];
+  for (const p of pts) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || Math.hypot(p.x - prev.x, p.y - prev.y) > 0.5) {
+      deduped.push({ x: Math.round(p.x * 10) / 10, y: Math.round(p.y * 10) / 10 });
+    }
+  }
+  const out: Point[] = [];
+  for (const p of deduped) {
+    while (out.length >= 2) {
+      const a = out[out.length - 2];
+      const b = out[out.length - 1];
+      const colinearX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - p.x) < 0.5;
+      const colinearY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - p.y) < 0.5;
+      if (colinearX || colinearY) {
+        out.pop();
+      } else {
+        break;
+      }
+    }
+    out.push(p);
+  }
+  return out;
+}
+
+function portNormal(side: MindMapPortSide): Point {
+  if (side === 'right') return { x: 1, y: 0 };
+  if (side === 'left') return { x: -1, y: 0 };
+  if (side === 'bottom') return { x: 0, y: 1 };
+  return { x: 0, y: -1 };
+}
+
+function buildRoundedOrthogonalPathD(pts: Point[], radius = 8): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x} ${pts[0].y}`;
+  if (pts.length === 2) return `M ${pts[0].x} ${pts[0].y} L ${pts[1].x} ${pts[1].y}`;
+
+  let d = `M ${pts[0].x} ${pts[0].y}`;
+  for (let i = 1; i < pts.length - 1; i += 1) {
+    const prev = pts[i - 1];
+    const curr = pts[i];
+    const next = pts[i + 1];
+    const v1x = curr.x - prev.x;
+    const v1y = curr.y - prev.y;
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+    const r = Math.min(radius, len1 / 2, len2 / 2);
+    if (r >= 1 && len1 > 0 && len2 > 0) {
+      const enterX = curr.x - (v1x / len1) * r;
+      const enterY = curr.y - (v1y / len1) * r;
+      const exitX = curr.x + (v2x / len2) * r;
+      const exitY = curr.y + (v2y / len2) * r;
+      d += ` L ${enterX} ${enterY} Q ${curr.x} ${curr.y} ${exitX} ${exitY}`;
+    } else {
+      d += ` L ${curr.x} ${curr.y}`;
+    }
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last.x} ${last.y}`;
+  return d;
+}
+
+function computeOrthogonalStepPoints(
+  sx: number,
+  sy: number,
+  sourceSide: MindMapPortSide,
+  tx: number,
+  ty: number,
+  targetSide: MindMapPortSide,
+  sourceBox: StepRect,
+  targetBox: StepRect,
+  obstacles: StepRect[],
+  stubPx = 24
+): Point[] {
+  const nS = portNormal(sourceSide);
+  const nT = portNormal(targetSide);
+  const allBoxes = [sourceBox, targetBox, ...obstacles];
+
+  const isCollisionFree = (pts: Point[]): boolean => {
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      for (const box of allBoxes) {
+        if (segmentIntersectsRect(pts[i], pts[i + 1], box)) {
+          return false;
+        }
+      }
+    }
+    return true;
+  };
+
+  // 0-bend straight line if aligned and opposite facing
+  if (nS.x === -nT.x && nS.y === -nT.y) {
+    if (nS.x !== 0 && Math.abs(sy - ty) < 1 && (tx - sx) * nS.x > 0) {
+      const straight = [{ x: sx, y: sy }, { x: tx, y: ty }];
+      if (isCollisionFree(straight)) return straight;
+    }
+    if (nS.y !== 0 && Math.abs(sx - tx) < 1 && (ty - sy) * nS.y > 0) {
+      const straight = [{ x: sx, y: sy }, { x: tx, y: ty }];
+      if (isCollisionFree(straight)) return straight;
+    }
+  }
+
+  // 1-bend L-shape if perpendicular and target lies in forward quadrant
+  if (nS.x * nT.x + nS.y * nT.y === 0) {
+    if (nS.x !== 0 && (tx - sx) * nS.x >= 4 && (sy - ty) * nT.y >= 4) {
+      const lPts = [{ x: sx, y: sy }, { x: tx, y: sy }, { x: tx, y: ty }];
+      if (isCollisionFree(lPts)) return lPts;
+    }
+    if (nS.y !== 0 && (ty - sy) * nS.y >= 4 && (sx - tx) * nT.x >= 4) {
+      const lPts = [{ x: sx, y: sy }, { x: sx, y: ty }, { x: tx, y: ty }];
+      if (isCollisionFree(lPts)) return lPts;
+    }
+  }
+
+  // General 2–5 bend routing preserving perpendicular exit/entry stubs
+  const STUB = stubPx;
+  const p1: Point = { x: sx + nS.x * STUB, y: sy + nS.y * STUB };
+  const p2: Point = { x: tx + nT.x * STUB, y: ty + nT.y * STUB };
+
+  const outerPad = Math.max(24, STUB + 4);
+  const xChannels = new Set<number>([
+    p1.x,
+    p2.x,
+    (p1.x + p2.x) / 2,
+    Math.min(sourceBox.x, targetBox.x) - outerPad,
+    Math.max(sourceBox.x + sourceBox.w, targetBox.x + targetBox.w) + outerPad,
+  ]);
+  const yChannels = new Set<number>([
+    p1.y,
+    p2.y,
+    (p1.y + p2.y) / 2,
+    Math.min(sourceBox.y, targetBox.y) - outerPad,
+    Math.max(sourceBox.y + sourceBox.h, targetBox.y + targetBox.h) + outerPad,
+  ]);
+  for (const ob of obstacles) {
+    xChannels.add(ob.x - 16);
+    xChannels.add(ob.x + ob.w + 16);
+    yChannels.add(ob.y - 16);
+    yChannels.add(ob.y + ob.h + 16);
+  }
+
+  const candidates: Point[][] = [];
+  // Direct 1-segment / 2-segment / 3-segment bridges between p1 and p2
+  candidates.push([
+    { x: sx, y: sy },
+    p1,
+    { x: p2.x, y: p1.y },
+    p2,
+    { x: tx, y: ty },
+  ]);
+  candidates.push([
+    { x: sx, y: sy },
+    p1,
+    { x: p1.x, y: p2.y },
+    p2,
+    { x: tx, y: ty },
+  ]);
+  for (const mx of xChannels) {
+    candidates.push([
+      { x: sx, y: sy },
+      p1,
+      { x: mx, y: p1.y },
+      { x: mx, y: p2.y },
+      p2,
+      { x: tx, y: ty },
+    ]);
+  }
+  for (const my of yChannels) {
+    candidates.push([
+      { x: sx, y: sy },
+      p1,
+      { x: p1.x, y: my },
+      { x: p2.x, y: my },
+      p2,
+      { x: tx, y: ty },
+    ]);
+  }
+
+  let bestPts: Point[] = simplifyOrthogonalPoints(candidates[0]);
+  let bestScore = Infinity;
+
+  for (const raw of candidates) {
+    const pts = simplifyOrthogonalPoints(raw);
+    if (pts.length < 2) continue;
+    // Verify first segment exits along nS and last segment enters opposite nT
+    const firstDx = pts[1].x - pts[0].x;
+    const firstDy = pts[1].y - pts[0].y;
+    const exitsCorrectly =
+      firstDx * nS.x + firstDy * nS.y >= STUB - 0.5 &&
+      Math.abs(firstDx * nS.y - firstDy * nS.x) < 0.5;
+    const last = pts[pts.length - 1];
+    const prevLast = pts[pts.length - 2];
+    const lastDx = last.x - prevLast.x;
+    const lastDy = last.y - prevLast.y;
+    const entersCorrectly =
+      lastDx * -nT.x + lastDy * -nT.y >= STUB - 0.5 &&
+      Math.abs(lastDx * -nT.y - lastDy * -nT.x) < 0.5;
+    if (!exitsCorrectly || !entersCorrectly) continue;
+
+    let collisions = 0;
+    let length = 0;
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      length += Math.abs(pts[i + 1].x - pts[i].x) + Math.abs(pts[i + 1].y - pts[i].y);
+      for (const box of allBoxes) {
+        if (segmentIntersectsRect(pts[i], pts[i + 1], box)) {
+          collisions += 1;
+        }
+      }
+    }
+    const bends = Math.max(0, pts.length - 2);
+    const bendPenalty = bends > 5 ? 50000 : bends * 1000;
+    const score = collisions * 100000 + bendPenalty + length;
+    if (score < bestScore) {
+      bestScore = score;
+      bestPts = pts;
+    }
+  }
+
+  return bestPts;
+}
+
 export function buildMindMapEdgePath(
   source: NeuroNode,
   target: NeuroNode,
   routingType: EdgeRoutingType | undefined,
-  portOptions?: MindMapPortOptions
+  portOptions?: MindMapPortOptions,
+  allNodes?: NeuroNode[]
 ): MindMapEdgePathGeometry {
-  const { sx, sy, tx, ty, dx, dy, sourceSide } = computeNodePortPoint(
+  const { sx, sy, tx, ty, dx, dy, sourceSide, targetSide } = computeNodePortPoint(
     source,
     target,
     portOptions
@@ -2913,7 +3177,7 @@ export function buildMindMapEdgePath(
   const labelY = (sy + ty) / 2;
   const horizontalExit = sourceSide === 'left' || sourceSide === 'right';
 
-  if (routingType === 'straight') {
+  if (routingType === 'straight' && source.id !== target.id) {
     return {
       pathD: `M ${sx} ${sy} L ${tx} ${ty}`,
       labelX,
@@ -2921,20 +3185,43 @@ export function buildMindMapEdgePath(
     };
   }
 
-  if (routingType === 'smoothstep') {
-    if (horizontalExit) {
-      const mx = (sx + tx) / 2;
-      return {
-        pathD: `M ${sx} ${sy} L ${mx} ${sy} L ${mx} ${ty} L ${tx} ${ty}`,
-        labelX,
-        labelY,
-      };
-    }
-    const my = (sy + ty) / 2;
+  if (routingType === 'smoothstep' || source.id === target.id) {
+    const toBox = (n: NeuroNode): StepRect => ({
+      x: n.position.x,
+      y: n.position.y,
+      w: n.width ?? n.measured?.width ?? 156,
+      h: n.height ?? n.measured?.height ?? 48,
+    });
+    const sourceBox = toBox(source);
+    const targetBox = toBox(target);
+    const obstacles = (allNodes || [])
+      .filter((n) => !n.hidden && n.id !== source.id && n.id !== target.id)
+      .map(toBox);
+    const stubPx = Math.max(20, Math.ceil((portOptions?.strokeWidth ?? 2) * 9 + 6));
+    const pts = computeOrthogonalStepPoints(
+      sx,
+      sy,
+      sourceSide,
+      tx,
+      ty,
+      targetSide,
+      sourceBox,
+      targetBox,
+      obstacles,
+      stubPx
+    );
+    const midIdx = Math.floor(pts.length / 2);
+    const midPt =
+      pts.length >= 2
+        ? {
+            x: (pts[midIdx - 1].x + pts[midIdx].x) / 2,
+            y: (pts[midIdx - 1].y + pts[midIdx].y) / 2,
+          }
+        : { x: labelX, y: labelY };
     return {
-      pathD: `M ${sx} ${sy} L ${sx} ${my} L ${tx} ${my} L ${tx} ${ty}`,
-      labelX,
-      labelY,
+      pathD: buildRoundedOrthogonalPathD(pts, 8),
+      labelX: midPt.x,
+      labelY: midPt.y,
     };
   }
 

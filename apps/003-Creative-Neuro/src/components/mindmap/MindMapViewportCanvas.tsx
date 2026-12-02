@@ -29,6 +29,11 @@ import {
   AlignStartHorizontal,
   AlignCenterHorizontal,
   AlignEndHorizontal,
+  ArrowRight,
+  ArrowLeft,
+  ArrowLeftRight,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import {
   DistributeHorizontalIcon,
@@ -486,6 +491,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
   const [connectorSourceHandle, setConnectorSourceHandle] = useState<MindMapPortSide | null>(null);
   const [connectorCursorWorld, setConnectorCursorWorld] = useState<Point | null>(null);
+  const [connectorPreviewTarget, setConnectorPreviewTarget] = useState<{
+    nodeId: string;
+    side?: MindMapPortSide;
+  } | null>(null);
   const [editingInnerId, setEditingInnerId] = useState<string | null>(null);
   const [editingInnerDraft, setEditingInnerDraft] = useState('');
   const [editingEdgeId, setEditingEdgeId] = useState<string | null>(null);
@@ -523,6 +532,18 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
   const pathKey = mindmapPath.join('::');
   const currentMindMapId = mindmapPath[mindmapPath.length - 1];
+
+  useEffect(() => {
+    const onMindMapTool = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ mindmapId?: string; tool?: InnerToolType }>).detail;
+      if (!allowInlineEditHere || doc.mode !== 'editing') return;
+      if (detail?.mindmapId === currentMindMapId && detail.tool) {
+        setInnerTool(detail.tool);
+      }
+    };
+    window.addEventListener('creative-neuro:mindmap-tool', onMindMapTool);
+    return () => window.removeEventListener('creative-neuro:mindmap-tool', onMindMapTool);
+  }, [allowInlineEditHere, doc.mode, currentMindMapId]);
 
   // Sync keyboard-triggered inline edit (Space append / F2 / Type-to-Edit) into inner input
   // Only the active Focus Modal instance may mount the inline input when Focus Mode is open,
@@ -630,7 +651,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       setShowConnectorMenu(false);
       setShowInnerShapePicker(false);
       setConnectorSourceId(null);
+      setConnectorSourceHandle(null);
       setConnectorCursorWorld(null);
+      setConnectorPreviewTarget(null);
       setReplaceUrlNodeId(null);
       setEditingEdgeId(null);
       setEditingBoundaryId(null);
@@ -640,6 +663,24 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       window.removeEventListener('creative-neuro:mindmap-dismiss-transient', onDismiss);
     };
   }, []);
+
+  // Pressing ESC while an armed connector source is active cancels the source selection but stays in Connector tool
+  useEffect(() => {
+    if (innerTool !== 'connect' || !connectorSourceId) return;
+    const onEscapeArmedConnector = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setConnectorSourceId(null);
+      setConnectorSourceHandle(null);
+      setConnectorCursorWorld(null);
+      setConnectorPreviewTarget(null);
+    };
+    window.addEventListener('keydown', onEscapeArmedConnector, { capture: true });
+    return () => {
+      window.removeEventListener('keydown', onEscapeArmedConnector, { capture: true });
+    };
+  }, [innerTool, connectorSourceId]);
 
   const hasOpenContextMenu = Boolean(nodeContextMenu || viewportContextMenu);
   useEffect(() => {
@@ -893,7 +934,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     setConnectorSourceId(null);
     setConnectorSourceHandle(null);
     setConnectorCursorWorld(null);
-    setInnerTool('select');
+    setConnectorPreviewTarget(null);
     if (edgeId) {
       blurOuterReactFlowFocus();
       setActiveMindMapSelection({
@@ -916,8 +957,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     e.preventDefault();
     e.stopPropagation();
 
-    // If a source was already armed by clicking, clicking a target node's handle completes it immediately
-    if (connectorSourceId && connectorSourceId !== nodeId) {
+    // If a source was already armed by clicking, clicking any target '+' handle (including self) completes it immediately
+    if (connectorSourceId) {
       createMindMapConnectorWithHandles(
         connectorSourceId,
         nodeId,
@@ -939,6 +980,32 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       window.removeEventListener('mouseup', onUp);
     };
 
+    const resolveConnectorTargetAtPoint = (
+      clientX: number,
+      clientY: number,
+      sourceNodeId: string
+    ): { nodeId: string; side?: MindMapPortSide } | null => {
+      const hitEl =
+        typeof document !== 'undefined'
+          ? (document.elementFromPoint(clientX, clientY) as HTMLElement | null)
+          : null;
+      const handleEl = hitEl?.closest?.('[data-mm-conn-handle-node]') as HTMLElement | null;
+      const hitNodeId = handleEl?.dataset?.mmConnHandleNode;
+      const hitSide = handleEl?.dataset?.mmConnHandleSide as MindMapPortSide | undefined;
+      if (hitNodeId) {
+        return { nodeId: hitNodeId, side: hitSide };
+      }
+      const nodeEl = hitEl?.closest?.('[data-testid^="mindmap-inner-node-"]') as HTMLElement | null;
+      const testId = nodeEl?.getAttribute('data-testid') || '';
+      const targetNodeId = testId.startsWith('mindmap-inner-node-')
+        ? testId.slice('mindmap-inner-node-'.length)
+        : null;
+      if (targetNodeId && targetNodeId !== sourceNodeId) {
+        return { nodeId: targetNodeId };
+      }
+      return null;
+    };
+
     const onMove = (ev: MouseEvent) => {
       if (!moved && Math.hypot(ev.clientX - startX, ev.clientY - startY) >= 4) {
         moved = true;
@@ -957,6 +1024,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           )
         );
       }
+      setConnectorPreviewTarget(resolveConnectorTargetAtPoint(ev.clientX, ev.clientY, nodeId));
     };
 
     const onUp = (ev: MouseEvent) => {
@@ -965,29 +1033,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         // Click-to-arm on this specific handle; user can move & click target node or handle next
         return;
       }
-      const hitEl =
-        typeof document !== 'undefined'
-          ? (document.elementFromPoint(ev.clientX, ev.clientY) as HTMLElement | null)
-          : null;
-      const handleEl = hitEl?.closest?.('[data-mm-conn-handle-node]') as HTMLElement | null;
-      const hitNodeId = handleEl?.dataset?.mmConnHandleNode;
-      const hitSide = handleEl?.dataset?.mmConnHandleSide as MindMapPortSide | undefined;
-      if (hitNodeId && hitNodeId !== nodeId) {
-        createMindMapConnectorWithHandles(nodeId, hitNodeId, side, hitSide);
-        return;
-      }
-      const nodeEl = hitEl?.closest?.('[data-testid^="mindmap-inner-node-"]') as HTMLElement | null;
-      const testId = nodeEl?.getAttribute('data-testid') || '';
-      const targetNodeId = testId.startsWith('mindmap-inner-node-')
-        ? testId.slice('mindmap-inner-node-'.length)
-        : null;
-      if (targetNodeId && targetNodeId !== nodeId) {
-        createMindMapConnectorWithHandles(nodeId, targetNodeId, side, null);
+      const resolved = resolveConnectorTargetAtPoint(ev.clientX, ev.clientY, nodeId);
+      if (resolved) {
+        createMindMapConnectorWithHandles(nodeId, resolved.nodeId, side, resolved.side ?? null);
         return;
       }
       setConnectorSourceId(null);
       setConnectorSourceHandle(null);
       setConnectorCursorWorld(null);
+      setConnectorPreviewTarget(null);
     };
 
     window.addEventListener('mousemove', onMove);
@@ -1014,10 +1068,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           title={`Connect from ${side}`}
           onMouseDown={(e) => handleConnectorHandleMouseDown(e, nodeId, side)}
           onClick={(e) => e.stopPropagation()}
-          className={`absolute ${posClass} z-30 w-3.5 h-3.5 rounded-full border-2 border-white dark:border-slate-900 shadow cursor-crosshair transition-transform hover:scale-125 ${
-            isArmed ? 'bg-cyan-400 scale-125' : 'bg-indigo-500 hover:bg-cyan-400'
+          className={`absolute ${posClass} z-30 w-5 h-5 rounded-full border shadow-md flex items-center justify-center cursor-crosshair transition-all ${
+            isArmed
+              ? 'opacity-100 bg-cyan-500 text-slate-950 border-white scale-110'
+              : 'opacity-0 group-hover/mmnode:opacity-100 bg-white/95 dark:bg-slate-800/95 text-indigo-500 dark:text-cyan-400 border-indigo-400/70 hover:bg-cyan-500 hover:text-slate-950 hover:scale-110'
           }`}
-        />
+        >
+          <Plus className="w-3 h-3 pointer-events-none" />
+        </button>
       );
     });
   };
@@ -2241,13 +2299,34 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               )
             );
           }
-        } else if (connectorCursorWorld !== null) {
+          const hitEl =
+            typeof document !== 'undefined'
+              ? (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)
+              : null;
+          const handleEl = hitEl?.closest?.('[data-mm-conn-handle-node]') as HTMLElement | null;
+          const hitNodeId = handleEl?.dataset?.mmConnHandleNode;
+          const hitSide = handleEl?.dataset?.mmConnHandleSide as MindMapPortSide | undefined;
+          if (hitNodeId) {
+            setConnectorPreviewTarget({ nodeId: hitNodeId, side: hitSide });
+          } else {
+            const nodeEl = hitEl?.closest?.('[data-testid^="mindmap-inner-node-"]') as HTMLElement | null;
+            const testId = nodeEl?.getAttribute('data-testid') || '';
+            const targetNodeId = testId.startsWith('mindmap-inner-node-')
+              ? testId.slice('mindmap-inner-node-'.length)
+              : null;
+            setConnectorPreviewTarget(
+              targetNodeId && targetNodeId !== connectorSourceId ? { nodeId: targetNodeId } : null
+            );
+          }
+        } else if (connectorCursorWorld !== null || connectorPreviewTarget !== null) {
           setConnectorCursorWorld(null);
+          setConnectorPreviewTarget(null);
         }
       }}
       onMouseLeave={() => {
-        if (connectorCursorWorld !== null) {
+        if (connectorCursorWorld !== null || connectorPreviewTarget !== null) {
           setConnectorCursorWorld(null);
+          setConnectorPreviewTarget(null);
         }
       }}
       onClick={(e) => {
@@ -2610,6 +2689,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               ? {
                   sourceId: connectorSourceId,
                   sourceHandle: connectorSourceHandle,
+                  targetId: connectorPreviewTarget?.nodeId ?? null,
+                  targetHandle: connectorPreviewTarget?.side ?? null,
                   targetPoint: connectorCursorWorld,
                   routingType: selectedConnectorType,
                 }
@@ -4102,52 +4183,196 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             </button>
           )}
 
-          {selectedSingleEdge && (
-            <>
-              {(['smoothstep', 'bezier', 'straight'] as EdgeRoutingType[]).map((rt) => (
+          {selectedSingleEdge && (() => {
+            const arrowStart = Boolean(selectedSingleEdge.data?.arrowStart);
+            const arrowEnd = selectedSingleEdge.data?.arrowEnd !== false;
+            const isSingleArrow = (arrowStart && !arrowEnd) || (!arrowStart && arrowEnd);
+            const isReversed = arrowStart && !arrowEnd;
+            const isBothArrows = arrowStart && arrowEnd;
+            const isNoArrow = !arrowStart && !arrowEnd;
+            const curLineStyle = selectedSingleEdge.data?.lineStyle || 'solid';
+            const curStrokeWidth = selectedSingleEdge.data?.strokeWidth ?? 2;
+            const curEdgeColor = selectedSingleEdge.data?.color || '#64748b';
+
+            return (
+              <>
+                {(['smoothstep', 'bezier', 'straight'] as EdgeRoutingType[]).map((rt) => (
+                  <button
+                    key={rt}
+                    type="button"
+                    onClick={() =>
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        type: rt,
+                        data: { routingType: rt },
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] capitalize cursor-pointer ${
+                      (selectedSingleEdge.data?.routingType || 'smoothstep') === rt
+                        ? 'bg-cyan-500 text-slate-950 font-semibold'
+                        : 'hover:bg-slate-500/20'
+                    }`}
+                  >
+                    {rt}
+                  </button>
+                ))}
+                <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
+                {/* 3 Arrowhead Modes + Single-Arrow Direction Flip */}
                 <button
-                  key={rt}
                   type="button"
-                  onClick={() =>
-                    updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
-                      type: rt,
-                      data: { routingType: rt },
-                    })
+                  title={
+                    isSingleArrow
+                      ? isReversed
+                        ? 'Single Arrow (Reversed — click to flip)'
+                        : 'Single Arrow (Forward — click to flip)'
+                      : 'Single Arrow'
                   }
-                  className={`px-1.5 py-0.5 rounded text-[10px] capitalize cursor-pointer ${
-                    (selectedSingleEdge.data?.routingType || 'smoothstep') === rt
-                      ? 'bg-cyan-500 text-slate-950 font-semibold'
-                      : 'hover:bg-slate-500/20'
+                  data-testid="mindmap-edge-arrow-single"
+                  onClick={() => {
+                    if (isSingleArrow) {
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        data: { arrowStart: !arrowStart, arrowEnd: !arrowEnd },
+                      });
+                    } else {
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        data: { arrowStart: false, arrowEnd: true },
+                      });
+                    }
+                  }}
+                  className={`p-1 rounded cursor-pointer ${
+                    isSingleArrow ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/20'
                   }`}
                 >
-                  {rt}
+                  {isReversed ? (
+                    <ArrowLeft className="w-3.5 h-3.5" />
+                  ) : (
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  )}
                 </button>
-              ))}
-              <button
-                type="button"
-                onClick={() =>
-                  updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
-                    data: { arrowEnd: selectedSingleEdge.data?.arrowEnd === false },
-                  })
-                }
-                className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
-              >
-                Arrow
-              </button>
-              <button
-                type="button"
-                title="Delete Edge"
-                onClick={() =>
-                  deleteMindMapSelection(mindmapPath, {
-                    edgeIds: Array.from(selectedInnerEdgeIds),
-                  })
-                }
-                className="p-1 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-              </button>
-            </>
-          )}
+                <button
+                  type="button"
+                  title="Bidirectional Arrow"
+                  data-testid="mindmap-edge-arrow-both"
+                  onClick={() =>
+                    updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                      data: { arrowStart: true, arrowEnd: true },
+                    })
+                  }
+                  className={`p-1 rounded cursor-pointer ${
+                    isBothArrows ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/20'
+                  }`}
+                >
+                  <ArrowLeftRight className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title="No Arrow"
+                  data-testid="mindmap-edge-arrow-none"
+                  onClick={() =>
+                    updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                      data: { arrowStart: false, arrowEnd: false },
+                    })
+                  }
+                  className={`p-1 rounded cursor-pointer ${
+                    isNoArrow ? 'bg-cyan-500 text-slate-950' : 'hover:bg-slate-500/20'
+                  }`}
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
+                {/* Line Style: Solid / Dashed / Dotted */}
+                {(
+                  [
+                    { style: 'solid', label: 'Solid', title: 'Solid Line' },
+                    { style: 'dashed', label: 'Dash', title: 'Dashed Line' },
+                    { style: 'dotted', label: 'Dot', title: 'Dotted Line' },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.style}
+                    type="button"
+                    title={opt.title}
+                    data-testid={`mindmap-edge-style-${opt.style}`}
+                    onClick={() =>
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        data: { lineStyle: opt.style },
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
+                      curLineStyle === opt.style
+                        ? 'bg-cyan-500 text-slate-950 font-semibold'
+                        : 'hover:bg-slate-500/20'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
+                {/* Stroke Width: Thin / Medium / Thick */}
+                {[
+                  { value: 1.5, label: '細', name: 'thin' },
+                  { value: 2.5, label: '中', name: 'medium' },
+                  { value: 4, label: '粗', name: 'thick' },
+                ].map((w) => (
+                  <button
+                    key={w.name}
+                    type="button"
+                    title={`Stroke Width (${w.value}px)`}
+                    data-testid={`mindmap-edge-width-${w.name}`}
+                    onClick={() =>
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        data: { strokeWidth: w.value },
+                      })
+                    }
+                    className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
+                      Math.abs(curStrokeWidth - w.value) < 0.3
+                        ? 'bg-cyan-500 text-slate-950 font-semibold'
+                        : 'hover:bg-slate-500/20'
+                    }`}
+                  >
+                    {w.label}
+                  </button>
+                ))}
+                <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
+                {/* Stroke Colors */}
+                {[
+                  { value: '#64748b', name: 'slate' },
+                  { value: '#6366f1', name: 'indigo' },
+                  { value: '#06b6d4', name: 'cyan' },
+                  { value: '#10b981', name: 'emerald' },
+                  { value: '#f59e0b', name: 'amber' },
+                  { value: '#f43f5e', name: 'rose' },
+                ].map((c) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    title={`Color: ${c.name}`}
+                    data-testid={`mindmap-edge-color-${c.name}`}
+                    onClick={() =>
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        data: { color: c.value },
+                      })
+                    }
+                    style={{ backgroundColor: c.value }}
+                    className={`w-3.5 h-3.5 rounded-full border cursor-pointer hover:scale-110 transition ${
+                      curEdgeColor === c.value ? 'ring-2 ring-cyan-400 border-white' : 'border-slate-400/50'
+                    }`}
+                  />
+                ))}
+                <button
+                  type="button"
+                  title="Delete Edge"
+                  onClick={() =>
+                    deleteMindMapSelection(mindmapPath, {
+                      edgeIds: Array.from(selectedInnerEdgeIds),
+                    })
+                  }
+                  className="p-1 rounded hover:bg-rose-500/20 text-rose-500 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </>
+            );
+          })()}
         </div>
       )}
 

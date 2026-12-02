@@ -3337,6 +3337,300 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     throw new Error(`Expected cleared Boundary title to be null/undefined, got: ${bndClearedTitle}`);
   }
 
+  // 4t. MindMap Connector arrow modes (single + flip, both, none) & line styles (dashed, thick, cyan)
+  const testConnId = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const s = window.__CREATIVE_NEURO_STORE__.getState();
+        const eid = s.addMindMapConnector(['${mmInfo.id}'], {
+          source: '${pr69Setup.mainId}',
+          target: '${pr69Setup.childId}',
+          sourceHandle: 'bottom',
+          targetHandle: 'left',
+        });
+        s.setActiveMindMapSelection({
+          mindmapPath: ['${mmInfo.id}'],
+          nodeIds: [],
+          edgeIds: [eid],
+          summaryIds: [],
+          boundaryIds: [],
+          editingItemId: null,
+        });
+        return eid;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  await new Promise((r) => setTimeout(r, 100));
+
+  // Click single arrow while already forward -> reverses to arrowStart=true, arrowEnd=false
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      modal?.querySelector("[data-testid='mindmap-edge-arrow-single']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  const reversedEdge = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const g = modal?.querySelector("[data-testid='mindmap-edge-${testConnId}']");
+        const paths = g?.querySelectorAll('path');
+        const visPath = paths?.[1];
+        const edgeObj = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap.edges.find((e) => e.id === '${testConnId}');
+        return {
+          testConnId: '${testConnId}',
+          gExists: Boolean(g),
+          pathCount: paths?.length ?? 0,
+          edgeData: edgeObj?.data || null,
+          markerStart: visPath?.getAttribute('marker-start') || null,
+          markerEnd: visPath?.getAttribute('marker-end') || null,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!reversedEdge?.markerStart || reversedEdge?.markerEnd) {
+    throw new Error(`Expected reversed single arrow markerStart only: ${JSON.stringify(reversedEdge)}`);
+  }
+
+  // Bidirectional + Dashed + Thick + Cyan
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      modal?.querySelector("[data-testid='mindmap-edge-arrow-both']")?.click();
+      modal?.querySelector("[data-testid='mindmap-edge-style-dashed']")?.click();
+      modal?.querySelector("[data-testid='mindmap-edge-width-thick']")?.click();
+      modal?.querySelector("[data-testid='mindmap-edge-color-cyan']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const styledEdge = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const g = modal?.querySelector("[data-testid='mindmap-edge-${testConnId}']");
+        const visPath = g?.querySelectorAll('path')?.[1];
+        return {
+          markerStart: visPath?.getAttribute('marker-start') || null,
+          markerEnd: visPath?.getAttribute('marker-end') || null,
+          dash: visPath?.getAttribute('stroke-dasharray') || null,
+          width: visPath?.getAttribute('stroke-width') || null,
+          stroke: visPath?.getAttribute('stroke') || null,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    !styledEdge?.markerStart ||
+    !styledEdge?.markerEnd ||
+    styledEdge?.dash !== '6 4' ||
+    styledEdge?.width !== '4' ||
+    styledEdge?.stroke !== '#06b6d4'
+  ) {
+    throw new Error(`MindMap Connector style update failed: ${JSON.stringify(styledEdge)}`);
+  }
+
+  // 4u. C shortcut switches MindMap to Connector tool when no inner node is selected; handles are hover-only '+' icons
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      s.setActiveMindMapSelection({
+        mindmapPath: ['${mmInfo.id}'],
+        nodeIds: [],
+        edgeIds: [],
+        summaryIds: [],
+        boundaryIds: [],
+        editingItemId: null,
+      });
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'c', code: 'KeyC' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'c', code: 'KeyC' });
+  await new Promise((r) => setTimeout(r, 80));
+
+  const cShortcutState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const vp = modal?.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const handle = modal?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.mainId}-right']");
+        return {
+          activeTool: vp?.getAttribute('data-active-tool') || null,
+          handleOpacity: handle ? getComputedStyle(handle).opacity : null,
+          hasPlusSvg: Boolean(handle?.querySelector('svg')),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (
+    cShortcutState?.activeTool !== 'connect' ||
+    cShortcutState?.handleOpacity !== '0' ||
+    !cShortcutState?.hasPlusSvg
+  ) {
+    throw new Error(`MindMap C shortcut / hover + handle check failed: ${JSON.stringify(cShortcutState)}`);
+  }
+
+  // 4v. Live connector preview snaps to hovered target handle & uses valid arrow marker before mouseup
+  const previewCoords = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const src = modal?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.mainId}-right']")?.getBoundingClientRect();
+        const tgt = modal?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.childId}-bottom']")?.getBoundingClientRect();
+        if (!src || !tgt) return null;
+        return {
+          sx: src.left + src.width / 2,
+          sy: src.top + src.height / 2,
+          tx: tgt.left + tgt.width / 2,
+          ty: tgt.top + tgt.height / 2,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!previewCoords) {
+    throw new Error('Could not locate connector handles for live preview test in Focus Mode');
+  }
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: previewCoords.sx,
+    y: previewCoords.sy,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mousePressed',
+    x: previewCoords.sx,
+    y: previewCoords.sy,
+    button: 'left',
+    clickCount: 1,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: previewCoords.tx,
+    y: previewCoords.ty,
+    buttons: 1,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const livePreviewState = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const p = modal?.querySelector("[data-testid='mindmap-connector-live-preview']");
+        return p
+          ? {
+              markerEnd: p.getAttribute('marker-end'),
+              targetId: p.getAttribute('data-target-id'),
+              targetHandle: p.getAttribute('data-target-handle'),
+              d: p.getAttribute('d'),
+            }
+          : null;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  // Cancel drag cleanly on empty area before asserting
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: 20,
+    y: 20,
+    buttons: 1,
+  });
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseReleased',
+    x: 20,
+    y: 20,
+    button: 'left',
+    clickCount: 1,
+  });
+  if (
+    !livePreviewState ||
+    livePreviewState.markerEnd !== 'url(#mm-arrow-06b6d4)' ||
+    livePreviewState.targetId !== pr69Setup.childId ||
+    livePreviewState.targetHandle !== 'bottom' ||
+    !livePreviewState.d
+  ) {
+    throw new Error(`MindMap connector live preview failed: ${JSON.stringify(livePreviewState)}`);
+  }
+
+  // 4w. ESC cancels armed source while staying in Connector tool; self-loop & continuous connect stay in 'connect'
+  const selfCoords = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const r = modal?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.mainId}-right']")?.getBoundingClientRect();
+        const t = modal?.querySelector("[data-testid='mindmap-conn-handle-${pr69Setup.mainId}-top']")?.getBoundingClientRect();
+        if (!r || !t) return null;
+        return {
+          rx: r.left + r.width / 2,
+          ry: r.top + r.height / 2,
+          tx: t.left + t.width / 2,
+          ty: t.top + t.height / 2,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!selfCoords) {
+    throw new Error('Could not locate self-loop connector handles in Focus Mode');
+  }
+  await cdpClick(pageSend, selfCoords.rx, selfCoords.ry);
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: selfCoords.tx, y: selfCoords.ty });
+  await new Promise((r) => setTimeout(r, 60));
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
+  await new Promise((r) => setTimeout(r, 80));
+
+  const afterEscArm = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const vp = modal?.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        return {
+          modalOpen: Boolean(modal),
+          activeTool: vp?.getAttribute('data-active-tool') || null,
+          hasPreview: Boolean(modal?.querySelector("[data-testid='mindmap-connector-live-preview']")),
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (!afterEscArm?.modalOpen || afterEscArm.activeTool !== 'connect' || afterEscArm.hasPreview) {
+    throw new Error(`ESC cancel armed connector failed: ${JSON.stringify(afterEscArm)}`);
+  }
+
+  // Now create a self-loop from right handle to top handle and verify tool stays 'connect'
+  await cdpClick(pageSend, selfCoords.rx, selfCoords.ry);
+  await new Promise((r) => setTimeout(r, 60));
+  await cdpClick(pageSend, selfCoords.tx, selfCoords.ty);
+  await new Promise((r) => setTimeout(r, 100));
+
+  const afterSelfLoop = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+        const vp = modal?.querySelector("[data-testid='mindmap-viewport-${mmInfo.id}']");
+        const mm = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}']?.data?.mindmap;
+        const selfEdges = (mm?.edges || []).filter((e) => e.source === '${pr69Setup.mainId}' && e.target === '${pr69Setup.mainId}');
+        return {
+          activeTool: vp?.getAttribute('data-active-tool') || null,
+          selfEdgeCount: selfEdges.length,
+        };
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (afterSelfLoop?.activeTool !== 'connect' || (afterSelfLoop?.selfEdgeCount ?? 0) < 1) {
+    throw new Error(`Self-loop / continuous connect failed: ${JSON.stringify(afterSelfLoop)}`);
+  }
+
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'v', code: 'KeyV' });
+  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'v', code: 'KeyV' });
+  await new Promise((r) => setTimeout(r, 60));
+
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().setFocusedMindMapId(null);`,
   });

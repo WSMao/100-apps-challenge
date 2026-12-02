@@ -527,6 +527,8 @@ export interface MindMapEdgeSvgLayerProps {
   connectorPreview?: {
     sourceId: string;
     sourceHandle?: string | null;
+    targetId?: string | null;
+    targetHandle?: string | null;
     targetPoint: Point;
     routingType: EdgeRoutingType;
   } | null;
@@ -570,7 +572,19 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
     return map;
   }, [nodes, boundaries, docForBounds]);
 
-  const markerSuffix = isDark ? 'dark' : 'light';
+  const defaultConnectorStroke = isDark ? '#94a3b8' : '#475569';
+  const defaultBranchStroke = isDark ? '#818cf8' : '#4f46e5';
+
+  const markerColors = useMemo(() => {
+    const set = new Set<string>(['#06b6d4', '#64748b', defaultConnectorStroke, defaultBranchStroke]);
+    for (const edge of edges) {
+      if (edge.data?.color) set.add(edge.data.color);
+      if (typeof edge.style?.stroke === 'string') set.add(edge.style.stroke);
+    }
+    return Array.from(set);
+  }, [edges, defaultConnectorStroke, defaultBranchStroke]);
+
+  const markerIdForColor = (c: string) => `mm-arrow-${c.replace(/[^a-zA-Z0-9]/g, '')}`;
 
   return (
     <svg
@@ -579,28 +593,20 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
       data-testid="mindmap-edges-svg"
     >
       <defs>
-        <marker
-          id={`mm-arrow-${markerSuffix}`}
-          markerWidth="10"
-          markerHeight="10"
-          refX="8"
-          refY="5"
-          orient="auto"
-          markerUnits="strokeWidth"
-        >
-          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#64748b" />
-        </marker>
-        <marker
-          id="mm-arrow-selected"
-          markerWidth="10"
-          markerHeight="10"
-          refX="8"
-          refY="5"
-          orient="auto"
-          markerUnits="strokeWidth"
-        >
-          <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#06b6d4" />
-        </marker>
+        {markerColors.map((c) => (
+          <marker
+            key={c}
+            id={markerIdForColor(c)}
+            markerWidth="10"
+            markerHeight="10"
+            refX="8"
+            refY="5"
+            orient="auto-start-reverse"
+            markerUnits="strokeWidth"
+          >
+            <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill={c} />
+          </marker>
+        ))}
       </defs>
 
       {edges.map((edge) => {
@@ -638,7 +644,9 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
             branchLayout,
             sourceHandle: edge.sourceHandle,
             targetHandle: edge.targetHandle,
-          }
+            strokeWidth: edge.data?.strokeWidth ?? (isConnector ? 2 : 2.2),
+          },
+          isConnector ? nodes : undefined
         );
 
         const dashArray =
@@ -648,7 +656,9 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
             ? '2 3'
             : undefined;
 
+        const hasArrowStart = isConnector && Boolean(edge.data?.arrowStart);
         const hasArrowEnd = isConnector && edge.data?.arrowEnd !== false;
+        const markerUrl = `url(#${markerIdForColor(stroke)})`;
 
         return (
           <g
@@ -682,13 +692,8 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
               strokeWidth={edge.data?.strokeWidth ?? (isConnector ? 2 : 2.2)}
               strokeDasharray={dashArray}
               strokeLinecap="round"
-              markerEnd={
-                hasArrowEnd
-                  ? isSelected
-                    ? 'url(#mm-arrow-selected)'
-                    : `url(#mm-arrow-${markerSuffix})`
-                  : undefined
-              }
+              markerStart={hasArrowStart ? markerUrl : undefined}
+              markerEnd={hasArrowEnd ? markerUrl : undefined}
             />
             {edge.label && (
               <g transform={`translate(${labelX}, ${labelY})`}>
@@ -719,6 +724,9 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
       {connectorPreview && (() => {
         const src = nodeMap.get(connectorPreview.sourceId);
         if (!src) return null;
+        const snappedTarget = connectorPreview.targetId
+          ? nodeMap.get(connectorPreview.targetId)
+          : undefined;
         const cursorTarget: NeuroNode = {
           id: '__connector_cursor__',
           type: 'shape',
@@ -732,24 +740,29 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
         };
         const previewGeom = buildMindMapEdgePath(
           src,
-          cursorTarget,
+          snappedTarget ?? cursorTarget,
           connectorPreview.routingType,
           {
             isBranch: false,
             sourceHandle: connectorPreview.sourceHandle,
-          }
+            targetHandle: snappedTarget ? connectorPreview.targetHandle : null,
+            strokeWidth: 2,
+          },
+          nodes
         );
         return (
           <path
             data-testid="mindmap-connector-live-preview"
             data-routing-type={connectorPreview.routingType}
+            data-target-id={snappedTarget?.id ?? ''}
+            data-target-handle={snappedTarget ? (connectorPreview.targetHandle ?? '') : ''}
             d={previewGeom.pathD}
             fill="none"
             stroke="#06b6d4"
             strokeWidth={2}
             strokeDasharray="6 4"
             strokeLinecap="round"
-            markerEnd="url(#mm-arrow-selected)"
+            markerEnd={`url(#${markerIdForColor('#06b6d4')})`}
           />
         );
       })()}
