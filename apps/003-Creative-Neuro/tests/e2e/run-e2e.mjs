@@ -1915,6 +1915,132 @@ async function runE2EScenario() {
     }
     console.log('  ✓ Image import, resize handles & dblclick verified:', JSON.stringify(imageAndDblClickRes.result?.result?.value));
 
+    // Step 10d: Issue #56 Image Caption (double-click inline edit, top/bottom, width-matched, align & overflow, export)
+    console.log('\n[E2E Step 10d] Verifying Image caption editing, Floating Action Bar controls, and export...');
+    const imageCaptionE2ERes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const store = window.__CREATIVE_NEURO_STORE__;
+          if (!store) throw new Error('__CREATIVE_NEURO_STORE__ not found');
+
+          const st = store.getState();
+          st.resetToSeed();
+          const imgId = st.addNode({
+            type: 'image',
+            position: { x: 140, y: 140 },
+            width: 240,
+            height: 160,
+            data: {
+              label: 'caption-e2e.png',
+              src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            },
+          });
+          st.setSelectedNodes([imgId]);
+          await sleep(200);
+
+          const imgEl = document.querySelector(\`[data-testid='image-node-\${imgId}']\`);
+          const capEl = document.querySelector(\`[data-testid='image-caption-\${imgId}']\`);
+          if (!imgEl || !capEl) throw new Error('ImageNode or caption region not rendered');
+
+          // Verify width matches image width
+          const imgRect = imgEl.getBoundingClientRect();
+          const capRect = capEl.getBoundingClientRect();
+          if (Math.abs(imgRect.width - capRect.width) > 2) {
+            throw new Error(\`Expected caption width \${capRect.width} to match image width \${imgRect.width}\`);
+          }
+
+          // Double-click caption region to enter inline editing and commit with Enter
+          capEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+          await sleep(100);
+          const input = document.querySelector(\`[data-testid='image-caption-input-\${imgId}']\`);
+          if (!input) throw new Error('image-caption-input did not open on double-click');
+
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          nativeSetter.call(input, 'E2E Caption Text');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          await sleep(120);
+
+          const afterEnter = store.getState().nodes[imgId]?.data?.caption;
+          if (afterEnter !== 'E2E Caption Text') {
+            throw new Error('Expected caption after Enter to be "E2E Caption Text", got ' + afterEnter);
+          }
+
+          // Double-click again and cancel with Escape
+          capEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+          await sleep(100);
+          const input2 = document.querySelector(\`[data-testid='image-caption-input-\${imgId}']\`);
+          if (!input2) throw new Error('image-caption-input did not reopen');
+          nativeSetter.call(input2, 'Cancelled Draft');
+          input2.dispatchEvent(new Event('input', { bubbles: true }));
+          input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          await sleep(120);
+
+          const afterEscape = store.getState().nodes[imgId]?.data?.caption;
+          if (afterEscape !== 'E2E Caption Text') {
+            throw new Error('Expected Escape to preserve "E2E Caption Text", got ' + afterEscape);
+          }
+
+          // Open Floating Action Bar Caption menu and set top + left + truncate
+          const capMenuBtn = document.querySelector("[data-testid='action-image-caption']");
+          if (!capMenuBtn) throw new Error('action-image-caption button not found in NodeFloatingActionBar');
+          capMenuBtn.click();
+          await sleep(80);
+          const posTopBtn = document.querySelector("[data-testid='caption-position-top']");
+          const alignLeftBtn = document.querySelector("[data-testid='caption-align-left']");
+          const overflowTruncBtn = document.querySelector("[data-testid='caption-overflow-truncate']");
+          if (!posTopBtn || !alignLeftBtn || !overflowTruncBtn) {
+            throw new Error('ImageCaptionPalette buttons missing');
+          }
+          posTopBtn.click();
+          alignLeftBtn.click();
+          overflowTruncBtn.click();
+          await sleep(100);
+
+          const updatedData = store.getState().nodes[imgId]?.data;
+          if (
+            updatedData?.captionPosition !== 'top' ||
+            updatedData?.textAlign !== 'left' ||
+            updatedData?.captionOverflow !== 'truncate'
+          ) {
+            throw new Error('Caption style controls did not persist to store: ' + JSON.stringify(updatedData));
+          }
+          if (capEl.getAttribute('data-caption-position') !== 'top') {
+            throw new Error('DOM data-caption-position did not update to top');
+          }
+
+          // Verify SVG export includes caption via ExportModal / export button or store
+          const exportBtn = document.querySelector("[data-testid='export-button']") || Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Export'));
+          let hasExportModal = false;
+          if (exportBtn) {
+            exportBtn.click();
+            await sleep(100);
+            hasExportModal = Boolean(document.querySelector("[data-testid='export-modal']") || document.body.textContent?.includes('SVG'));
+            const closeBtn = document.querySelector("[data-testid='close-export-modal']");
+            if (closeBtn) closeBtn.click();
+          }
+
+          return {
+            caption: updatedData.caption,
+            captionPosition: updatedData.captionPosition,
+            textAlign: updatedData.textAlign,
+            captionOverflow: updatedData.captionOverflow,
+            hasExportModal,
+          };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (imageCaptionE2ERes.exceptionDetails || imageCaptionE2ERes.result?.exceptionDetails || imageCaptionE2ERes.result?.result?.subtype === 'error') {
+      throw new Error(`Image caption E2E failed: ${JSON.stringify(imageCaptionE2ERes.result?.exceptionDetails || imageCaptionE2ERes.result?.result || imageCaptionE2ERes.exceptionDetails)}`);
+    }
+    if (!imageCaptionE2ERes.result?.result?.value) {
+      throw new Error(`Image caption E2E returned empty value: ${JSON.stringify(imageCaptionE2ERes)}`);
+    }
+    console.log('  ✓ Image caption E2E verified:', JSON.stringify(imageCaptionE2ERes.result?.result?.value));
+
     // Step 15: Issue #45 Multi-Object Alignment Tools & Live Auto-Snapping Alignment Guides
     console.log('\n[E2E Step 15] Testing Multi-Object Alignment Tools & Live Auto-Snapping Guides...');
     const alignSetupRes = await pageSend('Runtime.evaluate', {

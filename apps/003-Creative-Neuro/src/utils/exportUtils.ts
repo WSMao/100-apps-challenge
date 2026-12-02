@@ -35,6 +35,7 @@ import {
   computeMindMapBoundaryBounds,
   computeMindMapSummaryBounds,
 } from '../engine/mindmap/mindmapDocumentEngine.ts';
+import { resolveImageCaptionConfig } from '../components/canvas/nodes/nodeStyleUtils.ts';
 import type {
   ProjectRecord,
   ProjectState,
@@ -1217,8 +1218,46 @@ export function exportCanvasAsSvg(
       return `<polyline points="${pts}" fill="none" stroke="${freehandColor}" stroke-width="${n.data.strokeWidth || 3}" stroke-linecap="round" stroke-linejoin="round"${opacityAttr}/>`;
     }
 
-    if (n.type === 'image' && n.data.src) {
-      return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/></g>`;
+    if (n.type === 'image') {
+      const imageEl = n.data.src
+        ? `<image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`
+        : '';
+      const cap = resolveImageCaptionConfig(n.data);
+      let captionEl = '';
+      if (cap.caption.trim()) {
+        const lineHeight = cap.fontSize * 1.25;
+        const gap = 8;
+        const lines =
+          cap.captionOverflow === 'wrap'
+            ? wrapSvgLabelLines(cap.caption, Math.max(24, w - 8), cap.fontSize)
+            : [cap.caption];
+        const totalHeight = lines.length * lineHeight;
+        const startY =
+          cap.captionPosition === 'top'
+            ? y - gap - totalHeight + lineHeight / 2
+            : y + h + gap + lineHeight / 2;
+        const anchor =
+          cap.textAlign === 'left' ? 'start' : cap.textAlign === 'right' ? 'end' : 'middle';
+        const textX =
+          cap.textAlign === 'left' ? x : cap.textAlign === 'right' ? x + w : x + w / 2;
+        const fill = cap.color || '#334155';
+        const tspans = lines
+          .map(
+            (line, i) =>
+              `<tspan x="${textX}" y="${(startY + i * lineHeight).toFixed(1)}" dominant-baseline="middle">${escapeXml(line)}</tspan>`
+          )
+          .join('');
+        const textEl = `<text x="${textX}" y="${startY.toFixed(1)}" fill="${escapeXml(fill)}" font-family="Inter, system-ui, sans-serif" font-size="${cap.fontSize}" text-anchor="${anchor}">${tspans}</text>`;
+        if (cap.captionOverflow === 'truncate') {
+          const clipId = `clip-caption-${escapeXml(n.id)}`;
+          captionEl = `<defs><clipPath id="${clipId}"><rect x="${x}" y="${(startY - lineHeight).toFixed(1)}" width="${w}" height="${(lineHeight * 1.8).toFixed(1)}"/></clipPath></defs><g clip-path="url(#${clipId})">${textEl}</g>`;
+        } else {
+          captionEl = textEl;
+        }
+      }
+      if (imageEl || captionEl) {
+        return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}>${imageEl}${captionEl}</g>`;
+      }
     }
 
     if (n.type === 'mindmap' && n.data.mindmap) {
