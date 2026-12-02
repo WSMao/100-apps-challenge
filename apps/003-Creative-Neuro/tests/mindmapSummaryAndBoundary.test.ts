@@ -119,7 +119,8 @@ describe('Ticket #66: Summary Brackets & Independent Boundary Objects in MindMap
     const boundsCollapsed = computeMindMapBoundaryBounds(doc, doc.boundaries[0])!;
     expect(boundsCollapsed.width).toBeLessThan(boundsBeforeCollapse.width);
 
-    // Add title and custom Style to Boundary
+    // Add title and custom Style to Boundary (title sits outside, so height must NOT grow)
+    const boundsBeforeTitle = computeMindMapBoundaryBounds(doc, doc.boundaries[0])!;
     store.updateMindMapBoundary([mmId], boundaryId, {
       title: 'Core Scope',
       style: {
@@ -132,6 +133,13 @@ describe('Ticket #66: Summary Brackets & Independent Boundary Objects in MindMap
     const styledBoundary = doc.boundaries.find((b) => b.id === boundaryId)!;
     expect(styledBoundary.title).toBe('Core Scope');
     expect(styledBoundary.style?.borderColor).toBe('#0284c7');
+    const boundsWithTitle = computeMindMapBoundaryBounds(doc, styledBoundary)!;
+    expect(boundsWithTitle.height).toBe(boundsBeforeTitle.height);
+
+    // Clearing title with empty string or undefined removes title cleanly
+    store.updateMindMapBoundary([mmId], boundaryId, { title: '' });
+    doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
+    expect(doc.boundaries.find((b) => b.id === boundaryId)?.title).toBeUndefined();
 
     // Boundary itself is connectable via free Connector edge!
     const connId = store.addMindMapConnector([mmId], {
