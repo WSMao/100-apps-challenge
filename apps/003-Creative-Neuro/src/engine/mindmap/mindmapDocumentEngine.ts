@@ -856,7 +856,7 @@ export function deleteSelectionFromMindMapDocument(
       ...s,
       siblingIds: s.siblingIds.filter((sid) => !nodeIdSet.has(sid)),
     }))
-    .filter((s) => s.siblingIds.length >= 2);
+    .filter((s) => s.siblingIds.length >= 1);
 
   const nextBoundaries = doc.boundaries
     .filter((b) => !boundaryIdSet.has(b.id))
@@ -1057,9 +1057,30 @@ export function layoutMindMapDocument(
         cid,
         calc: computeSubtree(cid, wingFallback),
       }));
+      const boundaries = doc.boundaries || [];
+      const extras = calcs.map((item, idx) => {
+        const prevCid = idx > 0 ? calcs[idx - 1].cid : null;
+        const nextCid = idx < calcs.length - 1 ? calcs[idx + 1].cid : null;
+        let extraTop = 0;
+        let extraBottom = 0;
+        for (const b of boundaries) {
+          if (!b.siblingIds.includes(item.cid)) continue;
+          if (!prevCid || !b.siblingIds.includes(prevCid)) {
+            extraTop = Math.max(extraTop, b.title ? 42 : 16);
+          }
+          if (!nextCid || !b.siblingIds.includes(nextCid)) {
+            extraBottom = Math.max(extraBottom, 16);
+          }
+        }
+        return { extraTop, extraBottom };
+      });
       const totalH =
         calcs.reduce(
-          (sum, item) => sum + (item.calc.bbox.maxY - item.calc.bbox.minY),
+          (sum, item, idx) =>
+            sum +
+            (item.calc.bbox.maxY - item.calc.bbox.minY) +
+            extras[idx].extraTop +
+            extras[idx].extraBottom,
           0
         ) +
         MM_SIBLING_V_GAP * Math.max(0, calcs.length - 1);
@@ -1072,15 +1093,17 @@ export function layoutMindMapDocument(
         dy: number;
       }> = [];
 
-      for (const item of calcs) {
+      for (let idx = 0; idx < calcs.length; idx += 1) {
+        const item = calcs[idx];
+        const { extraTop, extraBottom } = extras[idx];
         const boxH = item.calc.bbox.maxY - item.calc.bbox.minY;
         const dx =
           side === 'left-to-right'
             ? uw + MM_H_GAP - item.calc.bbox.minX
             : -MM_H_GAP - item.calc.bbox.maxX;
-        const dy = cursorY - item.calc.bbox.minY;
+        const dy = cursorY + extraTop - item.calc.bbox.minY;
         placed.push({ ...item, dx, dy });
-        cursorY += boxH + MM_SIBLING_V_GAP;
+        cursorY += extraTop + boxH + extraBottom + MM_SIBLING_V_GAP;
       }
       return placed;
     };
@@ -1094,9 +1117,34 @@ export function layoutMindMapDocument(
         cid,
         calc: computeSubtree(cid, wingFallback),
       }));
+      const boundaries = doc.boundaries || [];
+      const extras = calcs.map((item, idx) => {
+        const prevCid = idx > 0 ? calcs[idx - 1].cid : null;
+        const nextCid = idx < calcs.length - 1 ? calcs[idx + 1].cid : null;
+        let extraLeft = 0;
+        let extraRight = 0;
+        let extraTitleTop = 0;
+        for (const b of boundaries) {
+          if (!b.siblingIds.includes(item.cid)) continue;
+          if (!prevCid || !b.siblingIds.includes(prevCid)) {
+            extraLeft = Math.max(extraLeft, 16);
+          }
+          if (!nextCid || !b.siblingIds.includes(nextCid)) {
+            extraRight = Math.max(extraRight, 16);
+          }
+          if (b.title) {
+            extraTitleTop = Math.max(extraTitleTop, 26);
+          }
+        }
+        return { extraLeft, extraRight, extraTitleTop };
+      });
       const totalW =
         calcs.reduce(
-          (sum, item) => sum + (item.calc.bbox.maxX - item.calc.bbox.minX),
+          (sum, item, idx) =>
+            sum +
+            (item.calc.bbox.maxX - item.calc.bbox.minX) +
+            extras[idx].extraLeft +
+            extras[idx].extraRight,
           0
         ) +
         MM_SIBLING_H_GAP * Math.max(0, calcs.length - 1);
@@ -1109,15 +1157,17 @@ export function layoutMindMapDocument(
         dy: number;
       }> = [];
 
-      for (const item of calcs) {
+      for (let idx = 0; idx < calcs.length; idx += 1) {
+        const item = calcs[idx];
+        const { extraLeft, extraRight, extraTitleTop } = extras[idx];
         const boxW = item.calc.bbox.maxX - item.calc.bbox.minX;
-        const dx = cursorX - item.calc.bbox.minX;
+        const dx = cursorX + extraLeft - item.calc.bbox.minX;
         const dy =
           side === 'top-to-bottom'
-            ? uh + MM_V_GAP - item.calc.bbox.minY
+            ? uh + MM_V_GAP + extraTitleTop - item.calc.bbox.minY
             : -MM_V_GAP - item.calc.bbox.maxY;
         placed.push({ ...item, dx, dy });
-        cursorX += boxW + MM_SIBLING_H_GAP;
+        cursorX += extraLeft + boxW + extraRight + MM_SIBLING_H_GAP;
       }
       return placed;
     };
@@ -2564,21 +2614,27 @@ export function addBoundaryToMindMapDocument(
     },
   };
 
+  const nextDoc: MindMapDocument = {
+    ...doc,
+    boundaries: [...doc.boundaries, newBoundary],
+  };
   return {
     boundaryId,
-    doc: {
-      ...doc,
-      boundaries: [...doc.boundaries, newBoundary],
-    },
+    doc: nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc,
   };
 }
 
 export function updateBoundaryInMindMapDocument(
   doc: MindMapDocument,
   boundaryId: string,
-  patch: { title?: string; style?: Partial<NodeStyle> }
+  patch: {
+    title?: string;
+    titleStyle?: { backgroundColor?: string; color?: string };
+    style?: Partial<NodeStyle>;
+  }
 ): MindMapDocument {
   let changed = false;
+  let titleChanged = false;
   const nextBoundaries = doc.boundaries.map((b) => {
     if (b.id !== boundaryId) return b;
     changed = true;
@@ -2589,13 +2645,23 @@ export function updateBoundaryInMindMapDocument(
         : hasTitlePatch
         ? undefined
         : b.title;
+    if (hasTitlePatch && normalizedTitle !== b.title) {
+      titleChanged = true;
+    }
     return {
       ...b,
       title: normalizedTitle,
+      titleStyle: patch.titleStyle
+        ? { ...b.titleStyle, ...patch.titleStyle }
+        : b.titleStyle,
       style: patch.style ? { ...b.style, ...patch.style } : b.style,
     };
   });
-  return changed ? { ...doc, boundaries: nextBoundaries } : doc;
+  if (!changed) return doc;
+  const nextDoc = { ...doc, boundaries: nextBoundaries };
+  return titleChanged && nextDoc.autoLayout
+    ? layoutMindMapDocument(nextDoc)
+    : nextDoc;
 }
 
 /**
@@ -2716,7 +2782,8 @@ export function updateBoundarySpanInMindMapDocument(
   const nextBoundaries = doc.boundaries.map((b) =>
     b.id === boundaryId ? { ...b, siblingIds: nextSiblingIds } : b
   );
-  return { ...doc, boundaries: nextBoundaries };
+  const nextDoc = { ...doc, boundaries: nextBoundaries };
+  return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
 }
 
 export interface MindMapEdgePathGeometry {

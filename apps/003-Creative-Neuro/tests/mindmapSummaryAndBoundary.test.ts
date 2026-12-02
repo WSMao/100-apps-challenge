@@ -213,7 +213,19 @@ describe('Ticket #66: Summary Brackets & Independent Boundary Objects in MindMap
       width: bndBounds1.width,
       height: cNode.position.y + (cNode.height ?? 48) - bndBounds1.y,
     });
+    store.updateMindMapBoundary([mmId], bndId, {
+      title: 'Phase 2',
+      titleStyle: { backgroundColor: '#1e293b', color: '#f8fafc' },
+    });
     doc = useProjectStore.getState().nodes[mmId].data.mindmap!;
     expect(doc.boundaries[0].siblingIds).toEqual([a, c]);
+    expect(doc.boundaries[0].titleStyle).toEqual({
+      backgroundColor: '#1e293b',
+      color: '#f8fafc',
+    });
+    // Sibling D (right below C which is inside Boundary with title) must have extra spacing >= 36px
+    const cAfterBnd = doc.nodes.find((n) => n.id === c)!;
+    const dAfterBnd = doc.nodes.find((n) => n.id === d)!;
+    expect(dAfterBnd.position.y - (cAfterBnd.position.y + (cAfterBnd.height ?? 48))).toBeGreaterThanOrEqual(36);
   });
 });

@@ -481,7 +481,11 @@ export const createMindMapSlice = (
     updateMindMapBoundary: (
       mindmapPath: string[],
       boundaryId: string,
-      patch: { title?: string; style?: Partial<NodeStyle> }
+      patch: {
+        title?: string;
+        titleStyle?: { backgroundColor?: string; color?: string };
+        style?: Partial<NodeStyle>;
+      }
     ) => {
       updateMindMapDocument(mindmapPath, (doc) =>
         updateBoundaryInMindMapDocument(doc, boundaryId, patch)

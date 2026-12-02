@@ -274,7 +274,11 @@ export interface ProjectActions {
   updateMindMapBoundary: (
     mindmapPath: string[],
     boundaryId: string,
-    patch: { title?: string; style?: Partial<NodeStyle> }
+    patch: {
+      title?: string;
+      titleStyle?: { backgroundColor?: string; color?: string };
+      style?: Partial<NodeStyle>;
+    }
   ) => void;
   importMermaidIntoMindMap: (
     mindmapPath: string[],
