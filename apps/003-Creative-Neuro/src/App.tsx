@@ -170,7 +170,7 @@ export default function App() {
               data-testid="tool-feedback-toast"
               role="status"
               aria-live="polite"
-              className={`pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3.5 py-1.5 rounded-full border backdrop-blur-md text-xs font-semibold shadow-lg transition-all ${
+              className={`pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-[1000050] flex items-center gap-2 px-3.5 py-1.5 rounded-full border backdrop-blur-md text-xs font-semibold shadow-lg transition-all ${
                 isDark
                   ? 'bg-slate-900/95 border-indigo-500/40 text-indigo-300 shadow-black/50'
                   : 'bg-white/95 border-indigo-200 text-indigo-700 shadow-slate-300/40'

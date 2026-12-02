@@ -56,6 +56,7 @@ export default defineConfig({
       'tests/shapeConnectorUx.test.ts',
       'tests/lineShapeObject.test.ts',
       'tests/unifiedTextStyle.test.ts',
+      'tests/mindmapShortcutsAndMenu.test.ts',
     ],
   },
 });
