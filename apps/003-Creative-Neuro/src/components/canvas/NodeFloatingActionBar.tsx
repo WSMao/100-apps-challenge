@@ -113,6 +113,7 @@ export interface TextStylePaletteProps {
   isDark: boolean;
   onApplyStyle: (patch: Partial<NodeStyle>) => void;
   onClose: () => void;
+  embedded?: boolean;
 }
 
 export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
@@ -123,6 +124,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
   isDark,
   onApplyStyle,
   onClose,
+  embedded = false,
 }) => {
   const [fontSizeDraft, setFontSizeDraft] = useState(String(fontSize));
 
@@ -143,9 +145,13 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
 
   return (
     <div
-      className={`absolute top-full left-0 mt-1 p-2 w-52 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
-        isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
-      }`}
+      className={
+        embedded
+          ? 'flex flex-col gap-2'
+          : `absolute top-full left-0 mt-1 p-2 w-52 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+            }`
+      }
       data-testid="style-text-palette"
     >
       {/* Preset Text Color Swatches + Custom Color Picker */}

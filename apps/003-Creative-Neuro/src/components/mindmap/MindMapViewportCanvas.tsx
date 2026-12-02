@@ -38,8 +38,10 @@ import {
 import {
   DistributeHorizontalIcon,
   DistributeVerticalIcon,
+  TextStylePalette,
 } from '../canvas/NodeFloatingActionBar.tsx';
 import {
+  clampFontSize,
   resolveNodeStyle,
   verticalAlignToFlex,
 } from '../canvas/nodes/nodeStyleUtils.ts';
@@ -51,9 +53,11 @@ import type {
   NeuroEdge,
   NeuroNode,
   NeuroNodeData,
+  NodeStyle,
   Point,
   ShapeType,
 } from '../../types/index.ts';
+import type { ActiveMindMapSelection } from '../../store/slices/types.ts';
 import {
   clientPointToMindMapWorld,
   commitMindMapDragDrop,
@@ -411,6 +415,26 @@ export function computeMindMapActionBarPosition(
   return { left, top };
 }
 
+/**
+ * Builds an inner-node data patch from a TextStylePalette change, clamping fontSize
+ * and recording `'color'` in `mindMapStyleOverrides` so theme switches preserve custom text color.
+ */
+export function buildMindMapInnerTextStylePatch(
+  existingOverrides: string[] | undefined,
+  patch: Partial<NodeStyle>
+): Partial<NeuroNodeData> {
+  const next: Partial<NeuroNodeData> = { ...patch };
+  if (patch.fontSize !== undefined) {
+    next.fontSize = clampFontSize(patch.fontSize, 14);
+  }
+  if (patch.color !== undefined) {
+    next.mindMapStyleOverrides = Array.from(
+      new Set([...(existingOverrides || []), 'color'])
+    );
+  }
+  return next;
+}
+
 export interface MindMapViewportCanvasProps {
   mindmapPath: string[];
   doc: MindMapDocument;
@@ -419,6 +443,7 @@ export interface MindMapViewportCanvasProps {
   isDark: boolean;
   isFocusedModal?: boolean;
   isOuterSelected?: boolean;
+  activeSelection?: ActiveMindMapSelection | null;
   onRequestFocusMindMap?: (path: string[]) => void;
   className?: string;
   children?: React.ReactNode;
@@ -432,6 +457,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   isDark,
   isFocusedModal = false,
   isOuterSelected = false,
+  activeSelection: activeSelectionProp,
   onRequestFocusMindMap,
   className = '',
   children,
@@ -447,7 +473,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const focusMainRootInMindMap = useProjectStore((s) => s.focusMainRootInMindMap);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
   const setSelectedEdges = useProjectStore((s) => s.setSelectedEdges);
-  const activeMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
+  const storeActiveMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
+  const activeMindMapSelection =
+    activeSelectionProp !== undefined ? activeSelectionProp : storeActiveMindMapSelection;
   const setActiveMindMapSelection = useProjectStore((s) => s.setActiveMindMapSelection);
   const setFocusedNestedDiagramTarget = useProjectStore(
     (s) => s.setFocusedNestedDiagramTarget
@@ -487,6 +515,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [showShapeMenu, setShowShapeMenu] = useState(false);
   const [showConnectorMenu, setShowConnectorMenu] = useState(false);
   const [showInnerShapePicker, setShowInnerShapePicker] = useState(false);
+  const [showInnerTextStyleMenu, setShowInnerTextStyleMenu] = useState(false);
   const [showInnerAlignMenu, setShowInnerAlignMenu] = useState(false);
   const [showBoundaryTitleStyleMenu, setShowBoundaryTitleStyleMenu] = useState(false);
   const [replaceImageTargetId, setReplaceImageTargetId] = useState<string | null>(null);
@@ -2505,20 +2534,37 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           const borderColor = isBndSelected
             ? '#06b6d4'
             : bnd.style?.borderColor || '#6366f1';
-          if (editingBoundaryId !== bnd.id && !bnd.title) return null;
+          const isEditingBnd =
+            editingBoundaryId === bnd.id || activeSelectionProp?.editingItemId === bnd.id;
+          if (!isEditingBnd && !bnd.title) return null;
+          const bndTitleFontSize = bnd.titleStyle?.fontSize ?? 11;
+          const bndTitleColor = bnd.titleStyle?.color || bnd.style?.color || borderColor;
+          const bndTitleTextAlign = bnd.titleStyle?.textAlign ?? 'left';
+          const bndTitleVerticalAlign = bnd.titleStyle?.verticalAlign ?? 'middle';
+          const bndTitleHeight = Math.max(24, bndTitleFontSize + 10);
           return (
             <div
               key={`bnd-title-${bnd.id}`}
               style={{
-                transform: `translate(${displayBndRect.x + 8}px, ${displayBndRect.y - 26}px)`,
-                zIndex: editingBoundaryId === bnd.id ? 30 : 25,
+                transform: `translate(${displayBndRect.x + 8}px, ${displayBndRect.y - bndTitleHeight - 2}px)`,
+                width: `${Math.max(144, displayBndRect.width - 16)}px`,
+                minHeight: `${bndTitleHeight}px`,
+                display: 'flex',
+                alignItems: verticalAlignToFlex(bndTitleVerticalAlign),
+                justifyContent:
+                  bndTitleTextAlign === 'center'
+                    ? 'center'
+                    : bndTitleTextAlign === 'right'
+                    ? 'flex-end'
+                    : 'flex-start',
+                zIndex: isEditingBnd ? 30 : 25,
               }}
-              className="absolute top-0 left-0 pointer-events-auto"
+              className="absolute top-0 left-0 pointer-events-none"
             >
-              {editingBoundaryId === bnd.id ? (
+              {isEditingBnd ? (
                 <input
                   autoFocus
-                  value={editingBoundaryDraft}
+                  value={editingBoundaryId === bnd.id ? editingBoundaryDraft : bnd.title || ''}
                   onChange={(e) => setEditingBoundaryDraft(e.target.value)}
                   onMouseDown={(e) => e.stopPropagation()}
                   onBlur={() => {
@@ -2539,18 +2585,25 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }}
                   placeholder="Boundary title..."
                   data-testid={`mindmap-boundary-title-input-${bnd.id}`}
-                  className={`px-1.5 py-0.5 rounded text-[11px] font-semibold border border-cyan-500 outline-none w-36 backdrop-blur-[2px] shadow-sm ${
+                  style={{
+                    fontSize: `${bndTitleFontSize}px`,
+                    color: bndTitleColor,
+                    textAlign: bndTitleTextAlign,
+                  }}
+                  className={`pointer-events-auto px-1.5 py-0.5 rounded font-semibold border border-cyan-500 outline-none w-36 backdrop-blur-[2px] shadow-sm ${
                     isDark
-                      ? 'bg-slate-900/55 text-slate-100 placeholder:text-slate-400 caret-cyan-400'
-                      : 'bg-white/75 text-slate-900 placeholder:text-slate-500 caret-cyan-600'
+                      ? 'bg-slate-900/55 placeholder:text-slate-400 caret-cyan-400'
+                      : 'bg-white/75 placeholder:text-slate-500 caret-cyan-600'
                   }`}
                 />
               ) : (
                 <span
                   data-testid={`mindmap-boundary-title-${bnd.id}`}
                   style={{
-                    color: bnd.titleStyle?.color || bnd.style?.color || borderColor,
+                    color: bndTitleColor,
                     backgroundColor: bnd.titleStyle?.backgroundColor || 'transparent',
+                    fontSize: `${bndTitleFontSize}px`,
+                    textAlign: bndTitleTextAlign,
                   }}
                   onDoubleClick={(e) => {
                     if (doc.mode === 'reading') return;
@@ -2558,7 +2611,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     setEditingBoundaryId(bnd.id);
                     setEditingBoundaryDraft(bnd.title || '');
                   }}
-                  className="inline-block px-1.5 py-0.5 rounded text-[11px] font-semibold whitespace-nowrap cursor-text"
+                  className="pointer-events-auto inline-block px-1.5 py-0.5 rounded font-semibold whitespace-nowrap cursor-text"
                 >
                   {bnd.title}
                 </span>
@@ -2788,7 +2841,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               ? '4px'
               : '10px';
 
-          const isEditingThis = allowInlineEditHere && editingInnerId === n.id;
+          const isEditingThis =
+            allowInlineEditHere &&
+            (editingInnerId === n.id || activeSelectionProp?.editingItemId === n.id);
           const isSingleInnerSelected =
             allowInlineEditHere &&
             doc.mode !== 'reading' &&
@@ -2797,6 +2852,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             isInnerSelected &&
             activeMindMapSelection?.nodeIds.length === 1;
           const shouldRenderInnerInput = isEditingThis || isSingleInnerSelected;
+          const resolvedInnerStyle = resolveNodeStyle(n.data, {
+            fontSize: n.data.isSummaryNode ? 13 : 14,
+            textAlign: isText ? 'left' : 'center',
+            verticalAlign: 'middle',
+          });
 
           return (
             <div
@@ -2832,12 +2892,13 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   isCustomSvgShape || isDiagram ? 0 : `${strokeWidth}px`,
                 borderStyle,
                 color: textColor,
-                fontSize: `${n.data.fontSize ?? 14}px`,
+                fontSize: `${resolvedInnerStyle.fontSize}px`,
                 fontWeight: n.data.fontWeight ?? 'normal',
                 borderRadius,
+                alignItems: verticalAlignToFlex(resolvedInnerStyle.verticalAlign),
                 zIndex: isInnerSelected ? 15 : 4,
               }}
-              className={`group/mmnode absolute top-0 left-0 flex items-center justify-center transition-shadow ${
+              className={`group/mmnode absolute top-0 left-0 flex justify-center transition-shadow ${
                 doc.mode === 'reading' ? '' : 'cursor-pointer'
               } ${
                 isInnerSelected
@@ -2958,17 +3019,24 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                       }
                     }}
                     data-testid={`mindmap-inner-edit-input-${n.id}`}
+                    style={
+                      isEditingThis
+                        ? {
+                            textAlign: resolvedInnerStyle.textAlign,
+                            color: textColor,
+                            fontSize: `${resolvedInnerStyle.fontSize}px`,
+                          }
+                        : undefined
+                    }
                     className={
                       isEditingThis
-                        ? `relative z-10 w-full text-center bg-transparent outline-none border-b border-cyan-400 ${
-                            isDark ? 'text-white' : 'text-slate-900'
-                          }`
+                        ? 'relative z-10 w-full bg-transparent outline-none border-b border-cyan-400'
                         : 'absolute inset-0 w-full h-full opacity-0 pointer-events-none bg-transparent outline-none'
                     }
                   />
                   {!isEditingThis && (
                     <span
-                      style={{ textAlign: n.data.textAlign || (isText ? 'left' : 'center') }}
+                      style={{ textAlign: resolvedInnerStyle.textAlign }}
                       className="relative z-10 truncate w-full pointer-events-none"
                     >
                       {n.data.label || ''}
@@ -2977,7 +3045,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 </>
               ) : (
                 <span
-                  style={{ textAlign: n.data.textAlign || (isText ? 'left' : 'center') }}
+                  style={{ textAlign: resolvedInnerStyle.textAlign }}
                   className="relative z-10 truncate w-full pointer-events-none"
                 >
                   {n.data.label || ''}
@@ -3928,7 +3996,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 </button>
                 {showBoundaryTitleStyleMenu && (
                   <div
-                    className={`absolute left-0 top-full mt-1.5 p-2 rounded-xl border shadow-2xl w-[164px] z-50 space-y-2 ${
+                    className={`absolute left-0 top-full mt-1.5 p-2 rounded-xl border shadow-2xl w-56 z-50 space-y-2 ${
                       isDark
                         ? 'bg-slate-900 border-slate-700 text-slate-200'
                         : 'bg-white border-slate-200 text-slate-800'
@@ -3966,33 +4034,36 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                         />
                       ))}
                     </div>
-                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Title Text Color
-                    </div>
-                    <div className="grid grid-cols-5 gap-1">
-                      {[
-                        { label: 'Dark', value: '#0f172a' },
-                        { label: 'Light', value: '#f8fafc' },
-                        { label: 'Indigo', value: '#6366f1' },
-                        { label: 'Cyan', value: '#06b6d4' },
-                        { label: 'Emerald', value: '#10b981' },
-                        { label: 'Amber', value: '#f59e0b' },
-                        { label: 'Rose', value: '#f43f5e' },
-                      ].map((sw) => (
-                        <button
-                          key={sw.label}
-                          type="button"
-                          title={`Title Color: ${sw.label}`}
-                          data-testid={`mindmap-boundary-title-color-${sw.label}`}
-                          onClick={() =>
-                            updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
-                              titleStyle: { color: sw.value },
-                            })
-                          }
-                          style={{ backgroundColor: sw.value }}
-                          className="w-5 h-5 rounded-full border border-slate-400/50 cursor-pointer hover:scale-110 transition"
-                        />
-                      ))}
+                    <div className="pt-1 border-t border-slate-700/30 space-y-1.5">
+                      <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                        Title Text Style
+                      </div>
+                      <TextStylePalette
+                        embedded
+                        color={
+                          selectedSingleBoundary.titleStyle?.color ||
+                          selectedSingleBoundary.style?.color ||
+                          selectedSingleBoundary.style?.borderColor ||
+                          '#6366f1'
+                        }
+                        fontSize={selectedSingleBoundary.titleStyle?.fontSize ?? 11}
+                        textAlign={selectedSingleBoundary.titleStyle?.textAlign ?? 'left'}
+                        verticalAlign={selectedSingleBoundary.titleStyle?.verticalAlign ?? 'middle'}
+                        isDark={isDark}
+                        onApplyStyle={(patch) =>
+                          updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
+                            titleStyle: {
+                              ...(patch.color !== undefined ? { color: patch.color } : {}),
+                              ...(patch.fontSize !== undefined ? { fontSize: patch.fontSize } : {}),
+                              ...(patch.textAlign !== undefined ? { textAlign: patch.textAlign } : {}),
+                              ...(patch.verticalAlign !== undefined
+                                ? { verticalAlign: patch.verticalAlign }
+                                : {}),
+                            },
+                          })
+                        }
+                        onClose={() => setShowBoundaryTitleStyleMenu(false)}
+                      />
                     </div>
                   </div>
                 )}
@@ -4099,53 +4170,77 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   )}
                 </div>
               )}
-              {(selectedSingleNode.type === 'shape' || selectedSingleNode.type === 'text') && (
-                <>
-                  <button
-                    type="button"
-                    title="Decrease Font Size"
-                    onClick={() =>
-                      updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
-                        data: { fontSize: Math.max(10, (selectedSingleNode.data.fontSize ?? 14) - 2) },
-                      })
-                    }
-                    className="px-1 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
-                  >
-                    A-
-                  </button>
-                  <button
-                    type="button"
-                    title="Increase Font Size"
-                    onClick={() =>
-                      updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
-                        data: { fontSize: Math.min(28, (selectedSingleNode.data.fontSize ?? 14) + 2) },
-                      })
-                    }
-                    className="px-1 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
-                  >
-                    A+
-                  </button>
-                  <button
-                    type="button"
-                    title="Toggle Dashed Border"
-                    onClick={() =>
-                      updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
-                        data: {
-                          borderStyle:
-                            selectedSingleNode.data.borderStyle === 'dashed' ? 'solid' : 'dashed',
-                        },
-                      })
-                    }
-                    className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
-                      selectedSingleNode.data.borderStyle === 'dashed'
-                        ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
-                        : 'hover:bg-slate-500/20'
-                    }`}
-                  >
-                    Dash
-                  </button>
-                </>
-              )}
+              {(selectedSingleNode.type === 'shape' || selectedSingleNode.type === 'text') && (() => {
+                const singleNodeResolved = resolveNodeStyle(selectedSingleNode.data, {
+                  fontSize: selectedSingleNode.data.isSummaryNode ? 13 : 14,
+                  textAlign: selectedSingleNode.type === 'text' ? 'left' : 'center',
+                  verticalAlign: 'middle',
+                });
+                const singleNodeTextColor =
+                  selectedSingleNode.data.color || (isDark ? '#f8fafc' : '#0f172a');
+                return (
+                  <>
+                    <div className="relative" data-mindmap-transient="true">
+                      <button
+                        type="button"
+                        title="Text Style"
+                        data-testid="mindmap-inner-style-text"
+                        onClick={() => setShowInnerTextStyleMenu((v) => !v)}
+                        className={`p-1 rounded flex items-center gap-1 cursor-pointer transition ${
+                          showInnerTextStyleMenu
+                            ? 'bg-cyan-500/20 text-cyan-400'
+                            : isDark
+                            ? 'hover:bg-slate-800 text-slate-300'
+                            : 'hover:bg-slate-100 text-slate-700'
+                        }`}
+                      >
+                        <Type className="w-3.5 h-3.5" />
+                        <span
+                          className="w-2.5 h-1 rounded-full"
+                          style={{ backgroundColor: singleNodeTextColor }}
+                        />
+                      </button>
+                      {showInnerTextStyleMenu && (
+                        <TextStylePalette
+                          color={singleNodeTextColor}
+                          fontSize={singleNodeResolved.fontSize}
+                          textAlign={singleNodeResolved.textAlign}
+                          verticalAlign={singleNodeResolved.verticalAlign}
+                          isDark={isDark}
+                          onApplyStyle={(patch) =>
+                            updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                              data: buildMindMapInnerTextStylePatch(
+                                selectedSingleNode.data.mindMapStyleOverrides,
+                                patch
+                              ),
+                            })
+                          }
+                          onClose={() => setShowInnerTextStyleMenu(false)}
+                        />
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      title="Toggle Dashed Border"
+                      onClick={() =>
+                        updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
+                          data: {
+                            borderStyle:
+                              selectedSingleNode.data.borderStyle === 'dashed' ? 'solid' : 'dashed',
+                          },
+                        })
+                      }
+                      className={`px-1.5 py-0.5 rounded text-[10px] cursor-pointer ${
+                        selectedSingleNode.data.borderStyle === 'dashed'
+                          ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                          : 'hover:bg-slate-500/20'
+                      }`}
+                    >
+                      Dash
+                    </button>
+                  </>
+                );
+              })()}
               <button
                 type="button"
                 title={selectedSingleNode.locked || selectedSingleNode.data.locked ? 'Unlock Node' : 'Lock Node'}
