@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useEdges, useReactFlow } from '@xyflow/react';
 import {
   Spline,
@@ -8,9 +8,21 @@ import {
   ArrowLeftRight,
   Trash2,
   GitCommit,
+  Type,
+  ArrowUp,
+  ArrowDown,
+  AlignCenterHorizontal,
 } from 'lucide-react';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
-import type { EdgeRoutingType, NeuroEdge, NeuroEdgeData } from '../../../types/index.ts';
+import type {
+  ConnectorLabelPlacement,
+  EdgeRoutingType,
+  NeuroEdge,
+  NeuroEdgeData,
+  NodeStyle,
+} from '../../../types/index.ts';
+import { TextStylePalette } from '../NodeFloatingActionBar.tsx';
+import { clampFontSize } from '../nodes/nodeStyleUtils.ts';
 
 export interface EdgeFloatingActionBarProps {
   edgeId?: string;
@@ -46,6 +58,8 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
       .filter((e): e is NeuroEdge => Boolean(e));
   }, [targetIds, edges, isStoreEdge, rfEdges]);
 
+  const [showLabelStylePalette, setShowLabelStylePalette] = useState(false);
+
   if (targetEdges.length === 0) return null;
 
   const isDark = themeMode === 'dark';
@@ -62,6 +76,13 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
   const currentColor = data.color || '#64748b';
   const currentArrowStart = Boolean(data.arrowStart);
   const currentArrowEnd = data.arrowEnd !== false;
+  const currentLabelPlacement: ConnectorLabelPlacement = data.labelPlacement || 'on-line';
+  const currentLabelStyle: NodeStyle = data.labelStyle || {};
+  const labelFontSize = clampFontSize(currentLabelStyle.fontSize ?? 11, 11);
+  const labelTextColor = currentLabelStyle.color || (isDark ? '#e2e8f0' : '#1e293b');
+  const labelTextAlign = currentLabelStyle.textAlign || 'center';
+  const labelVerticalAlign = currentLabelStyle.verticalAlign || 'middle';
+  const labelBgColor = currentLabelStyle.backgroundColor || '';
 
   const STROKE_WIDTH_OPTIONS = [
     { value: 1.5, label: '細', title: 'Thin (1.5px)', testId: 'edge-width-thin' },
@@ -333,6 +354,147 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
         >
           <Minus className="w-3.5 h-3.5" />
         </button>
+      </div>
+
+      <div className={`w-[1px] h-3.5 mx-0.5 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />
+
+      {/* 3.5 Connector Label Placement (Above / On-Line / Below) & Text Style */}
+      <div className="relative flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => handleUpdate({ labelPlacement: 'above' })}
+          title="Label Above Line"
+          className={`p-1 rounded transition cursor-pointer ${
+            currentLabelPlacement === 'above'
+              ? 'bg-indigo-500/20 text-indigo-400 font-bold'
+              : isDark
+              ? 'hover:bg-slate-800 text-slate-400'
+              : 'hover:bg-slate-100 text-slate-600'
+          }`}
+          data-testid="edge-label-placement-above"
+        >
+          <ArrowUp className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleUpdate({ labelPlacement: 'on-line' })}
+          title="Label On-Line (Mask Stroke)"
+          className={`p-1 rounded transition cursor-pointer ${
+            currentLabelPlacement === 'on-line'
+              ? 'bg-indigo-500/20 text-indigo-400 font-bold'
+              : isDark
+              ? 'hover:bg-slate-800 text-slate-400'
+              : 'hover:bg-slate-100 text-slate-600'
+          }`}
+          data-testid="edge-label-placement-on-line"
+        >
+          <AlignCenterHorizontal className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => handleUpdate({ labelPlacement: 'below' })}
+          title="Label Below Line"
+          className={`p-1 rounded transition cursor-pointer ${
+            currentLabelPlacement === 'below'
+              ? 'bg-indigo-500/20 text-indigo-400 font-bold'
+              : isDark
+              ? 'hover:bg-slate-800 text-slate-400'
+              : 'hover:bg-slate-100 text-slate-600'
+          }`}
+          data-testid="edge-label-placement-below"
+        >
+          <ArrowDown className="w-3.5 h-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setShowLabelStylePalette((v) => !v)}
+          title="Label Text Style"
+          className={`p-1 rounded transition cursor-pointer ${
+            showLabelStylePalette
+              ? 'bg-cyan-500/20 text-cyan-400 font-bold'
+              : isDark
+              ? 'hover:bg-slate-800 text-slate-400'
+              : 'hover:bg-slate-100 text-slate-600'
+          }`}
+          data-testid="edge-label-style-btn"
+        >
+          <Type className="w-3.5 h-3.5" />
+        </button>
+
+        {showLabelStylePalette && (
+          <div
+            className={`absolute top-full right-0 mt-1 p-2.5 w-56 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+            }`}
+            data-testid="edge-label-style-popover"
+          >
+            <TextStylePalette
+              color={labelTextColor}
+              fontSize={labelFontSize}
+              textAlign={labelTextAlign}
+              verticalAlign={labelVerticalAlign}
+              isDark={isDark}
+              embedded={true}
+              onApplyStyle={(patch) =>
+                handleUpdate({
+                  labelStyle: {
+                    ...currentLabelStyle,
+                    ...patch,
+                  },
+                })
+              }
+              onClose={() => setShowLabelStylePalette(false)}
+            />
+            <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-slate-700/30 text-[10px]">
+              <span className={isDark ? 'text-slate-300' : 'text-slate-600'}>Label BG</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdate({
+                      labelStyle: {
+                        ...currentLabelStyle,
+                        backgroundColor: undefined,
+                      },
+                    })
+                  }
+                  className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer ${
+                    !labelBgColor
+                      ? 'border-cyan-400 text-cyan-400'
+                      : isDark
+                      ? 'border-slate-700 text-slate-400'
+                      : 'border-slate-300 text-slate-600'
+                  }`}
+                  data-testid="edge-label-bg-auto"
+                >
+                  Auto
+                </button>
+                <input
+                  type="color"
+                  aria-label="Label Background Color"
+                  data-testid="edge-label-bg-custom"
+                  value={
+                    /^#[0-9a-fA-F]{6}$/.test(labelBgColor)
+                      ? labelBgColor
+                      : isDark
+                      ? '#0f172a'
+                      : '#ffffff'
+                  }
+                  onChange={(e) =>
+                    handleUpdate({
+                      labelStyle: {
+                        ...currentLabelStyle,
+                        backgroundColor: e.target.value,
+                      },
+                    })
+                  }
+                  className="w-7 h-5 p-0 border border-slate-400/50 rounded bg-transparent cursor-pointer"
+                />
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className={`w-[1px] h-3.5 mx-0.5 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />

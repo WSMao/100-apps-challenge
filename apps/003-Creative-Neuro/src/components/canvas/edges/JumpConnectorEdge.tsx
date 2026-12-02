@@ -10,7 +10,7 @@
  * - Selection highlighting and custom styling
  */
 
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -23,10 +23,17 @@ import {
   getBezierPath,
   getStraightPath,
 } from '@xyflow/react';
-import type { NeuroEdge, Point } from '../../../types/index.ts';
+import type {
+  ConnectorLabelPlacement,
+  NeuroEdge,
+  NodeStyle,
+  Point,
+} from '../../../types/index.ts';
 import {
   GraphRoutingEngine,
   computeSmartLabelPosition,
+  computeLabelPositionWithPlacement,
+  projectPointOntoPolyline,
   sampleEdgePolyline,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
@@ -35,9 +42,164 @@ import {
   type HandleSide,
 } from '../../../engine/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
+import { clampFontSize, verticalAlignToFlex } from '../nodes/nodeStyleUtils.ts';
 import { EdgeFloatingActionBar } from './EdgeFloatingActionBar.tsx';
 
 export type { JumpArcData };
+
+export interface ConnectorLabelOverlayProps {
+  edgeId: string;
+  label: string;
+  x: number;
+  y: number;
+  placement: ConnectorLabelPlacement;
+  labelStyle?: NodeStyle;
+  isDark: boolean;
+  isEditing: boolean;
+  isDragging?: boolean;
+  onStartEdit: () => void;
+  onCommitEdit: (nextLabel: string) => void;
+  onCancelEdit: () => void;
+  onSelectEdge: (e: React.MouseEvent) => void;
+  onMouseDownDrag: (e: React.MouseEvent) => void;
+}
+
+export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
+  edgeId,
+  label,
+  x,
+  y,
+  placement,
+  labelStyle = {},
+  isDark,
+  isEditing,
+  isDragging = false,
+  onStartEdit,
+  onCommitEdit,
+  onCancelEdit,
+  onSelectEdge,
+  onMouseDownDrag,
+}) => {
+  const [draft, setDraft] = useState(label);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (isEditing) {
+      setDraft(label);
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+    }
+  }, [isEditing, label]);
+
+  const isMasked = placement === 'on-line';
+  const fontSize = clampFontSize(labelStyle.fontSize ?? 11, 11);
+  const color = labelStyle.color || (isDark ? '#e2e8f0' : '#1e293b');
+  const defaultMaskBg = isDark ? '#0f172a' : '#f8fafc';
+  const backgroundColor =
+    labelStyle.backgroundColor || (isMasked ? defaultMaskBg : 'transparent');
+  const textAlign = labelStyle.textAlign || 'center';
+  const verticalAlign = labelStyle.verticalAlign || 'middle';
+
+  if (isEditing) {
+    return (
+      <div
+        style={{
+          position: 'absolute',
+          transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+          pointerEvents: 'all',
+          zIndex: 100000,
+        }}
+        onClick={(e) => e.stopPropagation()}
+        onMouseDown={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          value={draft}
+          placeholder="Label..."
+          data-testid={`edge-label-input-${edgeId}`}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={() => onCommitEdit(draft)}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              onCommitEdit(draft);
+            } else if (e.key === 'Escape') {
+              e.preventDefault();
+              onCancelEdit();
+            }
+          }}
+          style={{
+            fontSize: `${fontSize}px`,
+            color,
+            backgroundColor: labelStyle.backgroundColor || defaultMaskBg,
+            textAlign,
+          }}
+          className={`px-2 py-0.5 rounded border outline-none min-w-[80px] max-w-[260px] shadow-md ${
+            isDark ? 'border-cyan-400' : 'border-indigo-500'
+          }`}
+        />
+      </div>
+    );
+  }
+
+  if (!label) return null;
+
+  return (
+    <div
+      data-testid={`edge-label-${edgeId}`}
+      data-label-placement={placement}
+      data-label-masked={isMasked ? 'true' : 'false'}
+      style={{
+        position: 'absolute',
+        transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+        pointerEvents: 'all',
+        zIndex: 2000,
+        fontSize: `${fontSize}px`,
+        color,
+        backgroundColor,
+        textAlign,
+        display: 'flex',
+        alignItems: verticalAlignToFlex(verticalAlign),
+        justifyContent:
+          textAlign === 'left'
+            ? 'flex-start'
+            : textAlign === 'right'
+            ? 'flex-end'
+            : 'center',
+      }}
+      onMouseDown={(e) => {
+        e.stopPropagation();
+        onMouseDownDrag(e);
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelectEdge(e);
+      }}
+      onDoubleClick={(e) => {
+        e.stopPropagation();
+        onStartEdit();
+      }}
+      className={`nodrag nopan px-2 py-0.5 rounded font-medium select-none whitespace-pre-line max-w-[260px] leading-snug transition-colors ${
+        isDragging ? 'cursor-grabbing ring-2 ring-cyan-400' : 'cursor-grab'
+      } ${
+        isMasked
+          ? isDark
+            ? 'border border-slate-700/60 shadow-sm'
+            : 'border border-slate-300/70 shadow-sm'
+          : labelStyle.backgroundColor
+          ? 'shadow-sm'
+          : ''
+      }`}
+    >
+      {label}
+    </div>
+  );
+};
 
 export function JumpConnectorEdge({
   id,
@@ -61,8 +223,15 @@ export function JumpConnectorEdge({
   const isInStore = useProjectStore((s) => Boolean(s.edges[id]));
   const storeSelectedEdgeIds = useProjectStore((s) => s.selectedEdgeIds);
   const storeSelectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
+  const storeEditingEdgeId = useProjectStore((s) => s.editingEdgeId);
+  const setEditingEdgeId = useProjectStore((s) => s.setEditingEdgeId);
+  const updateEdgeData = useProjectStore((s) => s.updateEdgeData);
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
+
+  const [localIsEditing, setLocalIsEditing] = useState(false);
+  const [dragT, setDragT] = useState<number | null>(null);
+  const isEditing = isInStore ? storeEditingEdgeId === id : localIsEditing;
 
   const effectiveSelectedEdgeIds = isInStore
     ? storeSelectedEdgeIds
@@ -152,36 +321,14 @@ export function JumpConnectorEdge({
   };
 
   // Compute edge path according to routingType
-  const { path: edgePath, labelX, labelY } = useMemo(() => {
+  const { path: edgePath, labelX, labelY, polyline } = useMemo(() => {
     const p1: Point = { x: sourceX, y: sourceY };
     const p2: Point = { x: targetX, y: targetY };
 
     // Smart label placement that avoids leaf nodes and other edge labels across all routing types
     let midX = (sourceX + targetX) / 2;
     let midY = (sourceY + targetY) / 2;
-
     const hasLabel = Boolean(label || data?.label);
-    if (hasLabel) {
-      const leafRects: LeafRect[] = [];
-      for (const n of allNodes) {
-        if (n.type === 'frame') continue;
-        const b = nodeMap.get(n.id);
-        if (b) {
-          leafRects.push({ x: b.x, y: b.y, w: b.width, h: b.height });
-        }
-      }
-
-      const labelPt = computeSmartLabelPosition({
-        p1,
-        p2,
-        edgeId: id,
-        allEdges,
-        leafRects,
-        getHandlePoint,
-      });
-      midX = labelPt.x;
-      midY = labelPt.y;
-    }
 
     const posToSide = (pos?: Position): HandleSide => {
       switch (pos) {
@@ -205,14 +352,60 @@ export function JumpConnectorEdge({
       return fallback;
     };
 
-    if (isJumpEnabled) {
-      const myPolyline = sampleEdgePolyline({
+    const myPolyline = sampleEdgePolyline({
+      p1,
+      p2,
+      sourceSide: posToSide(sourcePosition),
+      targetSide: posToSide(targetPosition),
+      routingType,
+    });
+
+    const effectiveT =
+      dragT !== null
+        ? dragT
+        : typeof data?.labelT === 'number'
+        ? Math.min(1, Math.max(0, data.labelT))
+        : 0.5;
+    const labelPlacement = data?.labelPlacement || 'on-line';
+    const labelFontSize = clampFontSize(data?.labelStyle?.fontSize ?? 11, 11);
+    const hasCustomLabelPos =
+      dragT !== null ||
+      typeof data?.labelT === 'number' ||
+      Boolean(data?.labelPlacement) ||
+      isEditing;
+
+    if (hasCustomLabelPos) {
+      const placed = computeLabelPositionWithPlacement(
+        myPolyline,
+        effectiveT,
+        labelPlacement,
+        16 + labelFontSize * 0.4
+      );
+      midX = placed.x;
+      midY = placed.y;
+    } else if (hasLabel) {
+      const leafRects: LeafRect[] = [];
+      for (const n of allNodes) {
+        if (n.type === 'frame') continue;
+        const b = nodeMap.get(n.id);
+        if (b) {
+          leafRects.push({ x: b.x, y: b.y, w: b.width, h: b.height });
+        }
+      }
+
+      const labelPt = computeSmartLabelPosition({
         p1,
         p2,
-        sourceSide: posToSide(sourcePosition),
-        targetSide: posToSide(targetPosition),
-        routingType,
+        edgeId: id,
+        allEdges,
+        leafRects,
+        getHandlePoint,
       });
+      midX = labelPt.x;
+      midY = labelPt.y;
+    }
+
+    if (isJumpEnabled) {
 
       const otherPolylines: Array<{ id: string; points: Point[] }> = [];
       for (const other of allEdges) {
@@ -247,6 +440,7 @@ export function JumpConnectorEdge({
           path: buildPolylineJumpSvgPath(myPolyline, segmentJumps),
           labelX: midX,
           labelY: midY,
+          polyline: myPolyline,
         };
       }
     }
@@ -262,7 +456,7 @@ export function JumpConnectorEdge({
         targetPosition,
         borderRadius: 4,
       });
-      return { path, labelX: midX, labelY: midY };
+      return { path, labelX: midX, labelY: midY, polyline: myPolyline };
     }
 
     // 2. Bezier (Curved Smooth Line)
@@ -275,7 +469,7 @@ export function JumpConnectorEdge({
         targetY,
         targetPosition,
       });
-      return { path, labelX: midX, labelY: midY };
+      return { path, labelX: midX, labelY: midY, polyline: myPolyline };
     }
 
     // 3. Straight Line
@@ -285,7 +479,7 @@ export function JumpConnectorEdge({
       targetX,
       targetY,
     });
-    return { path, labelX: midX, labelY: midY };
+    return { path, labelX: midX, labelY: midY, polyline: myPolyline };
   }, [
     id,
     sourceX,
@@ -299,6 +493,13 @@ export function JumpConnectorEdge({
     nodeMap,
     jumpRadius,
     isJumpEnabled,
+    dragT,
+    data?.labelT,
+    data?.labelPlacement,
+    data?.labelStyle?.fontSize,
+    isEditing,
+    label,
+    data?.label,
   ]);
 
   // Visual styling
@@ -326,7 +527,89 @@ export function JumpConnectorEdge({
     transition: 'stroke 0.2s, stroke-width 0.2s',
   };
 
-  const edgeLabel = label || data?.label;
+  const edgeLabel = (typeof data?.label === 'string' ? data.label : '') || (typeof label === 'string' ? label : '');
+
+  const commitEdgePatch = (patch: Partial<NonNullable<NeuroEdge['data']>>) => {
+    if (isInStore) {
+      updateEdgeData(id, patch);
+    } else {
+      rf.setEdges((eds) =>
+        eds.map((ed) =>
+          ed.id === id
+            ? {
+                ...ed,
+                data: {
+                  ...(ed.data || {}),
+                  ...patch,
+                },
+              }
+            : ed
+        )
+      );
+    }
+  };
+
+  const handleStartEdit = () => {
+    if (isInStore) {
+      setEditingEdgeId(id);
+    } else {
+      setLocalIsEditing(true);
+    }
+  };
+
+  const handleCommitEdit = (nextText: string) => {
+    const trimmed = nextText.trim();
+    commitEdgePatch({
+      label: trimmed || undefined,
+      ...(trimmed && typeof data?.labelT !== 'number' ? { labelT: 0.5 } : {}),
+      ...(trimmed && !data?.labelPlacement ? { labelPlacement: 'on-line' } : {}),
+    });
+    if (isInStore) {
+      setEditingEdgeId(null);
+    } else {
+      setLocalIsEditing(false);
+    }
+  };
+
+  const handleCancelEdit = () => {
+    if (isInStore) {
+      setEditingEdgeId(null);
+    } else {
+      setLocalIsEditing(false);
+    }
+  };
+
+  const handleLabelMouseDown = (e: React.MouseEvent) => {
+    if (e.button !== 0 || isEditing) return;
+    e.stopPropagation();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let hasDragged = false;
+    let latestT: number | null = null;
+
+    const handleMove = (ev: MouseEvent) => {
+      if (!hasDragged && Math.hypot(ev.clientX - startX, ev.clientY - startY) < 4) {
+        return;
+      }
+      hasDragged = true;
+      const flowPt = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+      const proj = projectPointOntoPolyline(polyline, flowPt);
+      latestT = proj.t;
+      setDragT(proj.t);
+    };
+
+    const handleUp = () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      if (hasDragged && latestT !== null) {
+        commitEdgePatch({ labelT: latestT });
+      }
+      setDragT(null);
+    };
+
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+  };
 
   // Resolved Arrow Markers with resilient SVG marker fallbacks
   const fallbackMarkerEndId = `neuro-marker-end-${id}`;
@@ -448,15 +731,22 @@ export function JumpConnectorEdge({
           </div>
         )}
 
-        {edgeLabel && (
-          <div
-            style={{
-              position: 'absolute',
-              transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
-              pointerEvents: 'all',
-            }}
-            onClick={(e) => {
-              e.stopPropagation();
+        {(edgeLabel || isEditing) && (
+          <ConnectorLabelOverlay
+            edgeId={id}
+            label={edgeLabel}
+            x={labelX}
+            y={labelY}
+            placement={data?.labelPlacement || 'on-line'}
+            labelStyle={data?.labelStyle}
+            isDark={isDark}
+            isEditing={isEditing}
+            isDragging={dragT !== null}
+            onStartEdit={handleStartEdit}
+            onCommitEdit={handleCommitEdit}
+            onCancelEdit={handleCancelEdit}
+            onMouseDownDrag={handleLabelMouseDown}
+            onSelectEdge={(e) => {
               const store = useProjectStore.getState();
               if (!store.edges[id]) {
                 const isMulti = e.metaKey || e.ctrlKey || e.shiftKey;
@@ -488,10 +778,7 @@ export function JumpConnectorEdge({
                 }
               }
             }}
-            className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-900/95 text-slate-200 border border-slate-700/80 shadow-md backdrop-blur select-none cursor-pointer hover:border-indigo-500 transition-colors whitespace-pre-line text-center max-w-[260px] leading-snug"
-          >
-            {edgeLabel}
-          </div>
+          />
         )}
       </EdgeLabelRenderer>
     </>

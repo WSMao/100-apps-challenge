@@ -305,8 +305,13 @@ export interface NeuroNodeData {
   [key: string]: unknown;
 }
 
+export type ConnectorLabelPlacement = 'on-line' | 'above' | 'below';
+
 export interface NeuroEdgeData {
   label?: string;
+  labelT?: number;
+  labelPlacement?: ConnectorLabelPlacement;
+  labelStyle?: NodeStyle;
   edgeKind?: MindMapEdgeKind;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
   routingType?: EdgeRoutingType;

@@ -588,6 +588,22 @@ export function CanvasContent() {
     [toolMode, selectionFilter.edge, selectedEdgeIds, setSelectedEdges, setSelectedNodes]
   );
 
+  // Double-Click Edge to create/edit attached Connector Label
+  const handleEdgeDoubleClick = useCallback(
+    (event: React.MouseEvent, edge: Edge) => {
+      event.stopPropagation();
+      if (toolMode === 'select' || toolMode === 'connect') {
+        if (toolMode === 'connect') {
+          useProjectStore.getState().resetConnector();
+        }
+        setSelectedEdges([edge.id]);
+        setSelectedNodes([]);
+        useProjectStore.getState().setEditingEdgeId(edge.id);
+      }
+    },
+    [toolMode, setSelectedEdges, setSelectedNodes]
+  );
+
   const handleSelectionChange = useCallback(
     ({ nodes: selNodes, edges: selEdges }: OnSelectionChangeParams) => {
       const storeState = storeApi.getState();
@@ -1170,6 +1186,7 @@ export function CanvasContent() {
         onNodeMouseEnter={handleNodeMouseEnter}
         onNodeMouseLeave={handleNodeMouseLeave}
         onEdgeClick={handleEdgeClick}
+        onEdgeDoubleClick={handleEdgeDoubleClick}
         onPaneContextMenu={handlePaneContextMenu}
         onNodeContextMenu={handleNodeContextMenu}
         onSelectionChange={handleSelectionChange}

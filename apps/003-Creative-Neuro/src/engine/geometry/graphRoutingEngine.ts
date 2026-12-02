@@ -9,7 +9,13 @@
  * 4. Smart Edge Label Positioning avoiding node and label collisions
  */
 
-import type { Point, NeuroNode, NeuroEdge, EdgeRoutingType } from '../../types/index.ts';
+import type {
+  Point,
+  NeuroNode,
+  NeuroEdge,
+  EdgeRoutingType,
+  ConnectorLabelPlacement,
+} from '../../types/index.ts';
 import { crossProduct2D } from './lineIntersection.ts';
 
 export interface BoundingRect {
@@ -917,6 +923,147 @@ export function buildPolylineJumpSvgPath(
   return pathD;
 }
 
+/**
+ * Evaluates a point and unit tangent along a polyline at normalized arc-length parameter `t` in [0, 1].
+ */
+export function evaluatePolylineAtT(
+  points: Point[],
+  t: number
+): { point: Point; tangent: Point } {
+  if (points.length === 0) {
+    return { point: { x: 0, y: 0 }, tangent: { x: 1, y: 0 } };
+  }
+  if (points.length === 1) {
+    return { point: { ...points[0] }, tangent: { x: 1, y: 0 } };
+  }
+
+  const clampedT = Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0.5;
+  const segLengths: number[] = [];
+  let totalLength = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+    segLengths.push(len);
+    totalLength += len;
+  }
+
+  if (totalLength < 1e-6) {
+    return { point: { ...points[0] }, tangent: { x: 1, y: 0 } };
+  }
+
+  const targetDist = clampedT * totalLength;
+  let accum = 0;
+  for (let i = 0; i < segLengths.length; i++) {
+    const segLen = segLengths[i];
+    const nextAccum = accum + segLen;
+    if (targetDist <= nextAccum || i === segLengths.length - 1) {
+      const localT = segLen > 1e-6 ? Math.min(1, Math.max(0, (targetDist - accum) / segLen)) : 0;
+      const a = points[i];
+      const b = points[i + 1];
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const tangent =
+        segLen > 1e-6 ? { x: dx / segLen, y: dy / segLen } : { x: 1, y: 0 };
+      return {
+        point: {
+          x: a.x + localT * dx,
+          y: a.y + localT * dy,
+        },
+        tangent,
+      };
+    }
+    accum = nextAccum;
+  }
+
+  const last = points[points.length - 1];
+  return { point: { ...last }, tangent: { x: 1, y: 0 } };
+}
+
+/**
+ * Projects an arbitrary canvas point onto the closest point on a polyline, returning clamped `t` in [0, 1].
+ */
+export function projectPointOntoPolyline(
+  points: Point[],
+  target: Point
+): { t: number; point: Point; distance: number } {
+  if (points.length === 0) {
+    return { t: 0.5, point: { x: 0, y: 0 }, distance: Infinity };
+  }
+  if (points.length === 1) {
+    const dist = Math.hypot(target.x - points[0].x, target.y - points[0].y);
+    return { t: 0, point: { ...points[0] }, distance: dist };
+  }
+
+  const segLengths: number[] = [];
+  let totalLength = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const len = Math.hypot(points[i + 1].x - points[i].x, points[i + 1].y - points[i].y);
+    segLengths.push(len);
+    totalLength += len;
+  }
+
+  if (totalLength < 1e-6) {
+    const dist = Math.hypot(target.x - points[0].x, target.y - points[0].y);
+    return { t: 0, point: { ...points[0] }, distance: dist };
+  }
+
+  let bestDist = Infinity;
+  let bestPoint: Point = { ...points[0] };
+  let bestAccum = 0;
+  let accum = 0;
+
+  for (let i = 0; i < segLengths.length; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    const abx = b.x - a.x;
+    const aby = b.y - a.y;
+    const abLenSq = abx * abx + aby * aby;
+    const localT =
+      abLenSq > 1e-9
+        ? Math.min(1, Math.max(0, ((target.x - a.x) * abx + (target.y - a.y) * aby) / abLenSq))
+        : 0;
+    const proj = { x: a.x + localT * abx, y: a.y + localT * aby };
+    const dist = Math.hypot(target.x - proj.x, target.y - proj.y);
+    if (dist < bestDist) {
+      bestDist = dist;
+      bestPoint = proj;
+      bestAccum = accum + localT * segLengths[i];
+    }
+    accum += segLengths[i];
+  }
+
+  const clampedT = Math.min(1, Math.max(0, bestAccum / totalLength));
+  return { t: clampedT, point: bestPoint, distance: bestDist };
+}
+
+/**
+ * Computes the label anchor position along a polyline with `above`, `below`, or `on-line` placement.
+ */
+export function computeLabelPositionWithPlacement(
+  points: Point[],
+  t: number,
+  placement: ConnectorLabelPlacement = 'on-line',
+  offsetPx = 18
+): Point {
+  const { point, tangent } = evaluatePolylineAtT(points, t);
+  if (placement === 'on-line') {
+    return point;
+  }
+
+  // Perpendicular normal oriented consistently "above" (negative Y, or negative X when vertical)
+  let nx = -tangent.y;
+  let ny = tangent.x;
+  if (ny > 1e-6 || (Math.abs(ny) <= 1e-6 && nx > 0)) {
+    nx = -nx;
+    ny = -ny;
+  }
+
+  const sign = placement === 'above' ? 1 : -1;
+  return {
+    x: point.x + sign * offsetPx * nx,
+    y: point.y + sign * offsetPx * ny,
+  };
+}
+
 export const GraphRoutingEngine = {
   isPointInRect,
   lineSegmentsCross,
@@ -930,4 +1077,7 @@ export const GraphRoutingEngine = {
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
   computeSmartLabelPosition,
+  evaluatePolylineAtT,
+  projectPointOntoPolyline,
+  computeLabelPositionWithPlacement,
 };

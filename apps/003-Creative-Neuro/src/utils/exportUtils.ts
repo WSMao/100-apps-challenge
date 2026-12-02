@@ -54,6 +54,7 @@ import {
   serializeMermaid,
   getNodeEndpoint,
   sampleEdgePolyline,
+  computeLabelPositionWithPlacement,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
@@ -1169,9 +1170,20 @@ export function exportCanvasAsSvg(
 
     const edgeLabel = e.data?.label || e.label;
     if (edgeLabel) {
-      const mx = (p1.x + p2.x) / 2;
-      const my = (p1.y + p2.y) / 2;
-      return `${pathEl}<text x="${mx.toFixed(1)}" y="${(my - 8).toFixed(1)}" fill="#475569" font-family="Inter, system-ui, sans-serif" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
+      const labelT = typeof e.data?.labelT === 'number' ? e.data.labelT : 0.5;
+      const placement = e.data?.labelPlacement || 'on-line';
+      const lStyle = e.data?.labelStyle || {};
+      const fontSize = lStyle.fontSize || 11;
+      const textColor = lStyle.color || '#475569';
+      const pos = computeLabelPositionWithPlacement(pts, labelT, placement, 16 + fontSize * 0.4);
+      const maskBg = lStyle.backgroundColor || '#f8fafc';
+      const estW = Math.max(24, edgeLabel.length * fontSize * 0.62 + 12);
+      const estH = fontSize + 8;
+      const maskRect =
+        placement === 'on-line' || lStyle.backgroundColor
+          ? `<rect data-edge-label-mask="${placement === 'on-line' ? 'true' : 'false'}" x="${(pos.x - estW / 2).toFixed(1)}" y="${(pos.y - estH / 2).toFixed(1)}" width="${estW.toFixed(1)}" height="${estH.toFixed(1)}" rx="4" fill="${escapeXml(maskBg)}"/>`
+          : '';
+      return `${pathEl}${maskRect}<text x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" dominant-baseline="middle" fill="${escapeXml(textColor)}" font-family="Inter, system-ui, sans-serif" font-size="${fontSize}" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
     }
     return pathEl;
   });
