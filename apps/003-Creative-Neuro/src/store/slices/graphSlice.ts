@@ -1288,8 +1288,41 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         const cy = absY + nh / 2;
 
         if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
-          node.position = { x: absX, y: absY };
-          delete node.parentId;
+          // Walk up ancestor Frames to find the nearest enclosing ancestor, or detach to root
+          let targetParent: { id: string; absX: number; absY: number } | null = null;
+          let ancId = frame.parentId;
+          const visited = new Set<string>([frameId]);
+          while (ancId && !visited.has(ancId)) {
+            visited.add(ancId);
+            const anc = state.nodes[ancId];
+            if (!anc) break;
+            if (anc.type === 'frame' && !anc.hidden && !anc.data?.collapsed) {
+              const ancAbs = resolveAbsoluteNodePos(anc, state.nodes);
+              const ancW = anc.width || 360;
+              const ancH = anc.height || 260;
+              if (
+                cx >= ancAbs.x &&
+                cx <= ancAbs.x + ancW &&
+                cy >= ancAbs.y &&
+                cy <= ancAbs.y + ancH
+              ) {
+                targetParent = { id: anc.id, absX: ancAbs.x, absY: ancAbs.y };
+                break;
+              }
+            }
+            ancId = anc.parentId;
+          }
+
+          if (targetParent) {
+            node.parentId = targetParent.id;
+            node.position = {
+              x: absX - targetParent.absX,
+              y: absY - targetParent.absY,
+            };
+          } else {
+            node.position = { x: absX, y: absY };
+            delete node.parentId;
+          }
           delete node.extent;
           changed = true;
         }

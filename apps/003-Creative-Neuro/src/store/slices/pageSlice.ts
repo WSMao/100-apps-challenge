@@ -15,6 +15,48 @@ import {
 } from '../../utils/pageClipboard.ts';
 import { db, saveProjectToDb, type CreativeNeuroDB } from '../../db/index.ts';
 
+function insertClonedPage(
+  state: ProjectStore,
+  cloned: ReturnType<typeof clonePageGraph>,
+  targetBoardId: string,
+  insertAfterPageId?: string
+): void {
+  state.pages[cloned.page.id] = cloned.page;
+  Object.assign(state.nodes, cloned.nodes);
+  Object.assign(state.edges, cloned.edges);
+
+  const idx = insertAfterPageId ? state.project.pageIds.indexOf(insertAfterPageId) : -1;
+  const insertAt = idx >= 0 ? idx + 1 : state.project.pageIds.length;
+  state.project.pageIds.splice(insertAt, 0, cloned.page.id);
+
+  const now = Date.now();
+  state.project.pageIds.forEach((pid, orderIdx) => {
+    if (state.pages[pid]) {
+      state.pages[pid].order = orderIdx;
+    }
+  });
+
+  const board = state.boards[targetBoardId];
+  if (board && !board.pageIds.includes(cloned.page.id)) {
+    const bIdx = insertAfterPageId ? board.pageIds.indexOf(insertAfterPageId) : -1;
+    board.pageIds.splice(bIdx >= 0 ? bIdx + 1 : board.pageIds.length, 0, cloned.page.id);
+    board.activePageId = cloned.page.id;
+  }
+
+  state.activePageId = cloned.page.id;
+  state.project.activePageId = cloned.page.id;
+  state.selectedNodeIds = [];
+  state.selectedEdgeIds = [];
+  state.focusedDiagramId = null;
+  state.focusedMindMapId = null;
+  state.focusedMindMapPath = [];
+  state.activeMindMapSelection = null;
+  state.focusedNestedDiagramTarget = null;
+  state.editingNodeId = null;
+  state.editingInitialValue = null;
+  state.project.updatedAt = now;
+}
+
 export const createPageSlice = (
   set: StoreSet,
   get: StoreGet,
@@ -385,40 +427,7 @@ export const createPageSlice = (
     });
 
     set((state) => {
-      state.pages[cloned.page.id] = cloned.page;
-      Object.assign(state.nodes, cloned.nodes);
-      Object.assign(state.edges, cloned.edges);
-
-      const idx = state.project.pageIds.indexOf(pageId);
-      const insertAt = idx >= 0 ? idx + 1 : state.project.pageIds.length;
-      state.project.pageIds.splice(insertAt, 0, cloned.page.id);
-
-      const now = Date.now();
-      state.project.pageIds.forEach((pid, orderIdx) => {
-        if (state.pages[pid]) {
-          state.pages[pid].order = orderIdx;
-        }
-      });
-
-      const board = state.boards[targetBoardId];
-      if (board && !board.pageIds.includes(cloned.page.id)) {
-        const bIdx = board.pageIds.indexOf(pageId);
-        board.pageIds.splice(bIdx >= 0 ? bIdx + 1 : board.pageIds.length, 0, cloned.page.id);
-        board.activePageId = cloned.page.id;
-      }
-
-      state.activePageId = cloned.page.id;
-      state.project.activePageId = cloned.page.id;
-      state.selectedNodeIds = [];
-      state.selectedEdgeIds = [];
-      state.focusedDiagramId = null;
-      state.focusedMindMapId = null;
-      state.focusedMindMapPath = [];
-      state.activeMindMapSelection = null;
-      state.focusedNestedDiagramTarget = null;
-      state.editingNodeId = null;
-      state.editingInitialValue = null;
-      state.project.updatedAt = now;
+      insertClonedPage(state, cloned, targetBoardId, pageId);
     });
 
     return cloned.page.id;
@@ -454,41 +463,7 @@ export const createPageSlice = (
     });
 
     set((state) => {
-      state.pages[cloned.page.id] = cloned.page;
-      Object.assign(state.nodes, cloned.nodes);
-      Object.assign(state.edges, cloned.edges);
-
-      const insertAfterId = options?.insertAfterPageId;
-      const idx = insertAfterId ? state.project.pageIds.indexOf(insertAfterId) : -1;
-      const insertAt = idx >= 0 ? idx + 1 : state.project.pageIds.length;
-      state.project.pageIds.splice(insertAt, 0, cloned.page.id);
-
-      const now = Date.now();
-      state.project.pageIds.forEach((pid, orderIdx) => {
-        if (state.pages[pid]) {
-          state.pages[pid].order = orderIdx;
-        }
-      });
-
-      const board = state.boards[targetBoardId];
-      if (board && !board.pageIds.includes(cloned.page.id)) {
-        const bIdx = insertAfterId ? board.pageIds.indexOf(insertAfterId) : -1;
-        board.pageIds.splice(bIdx >= 0 ? bIdx + 1 : board.pageIds.length, 0, cloned.page.id);
-        board.activePageId = cloned.page.id;
-      }
-
-      state.activePageId = cloned.page.id;
-      state.project.activePageId = cloned.page.id;
-      state.selectedNodeIds = [];
-      state.selectedEdgeIds = [];
-      state.focusedDiagramId = null;
-      state.focusedMindMapId = null;
-      state.focusedMindMapPath = [];
-      state.activeMindMapSelection = null;
-      state.focusedNestedDiagramTarget = null;
-      state.editingNodeId = null;
-      state.editingInitialValue = null;
-      state.project.updatedAt = now;
+      insertClonedPage(state, cloned, targetBoardId, options?.insertAfterPageId);
     });
 
     return cloned.page.id;

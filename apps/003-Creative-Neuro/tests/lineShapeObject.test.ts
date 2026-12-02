@@ -8,6 +8,8 @@ import { useProjectStore } from '../src/store/useProjectStore.ts';
 import {
   normalizeShapeType,
   getShapeHandleIntersections,
+  createLineEndpointDragHandlers,
+  createLineRotateDragHandlers,
 } from '../src/components/canvas/nodes/ShapeNode.tsx';
 import { SHAPE_OPTIONS } from '../src/components/workspace/Toolbar.tsx';
 import { exportCanvasAsSvg } from '../src/utils/exportUtils.ts';
@@ -192,6 +194,101 @@ describe('Issue #68: Line Shape Object', () => {
       expect(svg).toContain('stroke-dasharray="6 4"');
       expect(svg).toContain('rotate(30');
       expect(svg).toContain('<polygon');
+    });
+  });
+
+  describe('Slice 6: Atomic undo/redo for line endpoint extension and rotation drag', () => {
+    beforeEach(() => {
+      useProjectStore.getState().resetToSeed();
+      useProjectStore.temporal.getState().clear();
+    });
+
+    it('atomically undoes and redoes line endpoint drag via temporal history', () => {
+      const id = useProjectStore.getState().addNode({
+        type: 'shape',
+        position: { x: 100, y: 100 },
+        width: 160,
+        height: 32,
+        data: { label: '', shapeType: 'line', rotation: 0 },
+      });
+      useProjectStore.temporal.getState().clear();
+
+      const handlers = createLineEndpointDragHandlers({
+        id,
+        endpoint: 'end',
+        startClientX: 260,
+        startClientY: 116,
+        getZoom: () => 1,
+      });
+      expect(handlers).not.toBeNull();
+
+      handlers!.onMouseMove({ clientX: 340, clientY: 116, shiftKey: true });
+      handlers!.onMouseUp();
+
+      const afterDrag = useProjectStore.getState().nodes[id];
+      expect(afterDrag.width).toBe(240);
+      expect(useProjectStore.temporal.getState().pastStates.length).toBe(1);
+
+      useProjectStore.temporal.getState().undo();
+      const afterUndo = useProjectStore.getState().nodes[id];
+      expect(afterUndo.width).toBe(160);
+      expect(afterUndo.position).toEqual({ x: 100, y: 100 });
+      expect(afterUndo.data.rotation).toBe(0);
+
+      useProjectStore.temporal.getState().redo();
+      const afterRedo = useProjectStore.getState().nodes[id];
+      expect(afterRedo.width).toBe(240);
+    });
+
+    it('atomically undoes and redoes line rotation drag via temporal history', () => {
+      const id = useProjectStore.getState().addNode({
+        type: 'shape',
+        position: { x: 100, y: 100 },
+        width: 160,
+        height: 32,
+        data: { label: '', shapeType: 'line', rotation: 0 },
+      });
+      useProjectStore.temporal.getState().clear();
+
+      const handlers = createLineRotateDragHandlers({
+        id,
+        centerClientX: 180,
+        centerClientY: 116,
+      });
+      expect(handlers).not.toBeNull();
+
+      // Move to right of center -> atan2(0, 100) + 90 = 90 deg
+      handlers!.onMouseMove({ clientX: 280, clientY: 116, shiftKey: false });
+      handlers!.onMouseUp();
+
+      expect(useProjectStore.getState().nodes[id].data.rotation).toBe(90);
+      expect(useProjectStore.temporal.getState().pastStates.length).toBe(1);
+
+      useProjectStore.temporal.getState().undo();
+      expect(useProjectStore.getState().nodes[id].data.rotation).toBe(0);
+
+      useProjectStore.temporal.getState().redo();
+      expect(useProjectStore.getState().nodes[id].data.rotation).toBe(90);
+    });
+
+    it('does not push a temporal snapshot when mouseup occurs without changes', () => {
+      const id = useProjectStore.getState().addNode({
+        type: 'shape',
+        position: { x: 100, y: 100 },
+        width: 160,
+        height: 32,
+        data: { label: '', shapeType: 'line', rotation: 0 },
+      });
+      useProjectStore.temporal.getState().clear();
+
+      const handlers = createLineRotateDragHandlers({
+        id,
+        centerClientX: 180,
+        centerClientY: 116,
+      });
+      handlers!.onMouseUp();
+
+      expect(useProjectStore.temporal.getState().pastStates.length).toBe(0);
     });
   });
 });

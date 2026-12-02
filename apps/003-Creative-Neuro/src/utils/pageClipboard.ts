@@ -42,7 +42,7 @@ export function collectAssetIdsFromNode(node: NeuroNode, targetSet: Set<string>)
   }
 }
 
-function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, string>): void {
+export function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, string>): NeuroNode {
   const aid = node?.data?.assetId;
   if (typeof aid === 'string' && assetIdMap.has(aid)) {
     node.data.assetId = assetIdMap.get(aid);
@@ -53,6 +53,7 @@ function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, string>): vo
       remapNodeAssetIds(inner, assetIdMap);
     }
   }
+  return node;
 }
 
 export interface ClonePageGraphOptions {

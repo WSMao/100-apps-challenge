@@ -53,6 +53,34 @@ import { EdgeFloatingActionBar } from './EdgeFloatingActionBar.tsx';
 
 export type { JumpArcData };
 
+const SIDE_TO_POSITION: Record<HandleSide, Position> = {
+  top: Position.Top,
+  right: Position.Right,
+  bottom: Position.Bottom,
+  left: Position.Left,
+};
+
+const POSITION_TO_SIDE: Record<Position, HandleSide> = {
+  [Position.Top]: 'top',
+  [Position.Right]: 'right',
+  [Position.Bottom]: 'bottom',
+  [Position.Left]: 'left',
+};
+
+const sideToPos = (side?: HandleSide): Position =>
+  side ? SIDE_TO_POSITION[side] : Position.Bottom;
+
+const posToSide = (pos?: Position): HandleSide =>
+  pos ? POSITION_TO_SIDE[pos] : 'bottom';
+
+const handleToSide = (
+  handleId?: string | null,
+  fallback: HandleSide = 'bottom'
+): HandleSide => {
+  const clean = handleId?.replace('-plus', '') as HandleSide | undefined;
+  return clean && clean in SIDE_TO_POSITION ? clean : fallback;
+};
+
 export interface ConnectorLabelOverlayProps {
   edgeId: string;
   label: string;
@@ -349,32 +377,6 @@ export function JumpConnectorEdge({
     [rf]
   );
 
-  const sideToPos = (side?: HandleSide): Position => {
-    switch (side) {
-      case 'top':
-        return Position.Top;
-      case 'right':
-        return Position.Right;
-      case 'left':
-        return Position.Left;
-      default:
-        return Position.Bottom;
-    }
-  };
-
-  const posToSide = (pos?: Position): HandleSide => {
-    switch (pos) {
-      case Position.Top:
-        return 'top';
-      case Position.Right:
-        return 'right';
-      case Position.Left:
-        return 'left';
-      default:
-        return 'bottom';
-    }
-  };
-
   const srcRect = nodeMap.get(source);
   const tgtRect = nodeMap.get(target);
   const effSource: Point =
@@ -406,8 +408,7 @@ export function JumpConnectorEdge({
     if (anchor) {
       return resolvePerimeterAnchorPoint(n, anchor);
     }
-    const rawSide = handleId || defaultSide;
-    const side = (rawSide ? rawSide.replace('-plus', '') : defaultSide) as 'top' | 'right' | 'bottom' | 'left';
+    const side = handleToSide(handleId, defaultSide);
     switch (side) {
       case 'top':
         return { x: n.x + n.width / 2, y: n.y };
@@ -431,15 +432,6 @@ export function JumpConnectorEdge({
     let midX = (p1.x + p2.x) / 2;
     let midY = (p1.y + p2.y) / 2;
     const hasLabel = Boolean(label || data?.label);
-
-    const handleToSide = (handleId?: string | null, fallback: HandleSide = 'bottom'): HandleSide => {
-      if (!handleId) return fallback;
-      const clean = handleId.replace('-plus', '');
-      if (clean === 'top' || clean === 'right' || clean === 'bottom' || clean === 'left') {
-        return clean;
-      }
-      return fallback;
-    };
 
     const myPolyline = sampleEdgePolyline({
       p1,

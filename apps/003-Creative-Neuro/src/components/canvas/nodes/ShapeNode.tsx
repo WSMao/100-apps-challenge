@@ -213,6 +213,169 @@ export function quickAddDirectionalNode(
   return result;
 }
 
+interface LineTemporalSession {
+  startW: number;
+  startH: number;
+  startRot: number;
+  startPosX: number;
+  startPosY: number;
+  commit: () => void;
+}
+
+function startLineTemporalSession(
+  id: string,
+  fallbackWidth = 160,
+  fallbackHeight = 32
+): LineTemporalSession | null {
+  const state = useProjectStore.getState();
+  const startNode = state.nodes[id];
+  if (!startNode || startNode.locked || startNode.data?.locked) return null;
+
+  const startW = startNode.width || fallbackWidth;
+  const startH = startNode.height || fallbackHeight;
+  const startRot = startNode.data?.rotation ?? 0;
+  const startPosX = startNode.position.x;
+  const startPosY = startNode.position.y;
+
+  const startSnapshot = {
+    project: state.project,
+    boards: state.boards,
+    pages: state.pages,
+    nodes: JSON.parse(JSON.stringify(state.nodes)),
+    edges: state.edges,
+    activePageId: state.activePageId,
+  };
+
+  useProjectStore.temporal.getState().pause();
+  useProjectStore.setState({ isResizing: true });
+
+  const commit = () => {
+    useProjectStore.setState((s) => {
+      s.isResizing = false;
+      const page = s.pages[s.activePageId];
+      if (page) page.updatedAt = Date.now();
+      s.project.updatedAt = Date.now();
+    });
+
+    const endNode = useProjectStore.getState().nodes[id];
+    const hasChanged = Boolean(
+      endNode &&
+        (endNode.width !== startW ||
+          endNode.position.x !== startPosX ||
+          endNode.position.y !== startPosY ||
+          (endNode.data?.rotation ?? 0) !== startRot)
+    );
+
+    if (hasChanged) {
+      useProjectStore.temporal.setState((t) => {
+        const pastStates = [...t.pastStates, startSnapshot];
+        if (pastStates.length > 100) pastStates.shift();
+        return {
+          pastStates,
+          futureStates: [],
+        };
+      });
+    }
+
+    useProjectStore.temporal.getState().resume();
+  };
+
+  return { startW, startH, startRot, startPosX, startPosY, commit };
+}
+
+export function createLineEndpointDragHandlers(params: {
+  id: string;
+  endpoint: 'start' | 'end';
+  startClientX: number;
+  startClientY: number;
+  getZoom: () => number;
+  fallbackWidth?: number;
+  fallbackHeight?: number;
+}): {
+  onMouseMove: (moveEvent: { clientX: number; clientY: number; shiftKey: boolean }) => void;
+  onMouseUp: () => void;
+} | null {
+  const { id, endpoint, startClientX, startClientY, getZoom, fallbackWidth, fallbackHeight } = params;
+  const session = startLineTemporalSession(id, fallbackWidth, fallbackHeight);
+  if (!session) return null;
+
+  const { startW, startH, startRot, startPosX, startPosY, commit } = session;
+  const startCenter = {
+    x: startPosX + startW / 2,
+    y: startPosY + startH / 2,
+  };
+
+  return {
+    onMouseMove: (moveEvent) => {
+      const zoom = getZoom() || 1;
+      const dx = (moveEvent.clientX - startClientX) / zoom;
+      const dy = (moveEvent.clientY - startClientY) / zoom;
+
+      const next = computeLineEndpointDrag({
+        center: startCenter,
+        length: startW,
+        rotationDeg: startRot,
+        endpoint,
+        delta: { x: dx, y: dy },
+        shiftKey: moveEvent.shiftKey,
+        minLength: 24,
+      });
+
+      const nextPos = {
+        x: Math.round(next.center.x - next.length / 2),
+        y: Math.round(next.center.y - startH / 2),
+      };
+      const nextWidth = Math.round(next.length);
+      useProjectStore.setState((s) => {
+        const n = s.nodes[id];
+        if (!n) return;
+        n.position = nextPos;
+        n.width = nextWidth;
+        n.height = startH;
+        n.measured = { width: nextWidth, height: startH };
+        if (!moveEvent.shiftKey) {
+          n.data.rotation = Math.round(next.rotationDeg);
+        }
+      });
+    },
+    onMouseUp: commit,
+  };
+}
+
+export function createLineRotateDragHandlers(params: {
+  id: string;
+  centerClientX: number;
+  centerClientY: number;
+  fallbackWidth?: number;
+  fallbackHeight?: number;
+}): {
+  onMouseMove: (moveEvent: { clientX: number; clientY: number; shiftKey: boolean }) => void;
+  onMouseUp: () => void;
+} | null {
+  const { id, centerClientX, centerClientY, fallbackWidth, fallbackHeight } = params;
+  const session = startLineTemporalSession(id, fallbackWidth, fallbackHeight);
+  if (!session) return null;
+
+  const { commit } = session;
+
+  return {
+    onMouseMove: (moveEvent) => {
+      const dx = moveEvent.clientX - centerClientX;
+      const dy = moveEvent.clientY - centerClientY;
+      // Handle is placed at -90 deg (top of line), so add 90 deg to align 0 deg with horizontal
+      const rawAngle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
+      const snapped = snapLineRotationAngle(rawAngle, moveEvent.shiftKey);
+      useProjectStore.setState((s) => {
+        const n = s.nodes[id];
+        if (n) {
+          n.data.rotation = snapped;
+        }
+      });
+    },
+    onMouseUp: commit,
+  };
+}
+
 export function ShapeNode({
   id,
   data: rawData,
@@ -535,61 +698,25 @@ export function ShapeNode({
       if (e.button !== 0 || subCanvas) return;
       e.stopPropagation();
       e.preventDefault();
-      const store = useProjectStore.getState();
-      const startNode = store.nodes[id];
-      if (!startNode || startNode.locked || startNode.data?.locked) return;
+      const handlers = createLineEndpointDragHandlers({
+        id,
+        endpoint,
+        startClientX: e.clientX,
+        startClientY: e.clientY,
+        getZoom: () => {
+          const rfTransform = storeApi.getState().transform;
+          return rfTransform && rfTransform[2] ? rfTransform[2] : 1;
+        },
+        fallbackWidth: W,
+        fallbackHeight: H,
+      });
+      if (!handlers) return;
 
-      const startClientX = e.clientX;
-      const startClientY = e.clientY;
-      const startW = startNode.width || W;
-      const startH = startNode.height || H;
-      const startRot = startNode.data?.rotation ?? 0;
-      const startCenter = {
-        x: startNode.position.x + startW / 2,
-        y: startNode.position.y + startH / 2,
-      };
-      useProjectStore.temporal.getState().pause();
-      useProjectStore.setState({ isResizing: true });
-
-      const onMouseMove = (moveEvent: MouseEvent) => {
-        const rfTransform = storeApi.getState().transform;
-        const zoom = rfTransform && rfTransform[2] ? rfTransform[2] : 1;
-        const dx = (moveEvent.clientX - startClientX) / zoom;
-        const dy = (moveEvent.clientY - startClientY) / zoom;
-
-        const next = computeLineEndpointDrag({
-          center: startCenter,
-          length: startW,
-          rotationDeg: startRot,
-          endpoint,
-          delta: { x: dx, y: dy },
-          shiftKey: moveEvent.shiftKey,
-          minLength: 24,
-        });
-
-        const nextPos = {
-          x: Math.round(next.center.x - next.length / 2),
-          y: Math.round(next.center.y - startH / 2),
-        };
-        const nextWidth = Math.round(next.length);
-        useProjectStore.setState((s) => {
-          const n = s.nodes[id];
-          if (!n) return;
-          n.position = nextPos;
-          n.width = nextWidth;
-          n.height = startH;
-          n.measured = { width: nextWidth, height: startH };
-          if (!moveEvent.shiftKey) {
-            n.data.rotation = Math.round(next.rotationDeg);
-          }
-        });
-      };
-
+      const onMouseMove = (moveEvent: MouseEvent) => handlers.onMouseMove(moveEvent);
       const onMouseUp = () => {
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
-        useProjectStore.setState({ isResizing: false });
-        useProjectStore.temporal.getState().resume();
+        handlers.onMouseUp();
       };
 
       window.addEventListener('mousemove', onMouseMove);
@@ -603,42 +730,30 @@ export function ShapeNode({
       if (e.button !== 0 || subCanvas) return;
       e.stopPropagation();
       e.preventDefault();
-      const store = useProjectStore.getState();
-      const startNode = store.nodes[id];
-      if (!startNode || startNode.locked || startNode.data?.locked) return;
-
       const nodeEl = (e.currentTarget as HTMLElement).closest('.react-flow__node');
       const rect = nodeEl?.getBoundingClientRect();
       const centerClientX = rect ? rect.left + rect.width / 2 : e.clientX;
       const centerClientY = rect ? rect.top + rect.height / 2 : e.clientY;
-      useProjectStore.temporal.getState().pause();
-      useProjectStore.setState({ isResizing: true });
+      const handlers = createLineRotateDragHandlers({
+        id,
+        centerClientX,
+        centerClientY,
+        fallbackWidth: W,
+        fallbackHeight: H,
+      });
+      if (!handlers) return;
 
-      const onMouseMove = (moveEvent: MouseEvent) => {
-        const dx = moveEvent.clientX - centerClientX;
-        const dy = moveEvent.clientY - centerClientY;
-        // Handle is placed at -90 deg (top of line), so add 90 deg to align 0 deg with horizontal
-        const rawAngle = (Math.atan2(dy, dx) * 180) / Math.PI + 90;
-        const snapped = snapLineRotationAngle(rawAngle, moveEvent.shiftKey);
-        useProjectStore.setState((s) => {
-          const n = s.nodes[id];
-          if (n) {
-            n.data.rotation = snapped;
-          }
-        });
-      };
-
+      const onMouseMove = (moveEvent: MouseEvent) => handlers.onMouseMove(moveEvent);
       const onMouseUp = () => {
         window.removeEventListener('mousemove', onMouseMove);
         window.removeEventListener('mouseup', onMouseUp);
-        useProjectStore.setState({ isResizing: false });
-        useProjectStore.temporal.getState().resume();
+        handlers.onMouseUp();
       };
 
       window.addEventListener('mousemove', onMouseMove);
       window.addEventListener('mouseup', onMouseUp);
     },
-    [id, subCanvas]
+    [id, W, H, subCanvas]
   );
 
   return (

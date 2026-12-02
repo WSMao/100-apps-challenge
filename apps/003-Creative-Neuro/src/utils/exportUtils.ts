@@ -16,6 +16,7 @@ import {
   getStraightPath,
   Position,
 } from '@xyflow/react';
+import { collectAssetIdsFromNode, remapNodeAssetIds } from './pageClipboard.ts';
 import type {
   Project,
   Board,
@@ -315,20 +316,8 @@ export async function exportProjectAsJsonWithAssets(
   };
 
   const referencedAssetIds = new Set<string>();
-  const collectAssetIdsFromNode = (node: NeuroNode) => {
-    const aid = node?.data?.assetId;
-    if (typeof aid === 'string' && aid) {
-      referencedAssetIds.add(aid);
-    }
-    const mmNodes = node?.data?.mindmap?.nodes;
-    if (Array.isArray(mmNodes)) {
-      for (const inner of mmNodes) {
-        collectAssetIdsFromNode(inner);
-      }
-    }
-  };
   for (const node of Object.values(payload.nodes)) {
-    collectAssetIdsFromNode(node);
+    collectAssetIdsFromNode(node, referencedAssetIds);
   }
 
   for (const assetId of referencedAssetIds) {
@@ -460,36 +449,6 @@ function allocateNonCollidingId(
   return candidate;
 }
 
-function collectAssetIdsFromNodeTree(node: NeuroNode, target: Set<string>): void {
-  const aid = node?.data?.assetId;
-  if (typeof aid === 'string' && aid) {
-    target.add(aid);
-  }
-  const mmNodes = node?.data?.mindmap?.nodes;
-  if (Array.isArray(mmNodes)) {
-    for (const inner of mmNodes) {
-      collectAssetIdsFromNodeTree(inner, target);
-    }
-  }
-}
-
-function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, string>): NeuroNode {
-  const nextData = { ...node.data };
-  if (typeof nextData.assetId === 'string' && assetIdMap.has(nextData.assetId)) {
-    nextData.assetId = assetIdMap.get(nextData.assetId);
-  }
-  if (nextData.mindmap && Array.isArray(nextData.mindmap.nodes)) {
-    nextData.mindmap = {
-      ...nextData.mindmap,
-      nodes: nextData.mindmap.nodes.map((inner) => remapNodeAssetIds(inner, assetIdMap)),
-    };
-  }
-  return {
-    ...node,
-    data: nextData,
-  };
-}
-
 /**
  * Imports selected Pages (along with their nodes, edges, and embedded assets)
  * from a parsed `.neuro.json` payload into the active project in `useProjectStore`.
@@ -529,7 +488,7 @@ export async function importPagesFromPayloadToStore(
   const usedEdgeIds = new Set<string>(Object.keys(state.edges || {}));
   const usedAssetIds = new Set<string>();
   for (const existingNode of Object.values(state.nodes || {})) {
-    collectAssetIdsFromNodeTree(existingNode, usedAssetIds);
+    collectAssetIdsFromNode(existingNode, usedAssetIds);
   }
 
   const pageIdMap = new Map<string, string>();
@@ -561,7 +520,7 @@ export async function importPagesFromPayloadToStore(
       if (!nodeIdMap.has(oldNodeId)) {
         nodeIdMap.set(oldNodeId, allocateNonCollidingId('node', oldNodeId, usedNodeIds));
       }
-      collectAssetIdsFromNodeTree(srcNode, referencedAssetIds);
+      collectAssetIdsFromNode(srcNode, referencedAssetIds);
     }
 
     for (const oldEdgeId of sourceEdgeIds) {

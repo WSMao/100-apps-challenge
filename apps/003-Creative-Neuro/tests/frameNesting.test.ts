@@ -343,4 +343,60 @@ describe('Issue #73: Frame Drag-In Containment, Nesting & Recursive Fold', () =>
       expect((s.edges[edge2!] as any).hidden).toBe(true);
     });
   });
+
+  describe('Slice 5: Nested Frame shrink-detach re-parents to enclosing ancestor Frame', () => {
+    it('re-parents child to enclosing outer Frame when inner Frame shrinks past child center, or detaches to root if outside outer Frame too', () => {
+      const store = useProjectStore.getState();
+      const outerId = store.addNode({
+        type: 'frame',
+        position: { x: 100, y: 100 },
+        width: 800,
+        height: 600,
+        data: { title: 'Outer', layoutMode: 'manual' },
+      });
+      const innerId = store.addNode({
+        type: 'frame',
+        position: { x: 50, y: 50 }, // abs (150, 150)
+        width: 500,
+        height: 400,
+        parentId: outerId,
+        data: { title: 'Inner', layoutMode: 'manual' },
+      });
+      // Child A: abs (150+350, 150+100) = (500, 250), center (560, 280) -> inside outer (100..900, 100..700), outside shrunk inner (150..350, 150..400)
+      const childInsideOuterId = store.addNode({
+        type: 'shape',
+        position: { x: 350, y: 100 },
+        width: 120,
+        height: 60,
+        parentId: innerId,
+        data: { label: 'Inside Outer', layoutMode: 'manual' },
+      });
+      // Child B: abs (150+800, 150+100) = (950, 250), center (1010, 280) -> outside both inner and outer
+      const childOutsideAllId = store.addNode({
+        type: 'shape',
+        position: { x: 800, y: 100 },
+        width: 120,
+        height: 60,
+        parentId: innerId,
+        data: { label: 'Outside All', layoutMode: 'manual' },
+      });
+
+      // Shrink inner Frame to 200x250
+      useProjectStore.setState((s) => {
+        s.nodes[innerId].width = 200;
+        s.nodes[innerId].height = 250;
+      });
+
+      useProjectStore.getState().captureNodesInFrame(innerId);
+
+      const after = useProjectStore.getState();
+      // Child A re-parents to outerId with coords relative to outer (100, 100): (500-100, 250-100) = (400, 150)
+      expect(after.nodes[childInsideOuterId].parentId).toBe(outerId);
+      expect(after.nodes[childInsideOuterId].position).toEqual({ x: 400, y: 150 });
+
+      // Child B detaches to root with absolute coords (950, 250)
+      expect(after.nodes[childOutsideAllId].parentId).toBeUndefined();
+      expect(after.nodes[childOutsideAllId].position).toEqual({ x: 950, y: 250 });
+    });
+  });
 });
