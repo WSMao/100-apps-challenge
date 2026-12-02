@@ -26,6 +26,7 @@ import {
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'nw' | 'ne' | 'sw' | 'se';
 
@@ -158,6 +159,12 @@ export function DiagramNode({
       : data?.label !== undefined
       ? data.label
       : defaultTitle;
+  const resolvedTitleStyle = resolveNodeStyle(data, {
+    fontSize: 12,
+    textAlign: 'left',
+    verticalAlign: 'middle',
+  });
+  const titleColor = data?.color ?? data?.style?.color;
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [draftTitle, setDraftTitle] = useState(title);
   const titleInputRef = useRef<HTMLInputElement>(null);
@@ -528,7 +535,10 @@ export function DiagramNode({
               : 'border-b border-slate-800 bg-slate-950/60'
           }`}
         >
-          <div className="flex items-center gap-2 min-w-0 flex-1 mr-2">
+          <div
+            className="flex gap-2 min-w-0 flex-1 mr-2 self-stretch"
+            style={{ alignItems: verticalAlignToFlex(resolvedTitleStyle.verticalAlign) }}
+          >
             <div className="w-6 h-6 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center shrink-0">
               {isMindMap ? (
                 <RadialMindMapIcon className="w-3.5 h-3.5 text-emerald-400" />
@@ -558,7 +568,12 @@ export function DiagramNode({
                 onMouseDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
                 onDoubleClick={(e) => e.stopPropagation()}
-                className={`nodrag nopan text-xs font-semibold px-1.5 py-0.5 rounded border outline-none min-w-0 w-full ${
+                style={{
+                  fontSize: resolvedTitleStyle.fontSize,
+                  textAlign: resolvedTitleStyle.textAlign,
+                  ...(titleColor ? { color: titleColor } : {}),
+                }}
+                className={`nodrag nopan text-xs font-semibold px-1.5 py-0.5 rounded border outline-none min-w-0 w-full flex-1 ${
                   !surface.hasCustomBg && !isDark
                     ? 'bg-white/90 text-slate-900 border-indigo-400'
                     : 'bg-slate-900/90 text-slate-100 border-indigo-400'
@@ -566,7 +581,7 @@ export function DiagramNode({
               />
             ) : (
               <span
-                data-testid={isMindMap ? 'mindmap-title' : undefined}
+                data-testid={isMindMap ? 'mindmap-title' : 'diagram-title'}
                 onDoubleClick={
                   isMindMap
                     ? (e) => {
@@ -575,7 +590,12 @@ export function DiagramNode({
                       }
                     : undefined
                 }
-                className={`text-xs font-semibold truncate ${
+                style={{
+                  fontSize: resolvedTitleStyle.fontSize,
+                  textAlign: resolvedTitleStyle.textAlign,
+                  ...(titleColor ? { color: titleColor } : {}),
+                }}
+                className={`text-xs font-semibold truncate flex-1 min-w-0 ${
                   isMindMap
                     ? !title
                       ? `group/title nodrag flex-1 min-w-[96px] min-h-[22px] leading-5 px-1.5 rounded border border-dashed border-transparent transition-all cursor-text flex items-center ${

@@ -189,6 +189,8 @@ export interface ProjectSummary {
 // 3. Styling & Presentation Types
 // ============================================================================
 
+export type VerticalAlign = 'top' | 'middle' | 'bottom';
+
 export interface NodeStyle {
   backgroundColor?: string;
   borderColor?: string;
@@ -198,6 +200,7 @@ export interface NodeStyle {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
   strokeDasharray?: string;
   rotation?: number;
@@ -232,6 +235,7 @@ export interface NeuroNodeData {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
   rotation?: number;
   arrowStart?: boolean;

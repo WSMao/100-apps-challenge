@@ -54,6 +54,7 @@ export default defineConfig({
       'tests/textNodeHandles.test.ts',
       'tests/shapeConnectorUx.test.ts',
       'tests/lineShapeObject.test.ts',
+      'tests/unifiedTextStyle.test.ts',
     ],
   },
 });

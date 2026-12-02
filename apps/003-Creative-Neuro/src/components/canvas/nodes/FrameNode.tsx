@@ -18,7 +18,7 @@ import type { PlacementDirection } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
-import { resolveNodeStyle } from './nodeStyleUtils.ts';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import { spawnChildNode } from '../../workspace/ShortcutsHandler.tsx';
 
 const MIN_FRAME_WIDTH = 180;
@@ -196,7 +196,11 @@ export function FrameNode({
   const frameBorderWidth = data?.borderWidth ?? 1.5;
   const frameTextColor =
     data?.color || (isDark ? '#e2e8f0' : '#0f172a');
-  const resolvedStyle = resolveNodeStyle(data, { fontSize: 12, textAlign: 'left' });
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 12,
+    textAlign: 'left',
+    verticalAlign: 'middle',
+  });
 
   if (isCollapsed) {
     return (
@@ -248,10 +252,13 @@ export function FrameNode({
           className="!w-2 !h-2 !bg-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity"
         />
 
-        <div className="flex items-center gap-2 overflow-hidden">
+        <div
+          className="flex gap-2 overflow-hidden flex-1 min-w-0 h-full"
+          style={{ alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign) }}
+        >
           <Frame className="w-4 h-4 text-indigo-400 shrink-0" />
           <span
-            className="text-xs font-semibold truncate max-w-[85px]"
+            className="text-xs font-semibold truncate flex-1 min-w-0"
             style={{
               color: frameTextColor,
               fontSize: resolvedStyle.fontSize,
@@ -399,11 +406,14 @@ export function FrameNode({
       {/* Frame Header Bar (Only draggable & clickable region for selecting/moving Frame) */}
       <div
         data-testid="frame-header-bar"
-        className={`frame-drag-handle pointer-events-auto cursor-grab active:cursor-grabbing h-8 flex items-center justify-between pb-2 border-b gap-2 ${
+        className={`frame-drag-handle pointer-events-auto cursor-grab active:cursor-grabbing min-h-8 flex items-center justify-between pb-2 border-b gap-2 ${
           isDark ? 'border-slate-700/80' : 'border-slate-300/80'
         }`}
       >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
+        <div
+          className="flex gap-2 min-w-0 flex-1 self-stretch"
+          style={{ alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign) }}
+        >
           <Frame className="w-4 h-4 text-indigo-400 shrink-0" />
           {isEditing ? (
             <input
@@ -480,7 +490,7 @@ export function FrameNode({
                 fontSize: resolvedStyle.fontSize,
                 textAlign: resolvedStyle.textAlign,
               }}
-              className="nodrag nopan pointer-events-auto text-xs font-semibold px-1.5 py-0.5 rounded outline-none border border-indigo-500 bg-transparent caret-cyan-400 selection:bg-indigo-500/30 truncate max-w-full"
+              className="nodrag nopan pointer-events-auto flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded outline-none border border-indigo-500 bg-transparent caret-cyan-400 selection:bg-indigo-500/30 truncate max-w-full"
             />
           ) : (
             <span
@@ -493,7 +503,7 @@ export function FrameNode({
                 fontSize: resolvedStyle.fontSize,
                 textAlign: resolvedStyle.textAlign,
               }}
-              className="nodrag nopan text-xs font-semibold px-1.5 py-0.5 rounded border border-transparent hover:bg-slate-500/15 cursor-text truncate max-w-full select-none"
+              className="nodrag nopan flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded border border-transparent hover:bg-slate-500/15 cursor-text truncate max-w-full select-none"
             >
               {title || 'Container Frame'}
             </span>
