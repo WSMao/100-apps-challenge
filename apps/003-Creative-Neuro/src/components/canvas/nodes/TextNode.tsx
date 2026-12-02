@@ -15,7 +15,7 @@ import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
-import { resolveNodeStyle } from './nodeStyleUtils.ts';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   navigateSelectionDirectionally,
@@ -123,7 +123,11 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
     }
   }, [id, text, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
 
-  const resolvedStyle = resolveNodeStyle(data, { fontSize: 14, textAlign: 'left' });
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 14,
+    textAlign: 'left',
+    verticalAlign: 'top',
+  });
 
   return (
     <div
@@ -135,8 +139,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
         borderColor: data?.borderColor || 'transparent',
         borderWidth: data?.borderWidth || 0,
         opacity: resolvedStyle.opacity,
+        justifyContent: verticalAlignToFlex(resolvedStyle.verticalAlign),
       }}
-      className={`relative group px-3 py-2 rounded-lg transition-all ${
+      className={`relative group flex flex-col px-3 py-2 rounded-lg transition-all ${
         isNodeSelected
           ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)]'
           : ''
@@ -333,7 +338,7 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
             fontWeight: data?.fontWeight || 'normal',
             textAlign: resolvedStyle.textAlign,
           }}
-          className="whitespace-pre-wrap break-words leading-relaxed select-none"
+          className="w-full whitespace-pre-wrap break-words leading-relaxed select-none"
         >
           {text || 'Type text note...'}
         </p>

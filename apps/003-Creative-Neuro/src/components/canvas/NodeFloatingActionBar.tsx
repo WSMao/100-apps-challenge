@@ -33,8 +33,13 @@ import {
   AlignEndVertical,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
-import type { NeuroNode, ShapeType, NodeStyle } from '../../types/index.ts';
+import type { NeuroNode, ShapeType, NodeStyle, VerticalAlign } from '../../types/index.ts';
 import type { AlignmentActionType } from '../../engine/index.ts';
+import {
+  clampFontSize,
+  FONT_SIZE_MIN,
+  FONT_SIZE_MAX,
+} from './nodes/nodeStyleUtils.ts';
 
 export interface NodeFloatingActionBarProps {
   nodeId?: string;
@@ -80,6 +85,234 @@ const TEXT_ALIGN_OPTIONS: { value: 'left' | 'center' | 'right'; label: string; i
   { value: 'center', label: 'Align Center', icon: AlignCenter },
   { value: 'right', label: 'Align Right', icon: AlignRight },
 ];
+
+const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: 'top', label: 'Align Top', icon: AlignStartHorizontal },
+  { value: 'middle', label: 'Align Middle', icon: AlignCenterHorizontal },
+  { value: 'bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+];
+
+function normalizeHexColor(value: string): string {
+  if (/^#[0-9a-fA-F]{6}$/.test(value)) return value;
+  const short = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(value);
+  if (short) {
+    return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  }
+  return '#0f172a';
+}
+
+export interface TextStylePaletteProps {
+  color: string;
+  fontSize: number;
+  textAlign: 'left' | 'center' | 'right';
+  verticalAlign: VerticalAlign;
+  isDark: boolean;
+  onApplyStyle: (patch: Partial<NodeStyle>) => void;
+  onClose: () => void;
+}
+
+export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
+  color,
+  fontSize,
+  textAlign,
+  verticalAlign,
+  isDark,
+  onApplyStyle,
+  onClose,
+}) => {
+  const [fontSizeDraft, setFontSizeDraft] = useState(String(fontSize));
+
+  React.useEffect(() => {
+    setFontSizeDraft(String(fontSize));
+  }, [fontSize]);
+
+  const commitFontSize = (raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || raw.trim() === '') {
+      setFontSizeDraft(String(fontSize));
+      return;
+    }
+    const clamped = clampFontSize(parsed, fontSize);
+    setFontSizeDraft(String(clamped));
+    onApplyStyle({ fontSize: clamped });
+  };
+
+  return (
+    <div
+      className={`absolute top-full left-0 mt-1 p-2 w-52 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+        isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+      }`}
+      data-testid="style-text-palette"
+    >
+      {/* Preset Text Color Swatches + Custom Color Picker */}
+      <div className="grid grid-cols-4 gap-1.5">
+        {TEXT_COLOR_SWATCHES.map((sw) => (
+          <button
+            key={sw.value}
+            type="button"
+            title={sw.label}
+            data-testid={`text-color-${sw.label.toLowerCase()}`}
+            onClick={() => {
+              onApplyStyle({ color: sw.value });
+              onClose();
+            }}
+            className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
+              color === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
+            }`}
+            style={{ backgroundColor: sw.value }}
+          />
+        ))}
+      </div>
+      <label
+        className={`flex items-center justify-between gap-2 pt-1 border-t border-slate-700/30 text-[10px] cursor-pointer ${
+          isDark ? 'text-slate-300' : 'text-slate-600'
+        }`}
+      >
+        <span>Custom Color</span>
+        <input
+          type="color"
+          aria-label="Custom Text Color"
+          data-testid="text-color-custom"
+          value={normalizeHexColor(color)}
+          onChange={(e) => onApplyStyle({ color: e.target.value })}
+          className="w-7 h-5 p-0 border border-slate-400/50 rounded bg-transparent cursor-pointer"
+        />
+      </label>
+
+      {/* Font Size: S/M/L/XL Presets + -/+ Stepper & Numeric Input (10~72px) */}
+      <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-700/30">
+        <div className="flex items-center gap-1">
+          {FONT_SIZE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              title={`Font Size: ${opt.label} (${opt.value}px)`}
+              data-testid={`font-size-${opt.value}`}
+              onClick={() => onApplyStyle({ fontSize: opt.value })}
+              className={`flex-1 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
+                fontSize === opt.value
+                  ? 'bg-cyan-500 text-slate-950 font-bold'
+                  : isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="Decrease font size"
+            data-testid="font-size-decrease"
+            onClick={() => onApplyStyle({ fontSize: clampFontSize(fontSize - 1, fontSize) })}
+            disabled={fontSize <= FONT_SIZE_MIN}
+            className={`w-6 h-6 rounded text-xs font-bold flex items-center justify-center cursor-pointer transition disabled:opacity-40 ${
+              isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            -
+          </button>
+          <input
+            type="number"
+            min={FONT_SIZE_MIN}
+            max={FONT_SIZE_MAX}
+            aria-label="Font Size (px)"
+            data-testid="font-size-input"
+            value={fontSizeDraft}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setFontSizeDraft(raw);
+              const parsed = Number(raw);
+              if (Number.isFinite(parsed) && parsed >= FONT_SIZE_MIN && parsed <= FONT_SIZE_MAX) {
+                onApplyStyle({ fontSize: Math.round(parsed) });
+              }
+            }}
+            onBlur={() => commitFontSize(fontSizeDraft)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') {
+                commitFontSize(fontSizeDraft);
+              }
+            }}
+            className={`flex-1 min-w-0 h-6 px-1.5 rounded border text-center text-[11px] font-mono outline-none ${
+              isDark
+                ? 'bg-slate-950 border-slate-700 text-slate-100 focus:border-cyan-400'
+                : 'bg-white border-slate-300 text-slate-800 focus:border-cyan-500'
+            }`}
+          />
+          <button
+            type="button"
+            title="Increase font size"
+            data-testid="font-size-increase"
+            onClick={() => onApplyStyle({ fontSize: clampFontSize(fontSize + 1, fontSize) })}
+            disabled={fontSize >= FONT_SIZE_MAX}
+            className={`w-6 h-6 rounded text-xs font-bold flex items-center justify-center cursor-pointer transition disabled:opacity-40 ${
+              isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {/* 6-Way Alignment: Horizontal (Left/Center/Right) x Vertical (Top/Middle/Bottom) */}
+      <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
+        <div className="flex items-center gap-1">
+          {TEXT_ALIGN_OPTIONS.map((opt) => {
+            const AlignIcon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                title={opt.label}
+                data-testid={`text-align-${opt.value}`}
+                onClick={() => onApplyStyle({ textAlign: opt.value })}
+                className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                  textAlign === opt.value
+                    ? 'bg-cyan-500 text-slate-950'
+                    : isDark
+                    ? 'hover:bg-slate-800 text-slate-300'
+                    : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <AlignIcon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-1">
+          {VERTICAL_ALIGN_OPTIONS.map((opt) => {
+            const VAlignIcon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                title={opt.label}
+                data-testid={`vertical-align-${opt.value}`}
+                onClick={() => onApplyStyle({ verticalAlign: opt.value })}
+                className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                  verticalAlign === opt.value
+                    ? 'bg-cyan-500 text-slate-950'
+                    : isDark
+                    ? 'hover:bg-slate-800 text-slate-300'
+                    : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <VAlignIcon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
 
 export const DistributeHorizontalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
   <svg
@@ -184,6 +417,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const currentStrokeWidth = primaryNode?.data?.borderWidth ?? 1.5;
   const currentFontSize = primaryNode?.data?.fontSize ?? primaryNode?.data?.style?.fontSize ?? 14;
   const currentTextAlign = primaryNode?.data?.textAlign ?? primaryNode?.data?.style?.textAlign ?? 'center';
+  const currentVerticalAlign = primaryNode?.data?.verticalAlign ?? primaryNode?.data?.style?.verticalAlign ?? 'middle';
   const currentOpacity = primaryNode?.data?.opacity ?? primaryNode?.data?.style?.opacity ?? 1;
 
   // Lock status resolution
@@ -374,74 +608,15 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           />
         </button>
         {openMenu === 'text' && (
-          <div
-            className={`absolute top-full left-0 mt-1 p-2 w-44 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
-              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
-            }`}
-            data-testid="style-text-palette"
-          >
-            <div className="grid grid-cols-4 gap-1.5">
-              {TEXT_COLOR_SWATCHES.map((sw) => (
-                <button
-                  key={sw.value}
-                  type="button"
-                  title={sw.label}
-                  data-testid={`text-color-${sw.label.toLowerCase()}`}
-                  onClick={() => {
-                    applyStylePatch({ color: sw.value });
-                    setOpenMenu(null);
-                  }}
-                  className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
-                    currentTextColor === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
-                  }`}
-                  style={{ backgroundColor: sw.value }}
-                />
-              ))}
-            </div>
-            <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
-              {FONT_SIZE_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  title={`Font Size: ${opt.label} (${opt.value}px)`}
-                  data-testid={`font-size-${opt.value}`}
-                  onClick={() => applyStylePatch({ fontSize: opt.value })}
-                  className={`flex-1 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
-                    currentFontSize === opt.value
-                      ? 'bg-cyan-500 text-slate-950 font-bold'
-                      : isDark
-                      ? 'hover:bg-slate-800 text-slate-300'
-                      : 'hover:bg-slate-100 text-slate-700'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-            <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
-              {TEXT_ALIGN_OPTIONS.map((opt) => {
-                const AlignIcon = opt.icon;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    title={opt.label}
-                    data-testid={`text-align-${opt.value}`}
-                    onClick={() => applyStylePatch({ textAlign: opt.value })}
-                    className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
-                      currentTextAlign === opt.value
-                        ? 'bg-cyan-500 text-slate-950'
-                        : isDark
-                        ? 'hover:bg-slate-800 text-slate-300'
-                        : 'hover:bg-slate-100 text-slate-700'
-                    }`}
-                  >
-                    <AlignIcon className="w-3.5 h-3.5" />
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+          <TextStylePalette
+            color={currentTextColor}
+            fontSize={currentFontSize}
+            textAlign={currentTextAlign}
+            verticalAlign={currentVerticalAlign}
+            isDark={isDark}
+            onApplyStyle={applyStylePatch}
+            onClose={() => setOpenMenu(null)}
+          />
         )}
       </div>
 

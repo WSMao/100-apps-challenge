@@ -39,6 +39,10 @@ import {
   DistributeHorizontalIcon,
   DistributeVerticalIcon,
 } from '../canvas/NodeFloatingActionBar.tsx';
+import {
+  resolveNodeStyle,
+  verticalAlignToFlex,
+} from '../canvas/nodes/nodeStyleUtils.ts';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type {
   EdgeRoutingType,
@@ -4714,6 +4718,12 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
   const viewportHeight = Math.max(80, H - HEADER_HEIGHT);
 
   const surface = resolveMindMapSurfaceStyle(data, isDark ? 'dark' : 'light');
+  const resolvedTitleStyle = resolveNodeStyle(data, {
+    fontSize: 12,
+    textAlign: 'left',
+    verticalAlign: 'middle',
+  });
+  const titleColor = data.color ?? data.style?.color;
   const isLocked = Boolean(node.locked || data.locked);
   const hasInnerSelection = Boolean(
     activeMindMapSelection &&
@@ -4832,7 +4842,8 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
         }`}
       >
         <div
-          className="flex items-center gap-1.5 min-w-0 flex-1"
+          className="flex gap-1.5 min-w-0 flex-1 self-stretch"
+          style={{ alignItems: verticalAlignToFlex(resolvedTitleStyle.verticalAlign) }}
           onDoubleClick={(e) => {
             e.stopPropagation();
             if (!isLocked) {
@@ -4861,7 +4872,12 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
                 }
               }}
               data-testid={`mindmap-title-input-${id}`}
-              className={`nodrag nopan w-full text-xs font-semibold px-1.5 py-0.5 rounded border outline-none ${
+              style={{
+                fontSize: resolvedTitleStyle.fontSize,
+                textAlign: resolvedTitleStyle.textAlign,
+                ...(titleColor ? { color: titleColor } : {}),
+              }}
+              className={`nodrag nopan w-full flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded border outline-none ${
                 isDark
                   ? 'bg-slate-950 border-cyan-500 text-white'
                   : 'bg-white border-cyan-500 text-slate-900'
@@ -4870,7 +4886,12 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
           ) : (
             <span
               data-testid={`mindmap-title-${id}`}
-              className="text-xs font-semibold truncate"
+              style={{
+                fontSize: resolvedTitleStyle.fontSize,
+                textAlign: resolvedTitleStyle.textAlign,
+                ...(titleColor ? { color: titleColor } : {}),
+              }}
+              className="text-xs font-semibold truncate flex-1 min-w-0"
             >
               {data.title || data.label || 'Untitled'}
             </span>

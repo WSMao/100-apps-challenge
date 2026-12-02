@@ -188,6 +188,8 @@ export interface ProjectSummary {
 // 3. Styling & Presentation Types
 // ============================================================================
 
+export type VerticalAlign = 'top' | 'middle' | 'bottom';
+
 export interface NodeStyle {
   backgroundColor?: string;
   borderColor?: string;
@@ -197,6 +199,7 @@ export interface NodeStyle {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
   strokeDasharray?: string;
 }
@@ -227,6 +230,7 @@ export interface NeuroNodeData {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
 
   // Diagram Node & Standalone MindMap properties (Mermaid DSL & MindMap Object)

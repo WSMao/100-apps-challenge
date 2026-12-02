@@ -23,7 +23,7 @@ import {
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize, useSubCanvasContext } from './ResizeHandles.tsx';
-import { resolveNodeStyle } from './nodeStyleUtils.ts';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   spawnSiblingNode,
@@ -463,12 +463,21 @@ export function ShapeNode({
     }
   }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData, subCanvas]);
 
-  const resolvedStyle = resolveNodeStyle(data, { fontSize: 13, textAlign: 'center' });
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 13,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  });
 
   return (
     <div
-      style={{ width: W, height: H, opacity: resolvedStyle.opacity }}
-      className={`relative group flex items-center justify-center cursor-pointer transition-shadow ${
+      style={{
+        width: W,
+        height: H,
+        opacity: resolvedStyle.opacity,
+        alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign),
+      }}
+      className={`relative group flex justify-center cursor-pointer transition-shadow ${
         isConnectorSource
           ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(52,211,153,0.7)] animate-pulse rounded-lg'
           : isNodeSelected
@@ -520,7 +529,7 @@ export function ShapeNode({
       </svg>
 
       {/* Label / Inline Input */}
-      <div className="relative z-10 px-3 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
+      <div className="relative z-10 px-3 py-1.5 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
         {shouldRenderInput ? (
           <input
             ref={inputRef}
@@ -709,7 +718,7 @@ export function ShapeNode({
           <span
             style={{
               color: data?.color || '#f8fafc',
-              fontSize: data?.fontSize ?? data?.style?.fontSize ?? 12,
+              fontSize: resolvedStyle.fontSize,
               fontWeight: data?.fontWeight || 'normal',
               textAlign: resolvedStyle.textAlign,
             }}
