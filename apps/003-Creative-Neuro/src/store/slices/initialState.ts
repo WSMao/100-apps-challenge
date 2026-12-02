@@ -28,6 +28,7 @@ export const initialState: ProjectState = {
   hoveredGroupId: null,
   editingGroupId: null,
   editingNodeId: null,
+  editingEdgeId: null,
   editingInitialValue: null,
   isDragging: false,
   isResizing: false,

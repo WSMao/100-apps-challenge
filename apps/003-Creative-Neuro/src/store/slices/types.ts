@@ -88,6 +88,7 @@ export interface ProjectState {
   hoveredGroupId: string | null;
   editingGroupId: string | null;
   editingNodeId: string | null;
+  editingEdgeId: string | null;
   editingInitialValue: string | null;
   isDragging: boolean;
   isResizing: boolean;
@@ -183,6 +184,7 @@ export interface ProjectActions {
   setSelectedNodes: (ids: string[]) => void;
   setSelectedEdges: (ids: string[]) => void;
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
+  setEditingEdgeId: (id: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
   setFocusedMindMapId: (id: string | null, path?: string[]) => void;
   setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => void;
