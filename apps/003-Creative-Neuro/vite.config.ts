@@ -62,6 +62,7 @@ export default defineConfig({
       'tests/importPageModal.test.ts',
       'tests/imageCaption.test.ts',
       'tests/connectorGeometryPersistence.test.ts',
+      'tests/connectorLabels.test.ts',
     ],
   },
 });

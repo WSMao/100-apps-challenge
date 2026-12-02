@@ -81,6 +81,10 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
+  setEditingEdgeId: (edgeId: string | null) => {
+    set({ editingEdgeId: edgeId });
+  },
+
   setSelectedEdges: (selectedEdgeIds: string[]) => {
     const state = get();
     const currentSet = new Set(state.selectedEdgeIds);
@@ -93,6 +97,10 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
     }
     set({
       selectedEdgeIds,
+      editingEdgeId:
+        state.editingEdgeId && incomingSet.has(state.editingEdgeId)
+          ? state.editingEdgeId
+          : null,
       activeMindMapSelection: selectedEdgeIds.length > 0 ? null : state.activeMindMapSelection,
     });
   },
