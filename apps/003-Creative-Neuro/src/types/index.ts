@@ -190,6 +190,8 @@ export interface ProjectSummary {
 // ============================================================================
 
 export type VerticalAlign = 'top' | 'middle' | 'bottom';
+export type ImageCaptionPosition = 'top' | 'bottom';
+export type ImageCaptionOverflow = 'truncate' | 'wrap' | 'visible';
 
 export interface NodeStyle {
   backgroundColor?: string;
@@ -288,6 +290,9 @@ export interface NeuroNodeData {
   naturalWidth?: number;
   naturalHeight?: number;
   objectFit?: 'contain' | 'cover' | 'fill';
+  caption?: string;
+  captionPosition?: ImageCaptionPosition;
+  captionOverflow?: ImageCaptionOverflow;
 
   // Algorithmic flags
   isUnplaced?: boolean;

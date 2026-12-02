@@ -37,12 +37,21 @@ import {
   ArrowLeftRight,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
-import type { NeuroNode, ShapeType, NodeStyle, VerticalAlign } from '../../types/index.ts';
+import type {
+  ImageCaptionOverflow,
+  ImageCaptionPosition,
+  NeuroNode,
+  NeuroNodeData,
+  ShapeType,
+  NodeStyle,
+  VerticalAlign,
+} from '../../types/index.ts';
 import type { AlignmentActionType } from '../../engine/index.ts';
 import {
   clampFontSize,
   FONT_SIZE_MIN,
   FONT_SIZE_MAX,
+  resolveImageCaptionConfig,
 } from './nodes/nodeStyleUtils.ts';
 
 export interface NodeFloatingActionBarProps {
@@ -377,6 +386,97 @@ const ARROW_SIZE_OPTIONS: { label: string; value: number }[] = [
   { label: 'XL', value: 18 },
 ];
 
+export interface ImageCaptionPaletteProps {
+  captionPosition: ImageCaptionPosition;
+  textAlign: 'left' | 'center' | 'right';
+  captionOverflow: ImageCaptionOverflow;
+  isDark: boolean;
+  onApply: (patch: Partial<NeuroNodeData>) => void;
+}
+
+export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
+  captionPosition,
+  textAlign,
+  captionOverflow,
+  isDark,
+  onApply,
+}) => {
+  const activeBtn = 'bg-cyan-500 text-slate-950 font-semibold';
+  const idleBtn = isDark
+    ? 'hover:bg-slate-800 text-slate-300 bg-slate-800/50'
+    : 'hover:bg-slate-100 text-slate-700 bg-slate-100/70';
+
+  return (
+    <div
+      className={`absolute top-full left-0 mt-1 p-2.5 w-56 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+        isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+      }`}
+      data-testid="image-caption-menu"
+    >
+      <div className="flex flex-col gap-1">
+        <span className="text-[10px] font-medium opacity-70">Position</span>
+        <div className="flex items-center gap-1">
+          {(['top', 'bottom'] as ImageCaptionPosition[]).map((pos) => (
+            <button
+              key={pos}
+              type="button"
+              data-testid={`caption-position-${pos}`}
+              onClick={() => onApply({ captionPosition: pos })}
+              className={`flex-1 py-1 rounded text-[10px] capitalize cursor-pointer transition ${
+                captionPosition === pos ? activeBtn : idleBtn
+              }`}
+            >
+              {pos}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
+        <span className="text-[10px] font-medium opacity-70">Alignment</span>
+        <div className="flex items-center gap-1">
+          {TEXT_ALIGN_OPTIONS.map((opt) => {
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                title={opt.label}
+                data-testid={`caption-align-${opt.value}`}
+                onClick={() => onApply({ textAlign: opt.value })}
+                className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                  textAlign === opt.value ? activeBtn : idleBtn
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
+        <span className="text-[10px] font-medium opacity-70">Overflow</span>
+        <div className="flex items-center gap-1">
+          {(['truncate', 'wrap', 'visible'] as ImageCaptionOverflow[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              data-testid={`caption-overflow-${mode}`}
+              onClick={() => onApply({ captionOverflow: mode })}
+              className={`flex-1 py-1 rounded text-[10px] capitalize cursor-pointer transition ${
+                captionOverflow === mode ? activeBtn : idleBtn
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const ROTATION_PRESET_ANGLES = [0, 30, 45, 60, 90];
 
 export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
@@ -402,8 +502,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
 
-  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | null>(null);
-  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align') =>
+  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | null>(null);
+  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption') =>
     setOpenMenu((prev) => (prev === menu ? null : menu));
 
   // Resolve target nodes (either from multi-selection nodeIds or single nodeId)
@@ -457,6 +557,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const shapeNodes = targetNodes.filter((n) => n.type === 'shape' || !n.type);
   const hasShapeNodes = shapeNodes.length > 0;
   const hasLineNodes = shapeNodes.some((n) => n.data?.shapeType === 'line');
+  const hasImageNodes = targetNodes.some((n) => n.type === 'image');
+  const primaryCaptionConfig = resolveImageCaptionConfig(primaryNode?.data);
   const firstShape = shapeNodes[0]?.data?.shapeType || 'rounded';
   const isUniformShape = shapeNodes.every((n) => (n.data?.shapeType || 'rounded') === firstShape);
   const currentShape = isUniformShape ? firstShape : 'shapes';
@@ -733,6 +835,41 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           </div>
         )}
       </div>
+
+      {hasImageNodes && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('caption')}
+            title="Image Caption"
+            data-testid="action-image-caption"
+            className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition ${
+              openMenu === 'caption'
+                ? 'bg-cyan-500/20 text-cyan-400'
+                : isDark
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <span>Caption</span>
+          </button>
+          {openMenu === 'caption' && (
+            <ImageCaptionPalette
+              captionPosition={primaryCaptionConfig.captionPosition}
+              textAlign={primaryCaptionConfig.textAlign}
+              captionOverflow={primaryCaptionConfig.captionOverflow}
+              isDark={isDark}
+              onApply={(patch) => {
+                if (isMulti) {
+                  batchUpdateNodeData(targetIds, patch);
+                } else {
+                  updateNodeData(targetIds[0], patch);
+                }
+              }}
+            />
+          )}
+        </div>
+      )}
 
       {hasLineNodes && (
         <>

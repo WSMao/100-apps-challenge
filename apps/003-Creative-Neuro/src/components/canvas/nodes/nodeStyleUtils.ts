@@ -1,4 +1,9 @@
-import type { NeuroNodeData, VerticalAlign } from '../../../types/index.ts';
+import type {
+  ImageCaptionOverflow,
+  ImageCaptionPosition,
+  NeuroNodeData,
+  VerticalAlign,
+} from '../../../types/index.ts';
 
 export const FONT_SIZE_MIN = 10;
 export const FONT_SIZE_MAX = 72;
@@ -50,4 +55,39 @@ export function resolveNodeStyle(
   const rawOpacity = data?.opacity ?? data?.style?.opacity ?? 1;
   const opacity = Math.min(1, Math.max(0, rawOpacity));
   return { fontSize, textAlign, verticalAlign, opacity };
+}
+
+export interface ResolvedImageCaptionConfig {
+  caption: string;
+  captionPosition: ImageCaptionPosition;
+  textAlign: 'left' | 'center' | 'right';
+  captionOverflow: ImageCaptionOverflow;
+  fontSize: number;
+  color: string | undefined;
+}
+
+/**
+ * Resolves image caption content, placement, alignment, overflow mode, and typography
+ * with consistent defaults across ImageNode and SVG/PNG export.
+ */
+export function resolveImageCaptionConfig(
+  data: Partial<NeuroNodeData> | undefined
+): ResolvedImageCaptionConfig {
+  const style = resolveNodeStyle(data, { fontSize: 12, textAlign: 'center' });
+  const caption = typeof data?.caption === 'string' ? data.caption : '';
+  const captionPosition: ImageCaptionPosition =
+    data?.captionPosition === 'top' ? 'top' : 'bottom';
+  const captionOverflow: ImageCaptionOverflow =
+    data?.captionOverflow === 'truncate' || data?.captionOverflow === 'visible'
+      ? data.captionOverflow
+      : 'wrap';
+  const color = data?.color ?? data?.style?.color;
+  return {
+    caption,
+    captionPosition,
+    textAlign: style.textAlign,
+    captionOverflow,
+    fontSize: style.fontSize,
+    color,
+  };
 }
