@@ -440,6 +440,261 @@ export function applyImportedProjectToStore(payload: UnifiedExportPayload): void
   }
 }
 
+function allocateNonCollidingId(
+  prefix: string,
+  preferredId: string,
+  usedIds: Set<string>
+): string {
+  if (preferredId && !usedIds.has(preferredId)) {
+    usedIds.add(preferredId);
+    return preferredId;
+  }
+  let candidate = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  while (usedIds.has(candidate)) {
+    candidate = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+  usedIds.add(candidate);
+  return candidate;
+}
+
+function collectAssetIdsFromNodeTree(node: NeuroNode, target: Set<string>): void {
+  const aid = node?.data?.assetId;
+  if (typeof aid === 'string' && aid) {
+    target.add(aid);
+  }
+  const mmNodes = node?.data?.mindmap?.nodes;
+  if (Array.isArray(mmNodes)) {
+    for (const inner of mmNodes) {
+      collectAssetIdsFromNodeTree(inner, target);
+    }
+  }
+}
+
+function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, string>): NeuroNode {
+  const nextData = { ...node.data };
+  if (typeof nextData.assetId === 'string' && assetIdMap.has(nextData.assetId)) {
+    nextData.assetId = assetIdMap.get(nextData.assetId);
+  }
+  if (nextData.mindmap && Array.isArray(nextData.mindmap.nodes)) {
+    nextData.mindmap = {
+      ...nextData.mindmap,
+      nodes: nextData.mindmap.nodes.map((inner) => remapNodeAssetIds(inner, assetIdMap)),
+    };
+  }
+  return {
+    ...node,
+    data: nextData,
+  };
+}
+
+/**
+ * Imports selected Pages (along with their nodes, edges, and embedded assets)
+ * from a parsed `.neuro.json` payload into the active project in `useProjectStore`.
+ * Remaps colliding Page/Node/Edge/Asset IDs and restores embedded assets into IndexedDB.
+ */
+export async function importPagesFromPayloadToStore(
+  payload: UnifiedExportPayload,
+  selectedPageIds: string[],
+  database: CreativeNeuroDB = db
+): Promise<string[]> {
+  if (!activeStoreAccessor || selectedPageIds.length === 0) {
+    return [];
+  }
+
+  const state = activeStoreAccessor.getState();
+  const selectedSet = new Set(selectedPageIds);
+
+  // Preserve source project page order, then append any extra selected IDs present in payload.pages
+  const orderedSourcePageIds: string[] = [];
+  for (const pid of payload.project?.pageIds || []) {
+    if (selectedSet.has(pid) && payload.pages[pid] && !orderedSourcePageIds.includes(pid)) {
+      orderedSourcePageIds.push(pid);
+    }
+  }
+  for (const pid of selectedPageIds) {
+    if (payload.pages[pid] && !orderedSourcePageIds.includes(pid)) {
+      orderedSourcePageIds.push(pid);
+    }
+  }
+
+  if (orderedSourcePageIds.length === 0) {
+    return [];
+  }
+
+  const usedPageIds = new Set<string>(Object.keys(state.pages || {}));
+  const usedNodeIds = new Set<string>(Object.keys(state.nodes || {}));
+  const usedEdgeIds = new Set<string>(Object.keys(state.edges || {}));
+  const usedAssetIds = new Set<string>();
+  for (const existingNode of Object.values(state.nodes || {})) {
+    collectAssetIdsFromNodeTree(existingNode, usedAssetIds);
+  }
+
+  const pageIdMap = new Map<string, string>();
+  const nodeIdMap = new Map<string, string>();
+  const edgeIdMap = new Map<string, string>();
+  const referencedAssetIds = new Set<string>();
+
+  for (const oldPageId of orderedSourcePageIds) {
+    const newPageId = allocateNonCollidingId('page', oldPageId, usedPageIds);
+    pageIdMap.set(oldPageId, newPageId);
+
+    const sourcePage = payload.pages[oldPageId];
+    const sourceNodeIds =
+      Array.isArray(sourcePage.nodeIds) && sourcePage.nodeIds.length > 0
+        ? sourcePage.nodeIds
+        : sourcePage.nodes
+          ? Object.keys(sourcePage.nodes)
+          : [];
+    const sourceEdgeIds =
+      Array.isArray(sourcePage.edgeIds) && sourcePage.edgeIds.length > 0
+        ? sourcePage.edgeIds
+        : sourcePage.edges
+          ? Object.keys(sourcePage.edges)
+          : [];
+
+    for (const oldNodeId of sourceNodeIds) {
+      const srcNode = payload.nodes[oldNodeId] || sourcePage.nodes?.[oldNodeId];
+      if (!srcNode) continue;
+      if (!nodeIdMap.has(oldNodeId)) {
+        nodeIdMap.set(oldNodeId, allocateNonCollidingId('node', oldNodeId, usedNodeIds));
+      }
+      collectAssetIdsFromNodeTree(srcNode, referencedAssetIds);
+    }
+
+    for (const oldEdgeId of sourceEdgeIds) {
+      const srcEdge = payload.edges[oldEdgeId] || sourcePage.edges?.[oldEdgeId];
+      if (!srcEdge) continue;
+      if (!edgeIdMap.has(oldEdgeId)) {
+        edgeIdMap.set(oldEdgeId, allocateNonCollidingId('edge', oldEdgeId, usedEdgeIds));
+      }
+    }
+  }
+
+  // Remap colliding Asset IDs and restore embedded assets into IndexedDB
+  const assetIdMap = new Map<string, string>();
+  for (const oldAssetId of referencedAssetIds) {
+    const existingInDb = await getAsset(oldAssetId, database);
+    if (existingInDb || usedAssetIds.has(oldAssetId)) {
+      const newAssetId = allocateNonCollidingId('asset', '', usedAssetIds);
+      assetIdMap.set(oldAssetId, newAssetId);
+    } else {
+      usedAssetIds.add(oldAssetId);
+      assetIdMap.set(oldAssetId, oldAssetId);
+    }
+  }
+
+  if (payload.assets && typeof payload.assets === 'object') {
+    for (const oldAssetId of referencedAssetIds) {
+      const asset = payload.assets[oldAssetId];
+      if (!asset || typeof asset.dataUrl !== 'string') continue;
+      const targetAssetId = assetIdMap.get(oldAssetId) || oldAssetId;
+      const { blob, mimeType } = dataUrlToBlob(asset.dataUrl);
+      await saveAsset(
+        {
+          id: targetAssetId,
+          projectId: state.project.id,
+          mimeType: asset.mimeType || mimeType,
+          blob,
+          fileName: asset.fileName,
+          width: asset.width,
+          height: asset.height,
+          createdAt: asset.createdAt || Date.now(),
+        },
+        database
+      );
+    }
+  }
+
+  const pagesToAdd: Page[] = [];
+  const nodesToAdd: Record<string, NeuroNode> = {};
+  const edgesToAdd: Record<string, NeuroEdge> = {};
+
+  for (const oldPageId of orderedSourcePageIds) {
+    const sourcePage = payload.pages[oldPageId];
+    const newPageId = pageIdMap.get(oldPageId)!;
+
+    const sourceNodeIds =
+      Array.isArray(sourcePage.nodeIds) && sourcePage.nodeIds.length > 0
+        ? sourcePage.nodeIds
+        : sourcePage.nodes
+          ? Object.keys(sourcePage.nodes)
+          : [];
+    const sourceEdgeIds =
+      Array.isArray(sourcePage.edgeIds) && sourcePage.edgeIds.length > 0
+        ? sourcePage.edgeIds
+        : sourcePage.edges
+          ? Object.keys(sourcePage.edges)
+          : [];
+
+    const newPageNodeIds: string[] = [];
+    const newPageNodesRecord: Record<string, NeuroNode> = {};
+    for (const oldNodeId of sourceNodeIds) {
+      const srcNode = payload.nodes[oldNodeId] || sourcePage.nodes?.[oldNodeId];
+      if (!srcNode) continue;
+      const newNodeId = nodeIdMap.get(oldNodeId)!;
+      const cloned = structuredClone(srcNode);
+      const remappedAssetNode = remapNodeAssetIds(cloned, assetIdMap);
+      const nextNode: NeuroNode = {
+        ...remappedAssetNode,
+        id: newNodeId,
+        ...(remappedAssetNode.parentId
+          ? { parentId: nodeIdMap.get(remappedAssetNode.parentId) ?? remappedAssetNode.parentId }
+          : {}),
+        data: {
+          ...remappedAssetNode.data,
+          ...(remappedAssetNode.data.targetPageId
+            ? {
+                targetPageId:
+                  pageIdMap.get(remappedAssetNode.data.targetPageId) ??
+                  remappedAssetNode.data.targetPageId,
+              }
+            : {}),
+        },
+      };
+      newPageNodeIds.push(newNodeId);
+      newPageNodesRecord[newNodeId] = nextNode;
+      nodesToAdd[newNodeId] = nextNode;
+    }
+
+    const newPageEdgeIds: string[] = [];
+    const newPageEdgesRecord: Record<string, NeuroEdge> = {};
+    for (const oldEdgeId of sourceEdgeIds) {
+      const srcEdge = payload.edges[oldEdgeId] || sourcePage.edges?.[oldEdgeId];
+      if (!srcEdge) continue;
+      const newEdgeId = edgeIdMap.get(oldEdgeId)!;
+      const cloned = structuredClone(srcEdge);
+      const nextEdge: NeuroEdge = {
+        ...cloned,
+        id: newEdgeId,
+        source: nodeIdMap.get(cloned.source) ?? cloned.source,
+        target: nodeIdMap.get(cloned.target) ?? cloned.target,
+      };
+      newPageEdgeIds.push(newEdgeId);
+      newPageEdgesRecord[newEdgeId] = nextEdge;
+      edgesToAdd[newEdgeId] = nextEdge;
+    }
+
+    const title = sourcePage.title || sourcePage.name || 'Untitled Page';
+    pagesToAdd.push({
+      ...structuredClone(sourcePage),
+      id: newPageId,
+      projectId: state.project.id,
+      title,
+      name: sourcePage.name || title,
+      hidden: false,
+      nodeIds: newPageNodeIds,
+      edgeIds: newPageEdgeIds,
+      nodes: newPageNodesRecord,
+      edges: newPageEdgesRecord,
+    });
+  }
+
+  if (typeof state.importPages === 'function') {
+    state.importPages(pagesToAdd, nodesToAdd, edgesToAdd);
+  }
+  return pagesToAdd.map((p) => p.id);
+}
+
 // ============================================================================
 // 3. Mermaid DSL Export
 // ============================================================================

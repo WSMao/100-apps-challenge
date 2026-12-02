@@ -116,6 +116,11 @@ export interface ProjectActions {
     boards?: Record<string, Board>
   ) => void;
   addPage: (name?: string) => string;
+  importPages: (
+    pagesToAdd: Page[],
+    nodesToAdd: Record<string, NeuroNode>,
+    edgesToAdd: Record<string, NeuroEdge>
+  ) => void;
   setActivePage: (pageId: string) => void;
   addNode: (
     node: Omit<Partial<NeuroNode>, 'data'> & {
