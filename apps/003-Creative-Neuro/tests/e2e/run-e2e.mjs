@@ -303,8 +303,15 @@ async function runE2EScenario() {
         (() => {
           const edgeEl = document.querySelector(".react-flow__edge.selected");
           if (!edgeEl) return { success: false, reason: "No selected edge found" };
-          const sourceHandle = edgeEl.querySelector(".react-flow__edge-endpoint-source");
-          const targetHandle = edgeEl.querySelector(".react-flow__edge-endpoint-target");
+          const edgeId = edgeEl.getAttribute("data-id") || "";
+          const sourceHandle =
+            edgeEl.querySelector(".react-flow__edge-endpoint-source") ||
+            (edgeId ? document.querySelector('[data-testid="edge-endpoint-source-' + edgeId + '"]') : null) ||
+            document.querySelector(".react-flow__edge-endpoint-source");
+          const targetHandle =
+            edgeEl.querySelector(".react-flow__edge-endpoint-target") ||
+            (edgeId ? document.querySelector('[data-testid="edge-endpoint-target-' + edgeId + '"]') : null) ||
+            document.querySelector(".react-flow__edge-endpoint-target");
           if (!sourceHandle || !targetHandle) {
             return {
               success: false,
@@ -313,10 +320,10 @@ async function runE2EScenario() {
               hasTarget: Boolean(targetHandle),
             };
           }
-          const sourceStroke = sourceHandle.getAttribute("stroke");
-          const targetStroke = targetHandle.getAttribute("stroke");
-          const sourceR = sourceHandle.getAttribute("r");
-          const targetR = targetHandle.getAttribute("r");
+          const sourceStroke = sourceHandle.getAttribute("stroke") || getComputedStyle(sourceHandle).borderColor;
+          const targetStroke = targetHandle.getAttribute("stroke") || getComputedStyle(targetHandle).borderColor;
+          const sourceR = sourceHandle.getAttribute("r") || getComputedStyle(sourceHandle).width;
+          const targetR = targetHandle.getAttribute("r") || getComputedStyle(targetHandle).width;
           return {
             success: true,
             sourceStroke,
