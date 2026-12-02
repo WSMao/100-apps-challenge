@@ -6,6 +6,7 @@ import React, { useCallback, createContext, useContext } from 'react';
 import { useStoreApi } from '@xyflow/react';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { computeResizeSnap, type SnapRect } from '../../../engine/index.ts';
+import { resolveAbsoluteNodePos } from '../../../utils/frameContainment.ts';
 
 export interface SubCanvasContextValue {
   isSubCanvas: true;
@@ -262,9 +263,12 @@ export function useNodeResize({
 
         const curState = useProjectStore.getState();
         const curNode = curState.nodes[id];
-        const parentNode = curNode?.parentId ? curState.nodes[curNode.parentId] : null;
-        const absOffsetX = parentNode ? parentNode.position.x : 0;
-        const absOffsetY = parentNode ? parentNode.position.y : 0;
+        const curAbsOffset =
+          curNode?.parentId && curState.nodes[curNode.parentId]
+            ? resolveAbsoluteNodePos(curState.nodes[curNode.parentId], curState.nodes)
+            : { x: 0, y: 0 };
+        const absOffsetX = curAbsOffset.x;
+        const absOffsetY = curAbsOffset.y;
 
         let next = rawNext;
         let nextGuides: ReturnType<typeof computeResizeSnap>['guides'] = [];
@@ -277,11 +281,11 @@ export function useNodeResize({
             if (nid === id) continue;
             const n = curState.nodes[nid];
             if (!n || n.hidden || n.type === 'freehand' || n.parentId === id) continue;
-            const nParent = n.parentId ? curState.nodes[n.parentId] : null;
+            const nAbs = resolveAbsoluteNodePos(n, curState.nodes);
             otherRects.push({
               id: n.id,
-              x: nParent ? nParent.position.x + n.position.x : n.position.x,
-              y: nParent ? nParent.position.y + n.position.y : n.position.y,
+              x: nAbs.x,
+              y: nAbs.y,
               width: n.width ?? n.measured?.width ?? 160,
               height: n.height ?? n.measured?.height ?? 60,
             });

@@ -27,6 +27,7 @@ import {
   runStep22FreehandAndEraserUndo,
   runStep23ThemeAndLogoDropdown,
   runStep24DiagramInlineAndAtomicUndo,
+  runStep29Issue73FrameNesting,
   runStep29TextNodeHandlesParity,
 } from './steps/phase1GapSteps.mjs';
 import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
@@ -2070,6 +2071,7 @@ async function runE2EScenario() {
     await runStep26Pr49Feedback(pageSend);
     await runStep27MindMapSurfaceAndFocusParity(pageSend);
     await runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot);
+    await runStep29Issue73FrameNesting(pageSend);
     await runStep29TextNodeHandlesParity(pageSend);
     await runStep29UnifiedTextStyleSuite(pageSend);
 

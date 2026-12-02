@@ -15,6 +15,7 @@ import { create, useStore, type UseBoundStore, type StoreApi } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { temporal, type TemporalState } from 'zundo';
 import type { NeuroNode, NeuroEdge, Page } from '../types/index.ts';
+import { sortNodesTopologically } from '../utils/frameContainment.ts';
 
 import {
   initialState,
@@ -86,17 +87,19 @@ export const useActivePageNodes = (): NeuroNode[] => {
     return useMemo(() => {
       const activePage = pages[activePageId];
       if (!activePage || !Array.isArray(activePage.nodeIds)) return [];
-      return activePage.nodeIds
+      const pageNodes = activePage.nodeIds
         .map((id) => nodes[id])
         .filter((n): n is NeuroNode => Boolean(n));
+      return sortNodesTopologically(pageNodes);
     }, [activePageId, pages, nodes]);
   } catch {
     const state = useProjectStore.getState();
     const activePage = state.pages?.[state.activePageId];
     if (!activePage || !Array.isArray(activePage.nodeIds)) return [];
-    return activePage.nodeIds
+    const pageNodes = activePage.nodeIds
       .map((id) => state.nodes?.[id])
       .filter((n): n is NeuroNode => Boolean(n));
+    return sortNodesTopologically(pageNodes);
   }
 };
 

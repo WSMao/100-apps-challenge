@@ -869,6 +869,248 @@ export async function runStep24DiagramInlineAndAtomicUndo(pageSend) {
 }
 
 /**
+ * Step 29: Issue #73 Frame drag-in visibility, nested Frame & Diagram containment,
+ * recursive Fold/Unfold, and persistence across page reload.
+ */
+export async function runStep29Issue73FrameNesting(pageSend) {
+  console.log('\n[E2E Step 29] Testing Issue #73 Frame Drag-In, Nesting, Recursive Fold & Reload...');
+
+  // Create Shape FIRST, then Outer Frame, Inner Frame, and Diagram (reverse creation order!)
+  const ids = await evalExpr(pageSend, `
+    (() => {
+      const store = window.__CREATIVE_NEURO_STORE__.getState();
+      const pageId = store.addPage('Issue 73 Frame Nesting');
+      store.setActivePage(pageId);
+      store.setViewport(pageId, { x: 0, y: 0, zoom: 1 });
+
+      // 1. Shape created BEFORE Frames
+      const shapeId = store.addNode({
+        type: 'shape',
+        position: { x: 80, y: 100 },
+        width: 120,
+        height: 60,
+        data: { label: 'Dragged Shape', layoutMode: 'manual' },
+      });
+
+      // 2. Outer Frame created AFTER Shape
+      const outerId = store.addNode({
+        type: 'frame',
+        position: { x: 350, y: 80 },
+        width: 560,
+        height: 440,
+        data: { title: 'Outer Frame', layoutMode: 'manual' },
+      });
+
+      // 3. Inner Frame outside Outer Frame initially
+      const innerId = store.addNode({
+        type: 'frame',
+        position: { x: 60, y: 240 },
+        width: 240,
+        height: 180,
+        data: { title: 'Inner Frame', layoutMode: 'manual' },
+      });
+
+      // 4. Diagram outside Outer Frame initially
+      const diagramId = store.addNode({
+        type: 'diagram',
+        position: { x: 60, y: 460 },
+        width: 220,
+        height: 140,
+        data: { title: 'Dragged Diagram', layoutMode: 'manual' },
+      });
+
+      return { pageId, shapeId, outerId, innerId, diagramId };
+    })()
+  `);
+  await sleep(300);
+  await evalExpr(pageSend, `document.querySelector("[data-testid='canvas-fit-view']")?.click()`);
+  await sleep(400);
+
+  const getRect = async (nodeId) =>
+    evalExpr(pageSend, `
+      (() => {
+        const el = document.querySelector('.react-flow__node[data-id="${nodeId}"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      })()
+    `);
+
+  // Drag Inner Frame (by its header bar) into Outer Frame (left side of Outer Frame)
+  const innerHeaderRect = await evalExpr(pageSend, `
+    (() => {
+      const el = document.querySelector('.react-flow__node[data-id="${ids.innerId}"] [data-testid="frame-header-bar"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { cx: r.right - 40, cy: r.top + r.height / 2 };
+    })()
+  `);
+  const outerRect1 = await getRect(ids.outerId);
+  if (!innerHeaderRect || !outerRect1) throw new Error('Missing initial Frame rects');
+
+  await dragMouse(pageSend, {
+    startX: innerHeaderRect.cx,
+    startY: innerHeaderRect.cy,
+    endX: outerRect1.left + 160,
+    endY: outerRect1.top + 90,
+    steps: 10,
+  });
+  await sleep(250);
+
+  // Drag Shape into Inner Frame
+  const shapeRect1 = await getRect(ids.shapeId);
+  const innerRect2 = await getRect(ids.innerId);
+  if (!shapeRect1 || !innerRect2) throw new Error('Missing shape/inner rects after first drag');
+
+  await dragMouse(pageSend, {
+    startX: shapeRect1.cx,
+    startY: shapeRect1.cy,
+    endX: innerRect2.cx,
+    endY: innerRect2.cy + 15,
+    steps: 10,
+  });
+  await sleep(250);
+
+  // Drag Diagram into Outer Frame (right side of Outer Frame)
+  const diagRect1 = await getRect(ids.diagramId);
+  if (!diagRect1) throw new Error('Missing diagram rect');
+  await dragMouse(pageSend, {
+    startX: diagRect1.cx,
+    startY: diagRect1.cy,
+    endX: outerRect1.left + 420,
+    endY: outerRect1.top + 220,
+    steps: 10,
+  });
+  await sleep(250);
+
+  const afterDrag = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      const shape = s.nodes['${ids.shapeId}'];
+      const inner = s.nodes['${ids.innerId}'];
+      const outer = s.nodes['${ids.outerId}'];
+      const diag = s.nodes['${ids.diagramId}'];
+      const shapeEl = document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]');
+      const diagEl = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const shapeR = shapeEl ? shapeEl.getBoundingClientRect() : null;
+      const diagR = diagEl ? diagEl.getBoundingClientRect() : null;
+      const topAtShape = shapeR ? document.elementFromPoint(shapeR.left + shapeR.width / 2, shapeR.top + shapeR.height / 2) : null;
+      return {
+        shapeParent: shape?.parentId,
+        innerParent: inner?.parentId,
+        diagParent: diag?.parentId,
+        innerPos: inner?.position,
+        outerPos: outer?.position,
+        outerZ: outer?.zIndex ?? 0,
+        innerZ: inner?.zIndex ?? 0,
+        shapeZ: shape?.zIndex ?? 0,
+        diagZ: diag?.zIndex ?? 0,
+        shapeRect: shapeR ? { left: shapeR.left, top: shapeR.top } : null,
+        diagRect: diagR ? { left: diagR.left, top: diagR.top } : null,
+        shapeNotOccluded: Boolean(shapeEl && topAtShape && (shapeEl === topAtShape || shapeEl.contains(topAtShape))),
+      };
+    })()
+  `);
+
+  if (
+    afterDrag.shapeParent !== ids.innerId ||
+    afterDrag.innerParent !== ids.outerId ||
+    afterDrag.diagParent !== ids.outerId ||
+    !(afterDrag.innerZ > afterDrag.outerZ) ||
+    !(afterDrag.shapeZ > afterDrag.innerZ) ||
+    !(afterDrag.diagZ > afterDrag.outerZ) ||
+    !afterDrag.shapeNotOccluded
+  ) {
+    throw new Error(`Frame drag-in containment/Z-order check failed: ${JSON.stringify(afterDrag)}`);
+  }
+
+  // Test Recursive Fold & Unfold on Outer Frame
+  await evalExpr(pageSend, `window.__CREATIVE_NEURO_STORE__.getState().toggleFrameCollapse('${ids.outerId}')`);
+  await sleep(200);
+  const foldedDom = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      return {
+        outerCollapsed: s.nodes['${ids.outerId}']?.data?.collapsed,
+        innerHidden: s.nodes['${ids.innerId}']?.hidden,
+        shapeHidden: s.nodes['${ids.shapeId}']?.hidden,
+        diagHidden: s.nodes['${ids.diagramId}']?.hidden,
+        shapeDomCount: document.querySelectorAll('.react-flow__node[data-id="${ids.shapeId}"]').length,
+      };
+    })()
+  `);
+  if (!foldedDom.outerCollapsed || !foldedDom.innerHidden || !foldedDom.shapeHidden || !foldedDom.diagHidden) {
+    throw new Error(`Recursive fold failed: ${JSON.stringify(foldedDom)}`);
+  }
+
+  await evalExpr(pageSend, `window.__CREATIVE_NEURO_STORE__.getState().toggleFrameCollapse('${ids.outerId}')`);
+  await sleep(200);
+  const unfoldedDom = await evalExpr(pageSend, `
+    (() => {
+      const shapeEl = document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]');
+      const diagEl = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const shapeR = shapeEl ? shapeEl.getBoundingClientRect() : null;
+      const diagR = diagEl ? diagEl.getBoundingClientRect() : null;
+      return {
+        shapeLeft: shapeR?.left,
+        shapeTop: shapeR?.top,
+        diagLeft: diagR?.left,
+        diagTop: diagR?.top,
+      };
+    })()
+  `);
+  if (
+    Math.abs((unfoldedDom.shapeLeft ?? 0) - afterDrag.shapeRect.left) > 5 ||
+    Math.abs((unfoldedDom.diagLeft ?? 0) - afterDrag.diagRect.left) > 5
+  ) {
+    throw new Error(`Unfold position mismatch: before=${JSON.stringify(afterDrag)} after=${JSON.stringify(unfoldedDom)}`);
+  }
+
+  // Wait for IndexedDB auto-save, then reload page and verify persistence & visibility
+  await sleep(600);
+  await pageSend('Page.reload', {});
+  for (let i = 0; i < 20; i++) {
+    await sleep(250);
+    const ready = await evalExpr(pageSend, `Boolean(window.__CREATIVE_NEURO_STORE__ && document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]'))`);
+    if (ready) break;
+  }
+
+  const afterReload = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      const shapeEl = document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]');
+      const diagEl = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const outerEl = document.querySelector('.react-flow__node[data-id="${ids.outerId}"]');
+      const shapeR = shapeEl ? shapeEl.getBoundingClientRect() : null;
+      const diagR = diagEl ? diagEl.getBoundingClientRect() : null;
+      const outerR = outerEl ? outerEl.getBoundingClientRect() : null;
+      const topAtShape = shapeR ? document.elementFromPoint(shapeR.left + shapeR.width / 2, shapeR.top + shapeR.height / 2) : null;
+      return {
+        shapeParent: s.nodes['${ids.shapeId}']?.parentId,
+        innerParent: s.nodes['${ids.innerId}']?.parentId,
+        diagParent: s.nodes['${ids.diagramId}']?.parentId,
+        shapeInsideOuterDom: Boolean(shapeR && outerR && shapeR.left >= outerR.left && shapeR.top >= outerR.top && shapeR.right <= outerR.right && shapeR.bottom <= outerR.bottom),
+        diagInsideOuterDom: Boolean(diagR && outerR && diagR.left >= outerR.left && diagR.top >= outerR.top && diagR.right <= outerR.right && diagR.bottom <= outerR.bottom),
+        shapeNotOccluded: Boolean(shapeEl && topAtShape && (shapeEl === topAtShape || shapeEl.contains(topAtShape))),
+      };
+    })()
+  `);
+
+  if (
+    afterReload.shapeParent !== ids.innerId ||
+    afterReload.innerParent !== ids.outerId ||
+    afterReload.diagParent !== ids.outerId ||
+    !afterReload.shapeInsideOuterDom ||
+    !afterReload.diagInsideOuterDom ||
+    !afterReload.shapeNotOccluded
+  ) {
+    throw new Error(`Post-reload Frame containment verification failed: ${JSON.stringify(afterReload)}`);
+  }
+
+  console.log(`  ✓ Issue #73 Frame Nesting E2E verified (nested Shape & Diagram visible, Z-Order elevated, Fold/Unfold & Reload preserved)`);
+}
+
+/**
  * Step 29: Issue #72 — TextNode 4-edge dual-layer (+) Connector handles parity with ShapeNode.
  */
 export async function runStep29TextNodeHandlesParity(pageSend) {

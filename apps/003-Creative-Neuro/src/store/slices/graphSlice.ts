@@ -25,6 +25,11 @@ import {
   calculateAlignmentPositions,
   type AlignmentActionType,
 } from '../../engine/geometry/alignmentEngine.ts';
+import {
+  resolveAbsoluteNodePos,
+  isNodeDescendantOf,
+  propagateDescendantZOrder,
+} from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
 
 /**
@@ -1243,8 +1248,9 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const frame = state.nodes[frameId];
       if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return;
 
-      const fx = frame.position.x;
-      const fy = frame.position.y;
+      const frameAbs = resolveAbsoluteNodePos(frame, state.nodes);
+      const fx = frameAbs.x;
+      const fy = frameAbs.y;
       const fw = frame.width || 360;
       const fh = frame.height || 260;
 
@@ -1272,31 +1278,32 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         }
       }
 
-      // 2. Capture enclosed root objects inside the Frame bounds
+      // 2. Capture enclosed objects (including Diagram and non-ancestor Frame) inside the Frame bounds
       for (const nid of pageNodeIds) {
         if (nid === frameId) continue;
         const node = state.nodes[nid];
         if (
           !node ||
-          node.parentId ||
-          node.type === 'frame' ||
-          node.type === 'diagram' ||
-          node.hidden
+          (node.parentId && node.parentId !== frame.parentId) ||
+          node.hidden ||
+          isNodeDescendantOf(frameId, nid, state.nodes)
         ) {
           continue;
         }
         const nw = node.width || 160;
         const nh = node.height || 60;
-        const cx = node.position.x + nw / 2;
-        const cy = node.position.y + nh / 2;
+        const nodeAbs = resolveAbsoluteNodePos(node, state.nodes);
+        const cx = nodeAbs.x + nw / 2;
+        const cy = nodeAbs.y + nh / 2;
 
         if (cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh) {
           node.parentId = frameId;
           node.position = {
-            x: node.position.x - fx,
-            y: node.position.y - fy,
+            x: nodeAbs.x - fx,
+            y: nodeAbs.y - fy,
           };
           node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+          propagateDescendantZOrder(nid, state.nodes);
           capturedIds.push(nid);
           changed = true;
         }
@@ -1316,7 +1323,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       if (!frame || frame.type !== 'frame') return;
 
       const nextCollapsed = !Boolean(frame.data?.collapsed);
-      const childIdSet = new Set<string>();
+      const affectedIdSet = new Set<string>();
+      const allNodes = Object.values(state.nodes);
 
       if (nextCollapsed) {
         frame.data = {
@@ -1328,10 +1336,18 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         frame.width = 180;
         frame.height = 44;
 
-        for (const node of Object.values(state.nodes)) {
-          if (node.parentId === frameId) {
-            node.hidden = true;
-            childIdSet.add(node.id);
+        // Recursively hide all descendants
+        const queue: string[] = [frameId];
+        const seen = new Set<string>([frameId]);
+        while (queue.length > 0) {
+          const currId = queue.shift()!;
+          for (const node of allNodes) {
+            if (node.parentId === currId && !seen.has(node.id)) {
+              seen.add(node.id);
+              node.hidden = true;
+              affectedIdSet.add(node.id);
+              queue.push(node.id);
+            }
           }
         }
       } else {
@@ -1344,17 +1360,35 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         frame.width = restoredW;
         frame.height = restoredH;
 
-        for (const node of Object.values(state.nodes)) {
-          if (node.parentId === frameId) {
-            node.hidden = false;
-            childIdSet.add(node.id);
+        // Top-down restore: only unhide descendants whose ancestors are all uncollapsed
+        const queue: string[] = [frameId];
+        const seen = new Set<string>([frameId]);
+        while (queue.length > 0) {
+          const currId = queue.shift()!;
+          const currNode = state.nodes[currId];
+          if (!currNode || currNode.hidden || currNode.data?.collapsed) {
+            continue;
+          }
+          for (const node of allNodes) {
+            if (node.parentId === currId && !seen.has(node.id)) {
+              seen.add(node.id);
+              node.hidden = false;
+              affectedIdSet.add(node.id);
+              queue.push(node.id);
+            }
           }
         }
       }
 
       for (const edge of Object.values(state.edges)) {
-        if (childIdSet.has(edge.source) || childIdSet.has(edge.target)) {
-          (edge as any).hidden = nextCollapsed;
+        if (affectedIdSet.has(edge.source) || affectedIdSet.has(edge.target)) {
+          if (nextCollapsed) {
+            (edge as any).hidden = true;
+          } else {
+            const src = state.nodes[edge.source];
+            const tgt = state.nodes[edge.target];
+            (edge as any).hidden = Boolean(src?.hidden || tgt?.hidden);
+          }
         }
       }
 
@@ -1373,14 +1407,10 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
     // Normalize to absolute canvas coordinates if any selected node is inside a Frame
     const absNodes: NeuroNode[] = selectedNodes.map((n) => {
-      const parent = n.parentId ? stateSnapshot.nodes[n.parentId] : null;
-      if (!parent) return n;
+      if (!n.parentId) return n;
       return {
         ...n,
-        position: {
-          x: parent.position.x + n.position.x,
-          y: parent.position.y + n.position.y,
-        },
+        position: resolveAbsoluteNodePos(n, stateSnapshot.nodes),
       };
     });
 
@@ -1393,9 +1423,12 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         const node = state.nodes[id];
         if (!node || node.locked || node.data?.locked) continue;
         const absPos = updates[id];
-        const parent = node.parentId ? state.nodes[node.parentId] : null;
-        node.position = parent
-          ? { x: absPos.x - parent.position.x, y: absPos.y - parent.position.y }
+        const parentAbs =
+          node.parentId && state.nodes[node.parentId]
+            ? resolveAbsoluteNodePos(state.nodes[node.parentId], state.nodes)
+            : null;
+        node.position = parentAbs
+          ? { x: absPos.x - parentAbs.x, y: absPos.y - parentAbs.y }
           : absPos;
       }
       const activePage = state.pages[state.activePageId];
