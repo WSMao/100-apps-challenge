@@ -10,7 +10,7 @@
  * - Selection highlighting and custom styling
  */
 
-import React, { useMemo } from 'react';
+import React, { useMemo, useCallback } from 'react';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -23,11 +23,15 @@ import {
   getBezierPath,
   getStraightPath,
 } from '@xyflow/react';
-import type { NeuroEdge, Point } from '../../../types/index.ts';
+import type { NeuroEdge, NeuroEdgeData, Point, PerimeterAnchor } from '../../../types/index.ts';
 import {
   GraphRoutingEngine,
   computeSmartLabelPosition,
   sampleEdgePolyline,
+  buildConnectorGeometryPath,
+  getConnectorControlHandles,
+  resolvePerimeterAnchorPoint,
+  projectPointToNodePerimeter,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
   type JumpArcData,
@@ -41,6 +45,8 @@ export type { JumpArcData };
 
 export function JumpConnectorEdge({
   id,
+  source,
+  target,
   sourceX,
   sourceY,
   targetX,
@@ -127,14 +133,108 @@ export function JumpConnectorEdge({
     return map;
   }, [allNodes]);
 
-  // Helper to resolve handle coordinates of another edge
+  // Helper to commit edge data updates to store or local React Flow state
+  const commitEdgeDataPatch = useCallback(
+    (patch: Partial<NeuroEdgeData>) => {
+      const store = useProjectStore.getState();
+      if (store.edges[id]) {
+        store.updateEdgeData(id, patch);
+      } else {
+        rf.setEdges((eds) =>
+          eds.map((edge) =>
+            edge.id === id
+              ? { ...edge, data: { ...(edge.data as Record<string, unknown> | undefined), ...patch } }
+              : edge
+          )
+        );
+      }
+    },
+    [id, rf]
+  );
+
+  // Generic mouse drag helper in React Flow coordinate space
+  const startFlowDrag = useCallback(
+    (
+      e: React.MouseEvent<Element>,
+      onMove: (flowPt: Point, startFlowPt: Point) => void
+    ) => {
+      e.stopPropagation();
+      e.preventDefault();
+      const startFlowPt = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+
+      const handleMouseMove = (ev: MouseEvent) => {
+        const flowPt = rf.screenToFlowPosition({ x: ev.clientX, y: ev.clientY });
+        onMove(flowPt, startFlowPt);
+      };
+
+      const handleMouseUp = () => {
+        window.removeEventListener('mousemove', handleMouseMove);
+        window.removeEventListener('mouseup', handleMouseUp);
+      };
+
+      window.addEventListener('mousemove', handleMouseMove);
+      window.addEventListener('mouseup', handleMouseUp);
+    },
+    [rf]
+  );
+
+  const sideToPos = (side?: HandleSide): Position => {
+    switch (side) {
+      case 'top':
+        return Position.Top;
+      case 'right':
+        return Position.Right;
+      case 'left':
+        return Position.Left;
+      default:
+        return Position.Bottom;
+    }
+  };
+
+  const posToSide = (pos?: Position): HandleSide => {
+    switch (pos) {
+      case Position.Top:
+        return 'top';
+      case Position.Right:
+        return 'right';
+      case Position.Left:
+        return 'left';
+      default:
+        return 'bottom';
+    }
+  };
+
+  const srcRect = nodeMap.get(source);
+  const tgtRect = nodeMap.get(target);
+  const effSource: Point =
+    data?.sourceAnchor && srcRect
+      ? resolvePerimeterAnchorPoint(srcRect, data.sourceAnchor)
+      : { x: sourceX, y: sourceY };
+  const effTarget: Point =
+    data?.targetAnchor && tgtRect
+      ? resolvePerimeterAnchorPoint(tgtRect, data.targetAnchor)
+      : { x: targetX, y: targetY };
+  const effSourcePos: Position = data?.sourceAnchor
+    ? sideToPos(data.sourceAnchor.side)
+    : sourcePosition;
+  const effTargetPos: Position = data?.targetAnchor
+    ? sideToPos(data.targetAnchor.side)
+    : targetPosition;
+  const effSourceSide = posToSide(effSourcePos);
+  const effTargetSide = posToSide(effTargetPos);
+
+  // Helper to resolve handle coordinates of another edge (respecting custom perimeter anchors)
   const getHandlePoint = (
     nodeId: string,
     handleId?: string | null,
-    defaultSide: 'top' | 'right' | 'bottom' | 'left' = 'bottom'
+    defaultSide: 'top' | 'right' | 'bottom' | 'left' = 'bottom',
+    anchor?: PerimeterAnchor
   ): Point | null => {
     const n = nodeMap.get(nodeId);
     if (!n) return null;
+    if (anchor) {
+      return resolvePerimeterAnchorPoint(n, anchor);
+    }
     const rawSide = handleId || defaultSide;
     const side = (rawSide ? rawSide.replace('-plus', '') : defaultSide) as 'top' | 'right' | 'bottom' | 'left';
     switch (side) {
@@ -151,14 +251,14 @@ export function JumpConnectorEdge({
     }
   };
 
-  // Compute edge path according to routingType
+  // Compute edge path according to routingType and custom geometry
   const { path: edgePath, labelX, labelY } = useMemo(() => {
-    const p1: Point = { x: sourceX, y: sourceY };
-    const p2: Point = { x: targetX, y: targetY };
+    const p1: Point = effSource;
+    const p2: Point = effTarget;
 
     // Smart label placement that avoids leaf nodes and other edge labels across all routing types
-    let midX = (sourceX + targetX) / 2;
-    let midY = (sourceY + targetY) / 2;
+    let midX = (p1.x + p2.x) / 2;
+    let midY = (p1.y + p2.y) / 2;
 
     const hasLabel = Boolean(label || data?.label);
     if (hasLabel) {
@@ -183,19 +283,6 @@ export function JumpConnectorEdge({
       midY = labelPt.y;
     }
 
-    const posToSide = (pos?: Position): HandleSide => {
-      switch (pos) {
-        case Position.Top:
-          return 'top';
-        case Position.Right:
-          return 'right';
-        case Position.Left:
-          return 'left';
-        default:
-          return 'bottom';
-      }
-    };
-
     const handleToSide = (handleId?: string | null, fallback: HandleSide = 'bottom'): HandleSide => {
       if (!handleId) return fallback;
       const clean = handleId.replace('-plus', '');
@@ -209,18 +296,19 @@ export function JumpConnectorEdge({
       const myPolyline = sampleEdgePolyline({
         p1,
         p2,
-        sourceSide: posToSide(sourcePosition),
-        targetSide: posToSide(targetPosition),
+        sourceSide: effSourceSide,
+        targetSide: effTargetSide,
         routingType,
+        geometry: data?.geometry,
       });
 
       const otherPolylines: Array<{ id: string; points: Point[] }> = [];
       for (const other of allEdges) {
         if (other.id === id) continue;
-        const q1 = getHandlePoint(other.source, other.sourceHandle, 'bottom');
-        const q2 = getHandlePoint(other.target, other.targetHandle, 'top');
-        if (!q1 || !q2) continue;
         const otherData = other.data as NeuroEdge['data'] | undefined;
+        const q1 = getHandlePoint(other.source, other.sourceHandle, 'bottom', otherData?.sourceAnchor);
+        const q2 = getHandlePoint(other.target, other.targetHandle, 'top', otherData?.targetAnchor);
+        if (!q1 || !q2) continue;
         const otherRaw = otherData?.routingType || (other.type !== 'jump' && other.type !== 'default' ? other.type : undefined) || 'smoothstep';
         const otherRouting = otherRaw === 'jump' ? 'straight' : otherRaw;
         otherPolylines.push({
@@ -228,9 +316,10 @@ export function JumpConnectorEdge({
           points: sampleEdgePolyline({
             p1: q1,
             p2: q2,
-            sourceSide: handleToSide(other.sourceHandle, 'bottom'),
-            targetSide: handleToSide(other.targetHandle, 'top'),
+            sourceSide: otherData?.sourceAnchor?.side ?? handleToSide(other.sourceHandle, 'bottom'),
+            targetSide: otherData?.targetAnchor?.side ?? handleToSide(other.targetHandle, 'top'),
             routingType: otherRouting,
+            geometry: otherData?.geometry,
           }),
         });
       }
@@ -251,15 +340,28 @@ export function JumpConnectorEdge({
       }
     }
 
+    const customGeo = buildConnectorGeometryPath({
+      p1,
+      p2,
+      sourceSide: effSourceSide,
+      targetSide: effTargetSide,
+      routingType,
+      geometry: data?.geometry,
+      borderRadius: 4,
+    });
+    if (customGeo.path) {
+      return { path: customGeo.path, labelX: midX, labelY: midY };
+    }
+
     // 1. Smoothstep (Orthogonal Step Line)
     if (routingType === 'smoothstep') {
       const [path] = getSmoothStepPath({
-        sourceX,
-        sourceY,
-        sourcePosition,
-        targetX,
-        targetY,
-        targetPosition,
+        sourceX: p1.x,
+        sourceY: p1.y,
+        sourcePosition: effSourcePos,
+        targetX: p2.x,
+        targetY: p2.y,
+        targetPosition: effTargetPos,
         borderRadius: 4,
       });
       return { path, labelX: midX, labelY: midY };
@@ -268,38 +370,51 @@ export function JumpConnectorEdge({
     // 2. Bezier (Curved Smooth Line)
     if (routingType === 'bezier') {
       const [path] = getBezierPath({
-        sourceX,
-        sourceY,
-        sourcePosition,
-        targetX,
-        targetY,
-        targetPosition,
+        sourceX: p1.x,
+        sourceY: p1.y,
+        sourcePosition: effSourcePos,
+        targetX: p2.x,
+        targetY: p2.y,
+        targetPosition: effTargetPos,
       });
       return { path, labelX: midX, labelY: midY };
     }
 
     // 3. Straight Line
     const [path] = getStraightPath({
-      sourceX,
-      sourceY,
-      targetX,
-      targetY,
+      sourceX: p1.x,
+      sourceY: p1.y,
+      targetX: p2.x,
+      targetY: p2.y,
     });
     return { path, labelX: midX, labelY: midY };
   }, [
     id,
-    sourceX,
-    sourceY,
-    targetX,
-    targetY,
-    sourcePosition,
-    targetPosition,
+    effSource,
+    effTarget,
+    effSourcePos,
+    effTargetPos,
+    effSourceSide,
+    effTargetSide,
     routingType,
+    data?.geometry,
     allEdges,
     nodeMap,
     jumpRadius,
     isJumpEnabled,
   ]);
+
+  const controlHandles = useMemo(() => {
+    if (!isEdgeSelected) return null;
+    return getConnectorControlHandles({
+      p1: effSource,
+      p2: effTarget,
+      sourceSide: effSourceSide,
+      targetSide: effTargetSide,
+      routingType,
+      geometry: data?.geometry,
+    });
+  }, [isEdgeSelected, effSource, effTarget, effSourceSide, effTargetSide, routingType, data?.geometry]);
 
   // Visual styling
   const strokeColor = isEdgeSelected
@@ -396,41 +511,330 @@ export function JumpConnectorEdge({
         interactionWidth={24}
       />
 
-      {/* Endpoints hollow circles when edge is selected indicating reconnectable handles */}
-      {isEdgeSelected && (
-        <g className="react-flow__edge-endpoints" data-testid={`edge-endpoints-${id}`}>
-          {/* Source endpoint hollow circle */}
-          <circle
-            cx={sourceX}
-            cy={sourceY}
-            r={5}
-            fill={isDark ? '#0f172a' : '#ffffff'}
+      {/* Bezier dashed guide lines in SVG */}
+      {isEdgeSelected && controlHandles?.kind === 'bezier' && (
+        <g className="react-flow__edge-geometry-guides pointer-events-none">
+          <line
+            x1={effSource.x}
+            y1={effSource.y}
+            x2={controlHandles.c1.x}
+            y2={controlHandles.c1.y}
             stroke="#06b6d4"
-            strokeWidth={2}
-            className="react-flow__edge-endpoint react-flow__edge-endpoint-source pointer-events-none"
-            data-testid={`edge-endpoint-source-${id}`}
-            style={{
-              filter: 'drop-shadow(0 0 3px rgba(6, 182, 212, 0.4))',
-            }}
+            strokeWidth={1.2}
+            strokeDasharray="3 3"
+            strokeOpacity={0.7}
           />
-          {/* Target endpoint hollow circle */}
-          <circle
-            cx={targetX}
-            cy={targetY}
-            r={5}
-            fill={isDark ? '#0f172a' : '#ffffff'}
+          <line
+            x1={effTarget.x}
+            y1={effTarget.y}
+            x2={controlHandles.c2.x}
+            y2={controlHandles.c2.y}
             stroke="#06b6d4"
-            strokeWidth={2}
-            className="react-flow__edge-endpoint react-flow__edge-endpoint-target pointer-events-none"
-            data-testid={`edge-endpoint-target-${id}`}
-            style={{
-              filter: 'drop-shadow(0 0 3px rgba(6, 182, 212, 0.4))',
-            }}
+            strokeWidth={1.2}
+            strokeDasharray="3 3"
+            strokeOpacity={0.7}
           />
         </g>
       )}
 
       <EdgeLabelRenderer>
+        {/* Interactive Perimeter Anchor Endpoint Handles (rendered in EdgeLabelRenderer so nodes never occlude them) */}
+        {isEdgeSelected && (
+          <div className="react-flow__edge-endpoints" data-testid={`edge-endpoints-${id}`}>
+            <div
+              role="button"
+              tabIndex={-1}
+              title="Drag along perimeter to move anchor (double-click to reset)"
+              data-testid={`edge-endpoint-source-${id}`}
+              className="nodrag nopan react-flow__edge-endpoint react-flow__edge-endpoint-source cursor-grab active:cursor-grabbing rounded-full"
+              style={{
+                position: 'absolute',
+                width: 12,
+                height: 12,
+                transform: `translate(-50%, -50%) translate(${effSource.x}px, ${effSource.y}px)`,
+                filter: 'drop-shadow(0 0 3px rgba(6, 182, 212, 0.4))',
+                pointerEvents: 'all',
+                zIndex: 1000,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => {
+                if (!srcRect) return;
+                startFlowDrag(e, (flowPt) => {
+                  const proj = projectPointToNodePerimeter(flowPt, srcRect, 0.04);
+                  commitEdgeDataPatch({
+                    sourceAnchor: { side: proj.side, offset: proj.offset },
+                  });
+                });
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                commitEdgeDataPatch({ sourceAnchor: undefined });
+              }}
+            >
+              <svg width={12} height={12} viewBox="0 0 12 12" className="block pointer-events-none">
+                <circle
+                  cx={6}
+                  cy={6}
+                  r={5}
+                  fill={isDark ? '#0f172a' : '#ffffff'}
+                  stroke="#06b6d4"
+                  strokeWidth={2}
+                />
+              </svg>
+            </div>
+            <div
+              role="button"
+              tabIndex={-1}
+              title="Drag along perimeter to move anchor (double-click to reset)"
+              data-testid={`edge-endpoint-target-${id}`}
+              className="nodrag nopan react-flow__edge-endpoint react-flow__edge-endpoint-target cursor-grab active:cursor-grabbing rounded-full"
+              style={{
+                position: 'absolute',
+                width: 12,
+                height: 12,
+                transform: `translate(-50%, -50%) translate(${effTarget.x}px, ${effTarget.y}px)`,
+                filter: 'drop-shadow(0 0 3px rgba(6, 182, 212, 0.4))',
+                pointerEvents: 'all',
+                zIndex: 1000,
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => {
+                if (!tgtRect) return;
+                startFlowDrag(e, (flowPt) => {
+                  const proj = projectPointToNodePerimeter(flowPt, tgtRect, 0.04);
+                  commitEdgeDataPatch({
+                    targetAnchor: { side: proj.side, offset: proj.offset },
+                  });
+                });
+              }}
+              onDoubleClick={(e) => {
+                e.stopPropagation();
+                commitEdgeDataPatch({ targetAnchor: undefined });
+              }}
+            >
+              <svg width={12} height={12} viewBox="0 0 12 12" className="block pointer-events-none">
+                <circle
+                  cx={6}
+                  cy={6}
+                  r={5}
+                  fill={isDark ? '#0f172a' : '#ffffff'}
+                  stroke="#06b6d4"
+                  strokeWidth={2}
+                />
+              </svg>
+            </div>
+          </div>
+        )}
+
+        {/* Fine-grained geometry adjustment handles when edge is selected */}
+        {isEdgeSelected && controlHandles && (
+          <div
+            className="react-flow__edge-geometry-handles"
+            data-testid={`edge-geometry-handles-${id}`}
+          >
+            {controlHandles.kind === 'bezier' && (
+              <>
+                <div
+                  role="button"
+                  tabIndex={-1}
+                  title="Drag control point 1 (double-click to reset)"
+                  data-testid={`edge-cp1-${id}`}
+                  className="nodrag nopan cursor-grab active:cursor-grabbing rounded-full"
+                  style={{
+                    position: 'absolute',
+                    width: 11,
+                    height: 11,
+                    transform: `translate(-50%, -50%) translate(${controlHandles.c1.x}px, ${controlHandles.c1.y}px)`,
+                    backgroundColor: '#06b6d4',
+                    border: `1.5px solid ${isDark ? '#0f172a' : '#ffffff'}`,
+                    pointerEvents: 'all',
+                    zIndex: 1000,
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => {
+                    startFlowDrag(e, (flowPt) => {
+                      commitEdgeDataPatch({
+                        geometry: {
+                          ...data?.geometry,
+                          controlPoint1: { x: Math.round(flowPt.x), y: Math.round(flowPt.y) },
+                        },
+                      });
+                    });
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    commitEdgeDataPatch({
+                      geometry: { ...data?.geometry, controlPoint1: undefined },
+                    });
+                  }}
+                />
+                <div
+                  role="button"
+                  tabIndex={-1}
+                  title="Drag control point 2 (double-click to reset)"
+                  data-testid={`edge-cp2-${id}`}
+                  className="nodrag nopan cursor-grab active:cursor-grabbing rounded-full"
+                  style={{
+                    position: 'absolute',
+                    width: 11,
+                    height: 11,
+                    transform: `translate(-50%, -50%) translate(${controlHandles.c2.x}px, ${controlHandles.c2.y}px)`,
+                    backgroundColor: '#06b6d4',
+                    border: `1.5px solid ${isDark ? '#0f172a' : '#ffffff'}`,
+                    pointerEvents: 'all',
+                    zIndex: 1000,
+                  }}
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => {
+                    startFlowDrag(e, (flowPt) => {
+                      commitEdgeDataPatch({
+                        geometry: {
+                          ...data?.geometry,
+                          controlPoint2: { x: Math.round(flowPt.x), y: Math.round(flowPt.y) },
+                        },
+                      });
+                    });
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    commitEdgeDataPatch({
+                      geometry: { ...data?.geometry, controlPoint2: undefined },
+                    });
+                  }}
+                />
+              </>
+            )}
+
+            {controlHandles.kind === 'smoothstep' && (
+              <div
+                role="button"
+                tabIndex={-1}
+                title="Drag to adjust step segment offset (double-click to reset)"
+                data-testid={`edge-step-handle-${id}`}
+                className={
+                  controlHandles.axis === 'y'
+                    ? 'nodrag nopan cursor-ns-resize rounded'
+                    : 'nodrag nopan cursor-ew-resize rounded'
+                }
+                style={{
+                  position: 'absolute',
+                  width: 12,
+                  height: 12,
+                  transform: `translate(-50%, -50%) translate(${controlHandles.stepHandle.x}px, ${controlHandles.stepHandle.y}px)`,
+                  backgroundColor: '#06b6d4',
+                  border: `1.5px solid ${isDark ? '#0f172a' : '#ffffff'}`,
+                  pointerEvents: 'all',
+                  zIndex: 1000,
+                }}
+                onClick={(e) => e.stopPropagation()}
+                onMouseDown={(e) => {
+                  const initialOffset = data?.geometry?.stepOffset ?? 0;
+                  const axis = controlHandles.axis;
+                  startFlowDrag(e, (flowPt, startFlowPt) => {
+                    const delta = axis === 'y' ? flowPt.y - startFlowPt.y : flowPt.x - startFlowPt.x;
+                    commitEdgeDataPatch({
+                      geometry: {
+                        ...data?.geometry,
+                        stepOffset: Math.round(initialOffset + delta),
+                      },
+                    });
+                  });
+                }}
+                onDoubleClick={(e) => {
+                  e.stopPropagation();
+                  commitEdgeDataPatch({
+                    geometry: { ...data?.geometry, stepOffset: undefined },
+                  });
+                }}
+              />
+            )}
+
+            {controlHandles.kind === 'straight' && (
+              <>
+                {controlHandles.segmentMidpoints.map((mid) => (
+                  <div
+                    key={`add-${mid.insertIndex}`}
+                    role="button"
+                    tabIndex={-1}
+                    title="Drag to add waypoint"
+                    data-testid={`edge-waypoint-add-${id}-${mid.insertIndex}`}
+                    className="nodrag nopan cursor-crosshair rounded-full"
+                    style={{
+                      position: 'absolute',
+                      width: 10,
+                      height: 10,
+                      transform: `translate(-50%, -50%) translate(${mid.point.x}px, ${mid.point.y}px)`,
+                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                      border: '1.5px solid #06b6d4',
+                      pointerEvents: 'all',
+                      zIndex: 1000,
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => {
+                      const baseWaypoints = [...(data?.geometry?.waypoints ?? [])];
+                      const insertIdx = mid.insertIndex;
+                      startFlowDrag(e, (flowPt) => {
+                        const next = [...baseWaypoints];
+                        next.splice(insertIdx, 0, {
+                          x: Math.round(flowPt.x),
+                          y: Math.round(flowPt.y),
+                        });
+                        commitEdgeDataPatch({
+                          geometry: { ...data?.geometry, waypoints: next },
+                        });
+                      });
+                    }}
+                  />
+                ))}
+
+                {controlHandles.waypoints.map((wp) => (
+                  <div
+                    key={`wp-${wp.index}`}
+                    role="button"
+                    tabIndex={-1}
+                    title="Drag waypoint (double-click to remove)"
+                    data-testid={`edge-waypoint-${id}-${wp.index}`}
+                    className="nodrag nopan cursor-grab active:cursor-grabbing rounded-full"
+                    style={{
+                      position: 'absolute',
+                      width: 12,
+                      height: 12,
+                      transform: `translate(-50%, -50%) translate(${wp.point.x}px, ${wp.point.y}px)`,
+                      backgroundColor: '#06b6d4',
+                      border: `1.5px solid ${isDark ? '#0f172a' : '#ffffff'}`,
+                      pointerEvents: 'all',
+                      zIndex: 1000,
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => {
+                      const idx = wp.index;
+                      const baseWaypoints = [...(data?.geometry?.waypoints ?? [])];
+                      startFlowDrag(e, (flowPt) => {
+                        const next = [...baseWaypoints];
+                        next[idx] = { x: Math.round(flowPt.x), y: Math.round(flowPt.y) };
+                        commitEdgeDataPatch({
+                          geometry: { ...data?.geometry, waypoints: next },
+                        });
+                      });
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      const next = (data?.geometry?.waypoints ?? []).filter(
+                        (_, i) => i !== wp.index
+                      );
+                      commitEdgeDataPatch({
+                        geometry: {
+                          ...data?.geometry,
+                          waypoints: next.length > 0 ? next : undefined,
+                        },
+                      });
+                    }}
+                  />
+                ))}
+              </>
+            )}
+          </div>
+        )}
         {/* Floating Quick Setting Menu when edge is selected */}
         {shouldShowActionBar && (
           <div

@@ -9,7 +9,14 @@
  * 4. Smart Edge Label Positioning avoiding node and label collisions
  */
 
-import type { Point, NeuroNode, NeuroEdge, EdgeRoutingType } from '../../types/index.ts';
+import type {
+  Point,
+  NeuroNode,
+  NeuroEdge,
+  EdgeRoutingType,
+  PerimeterAnchor,
+  ConnectorGeometry,
+} from '../../types/index.ts';
 import { crossProduct2D } from './lineIntersection.ts';
 
 export interface BoundingRect {
@@ -93,18 +100,102 @@ export function isSegmentIntersectingRect(
   );
 }
 
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0.5;
+  return Math.max(0, Math.min(1, v));
+}
+
 /**
- * Calculates endpoint coordinates on a node given its handle ID or default orientation.
+ * Resolves an arbitrary perimeter anchor ({ side, offset }) on a node rectangle to flow coordinates.
+ */
+export function resolvePerimeterAnchorPoint(
+  nodeRect: { x: number; y: number; width: number; height: number },
+  anchor: PerimeterAnchor
+): Point {
+  const t = clamp01(anchor.offset);
+  switch (anchor.side) {
+    case 'top':
+      return { x: nodeRect.x + nodeRect.width * t, y: nodeRect.y };
+    case 'bottom':
+      return { x: nodeRect.x + nodeRect.width * t, y: nodeRect.y + nodeRect.height };
+    case 'left':
+      return { x: nodeRect.x, y: nodeRect.y + nodeRect.height * t };
+    case 'right':
+      return { x: nodeRect.x + nodeRect.width, y: nodeRect.y + nodeRect.height * t };
+  }
+}
+
+/**
+ * Projects any flow-space point onto the nearest point along a node's 4 perimeter edges.
+ * Optionally snaps `offset` to 0.5 when within `snapThreshold` of the side center.
+ */
+export function projectPointToNodePerimeter(
+  point: Point,
+  nodeRect: { x: number; y: number; width: number; height: number },
+  snapThreshold = 0.04
+): PerimeterAnchor & { point: Point } {
+  const w = Math.max(1, nodeRect.width);
+  const h = Math.max(1, nodeRect.height);
+  const { x, y } = nodeRect;
+
+  const candidates: Array<{ side: HandleSide; offset: number; pt: Point; distSq: number }> = [
+    (() => {
+      const offset = clamp01((point.x - x) / w);
+      const pt = { x: x + w * offset, y };
+      return { side: 'top' as const, offset, pt, distSq: (point.x - pt.x) ** 2 + (point.y - pt.y) ** 2 };
+    })(),
+    (() => {
+      const offset = clamp01((point.x - x) / w);
+      const pt = { x: x + w * offset, y: y + h };
+      return { side: 'bottom' as const, offset, pt, distSq: (point.x - pt.x) ** 2 + (point.y - pt.y) ** 2 };
+    })(),
+    (() => {
+      const offset = clamp01((point.y - y) / h);
+      const pt = { x, y: y + h * offset };
+      return { side: 'left' as const, offset, pt, distSq: (point.x - pt.x) ** 2 + (point.y - pt.y) ** 2 };
+    })(),
+    (() => {
+      const offset = clamp01((point.y - y) / h);
+      const pt = { x: x + w, y: y + h * offset };
+      return { side: 'right' as const, offset, pt, distSq: (point.x - pt.x) ** 2 + (point.y - pt.y) ** 2 };
+    })(),
+  ];
+
+  let best = candidates[0];
+  for (let i = 1; i < candidates.length; i++) {
+    if (candidates[i].distSq < best.distSq) {
+      best = candidates[i];
+    }
+  }
+
+  let finalOffset = best.offset;
+  if (snapThreshold > 0 && Math.abs(finalOffset - 0.5) <= snapThreshold) {
+    finalOffset = 0.5;
+  }
+
+  const finalAnchor: PerimeterAnchor = { side: best.side, offset: finalOffset };
+  return {
+    ...finalAnchor,
+    point: resolvePerimeterAnchorPoint({ x, y, width: w, height: h }, finalAnchor),
+  };
+}
+
+/**
+ * Calculates endpoint coordinates on a node given its handle ID, default orientation, or custom perimeter anchor.
  */
 export function getNodeEndpoint(
   node: { position: Point; width?: number; height?: number },
   handleId?: string | null,
-  isSource = false
+  isSource = false,
+  anchor?: PerimeterAnchor
 ): Point {
   const x = node.position.x;
   const y = node.position.y;
   const w = node.width ?? 160;
   const h = node.height ?? 60;
+  if (anchor) {
+    return resolvePerimeterAnchorPoint({ x, y, width: w, height: h }, anchor);
+  }
   const side = handleId
     ? handleId.replace('-plus', '')
     : isSource
@@ -445,6 +536,253 @@ function getBezierControlOffset(p1: Point, p2: Point, side: HandleSide): Point {
   }
 }
 
+function sampleCubicBezier(
+  p1: Point,
+  c1: Point,
+  c2: Point,
+  p2: Point,
+  bezierSteps = 24
+): Point[] {
+  const points: Point[] = [];
+  const steps = Math.max(8, bezierSteps);
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const mt = 1 - t;
+    const mt2 = mt * mt;
+    const t2 = t * t;
+    points.push({
+      x: mt2 * mt * p1.x + 3 * mt2 * t * c1.x + 3 * mt * t2 * c2.x + t2 * t * p2.x,
+      y: mt2 * mt * p1.y + 3 * mt2 * t * c1.y + 3 * mt * t2 * c2.y + t2 * t * p2.y,
+    });
+  }
+  return points;
+}
+
+/**
+ * Builds an SVG path string for an orthogonal polyline with rounded corners.
+ */
+export function buildRoundedOrthogonalPath(
+  points: Point[],
+  borderRadius = 4
+): string {
+  if (points.length === 0) return '';
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  if (points.length === 2 || borderRadius <= 0) {
+    return points.map((p, idx) => `${idx === 0 ? 'M' : 'L'} ${p.x} ${p.y}`).join(' ');
+  }
+
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 1; i < points.length - 1; i++) {
+    const prev = points[i - 1];
+    const curr = points[i];
+    const next = points[i + 1];
+
+    const v1x = curr.x - prev.x;
+    const v1y = curr.y - prev.y;
+    const v2x = next.x - curr.x;
+    const v2y = next.y - curr.y;
+    const len1 = Math.hypot(v1x, v1y);
+    const len2 = Math.hypot(v2x, v2y);
+
+    if (len1 < 1e-3 || len2 < 1e-3) {
+      d += ` L ${curr.x} ${curr.y}`;
+      continue;
+    }
+
+    const r = Math.min(borderRadius, len1 / 2, len2 / 2);
+    const inX = curr.x - (v1x / len1) * r;
+    const inY = curr.y - (v1y / len1) * r;
+    const outX = curr.x + (v2x / len2) * r;
+    const outY = curr.y + (v2y / len2) * r;
+
+    d += ` L ${inX} ${inY} Q ${curr.x} ${curr.y} ${outX} ${outY}`;
+  }
+  const last = points[points.length - 1];
+  d += ` L ${last.x} ${last.y}`;
+  return d;
+}
+
+export interface ConnectorGeometryPathResult {
+  /** Custom SVG path string when user geometry overrides the default, or null to use React Flow default. */
+  path: string | null;
+  /** Sampled polyline points (used for line-jump calculation, SVG export, and hit testing). */
+  polyline: Point[];
+  /** Resolved cubic bezier control points when routingType === 'bezier'. */
+  controlPoints?: { c1: Point; c2: Point };
+}
+
+/**
+ * Computes custom SVG path (if customized) and sampled polyline for straight, smoothstep, and bezier connectors.
+ */
+export function buildConnectorGeometryPath(params: {
+  p1: Point;
+  p2: Point;
+  sourceSide?: HandleSide;
+  targetSide?: HandleSide;
+  routingType?: string;
+  geometry?: ConnectorGeometry;
+  bezierSteps?: number;
+  borderRadius?: number;
+}): ConnectorGeometryPathResult {
+  const {
+    p1,
+    p2,
+    sourceSide = 'bottom',
+    targetSide = 'top',
+    routingType = 'smoothstep',
+    geometry,
+    bezierSteps = 24,
+    borderRadius = 4,
+  } = params;
+
+  if (routingType === 'straight') {
+    const waypoints = geometry?.waypoints;
+    if (waypoints && waypoints.length > 0) {
+      const polyline = [p1, ...waypoints, p2];
+      const path = polyline
+        .map((pt, idx) => `${idx === 0 ? 'M' : 'L'} ${pt.x} ${pt.y}`)
+        .join(' ');
+      return { path, polyline };
+    }
+    return { path: null, polyline: [p1, p2] };
+  }
+
+  if (routingType === 'bezier') {
+    const c1 = geometry?.controlPoint1 ?? getBezierControlOffset(p1, p2, sourceSide);
+    const c2 = geometry?.controlPoint2 ?? getBezierControlOffset(p2, p1, targetSide);
+    const polyline = sampleCubicBezier(p1, c1, c2, p2, bezierSteps);
+    const hasCustomControl = Boolean(geometry?.controlPoint1 || geometry?.controlPoint2);
+    const path = hasCustomControl
+      ? `M ${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`
+      : null;
+    return { path, polyline, controlPoints: { c1, c2 } };
+  }
+
+  // Smoothstep orthogonal waypoints
+  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
+  const tgtIsVert = targetSide === 'top' || targetSide === 'bottom';
+  const stepOffset = geometry?.stepOffset;
+  const hasCustomStep = typeof stepOffset === 'number' && Number.isFinite(stepOffset) && stepOffset !== 0;
+
+  let polyline: Point[];
+  if (srcIsVert && tgtIsVert) {
+    const midY = (p1.y + p2.y) / 2 + (hasCustomStep ? stepOffset : 0);
+    polyline = [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2];
+  } else if (!srcIsVert && !tgtIsVert) {
+    const midX = (p1.x + p2.x) / 2 + (hasCustomStep ? stepOffset : 0);
+    polyline = [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2];
+  } else if (srcIsVert && !tgtIsVert) {
+    if (hasCustomStep) {
+      const midY = p2.y + stepOffset;
+      polyline = [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2];
+    } else {
+      polyline = [p1, { x: p1.x, y: p2.y }, p2];
+    }
+  } else {
+    if (hasCustomStep) {
+      const midX = p2.x + stepOffset;
+      polyline = [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2];
+    } else {
+      polyline = [p1, { x: p2.x, y: p1.y }, p2];
+    }
+  }
+
+  const path = hasCustomStep ? buildRoundedOrthogonalPath(polyline, borderRadius) : null;
+  return { path, polyline };
+}
+
+export type ConnectorControlHandles =
+  | {
+      kind: 'straight';
+      waypoints: Array<{ index: number; point: Point }>;
+      segmentMidpoints: Array<{ insertIndex: number; point: Point }>;
+    }
+  | {
+      kind: 'smoothstep';
+      stepHandle: Point;
+      axis: 'x' | 'y';
+    }
+  | {
+      kind: 'bezier';
+      c1: Point;
+      c2: Point;
+    };
+
+/**
+ * Computes interactive control handle positions for a selected connector.
+ */
+export function getConnectorControlHandles(params: {
+  p1: Point;
+  p2: Point;
+  sourceSide?: HandleSide;
+  targetSide?: HandleSide;
+  routingType?: string;
+  geometry?: ConnectorGeometry;
+}): ConnectorControlHandles {
+  const {
+    p1,
+    p2,
+    sourceSide = 'bottom',
+    targetSide = 'top',
+    routingType = 'smoothstep',
+    geometry,
+  } = params;
+
+  if (routingType === 'straight') {
+    const wps = geometry?.waypoints ?? [];
+    const pts = [p1, ...wps, p2];
+    const waypoints = wps.map((point, index) => ({ index, point }));
+    const segmentMidpoints: Array<{ insertIndex: number; point: Point }> = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      segmentMidpoints.push({
+        insertIndex: i,
+        point: {
+          x: (pts[i].x + pts[i + 1].x) / 2,
+          y: (pts[i].y + pts[i + 1].y) / 2,
+        },
+      });
+    }
+    return { kind: 'straight', waypoints, segmentMidpoints };
+  }
+
+  if (routingType === 'bezier') {
+    const c1 = geometry?.controlPoint1 ?? getBezierControlOffset(p1, p2, sourceSide);
+    const c2 = geometry?.controlPoint2 ?? getBezierControlOffset(p2, p1, targetSide);
+    return { kind: 'bezier', c1, c2 };
+  }
+
+  // Smoothstep
+  const { polyline } = buildConnectorGeometryPath({
+    p1,
+    p2,
+    sourceSide,
+    targetSide,
+    routingType: 'smoothstep',
+    geometry,
+  });
+  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
+  const tgtIsVert = targetSide === 'top' || targetSide === 'bottom';
+
+  if (polyline.length >= 4) {
+    // Middle segment is polyline[1] -> polyline[2]
+    const a = polyline[1];
+    const b = polyline[2];
+    return {
+      kind: 'smoothstep',
+      stepHandle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      axis: srcIsVert && tgtIsVert ? 'y' : !srcIsVert && !tgtIsVert ? 'x' : srcIsVert ? 'y' : 'x',
+    };
+  }
+
+  // L-shape fallback (polyline length 3): handle sits on the corner
+  const corner = polyline[1] ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+  return {
+    kind: 'smoothstep',
+    stepHandle: corner,
+    axis: srcIsVert ? 'y' : 'x',
+  };
+}
+
 /**
  * Samples a connector's geometry (straight, smoothstep, or bezier) into a polyline.
  */
@@ -455,54 +793,9 @@ export function sampleEdgePolyline(params: {
   targetSide?: HandleSide;
   routingType?: string;
   bezierSteps?: number;
+  geometry?: ConnectorGeometry;
 }): Point[] {
-  const {
-    p1,
-    p2,
-    sourceSide = 'bottom',
-    targetSide = 'top',
-    routingType = 'smoothstep',
-    bezierSteps = 24,
-  } = params;
-
-  if (routingType === 'straight') {
-    return [p1, p2];
-  }
-
-  if (routingType === 'bezier') {
-    const c1 = getBezierControlOffset(p1, p2, sourceSide);
-    const c2 = getBezierControlOffset(p2, p1, targetSide);
-    const points: Point[] = [];
-    const steps = Math.max(8, bezierSteps);
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const mt = 1 - t;
-      const mt2 = mt * mt;
-      const t2 = t * t;
-      points.push({
-        x: mt2 * mt * p1.x + 3 * mt2 * t * c1.x + 3 * mt * t2 * c2.x + t2 * t * p2.x,
-        y: mt2 * mt * p1.y + 3 * mt2 * t * c1.y + 3 * mt * t2 * c2.y + t2 * t * p2.y,
-      });
-    }
-    return points;
-  }
-
-  // Smoothstep orthogonal waypoints
-  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
-  const tgtIsVert = targetSide === 'top' || targetSide === 'bottom';
-
-  if (srcIsVert && tgtIsVert) {
-    const midY = (p1.y + p2.y) / 2;
-    return [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2];
-  }
-  if (!srcIsVert && !tgtIsVert) {
-    const midX = (p1.x + p2.x) / 2;
-    return [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2];
-  }
-  if (srcIsVert && !tgtIsVert) {
-    return [p1, { x: p1.x, y: p2.y }, p2];
-  }
-  return [p1, { x: p2.x, y: p1.y }, p2];
+  return buildConnectorGeometryPath(params).polyline;
 }
 
 function findSegmentJumpsAgainstOthers(

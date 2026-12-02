@@ -35,6 +35,7 @@ import { runStep29UnifiedTextStyleSuite } from './steps/unifiedTextStyleSteps.mj
 import { runStep30MindMapTextStyleSuite } from './steps/mindmapTextStyleSteps.mjs';
 import { runStep30ImportPageModalSuite } from './steps/importPageModalSteps.mjs';
 import { runStep30PageTabContextAndDndSuite } from './steps/pageTabContextDndSteps.mjs';
+import { runStep31ConnectorGeometrySuite } from './steps/connectorGeometrySteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2206,6 +2207,7 @@ async function runE2EScenario() {
     await runStep30MindMapTextStyleSuite(pageSend);
     await runStep30ImportPageModalSuite(pageSend);
     await runStep30PageTabContextAndDndSuite(pageSend);
+    await runStep31ConnectorGeometrySuite(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');

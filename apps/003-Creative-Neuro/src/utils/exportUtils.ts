@@ -54,6 +54,7 @@ import {
   serializeMermaid,
   getNodeEndpoint,
   sampleEdgePolyline,
+  buildConnectorGeometryPath,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
@@ -1074,13 +1075,20 @@ export function exportCanvasAsSvg(
       const src = absNodeMap[e.source];
       const tgt = absNodeMap[e.target];
       if (!src || !tgt) return null;
-      const sourceSide = handleToSide(e.sourceHandle, 'bottom');
-      const targetSide = handleToSide(e.targetHandle, 'top');
-      const p1 = getNodeEndpoint(src, e.sourceHandle ?? sourceSide);
-      const p2 = getNodeEndpoint(tgt, e.targetHandle ?? targetSide);
+      const sourceSide = e.data?.sourceAnchor?.side ?? handleToSide(e.sourceHandle, 'bottom');
+      const targetSide = e.data?.targetAnchor?.side ?? handleToSide(e.targetHandle, 'top');
+      const p1 = getNodeEndpoint(src, e.sourceHandle ?? sourceSide, true, e.data?.sourceAnchor);
+      const p2 = getNodeEndpoint(tgt, e.targetHandle ?? targetSide, false, e.data?.targetAnchor);
       const rawRouting = e.data?.routingType || 'smoothstep';
       const routingType = (rawRouting as string) === 'jump' ? 'straight' : rawRouting;
-      const pts = sampleEdgePolyline({ p1, p2, sourceSide, targetSide, routingType });
+      const pts = sampleEdgePolyline({
+        p1,
+        p2,
+        sourceSide,
+        targetSide,
+        routingType,
+        geometry: e.data?.geometry,
+      });
       return { edge: e, p1, p2, sourceSide, targetSide, routingType, pts };
     })
     .filter(
@@ -1134,9 +1142,21 @@ export function exportCanvasAsSvg(
       ? computeJumpArcsForPolyline(e.id, pts, otherPolylineItems)
       : new Map();
 
+    const customGeo = buildConnectorGeometryPath({
+      p1,
+      p2,
+      sourceSide,
+      targetSide,
+      routingType,
+      geometry: e.data?.geometry,
+      borderRadius: 4,
+    });
+
     let d: string;
     if (jumpArcs.size > 0) {
       d = buildPolylineJumpSvgPath(pts, jumpArcs);
+    } else if (customGeo.path) {
+      d = customGeo.path;
     } else if (routingType === 'bezier') {
       [d] = getBezierPath({
         sourceX: p1.x,
