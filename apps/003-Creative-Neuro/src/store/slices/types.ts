@@ -159,6 +159,20 @@ export interface ProjectActions {
   hidePage: (pageId: string) => void;
   reopenPage: (pageId: string, activate?: boolean) => void;
   updatePageTitle: (pageId: string, title: string) => void;
+  reorderPageTabs: (sourcePageId: string, targetPageId: string) => void;
+  duplicatePage: (pageId: string) => string | null;
+  pastePagePayload: (
+    payload: import('../../utils/pageClipboard.ts').PageClipboardPayload,
+    options?: {
+      insertAfterPageId?: string;
+      database?: import('../../db/index.ts').CreativeNeuroDB;
+    }
+  ) => Promise<string | null>;
+  movePageToProject: (
+    pageId: string,
+    targetProjectId: string,
+    database?: import('../../db/index.ts').CreativeNeuroDB
+  ) => Promise<boolean>;
   setPageLineJump: (enabled: boolean, pageId?: string) => void;
   togglePageLineJump: (pageId?: string) => void;
   setViewport: (pageId: string, viewport: Viewport) => void;
