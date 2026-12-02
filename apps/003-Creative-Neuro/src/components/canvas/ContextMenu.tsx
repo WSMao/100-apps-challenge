@@ -10,8 +10,10 @@ import {
   Link2,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import type { EdgeRoutingType, ShapeType, ToolMode } from '../../types/index.ts';
 import { createStandaloneMindMapPayload } from '../../engine/index.ts';
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
+import { SHAPE_OPTIONS, CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { saveAsset } from '../../db/index.ts';
 import {
   cacheAssetPreviewUrl,
@@ -28,6 +30,27 @@ interface ContextMenuProps {
   targetNodeId: string | null;
   onClose: () => void;
   onReopen?: (clientX: number, clientY: number, targetNodeId: string | null) => void;
+  toolModeOverride?: ToolMode;
+}
+
+export function applyContextShapeSelection(shape: ShapeType, onClose: () => void): void {
+  const store = useProjectStore.getState();
+  useProjectStore.setState({
+    lastCreatedNodeType: 'shape',
+    lastCreatedShapeType: shape,
+  });
+  store.setToolMode('shape');
+  onClose();
+}
+
+export function applyContextConnectorSelection(
+  routingType: EdgeRoutingType,
+  onClose: () => void
+): void {
+  const store = useProjectStore.getState();
+  store.setDefaultEdgeRoutingType(routingType);
+  store.setToolMode('connect');
+  onClose();
 }
 
 export const ContextMenu: React.FC<ContextMenuProps> = ({
@@ -38,6 +61,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   targetNodeId,
   onClose,
   onReopen,
+  toolModeOverride,
 }) => {
   const addNode = useProjectStore((s) => s.addNode);
   const deleteNodes = useProjectStore((s) => s.deleteNodes);
@@ -49,7 +73,13 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const projectId = useProjectStore((s) => s.project.id);
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const themeMode = useProjectStore((s) => s.themeMode);
+  const storeToolMode = useProjectStore((s) => s.toolMode);
+  const activeShapeType = useProjectStore((s) => s.lastCreatedShapeType || 'rounded');
+  const activeConnectorType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
   const targetNode = useProjectStore((s) => (targetNodeId ? s.nodes[targetNodeId] : null));
+  const effectiveToolMode = toolModeOverride ?? storeToolMode;
+  const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
+  const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [showUrlInput, setShowUrlInput] = useState(false);
@@ -145,12 +175,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
       }}
     >
       <div
-        className={`absolute rounded-xl shadow-2xl border py-1.5 min-w-48 text-xs select-none transition-all ${
+        className={`absolute rounded-xl shadow-2xl border py-1.5 min-w-48 max-h-[80vh] overflow-y-auto text-xs select-none transition-all ${
           isDark
             ? 'bg-slate-900 border-slate-700 text-slate-100'
             : 'bg-white border-slate-200 text-slate-800 shadow-slate-300/40'
         }`}
-        style={{ left: Math.min(x, window.innerWidth - 210), top: Math.min(y, window.innerHeight - 260) }}
+        style={{ left: Math.min(x, viewportW - 210), top: Math.min(y, viewportH - 320) }}
         onClick={(e) => e.stopPropagation()}
       >
         {targetNode ? (
@@ -384,6 +414,76 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
           </>
         ) : (
           <>
+            {effectiveToolMode === 'shape' && (
+              <div data-testid="context-shape-submenu">
+                <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
+                  Shape Type
+                </div>
+                {SHAPE_OPTIONS.map(({ shape, label, icon: ShapeIcon }) => {
+                  const isSelected = activeShapeType === shape;
+                  return (
+                    <button
+                      key={shape}
+                      type="button"
+                      onClick={() => applyContextShapeSelection(shape, onClose)}
+                      data-testid={`context-shape-option-${shape}`}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                        isSelected
+                          ? 'bg-indigo-600/20 text-indigo-400 font-semibold'
+                          : isDark
+                          ? 'hover:bg-slate-800'
+                          : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <ShapeIcon className="w-3.5 h-3.5 text-indigo-500" />
+                        <span>{label}</span>
+                      </span>
+                      {isSelected && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+                <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+              </div>
+            )}
+
+            {effectiveToolMode === 'connect' && (
+              <div data-testid="context-connector-submenu">
+                <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
+                  Connector Type
+                </div>
+                {CONNECTOR_OPTIONS.map(({ type, label, icon: ConnIcon }) => {
+                  const isSelected = activeConnectorType === type;
+                  return (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => applyContextConnectorSelection(type, onClose)}
+                      data-testid={`context-connector-option-${type}`}
+                      className={`w-full flex items-center justify-between gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+                        isSelected
+                          ? 'bg-indigo-600/20 text-indigo-400 font-semibold'
+                          : isDark
+                          ? 'hover:bg-slate-800'
+                          : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2">
+                        <ConnIcon className="w-3.5 h-3.5 text-indigo-500" />
+                        <span>{label}</span>
+                      </span>
+                      {isSelected && (
+                        <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                      )}
+                    </button>
+                  );
+                })}
+                <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+              </div>
+            )}
+
             <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
               Canvas Actions
             </div>

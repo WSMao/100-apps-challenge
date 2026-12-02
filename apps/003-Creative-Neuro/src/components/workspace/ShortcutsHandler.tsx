@@ -1054,7 +1054,25 @@ export function handleGlobalKeyDown(e: {
     const mappedMode = keyMap[e.key.toLowerCase()];
     if (mappedMode) {
       e.preventDefault?.();
-      state.setToolMode(mappedMode);
+      if (mappedMode === 'connect' && state.toolMode === 'connect') {
+        const cycleOrder: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
+        const labelMap: Record<EdgeRoutingType, string> = {
+          smoothstep: 'Step',
+          straight: 'Line',
+          bezier: 'Curve',
+        };
+        const current = state.defaultEdgeRoutingType || 'smoothstep';
+        const idx = cycleOrder.indexOf(current);
+        const nextRouting = cycleOrder[(idx + 1) % cycleOrder.length];
+        state.setDefaultEdgeRoutingType(nextRouting);
+        state.setToolFeedback({
+          message: `Connector: ${labelMap[nextRouting]}`,
+          routingType: nextRouting,
+          timestamp: Date.now(),
+        });
+      } else {
+        state.setToolMode(mappedMode);
+      }
       return true;
     }
   }
