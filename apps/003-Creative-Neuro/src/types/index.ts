@@ -144,6 +144,10 @@ export interface MindMapBoundary {
   parentId: string | null;
   siblingIds: string[];
   title?: string;
+  titleStyle?: {
+    backgroundColor?: string;
+    color?: string;
+  };
   style?: NodeStyle;
 }
 

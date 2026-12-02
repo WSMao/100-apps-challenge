@@ -479,6 +479,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const [showConnectorMenu, setShowConnectorMenu] = useState(false);
   const [showInnerShapePicker, setShowInnerShapePicker] = useState(false);
   const [showInnerAlignMenu, setShowInnerAlignMenu] = useState(false);
+  const [showBoundaryTitleStyleMenu, setShowBoundaryTitleStyleMenu] = useState(false);
   const [replaceImageTargetId, setReplaceImageTargetId] = useState<string | null>(null);
   const [replaceUrlNodeId, setReplaceUrlNodeId] = useState<string | null>(null);
   const [replaceUrlDraft, setReplaceUrlDraft] = useState('');
@@ -2464,7 +2465,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               ) : (
                 <span
                   data-testid={`mindmap-boundary-title-${bnd.id}`}
-                  style={{ color: bnd.style?.color || borderColor }}
+                  style={{
+                    color: bnd.titleStyle?.color || bnd.style?.color || borderColor,
+                    backgroundColor: bnd.titleStyle?.backgroundColor || 'transparent',
+                  }}
                   onDoubleClick={(e) => {
                     if (doc.mode === 'reading') return;
                     e.stopPropagation();
@@ -3820,16 +3824,94 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   className="w-4 h-4 rounded border cursor-pointer hover:scale-110 transition"
                 />
               ))}
-              <button
-                type="button"
-                onClick={() => {
-                  setEditingBoundaryId(selectedSingleBoundary.id);
-                  setEditingBoundaryDraft(selectedSingleBoundary.title || '');
-                }}
-                className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer"
-              >
-                Title
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  title="Title Style"
+                  data-testid="mindmap-boundary-title-style-trigger"
+                  onClick={() => setShowBoundaryTitleStyleMenu((v) => !v)}
+                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
+                    showBoundaryTitleStyleMenu
+                      ? 'bg-cyan-500/20 text-cyan-400'
+                      : isDark
+                      ? 'hover:bg-slate-800 text-slate-200'
+                      : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  <Type className="w-3 h-3" />
+                  <span>Title Style</span>
+                </button>
+                {showBoundaryTitleStyleMenu && (
+                  <div
+                    className={`absolute left-0 top-full mt-1.5 p-2 rounded-xl border shadow-2xl w-[164px] z-50 space-y-2 ${
+                      isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Title Background
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[
+                        { label: 'Transparent', value: 'transparent' },
+                        { label: 'White', value: '#ffffff' },
+                        { label: 'Dark Slate', value: '#1e293b' },
+                        { label: 'Indigo', value: '#6366f1' },
+                        { label: 'Cyan', value: '#06b6d4' },
+                        { label: 'Emerald', value: '#10b981' },
+                        { label: 'Amber', value: '#f59e0b' },
+                        { label: 'Rose', value: '#f43f5e' },
+                      ].map((sw) => (
+                        <button
+                          key={sw.label}
+                          type="button"
+                          title={`Title Bg: ${sw.label}`}
+                          data-testid={`mindmap-boundary-title-bg-${sw.label}`}
+                          onClick={() =>
+                            updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
+                              titleStyle: { backgroundColor: sw.value },
+                            })
+                          }
+                          style={{
+                            backgroundColor: sw.value,
+                            borderColor: sw.value === 'transparent' ? '#94a3b8' : sw.value,
+                          }}
+                          className="w-5 h-5 rounded border cursor-pointer hover:scale-110 transition"
+                        />
+                      ))}
+                    </div>
+                    <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Title Text Color
+                    </div>
+                    <div className="grid grid-cols-5 gap-1">
+                      {[
+                        { label: 'Dark', value: '#0f172a' },
+                        { label: 'Light', value: '#f8fafc' },
+                        { label: 'Indigo', value: '#6366f1' },
+                        { label: 'Cyan', value: '#06b6d4' },
+                        { label: 'Emerald', value: '#10b981' },
+                        { label: 'Amber', value: '#f59e0b' },
+                        { label: 'Rose', value: '#f43f5e' },
+                      ].map((sw) => (
+                        <button
+                          key={sw.label}
+                          type="button"
+                          title={`Title Color: ${sw.label}`}
+                          data-testid={`mindmap-boundary-title-color-${sw.label}`}
+                          onClick={() =>
+                            updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
+                              titleStyle: { color: sw.value },
+                            })
+                          }
+                          style={{ backgroundColor: sw.value }}
+                          className="w-5 h-5 rounded-full border border-slate-400/50 cursor-pointer hover:scale-110 transition"
+                        />
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
               <button
                 type="button"
                 title="Delete Boundary"

@@ -3293,6 +3293,35 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     );
   }
 
+  // Test Boundary Title Style (Background & Text Color) in Floating Action Bar
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      modal?.querySelector("[data-testid='mindmap-boundary-title-style-trigger']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 60));
+  await pageSend('Runtime.evaluate', {
+    expression: `(() => {
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      modal?.querySelector("[data-testid='mindmap-boundary-title-bg-Indigo']")?.click();
+      modal?.querySelector("[data-testid='mindmap-boundary-title-color-Light']")?.click();
+    })()`,
+  });
+  await new Promise((r) => setTimeout(r, 80));
+  const styledTitleCheck = (
+    await pageSend('Runtime.evaluate', {
+      expression: `(() => {
+        const bnd = window.__CREATIVE_NEURO_STORE__.getState().nodes['${mmInfo.id}'].data.mindmap.boundaries.find((b) => b.id === '${createdBndId}');
+        return bnd?.titleStyle || null;
+      })()`,
+      returnByValue: true,
+    })
+  ).result?.result?.value;
+  if (styledTitleCheck?.backgroundColor !== '#6366f1' || styledTitleCheck?.color !== '#f8fafc') {
+    throw new Error(`Boundary Title Style update failed: ${JSON.stringify(styledTitleCheck)}`);
+  }
+
   // Clearing title via empty string works
   await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().updateMindMapBoundary(['${mmInfo.id}'], '${createdBndId}', { title: '' });`,
