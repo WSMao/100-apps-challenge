@@ -58,6 +58,7 @@ export default defineConfig({
       'tests/unifiedTextStyle.test.ts',
       'tests/mindmapShortcutsAndMenu.test.ts',
       'tests/mindmapTextStyle.test.ts',
+      'tests/importPageModal.test.ts',
     ],
   },
 });

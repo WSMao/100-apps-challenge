@@ -33,6 +33,7 @@ import {
 import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
 import { runStep29UnifiedTextStyleSuite } from './steps/unifiedTextStyleSteps.mjs';
 import { runStep30MindMapTextStyleSuite } from './steps/mindmapTextStyleSteps.mjs';
+import { runStep30ImportPageModalSuite } from './steps/importPageModalSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2076,6 +2077,7 @@ async function runE2EScenario() {
     await runStep29TextNodeHandlesParity(pageSend);
     await runStep29UnifiedTextStyleSuite(pageSend);
     await runStep30MindMapTextStyleSuite(pageSend);
+    await runStep30ImportPageModalSuite(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');

@@ -4,7 +4,7 @@
  */
 
 import type { TemporalState } from 'zundo';
-import type { Page, Viewport } from '../../types/index.ts';
+import type { Page, Viewport, NeuroNode, NeuroEdge } from '../../types/index.ts';
 import type { ProjectStore, StoreSet, StoreGet } from './types.ts';
 
 export const createPageSlice = (
@@ -57,6 +57,59 @@ export const createPageSlice = (
     });
 
     return id;
+  },
+
+  importPages: (
+    pagesToAdd: Page[],
+    nodesToAdd: Record<string, NeuroNode>,
+    edgesToAdd: Record<string, NeuroEdge>
+  ) => {
+    if (pagesToAdd.length === 0) return;
+    set((state) => {
+      const boardId =
+        state.project.activeBoardId ||
+        Object.keys(state.boards)[0] ||
+        'board-1';
+      const board = state.boards[boardId];
+
+      Object.assign(state.nodes, nodesToAdd);
+      Object.assign(state.edges, edgesToAdd);
+
+      for (const page of pagesToAdd) {
+        const order = state.project.pageIds.length;
+        state.pages[page.id] = {
+          ...page,
+          projectId: state.project.id,
+          boardId,
+          order,
+          hidden: false,
+        };
+        if (!state.project.pageIds.includes(page.id)) {
+          state.project.pageIds.push(page.id);
+        }
+        if (board && !board.pageIds.includes(page.id)) {
+          board.pageIds.push(page.id);
+        }
+      }
+
+      const firstImportedId = pagesToAdd[0].id;
+      state.activePageId = firstImportedId;
+      state.project.activePageId = firstImportedId;
+      if (board) {
+        board.activePageId = firstImportedId;
+      }
+
+      state.selectedNodeIds = [];
+      state.selectedEdgeIds = [];
+      state.focusedDiagramId = null;
+      state.focusedMindMapId = null;
+      state.focusedMindMapPath = [];
+      state.activeMindMapSelection = null;
+      state.focusedNestedDiagramTarget = null;
+      state.editingNodeId = null;
+      state.editingInitialValue = null;
+      state.project.updatedAt = Date.now();
+    });
   },
 
   setActivePage: (pageId: string) => {
