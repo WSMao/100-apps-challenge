@@ -3305,7 +3305,7 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
     expression: `(() => {
       const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
       modal?.querySelector("[data-testid='mindmap-boundary-title-bg-Indigo']")?.click();
-      modal?.querySelector("[data-testid='mindmap-boundary-title-color-Light']")?.click();
+      modal?.querySelector("[data-testid='text-color-light']")?.click();
     })()`,
   });
   await new Promise((r) => setTimeout(r, 80));

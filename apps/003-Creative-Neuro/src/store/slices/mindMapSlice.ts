@@ -483,7 +483,7 @@ export const createMindMapSlice = (
       boundaryId: string,
       patch: {
         title?: string;
-        titleStyle?: { backgroundColor?: string; color?: string };
+        titleStyle?: import('../../types/index.ts').MindMapBoundaryTitleStyle;
         style?: Partial<NodeStyle>;
       }
     ) => {

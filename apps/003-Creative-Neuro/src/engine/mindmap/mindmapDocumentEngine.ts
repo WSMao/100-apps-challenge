@@ -6,6 +6,7 @@
 import type {
   EdgeRoutingType,
   MindMapBoundary,
+  MindMapBoundaryTitleStyle,
   MindMapDocument,
   MindMapLayoutDirection,
   MindMapSummary,
@@ -2629,7 +2630,7 @@ export function updateBoundaryInMindMapDocument(
   boundaryId: string,
   patch: {
     title?: string;
-    titleStyle?: { backgroundColor?: string; color?: string };
+    titleStyle?: MindMapBoundaryTitleStyle;
     style?: Partial<NodeStyle>;
   }
 ): MindMapDocument {
@@ -2648,12 +2649,23 @@ export function updateBoundaryInMindMapDocument(
     if (hasTitlePatch && normalizedTitle !== b.title) {
       titleChanged = true;
     }
+    const nextTitleStyle: MindMapBoundaryTitleStyle | undefined = patch.titleStyle
+      ? {
+          ...b.titleStyle,
+          ...patch.titleStyle,
+          ...(patch.titleStyle.fontSize !== undefined
+            ? {
+                fontSize: Number.isFinite(patch.titleStyle.fontSize)
+                  ? Math.min(72, Math.max(10, Math.round(patch.titleStyle.fontSize)))
+                  : b.titleStyle?.fontSize,
+              }
+            : {}),
+        }
+      : b.titleStyle;
     return {
       ...b,
       title: normalizedTitle,
-      titleStyle: patch.titleStyle
-        ? { ...b.titleStyle, ...patch.titleStyle }
-        : b.titleStyle,
+      titleStyle: nextTitleStyle,
       style: patch.style ? { ...b.style, ...patch.style } : b.style,
     };
   });

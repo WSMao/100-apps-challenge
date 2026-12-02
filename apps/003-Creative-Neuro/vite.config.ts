@@ -57,6 +57,7 @@ export default defineConfig({
       'tests/lineShapeObject.test.ts',
       'tests/unifiedTextStyle.test.ts',
       'tests/mindmapShortcutsAndMenu.test.ts',
+      'tests/mindmapTextStyle.test.ts',
     ],
   },
 });

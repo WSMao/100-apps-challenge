@@ -140,15 +140,20 @@ export interface MindMapSummary {
   style?: NodeStyle;
 }
 
+export interface MindMapBoundaryTitleStyle {
+  backgroundColor?: string;
+  color?: string;
+  fontSize?: number;
+  textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
+}
+
 export interface MindMapBoundary {
   id: string;
   parentId: string | null;
   siblingIds: string[];
   title?: string;
-  titleStyle?: {
-    backgroundColor?: string;
-    color?: string;
-  };
+  titleStyle?: MindMapBoundaryTitleStyle;
   style?: NodeStyle;
 }
 
