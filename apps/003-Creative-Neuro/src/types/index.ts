@@ -305,6 +305,22 @@ export interface NeuroNodeData {
   [key: string]: unknown;
 }
 
+export interface PerimeterAnchor {
+  side: 'top' | 'right' | 'bottom' | 'left';
+  /** Normalized position along the side in [0, 1] (0.5 = center). */
+  offset: number;
+}
+
+export interface ConnectorGeometry {
+  /** Intermediate waypoints in flow coordinates for 'straight' (Line) connectors. */
+  waypoints?: Point[];
+  /** Pixel offset for the middle segment of 'smoothstep' (Step) connectors. */
+  stepOffset?: number;
+  /** Custom cubic bezier control points in flow coordinates for 'bezier' (Curve) connectors. */
+  controlPoint1?: Point;
+  controlPoint2?: Point;
+}
+
 export type ConnectorLabelPlacement = 'on-line' | 'above' | 'below';
 
 export interface NeuroEdgeData {
@@ -322,6 +338,9 @@ export interface NeuroEdgeData {
   animated?: boolean;
   jumpArc?: boolean;
   jumpPoints?: Point[];
+  sourceAnchor?: PerimeterAnchor;
+  targetAnchor?: PerimeterAnchor;
+  geometry?: ConnectorGeometry;
   [key: string]: unknown;
 }
 

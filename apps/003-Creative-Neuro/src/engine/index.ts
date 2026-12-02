@@ -95,11 +95,16 @@ export {
   lineSegmentsCross,
   isSegmentIntersectingRect,
   getNodeEndpoint,
+  resolvePerimeterAnchorPoint,
+  projectPointToNodePerimeter,
   isEdgeInSelectionRect,
   findEdgesInSelectionRect,
   computeJumpArcsForEdge,
   buildJumpSvgPath,
   sampleEdgePolyline,
+  buildRoundedOrthogonalPath,
+  buildConnectorGeometryPath,
+  getConnectorControlHandles,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
   computeSmartLabelPosition,
@@ -110,6 +115,8 @@ export {
   type JumpArcData,
   type LeafRect,
   type HandleSide,
+  type ConnectorGeometryPathResult,
+  type ConnectorControlHandles,
 } from './geometry/graphRoutingEngine.ts';
 
 // 5. MindMap Mode Engine

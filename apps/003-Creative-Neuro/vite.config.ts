@@ -61,6 +61,7 @@ export default defineConfig({
       'tests/mindmapTextStyle.test.ts',
       'tests/importPageModal.test.ts',
       'tests/imageCaption.test.ts',
+      'tests/connectorGeometryPersistence.test.ts',
       'tests/connectorLabels.test.ts',
     ],
   },

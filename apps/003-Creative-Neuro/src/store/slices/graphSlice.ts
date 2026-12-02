@@ -834,10 +834,27 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     set((state) => {
       const edge = state.edges[edgeId];
       if (!edge || !newConnection.source || !newConnection.target) return;
+      const nextSourceHandle = newConnection.sourceHandle || undefined;
+      const nextTargetHandle = newConnection.targetHandle || undefined;
+      const sourceChanged =
+        edge.source !== newConnection.source ||
+        (edge.sourceHandle || undefined) !== nextSourceHandle;
+      const targetChanged =
+        edge.target !== newConnection.target ||
+        (edge.targetHandle || undefined) !== nextTargetHandle;
+
       edge.source = newConnection.source;
       edge.target = newConnection.target;
-      edge.sourceHandle = newConnection.sourceHandle || undefined;
-      edge.targetHandle = newConnection.targetHandle || undefined;
+      edge.sourceHandle = nextSourceHandle;
+      edge.targetHandle = nextTargetHandle;
+      if (edge.data) {
+        if (sourceChanged) {
+          delete edge.data.sourceAnchor;
+        }
+        if (targetChanged) {
+          delete edge.data.targetAnchor;
+        }
+      }
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
