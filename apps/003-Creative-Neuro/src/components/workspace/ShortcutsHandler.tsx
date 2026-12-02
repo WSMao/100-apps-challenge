@@ -26,6 +26,52 @@ import {
 
 let lastMindMapFrameEnter: { nodeId: string; timestamp: number } | null = null;
 
+export type MindMapInnerTool =
+  | 'select'
+  | 'text'
+  | 'shape'
+  | 'connect'
+  | 'image'
+  | 'diagram'
+  | 'mindmap';
+
+export interface MindMapToolEventDetail {
+  mindmapId: string;
+  tool: MindMapInnerTool;
+}
+
+type MindMapToolListener = (detail: MindMapToolEventDetail) => void;
+const mindMapToolListeners = new Set<MindMapToolListener>();
+
+export function subscribeMindMapTool(listener: MindMapToolListener): () => void {
+  mindMapToolListeners.add(listener);
+  return () => {
+    mindMapToolListeners.delete(listener);
+  };
+}
+
+export function dispatchMindMapTool(mindmapId: string, tool: MindMapInnerTool): void {
+  const detail: MindMapToolEventDetail = { mindmapId, tool };
+  mindMapToolListeners.forEach((fn) => fn(detail));
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('creative-neuro:mindmap-tool', { detail }));
+  }
+}
+
+const MINDMAP_TOOL_KEY_MAP: Record<string, MindMapInnerTool> = {
+  v: 'select',
+  r: 'shape',
+  t: 'text',
+  c: 'connect',
+  i: 'image',
+  d: 'diagram',
+  m: 'mindmap',
+};
+
+export function resolveMindMapToolShortcut(key: string): MindMapInnerTool | null {
+  return MINDMAP_TOOL_KEY_MAP[key.toLowerCase()] ?? null;
+}
+
 export function handleActiveMindMapKeyDown(e: {
   key: string;
   metaKey?: boolean;
@@ -206,16 +252,12 @@ export function handleActiveMindMapKeyDown(e: {
       }
     }
   } else if (sel.nodeIds.length === 0 && !isMod && !e.altKey && !e.shiftKey) {
-    const lowerKey = e.key.toLowerCase();
-    if (lowerKey === 'c' || lowerKey === 'v') {
+    const mappedTool = resolveMindMapToolShortcut(e.key);
+    if (mappedTool) {
       const targetMmId = sel.mindmapPath[sel.mindmapPath.length - 1];
-      if (targetMmId && typeof window !== 'undefined') {
+      if (targetMmId) {
         e.preventDefault?.();
-        window.dispatchEvent(
-          new CustomEvent('creative-neuro:mindmap-tool', {
-            detail: { mindmapId: targetMmId, tool: lowerKey === 'c' ? 'connect' : 'select' },
-          })
-        );
+        dispatchMindMapTool(targetMmId, mappedTool);
         return true;
       }
     }
@@ -780,20 +822,15 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: When MindMapFocusModal is open without an inner item selected, allow Focus tree fallback on Main root and block Page shortcuts underneath
   if (state.focusedMindMapId) {
-    const lowerKey = e.key.toLowerCase();
-    if (!isMod && !e.altKey && !e.shiftKey && (lowerKey === 'c' || lowerKey === 'v')) {
-      if (typeof window !== 'undefined') {
-        e.preventDefault?.();
-        window.dispatchEvent(
-          new CustomEvent('creative-neuro:mindmap-tool', {
-            detail: {
-              mindmapId: state.focusedMindMapId,
-              tool: lowerKey === 'c' ? 'connect' : 'select',
-            },
-          })
-        );
-        return true;
-      }
+    const mappedTool = !isMod && !e.altKey && !e.shiftKey ? resolveMindMapToolShortcut(e.key) : null;
+    if (mappedTool) {
+      const targetMmId =
+        state.focusedMindMapPath.length > 0
+          ? state.focusedMindMapPath[state.focusedMindMapPath.length - 1]
+          : state.focusedMindMapId;
+      e.preventDefault?.();
+      dispatchMindMapTool(targetMmId, mappedTool);
+      return true;
     }
     if (!isMod && !e.altKey && (e.key === 'Tab' || e.key === 'Enter' || ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key))) {
       const focusPath = state.focusedMindMapPath.length > 0 ? state.focusedMindMapPath : [state.focusedMindMapId];
@@ -1008,9 +1045,9 @@ export function handleGlobalKeyDown(e: {
 
   // 7. Single-Key Tool Mode Shortcuts (V, R, T, C, P, F, D)
   if (!isMod && !e.altKey && !e.shiftKey) {
-    const lowerKey = e.key.toLowerCase();
-    // When inside an editing MindMap with NO inner nodes selected, C / V switches the MindMap's inner tool
-    if (lowerKey === 'c' || lowerKey === 'v') {
+    // When inside an editing MindMap with NO inner nodes selected (or only outer MindMap selected), V/R/T/C/I/D/M switches the MindMap's inner tool
+    const mappedMindMapTool = resolveMindMapToolShortcut(e.key);
+    if (mappedMindMapTool) {
       const innerSel = state.activeMindMapSelection;
       const focusedMmId = state.focusedMindMapId;
       const singleOuterMmId =
@@ -1019,23 +1056,17 @@ export function handleGlobalKeyDown(e: {
         state.nodes[state.selectedNodeIds[0]]?.data.mindmap?.mode === 'editing'
           ? state.selectedNodeIds[0]
           : null;
-      const noInnerNodesSelected = !innerSel || innerSel.nodeIds.length === 0;
-      const targetMmId =
-        focusedMmId ||
-        (innerSel && innerSel.nodeIds.length === 0
+      const innerSelTargetId =
+        innerSel &&
+        innerSel.nodeIds.length === 0 &&
+        resolveMindMapByPath(state.nodes, innerSel.mindmapPath)?.doc.mode === 'editing'
           ? innerSel.mindmapPath[innerSel.mindmapPath.length - 1]
-          : null) ||
-        singleOuterMmId;
-      if (targetMmId && noInnerNodesSelected && typeof window !== 'undefined') {
+          : null;
+      const noInnerNodesSelected = !innerSel || innerSel.nodeIds.length === 0;
+      const targetMmId = focusedMmId || innerSelTargetId || singleOuterMmId;
+      if (targetMmId && noInnerNodesSelected) {
         e.preventDefault?.();
-        window.dispatchEvent(
-          new CustomEvent('creative-neuro:mindmap-tool', {
-            detail: {
-              mindmapId: targetMmId,
-              tool: lowerKey === 'c' ? 'connect' : 'select',
-            },
-          })
-        );
+        dispatchMindMapTool(targetMmId, mappedMindMapTool);
         return true;
       }
     }

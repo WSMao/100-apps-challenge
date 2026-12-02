@@ -7,6 +7,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
+  ChevronRight,
   Crosshair,
   Edit3,
   Image as ImageIcon,
@@ -84,6 +85,7 @@ import {
 } from '../../utils/imageImport.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
+import { subscribeMindMapTool } from '../workspace/ShortcutsHandler.tsx';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import {
   ResizeHandles,
@@ -134,7 +136,7 @@ export function resolveMindMapSurfaceStyle(
   };
 }
 
-type InnerToolType =
+export type InnerToolType =
   | 'select'
   | 'text'
   | 'shape'
@@ -142,6 +144,41 @@ type InnerToolType =
   | 'image'
   | 'diagram'
   | 'mindmap';
+
+const MINDMAP_CONNECTOR_CYCLE_ORDER: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
+const MINDMAP_CONNECTOR_LABEL_MAP: Record<EdgeRoutingType, string> = {
+  smoothstep: 'Step',
+  straight: 'Line',
+  bezier: 'Curve',
+};
+
+export function applyMindMapToolShortcut(
+  current: { tool: InnerToolType; connectorType: EdgeRoutingType },
+  requestedTool: InnerToolType
+): {
+  tool: InnerToolType;
+  connectorType: EdgeRoutingType;
+  cycledConnectorType: EdgeRoutingType | null;
+  feedbackLabel: string | null;
+} {
+  if (requestedTool === 'connect' && current.tool === 'connect') {
+    const idx = MINDMAP_CONNECTOR_CYCLE_ORDER.indexOf(current.connectorType);
+    const nextRouting =
+      MINDMAP_CONNECTOR_CYCLE_ORDER[(idx + 1) % MINDMAP_CONNECTOR_CYCLE_ORDER.length];
+    return {
+      tool: 'connect',
+      connectorType: nextRouting,
+      cycledConnectorType: nextRouting,
+      feedbackLabel: MINDMAP_CONNECTOR_LABEL_MAP[nextRouting],
+    };
+  }
+  return {
+    tool: requestedTool,
+    connectorType: current.connectorType,
+    cycledConnectorType: null,
+    feedbackLabel: null,
+  };
+}
 
 export type MindMapRightClickAction =
   | { type: 'none' }
@@ -321,6 +358,391 @@ export function getMindMapViewportContextMenuItems(
   return items;
 }
 
+export interface MindMapViewportContextMenuProps {
+  mode: 'reading' | 'editing';
+  x: number;
+  y: number;
+  innerTool: InnerToolType;
+  selectedInnerShape: ShapeType;
+  selectedConnectorType: EdgeRoutingType;
+  menuItems: MindMapViewportMenuItemId[];
+  isDark: boolean;
+  hoveredSubMenuOverride?: 'shape' | 'connector' | null;
+  onSelectTool: (tool: InnerToolType) => void;
+  onSelectShape: (shape: ShapeType) => void;
+  onSelectConnector: (routingType: EdgeRoutingType) => void;
+  onAction: (actionId: 'fit' | 'back-to-main' | 'switch-editing' | 'enter-focus') => void;
+}
+
+export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProps> = ({
+  mode,
+  x,
+  y,
+  innerTool,
+  selectedInnerShape,
+  selectedConnectorType,
+  menuItems,
+  isDark,
+  hoveredSubMenuOverride,
+  onSelectTool,
+  onSelectShape,
+  onSelectConnector,
+  onAction,
+}) => {
+  const [hoveredSubMenuState, setHoveredSubMenuState] = useState<'shape' | 'connector' | null>(null);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const hoveredSubMenu =
+    hoveredSubMenuOverride !== undefined ? hoveredSubMenuOverride : hoveredSubMenuState;
+
+  const cancelCloseTimer = () => {
+    if (closeTimerRef.current) {
+      clearTimeout(closeTimerRef.current);
+      closeTimerRef.current = null;
+    }
+  };
+
+  const openSubMenu = (sub: 'shape' | 'connector') => {
+    cancelCloseTimer();
+    setHoveredSubMenuState(sub);
+  };
+
+  const scheduleCloseSubMenu = () => {
+    cancelCloseTimer();
+    closeTimerRef.current = setTimeout(() => {
+      setHoveredSubMenuState(null);
+    }, 120);
+  };
+
+  useEffect(() => () => cancelCloseTimer(), []);
+
+  return (
+    <div
+      data-testid="mindmap-viewport-context-menu"
+      data-mindmap-transient="true"
+      style={{ left: x, top: y }}
+      onMouseDown={(e) => e.stopPropagation()}
+      onClick={(e) => e.stopPropagation()}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+      }}
+      className={`absolute z-50 w-48 py-1.5 rounded-xl border shadow-2xl text-xs ${
+        mode === 'reading' ? 'max-h-[calc(100%-16px)] overflow-y-auto' : 'overflow-visible'
+      } ${
+        isDark
+          ? 'bg-slate-900 border-slate-700 text-slate-200'
+          : 'bg-white border-slate-200 text-slate-800'
+      }`}
+    >
+      <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
+        {mode === 'reading' ? 'Reading Mode' : 'Tools'}
+      </div>
+      {menuItems.map((itemId) => {
+        if (itemId === 'select') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-tool-select"
+              onMouseEnter={() => {
+                cancelCloseTimer();
+                setHoveredSubMenuState(null);
+              }}
+              onClick={() => onSelectTool('select')}
+              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                innerTool === 'select' ? 'text-cyan-400 font-semibold' : ''
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <MousePointer2 className="w-3.5 h-3.5" />
+                <span>Select</span>
+              </span>
+              {innerTool === 'select' && <span>✓</span>}
+            </button>
+          );
+        }
+        if (itemId === 'text') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-tool-text"
+              onMouseEnter={() => {
+                cancelCloseTimer();
+                setHoveredSubMenuState(null);
+              }}
+              onClick={() => onSelectTool('text')}
+              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                innerTool === 'text' ? 'text-cyan-400 font-semibold' : ''
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Type className="w-3.5 h-3.5" />
+                <span>Text</span>
+              </span>
+              {innerTool === 'text' && <span>✓</span>}
+            </button>
+          );
+        }
+        if (itemId === 'shape') {
+          return (
+            <div
+              key={itemId}
+              className="relative"
+              onMouseEnter={() => openSubMenu('shape')}
+              onMouseLeave={scheduleCloseSubMenu}
+            >
+              <button
+                type="button"
+                data-testid="mindmap-vp-ctx-tool-shape"
+                onClick={() => onSelectTool('shape')}
+                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                  innerTool === 'shape' ? 'text-cyan-400 font-semibold' : ''
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Square className="w-3.5 h-3.5" />
+                  <span>Shape</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  {innerTool === 'shape' && <span>✓</span>}
+                  <ChevronRight className="w-3 h-3 opacity-60" />
+                </span>
+              </button>
+              {hoveredSubMenu === 'shape' && (
+                <div
+                  data-testid="mindmap-vp-ctx-shape-submenu"
+                  data-mindmap-transient="true"
+                  onMouseEnter={() => openSubMenu('shape')}
+                  onMouseLeave={scheduleCloseSubMenu}
+                  className="absolute left-full top-0 pl-1 z-50"
+                >
+                  <div
+                    className={`p-1.5 w-36 rounded-xl border shadow-2xl grid grid-cols-2 gap-1 ${
+                      isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {MINDMAP_SHAPE_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.shape}
+                        type="button"
+                        data-testid={`mindmap-vp-ctx-shape-option-${opt.shape}`}
+                        onClick={() => onSelectShape(opt.shape)}
+                        className={`px-1.5 py-1 rounded text-[10px] text-left cursor-pointer ${
+                          selectedInnerShape === opt.shape
+                            ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                            : 'hover:bg-cyan-500/15'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+        if (itemId === 'connect') {
+          return (
+            <div
+              key={itemId}
+              className="relative"
+              onMouseEnter={() => openSubMenu('connector')}
+              onMouseLeave={scheduleCloseSubMenu}
+            >
+              <button
+                type="button"
+                data-testid="mindmap-vp-ctx-tool-connect"
+                onClick={() => onSelectTool('connect')}
+                className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                  innerTool === 'connect' ? 'text-cyan-400 font-semibold' : ''
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <Spline className="w-3.5 h-3.5" />
+                  <span>Connector</span>
+                </span>
+                <span className="flex items-center gap-1">
+                  {innerTool === 'connect' && <span>✓</span>}
+                  <ChevronRight className="w-3 h-3 opacity-60" />
+                </span>
+              </button>
+              {hoveredSubMenu === 'connector' && (
+                <div
+                  data-testid="mindmap-vp-ctx-connector-submenu"
+                  data-mindmap-transient="true"
+                  onMouseEnter={() => openSubMenu('connector')}
+                  onMouseLeave={scheduleCloseSubMenu}
+                  className="absolute left-full top-0 pl-1 z-50"
+                >
+                  <div
+                    className={`p-1 w-32 rounded-xl border shadow-2xl flex flex-col gap-0.5 ${
+                      isDark
+                        ? 'bg-slate-900 border-slate-700 text-slate-200'
+                        : 'bg-white border-slate-200 text-slate-800'
+                    }`}
+                  >
+                    {CONNECTOR_OPTIONS.map((opt) => {
+                      const ConnIcon = opt.icon;
+                      const active = selectedConnectorType === opt.type;
+                      return (
+                        <button
+                          key={opt.type}
+                          type="button"
+                          data-testid={`mindmap-vp-ctx-connector-option-${opt.type}`}
+                          onClick={() => onSelectConnector(opt.type)}
+                          className={`px-2 py-1.5 rounded-lg text-[11px] flex items-center justify-between cursor-pointer whitespace-nowrap ${
+                            active
+                              ? 'bg-cyan-500/20 text-cyan-400 font-semibold'
+                              : 'hover:bg-cyan-500/15'
+                          }`}
+                        >
+                          <span className="flex items-center gap-1.5">
+                            <ConnIcon className="w-3.5 h-3.5" />
+                            <span>{opt.label}</span>
+                          </span>
+                          {active && <span>✓</span>}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+        if (itemId === 'image') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-tool-image"
+              onMouseEnter={() => {
+                cancelCloseTimer();
+                setHoveredSubMenuState(null);
+              }}
+              onClick={() => onSelectTool('image')}
+              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                innerTool === 'image' ? 'text-cyan-400 font-semibold' : ''
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <ImageIcon className="w-3.5 h-3.5" />
+                <span>Image</span>
+              </span>
+              {innerTool === 'image' && <span>✓</span>}
+            </button>
+          );
+        }
+        if (itemId === 'diagram') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-tool-diagram"
+              onMouseEnter={() => {
+                cancelCloseTimer();
+                setHoveredSubMenuState(null);
+              }}
+              onClick={() => onSelectTool('diagram')}
+              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                innerTool === 'diagram' ? 'text-cyan-400 font-semibold' : ''
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <Workflow className="w-3.5 h-3.5" />
+                <span>Diagram</span>
+              </span>
+              {innerTool === 'diagram' && <span>✓</span>}
+            </button>
+          );
+        }
+        if (itemId === 'mindmap') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-tool-mindmap"
+              onMouseEnter={() => {
+                cancelCloseTimer();
+                setHoveredSubMenuState(null);
+              }}
+              onClick={() => onSelectTool('mindmap')}
+              className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
+                innerTool === 'mindmap' ? 'text-cyan-400 font-semibold' : ''
+              }`}
+            >
+              <span className="flex items-center gap-2">
+                <RadialMindMapIcon className="w-3.5 h-3.5" />
+                <span>MindMap</span>
+              </span>
+              {innerTool === 'mindmap' && <span>✓</span>}
+            </button>
+          );
+        }
+        if (itemId === 'fit') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-fit"
+              onClick={() => onAction('fit')}
+              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+            >
+              <Scan className="w-3.5 h-3.5" />
+              <span>Fit</span>
+            </button>
+          );
+        }
+        if (itemId === 'back-to-main') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-back-to-main"
+              onClick={() => onAction('back-to-main')}
+              className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
+            >
+              <Crosshair className="w-3.5 h-3.5" />
+              <span>Back to Main</span>
+            </button>
+          );
+        }
+        if (itemId === 'switch-editing') {
+          return (
+            <button
+              key={itemId}
+              type="button"
+              data-testid="mindmap-vp-ctx-switch-editing"
+              onClick={() => onAction('switch-editing')}
+              className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-cyan-400 hover:bg-cyan-500/15 cursor-pointer font-medium"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+              <span>Switch to Editing Mode</span>
+            </button>
+          );
+        }
+        return (
+          <button
+            key={itemId}
+            type="button"
+            data-testid="mindmap-vp-ctx-enter-focus"
+            onClick={() => onAction('enter-focus')}
+            className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-indigo-400 hover:bg-indigo-500/15 cursor-pointer font-medium"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>Enter Focus</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+};
+
 export function resolveMindMapToolbarNodeAction(
   doc: MindMapDocument,
   selectedInnerNodeIds: ReadonlySet<string>,
@@ -477,6 +899,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const alignMindMapNodes = useProjectStore((s) => s.alignMindMapNodes);
   const updateMindMapInnerEdge = useProjectStore((s) => s.updateMindMapInnerEdge);
   const deleteMindMapSelection = useProjectStore((s) => s.deleteMindMapSelection);
+  const setToolFeedback = useProjectStore((s) => s.setToolFeedback);
 
   const [isPanning, setIsPanning] = useState(false);
   const [innerTool, setInnerTool] = useState<InnerToolType>('select');
@@ -536,18 +959,38 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
   const pathKey = mindmapPath.join('::');
   const currentMindMapId = mindmapPath[mindmapPath.length - 1];
+  const innerToolRef = useRef<InnerToolType>(innerTool);
+  innerToolRef.current = innerTool;
+  const selectedConnectorTypeRef = useRef<EdgeRoutingType>(selectedConnectorType);
+  selectedConnectorTypeRef.current = selectedConnectorType;
 
   useEffect(() => {
-    const onMindMapTool = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ mindmapId?: string; tool?: InnerToolType }>).detail;
+    const handleToolDetail = (detail?: { mindmapId?: string; tool?: InnerToolType }) => {
       if (!allowInlineEditHere || doc.mode !== 'editing') return;
       if (detail?.mindmapId === currentMindMapId && detail.tool) {
-        setInnerTool(detail.tool);
+        const next = applyMindMapToolShortcut(
+          { tool: innerToolRef.current, connectorType: selectedConnectorTypeRef.current },
+          detail.tool
+        );
+        innerToolRef.current = next.tool;
+        setInnerTool(next.tool);
+        setConnectorSourceId(null);
+        setConnectorCursorWorld(null);
+        setShowShapeMenu(false);
+        setShowConnectorMenu(false);
+        if (next.cycledConnectorType) {
+          selectedConnectorTypeRef.current = next.cycledConnectorType;
+          setSelectedConnectorType(next.cycledConnectorType);
+          setToolFeedback({
+            message: `Connector: ${next.feedbackLabel}`,
+            routingType: next.cycledConnectorType,
+            timestamp: Date.now(),
+          });
+        }
       }
     };
-    window.addEventListener('creative-neuro:mindmap-tool', onMindMapTool);
-    return () => window.removeEventListener('creative-neuro:mindmap-tool', onMindMapTool);
-  }, [allowInlineEditHere, doc.mode, currentMindMapId]);
+    return subscribeMindMapTool(handleToolDetail);
+  }, [allowInlineEditHere, doc.mode, currentMindMapId, setToolFeedback]);
 
   // Sync keyboard-triggered inline edit (Space append / F2 / Type-to-Edit) into inner input
   // Only the active Focus Modal instance may mount the inline input when Focus Mode is open,
@@ -3333,237 +3776,54 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           setViewportContextMenu(null);
         };
         return (
-          <div
-            data-testid="mindmap-viewport-context-menu"
-            data-mindmap-transient="true"
-            style={{ left: viewportContextMenu.x, top: viewportContextMenu.y }}
-            onMouseDown={(e) => e.stopPropagation()}
-            onClick={(e) => e.stopPropagation()}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
+          <MindMapViewportContextMenu
+            mode={doc.mode}
+            x={viewportContextMenu.x}
+            y={viewportContextMenu.y}
+            innerTool={innerTool}
+            selectedInnerShape={selectedInnerShape}
+            selectedConnectorType={selectedConnectorType}
+            menuItems={menuItems}
+            isDark={isDark}
+            onSelectTool={activateTool}
+            onSelectShape={(shape) => {
+              setSelectedInnerShape(shape);
+              activateTool('shape');
             }}
-            className={`absolute z-50 w-48 max-h-[calc(100%-16px)] overflow-y-auto py-1.5 rounded-xl border shadow-2xl text-xs ${
-              isDark
-                ? 'bg-slate-900 border-slate-700 text-slate-200'
-                : 'bg-white border-slate-200 text-slate-800'
-            }`}
-          >
-            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
-              {doc.mode === 'reading' ? 'Reading Mode' : 'Tools'}
-            </div>
-            {menuItems.map((itemId) => {
-              if (itemId === 'select') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-select"
-                    onClick={() => activateTool('select')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'select' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <MousePointer2 className="w-3.5 h-3.5" />
-                      <span>Select</span>
-                    </span>
-                    {innerTool === 'select' && <span>✓</span>}
-                  </button>
+            onSelectConnector={(routingType) => {
+              setSelectedConnectorType(routingType);
+              activateTool('connect');
+            }}
+            onAction={(actionId) => {
+              if (actionId === 'fit') {
+                const fitVp = computeMindMapViewportForFit(
+                  doc.nodes,
+                  frameWidth,
+                  frameHeight,
+                  24
                 );
+                setMindMapViewport(mindmapPath, fitVp);
+                setViewportContextMenu(null);
+                return;
               }
-              if (itemId === 'text') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-text"
-                    onClick={() => activateTool('text')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'text' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Type className="w-3.5 h-3.5" />
-                      <span>Text</span>
-                    </span>
-                    {innerTool === 'text' && <span>✓</span>}
-                  </button>
-                );
+              if (actionId === 'back-to-main') {
+                focusMainRootInMindMap(mindmapPath, frameWidth, frameHeight);
+                setViewportContextMenu(null);
+                return;
               }
-              if (itemId === 'shape') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-shape"
-                    onClick={() => activateTool('shape')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'shape' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Square className="w-3.5 h-3.5" />
-                      <span>Shape</span>
-                    </span>
-                    {innerTool === 'shape' && <span>✓</span>}
-                  </button>
-                );
+              if (actionId === 'switch-editing') {
+                setMindMapMode(mindmapPath, 'editing');
+                setViewportContextMenu(null);
+                return;
               }
-              if (itemId === 'connect') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-connect"
-                    onClick={() => activateTool('connect')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'connect' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Spline className="w-3.5 h-3.5" />
-                      <span>Connector</span>
-                    </span>
-                    {innerTool === 'connect' && <span>✓</span>}
-                  </button>
-                );
+              setViewportContextMenu(null);
+              if (onRequestFocusMindMap) {
+                onRequestFocusMindMap(mindmapPath);
+              } else {
+                setFocusedMindMapId(currentMindMapId, mindmapPath);
               }
-              if (itemId === 'image') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-image"
-                    onClick={() => activateTool('image')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'image' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <ImageIcon className="w-3.5 h-3.5" />
-                      <span>Image</span>
-                    </span>
-                    {innerTool === 'image' && <span>✓</span>}
-                  </button>
-                );
-              }
-              if (itemId === 'diagram') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-diagram"
-                    onClick={() => activateTool('diagram')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'diagram' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <Workflow className="w-3.5 h-3.5" />
-                      <span>Diagram</span>
-                    </span>
-                    {innerTool === 'diagram' && <span>✓</span>}
-                  </button>
-                );
-              }
-              if (itemId === 'mindmap') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-tool-mindmap"
-                    onClick={() => activateTool('mindmap')}
-                    className={`w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer ${
-                      innerTool === 'mindmap' ? 'text-cyan-400 font-semibold' : ''
-                    }`}
-                  >
-                    <span className="flex items-center gap-2">
-                      <RadialMindMapIcon className="w-3.5 h-3.5" />
-                      <span>MindMap</span>
-                    </span>
-                    {innerTool === 'mindmap' && <span>✓</span>}
-                  </button>
-                );
-              }
-              if (itemId === 'fit') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-fit"
-                    onClick={() => {
-                      const fitVp = computeMindMapViewportForFit(
-                        doc.nodes,
-                        frameWidth,
-                        frameHeight,
-                        24
-                      );
-                      setMindMapViewport(mindmapPath, fitVp);
-                      setViewportContextMenu(null);
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
-                  >
-                    <Scan className="w-3.5 h-3.5" />
-                    <span>Fit</span>
-                  </button>
-                );
-              }
-              if (itemId === 'back-to-main') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-back-to-main"
-                    onClick={() => {
-                      focusMainRootInMindMap(mindmapPath, frameWidth, frameHeight);
-                      setViewportContextMenu(null);
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
-                  >
-                    <Crosshair className="w-3.5 h-3.5" />
-                    <span>Back to Main</span>
-                  </button>
-                );
-              }
-              if (itemId === 'switch-editing') {
-                return (
-                  <button
-                    key={itemId}
-                    type="button"
-                    data-testid="mindmap-vp-ctx-switch-editing"
-                    onClick={() => {
-                      setMindMapMode(mindmapPath, 'editing');
-                      setViewportContextMenu(null);
-                    }}
-                    className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-cyan-400 hover:bg-cyan-500/15 cursor-pointer font-medium"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    <span>Switch to Editing Mode</span>
-                  </button>
-                );
-              }
-              return (
-                <button
-                  key={itemId}
-                  type="button"
-                  data-testid="mindmap-vp-ctx-enter-focus"
-                  onClick={() => {
-                    setViewportContextMenu(null);
-                    if (onRequestFocusMindMap) {
-                      onRequestFocusMindMap(mindmapPath);
-                    } else {
-                      setFocusedMindMapId(currentMindMapId, mindmapPath);
-                    }
-                  }}
-                  className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-indigo-400 hover:bg-indigo-500/15 cursor-pointer font-medium"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span>Enter Focus</span>
-                </button>
-              );
-            })}
-          </div>
+            }}
+          />
         );
       })()}
 
