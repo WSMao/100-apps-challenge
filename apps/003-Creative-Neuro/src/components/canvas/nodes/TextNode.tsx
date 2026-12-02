@@ -10,11 +10,13 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import type { NodeProps } from '@xyflow/react';
 import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
+import { ConnectorHandles } from './ConnectorHandles.tsx';
+import { quickAddDirectionalNode } from './ShapeNode.tsx';
 import { resolveNodeStyle } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
@@ -339,30 +341,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
         </p>
       )}
 
-      {/* Subtle 4-Way Connection Handles */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="top"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="right"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="bottom"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
-      />
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="left"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
+      {/* Unified Dual-Layer 4-Direction (+) Connection Handles */}
+      <ConnectorHandles
+        onQuickAdd={(direction) => quickAddDirectionalNode(id, direction)}
       />
     </div>
   );
