@@ -79,6 +79,17 @@ export {
 } from './geometry/svgArc.ts';
 
 export {
+  LINE_SHIFT_SNAP_ANGLES,
+  normalizeLineAngle,
+  snapLineRotationAngle,
+  computeLineEndpointDrag,
+  getLineArrowPoints,
+  type LineEndpointDragParams,
+  type LineEndpointDragResult,
+  type LineArrowPointsParams,
+} from './geometry/lineShapeGeometry.ts';
+
+export {
   GraphRoutingEngine,
   isPointInRect,
   lineSegmentsCross,

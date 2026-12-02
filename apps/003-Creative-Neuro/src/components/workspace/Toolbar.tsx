@@ -82,6 +82,7 @@ export const SHAPE_OPTIONS: ShapeOptionConfig[] = [
   { shape: 'hexagon', label: 'Hexagon Step', icon: Hexagon },
   { shape: 'pill', label: 'Pill / Stadium', icon: Pill },
   { shape: 'subroutine', label: 'Subroutine', icon: Columns3 },
+  { shape: 'line', label: 'Line', icon: Minus },
 ];
 
 export interface ConnectorOptionConfig {

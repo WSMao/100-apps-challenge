@@ -51,6 +51,7 @@ export default defineConfig({
       'tests/mindmapMermaidSyncStore.test.ts',
       'tests/alignmentGuides.test.ts',
       'tests/shortcutsNudgeAndOptDrag.test.ts',
+      'tests/lineShapeObject.test.ts',
     ],
   },
 });
