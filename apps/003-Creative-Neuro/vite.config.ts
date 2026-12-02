@@ -52,6 +52,7 @@ export default defineConfig({
       'tests/alignmentGuides.test.ts',
       'tests/shortcutsNudgeAndOptDrag.test.ts',
       'tests/textNodeHandles.test.ts',
+      'tests/shapeConnectorUx.test.ts',
     ],
   },
 });

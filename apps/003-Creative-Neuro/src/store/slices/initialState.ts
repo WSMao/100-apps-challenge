@@ -37,6 +37,7 @@ export const initialState: ProjectState = {
   lastDirection: 'right',
   connectorSourceNodeId: null,
   defaultEdgeRoutingType: 'smoothstep',
+  toolFeedback: null,
   availableProjects: [
     {
       id: initialSeed.project.id,
