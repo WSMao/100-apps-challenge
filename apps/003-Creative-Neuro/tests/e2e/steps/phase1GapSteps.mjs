@@ -501,6 +501,113 @@ export async function runStep21InlineTextEditAndDelete(pageSend) {
   }
 
   console.log('  ✓ Inline text editing (dblclick -> type -> Enter) & Delete key verified');
+
+  // Verify TextNode defaults (center + middle), 1-line stability on select, and input-container growth on resize
+  const textNodeCheck = await evalExpr(pageSend, `
+    (async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const store = window.__CREATIVE_NEURO_STORE__.getState();
+      const tId = store.addNode({
+        type: 'text',
+        position: { x: 400, y: 260 },
+        width: 160,
+        height: 40,
+        data: { label: 'Single Line' },
+      });
+      await sleep(150);
+      const storeAlign = window.__CREATIVE_NEURO_STORE__.getState().nodes[tId]?.data?.textAlign;
+      if (storeAlign !== 'center') throw new Error('Expected store textAlign center for TextNode, got ' + storeAlign);
+      const nodeEl = document.querySelector(".react-flow__node[data-id='" + tId + "']");
+      const pEl = nodeEl?.querySelector('p');
+      if (!pEl) throw new Error('Missing static <p> on unselected TextNode');
+      const defaultAlign = getComputedStyle(pEl).textAlign;
+      if (defaultAlign !== 'center') throw new Error('Expected default textAlign center, got ' + defaultAlign);
+
+      // Select TextNode -> textarea should remain 1 line (height < 32px)
+      store.setSelectedNodes([tId]);
+      await sleep(150);
+      const ta = nodeEl?.querySelector('textarea');
+      if (!ta) throw new Error('Missing textarea on selected TextNode');
+      const taHeight = ta.getBoundingClientRect().height;
+      if (taHeight >= 32) throw new Error('Expected 1-line textarea height < 32px, got ' + taHeight);
+
+      // Resize TextNode taller -> input container grows with it
+      store.updateNodeDimensions(tId, { width: 240, height: 160 });
+      await sleep(150);
+      const inputContainer = nodeEl?.querySelector("[data-testid='text-node-input-container']");
+      if (!inputContainer) throw new Error('Missing text-node-input-container');
+      const containerHeight = inputContainer.getBoundingClientRect().height;
+      if (containerHeight < 120) throw new Error('Expected input container to grow with resized TextNode (>=120px), got ' + containerHeight);
+
+      store.deleteNodes([tId]);
+      await sleep(100);
+
+      // Verify C-key connector cycling toast appears near pointer position
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 420, clientY: 310, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      await sleep(120);
+      const toastEl = document.querySelector("[data-testid='tool-feedback-toast']");
+      if (!toastEl) throw new Error('Missing tool-feedback-toast after pressing C');
+      const toastRect = toastEl.getBoundingClientRect();
+      if (Math.abs(toastRect.left - 434) > 20 || Math.abs(toastRect.top - 278) > 20) {
+        throw new Error('Expected tool-feedback-toast near cursor (434, 278), got ' + JSON.stringify({ left: toastRect.left, top: toastRect.top }));
+      }
+      // Cycle back to smoothstep so default state is preserved
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      await sleep(50);
+
+      // Verify Shape empty label renders blank (no 'Empty Node' fallback)
+      const emptyShapeId = store.addNode({
+        type: 'shape',
+        position: { x: 420, y: 360 },
+        width: 160,
+        height: 60,
+        data: { label: '' },
+      });
+      await sleep(120);
+      const shapeEl = document.querySelector(".react-flow__node[data-id='" + emptyShapeId + "']");
+      const shapeSpanText = shapeEl?.querySelector('span')?.textContent ?? '';
+      if (shapeSpanText !== '') {
+        throw new Error('Expected empty Shape label to render blank, got ' + JSON.stringify(shapeSpanText));
+      }
+      store.deleteNodes([emptyShapeId]);
+
+      // Verify empty Image node placeholder is draggable (no nodrag on outer container)
+      const emptyImgId = store.addNode({
+        type: 'image',
+        position: { x: 520, y: 360 },
+        width: 200,
+        height: 140,
+        data: { label: 'Empty Img' },
+      });
+      await sleep(120);
+      const imgEl = document.querySelector("[data-testid='image-node-" + emptyImgId + "']");
+      const nodragOuter = imgEl?.querySelector('.nodrag.w-full.h-full');
+      if (nodragOuter) {
+        throw new Error('Expected empty ImageNode outer placeholder not to have nodrag class');
+      }
+      store.deleteNodes([emptyImgId]);
+
+      // Verify Frame title text is draggable (no nodrag before dblclick edit)
+      const dragFrameId = store.addNode({
+        type: 'frame',
+        position: { x: 640, y: 360 },
+        width: 260,
+        height: 180,
+        data: { label: 'Draggable Frame' },
+      });
+      await sleep(120);
+      const frameTitleEl = document.querySelector("[data-testid='frame-node-" + dragFrameId + "'] [data-testid='frame-title-text']");
+      if (!frameTitleEl || frameTitleEl.classList.contains('nodrag')) {
+        throw new Error('Expected Frame title span not to have nodrag class before editing');
+      }
+      store.deleteNodes([dragFrameId]);
+
+      return { defaultAlign, taHeight: Math.round(taHeight), containerHeight: Math.round(containerHeight), toastLeft: Math.round(toastRect.left), toastTop: Math.round(toastRect.top) };
+    })()
+  `);
+  console.log('  ✓ TextNode default center/middle, 1-line select & resize input growth verified:', JSON.stringify(textNodeCheck));
 }
 
 /**

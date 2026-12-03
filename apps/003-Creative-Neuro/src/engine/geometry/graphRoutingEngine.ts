@@ -27,6 +27,13 @@ export interface BoundingRect {
   maxY: number;
 }
 
+export interface ObstacleRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
 export interface JumpArcData {
   t: number;
   crossingPoint: Point;
@@ -521,7 +528,7 @@ export function computeSmartLabelPosition(params: {
 
 export type HandleSide = 'top' | 'right' | 'bottom' | 'left';
 
-function getBezierControlOffset(p1: Point, p2: Point, side: HandleSide): Point {
+export function getBezierControlOffset(p1: Point, p2: Point, side: HandleSide): Point {
   const dx = Math.abs(p2.x - p1.x);
   const dy = Math.abs(p2.y - p1.y);
   const offset = Math.max(25, Math.min(180, (dx + dy) * 0.35));
@@ -615,6 +622,480 @@ export interface ConnectorGeometryPathResult {
 /**
  * Computes custom SVG path (if customized) and sampled polyline for straight, smoothstep, and bezier connectors.
  */
+function sideOutwardNormal(side: HandleSide): Point {
+  switch (side) {
+    case 'top':
+      return { x: 0, y: -1 };
+    case 'bottom':
+      return { x: 0, y: 1 };
+    case 'left':
+      return { x: -1, y: 0 };
+    case 'right':
+      return { x: 1, y: 0 };
+  }
+}
+
+function isStepPointsCompatible(
+  stepPoints: Point[],
+  p1: Point,
+  p2: Point,
+  sourceSide: HandleSide,
+  targetSide: HandleSide
+): boolean {
+  if (stepPoints.length < 2) return false;
+  const srcVert = sourceSide === 'top' || sourceSide === 'bottom';
+  const tgtVert = targetSide === 'top' || targetSide === 'bottom';
+  const first = stepPoints[0];
+  const last = stepPoints[stepPoints.length - 1];
+  const sDir = sideOutwardNormal(sourceSide);
+  const tDir = sideOutwardNormal(targetSide);
+
+  if (srcVert) {
+    if (Math.abs(first.x - p1.x) > 2) return false;
+    if ((first.y - p1.y) * sDir.y < 4) return false;
+  } else {
+    if (Math.abs(first.y - p1.y) > 2) return false;
+    if ((first.x - p1.x) * sDir.x < 4) return false;
+  }
+
+  if (tgtVert) {
+    if (Math.abs(last.x - p2.x) > 2) return false;
+    if ((last.y - p2.y) * tDir.y < 4) return false;
+  } else {
+    if (Math.abs(last.y - p2.y) > 2) return false;
+    if ((last.x - p2.x) * tDir.x < 4) return false;
+  }
+  return true;
+}
+
+function simplifyOrthogonalPolyline(pts: Point[]): Point[] {
+  const deduped: Point[] = [];
+  for (const pt of pts) {
+    const prev = deduped[deduped.length - 1];
+    if (!prev || Math.hypot(pt.x - prev.x, pt.y - prev.y) > 0.5) {
+      deduped.push({ x: pt.x, y: pt.y });
+    }
+  }
+  if (deduped.length <= 2) return deduped;
+  const out: Point[] = [deduped[0]];
+  for (let i = 1; i < deduped.length - 1; i++) {
+    const a = out[out.length - 1];
+    const b = deduped[i];
+    const c = deduped[i + 1];
+    const sameX = Math.abs(a.x - b.x) < 0.5 && Math.abs(b.x - c.x) < 0.5;
+    const sameY = Math.abs(a.y - b.y) < 0.5 && Math.abs(b.y - c.y) < 0.5;
+    if (!sameX && !sameY) {
+      out.push(b);
+    }
+  }
+  out.push(deduped[deduped.length - 1]);
+  return out;
+}
+
+function axisAlignedSegmentIntersectsRect(
+  a: Point,
+  b: Point,
+  r: ObstacleRect,
+  pad: number
+): boolean {
+  const minX = r.x - pad;
+  const maxX = r.x + r.width + pad;
+  const minY = r.y - pad;
+  const maxY = r.y + r.height + pad;
+  if (maxX <= minX || maxY <= minY) return false;
+  const segMinX = Math.min(a.x, b.x);
+  const segMaxX = Math.max(a.x, b.x);
+  const segMinY = Math.min(a.y, b.y);
+  const segMaxY = Math.max(a.y, b.y);
+  return segMaxX > minX && segMinX < maxX && segMaxY > minY && segMinY < maxY;
+}
+
+function isValidOrthogonalCandidate(
+  pts: Point[],
+  sDir: Point,
+  tDir: Point,
+  minStub: number
+): boolean {
+  if (pts.length < 2) return false;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    const dx = Math.abs(a.x - b.x);
+    const dy = Math.abs(a.y - b.y);
+    if (dx > 0.5 && dy > 0.5) return false;
+    if (dx <= 0.5 && dy <= 0.5) return false;
+  }
+  const firstDot = (pts[1].x - pts[0].x) * sDir.x + (pts[1].y - pts[0].y) * sDir.y;
+  const lastIdx = pts.length - 1;
+  const lastDot =
+    (pts[lastIdx - 1].x - pts[lastIdx].x) * tDir.x +
+    (pts[lastIdx - 1].y - pts[lastIdx].y) * tDir.y;
+  return firstDot >= minStub && lastDot >= minStub;
+}
+
+function scoreOrthogonalCandidate(
+  pts: Point[],
+  obstacles: ObstacleRect[]
+): { hits: number; nearHits: number; bends: number; length: number } {
+  let hits = 0;
+  let nearHits = 0;
+  let length = 0;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const a = pts[i];
+    const b = pts[i + 1];
+    length += Math.abs(b.x - a.x) + Math.abs(b.y - a.y);
+    const isEndStub = i === 0 || i === pts.length - 2;
+    for (const r of obstacles) {
+      if (axisAlignedSegmentIntersectsRect(a, b, r, -2)) {
+        hits++;
+      } else if (!isEndStub && axisAlignedSegmentIntersectsRect(a, b, r, 8)) {
+        nearHits++;
+      }
+    }
+  }
+  return {
+    hits,
+    nearHits,
+    bends: Math.max(0, pts.length - 2),
+    length,
+  };
+}
+
+/**
+ * Computes an orthogonal smoothstep polyline that always exits `p1` perpendicular to `sourceSide`
+ * and enters `p2` perpendicular to `targetSide` with a minimum stub length, avoiding obstacles
+ * and preferring the fewest bends and shortest total length.
+ */
+export function computeOrthogonalStepPolyline(
+  p1: Point,
+  p2: Point,
+  sourceSide: HandleSide = 'bottom',
+  targetSide: HandleSide = 'top',
+  stubLen = 20,
+  stepOffset?: number,
+  obstacles: ObstacleRect[] = []
+): Point[] {
+  const sDir = sideOutwardNormal(sourceSide);
+  const tDir = sideOutwardNormal(targetSide);
+  const sStub: Point = { x: p1.x + sDir.x * stubLen, y: p1.y + sDir.y * stubLen };
+  const tStub: Point = { x: p2.x + tDir.x * stubLen, y: p2.y + tDir.y * stubLen };
+  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
+  const tgtIsVert = targetSide === 'top' || targetSide === 'bottom';
+  const hasOffset = typeof stepOffset === 'number' && Number.isFinite(stepOffset) && stepOffset !== 0;
+  const offset = hasOffset ? stepOffset : 0;
+
+  if (hasOffset) {
+    if (srcIsVert && tgtIsVert) {
+      const rawMidY = (sStub.y + tStub.y) / 2 + offset;
+      const minAllowed = sDir.y > 0 ? sStub.y : -Infinity;
+      const maxAllowed = sDir.y < 0 ? sStub.y : Infinity;
+      const clampedFromSrc = Math.min(maxAllowed, Math.max(minAllowed, rawMidY));
+      const minT = tDir.y > 0 ? tStub.y : -Infinity;
+      const maxT = tDir.y < 0 ? tStub.y : Infinity;
+      const midY = Math.min(maxT, Math.max(minT, clampedFromSrc));
+      if (
+        (midY - p1.y) * sDir.y >= stubLen - 1e-3 &&
+        (midY - p2.y) * tDir.y >= stubLen - 1e-3
+      ) {
+        return [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2];
+      }
+      const midX = (sStub.x + tStub.x) / 2 + offset;
+      return [p1, sStub, { x: midX, y: sStub.y }, { x: midX, y: tStub.y }, tStub, p2];
+    }
+    if (!srcIsVert && !tgtIsVert) {
+      const rawMidX = (sStub.x + tStub.x) / 2 + offset;
+      const minAllowed = sDir.x > 0 ? sStub.x : -Infinity;
+      const maxAllowed = sDir.x < 0 ? sStub.x : Infinity;
+      const clampedFromSrc = Math.min(maxAllowed, Math.max(minAllowed, rawMidX));
+      const minT = tDir.x > 0 ? tStub.x : -Infinity;
+      const maxT = tDir.x < 0 ? tStub.x : Infinity;
+      const midX = Math.min(maxT, Math.max(minT, clampedFromSrc));
+      if (
+        (midX - p1.x) * sDir.x >= stubLen - 1e-3 &&
+        (midX - p2.x) * tDir.x >= stubLen - 1e-3
+      ) {
+        return [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2];
+      }
+      const midY = (sStub.y + tStub.y) / 2 + offset;
+      return [p1, sStub, { x: sStub.x, y: midY }, { x: tStub.x, y: midY }, tStub, p2];
+    }
+    if (srcIsVert && !tgtIsVert) {
+      const midY = p2.y + offset;
+      const clampedMidY = sDir.y > 0 ? Math.max(sStub.y, midY) : Math.min(sStub.y, midY);
+      return [p1, { x: p1.x, y: clampedMidY }, { x: tStub.x, y: clampedMidY }, tStub, p2];
+    }
+    const midX = p2.x + offset;
+    const clampedMidX = sDir.x > 0 ? Math.max(sStub.x, midX) : Math.min(sStub.x, midX);
+    return [p1, { x: clampedMidX, y: p1.y }, { x: clampedMidX, y: tStub.y }, tStub, p2];
+  }
+
+  const clearance = 14;
+  const xCoords = new Set<number>([
+    Math.round((p1.x + p2.x) / 2),
+    Math.round((sStub.x + tStub.x) / 2),
+    Math.round(sStub.x),
+    Math.round(tStub.x),
+  ]);
+  const yCoords = new Set<number>([
+    Math.round((p1.y + p2.y) / 2),
+    Math.round((sStub.y + tStub.y) / 2),
+    Math.round(sStub.y),
+    Math.round(tStub.y),
+  ]);
+  for (const r of obstacles) {
+    xCoords.add(Math.round(r.x - clearance));
+    xCoords.add(Math.round(r.x + r.width + clearance));
+    yCoords.add(Math.round(r.y - clearance));
+    yCoords.add(Math.round(r.y + r.height + clearance));
+  }
+
+  let bestPts: Point[] | null = null;
+  let bestScore: { hits: number; nearHits: number; bends: number; length: number } | null = null;
+
+  const evalTier = (candidates: Array<{ pts: Point[]; minStub: number }>): Point[] | null => {
+    let tierBestPts: Point[] | null = null;
+    let tierBestScore: { hits: number; nearHits: number; bends: number; length: number } | null = null;
+
+    for (const cand of candidates) {
+      const simplified = simplifyOrthogonalPolyline(cand.pts);
+      if (!isValidOrthogonalCandidate(simplified, sDir, tDir, cand.minStub)) continue;
+      const sc = scoreOrthogonalCandidate(simplified, obstacles);
+      if (
+        !tierBestScore ||
+        sc.hits < tierBestScore.hits ||
+        (sc.hits === tierBestScore.hits &&
+          (sc.nearHits > 0 ? 1 : 0) < (tierBestScore.nearHits > 0 ? 1 : 0)) ||
+        (sc.hits === tierBestScore.hits &&
+          (sc.nearHits > 0 ? 1 : 0) === (tierBestScore.nearHits > 0 ? 1 : 0) &&
+          (sc.bends < tierBestScore.bends ||
+            (sc.bends === tierBestScore.bends && sc.length < tierBestScore.length - 1e-3)))
+      ) {
+        tierBestScore = sc;
+        tierBestPts = simplified;
+      }
+      if (
+        !bestScore ||
+        sc.hits < bestScore.hits ||
+        (sc.hits === bestScore.hits &&
+          (sc.nearHits > 0 ? 1 : 0) < (bestScore.nearHits > 0 ? 1 : 0)) ||
+        (sc.hits === bestScore.hits &&
+          (sc.nearHits > 0 ? 1 : 0) === (bestScore.nearHits > 0 ? 1 : 0) &&
+          (sc.bends < bestScore.bends ||
+            (sc.bends === bestScore.bends && sc.length < bestScore.length - 1e-3)))
+      ) {
+        bestScore = sc;
+        bestPts = simplified;
+      }
+    }
+
+    if (tierBestPts && tierBestScore && tierBestScore.hits === 0 && tierBestScore.nearHits === 0) {
+      return tierBestPts;
+    }
+    return null;
+  };
+
+  // Tier 1: 1-segment straight orthogonal (when aligned & facing)
+  const hit1 = evalTier([{ pts: [p1, p2], minStub: 1 }]);
+  if (hit1) return hit1;
+
+  if (srcIsVert && tgtIsVert) {
+    // Tier 2: 3-segment candidates (Z or U-shape)
+    const facingMinStub =
+      sourceSide !== targetSide
+        ? Math.min(stubLen, Math.max(2, Math.abs(p2.y - p1.y) / 2 - 0.5))
+        : stubLen - 1e-3;
+    const tier3: Array<{ pts: Point[]; minStub: number }> = [];
+    for (const midY of yCoords) {
+      tier3.push({
+        pts: [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2],
+        minStub: facingMinStub,
+      });
+    }
+    const hit3 = evalTier(tier3);
+    if (hit3) return hit3;
+
+    // Tier 3: 5-segment fallback / obstacle-detour candidates
+    const exitYOpts = [
+      sStub.y,
+      ...Array.from(yCoords).filter((y) => (y - p1.y) * sDir.y >= stubLen - 1e-3),
+    ].slice(0, 4);
+    const enterYOpts = [
+      tStub.y,
+      ...Array.from(yCoords).filter((y) => (y - p2.y) * tDir.y >= stubLen - 1e-3),
+    ].slice(0, 4);
+    const tier5: Array<{ pts: Point[]; minStub: number }> = [];
+    for (const sy of exitYOpts) {
+      for (const ty of enterYOpts) {
+        for (const midX of xCoords) {
+          tier5.push({
+            pts: [
+              p1,
+              { x: p1.x, y: sy },
+              { x: midX, y: sy },
+              { x: midX, y: ty },
+              { x: p2.x, y: ty },
+              p2,
+            ],
+            minStub: stubLen - 1e-3,
+          });
+        }
+      }
+    }
+    const hit5 = evalTier(tier5);
+    if (hit5) return hit5;
+  } else if (!srcIsVert && !tgtIsVert) {
+    // Tier 2: 3-segment candidates (Z or U-shape)
+    const facingMinStub =
+      sourceSide !== targetSide
+        ? Math.min(stubLen, Math.max(2, Math.abs(p2.x - p1.x) / 2 - 0.5))
+        : stubLen - 1e-3;
+    const tier3: Array<{ pts: Point[]; minStub: number }> = [];
+    for (const midX of xCoords) {
+      tier3.push({
+        pts: [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2],
+        minStub: facingMinStub,
+      });
+    }
+    const hit3 = evalTier(tier3);
+    if (hit3) return hit3;
+
+    // Tier 3: 5-segment fallback / obstacle-detour candidates
+    const exitXOpts = [
+      sStub.x,
+      ...Array.from(xCoords).filter((x) => (x - p1.x) * sDir.x >= stubLen - 1e-3),
+    ].slice(0, 4);
+    const enterXOpts = [
+      tStub.x,
+      ...Array.from(xCoords).filter((x) => (x - p2.x) * tDir.x >= stubLen - 1e-3),
+    ].slice(0, 4);
+    const tier5: Array<{ pts: Point[]; minStub: number }> = [];
+    for (const sx of exitXOpts) {
+      for (const tx of enterXOpts) {
+        for (const midY of yCoords) {
+          tier5.push({
+            pts: [
+              p1,
+              { x: sx, y: p1.y },
+              { x: sx, y: midY },
+              { x: tx, y: midY },
+              { x: tx, y: p2.y },
+              p2,
+            ],
+            minStub: stubLen - 1e-3,
+          });
+        }
+      }
+    }
+    const hit5 = evalTier(tier5);
+    if (hit5) return hit5;
+  } else if (srcIsVert && !tgtIsVert) {
+    // Tier 2: 2-segment L-shape
+    const hit2 = evalTier([
+      {
+        pts: [p1, { x: p1.x, y: p2.y }, p2],
+        minStub: Math.min(
+          stubLen,
+          Math.max(2, Math.min(Math.abs(p2.y - p1.y), Math.abs(p1.x - p2.x)) - 0.5)
+        ),
+      },
+    ]);
+    if (hit2) return hit2;
+
+    // Tier 3: 4-segment candidates
+    const tier4: Array<{ pts: Point[]; minStub: number }> = [];
+    for (const midY of Array.from(yCoords).slice(0, 12)) {
+      for (const midX of Array.from(xCoords).slice(0, 12)) {
+        tier4.push({
+          pts: [p1, { x: p1.x, y: midY }, { x: midX, y: midY }, { x: midX, y: p2.y }, p2],
+          minStub: stubLen - 1e-3,
+        });
+      }
+    }
+    const hit4 = evalTier(tier4);
+    if (hit4) return hit4;
+  } else {
+    // !srcIsVert && tgtIsVert
+    // Tier 2: 2-segment L-shape
+    const hit2 = evalTier([
+      {
+        pts: [p1, { x: p2.x, y: p1.y }, p2],
+        minStub: Math.min(
+          stubLen,
+          Math.max(2, Math.min(Math.abs(p2.x - p1.x), Math.abs(p1.y - p2.y)) - 0.5)
+        ),
+      },
+    ]);
+    if (hit2) return hit2;
+
+    // Tier 3: 4-segment candidates
+    const tier4: Array<{ pts: Point[]; minStub: number }> = [];
+    for (const midX of Array.from(xCoords).slice(0, 12)) {
+      for (const midY of Array.from(yCoords).slice(0, 12)) {
+        tier4.push({
+          pts: [p1, { x: midX, y: p1.y }, { x: midX, y: midY }, { x: p2.x, y: midY }, p2],
+          minStub: stubLen - 1e-3,
+        });
+      }
+    }
+    const hit4 = evalTier(tier4);
+    if (hit4) return hit4;
+  }
+
+  if (bestPts) return bestPts;
+
+  // Fallback
+  const midX = (sStub.x + tStub.x) / 2;
+  return [p1, sStub, { x: midX, y: sStub.y }, { x: midX, y: tStub.y }, tStub, p2];
+}
+
+/**
+ * Updates a single adjustable middle segment of a smoothstep polyline while preserving
+ * perpendicular entry/exit stubs at `p1` and `p2`.
+ */
+export function updateSmoothstepSegment(
+  polyline: Point[],
+  segmentIndex: number,
+  newCoord: number,
+  sourceSide: HandleSide = 'bottom',
+  targetSide: HandleSide = 'top',
+  stubLen = 20
+): Point[] {
+  if (polyline.length < 4 || segmentIndex < 1 || segmentIndex > polyline.length - 3) {
+    return polyline.slice(1, -1);
+  }
+  const next = polyline.map((pt) => ({ ...pt }));
+  const a = next[segmentIndex];
+  const b = next[segmentIndex + 1];
+  const isHoriz = Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+  const p1 = next[0];
+  const p2 = next[next.length - 1];
+  const sDir = sideOutwardNormal(sourceSide);
+  const tDir = sideOutwardNormal(targetSide);
+
+  let coord = newCoord;
+  if (isHoriz) {
+    if (segmentIndex === 1 && (sourceSide === 'top' || sourceSide === 'bottom')) {
+      coord = sDir.y > 0 ? Math.max(p1.y + stubLen, coord) : Math.min(p1.y - stubLen, coord);
+    }
+    if (segmentIndex === next.length - 3 && (targetSide === 'top' || targetSide === 'bottom')) {
+      coord = tDir.y > 0 ? Math.max(p2.y + stubLen, coord) : Math.min(p2.y - stubLen, coord);
+    }
+    a.y = coord;
+    b.y = coord;
+  } else {
+    if (segmentIndex === 1 && (sourceSide === 'left' || sourceSide === 'right')) {
+      coord = sDir.x > 0 ? Math.max(p1.x + stubLen, coord) : Math.min(p1.x - stubLen, coord);
+    }
+    if (segmentIndex === next.length - 3 && (targetSide === 'left' || targetSide === 'right')) {
+      coord = tDir.x > 0 ? Math.max(p2.x + stubLen, coord) : Math.min(p2.x - stubLen, coord);
+    }
+    a.x = coord;
+    b.x = coord;
+  }
+
+  return next.slice(1, -1);
+}
+
 export function buildConnectorGeometryPath(params: {
   p1: Point;
   p2: Point;
@@ -624,6 +1105,8 @@ export function buildConnectorGeometryPath(params: {
   geometry?: ConnectorGeometry;
   bezierSteps?: number;
   borderRadius?: number;
+  stubLen?: number;
+  obstacles?: ObstacleRect[];
 }): ConnectorGeometryPathResult {
   const {
     p1,
@@ -634,6 +1117,8 @@ export function buildConnectorGeometryPath(params: {
     geometry,
     bezierSteps = 24,
     borderRadius = 4,
+    stubLen = 20,
+    obstacles = [],
   } = params;
 
   if (routingType === 'straight') {
@@ -659,36 +1144,14 @@ export function buildConnectorGeometryPath(params: {
     return { path, polyline, controlPoints: { c1, c2 } };
   }
 
-  // Smoothstep orthogonal waypoints
-  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
-  const tgtIsVert = targetSide === 'top' || targetSide === 'bottom';
-  const stepOffset = geometry?.stepOffset;
-  const hasCustomStep = typeof stepOffset === 'number' && Number.isFinite(stepOffset) && stepOffset !== 0;
+  // Smoothstep orthogonal waypoints with guaranteed perpendicular entry/exit stubs
+  const customStepPoints = geometry?.stepPoints;
+  const polyline =
+    customStepPoints && isStepPointsCompatible(customStepPoints, p1, p2, sourceSide, targetSide)
+      ? [p1, ...customStepPoints, p2]
+      : computeOrthogonalStepPolyline(p1, p2, sourceSide, targetSide, stubLen, geometry?.stepOffset, obstacles);
 
-  let polyline: Point[];
-  if (srcIsVert && tgtIsVert) {
-    const midY = (p1.y + p2.y) / 2 + (hasCustomStep ? stepOffset : 0);
-    polyline = [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2];
-  } else if (!srcIsVert && !tgtIsVert) {
-    const midX = (p1.x + p2.x) / 2 + (hasCustomStep ? stepOffset : 0);
-    polyline = [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2];
-  } else if (srcIsVert && !tgtIsVert) {
-    if (hasCustomStep) {
-      const midY = p2.y + stepOffset;
-      polyline = [p1, { x: p1.x, y: midY }, { x: p2.x, y: midY }, p2];
-    } else {
-      polyline = [p1, { x: p1.x, y: p2.y }, p2];
-    }
-  } else {
-    if (hasCustomStep) {
-      const midX = p2.x + stepOffset;
-      polyline = [p1, { x: midX, y: p1.y }, { x: midX, y: p2.y }, p2];
-    } else {
-      polyline = [p1, { x: p2.x, y: p1.y }, p2];
-    }
-  }
-
-  const path = hasCustomStep ? buildRoundedOrthogonalPath(polyline, borderRadius) : null;
+  const path = buildRoundedOrthogonalPath(polyline, borderRadius);
   return { path, polyline };
 }
 
@@ -702,6 +1165,8 @@ export type ConnectorControlHandles =
       kind: 'smoothstep';
       stepHandle: Point;
       axis: 'x' | 'y';
+      segments: Array<{ index: number; point: Point; axis: 'x' | 'y' }>;
+      polyline: Point[];
     }
   | {
       kind: 'bezier';
@@ -719,6 +1184,7 @@ export function getConnectorControlHandles(params: {
   targetSide?: HandleSide;
   routingType?: string;
   geometry?: ConnectorGeometry;
+  obstacles?: ObstacleRect[];
 }): ConnectorControlHandles {
   const {
     p1,
@@ -727,6 +1193,7 @@ export function getConnectorControlHandles(params: {
     targetSide = 'top',
     routingType = 'smoothstep',
     geometry,
+    obstacles = [],
   } = params;
 
   if (routingType === 'straight') {
@@ -752,7 +1219,7 @@ export function getConnectorControlHandles(params: {
     return { kind: 'bezier', c1, c2 };
   }
 
-  // Smoothstep
+  // Smoothstep: expose handles for all intermediate orthogonal segments (excluding fixed entry/exit stubs)
   const { polyline } = buildConnectorGeometryPath({
     p1,
     p2,
@@ -760,27 +1227,40 @@ export function getConnectorControlHandles(params: {
     targetSide,
     routingType: 'smoothstep',
     geometry,
+    obstacles,
   });
-  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
-  const tgtIsVert = targetSide === 'top' || targetSide === 'bottom';
 
-  if (polyline.length >= 4) {
-    // Middle segment is polyline[1] -> polyline[2]
-    const a = polyline[1];
-    const b = polyline[2];
+  const segments: Array<{ index: number; point: Point; axis: 'x' | 'y' }> = [];
+  for (let i = 1; i <= polyline.length - 3; i++) {
+    const a = polyline[i];
+    const b = polyline[i + 1];
+    const isHoriz = Math.abs(a.y - b.y) <= Math.abs(a.x - b.x);
+    if (Math.hypot(b.x - a.x, b.y - a.y) < 4) continue;
+    segments.push({
+      index: i,
+      point: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+      axis: isHoriz ? 'y' : 'x',
+    });
+  }
+
+  if (segments.length > 0) {
     return {
       kind: 'smoothstep',
-      stepHandle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
-      axis: srcIsVert && tgtIsVert ? 'y' : !srcIsVert && !tgtIsVert ? 'x' : srcIsVert ? 'y' : 'x',
+      stepHandle: segments[0].point,
+      axis: segments[0].axis,
+      segments,
+      polyline,
     };
   }
 
-  // L-shape fallback (polyline length 3): handle sits on the corner
+  const srcIsVert = sourceSide === 'top' || sourceSide === 'bottom';
   const corner = polyline[1] ?? { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
   return {
     kind: 'smoothstep',
     stepHandle: corner,
     axis: srcIsVert ? 'y' : 'x',
+    segments: [],
+    polyline,
   };
 }
 
@@ -795,6 +1275,7 @@ export function sampleEdgePolyline(params: {
   routingType?: string;
   bezierSteps?: number;
   geometry?: ConnectorGeometry;
+  obstacles?: ObstacleRect[];
 }): Point[] {
   return buildConnectorGeometryPath(params).polyline;
 }
@@ -1324,31 +1805,136 @@ export function projectPointOntoPolyline(
 }
 
 /**
+ * Estimates rendered connector label dimensions (width, height) matching `ConnectorLabelOverlay`
+ * (`max-w-[260px]`, `px-2 py-0.5`, `leading-snug`) for dynamic `above`/`below` clearance.
+ */
+export function estimateConnectorLabelSize(
+  label: string,
+  fontSize = 11,
+  maxWidth = 260
+): { width: number; height: number } {
+  const safeText = label || '';
+  const innerMaxW = Math.max(40, maxWidth - 16);
+  const paragraphs = safeText.split(/\r?\n/);
+  let totalLines = 0;
+  let maxLineW = 0;
+
+  for (const para of paragraphs) {
+    if (!para) {
+      totalLines += 1;
+      continue;
+    }
+    let paraW = 0;
+    for (let i = 0; i < para.length; i++) {
+      const code = para.charCodeAt(i);
+      const charW = code > 0x2e80 ? fontSize * 1.02 : fontSize * 0.62;
+      paraW += charW;
+    }
+    const wrappedLines = Math.max(1, Math.ceil(paraW / innerMaxW));
+    totalLines += wrappedLines;
+    maxLineW = Math.max(maxLineW, wrappedLines > 1 ? innerMaxW : paraW);
+  }
+
+  const width = Math.min(maxWidth, Math.max(28, maxLineW + 16));
+  const lineH = fontSize * 1.375;
+  const height = Math.max(fontSize + 8, totalLines * lineH + 6);
+  return { width, height };
+}
+
+function evaluateSmoothedNormalAtT(
+  points: Point[],
+  t: number,
+  cornerRadius = 16
+): { point: Point; normal: Point } {
+  const { point, tangent } = evaluatePolylineAtT(points, t);
+  if (points.length < 3) {
+    return { point, normal: { x: tangent.y, y: -tangent.x } };
+  }
+
+  const clampedT = Number.isFinite(t) ? Math.min(1, Math.max(0, t)) : 0.5;
+  const segLengths: number[] = [];
+  const segTangents: Point[] = [];
+  let totalLength = 0;
+  for (let i = 0; i < points.length - 1; i++) {
+    const dx = points[i + 1].x - points[i].x;
+    const dy = points[i + 1].y - points[i].y;
+    const len = Math.hypot(dx, dy);
+    segLengths.push(len);
+    segTangents.push(len > 1e-6 ? { x: dx / len, y: dy / len } : { x: 1, y: 0 });
+    totalLength += len;
+  }
+
+  if (totalLength < 1e-6) {
+    return { point, normal: { x: tangent.y, y: -tangent.x } };
+  }
+
+  const targetDist = clampedT * totalLength;
+  let accum = 0;
+  for (let i = 0; i < segLengths.length; i++) {
+    const segLen = segLengths[i];
+    const nextAccum = accum + segLen;
+    if (targetDist <= nextAccum || i === segLengths.length - 1) {
+      let tx = segTangents[i].x;
+      let ty = segTangents[i].y;
+      const blendDist = Math.min(cornerRadius, segLen * 0.45);
+      const distFromStart = targetDist - accum;
+      const distToEnd = nextAccum - targetDist;
+
+      if (i > 0 && blendDist > 1e-3 && distFromStart < blendDist) {
+        const prevT = segTangents[i - 1];
+        const prevBlend = Math.min(cornerRadius, segLengths[i - 1] * 0.45);
+        const span = Math.max(1e-3, blendDist + prevBlend);
+        const alpha = 0.5 + 0.5 * (distFromStart / Math.max(1e-3, blendDist));
+        const smooth = alpha * alpha * (3 - 2 * alpha);
+        if (span > 0) {
+          tx = prevT.x * (1 - smooth) + segTangents[i].x * smooth;
+          ty = prevT.y * (1 - smooth) + segTangents[i].y * smooth;
+        }
+      } else if (i < segLengths.length - 1 && blendDist > 1e-3 && distToEnd < blendDist) {
+        const nextT = segTangents[i + 1];
+        const alpha = 0.5 * (1 - distToEnd / Math.max(1e-3, blendDist));
+        const smooth = alpha * alpha * (3 - 2 * alpha);
+        tx = segTangents[i].x * (1 - smooth) + nextT.x * smooth;
+        ty = segTangents[i].y * (1 - smooth) + nextT.y * smooth;
+      }
+
+      const normLen = Math.hypot(tx, ty);
+      const utx = normLen > 1e-6 ? tx / normLen : tangent.x;
+      const uty = normLen > 1e-6 ? ty / normLen : tangent.y;
+      return { point, normal: { x: uty, y: -utx } };
+    }
+    accum = nextAccum;
+  }
+
+  return { point, normal: { x: tangent.y, y: -tangent.x } };
+}
+
+/**
  * Computes the label anchor position along a polyline with `above`, `below`, or `on-line` placement.
+ * Smoothly blends normals across orthogonal corners and supports dynamic label-size clearance.
  */
 export function computeLabelPositionWithPlacement(
   points: Point[],
   t: number,
   placement: ConnectorLabelPlacement = 'on-line',
-  offsetPx = 18
+  offsetOrSize: number | { width: number; height: number; gap?: number } = 18
 ): Point {
-  const { point, tangent } = evaluatePolylineAtT(points, t);
+  const { point, normal } = evaluateSmoothedNormalAtT(points, t);
   if (placement === 'on-line') {
     return point;
   }
 
-  // Perpendicular normal oriented consistently "above" (negative Y, or negative X when vertical)
-  let nx = -tangent.y;
-  let ny = tangent.x;
-  if (ny > 1e-6 || (Math.abs(ny) <= 1e-6 && nx > 0)) {
-    nx = -nx;
-    ny = -ny;
-  }
+  const offsetPx =
+    typeof offsetOrSize === 'number'
+      ? offsetOrSize
+      : Math.abs(normal.x) * (offsetOrSize.width / 2) +
+        Math.abs(normal.y) * (offsetOrSize.height / 2) +
+        (offsetOrSize.gap ?? 10);
 
   const sign = placement === 'above' ? 1 : -1;
   return {
-    x: point.x + sign * offsetPx * nx,
-    y: point.y + sign * offsetPx * ny,
+    x: point.x + sign * offsetPx * normal.x,
+    y: point.y + sign * offsetPx * normal.y,
   };
 }
 
@@ -1368,4 +1954,5 @@ export const GraphRoutingEngine = {
   evaluatePolylineAtT,
   projectPointOntoPolyline,
   computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
 };

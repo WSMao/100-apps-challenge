@@ -326,7 +326,7 @@ const page1Nodes: NeuroNode[] = [
       locked: false,
       fontSize: 12,
       color: '#64748b',
-      textAlign: 'left',
+      textAlign: 'center',
     },
   },
 ];

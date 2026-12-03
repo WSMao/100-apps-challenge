@@ -15,6 +15,8 @@
 
 import React, { useEffect } from 'react';
 import type { NeuroNode, NeuroEdge, ToolMode, EdgeRoutingType } from '../../types/index.ts';
+
+let lastPointerPos: { x: number; y: number } | null = null;
 import { useProjectStore } from '../../store/projectStore.ts';
 import {
   findCollisionFreePosition,
@@ -1103,6 +1105,7 @@ export function handleGlobalKeyDown(e: {
           message: `Connector: ${labelMap[nextRouting]}`,
           routingType: nextRouting,
           timestamp: Date.now(),
+          ...(lastPointerPos ? { x: lastPointerPos.x, y: lastPointerPos.y } : {}),
         });
       } else {
         state.setToolMode(mappedMode);
@@ -1155,9 +1158,16 @@ export const ShortcutsHandler: React.FC = () => {
       }
     };
 
+    const handlePointerMove = (e: PointerEvent | MouseEvent) => {
+      lastPointerPos = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('mousemove', handlePointerMove, { passive: true });
     window.addEventListener('keydown', handleKeyDown);
     window.addEventListener('compositionstart', handleCompositionStart);
     return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('mousemove', handlePointerMove);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('compositionstart', handleCompositionStart);
     };

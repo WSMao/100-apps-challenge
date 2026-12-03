@@ -22,6 +22,7 @@ import type {
   MindMapThemeConfig,
   MindMapThemeLevelStyle,
   NeuroEdge,
+  NeuroEdgeData,
   NeuroNode,
   NeuroNodeData,
   Point,
@@ -33,6 +34,10 @@ import {
   buildMindMapEdgePath,
   computeMindMapBoundaryBounds,
   computeNodePortPoint,
+  getConnectorControlHandles,
+  projectPointOntoPolyline,
+  projectPointToNodePerimeter,
+  updateSmoothstepSegment,
   type MindMapEdgePathGeometry,
 } from '../../engine/index.ts';
 import { saveAsset } from '../../db/index.ts';
@@ -534,6 +539,8 @@ export interface MindMapEdgeSvgLayerProps {
   } | null;
   onSelectEdge: (edge: NeuroEdge, e: React.MouseEvent) => void;
   onDoubleClickEdge?: (edge: NeuroEdge, e: React.MouseEvent) => void;
+  onUpdateEdge?: (edgeId: string, patch: { data?: Partial<NeuroEdgeData> }) => void;
+  worldScale?: number;
 }
 
 export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
@@ -547,7 +554,29 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
   connectorPreview = null,
   onSelectEdge,
   onDoubleClickEdge,
+  onUpdateEdge,
+  worldScale = 1,
 }) => {
+  const startWorldDrag = (
+    e: React.MouseEvent,
+    onDrag: (dx: number, dy: number) => void
+  ) => {
+    if (e.button !== 0) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const scale = worldScale > 0.05 ? worldScale : 1;
+    const handleMove = (ev: MouseEvent) => {
+      onDrag((ev.clientX - startX) / scale, (ev.clientY - startY) / scale);
+    };
+    const handleUp = () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+    };
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+  };
   const nodeMap = useMemo(() => {
     const map = new Map<string, NeuroNode>();
     for (const n of nodes) {
@@ -635,7 +664,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
         const branchLayout =
           source.data.mindMapLayout || docForBounds?.defaultLayout || 'left-to-right';
 
-        const { pathD, labelX, labelY } = buildMindMapEdgePath(
+        const edgePathGeom = buildMindMapEdgePath(
           source,
           target,
           routing,
@@ -646,8 +675,38 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
             targetHandle: edge.targetHandle,
             strokeWidth: edge.data?.strokeWidth ?? (isConnector ? 2 : 2.2),
           },
-          isConnector ? nodes : undefined
+          isConnector ? nodes : undefined,
+          isConnector ? { ...edge.data, label: edge.label } : undefined
         );
+        const { pathD, labelX, labelY } = edgePathGeom;
+        const showConnectorHandles =
+          isConnector && isSelected && selectedEdgeIds.size === 1 && !isReading && Boolean(onUpdateEdge);
+        const effP1 = edgePathGeom.p1;
+        const effP2 = edgePathGeom.p2;
+        const effSourceSide = edgePathGeom.sourceSide ?? 'right';
+        const effTargetSide = edgePathGeom.targetSide ?? 'left';
+        const connectorObstacles = showConnectorHandles
+          ? nodes
+              .filter((n) => !n.hidden && n.type !== 'frame')
+              .map((n) => ({
+                x: n.position.x,
+                y: n.position.y,
+                width: n.width ?? n.measured?.width ?? 156,
+                height: n.height ?? n.measured?.height ?? 48,
+              }))
+          : undefined;
+        const controlHandles =
+          showConnectorHandles && effP1 && effP2
+            ? getConnectorControlHandles({
+                p1: effP1,
+                p2: effP2,
+                sourceSide: effSourceSide,
+                targetSide: effTargetSide,
+                routingType: routing,
+                geometry: edge.data?.geometry,
+                obstacles: connectorObstacles,
+              })
+            : null;
 
         const dashArray =
           edge.data?.lineStyle === 'dashed'
@@ -696,15 +755,52 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
               markerEnd={hasArrowEnd ? markerUrl : undefined}
             />
             {edge.label && (
-              <g transform={`translate(${labelX}, ${labelY})`}>
+              <g
+                transform={`translate(${labelX}, ${labelY})`}
+                style={{ pointerEvents: 'all', cursor: isConnector && !isReading ? 'grab' : 'pointer' }}
+                onMouseDown={(e) => {
+                  if (isConnector && !isReading && onUpdateEdge && edgePathGeom.polyline) {
+                    const poly = edgePathGeom.polyline;
+                    const basePt = { x: labelX, y: labelY };
+                    let moved = false;
+                    startWorldDrag(e, (dx, dy) => {
+                      if (!moved && Math.hypot(dx, dy) < 3) return;
+                      moved = true;
+                      const proj = projectPointOntoPolyline(poly, {
+                        x: basePt.x + dx,
+                        y: basePt.y + dy,
+                      });
+                      onUpdateEdge(edge.id, { data: { labelT: proj.t } });
+                    });
+                  }
+                }}
+                onDoubleClick={(e) => {
+                  if (!isReading) {
+                    e.stopPropagation();
+                    onDoubleClickEdge?.(edge, e);
+                  }
+                }}
+              >
                 <rect
                   x={-Math.max(24, edge.label.length * 3.8 + 8)}
                   y={-10}
                   width={Math.max(48, edge.label.length * 7.6 + 16)}
                   height={20}
                   rx={6}
-                  fill={isDark ? '#0f172a' : '#ffffff'}
-                  stroke={isSelected ? '#06b6d4' : stroke}
+                  fill={
+                    (edge.data?.labelPlacement || 'on-line') === 'on-line'
+                      ? isDark
+                        ? '#0f172a'
+                        : '#ffffff'
+                      : 'transparent'
+                  }
+                  stroke={
+                    (edge.data?.labelPlacement || 'on-line') === 'on-line'
+                      ? isSelected
+                        ? '#06b6d4'
+                        : stroke
+                      : 'none'
+                  }
                   strokeWidth={1}
                 />
                 <text
@@ -715,6 +811,343 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
                 >
                   {edge.label}
                 </text>
+              </g>
+            )}
+            {showConnectorHandles && effP1 && effP2 && onUpdateEdge && (
+              <g className="mindmap-connector-control-handles">
+                {controlHandles?.kind === 'bezier' && (
+                  <>
+                    <line
+                      x1={effP1.x}
+                      y1={effP1.y}
+                      x2={controlHandles.c1.x}
+                      y2={controlHandles.c1.y}
+                      stroke="#06b6d4"
+                      strokeWidth={1.2}
+                      strokeDasharray="3 3"
+                      strokeOpacity={0.7}
+                      style={{ pointerEvents: 'none' }}
+                    />
+                    <line
+                      x1={effP2.x}
+                      y1={effP2.y}
+                      x2={controlHandles.c2.x}
+                      y2={controlHandles.c2.y}
+                      stroke="#06b6d4"
+                      strokeWidth={1.2}
+                      strokeDasharray="3 3"
+                      strokeOpacity={0.7}
+                      style={{ pointerEvents: 'none' }}
+                    />
+                    <circle
+                      data-testid={`mindmap-edge-bezier-c1-${edge.id}`}
+                      cx={controlHandles.c1.x}
+                      cy={controlHandles.c1.y}
+                      r={6}
+                      fill="#06b6d4"
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={1.5}
+                      style={{ pointerEvents: 'all', cursor: 'grab' }}
+                      onMouseDown={(e) => {
+                        const base = { ...controlHandles.c1 };
+                        startWorldDrag(e, (dx, dy) => {
+                          onUpdateEdge(edge.id, {
+                            data: {
+                              geometry: {
+                                ...edge.data?.geometry,
+                                controlPoint1: {
+                                  x: Math.round(base.x + dx),
+                                  y: Math.round(base.y + dy),
+                                },
+                              },
+                            },
+                          });
+                        });
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateEdge(edge.id, {
+                          data: {
+                            geometry: {
+                              ...edge.data?.geometry,
+                              controlPoint1: undefined,
+                            },
+                          },
+                        });
+                      }}
+                    />
+                    <circle
+                      data-testid={`mindmap-edge-bezier-c2-${edge.id}`}
+                      cx={controlHandles.c2.x}
+                      cy={controlHandles.c2.y}
+                      r={6}
+                      fill="#06b6d4"
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={1.5}
+                      style={{ pointerEvents: 'all', cursor: 'grab' }}
+                      onMouseDown={(e) => {
+                        const base = { ...controlHandles.c2 };
+                        startWorldDrag(e, (dx, dy) => {
+                          onUpdateEdge(edge.id, {
+                            data: {
+                              geometry: {
+                                ...edge.data?.geometry,
+                                controlPoint2: {
+                                  x: Math.round(base.x + dx),
+                                  y: Math.round(base.y + dy),
+                                },
+                              },
+                            },
+                          });
+                        });
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateEdge(edge.id, {
+                          data: {
+                            geometry: {
+                              ...edge.data?.geometry,
+                              controlPoint2: undefined,
+                            },
+                          },
+                        });
+                      }}
+                    />
+                  </>
+                )}
+
+                {controlHandles?.kind === 'smoothstep' &&
+                  controlHandles.segments.map((seg) => (
+                    <rect
+                      key={`mm-step-${seg.index}`}
+                      data-testid={`mindmap-edge-step-handle-${edge.id}-${seg.index}`}
+                      x={seg.point.x - (seg.axis === 'y' ? 9 : 4)}
+                      y={seg.point.y - (seg.axis === 'y' ? 4 : 9)}
+                      width={seg.axis === 'y' ? 18 : 8}
+                      height={seg.axis === 'y' ? 8 : 18}
+                      rx={4}
+                      fill="#06b6d4"
+                      stroke={isDark ? '#0f172a' : '#ffffff'}
+                      strokeWidth={1.5}
+                      style={{
+                        pointerEvents: 'all',
+                        cursor: seg.axis === 'y' ? 'ns-resize' : 'ew-resize',
+                      }}
+                      onMouseDown={(e) => {
+                        const basePolyline = controlHandles.polyline.map((pt) => ({ ...pt }));
+                        const initialCoord = seg.axis === 'y' ? seg.point.y : seg.point.x;
+                        const segIndex = seg.index;
+                        const axis = seg.axis;
+                        startWorldDrag(e, (dx, dy) => {
+                          const delta = axis === 'y' ? dy : dx;
+                          const nextStepPoints = updateSmoothstepSegment(
+                            basePolyline,
+                            segIndex,
+                            Math.round(initialCoord + delta),
+                            effSourceSide,
+                            effTargetSide
+                          );
+                          onUpdateEdge(edge.id, {
+                            data: {
+                              geometry: {
+                                ...edge.data?.geometry,
+                                stepPoints: nextStepPoints,
+                                stepOffset: undefined,
+                              },
+                            },
+                          });
+                        });
+                      }}
+                      onDoubleClick={(e) => {
+                        e.stopPropagation();
+                        onUpdateEdge(edge.id, {
+                          data: {
+                            geometry: {
+                              ...edge.data?.geometry,
+                              stepPoints: undefined,
+                              stepOffset: undefined,
+                            },
+                          },
+                        });
+                      }}
+                    />
+                  ))}
+
+                {controlHandles?.kind === 'straight' && (
+                  <>
+                    {controlHandles.segmentMidpoints.map((mid) => (
+                      <circle
+                        key={`mm-add-${mid.insertIndex}`}
+                        data-testid={`mindmap-edge-waypoint-add-${edge.id}-${mid.insertIndex}`}
+                        cx={mid.point.x}
+                        cy={mid.point.y}
+                        r={5}
+                        fill={isDark ? '#0f172a' : '#ffffff'}
+                        stroke="#06b6d4"
+                        strokeWidth={1.5}
+                        style={{ pointerEvents: 'all', cursor: 'crosshair' }}
+                        onMouseDown={(e) => {
+                          const baseWaypoints = [...(edge.data?.geometry?.waypoints ?? [])];
+                          const insertIdx = mid.insertIndex;
+                          const base = { ...mid.point };
+                          startWorldDrag(e, (dx, dy) => {
+                            const next = [...baseWaypoints];
+                            next.splice(insertIdx, 0, {
+                              x: Math.round(base.x + dx),
+                              y: Math.round(base.y + dy),
+                            });
+                            onUpdateEdge(edge.id, {
+                              data: {
+                                geometry: {
+                                  ...edge.data?.geometry,
+                                  waypoints: next,
+                                },
+                              },
+                            });
+                          });
+                        }}
+                      />
+                    ))}
+                    {controlHandles.waypoints.map((wp) => (
+                      <circle
+                        key={`mm-wp-${wp.index}`}
+                        data-testid={`mindmap-edge-waypoint-${edge.id}-${wp.index}`}
+                        cx={wp.point.x}
+                        cy={wp.point.y}
+                        r={6}
+                        fill="#06b6d4"
+                        stroke={isDark ? '#0f172a' : '#ffffff'}
+                        strokeWidth={1.5}
+                        style={{ pointerEvents: 'all', cursor: 'grab' }}
+                        onMouseDown={(e) => {
+                          const idx = wp.index;
+                          const baseWaypoints = [...(edge.data?.geometry?.waypoints ?? [])];
+                          const base = { ...wp.point };
+                          startWorldDrag(e, (dx, dy) => {
+                            const next = [...baseWaypoints];
+                            next[idx] = {
+                              x: Math.round(base.x + dx),
+                              y: Math.round(base.y + dy),
+                            };
+                            onUpdateEdge(edge.id, {
+                              data: {
+                                geometry: {
+                                  ...edge.data?.geometry,
+                                  waypoints: next,
+                                },
+                              },
+                            });
+                          });
+                        }}
+                        onDoubleClick={(e) => {
+                          e.stopPropagation();
+                          const next = [...(edge.data?.geometry?.waypoints ?? [])];
+                          next.splice(wp.index, 1);
+                          onUpdateEdge(edge.id, {
+                            data: {
+                              geometry: {
+                                ...edge.data?.geometry,
+                                waypoints: next.length > 0 ? next : undefined,
+                              },
+                            },
+                          });
+                        }}
+                      />
+                    ))}
+                  </>
+                )}
+
+                {/* Source & Target Perimeter Anchor Handles */}
+                <circle
+                  data-testid={`mindmap-edge-endpoint-source-${edge.id}`}
+                  cx={effP1.x}
+                  cy={effP1.y}
+                  r={6}
+                  fill={isDark ? '#0f172a' : '#ffffff'}
+                  stroke="#06b6d4"
+                  strokeWidth={2}
+                  style={{ pointerEvents: 'all', cursor: 'grab' }}
+                  onMouseDown={(e) => {
+                    const srcRect = {
+                      x: source.position.x,
+                      y: source.position.y,
+                      width: source.width ?? source.measured?.width ?? 156,
+                      height: source.height ?? source.measured?.height ?? 48,
+                    };
+                    const base = { ...effP1 };
+                    startWorldDrag(e, (dx, dy) => {
+                      const proj = projectPointToNodePerimeter(
+                        { x: base.x + dx, y: base.y + dy },
+                        srcRect,
+                        0.04
+                      );
+                      onUpdateEdge(edge.id, {
+                        data: {
+                          sourceAnchor: { side: proj.side, offset: proj.offset },
+                          geometry: edge.data?.geometry
+                            ? { ...edge.data.geometry, stepPoints: undefined, stepOffset: undefined }
+                            : undefined,
+                        },
+                      });
+                    });
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onUpdateEdge(edge.id, {
+                      data: {
+                        sourceAnchor: undefined,
+                        geometry: edge.data?.geometry
+                          ? { ...edge.data.geometry, stepPoints: undefined, stepOffset: undefined }
+                          : undefined,
+                      },
+                    });
+                  }}
+                />
+                <circle
+                  data-testid={`mindmap-edge-endpoint-target-${edge.id}`}
+                  cx={effP2.x}
+                  cy={effP2.y}
+                  r={6}
+                  fill={isDark ? '#0f172a' : '#ffffff'}
+                  stroke="#06b6d4"
+                  strokeWidth={2}
+                  style={{ pointerEvents: 'all', cursor: 'grab' }}
+                  onMouseDown={(e) => {
+                    const tgtRect = {
+                      x: target.position.x,
+                      y: target.position.y,
+                      width: target.width ?? target.measured?.width ?? 156,
+                      height: target.height ?? target.measured?.height ?? 48,
+                    };
+                    const base = { ...effP2 };
+                    startWorldDrag(e, (dx, dy) => {
+                      const proj = projectPointToNodePerimeter(
+                        { x: base.x + dx, y: base.y + dy },
+                        tgtRect,
+                        0.04
+                      );
+                      onUpdateEdge(edge.id, {
+                        data: {
+                          targetAnchor: { side: proj.side, offset: proj.offset },
+                          geometry: edge.data?.geometry
+                            ? { ...edge.data.geometry, stepPoints: undefined, stepOffset: undefined }
+                            : undefined,
+                        },
+                      });
+                    });
+                  }}
+                  onDoubleClick={(e) => {
+                    e.stopPropagation();
+                    onUpdateEdge(edge.id, {
+                      data: {
+                        targetAnchor: undefined,
+                        geometry: edge.data?.geometry
+                          ? { ...edge.data.geometry, stepPoints: undefined, stepOffset: undefined }
+                          : undefined,
+                      },
+                    });
+                  }}
+                />
               </g>
             )}
           </g>

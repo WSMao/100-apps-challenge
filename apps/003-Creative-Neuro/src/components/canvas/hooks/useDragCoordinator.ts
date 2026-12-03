@@ -265,6 +265,23 @@ export function useDragCoordinator() {
             });
 
           if (hasMoved) {
+            const movedNodeIds = new Set(draggedNodesList.map((dn) => dn.id));
+            useProjectStore.setState((s) => {
+              for (const edge of Object.values(s.edges)) {
+                if (
+                  edge &&
+                  (movedNodeIds.has(edge.source) || movedNodeIds.has(edge.target)) &&
+                  edge.data?.geometry &&
+                  (edge.data.geometry.stepPoints || edge.data.geometry.stepOffset)
+                ) {
+                  edge.data.geometry = {
+                    ...edge.data.geometry,
+                    stepPoints: undefined,
+                    stepOffset: undefined,
+                  };
+                }
+              }
+            });
             useProjectStore.temporal.setState((t) => {
               const pastStates = [...t.pastStates, startSnapshot];
               if (pastStates.length > 100) pastStates.shift();

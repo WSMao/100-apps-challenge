@@ -86,6 +86,51 @@ import MindMapFocusModal from '../mindmap/MindMapFocusModal.tsx';
 import { ContextMenu } from './ContextMenu.tsx';
 import { NodeFloatingActionBar } from './NodeFloatingActionBar.tsx';
 import { EdgeFloatingActionBar } from './edges/EdgeFloatingActionBar.tsx';
+import { useDraggableFloatingBar } from './hooks/useDraggableFloatingBar.ts';
+
+const DraggableMultiSelectionBars: React.FC<{
+  selectionBounds: { x: number; y: number; width: number; height: number };
+  selectedEdgeIds: string[];
+  selectedNodeIds: string[];
+}> = ({ selectionBounds, selectedEdgeIds, selectedNodeIds }) => {
+  const canvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
+  const { isLocked, offsetFromAnchor, onDragHandleMouseDown } = useDraggableFloatingBar({
+    anchor: {
+      x: selectionBounds.x + selectionBounds.width / 2,
+      y: selectionBounds.y,
+    },
+    zoom: canvasZoom,
+  });
+
+  return (
+    <div
+      className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"
+      style={
+        isLocked
+          ? {
+              zIndex: 999999,
+              transform: `translate(${offsetFromAnchor.x}px, ${offsetFromAnchor.y}px)`,
+            }
+          : { zIndex: 999999 }
+      }
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      data-testid="multi-selection-action-bars"
+    >
+      {selectedEdgeIds.length > 0 && (
+        <EdgeFloatingActionBar
+          edgeIds={selectedEdgeIds}
+          onDragHandleMouseDown={onDragHandleMouseDown}
+        />
+      )}
+      <NodeFloatingActionBar
+        nodeIds={selectedNodeIds}
+        isStacked={true}
+        onDragHandleMouseDown={onDragHandleMouseDown}
+      />
+    </div>
+  );
+};
 import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
 import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
 
@@ -1304,21 +1349,11 @@ export function CanvasContent() {
               data-is-group={selectionBounds.isGroup ? 'true' : 'false'}
             >
               {/* Stacked Unified Floating Action Bars for Batch Multi-Selection */}
-              <div
-                className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"
-                style={{ zIndex: 999999 }}
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                data-testid="multi-selection-action-bars"
-              >
-                {/* 1. Top: Edge Floating Action Bar (連接線快速選單，由上而下排第一) */}
-                {selectedEdgeIds.length > 0 && (
-                  <EdgeFloatingActionBar edgeIds={selectedEdgeIds} />
-                )}
-
-                {/* 2. Below it: Node Floating Action Bar (節點快速選單，由上而下排第二) */}
-                <NodeFloatingActionBar nodeIds={selectedNodeIds} isStacked={true} />
-              </div>
+              <DraggableMultiSelectionBars
+                selectionBounds={selectionBounds}
+                selectedEdgeIds={selectedEdgeIds}
+                selectedNodeIds={selectedNodeIds}
+              />
             </div>
           </ViewportPortal>
         )}

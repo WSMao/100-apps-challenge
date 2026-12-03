@@ -5,13 +5,12 @@ import {
   CornerDownRight,
   Minus,
   ArrowRight,
+  ArrowLeft,
   ArrowLeftRight,
   Trash2,
   GitCommit,
   Type,
-  ArrowUp,
-  ArrowDown,
-  AlignCenterHorizontal,
+  GripVertical,
 } from 'lucide-react';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import type {
@@ -24,12 +23,57 @@ import type {
 import { TextStylePalette } from '../NodeFloatingActionBar.tsx';
 import { clampFontSize } from '../nodes/nodeStyleUtils.ts';
 
+const LabelPlacementArrowIcon: React.FC<{
+  placement: ConnectorLabelPlacement;
+  className?: string;
+}> = ({ placement, className = 'w-4 h-4' }) => {
+  if (placement === 'above') {
+    return (
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path d="M5.5 2.5h5M8 2.5v5.5" />
+        <path d="M2 12h11.5M11 9.5L13.5 12 11 14.5" />
+      </svg>
+    );
+  }
+  if (placement === 'below') {
+    return (
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+        <path d="M2 4h11.5M11 1.5L13.5 4 11 6.5" />
+        <path d="M5.5 9h5M8 9v5.5" />
+      </svg>
+    );
+  }
+  return (
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M1.5 8h3M11.5 8h3M12.2 5.8L14.5 8l-2.3 2.2" />
+      <path d="M5.5 4.5h5M8 4.5v7" />
+    </svg>
+  );
+};
+
+const NEXT_LABEL_PLACEMENT: Record<ConnectorLabelPlacement, ConnectorLabelPlacement> = {
+  'on-line': 'above',
+  above: 'below',
+  below: 'on-line',
+};
+
+const LABEL_PLACEMENT_TITLE: Record<ConnectorLabelPlacement, string> = {
+  above: 'Label Above Line (click to cycle)',
+  below: 'Label Below Line (click to cycle)',
+  'on-line': 'Label On-Line (click to cycle)',
+};
+
 export interface EdgeFloatingActionBarProps {
   edgeId?: string;
   edgeIds?: string[];
+  onDragHandleMouseDown?: (e: React.MouseEvent) => void;
 }
 
-export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ edgeId, edgeIds }) => {
+export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({
+  edgeId,
+  edgeIds,
+  onDragHandleMouseDown,
+}) => {
   const edges = useProjectStore((s) => s.edges);
   const updateEdgeData = useProjectStore((s) => s.updateEdgeData);
   const batchUpdateEdgeData = useProjectStore((s) => s.batchUpdateEdgeData);
@@ -133,7 +177,7 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
 
   return (
     <div
-      className={`flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border text-xs select-none transition-all z-[999999] pointer-events-auto ${
+      className={`nodrag nopan flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border text-xs select-none transition-colors z-[999999] pointer-events-auto ${
         isDark
           ? 'bg-slate-900 border-slate-700 text-slate-100'
           : 'bg-white border-slate-200 text-slate-800 shadow-slate-200/50'
@@ -141,8 +185,22 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
       style={{ zIndex: 999999 }}
       onClick={(e) => e.stopPropagation()}
       onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
       data-testid="edge-floating-action-bar"
     >
+      {onDragHandleMouseDown && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={onDragHandleMouseDown}
+          title="Drag toolbar"
+          aria-label="Drag toolbar"
+          className="nodrag nopan cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 text-slate-400 hover:text-cyan-400 transition shrink-0"
+          data-testid="floating-bar-drag-handle"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+        </button>
+      )}
       {/* Multi-Selection Counter Indicator */}
       {isMulti && (
         <>
@@ -309,21 +367,44 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
 
       {/* 3. Arrow Head Toggle */}
       <div className="flex items-center gap-0.5">
-        <button
-          type="button"
-          onClick={() => handleUpdate({ arrowEnd: true, arrowStart: false })}
-          title="Forward Arrow (單向)"
-          className={`p-1 rounded transition cursor-pointer ${
-            currentArrowEnd && !currentArrowStart
-              ? 'bg-indigo-500/20 text-indigo-400 font-bold'
-              : isDark
-              ? 'hover:bg-slate-800 text-slate-400'
-              : 'hover:bg-slate-100 text-slate-600'
-          }`}
-          data-testid="edge-arrow-forward"
-        >
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
+        {(() => {
+          const isSingleArrow =
+            (currentArrowEnd && !currentArrowStart) || (!currentArrowEnd && currentArrowStart);
+          const isReversedArrow = currentArrowStart && !currentArrowEnd;
+          return (
+            <button
+              type="button"
+              onClick={() => {
+                if (isSingleArrow) {
+                  handleUpdate({ arrowStart: !currentArrowStart, arrowEnd: !currentArrowEnd });
+                } else {
+                  handleUpdate({ arrowEnd: true, arrowStart: false });
+                }
+              }}
+              title={
+                isSingleArrow
+                  ? isReversedArrow
+                    ? 'Single Arrow (Reversed — click to flip)'
+                    : 'Single Arrow (Forward — click to flip)'
+                  : 'Single Arrow (單向)'
+              }
+              className={`p-1 rounded transition cursor-pointer ${
+                isSingleArrow
+                  ? 'bg-indigo-500/20 text-indigo-400 font-bold'
+                  : isDark
+                  ? 'hover:bg-slate-800 text-slate-400'
+                  : 'hover:bg-slate-100 text-slate-600'
+              }`}
+              data-testid="edge-arrow-forward"
+            >
+              {isReversedArrow ? (
+                <ArrowLeft className="w-3.5 h-3.5" />
+              ) : (
+                <ArrowRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+          );
+        })()}
         <button
           type="button"
           onClick={() => handleUpdate({ arrowEnd: true, arrowStart: true })}
@@ -358,52 +439,25 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
 
       <div className={`w-[1px] h-3.5 mx-0.5 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />
 
-      {/* 3.5 Connector Label Placement (Above / On-Line / Below) & Text Style */}
+      {/* 3.5 Connector Label Placement (Toggle: Above / On-Line / Below) & Text Style */}
       <div className="relative flex items-center gap-0.5">
         <button
           type="button"
-          onClick={() => handleUpdate({ labelPlacement: 'above' })}
-          title="Label Above Line"
+          onClick={() =>
+            handleUpdate({ labelPlacement: NEXT_LABEL_PLACEMENT[currentLabelPlacement] })
+          }
+          title={LABEL_PLACEMENT_TITLE[currentLabelPlacement]}
           className={`p-1 rounded transition cursor-pointer ${
-            currentLabelPlacement === 'above'
+            currentLabelPlacement !== 'on-line'
               ? 'bg-indigo-500/20 text-indigo-400 font-bold'
               : isDark
-              ? 'hover:bg-slate-800 text-slate-400'
+              ? 'hover:bg-slate-800 text-slate-300'
               : 'hover:bg-slate-100 text-slate-600'
           }`}
-          data-testid="edge-label-placement-above"
+          data-label-placement={currentLabelPlacement}
+          data-testid="edge-label-placement-toggle"
         >
-          <ArrowUp className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleUpdate({ labelPlacement: 'on-line' })}
-          title="Label On-Line (Mask Stroke)"
-          className={`p-1 rounded transition cursor-pointer ${
-            currentLabelPlacement === 'on-line'
-              ? 'bg-indigo-500/20 text-indigo-400 font-bold'
-              : isDark
-              ? 'hover:bg-slate-800 text-slate-400'
-              : 'hover:bg-slate-100 text-slate-600'
-          }`}
-          data-testid="edge-label-placement-on-line"
-        >
-          <AlignCenterHorizontal className="w-3.5 h-3.5" />
-        </button>
-        <button
-          type="button"
-          onClick={() => handleUpdate({ labelPlacement: 'below' })}
-          title="Label Below Line"
-          className={`p-1 rounded transition cursor-pointer ${
-            currentLabelPlacement === 'below'
-              ? 'bg-indigo-500/20 text-indigo-400 font-bold'
-              : isDark
-              ? 'hover:bg-slate-800 text-slate-400'
-              : 'hover:bg-slate-100 text-slate-600'
-          }`}
-          data-testid="edge-label-placement-below"
-        >
-          <ArrowDown className="w-3.5 h-3.5" />
+          <LabelPlacementArrowIcon placement={currentLabelPlacement} className="w-4 h-4" />
         </button>
 
         <button
@@ -469,6 +523,27 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({ ed
                   data-testid="edge-label-bg-auto"
                 >
                   Auto
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    handleUpdate({
+                      labelStyle: {
+                        ...currentLabelStyle,
+                        backgroundColor: 'transparent',
+                      },
+                    })
+                  }
+                  className={`px-1.5 py-0.5 rounded border text-[10px] cursor-pointer ${
+                    labelBgColor === 'transparent'
+                      ? 'border-cyan-400 text-cyan-400'
+                      : isDark
+                      ? 'border-slate-700 text-slate-400'
+                      : 'border-slate-300 text-slate-600'
+                  }`}
+                  data-testid="edge-label-bg-transparent"
+                >
+                  Transparent
                 </button>
                 <input
                   type="color"

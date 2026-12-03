@@ -165,21 +165,36 @@ export default function App() {
             <Canvas />
           </CanvasErrorBoundary>
 
-          {toolFeedback && (
-            <div
-              data-testid="tool-feedback-toast"
-              role="status"
-              aria-live="polite"
-              className={`pointer-events-none absolute top-4 left-1/2 -translate-x-1/2 z-[1000050] flex items-center gap-2 px-3.5 py-1.5 rounded-full border backdrop-blur-md text-xs font-semibold shadow-lg transition-all ${
-                isDark
-                  ? 'bg-slate-900/95 border-indigo-500/40 text-indigo-300 shadow-black/50'
-                  : 'bg-white/95 border-indigo-200 text-indigo-700 shadow-slate-300/40'
-              }`}
-            >
-              <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
-              <span>{toolFeedback.message}</span>
-            </div>
-          )}
+          {toolFeedback && (() => {
+            const hasCursorPos =
+              typeof toolFeedback.x === 'number' && typeof toolFeedback.y === 'number';
+            const maxLeft = typeof window !== 'undefined' ? window.innerWidth - 180 : 800;
+            const maxTop = typeof window !== 'undefined' ? window.innerHeight - 48 : 600;
+            const cursorStyle = hasCursorPos
+              ? {
+                  left: `${Math.max(12, Math.min(maxLeft, toolFeedback.x! + 14))}px`,
+                  top: `${Math.max(12, Math.min(maxTop, toolFeedback.y! - 32))}px`,
+                }
+              : undefined;
+            return (
+              <div
+                data-testid="tool-feedback-toast"
+                role="status"
+                aria-live="polite"
+                style={cursorStyle}
+                className={`pointer-events-none ${
+                  hasCursorPos ? 'fixed' : 'absolute top-4 left-1/2 -translate-x-1/2'
+                } z-[1000050] flex items-center gap-2 px-3.5 py-1.5 rounded-full border backdrop-blur-md text-xs font-semibold shadow-lg transition-all ${
+                  isDark
+                    ? 'bg-slate-900/95 border-indigo-500/40 text-indigo-300 shadow-black/50'
+                    : 'bg-white/95 border-indigo-200 text-indigo-700 shadow-slate-300/40'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                <span>{toolFeedback.message}</span>
+              </div>
+            );
+          })()}
 
           {/* UI-02: Bottom-Left Quick Shortcut HUD (moved from Bottom-Right) */}
           <div

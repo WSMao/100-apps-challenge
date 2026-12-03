@@ -26,6 +26,13 @@ import {
   calculateAlignmentPositions,
   type AlignmentActionType,
 } from '../geometry/alignmentEngine.ts';
+import {
+  buildConnectorGeometryPath,
+  computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
+  getBezierControlOffset,
+  resolvePerimeterAnchorPoint,
+} from '../geometry/graphRoutingEngine.ts';
 
 export const DEFAULT_MINDMAP_THEME: MindMapThemeConfig = {
   level1: {
@@ -614,7 +621,7 @@ export function addNodeToMindMapDocument(
     color: resolvedTextColor,
     fontSize: options.data?.fontSize ?? (depth === 0 ? 15 : 13),
     fontWeight: options.data?.fontWeight ?? (depth === 0 ? 'bold' : 'normal'),
-    textAlign: options.data?.textAlign ?? (isText ? 'left' : 'center'),
+    textAlign: options.data?.textAlign ?? 'center',
   };
 
   const newNode: NeuroNode = {
@@ -2805,6 +2812,11 @@ export interface MindMapEdgePathGeometry {
   pathD: string;
   labelX: number;
   labelY: number;
+  polyline?: Point[];
+  p1?: Point;
+  p2?: Point;
+  sourceSide?: MindMapPortSide;
+  targetSide?: MindMapPortSide;
 }
 
 export type MindMapPortSide = 'top' | 'right' | 'bottom' | 'left';
@@ -3181,13 +3193,99 @@ export function buildMindMapEdgePath(
   target: NeuroNode,
   routingType: EdgeRoutingType | undefined,
   portOptions?: MindMapPortOptions,
-  allNodes?: NeuroNode[]
+  allNodes?: NeuroNode[],
+  edgeData?: NeuroEdgeData & { label?: string }
 ): MindMapEdgePathGeometry {
   const { sx, sy, tx, ty, dx, dy, sourceSide, targetSide } = computeNodePortPoint(
     source,
     target,
     portOptions
   );
+
+  // For MindMap internal connectors (`isBranch === false`), use the exact Page graphRoutingEngine
+  if (!portOptions?.isBranch) {
+    const srcW = source.width ?? source.measured?.width ?? 156;
+    const srcH = source.height ?? source.measured?.height ?? 48;
+    const tgtW = target.width ?? target.measured?.width ?? 156;
+    const tgtH = target.height ?? target.measured?.height ?? 48;
+
+    const p1: Point = edgeData?.sourceAnchor
+      ? resolvePerimeterAnchorPoint(
+          { x: source.position.x, y: source.position.y, width: srcW, height: srcH },
+          edgeData.sourceAnchor
+        )
+      : { x: sx, y: sy };
+    const p2: Point = edgeData?.targetAnchor
+      ? resolvePerimeterAnchorPoint(
+          { x: target.position.x, y: target.position.y, width: tgtW, height: tgtH },
+          edgeData.targetAnchor
+        )
+      : { x: tx, y: ty };
+
+    const effSourceSide: MindMapPortSide = edgeData?.sourceAnchor?.side ?? sourceSide;
+    const effTargetSide: MindMapPortSide = edgeData?.targetAnchor?.side ?? targetSide;
+    const resolvedRouting: EdgeRoutingType =
+      source.id === target.id ? 'smoothstep' : routingType || 'smoothstep';
+
+    const obstacles = (allNodes && allNodes.length > 0 ? allNodes : [source, target])
+      .filter((n) => !n.hidden && n.type !== 'frame')
+      .map((n) => ({
+        x: n.position.x,
+        y: n.position.y,
+        width: n.width ?? n.measured?.width ?? 156,
+        height: n.height ?? n.measured?.height ?? 48,
+      }));
+
+    const stubPx = Math.max(20, Math.ceil((portOptions?.strokeWidth ?? 2) * 9 + 6));
+    const geo = buildConnectorGeometryPath({
+      p1,
+      p2,
+      sourceSide: effSourceSide,
+      targetSide: effTargetSide,
+      routingType: resolvedRouting,
+      geometry: edgeData?.geometry,
+      borderRadius: 8,
+      stubLen: stubPx,
+      obstacles,
+    });
+
+    let pathD = geo.path;
+    if (!pathD) {
+      if (resolvedRouting === 'straight') {
+        pathD = `M ${p1.x} ${p1.y} L ${p2.x} ${p2.y}`;
+      } else {
+        const c1 = edgeData?.geometry?.controlPoint1 ?? getBezierControlOffset(p1, p2, effSourceSide);
+        const c2 = edgeData?.geometry?.controlPoint2 ?? getBezierControlOffset(p2, p1, effTargetSide);
+        pathD = `M ${p1.x} ${p1.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p2.x} ${p2.y}`;
+      }
+    }
+
+    const effectiveT =
+      typeof edgeData?.labelT === 'number'
+        ? Math.min(1, Math.max(0, edgeData.labelT))
+        : 0.5;
+    const labelPlacement = edgeData?.labelPlacement || 'on-line';
+    const fontSize = edgeData?.labelStyle?.fontSize ?? 11;
+    const labelSize = estimateConnectorLabelSize(edgeData?.label || '', fontSize);
+    const labelPt = computeLabelPositionWithPlacement(
+      geo.polyline,
+      effectiveT,
+      labelPlacement,
+      { ...labelSize, gap: 10 }
+    );
+
+    return {
+      pathD,
+      labelX: labelPt.x,
+      labelY: labelPt.y,
+      polyline: geo.polyline,
+      p1,
+      p2,
+      sourceSide: effSourceSide,
+      targetSide: effTargetSide,
+    };
+  }
+
   const labelX = (sx + tx) / 2;
   const labelY = (sy + ty) / 2;
   const horizontalExit = sourceSide === 'left' || sourceSide === 'right';

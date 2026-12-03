@@ -64,6 +64,7 @@ export default defineConfig({
       'tests/connectorGeometryPersistence.test.ts',
       'tests/connectorLabels.test.ts',
       'tests/canvasWheelViewport.test.ts',
+      'tests/mindmapConnectorParity.test.ts',
     ],
   },
 });

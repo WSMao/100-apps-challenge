@@ -99,7 +99,7 @@ export interface ProjectState {
   lastDirection: SpawnDirection;
   connectorSourceNodeId: string | null;
   defaultEdgeRoutingType: EdgeRoutingType;
-  toolFeedback: { message: string; routingType?: EdgeRoutingType; timestamp: number } | null;
+  toolFeedback: { message: string; routingType?: EdgeRoutingType; timestamp: number; x?: number; y?: number } | null;
   availableProjects: ProjectSummary[];
   selectionFilter: SelectionFilter;
   lastCreatedNodeType: NeuroNodeType;

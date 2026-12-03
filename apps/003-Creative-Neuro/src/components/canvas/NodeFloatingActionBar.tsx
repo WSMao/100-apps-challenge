@@ -35,8 +35,10 @@ import {
   RotateCw,
   ArrowRight,
   ArrowLeftRight,
+  GripVertical,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
+import { useDraggableFloatingBar } from './hooks/useDraggableFloatingBar.ts';
 import type {
   ImageCaptionOverflow,
   ImageCaptionPosition,
@@ -58,6 +60,7 @@ export interface NodeFloatingActionBarProps {
   nodeId?: string;
   nodeIds?: string[];
   isStacked?: boolean;
+  onDragHandleMouseDown?: (e: React.MouseEvent) => void;
 }
 
 const COLOR_SWATCHES = [
@@ -488,6 +491,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   nodeId,
   nodeIds,
   isStacked = false,
+  onDragHandleMouseDown: externalDragHandleMouseDown,
 }) => {
   const nodes = useProjectStore((s) => s.nodes);
   const pages = useProjectStore((s) => s.pages);
@@ -506,6 +510,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const setGroupStyle = useProjectStore((s) => s.setGroupStyle);
   const alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
+  const canvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
 
   const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | null>(null);
   const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption') =>
@@ -525,9 +530,23 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
       .filter((n): n is NeuroNode => Boolean(n));
   }, [targetIds, nodes]);
 
+  const primaryNode = targetNodes[0];
+  const primaryNodePos = primaryNode?.position ?? { x: 0, y: 0 };
+  const {
+    isLocked: isSingleBarLocked,
+    offsetFromAnchor: singleBarOffset,
+    onDragHandleMouseDown: singleDragHandleMouseDown,
+  } = useDraggableFloatingBar({
+    anchor: primaryNodePos,
+    zoom: canvasZoom,
+  });
+
   if (targetNodes.length === 0) return null;
 
   const isMulti = targetNodes.length > 1;
+  const activeDragHandleMouseDown = isStacked
+    ? externalDragHandleMouseDown
+    : singleDragHandleMouseDown;
   const isDark = themeMode === 'dark';
 
   const applyStylePatch = (patch: Partial<NodeStyle>) => {
@@ -538,7 +557,6 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
     }
   };
 
-  const primaryNode = targetNodes[0];
   const currentBg = primaryNode?.data?.backgroundColor || '#ffffff';
   const currentTextColor = primaryNode?.data?.color || '#0f172a';
   const currentStrokeColor = primaryNode?.data?.borderColor ?? primaryNode?.data?.style?.borderColor ?? '#94a3b8';
@@ -573,21 +591,44 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const currentShape = isUniformShape ? firstShape : 'shapes';
 
   const positionClasses = isStacked
-    ? 'flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-all select-none pointer-events-auto'
-    : 'absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-all select-none pointer-events-auto';
+    ? 'flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto'
+    : 'absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto';
+
+  const singleBarStyle: React.CSSProperties =
+    !isStacked && isSingleBarLocked
+      ? {
+          zIndex: 999999,
+          transform: `translate(${singleBarOffset.x}px, ${singleBarOffset.y}px)`,
+        }
+      : { zIndex: 999999 };
 
   return (
     <div
-      className={`${positionClasses} z-[999999] ${
+      className={`nodrag nopan ${positionClasses} z-[999999] ${
         isDark
           ? 'bg-slate-900 border-slate-700 text-slate-100'
           : 'bg-white border-slate-200 text-slate-800 shadow-slate-200/50'
       }`}
-      style={{ zIndex: 999999 }}
+      style={singleBarStyle}
       onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
       data-testid="node-floating-action-bar"
       data-is-multi={isMulti ? 'true' : 'false'}
     >
+      {activeDragHandleMouseDown && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={activeDragHandleMouseDown}
+          title="Drag toolbar"
+          aria-label="Drag toolbar"
+          className="nodrag nopan cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 text-slate-400 hover:text-cyan-400 transition shrink-0"
+          data-testid="floating-bar-drag-handle"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+        </button>
+      )}
       {/* 0. Lock Toggle - Single or Batch */}
       <button
         type="button"

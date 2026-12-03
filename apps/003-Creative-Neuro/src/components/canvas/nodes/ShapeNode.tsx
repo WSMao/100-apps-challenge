@@ -216,7 +216,7 @@ export function ShapeNode({
 
   const [isEditingLocal, setIsEditingLocal] = useState(false);
   const isEditing = isEditingLocal || (!subCanvas && isEditingStore);
-  const [label, setLabel] = useState(data?.label || 'New Node');
+  const [label, setLabel] = useState(data?.label ?? 'New Node');
   const inputRef = useRef<HTMLInputElement>(null);
 
   const storeApi = useStoreApi();
@@ -723,9 +723,9 @@ export function ShapeNode({
               fontWeight: data?.fontWeight || 'normal',
               textAlign: resolvedStyle.textAlign,
             }}
-            className="w-full select-none whitespace-pre-line leading-snug block break-words"
+            className="w-full select-none whitespace-pre-line leading-snug block break-words min-h-[1em]"
           >
-            {label || 'Empty Node'}
+            {label}
           </span>
         )}
       </div>

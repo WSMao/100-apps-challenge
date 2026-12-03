@@ -448,6 +448,99 @@ async function runE2EScenario() {
       throw new Error('Forward arrow marker check failed: expected only marker-end!');
     }
 
+    // 8d. Toggle single-direction arrow to Reversed, then back to Forward, and test Transparent Label BG
+    const flipAndLabelRes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const fwdBtn = document.querySelector("[data-testid='edge-arrow-forward']");
+          if (!fwdBtn) throw new Error("Missing edge-arrow-forward");
+          fwdBtn.click();
+          await sleep(250);
+          const edgeEl = document.querySelector(".react-flow__edge.selected") || document.querySelector(".react-flow__edge");
+          const pathEl = edgeEl?.querySelector("path.react-flow__edge-path");
+          const revStart = pathEl?.getAttribute("marker-start");
+          const revEnd = pathEl?.getAttribute("marker-end");
+          if (!revStart || revEnd) {
+            throw new Error("Single-arrow flip to reversed failed: start=" + revStart + ", end=" + revEnd);
+          }
+          // Flip back to Forward
+          fwdBtn.click();
+          await sleep(200);
+
+          // Test Transparent Label BG option
+          const styleBtn = document.querySelector("[data-testid='edge-label-style-btn']");
+          if (!styleBtn) throw new Error("Missing edge-label-style-btn");
+          styleBtn.click();
+          await sleep(150);
+          const transBtn = document.querySelector("[data-testid='edge-label-bg-transparent']");
+          if (!transBtn) throw new Error("Missing edge-label-bg-transparent");
+          transBtn.click();
+          await sleep(150);
+          const edgeId = edgeEl?.getAttribute("data-id");
+          const bgAfterTrans = window.__CREATIVE_NEURO_STORE__?.getState().edges[edgeId]?.data?.labelStyle?.backgroundColor;
+          if (bgAfterTrans !== 'transparent') {
+            throw new Error("Expected transparent label backgroundColor, got " + bgAfterTrans);
+          }
+          const autoBtn = document.querySelector("[data-testid='edge-label-bg-auto']");
+          autoBtn?.click();
+          styleBtn.click();
+          await sleep(150);
+          return { reversed: true, transparentBg: true };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (flipAndLabelRes.exceptionDetails) {
+      throw new Error(`PR #78 Edge flip/transparent BG E2E failed: ${JSON.stringify(flipAndLabelRes.exceptionDetails)}`);
+    }
+    console.log('  ✓ Single-arrow flip & Transparent Label BG verified:', JSON.stringify(flipAndLabelRes.result?.result?.value));
+
+    const barLockAndDragRes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const bar = document.querySelector("[data-testid='edge-floating-action-bar']");
+          const handle = bar?.querySelector("[data-testid='floating-bar-drag-handle']");
+          const labelToggle = document.querySelector("[data-testid='edge-label-placement-toggle']");
+          if (!bar || !handle || !labelToggle) throw new Error("Missing bar, drag handle, or labelToggle");
+          const beforeToggle = bar.getBoundingClientRect();
+          labelToggle.click();
+          await sleep(150);
+          const afterToggle = bar.getBoundingClientRect();
+          if (Math.abs(beforeToggle.top - afterToggle.top) > 1 || Math.abs(beforeToggle.left - afterToggle.left) > 1) {
+            throw new Error("EdgeFloatingActionBar moved when toggling label placement: " + JSON.stringify({ beforeToggle, afterToggle }));
+          }
+          // Cycle back to on-line
+          labelToggle.click();
+          await sleep(100);
+          labelToggle.click();
+          await sleep(100);
+
+          // Drag bar via handle
+          const hRect = handle.getBoundingClientRect();
+          const sx = hRect.left + hRect.width / 2;
+          const sy = hRect.top + hRect.height / 2;
+          handle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: sx, clientY: sy }));
+          window.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: sx + 80, clientY: sy - 40 }));
+          window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, clientX: sx + 80, clientY: sy - 40 }));
+          await sleep(150);
+          const afterDrag = bar.getBoundingClientRect();
+          if (afterDrag.left - afterToggle.left < 50) {
+            throw new Error("Expected EdgeFloatingActionBar to move right on drag: " + JSON.stringify({ afterToggle, afterDrag }));
+          }
+          return { stableOnLabelToggle: true, draggedDx: Math.round(afterDrag.left - afterToggle.left) };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (barLockAndDragRes.exceptionDetails) {
+      throw new Error(`Floating bar drag/lock E2E failed: ${JSON.stringify(barLockAndDragRes.exceptionDetails)}`);
+    }
+    console.log('  ✓ Floating Action Bar drag handle & label-toggle stability verified:', JSON.stringify(barLockAndDragRes.result?.result?.value));
+
     // Capture arrow options screenshot
     const arrowSs = await pageSend('Page.captureScreenshot', { format: 'png' });
     const arrowSsPath = path.join(screenshotsDir, '03_edge_arrow_markers.png');
@@ -1650,6 +1743,44 @@ async function runE2EScenario() {
     }
     console.log('  ✓ Page hide/reopen/delete lifecycle verified:', JSON.stringify(pageLifecycleRes.result?.result?.value));
 
+    const tabScrollRes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const store = window.__CREATIVE_NEURO_STORE__;
+          const createdIds = [];
+          for (let i = 0; i < 10; i++) {
+            createdIds.push(store.getState().addPage('Scroll Page ' + (i + 1)));
+          }
+          await sleep(200);
+          const tabBar = document.querySelector("[data-testid='page-tabs-bar']");
+          const logoEl = document.querySelector("[data-testid='project-title']");
+          const addBtn = document.querySelector("[data-testid='add-page-btn']");
+          if (!tabBar || !logoEl || !addBtn) throw new Error('Missing header tab/logo elements');
+          const tabRect = tabBar.getBoundingClientRect();
+          const logoRect = logoEl.getBoundingClientRect();
+          const addRect = addBtn.getBoundingClientRect();
+          const canScroll = tabBar.scrollWidth > tabBar.clientWidth;
+          const noLogoOverlap = logoRect.right <= tabRect.left + 1;
+          const addBtnVisible = addRect.right <= window.innerWidth && addRect.width > 0;
+          for (const id of createdIds) {
+            store.getState().deletePage(id);
+          }
+          await sleep(150);
+          if (!canScroll) throw new Error('Expected page-tabs-bar to be horizontally scrollable: ' + tabBar.scrollWidth + ' vs ' + tabBar.clientWidth);
+          if (!noLogoOverlap) throw new Error('Expected page-tabs-bar not to overlap logo: logo.right=' + logoRect.right + ', tabBar.left=' + tabRect.left);
+          if (!addBtnVisible) throw new Error('Expected add-page-btn to stay visible outside scroll area');
+          return { canScroll, noLogoOverlap, addBtnVisible };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (tabScrollRes.exceptionDetails) {
+      throw new Error(`PageTabs scroll E2E failed: ${JSON.stringify(tabScrollRes.exceptionDetails)}`);
+    }
+    console.log('  ✓ PageTabs horizontal scroll & Logo non-overlap verified:', JSON.stringify(tabScrollRes.result?.result?.value));
+
     // -------------------------------------------------------------------------
     // Step 10c: ExportModal (no Import tab, pure PNG default) & Logo Open Project (.neuro.json)
     // -------------------------------------------------------------------------
@@ -2480,9 +2611,11 @@ async function runStep25FrameAndGroupFeedback(pageSend) {
     throw new Error(`Selected Frame zIndex (${hcc.frameZ}) must stay below child zIndex (${hcc.childZ})!`);
   }
 
-  // 4. Click title text -> enters title edit mode, then Escape commits/exits
+  // 4. Double-click title text -> enters title edit mode, then Escape commits/exits
   await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 1, clickCount: 1 });
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 1, clickCount: 2 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 0, clickCount: 2 });
   await new Promise((r) => setTimeout(r, 150));
 
   const titleEditCheck = await pageSend('Runtime.evaluate', {
@@ -2490,7 +2623,7 @@ async function runStep25FrameAndGroupFeedback(pageSend) {
     returnByValue: true,
   });
   if (titleEditCheck.result?.result?.value !== ids.fid) {
-    throw new Error(`Clicking Frame title text should enter edit mode, got ${titleEditCheck.result?.result?.value}`);
+    throw new Error(`Double-clicking Frame title text should enter edit mode, got ${titleEditCheck.result?.result?.value}`);
   }
   await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
   await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });

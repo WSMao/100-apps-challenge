@@ -317,6 +317,8 @@ export interface ConnectorGeometry {
   waypoints?: Point[];
   /** Pixel offset for the middle segment of 'smoothstep' (Step) connectors. */
   stepOffset?: number;
+  /** Custom intermediate orthogonal corner points for multi-segment 'smoothstep' connectors. */
+  stepPoints?: Point[];
   /** Custom cubic bezier control points in flow coordinates for 'bezier' (Curve) connectors. */
   controlPoint1?: Point;
   controlPoint2?: Point;

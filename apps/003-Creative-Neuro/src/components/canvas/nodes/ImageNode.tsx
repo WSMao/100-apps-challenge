@@ -320,13 +320,13 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           />
         ) : (
           <div
-            className={`nodrag nopan flex flex-col items-center justify-center gap-2 p-3 text-center w-full h-full ${
+            className={`flex flex-col items-center justify-center gap-2 p-3 text-center w-full h-full ${
               isDark ? 'text-slate-300' : 'text-slate-600'
             }`}
           >
-            <ImageIcon className="w-7 h-7 text-indigo-400 opacity-80" />
+            <ImageIcon className="w-7 h-7 text-indigo-400 opacity-80 pointer-events-none" />
             <span
-              className="w-full font-medium"
+              className="w-full font-medium select-none pointer-events-none"
               style={{
                 color: data?.color ?? data?.style?.color,
                 fontSize: resolvedStyle.fontSize,
@@ -335,7 +335,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
             >
               {loadError ? 'Failed to load image' : 'No image selected'}
             </span>
-            <div className="flex items-center gap-1.5">
+            <div className="nodrag nopan flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={(e) => {
@@ -364,7 +364,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
               </button>
             </div>
             {showUrlPrompt && (
-              <form onSubmit={handleApplyUrl} className="flex items-center gap-1 w-full max-w-[200px]">
+              <form onSubmit={handleApplyUrl} className="nodrag nopan flex items-center gap-1 w-full max-w-[200px]">
                 <input
                   type="url"
                   value={urlInput}

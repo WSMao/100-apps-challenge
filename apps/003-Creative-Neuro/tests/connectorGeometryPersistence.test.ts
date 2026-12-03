@@ -10,6 +10,11 @@ import {
   importProjectFromJson,
   exportCanvasAsSvg,
 } from '../src/utils/exportUtils.ts';
+import {
+  computeOrthogonalStepPolyline,
+  updateSmoothstepSegment,
+  getConnectorControlHandles,
+} from '../src/engine/index.ts';
 
 describe('Connector Geometry & Perimeter Anchors Persistence & Export', () => {
   beforeEach(() => {
@@ -180,7 +185,99 @@ describe('Connector Geometry & Perimeter Anchors Persistence & Export', () => {
     expect(svg).toContain('M 20 0 L 150 -40 L 280 100');
     // Bezier custom control points
     expect(svg).toContain('M 100 50 C 120 180, 180 -80, 200 50');
-    // Smoothstep custom stepOffset (midY = (100+0)/2 + 45 = 95)
-    expect(svg).toContain('Q 50 95');
+    // Smoothstep U-turn (bottom y=100 -> top y=0) preserves 20px perpendicular stubs
+    expect(svg).toContain('Q 50 120');
+  });
+
+  it('smoothstep always exits and enters perpendicular to object borders and exposes all middle segments', () => {
+    // U-turn: bottom (100, 100) -> top (200, 20)
+    const poly = computeOrthogonalStepPolyline(
+      { x: 100, y: 100 },
+      { x: 200, y: 20 },
+      'bottom',
+      'top',
+      20
+    );
+    expect(poly.length).toBe(6);
+    // First segment exits downward (perpendicular to bottom)
+    expect(poly[1].x).toBe(100);
+    expect(poly[1].y).toBe(120);
+    // Last segment enters downward into top (from y=0 to y=20)
+    expect(poly[poly.length - 2].x).toBe(200);
+    expect(poly[poly.length - 2].y).toBe(0);
+
+    const handles = getConnectorControlHandles({
+      p1: { x: 100, y: 100 },
+      p2: { x: 200, y: 20 },
+      sourceSide: 'bottom',
+      targetSide: 'top',
+      routingType: 'smoothstep',
+    });
+    expect(handles.kind).toBe('smoothstep');
+    if (handles.kind === 'smoothstep') {
+      // 3 adjustable middle segments (excludes fixed first & last stubs)
+      expect(handles.segments.length).toBe(3);
+      const updatedSteps = updateSmoothstepSegment(
+        poly,
+        handles.segments[1].index,
+        175,
+        'bottom',
+        'top'
+      );
+      expect(updatedSteps[1].x).toBe(175);
+      expect(updatedSteps[2].x).toBe(175);
+      // Entry/exit stubs stay perpendicular
+      expect(updatedSteps[0].x).toBe(100);
+      expect(updatedSteps[updatedSteps.length - 1].x).toBe(200);
+    }
+  });
+
+  it('uses minimum bends (3 segments instead of 5) for same-side and close facing ports, and avoids obstacles', () => {
+    // 1. Same-side bottom -> bottom should use 3 segments (4 points), not 5 segments
+    const sameSide = computeOrthogonalStepPolyline(
+      { x: 100, y: 100 },
+      { x: 300, y: 100 },
+      'bottom',
+      'bottom',
+      20
+    );
+    expect(sameSide.length).toBe(4);
+    expect(sameSide[1]).toEqual({ x: 100, y: 120 });
+    expect(sameSide[2]).toEqual({ x: 300, y: 120 });
+
+    // 2. Facing right -> left that are 30px apart (< 2 * stubLen=40) should use 3 segments (4 points)
+    const closeFacing = computeOrthogonalStepPolyline(
+      { x: 100, y: 100 },
+      { x: 130, y: 200 },
+      'right',
+      'left',
+      20
+    );
+    expect(closeFacing.length).toBe(4);
+    expect(closeFacing[1]).toEqual({ x: 115, y: 100 });
+    expect(closeFacing[2]).toEqual({ x: 115, y: 200 });
+
+    // 3. Obstacle avoidance: obstacle sits directly over the midpoint bridge (x=150..250, y=100..200)
+    const obstacle = { x: 150, y: 100, width: 100, height: 100 };
+    const avoided = computeOrthogonalStepPolyline(
+      { x: 100, y: 150 },
+      { x: 300, y: 150 },
+      'right',
+      'left',
+      20,
+      undefined,
+      [obstacle]
+    );
+    // Must not pass through interior of obstacle [152..248] x [102..198]
+    for (let i = 0; i < avoided.length - 1; i++) {
+      const a = avoided[i];
+      const b = avoided[i + 1];
+      const segMinX = Math.min(a.x, b.x);
+      const segMaxX = Math.max(a.x, b.x);
+      const segMinY = Math.min(a.y, b.y);
+      const segMaxY = Math.max(a.y, b.y);
+      const hitsInterior = segMaxX > 152 && segMinX < 248 && segMaxY > 102 && segMinY < 198;
+      expect(hitsInterior).toBe(false);
+    }
   });
 });

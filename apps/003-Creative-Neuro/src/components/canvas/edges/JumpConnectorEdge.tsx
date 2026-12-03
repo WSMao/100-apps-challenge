@@ -19,6 +19,7 @@ import {
   useEdges,
   useNodes,
   useReactFlow,
+  useViewport,
   getSmoothStepPath,
   getBezierPath,
   getStraightPath,
@@ -35,9 +36,12 @@ import {
   GraphRoutingEngine,
   computeSmartLabelPosition,
   computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
   projectPointOntoPolyline,
   sampleEdgePolyline,
   buildConnectorGeometryPath,
+  evaluatePolylineAtT,
+  updateSmoothstepSegment,
   getConnectorControlHandles,
   resolvePerimeterAnchorPoint,
   projectPointToNodePerimeter,
@@ -49,7 +53,37 @@ import {
 } from '../../../engine/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { clampFontSize, verticalAlignToFlex } from '../nodes/nodeStyleUtils.ts';
+import { useDraggableFloatingBar } from '../hooks/useDraggableFloatingBar.ts';
 import { EdgeFloatingActionBar } from './EdgeFloatingActionBar.tsx';
+
+const DraggableEdgeFloatingBar: React.FC<{
+  anchor: Point;
+  edgeId: string;
+  edgeIds?: string[];
+}> = ({ anchor, edgeId, edgeIds }) => {
+  const { zoom } = useViewport();
+  const { currentPos, onDragHandleMouseDown } = useDraggableFloatingBar({
+    anchor,
+    zoom,
+  });
+
+  return (
+    <div
+      style={{
+        position: 'absolute',
+        transform: `translate(-50%, -100%) translate(${currentPos.x}px, ${currentPos.y - 10}px)`,
+        pointerEvents: 'all',
+        zIndex: 999999,
+      }}
+    >
+      <EdgeFloatingActionBar
+        edgeId={edgeId}
+        edgeIds={edgeIds}
+        onDragHandleMouseDown={onDragHandleMouseDown}
+      />
+    </div>
+  );
+};
 
 export type { JumpArcData };
 
@@ -96,6 +130,7 @@ export interface ConnectorLabelOverlayProps {
   onCancelEdit: () => void;
   onSelectEdge: (e: React.MouseEvent) => void;
   onMouseDownDrag: (e: React.MouseEvent) => void;
+  onMeasureSize?: (size: { width: number; height: number }) => void;
 }
 
 export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
@@ -113,9 +148,43 @@ export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
   onCancelEdit,
   onSelectEdge,
   onMouseDownDrag,
+  onMeasureSize,
 }) => {
   const [draft, setDraft] = useState(label);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const labelBoxRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const el = labelBoxRef.current;
+    if (!el || !onMeasureSize || isEditing || !label) return;
+    let rafId: number | null = null;
+    const report = () => {
+      const w = el.offsetWidth;
+      const h = el.offsetHeight;
+      if (w > 0 && h > 0) {
+        onMeasureSize({ width: w, height: h });
+      }
+    };
+    const scheduleReport = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        report();
+      });
+    };
+    scheduleReport();
+    if (typeof ResizeObserver === 'undefined') {
+      return () => {
+        if (rafId !== null) cancelAnimationFrame(rafId);
+      };
+    }
+    const ro = new ResizeObserver(scheduleReport);
+    ro.observe(el);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      ro.disconnect();
+    };
+  }, [label, labelStyle?.fontSize, isEditing, onMeasureSize]);
 
   useEffect(() => {
     if (isEditing) {
@@ -185,6 +254,7 @@ export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
 
   return (
     <div
+      ref={labelBoxRef}
       data-testid={`edge-label-${edgeId}`}
       data-label-placement={placement}
       data-label-masked={isMasked ? 'true' : 'false'}
@@ -221,7 +291,9 @@ export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
       className={`nodrag nopan px-2 py-0.5 rounded font-medium select-none whitespace-pre-line max-w-[260px] leading-snug transition-colors ${
         isDragging ? 'cursor-grabbing ring-2 ring-cyan-400' : 'cursor-grab'
       } ${
-        isMasked
+        labelStyle.backgroundColor === 'transparent'
+          ? ''
+          : isMasked
           ? isDark
             ? 'border border-slate-700/60 shadow-sm'
             : 'border border-slate-300/70 shadow-sm'
@@ -267,6 +339,14 @@ export function JumpConnectorEdge({
 
   const [localIsEditing, setLocalIsEditing] = useState(false);
   const [dragT, setDragT] = useState<number | null>(null);
+  const [measuredLabelSize, setMeasuredLabelSize] = useState<{ width: number; height: number } | null>(null);
+  const handleMeasureLabelSize = useCallback((nextSize: { width: number; height: number }) => {
+    setMeasuredLabelSize((prev) =>
+      prev && Math.abs(prev.width - nextSize.width) < 1 && Math.abs(prev.height - nextSize.height) < 1
+        ? prev
+        : nextSize
+    );
+  }, []);
   const isEditing = isInStore ? storeEditingEdgeId === id : localIsEditing;
 
   const effectiveSelectedEdgeIds = isInStore
@@ -423,8 +503,18 @@ export function JumpConnectorEdge({
     }
   };
 
+  const obstacleRects = useMemo(() => {
+    const rects: Array<{ x: number; y: number; width: number; height: number }> = [];
+    for (const n of allNodes) {
+      if (n.type === 'frame') continue;
+      const b = nodeMap.get(n.id);
+      if (b) rects.push({ x: b.x, y: b.y, width: b.width, height: b.height });
+    }
+    return rects;
+  }, [allNodes, nodeMap]);
+
   // Compute edge path according to routingType and custom geometry
-  const { path: edgePath, labelX, labelY, polyline } = useMemo(() => {
+  const { path: edgePath, labelX, labelY, polyline, barAnchor } = useMemo(() => {
     const p1: Point = effSource;
     const p2: Point = effTarget;
 
@@ -440,7 +530,9 @@ export function JumpConnectorEdge({
       targetSide: effTargetSide,
       routingType,
       geometry: data?.geometry,
+      obstacles: obstacleRects,
     });
+    const anchorPt = evaluatePolylineAtT(myPolyline, 0.5).point;
 
     const effectiveT =
       dragT !== null
@@ -457,34 +549,42 @@ export function JumpConnectorEdge({
       isEditing;
 
     if (hasCustomLabelPos) {
+      const labelText = typeof label === 'string' ? label : data?.label || '';
+      const effectiveLabelSize =
+        measuredLabelSize ?? estimateConnectorLabelSize(labelText, labelFontSize);
       const placed = computeLabelPositionWithPlacement(
         myPolyline,
         effectiveT,
         labelPlacement,
-        16 + labelFontSize * 0.4
+        { ...effectiveLabelSize, gap: 10 }
       );
       midX = placed.x;
       midY = placed.y;
     } else if (hasLabel) {
-      const leafRects: LeafRect[] = [];
-      for (const n of allNodes) {
-        if (n.type === 'frame') continue;
-        const b = nodeMap.get(n.id);
-        if (b) {
-          leafRects.push({ x: b.x, y: b.y, w: b.width, h: b.height });
+      if (routingType === 'smoothstep' || routingType === 'bezier') {
+        midX = anchorPt.x;
+        midY = anchorPt.y;
+      } else {
+        const leafRects: LeafRect[] = [];
+        for (const n of allNodes) {
+          if (n.type === 'frame') continue;
+          const b = nodeMap.get(n.id);
+          if (b) {
+            leafRects.push({ x: b.x, y: b.y, w: b.width, h: b.height });
+          }
         }
-      }
 
-      const labelPt = computeSmartLabelPosition({
-        p1,
-        p2,
-        edgeId: id,
-        allEdges,
-        leafRects,
-        getHandlePoint,
-      });
-      midX = labelPt.x;
-      midY = labelPt.y;
+        const labelPt = computeSmartLabelPosition({
+          p1,
+          p2,
+          edgeId: id,
+          allEdges,
+          leafRects,
+          getHandlePoint,
+        });
+        midX = labelPt.x;
+        midY = labelPt.y;
+      }
     }
 
     if (isJumpEnabled) {
@@ -507,6 +607,7 @@ export function JumpConnectorEdge({
             targetSide: otherData?.targetAnchor?.side ?? handleToSide(other.targetHandle, 'top'),
             routingType: otherRouting,
             geometry: otherData?.geometry,
+            obstacles: obstacleRects,
           }),
         });
       }
@@ -524,6 +625,7 @@ export function JumpConnectorEdge({
           labelX: midX,
           labelY: midY,
           polyline: myPolyline,
+          barAnchor: anchorPt,
         };
       }
     }
@@ -536,9 +638,16 @@ export function JumpConnectorEdge({
       routingType,
       geometry: data?.geometry,
       borderRadius: 4,
+      obstacles: obstacleRects,
     });
     if (customGeo.path) {
-      return { path: customGeo.path, labelX: midX, labelY: midY, polyline: customGeo.polyline };
+      return {
+        path: customGeo.path,
+        labelX: midX,
+        labelY: midY,
+        polyline: customGeo.polyline,
+        barAnchor: anchorPt,
+      };
     }
 
     // 1. Smoothstep (Orthogonal Step Line)
@@ -552,7 +661,7 @@ export function JumpConnectorEdge({
         targetPosition: effTargetPos,
         borderRadius: 4,
       });
-      return { path, labelX: midX, labelY: midY, polyline: myPolyline };
+      return { path, labelX: midX, labelY: midY, polyline: myPolyline, barAnchor: anchorPt };
     }
 
     // 2. Bezier (Curved Smooth Line)
@@ -565,7 +674,7 @@ export function JumpConnectorEdge({
         targetY: p2.y,
         targetPosition: effTargetPos,
       });
-      return { path, labelX: midX, labelY: midY, polyline: myPolyline };
+      return { path, labelX: midX, labelY: midY, polyline: myPolyline, barAnchor: anchorPt };
     }
 
     // 3. Straight Line
@@ -575,7 +684,7 @@ export function JumpConnectorEdge({
       targetX: p2.x,
       targetY: p2.y,
     });
-    return { path, labelX: midX, labelY: midY, polyline: myPolyline };
+    return { path, labelX: midX, labelY: midY, polyline: myPolyline, barAnchor: anchorPt };
   }, [
     id,
     effSource,
@@ -588,12 +697,14 @@ export function JumpConnectorEdge({
     data?.geometry,
     allEdges,
     nodeMap,
+    obstacleRects,
     jumpRadius,
     isJumpEnabled,
     dragT,
     data?.labelT,
     data?.labelPlacement,
     data?.labelStyle?.fontSize,
+    measuredLabelSize,
     isEditing,
     label,
     data?.label,
@@ -608,8 +719,9 @@ export function JumpConnectorEdge({
       targetSide: effTargetSide,
       routingType,
       geometry: data?.geometry,
+      obstacles: obstacleRects,
     });
-  }, [isEdgeSelected, effSource, effTarget, effSourceSide, effTargetSide, routingType, data?.geometry]);
+  }, [isEdgeSelected, effSource, effTarget, effSourceSide, effTargetSide, routingType, data?.geometry, obstacleRects]);
 
   // Visual styling
   const strokeColor = isEdgeSelected
@@ -840,12 +952,20 @@ export function JumpConnectorEdge({
                   const proj = projectPointToNodePerimeter(flowPt, srcRect, 0.04);
                   commitEdgeDataPatch({
                     sourceAnchor: { side: proj.side, offset: proj.offset },
+                    geometry: data?.geometry
+                      ? { ...data.geometry, stepPoints: undefined, stepOffset: undefined }
+                      : undefined,
                   });
                 });
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                commitEdgeDataPatch({ sourceAnchor: undefined });
+                commitEdgeDataPatch({
+                  sourceAnchor: undefined,
+                  geometry: data?.geometry
+                    ? { ...data.geometry, stepPoints: undefined, stepOffset: undefined }
+                    : undefined,
+                });
               }}
             >
               <svg width={12} height={12} viewBox="0 0 12 12" className="block pointer-events-none">
@@ -881,12 +1001,20 @@ export function JumpConnectorEdge({
                   const proj = projectPointToNodePerimeter(flowPt, tgtRect, 0.04);
                   commitEdgeDataPatch({
                     targetAnchor: { side: proj.side, offset: proj.offset },
+                    geometry: data?.geometry
+                      ? { ...data.geometry, stepPoints: undefined, stepOffset: undefined }
+                      : undefined,
                   });
                 });
               }}
               onDoubleClick={(e) => {
                 e.stopPropagation();
-                commitEdgeDataPatch({ targetAnchor: undefined });
+                commitEdgeDataPatch({
+                  targetAnchor: undefined,
+                  geometry: data?.geometry
+                    ? { ...data.geometry, stepPoints: undefined, stepOffset: undefined }
+                    : undefined,
+                });
               }}
             >
               <svg width={12} height={12} viewBox="0 0 12 12" className="block pointer-events-none">
@@ -983,47 +1111,71 @@ export function JumpConnectorEdge({
             )}
 
             {controlHandles.kind === 'smoothstep' && (
-              <div
-                role="button"
-                tabIndex={-1}
-                title="Drag to adjust step segment offset (double-click to reset)"
-                data-testid={`edge-step-handle-${id}`}
-                className={
-                  controlHandles.axis === 'y'
-                    ? 'nodrag nopan cursor-ns-resize rounded'
-                    : 'nodrag nopan cursor-ew-resize rounded'
-                }
-                style={{
-                  position: 'absolute',
-                  width: 12,
-                  height: 12,
-                  transform: `translate(-50%, -50%) translate(${controlHandles.stepHandle.x}px, ${controlHandles.stepHandle.y}px)`,
-                  backgroundColor: '#06b6d4',
-                  border: `1.5px solid ${isDark ? '#0f172a' : '#ffffff'}`,
-                  pointerEvents: 'all',
-                  zIndex: 1000,
-                }}
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => {
-                  const initialOffset = data?.geometry?.stepOffset ?? 0;
-                  const axis = controlHandles.axis;
-                  startFlowDrag(e, (flowPt, startFlowPt) => {
-                    const delta = axis === 'y' ? flowPt.y - startFlowPt.y : flowPt.x - startFlowPt.x;
-                    commitEdgeDataPatch({
-                      geometry: {
-                        ...data?.geometry,
-                        stepOffset: Math.round(initialOffset + delta),
-                      },
-                    });
-                  });
-                }}
-                onDoubleClick={(e) => {
-                  e.stopPropagation();
-                  commitEdgeDataPatch({
-                    geometry: { ...data?.geometry, stepOffset: undefined },
-                  });
-                }}
-              />
+              <>
+                {(controlHandles.segments.length > 0
+                  ? controlHandles.segments
+                  : [{ index: 1, point: controlHandles.stepHandle, axis: controlHandles.axis }]
+                ).map((seg, idx) => (
+                  <div
+                    key={`step-seg-${seg.index}`}
+                    role="button"
+                    tabIndex={-1}
+                    title="Drag to adjust orthogonal segment (double-click to reset)"
+                    data-testid={
+                      idx === 0 ? `edge-step-handle-${id}` : `edge-step-handle-${id}-${seg.index}`
+                    }
+                    className={
+                      seg.axis === 'y'
+                        ? 'nodrag nopan cursor-ns-resize rounded'
+                        : 'nodrag nopan cursor-ew-resize rounded'
+                    }
+                    style={{
+                      position: 'absolute',
+                      width: 12,
+                      height: 12,
+                      transform: `translate(-50%, -50%) translate(${seg.point.x}px, ${seg.point.y}px)`,
+                      backgroundColor: '#06b6d4',
+                      border: `1.5px solid ${isDark ? '#0f172a' : '#ffffff'}`,
+                      pointerEvents: 'all',
+                      zIndex: 1000,
+                    }}
+                    onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => {
+                      const basePolyline = controlHandles.polyline.map((pt) => ({ ...pt }));
+                      const initialCoord = seg.axis === 'y' ? seg.point.y : seg.point.x;
+                      const axis = seg.axis;
+                      const segIndex = seg.index;
+                      startFlowDrag(e, (flowPt, startFlowPt) => {
+                        const delta = axis === 'y' ? flowPt.y - startFlowPt.y : flowPt.x - startFlowPt.x;
+                        const nextStepPoints = updateSmoothstepSegment(
+                          basePolyline,
+                          segIndex,
+                          Math.round(initialCoord + delta),
+                          effSourceSide,
+                          effTargetSide
+                        );
+                        commitEdgeDataPatch({
+                          geometry: {
+                            ...data?.geometry,
+                            stepPoints: nextStepPoints,
+                            stepOffset: undefined,
+                          },
+                        });
+                      });
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                      commitEdgeDataPatch({
+                        geometry: {
+                          ...data?.geometry,
+                          stepPoints: undefined,
+                          stepOffset: undefined,
+                        },
+                      });
+                    }}
+                  />
+                ))}
+              </>
             )}
 
             {controlHandles.kind === 'straight' && (
@@ -1114,19 +1266,11 @@ export function JumpConnectorEdge({
         )}
         {/* Floating Quick Setting Menu when edge is selected */}
         {shouldShowActionBar && (
-          <div
-            style={{
-              position: 'absolute',
-              transform: `translate(-50%, -100%) translate(${labelX}px, ${labelY - 10}px)`,
-              pointerEvents: 'all',
-              zIndex: 999999,
-            }}
-          >
-            <EdgeFloatingActionBar
-              edgeId={id}
-              edgeIds={isMultiEdge ? effectiveSelectedEdgeIds : undefined}
-            />
-          </div>
+          <DraggableEdgeFloatingBar
+            anchor={barAnchor}
+            edgeId={id}
+            edgeIds={isMultiEdge ? effectiveSelectedEdgeIds : undefined}
+          />
         )}
 
         {(edgeLabel || isEditing) && (
@@ -1144,6 +1288,7 @@ export function JumpConnectorEdge({
             onCommitEdit={handleCommitEdit}
             onCancelEdit={handleCancelEdit}
             onMouseDownDrag={handleLabelMouseDown}
+            onMeasureSize={handleMeasureLabelSize}
             onSelectEdge={(e) => {
               const store = useProjectStore.getState();
               if (!store.edges[id]) {

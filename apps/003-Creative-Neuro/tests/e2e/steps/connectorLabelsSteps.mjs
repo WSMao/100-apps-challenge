@@ -187,7 +187,7 @@ export async function runStep31ConnectorLabelsSuite(pageSend) {
     const clickRes = await pageSend('Runtime.evaluate', {
       expression: `
         (() => {
-          const btn = document.querySelector('[data-testid="edge-label-placement-${placement}"]');
+          const btn = document.querySelector('[data-testid="edge-label-placement-toggle"]');
           if (!btn) return false;
           btn.click();
           return true;

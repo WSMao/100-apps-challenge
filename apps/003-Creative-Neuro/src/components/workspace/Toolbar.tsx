@@ -152,6 +152,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const toolbarRef = useRef<HTMLElement | null>(null);
   const imageFileInputRef = useRef<HTMLInputElement | null>(null);
   const shapeCloseTimerRef = useRef<number | null>(null);
+  const connectorCloseTimerRef = useRef<number | null>(null);
 
   const [showShapeMenu, setShowShapeMenu] = useState<boolean>(initialOpenMenu === 'shape');
   const [showConnectorMenu, setShowConnectorMenu] = useState<boolean>(initialOpenMenu === 'connect');
@@ -161,6 +162,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     return () => {
       if (shapeCloseTimerRef.current !== null) {
         window.clearTimeout(shapeCloseTimerRef.current);
+      }
+      if (connectorCloseTimerRef.current !== null) {
+        window.clearTimeout(connectorCloseTimerRef.current);
       }
     };
   }, []);
@@ -172,8 +176,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     }
   };
 
+  const clearConnectorCloseTimer = () => {
+    if (connectorCloseTimerRef.current !== null) {
+      window.clearTimeout(connectorCloseTimerRef.current);
+      connectorCloseTimerRef.current = null;
+    }
+  };
+
   const openShapeMenuOnHover = () => {
     clearShapeCloseTimer();
+    clearConnectorCloseTimer();
     setShowShapeMenu(true);
     setShowConnectorMenu(false);
     setShowSelectFilterMenu(false);
@@ -184,6 +196,22 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     shapeCloseTimerRef.current = window.setTimeout(() => {
       setShowShapeMenu(false);
       shapeCloseTimerRef.current = null;
+    }, 180);
+  };
+
+  const openConnectorMenuOnHover = () => {
+    clearConnectorCloseTimer();
+    clearShapeCloseTimer();
+    setShowConnectorMenu(true);
+    setShowShapeMenu(false);
+    setShowSelectFilterMenu(false);
+  };
+
+  const scheduleCloseConnectorMenu = () => {
+    clearConnectorCloseTimer();
+    connectorCloseTimerRef.current = window.setTimeout(() => {
+      setShowConnectorMenu(false);
+      connectorCloseTimerRef.current = null;
     }, 180);
   };
 
@@ -221,11 +249,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       setShowConnectorMenu((prev) => !prev);
       setShowShapeMenu(false);
       setShowSelectFilterMenu(false);
-    } else if (mode === 'image') {
-      setShowShapeMenu(false);
-      setShowConnectorMenu(false);
-      setShowSelectFilterMenu(false);
-      imageFileInputRef.current?.click();
     } else {
       setShowShapeMenu(false);
       setShowConnectorMenu(false);
@@ -368,8 +391,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={() => handleSelectTool(mode)}
             onDoubleClick={() => handleQuickSpawnNode(mode)}
-            onMouseEnter={mode === 'shape' ? openShapeMenuOnHover : undefined}
-            onMouseLeave={mode === 'shape' ? scheduleCloseShapeMenu : undefined}
+            onMouseEnter={
+              mode === 'shape'
+                ? openShapeMenuOnHover
+                : mode === 'connect'
+                ? openConnectorMenuOnHover
+                : undefined
+            }
+            onMouseLeave={
+              mode === 'shape'
+                ? scheduleCloseShapeMenu
+                : mode === 'connect'
+                ? scheduleCloseConnectorMenu
+                : undefined
+            }
             title={buttonTitle}
             aria-label={`${label} (${shortcut})`}
             aria-pressed={isActive}
@@ -537,9 +572,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Shape Type
             </span>
-            <span className="text-[10px] text-indigo-500 font-medium">
-              {selectedShape}
-            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-0.5">
@@ -576,6 +608,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Floating Connector Sub-Selector Popover (TL-05) */}
       {showConnectorMenu && (
         <div
+          onMouseEnter={openConnectorMenuOnHover}
+          onMouseLeave={scheduleCloseConnectorMenu}
           className={`absolute left-16 top-32 w-56 p-2 rounded-2xl shadow-2xl backdrop-blur-md space-y-1.5 z-30 border transition-all ${
             isDark
               ? 'bg-slate-900/95 border-slate-800 text-slate-100'
@@ -590,9 +624,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Connector Type
-            </span>
-            <span className="text-[10px] text-indigo-500 font-medium font-mono uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20">
-              {defaultEdgeRoutingType}
             </span>
           </div>
 

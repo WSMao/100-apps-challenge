@@ -4,7 +4,7 @@
  * and MindMapFocusModal without circular imports or nested ReactFlow hooks.
  */
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   ChevronRight,
@@ -35,6 +35,7 @@ import {
   ArrowLeftRight,
   Minus,
   Plus,
+  GripVertical,
 } from 'lucide-react';
 import {
   DistributeHorizontalIcon,
@@ -932,13 +933,18 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const updateMindMapInnerEdge = useProjectStore((s) => s.updateMindMapInnerEdge);
   const deleteMindMapSelection = useProjectStore((s) => s.deleteMindMapSelection);
   const setToolFeedback = useProjectStore((s) => s.setToolFeedback);
+  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
+  const setDefaultEdgeRoutingType = useProjectStore((s) => s.setDefaultEdgeRoutingType);
 
   const [isPanning, setIsPanning] = useState(false);
   const [innerTool, setInnerTool] = useState<InnerToolType>('select');
   const [selectedInnerShape, setSelectedInnerShape] = useState<ShapeType>('rounded');
   const [selectedConnectorType, setSelectedConnectorType] = useState<EdgeRoutingType>(
-    () => useProjectStore.getState().defaultEdgeRoutingType || 'smoothstep'
+    defaultEdgeRoutingType
   );
+  useEffect(() => {
+    setSelectedConnectorType(defaultEdgeRoutingType);
+  }, [defaultEdgeRoutingType]);
   const [showShapeMenu, setShowShapeMenu] = useState(false);
   const [showConnectorMenu, setShowConnectorMenu] = useState(false);
   const [showInnerShapePicker, setShowInnerShapePicker] = useState(false);
@@ -1014,6 +1020,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         if (next.cycledConnectorType) {
           selectedConnectorTypeRef.current = next.cycledConnectorType;
           setSelectedConnectorType(next.cycledConnectorType);
+          setDefaultEdgeRoutingType(next.cycledConnectorType);
           setToolFeedback({
             message: `Connector: ${next.feedbackLabel}`,
             routingType: next.cycledConnectorType,
@@ -2704,6 +2711,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     window.addEventListener('mouseup', onUp);
   };
 
+  const [lockedActionBarPos, setLockedActionBarPos] = useState<{ left: number; top: number } | null>(null);
+
   const actionBarPos = useMemo(() => {
     if (selectedInnerNodeIds.size > 0) {
       let minX = Infinity;
@@ -2781,6 +2790,48 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const showInnerToolbar =
     doc.mode === 'editing' &&
     (isFocusedModal || isOuterSelected || selectionBelongsHere);
+
+  useEffect(() => {
+    if (
+      doc.mode !== 'editing' ||
+      (selectedInnerNodeIds.size === 0 &&
+        !selectedSingleEdge &&
+        !selectedSingleBoundary &&
+        !selectedSingleSummary)
+    ) {
+      setLockedActionBarPos(null);
+    }
+  }, [
+    doc.mode,
+    selectedInnerNodeIds.size,
+    selectedSingleEdge,
+    selectedSingleBoundary,
+    selectedSingleSummary,
+  ]);
+
+  const handleActionBarDragMouseDown = useCallback(
+    (e: React.MouseEvent) => {
+      if (e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      const base = lockedActionBarPos ?? actionBarPos ?? { left: 160, top: 8 };
+      const startX = e.clientX;
+      const startY = e.clientY;
+      const onMove = (me: MouseEvent) => {
+        setLockedActionBarPos({
+          left: base.left + (me.clientX - startX),
+          top: base.top + (me.clientY - startY),
+        });
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+    },
+    [lockedActionBarPos, actionBarPos]
+  );
 
   return (
     <div
@@ -3240,6 +3291,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             setEditingEdgeId(edge.id);
             setEditingEdgeDraft(edge.label || '');
           }}
+          worldScale={getCumulativeWorldScale()}
+          onUpdateEdge={(edgeId, patch) =>
+            updateMindMapInnerEdge(mindmapPath, edgeId, patch)
+          }
         />
 
         {/* Inner Nodes Layer */}
@@ -3327,7 +3382,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           const shouldRenderInnerInput = isEditingThis || isSingleInnerSelected;
           const resolvedInnerStyle = resolveNodeStyle(n.data, {
             fontSize: n.data.isSummaryNode ? 13 : 14,
-            textAlign: isText ? 'left' : 'center',
+            textAlign: 'center',
             verticalAlign: 'middle',
           });
 
@@ -3890,6 +3945,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             }}
             onSelectConnector={(routingType) => {
               setSelectedConnectorType(routingType);
+              setDefaultEdgeRoutingType(routingType);
               activateTool('connect');
             }}
             onAction={(actionId) => {
@@ -4037,10 +4093,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}
           style={
-            actionBarPos
+            (lockedActionBarPos ?? actionBarPos)
               ? {
-                  left: `${actionBarPos.left}px`,
-                  top: `${actionBarPos.top}px`,
+                  left: `${(lockedActionBarPos ?? actionBarPos)!.left}px`,
+                  top: `${(lockedActionBarPos ?? actionBarPos)!.top}px`,
                   transform: 'translateX(-50%)',
                 }
               : { top: '8px', right: '8px' }
@@ -4051,6 +4107,17 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               : 'bg-white/95 border-slate-200 text-slate-800'
           }`}
         >
+          <button
+            type="button"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={handleActionBarDragMouseDown}
+            title="Drag toolbar"
+            aria-label="Drag toolbar"
+            className="nodrag nopan cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 text-slate-400 hover:text-cyan-400 transition shrink-0"
+            data-testid="floating-bar-drag-handle"
+          >
+            <GripVertical className="w-3.5 h-3.5" />
+          </button>
           {selectedInnerNodeIds.size >= 2 && (
             <div className="relative">
               <button
@@ -4463,7 +4530,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               {(selectedSingleNode.type === 'shape' || selectedSingleNode.type === 'text') && (() => {
                 const singleNodeResolved = resolveNodeStyle(selectedSingleNode.data, {
                   fontSize: selectedSingleNode.data.isSummaryNode ? 13 : 14,
-                  textAlign: selectedSingleNode.type === 'text' ? 'left' : 'center',
+                  textAlign: 'center',
                   verticalAlign: 'middle',
                 });
                 const singleNodeTextColor =
@@ -4604,6 +4671,24 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     {rt}
                   </button>
                 ))}
+                {selectedSingleEdge.data?.edgeKind === 'connector' && (
+                  <button
+                    type="button"
+                    data-testid="mindmap-edge-label-placement-btn"
+                    title="Cycle Label Placement (On-line / Above / Below)"
+                    onClick={() => {
+                      const cur = selectedSingleEdge.data?.labelPlacement || 'on-line';
+                      const next =
+                        cur === 'on-line' ? 'above' : cur === 'above' ? 'below' : 'on-line';
+                      updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
+                        data: { labelPlacement: next },
+                      });
+                    }}
+                    className="px-1.5 py-0.5 rounded text-[10px] capitalize hover:bg-slate-500/20 cursor-pointer"
+                  >
+                    {selectedSingleEdge.data?.labelPlacement || 'on-line'}
+                  </button>
+                )}
                 <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
                 {/* 3 Arrowhead Modes + Single-Arrow Direction Flip */}
                 <button

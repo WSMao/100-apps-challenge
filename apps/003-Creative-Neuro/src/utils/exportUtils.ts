@@ -57,6 +57,7 @@ import {
   sampleEdgePolyline,
   buildConnectorGeometryPath,
   computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
@@ -1129,10 +1130,14 @@ export function exportCanvasAsSvg(
       const lStyle = e.data?.labelStyle || {};
       const fontSize = lStyle.fontSize || 11;
       const textColor = lStyle.color || '#475569';
-      const pos = computeLabelPositionWithPlacement(pts, labelT, placement, 16 + fontSize * 0.4);
+      const labelSize = estimateConnectorLabelSize(edgeLabel, fontSize);
+      const pos = computeLabelPositionWithPlacement(pts, labelT, placement, {
+        ...labelSize,
+        gap: 10,
+      });
       const maskBg = lStyle.backgroundColor || '#f8fafc';
-      const estW = Math.max(24, edgeLabel.length * fontSize * 0.62 + 12);
-      const estH = fontSize + 8;
+      const estW = labelSize.width;
+      const estH = labelSize.height;
       const maskRect =
         placement === 'on-line' || lStyle.backgroundColor
           ? `<rect data-edge-label-mask="${placement === 'on-line' ? 'true' : 'false'}" x="${(pos.x - estW / 2).toFixed(1)}" y="${(pos.y - estH / 2).toFixed(1)}" width="${estW.toFixed(1)}" height="${estH.toFixed(1)}" rx="4" fill="${escapeXml(maskBg)}"/>`
@@ -1345,7 +1350,7 @@ export function exportCanvasAsSvg(
             const ibdr = inNode.data.borderColor && inNode.data.borderColor !== 'transparent' ? inNode.data.borderColor : 'none';
             const itxt = inNode.data.color || '#0f172a';
             const iFontSize = inNode.data.fontSize ?? 12;
-            const iAlign = inNode.data.textAlign ?? (inNode.type === 'text' ? 'left' : 'center');
+            const iAlign = inNode.data.textAlign ?? 'center';
             if (inNode.type === 'diagram') {
               const cardFill = ibg === 'none' ? '#ffffff' : ibg;
               const cardStroke = ibdr === 'none' ? '#cbd5e1' : ibdr;

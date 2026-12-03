@@ -217,7 +217,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           nodeData.data?.color ||
           (isTextType ? undefined : isFrameType && isDark ? '#e2e8f0' : '#0f172a'),
         fontSize: nodeData.data?.fontSize || 14,
-        textAlign: nodeData.data?.textAlign || (isTextType ? 'left' : 'center'),
+        textAlign: nodeData.data?.textAlign || 'center',
       };
 
       const newNode: NeuroNode = {
@@ -448,7 +448,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           : (nodeData.data?.borderWidth ?? 1.5),
         color: nodeData.data?.color || (isTextType ? undefined : '#0f172a'),
         fontSize: nodeData.data?.fontSize || 14,
-        textAlign: nodeData.data?.textAlign || (isTextType ? 'left' : 'center'),
+        textAlign: nodeData.data?.textAlign || 'center',
       };
 
       const newNode: NeuroNode = {

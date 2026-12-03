@@ -11,6 +11,7 @@ import {
   sampleEdgePolyline,
   evaluatePolylineAtT,
   computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
   projectPointOntoPolyline,
 } from '../src/engine/index.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
@@ -89,6 +90,17 @@ describe('Issue #54: Connector Attached Text Labels', () => {
       const below = computeLabelPositionWithPlacement(horizontal, 0.5, 'below', 18);
       expect(below.x).toBeCloseTo(100, 5);
       expect(below.y).toBeCloseTo(118, 5);
+
+      // Reversed horizontal (right-to-left) keeps `above` on the left-hand side of the directed line
+      // and `below` on the opposite side (consistent side, never flipped to screen-top)
+      const reversed = [
+        { x: 200, y: 100 },
+        { x: 0, y: 100 },
+      ];
+      const revAbove = computeLabelPositionWithPlacement(reversed, 0.5, 'above', 18);
+      const revBelow = computeLabelPositionWithPlacement(reversed, 0.5, 'below', 18);
+      expect(revAbove.y).toBeCloseTo(118, 5);
+      expect(revBelow.y).toBeCloseTo(82, 5);
     });
   });
 
@@ -197,9 +209,8 @@ describe('Issue #54: Connector Attached Text Labels', () => {
         )
       );
 
-      expect(markup).toContain('data-testid="edge-label-placement-above"');
-      expect(markup).toContain('data-testid="edge-label-placement-on-line"');
-      expect(markup).toContain('data-testid="edge-label-placement-below"');
+      expect(markup).toContain('data-testid="edge-label-placement-toggle"');
+      expect(markup).toContain('data-label-placement="above"');
       expect(markup).toContain('data-testid="edge-label-style-btn"');
     });
 
@@ -264,6 +275,35 @@ describe('Issue #54: Connector Attached Text Labels', () => {
         })
       );
       expect(editMarkup).toContain(`data-testid="edge-label-input-${edgeId}"`);
+    });
+
+    it('smooths orthogonal corner transitions and scales above/below clearance with label size', () => {
+      // L-shaped orthogonal step polyline: (0,0) -> (100,0) -> (100,100)
+      const stepLine = [
+        { x: 0, y: 0 },
+        { x: 100, y: 0 },
+        { x: 100, y: 100 },
+      ];
+      // Evaluate immediately before and after the 90-deg corner (t=0.5)
+      const beforeCorner = computeLabelPositionWithPlacement(stepLine, 0.499, 'above', 24);
+      const afterCorner = computeLabelPositionWithPlacement(stepLine, 0.501, 'above', 24);
+      const jumpDist = Math.hypot(afterCorner.x - beforeCorner.x, afterCorner.y - beforeCorner.y);
+      // Without smoothing, crossing the 90-deg corner jumps ~sqrt(2)*24 = 33.9px; with smoothing, it is continuous
+      expect(jumpDist).toBeLessThan(5);
+
+      // Long text beside vertical segment (x=100, y=0 -> y=200) must clear half-width + gap
+      const verticalSeg = [
+        { x: 100, y: 0 },
+        { x: 100, y: 200 },
+      ];
+      const longLabel = 'This is a very long connector label that wraps across lines';
+      const size = estimateConnectorLabelSize(longLabel, 18);
+      const placedVert = computeLabelPositionWithPlacement(verticalSeg, 0.5, 'above', {
+        ...size,
+        gap: 10,
+      });
+      // Center must be shifted horizontally by at least size.width / 2 + 10 so box edge clears x=100
+      expect(Math.abs(placedVert.x - 100)).toBeGreaterThanOrEqual(size.width / 2 + 9.5);
     });
   });
 });

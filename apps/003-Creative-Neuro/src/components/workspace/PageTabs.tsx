@@ -264,6 +264,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const managerRef = useRef<HTMLDivElement | null>(null);
   const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const tabListRef = useRef<HTMLDivElement | null>(null);
 
   const orderedPageIds =
     Array.isArray(project.pageIds) && project.pageIds.length > 0
@@ -282,6 +283,15 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
       inputRef.current.select();
     }
   }, [editingPageId]);
+
+  useEffect(() => {
+    const container = tabListRef.current;
+    if (!container) return;
+    const activeTab = container.querySelector(
+      `[data-testid="page-tab-${activePageId}"]`
+    ) as HTMLElement | null;
+    activeTab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activePageId, visiblePageIds.length]);
 
   useEffect(() => {
     if (!isManagerOpen) return;
@@ -399,10 +409,20 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
 
   const pendingDeletePage = pendingDeletePageId ? pages[pendingDeletePageId] : null;
 
+  const handleTabListWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const container = tabListRef.current;
+    if (!container) return;
+    if (container.scrollWidth > container.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      container.scrollLeft += e.deltaY;
+    }
+  };
+
   return (
-    <div className={`relative flex items-center gap-1 max-w-full ${className}`}>
+    <div className={`relative flex items-center gap-1 flex-1 min-w-0 justify-center ${className}`}>
       <div
-        className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 overflow-x-auto max-w-full"
+        ref={tabListRef}
+        onWheel={handleTabListWheel}
+        className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 overflow-x-auto min-w-0 max-w-full"
         role="tablist"
         aria-label="Project pages"
         data-testid="page-tabs-bar"
@@ -520,18 +540,18 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
             </div>
           );
         })}
-
-        <button
-          type="button"
-          onClick={() => addPage()}
-          title="Add new page"
-          aria-label="Add new page"
-          className="flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0"
-          data-testid="add-page-btn"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
       </div>
+
+      <button
+        type="button"
+        onClick={() => addPage()}
+        title="Add new page"
+        aria-label="Add new page"
+        className="flex items-center justify-center w-8 h-8 rounded-xl border border-slate-800 bg-slate-950/90 text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0 cursor-pointer"
+        data-testid="add-page-btn"
+      >
+        <Plus className="w-4 h-4" />
+      </button>
 
       {/* Pages Manager Button & Popover */}
       <div className="relative shrink-0" ref={managerRef}>

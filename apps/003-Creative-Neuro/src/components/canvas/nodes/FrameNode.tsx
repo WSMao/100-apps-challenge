@@ -99,7 +99,13 @@ export function FrameNode({
 
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
 
+  const skipNextBlurCommitRef = useRef(false);
+
   const handleCommit = useCallback(() => {
+    if (skipNextBlurCommitRef.current) {
+      skipNextBlurCommitRef.current = false;
+      return;
+    }
     setIsEditingLocal(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -111,6 +117,7 @@ export function FrameNode({
   }, [id, title, data?.title, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
 
   const handleCancel = useCallback(() => {
+    skipNextBlurCommitRef.current = true;
     setIsEditingLocal(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -495,15 +502,13 @@ export function FrameNode({
           ) : (
             <span
               data-testid="frame-title-text"
-              onClick={handleTitleEditStart}
               onDoubleClick={handleTitleEditStart}
-              onMouseDown={(e) => e.stopPropagation()}
               style={{
                 color: frameTextColor,
                 fontSize: resolvedStyle.fontSize,
                 textAlign: resolvedStyle.textAlign,
               }}
-              className="nodrag nopan flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded border border-transparent hover:bg-slate-500/15 cursor-text truncate max-w-full select-none"
+              className="flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded border border-transparent cursor-grab active:cursor-grabbing truncate max-w-full select-none"
             >
               {title || 'Container Frame'}
             </span>
@@ -513,9 +518,6 @@ export function FrameNode({
               {data.direction}
             </span>
           )}
-          <span className="text-[10px] text-slate-500 font-mono shrink-0">
-            ({childrenCount} items)
-          </span>
         </div>
 
         <button
