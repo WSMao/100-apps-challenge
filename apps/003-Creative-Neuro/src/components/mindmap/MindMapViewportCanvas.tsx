@@ -47,6 +47,7 @@ import {
   verticalAlignToFlex,
 } from '../canvas/nodes/nodeStyleUtils.ts';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
+import { createWheelGestureGuard } from '../../utils/canvasWheelViewport.ts';
 import type {
   EdgeRoutingType,
   MindMapDocument,
@@ -1183,6 +1184,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
+    const guard = createWheelGestureGuard();
 
     const handleWheel = (e: WheelEvent) => {
       const {
@@ -1193,12 +1195,29 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         isFocusedModal: focused,
       } = latestRef.current;
 
-      const unitScale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
-      const dx = e.deltaX * unitScale;
-      const dy = e.deltaY * unitScale;
+      const isDraggingOrPanning = e.buttons !== 0 || panStateRef.current !== null;
+      const guardResult = guard.evaluate({
+        buttons: e.buttons,
+        isDraggingOrPanning,
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        shiftKey: e.shiftKey,
+        metaKey: e.metaKey,
+        ctrlKey: e.ctrlKey,
+      });
 
-      const isZoomGesture =
-        e.metaKey || e.ctrlKey || (!e.shiftKey && dx !== 0 && Math.abs(dy) === 0);
+      if ((e.ctrlKey || e.metaKey) && !guardResult.allowPinchZoom) {
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+
+      if (isDraggingOrPanning) {
+        return;
+      }
+
+      const isZoomGesture = guardResult.allowPinchZoom || guardResult.allowSideWheelZoom;
 
       const overflow = hasMindMapContentOverflow(curDoc.nodes, curDoc.viewport, fw, fh);
       const isPannedOrZoomed =
@@ -1231,6 +1250,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         ctrlKey: e.ctrlKey,
         pointerX,
         pointerY,
+        allowSideWheelZoom: guardResult.allowSideWheelZoom,
       });
 
       setMindMapViewport(curPath, nextViewport);

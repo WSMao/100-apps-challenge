@@ -60,6 +60,10 @@ import {
 } from './hooks/useDragCoordinator.ts';
 import { useSelectionSync } from './hooks/useSelectionSync.ts';
 import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import {
+  createWheelGestureGuard,
+  handleReactFlowWheelEvent,
+} from '../../utils/canvasWheelViewport.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
 import LineNode from './nodes/LineNode.tsx';
@@ -283,6 +287,29 @@ export function CanvasContent() {
       window.removeEventListener('blur', onBlur);
     };
   }, []);
+
+  useEffect(() => {
+    const el = canvasContainerRef.current;
+    if (!el) return;
+    const guard = createWheelGestureGuard();
+
+    const handleWheel = (e: WheelEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.('[data-mindmap-viewport="true"]')) {
+        return;
+      }
+
+      handleReactFlowWheelEvent(e, el, guard, getViewport, setViewport, {
+        minZoom: 0.1,
+        maxZoom: 2.5,
+      });
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener('wheel', handleWheel, { capture: true });
+    };
+  }, [getViewport, setViewport]);
 
   useEffect(() => {
     const handleEnsureVisible = (event: Event) => {
@@ -1138,33 +1165,6 @@ export function CanvasContent() {
       onDrop={handleCanvasDrop}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
-      onWheelCapture={(e) => {
-        const targetEl = e.target as HTMLElement | null;
-        if (targetEl?.closest?.('[data-mindmap-viewport="true"]')) {
-          return;
-        }
-        if (e.metaKey || e.ctrlKey) {
-          e.stopPropagation();
-          const vp = getViewport();
-          const factor = Math.exp(-e.deltaY * 0.002);
-          const nextZoom = Math.min(2.5, Math.max(0.1, vp.zoom * factor));
-          const rect = e.currentTarget.getBoundingClientRect();
-          const px = e.clientX - rect.left;
-          const py = e.clientY - rect.top;
-          const ratio = nextZoom / vp.zoom;
-          setViewport({
-            x: px - (px - vp.x) * ratio,
-            y: py - (py - vp.y) * ratio,
-            zoom: nextZoom,
-          });
-          return;
-        }
-        if (e.shiftKey && e.deltaX === 0 && e.deltaY !== 0) {
-          e.stopPropagation();
-          const vp = getViewport();
-          setViewport({ x: vp.x - e.deltaY * 0.5, y: vp.y, zoom: vp.zoom });
-        }
-      }}
     >
       <ReactFlow
         nodes={reactFlowNodes}
@@ -1209,6 +1209,7 @@ export function CanvasContent() {
         // OP-02: Mouse wheel vertical scroll, Shift+wheel horizontal scroll
         panOnScroll={true}
         panOnScrollMode={PanOnScrollMode.Free}
+        panOnScrollSpeed={4}
         // OP-02: Cmd/Ctrl + wheel or side-wheel zooms in/out
         zoomOnScroll={false}
         zoomOnDoubleClick={false}

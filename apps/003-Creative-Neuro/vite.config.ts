@@ -63,6 +63,7 @@ export default defineConfig({
       'tests/imageCaption.test.ts',
       'tests/connectorGeometryPersistence.test.ts',
       'tests/connectorLabels.test.ts',
+      'tests/canvasWheelViewport.test.ts',
     ],
   },
 });

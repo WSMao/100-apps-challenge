@@ -289,6 +289,7 @@ export interface MindMapWheelEventInput {
   ctrlKey: boolean;
   pointerX: number;
   pointerY: number;
+  allowSideWheelZoom?: boolean;
 }
 
 export function computeMindMapWheelViewport(
@@ -305,17 +306,19 @@ export function computeMindMapWheelViewport(
     if (scrollDelta === 0) return viewport;
     return {
       ...viewport,
-      x: viewport.x - scrollDelta * 0.6,
+      x: viewport.x - scrollDelta * 4,
     };
   }
 
   // 2. Cmd/Ctrl + wheel (trackpad pinch) OR pure side-wheel (deltaX !== 0 && deltaY === 0) -> zoom
   const isPinchZoom = input.metaKey || input.ctrlKey;
-  const isSideWheelZoom = !isPinchZoom && dx !== 0 && Math.abs(dy) === 0;
+  const isSideWheelZoom =
+    !isPinchZoom && (input.allowSideWheelZoom ?? true) && dx !== 0 && Math.abs(dy) === 0;
   if (isPinchZoom || isSideWheelZoom) {
     const zoomDelta = dy !== 0 ? dy : dx;
     if (zoomDelta === 0) return viewport;
-    const factor = Math.exp(-zoomDelta * 0.002);
+    const sensitivity = input.ctrlKey && !input.metaKey ? 0.012 : 0.002;
+    const factor = Math.exp(-zoomDelta * sensitivity);
     const nextZoom = Math.min(2.5, Math.max(0.15, viewport.zoom * factor));
     const ratio = nextZoom / viewport.zoom;
     return {
@@ -329,8 +332,8 @@ export function computeMindMapWheelViewport(
   if (dy !== 0 || dx !== 0) {
     return {
       ...viewport,
-      x: viewport.x - dx * 0.6,
-      y: viewport.y - dy * 0.6,
+      x: viewport.x - dx * 4,
+      y: viewport.y - dy * 4,
     };
   }
 

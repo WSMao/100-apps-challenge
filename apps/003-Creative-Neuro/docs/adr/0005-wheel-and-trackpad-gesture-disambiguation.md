@@ -1,0 +1,12 @@
+# 0005. 統一畫布側滾輪與 Trackpad Pinch 縮放及防誤觸手勢仲裁
+
+Status: accepted
+
+我們將主畫布（`Canvas.tsx`）、Focus Diagram 子畫布（`FocusDiagramModal.tsx`）與 MindMap 視口（`MindMapViewportCanvas.tsx`）的滾輪與觸控板縮放行為統一，並在 `src/utils/canvasWheelViewport.ts` 建立共用的 `computeCanvasWheelViewport`、`createWheelGestureGuard` 與 `handleReactFlowWheelEvent`，解決滑鼠側滾輪與 Trackpad 雙指拖曳／Pinch 並存時的誤觸問題：
+
+1. **原生 `{ passive: false, capture: true }` 滾輪攔截**：主畫布與 Focus 子畫布改以原生 non-passive capture listener 攔截縮放事件並呼叫 `preventDefault()`，確保 Trackpad Pinch（`ctrlKey`）與側滾輪只縮放畫布本身，不觸發瀏覽器整頁縮放或上一頁手勢。
+2. **三層防誤觸仲裁（`createWheelGestureGuard`）**：
+   - **按鍵拖曳封鎖**：`e.buttons !== 0`（含 Trackpad 2 指右鍵拖曳畫布與 3 指左鍵選取／拖曳）或 MindMap 主動平移期間，一律封鎖滾輪縮放。
+   - **Pinch Deadzone 與 Pan 冷卻**：非修飾鍵捲動平移後 `180ms` 內忽略零星 `ctrlKey` 事件；Pinch 需累積超過 `4px` 才啟動縮放，濾除雙指移動時的指距微抖。
+   - **垂直捲動冷卻鎖定側滾輪**：最近 `250ms` 內出現過 `deltaY !== 0` 時，慣性尾段的純 `deltaX` 不觸發側滾輪縮放，避免斜向雙指滑動尾段誤縮放。
+3. **靈敏度調校**：Trackpad Pinch（`ctrlKey && !metaKey`）縮放係數為 `0.012`，`Cmd + 滾輪` 與純側滾輪維持 `0.002`；畫布與 MindMap 捲動平移速度（`panOnScrollSpeed` / 平移係數）調整為 `4`。
