@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   computeCanvasWheelViewport,
   createWheelGestureGuard,
+  createWheelGestureOwnerTracker,
 } from '../src/utils/canvasWheelViewport';
 
 describe('computeCanvasWheelViewport', () => {
@@ -245,5 +246,42 @@ describe('createWheelGestureGuard', () => {
         1300
       )
     ).toEqual({ allowPinchZoom: false, allowSideWheelZoom: true });
+  });
+});
+
+describe('createWheelGestureOwnerTracker', () => {
+  it('keeps page ownership while pointer is stationary even if MindMap slides underneath', () => {
+    const tracker = createWheelGestureOwnerTracker();
+    const mindMapEl = { id: 'mm-1' } as unknown as Element;
+
+    const ev1 = {} as Event;
+    expect(tracker.resolve(ev1, null, 500, 400)).toBe('page');
+
+    // Cursor stays at (500, 400); MindMap slides under cursor
+    const ev2 = {} as Event;
+    expect(tracker.resolve(ev2, mindMapEl, 500, 400)).toBe('page');
+
+    // Calling again for the same event in bubble phase still returns 'page'
+    expect(tracker.resolve(ev2, mindMapEl, 500, 400)).toBe('page');
+
+    // Small <= 12px jitter still stays locked to 'page'
+    const ev3 = {} as Event;
+    expect(tracker.resolve(ev3, mindMapEl, 508, 400)).toBe('page');
+  });
+
+  it('re-evaluates and locks to MindMap as soon as pointer moves (> 12px) onto MindMap', () => {
+    const tracker = createWheelGestureOwnerTracker();
+    const mindMapEl = { id: 'mm-1' } as unknown as Element;
+
+    const ev1 = {} as Event;
+    expect(tracker.resolve(ev1, null, 500, 400)).toBe('page');
+
+    // Pointer moves (> 12px) onto MindMap -> immediately locks to mindMapEl
+    const ev2 = {} as Event;
+    expect(tracker.resolve(ev2, mindMapEl, 520, 400)).toBe(mindMapEl);
+
+    // While pointer stays at (520, 400), stays locked to mindMapEl
+    const ev3 = {} as Event;
+    expect(tracker.resolve(ev3, null, 520, 400)).toBe(mindMapEl);
   });
 });

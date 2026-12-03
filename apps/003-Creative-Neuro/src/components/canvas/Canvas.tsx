@@ -63,6 +63,7 @@ import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import {
   createWheelGestureGuard,
   handleReactFlowWheelEvent,
+  sharedWheelGestureOwner,
 } from '../../utils/canvasWheelViewport.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
@@ -295,7 +296,9 @@ export function CanvasContent() {
 
     const handleWheel = (e: WheelEvent) => {
       const targetEl = e.target as HTMLElement | null;
-      if (targetEl?.closest?.('[data-mindmap-viewport="true"]')) {
+      const mindMapEl = targetEl?.closest?.('[data-mindmap-viewport="true"]') ?? null;
+      const owner = sharedWheelGestureOwner.resolve(e, mindMapEl, e.clientX, e.clientY);
+      if (owner !== 'page') {
         return;
       }
 

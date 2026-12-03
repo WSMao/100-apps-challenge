@@ -221,3 +221,55 @@ export function handleReactFlowWheelEvent(
   e.stopPropagation();
   setViewport(nextViewport);
 }
+
+export type WheelGestureOwner = 'page' | Element;
+
+const POINTER_UNLOCK_DISTANCE_PX = 12;
+
+/**
+ * Tracks which viewport owns the active wheel gesture based on pointer position:
+ * while the pointer stays stationary (<= 12px movement), ownership stays locked
+ * to where scrolling began (e.g. 'page') even if a MindMap slides under the
+ * cursor. Only when the pointer actually moves (> 12px) does it re-evaluate
+ * the target underneath.
+ */
+export function createWheelGestureOwnerTracker() {
+  let lastEvent: Event | null = null;
+  let hasLocked = false;
+  let lockedPointerX = 0;
+  let lockedPointerY = 0;
+  let lockedOwner: WheelGestureOwner = 'page';
+
+  return {
+    resolve(
+      event: Event,
+      closestMindMapEl: Element | null,
+      clientX: number = 0,
+      clientY: number = 0
+    ): WheelGestureOwner {
+      if (event === lastEvent) {
+        return lockedOwner;
+      }
+      const ownerDisconnected =
+        lockedOwner !== 'page' &&
+        'isConnected' in lockedOwner &&
+        !(lockedOwner as Element).isConnected;
+
+      const pointerMoved =
+        Math.hypot(clientX - lockedPointerX, clientY - lockedPointerY) >
+        POINTER_UNLOCK_DISTANCE_PX;
+
+      if (!hasLocked || ownerDisconnected || pointerMoved) {
+        lockedOwner = closestMindMapEl ?? 'page';
+        lockedPointerX = clientX;
+        lockedPointerY = clientY;
+        hasLocked = true;
+      }
+
+      lastEvent = event;
+      return lockedOwner;
+    },
+  };
+}
+
+export const sharedWheelGestureOwner = createWheelGestureOwnerTracker();

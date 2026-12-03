@@ -47,7 +47,10 @@ import {
   verticalAlignToFlex,
 } from '../canvas/nodes/nodeStyleUtils.ts';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
-import { createWheelGestureGuard } from '../../utils/canvasWheelViewport.ts';
+import {
+  createWheelGestureGuard,
+  sharedWheelGestureOwner,
+} from '../../utils/canvasWheelViewport.ts';
 import type {
   EdgeRoutingType,
   MindMapDocument,
@@ -1187,6 +1190,13 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     const guard = createWheelGestureGuard();
 
     const handleWheel = (e: WheelEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const closestMindMapEl = targetEl?.closest?.('[data-mindmap-viewport="true"]') ?? el;
+      const owner = sharedWheelGestureOwner.resolve(e, closestMindMapEl, e.clientX, e.clientY);
+      if (owner !== el) {
+        return;
+      }
+
       const {
         doc: curDoc,
         mindmapPath: curPath,
