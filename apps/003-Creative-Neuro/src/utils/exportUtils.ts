@@ -16,6 +16,7 @@ import {
   getStraightPath,
   Position,
 } from '@xyflow/react';
+import { collectAssetIdsFromNode, remapNodeAssetIds } from './pageClipboard.ts';
 import type {
   Project,
   Board,
@@ -28,10 +29,14 @@ import type {
   SerializedProjectPayload,
 } from '../types/index.ts';
 import {
+  getLineArrowPoints,
+} from '../engine/index.ts';
+import {
   buildMindMapEdgePath,
   computeMindMapBoundaryBounds,
   computeMindMapSummaryBounds,
 } from '../engine/mindmap/mindmapDocumentEngine.ts';
+import { resolveImageCaptionConfig } from '../components/canvas/nodes/nodeStyleUtils.ts';
 import type {
   ProjectRecord,
   ProjectState,
@@ -50,6 +55,9 @@ import {
   serializeMermaid,
   getNodeEndpoint,
   sampleEdgePolyline,
+  buildConnectorGeometryPath,
+  computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
@@ -309,20 +317,8 @@ export async function exportProjectAsJsonWithAssets(
   };
 
   const referencedAssetIds = new Set<string>();
-  const collectAssetIdsFromNode = (node: NeuroNode) => {
-    const aid = node?.data?.assetId;
-    if (typeof aid === 'string' && aid) {
-      referencedAssetIds.add(aid);
-    }
-    const mmNodes = node?.data?.mindmap?.nodes;
-    if (Array.isArray(mmNodes)) {
-      for (const inner of mmNodes) {
-        collectAssetIdsFromNode(inner);
-      }
-    }
-  };
   for (const node of Object.values(payload.nodes)) {
-    collectAssetIdsFromNode(node);
+    collectAssetIdsFromNode(node, referencedAssetIds);
   }
 
   for (const assetId of referencedAssetIds) {
@@ -437,6 +433,231 @@ export function applyImportedProjectToStore(payload: UnifiedExportPayload): void
   }
 }
 
+function allocateNonCollidingId(
+  prefix: string,
+  preferredId: string,
+  usedIds: Set<string>
+): string {
+  if (preferredId && !usedIds.has(preferredId)) {
+    usedIds.add(preferredId);
+    return preferredId;
+  }
+  let candidate = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  while (usedIds.has(candidate)) {
+    candidate = `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  }
+  usedIds.add(candidate);
+  return candidate;
+}
+
+/**
+ * Imports selected Pages (along with their nodes, edges, and embedded assets)
+ * from a parsed `.neuro.json` payload into the active project in `useProjectStore`.
+ * Remaps colliding Page/Node/Edge/Asset IDs and restores embedded assets into IndexedDB.
+ */
+export async function importPagesFromPayloadToStore(
+  payload: UnifiedExportPayload,
+  selectedPageIds: string[],
+  database: CreativeNeuroDB = db
+): Promise<string[]> {
+  if (!activeStoreAccessor || selectedPageIds.length === 0) {
+    return [];
+  }
+
+  const state = activeStoreAccessor.getState();
+  const selectedSet = new Set(selectedPageIds);
+
+  // Preserve source project page order, then append any extra selected IDs present in payload.pages
+  const orderedSourcePageIds: string[] = [];
+  for (const pid of payload.project?.pageIds || []) {
+    if (selectedSet.has(pid) && payload.pages[pid] && !orderedSourcePageIds.includes(pid)) {
+      orderedSourcePageIds.push(pid);
+    }
+  }
+  for (const pid of selectedPageIds) {
+    if (payload.pages[pid] && !orderedSourcePageIds.includes(pid)) {
+      orderedSourcePageIds.push(pid);
+    }
+  }
+
+  if (orderedSourcePageIds.length === 0) {
+    return [];
+  }
+
+  const usedPageIds = new Set<string>(Object.keys(state.pages || {}));
+  const usedNodeIds = new Set<string>(Object.keys(state.nodes || {}));
+  const usedEdgeIds = new Set<string>(Object.keys(state.edges || {}));
+  const usedAssetIds = new Set<string>();
+  for (const existingNode of Object.values(state.nodes || {})) {
+    collectAssetIdsFromNode(existingNode, usedAssetIds);
+  }
+
+  const pageIdMap = new Map<string, string>();
+  const nodeIdMap = new Map<string, string>();
+  const edgeIdMap = new Map<string, string>();
+  const referencedAssetIds = new Set<string>();
+
+  for (const oldPageId of orderedSourcePageIds) {
+    const newPageId = allocateNonCollidingId('page', oldPageId, usedPageIds);
+    pageIdMap.set(oldPageId, newPageId);
+
+    const sourcePage = payload.pages[oldPageId];
+    const sourceNodeIds =
+      Array.isArray(sourcePage.nodeIds) && sourcePage.nodeIds.length > 0
+        ? sourcePage.nodeIds
+        : sourcePage.nodes
+          ? Object.keys(sourcePage.nodes)
+          : [];
+    const sourceEdgeIds =
+      Array.isArray(sourcePage.edgeIds) && sourcePage.edgeIds.length > 0
+        ? sourcePage.edgeIds
+        : sourcePage.edges
+          ? Object.keys(sourcePage.edges)
+          : [];
+
+    for (const oldNodeId of sourceNodeIds) {
+      const srcNode = payload.nodes[oldNodeId] || sourcePage.nodes?.[oldNodeId];
+      if (!srcNode) continue;
+      if (!nodeIdMap.has(oldNodeId)) {
+        nodeIdMap.set(oldNodeId, allocateNonCollidingId('node', oldNodeId, usedNodeIds));
+      }
+      collectAssetIdsFromNode(srcNode, referencedAssetIds);
+    }
+
+    for (const oldEdgeId of sourceEdgeIds) {
+      const srcEdge = payload.edges[oldEdgeId] || sourcePage.edges?.[oldEdgeId];
+      if (!srcEdge) continue;
+      if (!edgeIdMap.has(oldEdgeId)) {
+        edgeIdMap.set(oldEdgeId, allocateNonCollidingId('edge', oldEdgeId, usedEdgeIds));
+      }
+    }
+  }
+
+  // Remap colliding Asset IDs and restore embedded assets into IndexedDB
+  const assetIdMap = new Map<string, string>();
+  for (const oldAssetId of referencedAssetIds) {
+    const existingInDb = await getAsset(oldAssetId, database);
+    if (existingInDb || usedAssetIds.has(oldAssetId)) {
+      const newAssetId = allocateNonCollidingId('asset', '', usedAssetIds);
+      assetIdMap.set(oldAssetId, newAssetId);
+    } else {
+      usedAssetIds.add(oldAssetId);
+      assetIdMap.set(oldAssetId, oldAssetId);
+    }
+  }
+
+  if (payload.assets && typeof payload.assets === 'object') {
+    for (const oldAssetId of referencedAssetIds) {
+      const asset = payload.assets[oldAssetId];
+      if (!asset || typeof asset.dataUrl !== 'string') continue;
+      const targetAssetId = assetIdMap.get(oldAssetId) || oldAssetId;
+      const { blob, mimeType } = dataUrlToBlob(asset.dataUrl);
+      await saveAsset(
+        {
+          id: targetAssetId,
+          projectId: state.project.id,
+          mimeType: asset.mimeType || mimeType,
+          blob,
+          fileName: asset.fileName,
+          width: asset.width,
+          height: asset.height,
+          createdAt: asset.createdAt || Date.now(),
+        },
+        database
+      );
+    }
+  }
+
+  const pagesToAdd: Page[] = [];
+  const nodesToAdd: Record<string, NeuroNode> = {};
+  const edgesToAdd: Record<string, NeuroEdge> = {};
+
+  for (const oldPageId of orderedSourcePageIds) {
+    const sourcePage = payload.pages[oldPageId];
+    const newPageId = pageIdMap.get(oldPageId)!;
+
+    const sourceNodeIds =
+      Array.isArray(sourcePage.nodeIds) && sourcePage.nodeIds.length > 0
+        ? sourcePage.nodeIds
+        : sourcePage.nodes
+          ? Object.keys(sourcePage.nodes)
+          : [];
+    const sourceEdgeIds =
+      Array.isArray(sourcePage.edgeIds) && sourcePage.edgeIds.length > 0
+        ? sourcePage.edgeIds
+        : sourcePage.edges
+          ? Object.keys(sourcePage.edges)
+          : [];
+
+    const newPageNodeIds: string[] = [];
+    const newPageNodesRecord: Record<string, NeuroNode> = {};
+    for (const oldNodeId of sourceNodeIds) {
+      const srcNode = payload.nodes[oldNodeId] || sourcePage.nodes?.[oldNodeId];
+      if (!srcNode) continue;
+      const newNodeId = nodeIdMap.get(oldNodeId)!;
+      const cloned = structuredClone(srcNode);
+      const remappedAssetNode = remapNodeAssetIds(cloned, assetIdMap);
+      const nextNode: NeuroNode = {
+        ...remappedAssetNode,
+        id: newNodeId,
+        ...(remappedAssetNode.parentId
+          ? { parentId: nodeIdMap.get(remappedAssetNode.parentId) ?? remappedAssetNode.parentId }
+          : {}),
+        data: {
+          ...remappedAssetNode.data,
+          ...(remappedAssetNode.data.targetPageId
+            ? {
+                targetPageId:
+                  pageIdMap.get(remappedAssetNode.data.targetPageId) ??
+                  remappedAssetNode.data.targetPageId,
+              }
+            : {}),
+        },
+      };
+      newPageNodeIds.push(newNodeId);
+      newPageNodesRecord[newNodeId] = nextNode;
+      nodesToAdd[newNodeId] = nextNode;
+    }
+
+    const newPageEdgeIds: string[] = [];
+    const newPageEdgesRecord: Record<string, NeuroEdge> = {};
+    for (const oldEdgeId of sourceEdgeIds) {
+      const srcEdge = payload.edges[oldEdgeId] || sourcePage.edges?.[oldEdgeId];
+      if (!srcEdge) continue;
+      const newEdgeId = edgeIdMap.get(oldEdgeId)!;
+      const cloned = structuredClone(srcEdge);
+      const nextEdge: NeuroEdge = {
+        ...cloned,
+        id: newEdgeId,
+        source: nodeIdMap.get(cloned.source) ?? cloned.source,
+        target: nodeIdMap.get(cloned.target) ?? cloned.target,
+      };
+      newPageEdgeIds.push(newEdgeId);
+      newPageEdgesRecord[newEdgeId] = nextEdge;
+      edgesToAdd[newEdgeId] = nextEdge;
+    }
+
+    const title = sourcePage.title || sourcePage.name || 'Untitled Page';
+    pagesToAdd.push({
+      ...structuredClone(sourcePage),
+      id: newPageId,
+      projectId: state.project.id,
+      title,
+      name: sourcePage.name || title,
+      hidden: false,
+      nodeIds: newPageNodeIds,
+      edgeIds: newPageEdgeIds,
+      nodes: newPageNodesRecord,
+      edges: newPageEdgesRecord,
+    });
+  }
+
+  if (typeof state.importPages === 'function') {
+    state.importPages(pagesToAdd, nodesToAdd, edgesToAdd);
+  }
+  return pagesToAdd.map((p) => p.id);
+}
+
 // ============================================================================
 // 3. Mermaid DSL Export
 // ============================================================================
@@ -504,7 +725,8 @@ function renderShapeSvgGeometry(
   rawShapeType: string | undefined,
   fill: string,
   stroke: string,
-  strokeWidth: number
+  strokeWidth: number,
+  nodeData?: NeuroNode['data']
 ): string {
   const shapeType = normalizeExportShapeType(rawShapeType);
   const attrs = `fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidth}"`;
@@ -789,13 +1011,20 @@ export function exportCanvasAsSvg(
       const src = absNodeMap[e.source];
       const tgt = absNodeMap[e.target];
       if (!src || !tgt) return null;
-      const sourceSide = handleToSide(e.sourceHandle, 'bottom');
-      const targetSide = handleToSide(e.targetHandle, 'top');
-      const p1 = getNodeEndpoint(src, e.sourceHandle ?? sourceSide);
-      const p2 = getNodeEndpoint(tgt, e.targetHandle ?? targetSide);
+      const sourceSide = e.data?.sourceAnchor?.side ?? handleToSide(e.sourceHandle, 'bottom');
+      const targetSide = e.data?.targetAnchor?.side ?? handleToSide(e.targetHandle, 'top');
+      const p1 = getNodeEndpoint(src, e.sourceHandle ?? sourceSide, true, e.data?.sourceAnchor);
+      const p2 = getNodeEndpoint(tgt, e.targetHandle ?? targetSide, false, e.data?.targetAnchor);
       const rawRouting = e.data?.routingType || 'smoothstep';
       const routingType = (rawRouting as string) === 'jump' ? 'straight' : rawRouting;
-      const pts = sampleEdgePolyline({ p1, p2, sourceSide, targetSide, routingType });
+      const pts = sampleEdgePolyline({
+        p1,
+        p2,
+        sourceSide,
+        targetSide,
+        routingType,
+        geometry: e.data?.geometry,
+      });
       return { edge: e, p1, p2, sourceSide, targetSide, routingType, pts };
     })
     .filter(
@@ -849,9 +1078,21 @@ export function exportCanvasAsSvg(
       ? computeJumpArcsForPolyline(e.id, pts, otherPolylineItems)
       : new Map();
 
+    const customGeo = buildConnectorGeometryPath({
+      p1,
+      p2,
+      sourceSide,
+      targetSide,
+      routingType,
+      geometry: e.data?.geometry,
+      borderRadius: 4,
+    });
+
     let d: string;
     if (jumpArcs.size > 0) {
       d = buildPolylineJumpSvgPath(pts, jumpArcs);
+    } else if (customGeo.path) {
+      d = customGeo.path;
     } else if (routingType === 'bezier') {
       [d] = getBezierPath({
         sourceX: p1.x,
@@ -884,9 +1125,24 @@ export function exportCanvasAsSvg(
 
     const edgeLabel = e.data?.label || e.label;
     if (edgeLabel) {
-      const mx = (p1.x + p2.x) / 2;
-      const my = (p1.y + p2.y) / 2;
-      return `${pathEl}<text x="${mx.toFixed(1)}" y="${(my - 8).toFixed(1)}" fill="#475569" font-family="Inter, system-ui, sans-serif" font-size="11" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
+      const labelT = typeof e.data?.labelT === 'number' ? e.data.labelT : 0.5;
+      const placement = e.data?.labelPlacement || 'on-line';
+      const lStyle = e.data?.labelStyle || {};
+      const fontSize = lStyle.fontSize || 11;
+      const textColor = lStyle.color || '#475569';
+      const labelSize = estimateConnectorLabelSize(edgeLabel, fontSize);
+      const pos = computeLabelPositionWithPlacement(pts, labelT, placement, {
+        ...labelSize,
+        gap: 10,
+      });
+      const maskBg = lStyle.backgroundColor || '#f8fafc';
+      const estW = labelSize.width;
+      const estH = labelSize.height;
+      const maskRect =
+        placement === 'on-line' || lStyle.backgroundColor
+          ? `<rect data-edge-label-mask="${placement === 'on-line' ? 'true' : 'false'}" x="${(pos.x - estW / 2).toFixed(1)}" y="${(pos.y - estH / 2).toFixed(1)}" width="${estW.toFixed(1)}" height="${estH.toFixed(1)}" rx="4" fill="${escapeXml(maskBg)}"/>`
+          : '';
+      return `${pathEl}${maskRect}<text x="${pos.x.toFixed(1)}" y="${pos.y.toFixed(1)}" dominant-baseline="middle" fill="${escapeXml(textColor)}" font-family="Inter, system-ui, sans-serif" font-size="${fontSize}" text-anchor="middle">${escapeXml(edgeLabel)}</text>`;
     }
     return pathEl;
   });
@@ -933,8 +1189,46 @@ export function exportCanvasAsSvg(
       return `<polyline points="${pts}" fill="none" stroke="${freehandColor}" stroke-width="${n.data.strokeWidth || 3}" stroke-linecap="round" stroke-linejoin="round"${opacityAttr}/>`;
     }
 
-    if (n.type === 'image' && n.data.src) {
-      return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}><image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/></g>`;
+    if (n.type === 'image') {
+      const imageEl = n.data.src
+        ? `<image href="${escapeXml(n.data.src)}" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="xMidYMid meet"/>`
+        : '';
+      const cap = resolveImageCaptionConfig(n.data);
+      let captionEl = '';
+      if (cap.caption.trim()) {
+        const lineHeight = cap.fontSize * 1.25;
+        const gap = 8;
+        const lines =
+          cap.captionOverflow === 'wrap'
+            ? wrapSvgLabelLines(cap.caption, Math.max(24, w - 8), cap.fontSize)
+            : [cap.caption];
+        const totalHeight = lines.length * lineHeight;
+        const startY =
+          cap.captionPosition === 'top'
+            ? y - gap - totalHeight + lineHeight / 2
+            : y + h + gap + lineHeight / 2;
+        const anchor =
+          cap.textAlign === 'left' ? 'start' : cap.textAlign === 'right' ? 'end' : 'middle';
+        const textX =
+          cap.textAlign === 'left' ? x : cap.textAlign === 'right' ? x + w : x + w / 2;
+        const fill = cap.color || '#334155';
+        const tspans = lines
+          .map(
+            (line, i) =>
+              `<tspan x="${textX}" y="${(startY + i * lineHeight).toFixed(1)}" dominant-baseline="middle">${escapeXml(line)}</tspan>`
+          )
+          .join('');
+        const textEl = `<text x="${textX}" y="${startY.toFixed(1)}" fill="${escapeXml(fill)}" font-family="Inter, system-ui, sans-serif" font-size="${cap.fontSize}" text-anchor="${anchor}">${tspans}</text>`;
+        if (cap.captionOverflow === 'truncate') {
+          const clipId = `clip-caption-${escapeXml(n.id)}`;
+          captionEl = `<defs><clipPath id="${clipId}"><rect x="${x}" y="${(startY - lineHeight).toFixed(1)}" width="${w}" height="${(lineHeight * 1.8).toFixed(1)}"/></clipPath></defs><g clip-path="url(#${clipId})">${textEl}</g>`;
+        } else {
+          captionEl = textEl;
+        }
+      }
+      if (imageEl || captionEl) {
+        return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}>${imageEl}${captionEl}</g>`;
+      }
     }
 
     if (n.type === 'mindmap' && n.data.mindmap) {
@@ -1056,7 +1350,7 @@ export function exportCanvasAsSvg(
             const ibdr = inNode.data.borderColor && inNode.data.borderColor !== 'transparent' ? inNode.data.borderColor : 'none';
             const itxt = inNode.data.color || '#0f172a';
             const iFontSize = inNode.data.fontSize ?? 12;
-            const iAlign = inNode.data.textAlign ?? (inNode.type === 'text' ? 'left' : 'center');
+            const iAlign = inNode.data.textAlign ?? 'center';
             if (inNode.type === 'diagram') {
               const cardFill = ibg === 'none' ? '#ffffff' : ibg;
               const cardStroke = ibdr === 'none' ? '#cbd5e1' : ibdr;
@@ -1121,6 +1415,35 @@ export function exportCanvasAsSvg(
       )}</g>`;
     }
 
+    if (n.type === 'line') {
+      const lineStroke = n.data.borderColor ?? n.data.style?.borderColor ?? stroke;
+      const lineStrokeWidth = n.data.borderWidth ?? n.data.style?.borderWidth ?? 2;
+      const rotation = n.data.rotation ?? n.data.style?.rotation ?? 0;
+      const borderStyle = n.data.borderStyle ?? n.data.style?.borderStyle;
+      const dash =
+        borderStyle === 'dashed'
+          ? ' stroke-dasharray="6 4"'
+          : borderStyle === 'dotted'
+          ? ' stroke-dasharray="2 3"'
+          : '';
+      const arrowSize = n.data.arrowSize ?? n.data.style?.arrowSize ?? 10;
+      const arrowStart = Boolean(n.data.arrowStart ?? n.data.style?.arrowStart);
+      const arrowEnd = Boolean(n.data.arrowEnd ?? n.data.style?.arrowEnd);
+      const cy = y + h / 2;
+      const x1 = x + (arrowStart ? Math.max(2, arrowSize * 0.4) : 1);
+      const x2 = x + w - (arrowEnd ? Math.max(2, arrowSize * 0.4) : 1);
+      const safeLineId = escapeXml(n.id).replace(/[^A-Za-z0-9_-]/g, '_');
+      const lineMarkerId = `line-arrow-${safeLineId}`;
+      const lineMarkerDef =
+        arrowStart || arrowEnd
+          ? `<defs><marker id="${lineMarkerId}" viewBox="0 0 12 12" refX="10" refY="6" markerWidth="${arrowSize}" markerHeight="${arrowSize}" markerUnits="userSpaceOnUse" orient="auto-start-reverse"><path d="M 2 2 L 10 6 L 2 10 z" fill="${escapeXml(lineStroke)}"/></marker></defs>`
+          : '';
+      const markerStartAttr = arrowStart ? ` marker-start="url(#${lineMarkerId})"` : '';
+      const markerEndAttr = arrowEnd ? ` marker-end="url(#${lineMarkerId})"` : '';
+      const transform = rotation ? ` transform="rotate(${rotation} ${x + w / 2} ${cy})"` : '';
+      return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}${transform}>${lineMarkerDef}<line x1="${x1}" y1="${cy}" x2="${x2}" y2="${cy}" stroke="${escapeXml(lineStroke)}" stroke-width="${lineStrokeWidth}" stroke-linecap="round"${dash}${markerStartAttr}${markerEndAttr}/></g>`;
+    }
+
     const fontSize = n.data.fontSize ?? n.data.style?.fontSize ?? 13;
     const textAlign = n.data.textAlign ?? n.data.style?.textAlign ?? 'center';
     const strokeWidthAttr = isText ? 0 : (n.data.borderWidth ?? 1.5);
@@ -1129,7 +1452,7 @@ export function exportCanvasAsSvg(
 
     const shapeMarkup = isText || isFrame
       ? `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${fill}" stroke="${stroke}" stroke-width="${strokeWidthAttr}" rx="8"/>`
-      : renderShapeSvgGeometry(x, y, w, h, n.data.shapeType, fill, stroke, strokeWidthAttr);
+      : renderShapeSvgGeometry(x, y, w, h, n.data.shapeType, fill, stroke, strokeWidthAttr, n.data);
 
     const textMarkup = renderSvgMultiLineText(
       rawLabel,

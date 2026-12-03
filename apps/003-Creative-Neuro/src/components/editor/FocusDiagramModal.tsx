@@ -74,6 +74,10 @@ import {
   type SubCanvasContextValue,
 } from '../canvas/nodes/ResizeHandles.tsx';
 import JumpConnectorEdge from '../canvas/edges/JumpConnectorEdge.tsx';
+import {
+  createWheelGestureGuard,
+  handleReactFlowWheelEvent,
+} from '../../utils/canvasWheelViewport.ts';
 
 export type { ElkSpacingPreset };
 
@@ -434,6 +438,31 @@ export function FocusDiagramModal() {
   const [syntaxError, setSyntaxError] = useState<string | null>(null);
   const rfInstanceRef = useRef<ReactFlowInstance | null>(null);
   const subCanvasContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = subCanvasContainerRef.current;
+    if (!el) return;
+    const guard = createWheelGestureGuard();
+
+    const handleWheel = (e: WheelEvent) => {
+      const inst = rfInstanceRef.current;
+      if (!inst) return;
+
+      handleReactFlowWheelEvent(
+        e,
+        el,
+        guard,
+        () => inst.getViewport(),
+        (vp) => inst.setViewport(vp),
+        { minZoom: 0.05, maxZoom: 2.5 }
+      );
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener('wheel', handleWheel, { capture: true });
+    };
+  }, []);
   const nodesRef = useRef<NeuroNode[]>(nodes);
   nodesRef.current = nodes;
   const edgesRef = useRef<NeuroEdge[]>(edges);
@@ -1034,7 +1063,7 @@ export function FocusDiagramModal() {
   );
 
   useEffect(() => {
-    if (!activeFocusKey || !isMindMapMode) return;
+    if (!focusedDiagramId || !isMindMapMode) return;
     const onMindMapKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       const target = e.target as HTMLElement | null;
@@ -1088,7 +1117,7 @@ export function FocusDiagramModal() {
     };
     window.addEventListener('keydown', onMindMapKeyDown);
     return () => window.removeEventListener('keydown', onMindMapKeyDown);
-  }, [activeFocusKey, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
+  }, [focusedDiagramId, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
 
   if (!activeFocusKey || !parentNode) return null;
 
@@ -1417,7 +1446,8 @@ export function FocusDiagramModal() {
               // OP-02: Mouse wheel vertical scroll, Shift+wheel horizontal scroll
               panOnScroll={true}
               panOnScrollMode={PanOnScrollMode.Free}
-              // OP-02: Cmd/Ctrl + wheel zooms in/out
+              panOnScrollSpeed={4}
+              // OP-02: Cmd/Ctrl + wheel or side-wheel zooms in/out
               zoomOnScroll={false}
               zoomOnDoubleClick={false}
               zoomActivationKeyCode={ZOOM_ACTIVATION_KEY_CODE}

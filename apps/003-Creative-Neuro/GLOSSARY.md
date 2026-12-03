@@ -19,11 +19,11 @@ _Avoid_: Sheet, Tab
 ### 畫布物件與關聯 (Canvas Objects & Relationships)
 
 **Canvas Object**:
-放置於 Page 或 Diagram 內的任何視覺元素（Shape、Text、Image、Freehand、Frame 或 Diagram），由內容、Style、Lock 狀態與 Z-Order 構成。
+放置於 Page 或 Diagram 內的任何視覺元素（Shape、Line、Text、Image、Freehand、Frame 或 Diagram），由內容、Style、Lock 狀態與 Z-Order 構成。
 _Avoid_: CanvasItem, Widget, Element
 
 **Style**:
-Canvas Object、Logical Group 或 Connector 的視覺外觀屬性，包含背景色、文字顏色、線條顏色、線條粗度、字型排版、透明度、邊框與內距。
+Canvas Object、Logical Group 或 Connector 的視覺外觀屬性，包含背景色、文字顏色、線條顏色、線條粗度、文字排版（字級大小、水平對齊左／中／右與垂直對齊上／中／下）、透明度、邊框與內距。
 
 **Connector**:
 連接兩個 Canvas Object 的關係線段，支援 Straight（直線）、Smoothstep（直角折線）與 Bezier（貝茲曲線）三種幾何路徑。
@@ -56,7 +56,7 @@ _Avoid_: Fixed, Pin
 _Avoid_: GroupNode, Cluster
 
 **Frame**:
-在 Page 上規劃獨立區域的視覺容器（預設具備與 Page 區隔的背景色），移動時內部物件相對位置不變隨同移動，拉大範圍可自動收納被包圍的 Canvas Object，並支援收合（Fold）成標題列。
+在 Page 上規劃獨立區域的視覺容器（預設具備與 Page 區隔的背景色），支援收納各類 Canvas Object（包含 Diagram 與巢狀 Frame，並禁止循環巢狀）；移動時內部物件相對位置不變隨同移動，拉大範圍可自動收納被包圍的 Canvas Object，並支援收合（Fold）成標題列（遞迴隱藏所有子孫物件並保留內層 Frame 各自的收合狀態）。
 _Avoid_: Group, BoxContainer
 
 **Auto Layout**:

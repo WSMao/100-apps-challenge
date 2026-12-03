@@ -21,8 +21,212 @@ import {
   FolderOpen,
   Trash2,
   AlertTriangle,
+  Pencil,
+  Copy,
+  ClipboardPaste,
+  CopyPlus,
+  FolderInput,
+  ChevronRight,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import type { ProjectSummary } from '../../types/index.ts';
+import {
+  serializePageForClipboard,
+  parsePageClipboardPayload,
+} from '../../utils/pageClipboard.ts';
+
+let fallbackPageClipboard: string | null = null;
+
+export interface PageTabContextMenuProps {
+  pageId: string;
+  x: number;
+  y: number;
+  isSingleTotalPage: boolean;
+  otherProjects: ProjectSummary[];
+  initialMoveOpen?: boolean;
+  onRename: (pageId: string) => void;
+  onCopy: (pageId: string) => void;
+  onPaste: (pageId: string) => void;
+  onDuplicate: (pageId: string) => void;
+  onMoveToProject: (pageId: string, targetProjectId: string) => void;
+  onDelete: (pageId: string) => void;
+  onClose: () => void;
+  menuRef?: React.RefObject<HTMLDivElement | null>;
+}
+
+export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
+  pageId,
+  x,
+  y,
+  isSingleTotalPage,
+  otherProjects,
+  initialMoveOpen = false,
+  onRename,
+  onCopy,
+  onPaste,
+  onDuplicate,
+  onMoveToProject,
+  onDelete,
+  onClose,
+  menuRef,
+}) => {
+  const [isMoveOpen, setIsMoveOpen] = useState(initialMoveOpen);
+  const canMoveOrDelete = !isSingleTotalPage;
+  const hasOtherProjects = otherProjects.length > 0;
+
+  return (
+    <div
+      ref={menuRef}
+      style={{ left: x, top: y }}
+      className="fixed z-[99999] w-48 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-2xl backdrop-blur-md py-1.5 text-xs text-slate-200 select-none"
+      role="menu"
+      aria-label="Page tab context menu"
+      data-testid="page-tab-context-menu"
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onRename(pageId);
+          onClose();
+        }}
+        className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-800 text-left transition cursor-pointer"
+        data-testid="page-context-rename"
+      >
+        <Pencil className="w-3.5 h-3.5 text-slate-400" />
+        <span>Rename</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onCopy(pageId);
+          onClose();
+        }}
+        className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-800 text-left transition cursor-pointer"
+        data-testid="page-context-copy"
+      >
+        <Copy className="w-3.5 h-3.5 text-slate-400" />
+        <span>Copy</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onPaste(pageId);
+          onClose();
+        }}
+        className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-800 text-left transition cursor-pointer"
+        data-testid="page-context-paste"
+      >
+        <ClipboardPaste className="w-3.5 h-3.5 text-slate-400" />
+        <span>Paste</span>
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        onClick={() => {
+          onDuplicate(pageId);
+          onClose();
+        }}
+        className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-800 text-left transition cursor-pointer"
+        data-testid="page-context-duplicate"
+      >
+        <CopyPlus className="w-3.5 h-3.5 text-slate-400" />
+        <span>Duplicate</span>
+      </button>
+
+      <div
+        className="relative"
+        onMouseEnter={() => {
+          if (canMoveOrDelete && hasOtherProjects) setIsMoveOpen(true);
+        }}
+        onMouseLeave={() => setIsMoveOpen(false)}
+      >
+        <button
+          type="button"
+          role="menuitem"
+          disabled={!canMoveOrDelete || !hasOtherProjects}
+          onClick={() => {
+            if (canMoveOrDelete && hasOtherProjects) {
+              setIsMoveOpen((prev) => !prev);
+            }
+          }}
+          className={`w-full px-3 py-1.5 flex items-center justify-between gap-2 text-left transition ${
+            canMoveOrDelete && hasOtherProjects
+              ? 'hover:bg-slate-800 cursor-pointer'
+              : 'opacity-40 cursor-not-allowed text-slate-500'
+          }`}
+          data-testid="page-context-move"
+        >
+          <span className="flex items-center gap-2">
+            <FolderInput className="w-3.5 h-3.5 text-slate-400" />
+            <span>Move</span>
+          </span>
+          <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
+        </button>
+
+        {isMoveOpen && canMoveOrDelete && hasOtherProjects && (
+          <div
+            className="absolute left-full top-0 ml-1 w-48 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-2xl backdrop-blur-md py-1.5 z-[100000]"
+            role="menu"
+            data-testid="page-context-move-submenu"
+          >
+            <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
+              Move to Project
+            </div>
+            {otherProjects.map((proj) => (
+              <button
+                key={proj.id}
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  onMoveToProject(pageId, proj.id);
+                  onClose();
+                }}
+                className="w-full px-3 py-1.5 text-left truncate hover:bg-indigo-600/30 hover:text-white transition cursor-pointer"
+                data-testid={`page-context-move-to-${proj.id}`}
+              >
+                {proj.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="my-1 border-t border-slate-800" />
+
+      <button
+        type="button"
+        role="menuitem"
+        disabled={!canMoveOrDelete}
+        onClick={() => {
+          if (!canMoveOrDelete) return;
+          onDelete(pageId);
+          onClose();
+        }}
+        title={
+          isSingleTotalPage
+            ? 'Cannot delete the last remaining page'
+            : 'Delete page'
+        }
+        className={`w-full px-3 py-1.5 flex items-center gap-2 text-left transition ${
+          canMoveOrDelete
+            ? 'text-rose-400 hover:bg-rose-500/20 cursor-pointer'
+            : 'opacity-40 cursor-not-allowed text-slate-500'
+        }`}
+        data-testid="page-context-delete"
+      >
+        <Trash2 className="w-3.5 h-3.5" />
+        <span>Delete</span>
+      </button>
+    </div>
+  );
+};
 
 export interface PageTabsProps {
   className?: string;
@@ -38,14 +242,29 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
   const hidePage = useProjectStore((s) => s.hidePage);
   const reopenPage = useProjectStore((s) => s.reopenPage);
   const deletePage = useProjectStore((s) => s.deletePage);
+  const reorderPageTabs = useProjectStore((s) => s.reorderPageTabs);
+  const duplicatePage = useProjectStore((s) => s.duplicatePage);
+  const pastePagePayload = useProjectStore((s) => s.pastePagePayload);
+  const movePageToProject = useProjectStore((s) => s.movePageToProject);
+  const availableProjects = useProjectStore((s) => s.availableProjects);
+  const refreshAvailableProjects = useProjectStore((s) => s.refreshAvailableProjects);
 
   const [editingPageId, setEditingPageId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState<string>('');
   const [isManagerOpen, setIsManagerOpen] = useState(false);
   const [pendingDeletePageId, setPendingDeletePageId] = useState<string | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    pageId: string;
+    x: number;
+    y: number;
+  } | null>(null);
+  const [draggedPageId, setDraggedPageId] = useState<string | null>(null);
+  const [dragOverPageId, setDragOverPageId] = useState<string | null>(null);
 
   const inputRef = useRef<HTMLInputElement | null>(null);
   const managerRef = useRef<HTMLDivElement | null>(null);
+  const contextMenuRef = useRef<HTMLDivElement | null>(null);
+  const tabListRef = useRef<HTMLDivElement | null>(null);
 
   const orderedPageIds =
     Array.isArray(project.pageIds) && project.pageIds.length > 0
@@ -66,6 +285,15 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
   }, [editingPageId]);
 
   useEffect(() => {
+    const container = tabListRef.current;
+    if (!container) return;
+    const activeTab = container.querySelector(
+      `[data-testid="page-tab-${activePageId}"]`
+    ) as HTMLElement | null;
+    activeTab?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [activePageId, visiblePageIds.length]);
+
+  useEffect(() => {
     if (!isManagerOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (managerRef.current && !managerRef.current.contains(e.target as HTMLElement)) {
@@ -75,6 +303,63 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
     window.addEventListener('mousedown', handleClickOutside);
     return () => window.removeEventListener('mousedown', handleClickOutside);
   }, [isManagerOpen]);
+
+  useEffect(() => {
+    if (!contextMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (
+        contextMenuRef.current &&
+        !contextMenuRef.current.contains(e.target as HTMLElement)
+      ) {
+        setContextMenu(null);
+      }
+    };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setContextMenu(null);
+      }
+    };
+    window.addEventListener('mousedown', handleOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('mousedown', handleOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
+  }, [contextMenu]);
+
+  const handleCopyPage = async (pageId: string) => {
+    const serialized = await serializePageForClipboard(
+      pageId,
+      useProjectStore.getState()
+    );
+    if (!serialized) return;
+    fallbackPageClipboard = serialized;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(serialized);
+      } catch {
+        // Fallback already stored in memory
+      }
+    }
+  };
+
+  const handlePastePage = async (insertAfterPageId: string) => {
+    let rawText: string | null = null;
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.readText) {
+      try {
+        rawText = await navigator.clipboard.readText();
+      } catch {
+        rawText = null;
+      }
+    }
+    const candidate = rawText || fallbackPageClipboard;
+    if (!candidate) return;
+    const payload = parsePageClipboardPayload(candidate);
+    if (!payload) return;
+    await pastePagePayload(payload, { insertAfterPageId });
+  };
+
+  const otherProjects = availableProjects.filter((p) => p.id !== project.id);
 
   const startEditing = (pageId: string, currentTitle: string) => {
     setEditingPageId(pageId);
@@ -124,10 +409,20 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
 
   const pendingDeletePage = pendingDeletePageId ? pages[pendingDeletePageId] : null;
 
+  const handleTabListWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+    const container = tabListRef.current;
+    if (!container) return;
+    if (container.scrollWidth > container.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      container.scrollLeft += e.deltaY;
+    }
+  };
+
   return (
-    <div className={`relative flex items-center gap-1 max-w-full ${className}`}>
+    <div className={`relative flex items-center gap-1 flex-1 min-w-0 justify-center ${className}`}>
       <div
-        className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 overflow-x-auto max-w-full"
+        ref={tabListRef}
+        onWheel={handleTabListWheel}
+        className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 overflow-x-auto min-w-0 max-w-full"
         role="tablist"
         aria-label="Project pages"
         data-testid="page-tabs-bar"
@@ -145,13 +440,57 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
               key={pageId}
               role="tab"
               aria-selected={isActive}
+              draggable={!isEditing}
+              onDragStart={(e) => {
+                if (isEditing) {
+                  e.preventDefault();
+                  return;
+                }
+                setDraggedPageId(pageId);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', pageId);
+              }}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                if (draggedPageId && draggedPageId !== pageId) {
+                  setDragOverPageId(pageId);
+                }
+              }}
+              onDragLeave={() => {
+                if (dragOverPageId === pageId) {
+                  setDragOverPageId(null);
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const sourceId =
+                  draggedPageId || e.dataTransfer.getData('text/plain');
+                if (sourceId && sourceId !== pageId) {
+                  reorderPageTabs(sourceId, pageId);
+                }
+                setDraggedPageId(null);
+                setDragOverPageId(null);
+              }}
+              onDragEnd={() => {
+                setDraggedPageId(null);
+                setDragOverPageId(null);
+              }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                void refreshAvailableProjects();
+                setContextMenu({ pageId, x: e.clientX, y: e.clientY });
+              }}
               onClick={() => setActivePage(pageId)}
               onDoubleClick={() => startEditing(pageId, displayTitle)}
-              title="Click to switch page, double-click to rename"
+              title="Click to switch page, double-click to rename, right-click for menu, drag to reorder"
               className={`group flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all select-none shrink-0 ${
                 isActive
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/70'
+              } ${dragOverPageId === pageId ? 'ring-2 ring-indigo-400/80' : ''} ${
+                draggedPageId === pageId ? 'opacity-60' : ''
               }`}
               data-testid={`page-tab-${pageId}`}
             >
@@ -201,18 +540,18 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
             </div>
           );
         })}
-
-        <button
-          type="button"
-          onClick={() => addPage()}
-          title="Add new page"
-          aria-label="Add new page"
-          className="flex items-center justify-center w-7 h-7 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0"
-          data-testid="add-page-btn"
-        >
-          <Plus className="w-4 h-4" />
-        </button>
       </div>
+
+      <button
+        type="button"
+        onClick={() => addPage()}
+        title="Add new page"
+        aria-label="Add new page"
+        className="flex items-center justify-center w-8 h-8 rounded-xl border border-slate-800 bg-slate-950/90 text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0 cursor-pointer"
+        data-testid="add-page-btn"
+      >
+        <Plus className="w-4 h-4" />
+      </button>
 
       {/* Pages Manager Button & Popover */}
       <div className="relative shrink-0" ref={managerRef}>
@@ -322,6 +661,45 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
           </div>
         )}
       </div>
+
+      {/* Page Tab Context Menu Portal */}
+      {contextMenu &&
+        pages[contextMenu.pageId] &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <PageTabContextMenu
+            pageId={contextMenu.pageId}
+            x={contextMenu.x}
+            y={contextMenu.y}
+            isSingleTotalPage={isSingleTotalPage}
+            otherProjects={otherProjects}
+            menuRef={contextMenuRef}
+            onRename={(pid) => {
+              const p = pages[pid];
+              const title = p?.title || p?.name || 'Untitled Page';
+              startEditing(pid, title);
+            }}
+            onCopy={(pid) => {
+              void handleCopyPage(pid);
+            }}
+            onPaste={(pid) => {
+              void handlePastePage(pid);
+            }}
+            onDuplicate={(pid) => {
+              duplicatePage(pid);
+            }}
+            onMoveToProject={(pid, targetProjId) => {
+              void movePageToProject(pid, targetProjId);
+            }}
+            onDelete={(pid) => {
+              if (!isSingleTotalPage) {
+                setPendingDeletePageId(pid);
+              }
+            }}
+            onClose={() => setContextMenu(null)}
+          />,
+          document.body
+        )}
 
       {/* Explicit Delete Page Confirmation Dialog */}
       {pendingDeletePage &&

@@ -25,6 +25,11 @@ import {
   calculateAlignmentPositions,
   type AlignmentActionType,
 } from '../../engine/geometry/alignmentEngine.ts';
+import {
+  resolveAbsoluteNodePos,
+  isNodeDescendantOf,
+  propagateDescendantZOrder,
+} from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
 
 /**
@@ -141,13 +146,14 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
     set((state) => {
       const resolvedType: NeuroNodeType = nodeData.type || 'shape';
+      const isLineType = resolvedType === 'line';
       const isTextType = resolvedType === 'text';
       const isFrameType = resolvedType === 'frame';
       const isImageType = resolvedType === 'image';
       const isMindMapType = resolvedType === 'mindmap';
       const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const isDark = state.themeMode === 'dark';
-      const defaultBg = isTextType || isImageType || isMindMapType
+      const defaultBg = isTextType || isImageType || isMindMapType || isLineType
         ? 'transparent'
         : isFrameType
         ? isDark
@@ -165,8 +171,9 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
         label:
-          nodeData.data?.label ||
-          (isTextType
+          nodeData.data?.label !== undefined
+            ? nodeData.data.label
+            : isTextType
             ? 'Type text here...'
             : isFrameType
             ? 'Container Frame'
@@ -174,7 +181,9 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
             ? 'Image'
             : isMindMapType
             ? 'Untitled'
-            : 'New Node'),
+            : isLineType
+            ? ''
+            : 'New Node',
         ...(isMindMapType
           ? {
               title: nodeData.data?.title || nodeData.data?.label || 'Untitled',
@@ -183,22 +192,32 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
                 createDefaultMindMapDocument({ isDark }),
             }
           : {}),
+        ...(isLineType
+          ? {
+              rotation: nodeData.data?.rotation ?? 0,
+              arrowStart: nodeData.data?.arrowStart ?? false,
+              arrowEnd: nodeData.data?.arrowEnd ?? false,
+              arrowSize: nodeData.data?.arrowSize ?? 10,
+            }
+          : {}),
         locked: isLocked,
         shapeType:
           nodeData.data?.shapeType ||
-          (isTextType || isFrameType || isImageType || isMindMapType
+          (isTextType || isFrameType || isImageType || isMindMapType || isLineType
             ? undefined
             : 'rounded'),
         backgroundColor: nodeData.data?.backgroundColor || defaultBg,
         borderColor: nodeData.data?.borderColor || defaultBorder,
         borderWidth: isTextType
           ? (nodeData.data?.borderWidth ?? 0)
+          : isLineType
+          ? (nodeData.data?.borderWidth ?? 2)
           : (nodeData.data?.borderWidth ?? 1.5),
         color:
           nodeData.data?.color ||
           (isTextType ? undefined : isFrameType && isDark ? '#e2e8f0' : '#0f172a'),
         fontSize: nodeData.data?.fontSize || 14,
-        textAlign: nodeData.data?.textAlign || (isTextType ? 'left' : 'center'),
+        textAlign: nodeData.data?.textAlign || 'center',
       };
 
       const newNode: NeuroNode = {
@@ -210,7 +229,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           (isMindMapType ? 520 : isFrameType ? 360 : isImageType ? 240 : 160),
         height:
           nodeData.height ||
-          (isMindMapType ? 340 : isFrameType ? 260 : isImageType ? 180 : 60),
+          (isMindMapType ? 340 : isFrameType ? 260 : isImageType ? 180 : isLineType ? 32 : 60),
         parentId: nodeData.parentId,
         extent: nodeData.extent,
         locked: isLocked,
@@ -222,6 +241,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
       if (
         resolvedType === 'shape' ||
+        resolvedType === 'line' ||
         resolvedType === 'text' ||
         resolvedType === 'frame' ||
         resolvedType === 'diagram' ||
@@ -330,6 +350,27 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           isDark
         )
       );
+    } else if (targetType === 'line') {
+      const w = 160;
+      const h = 32;
+      newNodeId = state.addNode({
+        type: 'line',
+        position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
+        width: w,
+        height: h,
+        locked: false,
+        data: {
+          label: '',
+          locked: false,
+          backgroundColor: 'transparent',
+          borderColor: isDark ? '#475569' : '#94a3b8',
+          borderWidth: 2,
+          rotation: 0,
+          arrowStart: false,
+          arrowEnd: false,
+          arrowSize: 10,
+        },
+      });
     } else if (targetType === 'image') {
       newNodeId = state.addNode({
         type: 'image',
@@ -358,6 +399,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           shapeType,
           backgroundColor: isDark ? '#1e293b' : '#ffffff',
           borderColor: isDark ? '#475569' : '#cbd5e1',
+          borderWidth: 1.5,
           color: isDark ? '#f8fafc' : '#0f172a',
         },
       });
@@ -406,7 +448,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           : (nodeData.data?.borderWidth ?? 1.5),
         color: nodeData.data?.color || (isTextType ? undefined : '#0f172a'),
         fontSize: nodeData.data?.fontSize || 14,
-        textAlign: nodeData.data?.textAlign || (isTextType ? 'left' : 'center'),
+        textAlign: nodeData.data?.textAlign || 'center',
       };
 
       const newNode: NeuroNode = {
@@ -822,10 +864,27 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     set((state) => {
       const edge = state.edges[edgeId];
       if (!edge || !newConnection.source || !newConnection.target) return;
+      const nextSourceHandle = newConnection.sourceHandle || undefined;
+      const nextTargetHandle = newConnection.targetHandle || undefined;
+      const sourceChanged =
+        edge.source !== newConnection.source ||
+        (edge.sourceHandle || undefined) !== nextSourceHandle;
+      const targetChanged =
+        edge.target !== newConnection.target ||
+        (edge.targetHandle || undefined) !== nextTargetHandle;
+
       edge.source = newConnection.source;
       edge.target = newConnection.target;
-      edge.sourceHandle = newConnection.sourceHandle || undefined;
-      edge.targetHandle = newConnection.targetHandle || undefined;
+      edge.sourceHandle = nextSourceHandle;
+      edge.targetHandle = nextTargetHandle;
+      if (edge.data) {
+        if (sourceChanged) {
+          delete edge.data.sourceAnchor;
+        }
+        if (targetChanged) {
+          delete edge.data.targetAnchor;
+        }
+      }
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -1236,8 +1295,9 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const frame = state.nodes[frameId];
       if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return;
 
-      const fx = frame.position.x;
-      const fy = frame.position.y;
+      const frameAbs = resolveAbsoluteNodePos(frame, state.nodes);
+      const fx = frameAbs.x;
+      const fy = frameAbs.y;
       const fw = frame.width || 360;
       const fh = frame.height || 260;
 
@@ -1258,38 +1318,72 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         const cy = absY + nh / 2;
 
         if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
-          node.position = { x: absX, y: absY };
-          delete node.parentId;
+          // Walk up ancestor Frames to find the nearest enclosing ancestor, or detach to root
+          let targetParent: { id: string; absX: number; absY: number } | null = null;
+          let ancId = frame.parentId;
+          const visited = new Set<string>([frameId]);
+          while (ancId && !visited.has(ancId)) {
+            visited.add(ancId);
+            const anc = state.nodes[ancId];
+            if (!anc) break;
+            if (anc.type === 'frame' && !anc.hidden && !anc.data?.collapsed) {
+              const ancAbs = resolveAbsoluteNodePos(anc, state.nodes);
+              const ancW = anc.width || 360;
+              const ancH = anc.height || 260;
+              if (
+                cx >= ancAbs.x &&
+                cx <= ancAbs.x + ancW &&
+                cy >= ancAbs.y &&
+                cy <= ancAbs.y + ancH
+              ) {
+                targetParent = { id: anc.id, absX: ancAbs.x, absY: ancAbs.y };
+                break;
+              }
+            }
+            ancId = anc.parentId;
+          }
+
+          if (targetParent) {
+            node.parentId = targetParent.id;
+            node.position = {
+              x: absX - targetParent.absX,
+              y: absY - targetParent.absY,
+            };
+          } else {
+            node.position = { x: absX, y: absY };
+            delete node.parentId;
+          }
           delete node.extent;
           changed = true;
         }
       }
 
-      // 2. Capture enclosed root objects inside the Frame bounds
+      // 2. Capture enclosed objects (including Diagram and non-ancestor Frame) inside the Frame bounds
       for (const nid of pageNodeIds) {
         if (nid === frameId) continue;
         const node = state.nodes[nid];
         if (
           !node ||
-          node.parentId ||
-          node.type === 'frame' ||
-          node.type === 'diagram' ||
-          node.hidden
+          (node.parentId && node.parentId !== frame.parentId) ||
+          node.hidden ||
+          isNodeDescendantOf(frameId, nid, state.nodes)
         ) {
           continue;
         }
         const nw = node.width || 160;
         const nh = node.height || 60;
-        const cx = node.position.x + nw / 2;
-        const cy = node.position.y + nh / 2;
+        const nodeAbs = resolveAbsoluteNodePos(node, state.nodes);
+        const cx = nodeAbs.x + nw / 2;
+        const cy = nodeAbs.y + nh / 2;
 
         if (cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh) {
           node.parentId = frameId;
           node.position = {
-            x: node.position.x - fx,
-            y: node.position.y - fy,
+            x: nodeAbs.x - fx,
+            y: nodeAbs.y - fy,
           };
           node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+          propagateDescendantZOrder(nid, state.nodes);
           capturedIds.push(nid);
           changed = true;
         }
@@ -1309,7 +1403,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       if (!frame || frame.type !== 'frame') return;
 
       const nextCollapsed = !Boolean(frame.data?.collapsed);
-      const childIdSet = new Set<string>();
+      const affectedIdSet = new Set<string>();
+      const allNodes = Object.values(state.nodes);
 
       if (nextCollapsed) {
         frame.data = {
@@ -1321,10 +1416,18 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         frame.width = 180;
         frame.height = 44;
 
-        for (const node of Object.values(state.nodes)) {
-          if (node.parentId === frameId) {
-            node.hidden = true;
-            childIdSet.add(node.id);
+        // Recursively hide all descendants
+        const queue: string[] = [frameId];
+        const seen = new Set<string>([frameId]);
+        while (queue.length > 0) {
+          const currId = queue.shift()!;
+          for (const node of allNodes) {
+            if (node.parentId === currId && !seen.has(node.id)) {
+              seen.add(node.id);
+              node.hidden = true;
+              affectedIdSet.add(node.id);
+              queue.push(node.id);
+            }
           }
         }
       } else {
@@ -1337,17 +1440,35 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         frame.width = restoredW;
         frame.height = restoredH;
 
-        for (const node of Object.values(state.nodes)) {
-          if (node.parentId === frameId) {
-            node.hidden = false;
-            childIdSet.add(node.id);
+        // Top-down restore: only unhide descendants whose ancestors are all uncollapsed
+        const queue: string[] = [frameId];
+        const seen = new Set<string>([frameId]);
+        while (queue.length > 0) {
+          const currId = queue.shift()!;
+          const currNode = state.nodes[currId];
+          if (!currNode || currNode.hidden || currNode.data?.collapsed) {
+            continue;
+          }
+          for (const node of allNodes) {
+            if (node.parentId === currId && !seen.has(node.id)) {
+              seen.add(node.id);
+              node.hidden = false;
+              affectedIdSet.add(node.id);
+              queue.push(node.id);
+            }
           }
         }
       }
 
       for (const edge of Object.values(state.edges)) {
-        if (childIdSet.has(edge.source) || childIdSet.has(edge.target)) {
-          (edge as any).hidden = nextCollapsed;
+        if (affectedIdSet.has(edge.source) || affectedIdSet.has(edge.target)) {
+          if (nextCollapsed) {
+            (edge as any).hidden = true;
+          } else {
+            const src = state.nodes[edge.source];
+            const tgt = state.nodes[edge.target];
+            (edge as any).hidden = Boolean(src?.hidden || tgt?.hidden);
+          }
         }
       }
 
@@ -1366,14 +1487,10 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
     // Normalize to absolute canvas coordinates if any selected node is inside a Frame
     const absNodes: NeuroNode[] = selectedNodes.map((n) => {
-      const parent = n.parentId ? stateSnapshot.nodes[n.parentId] : null;
-      if (!parent) return n;
+      if (!n.parentId) return n;
       return {
         ...n,
-        position: {
-          x: parent.position.x + n.position.x,
-          y: parent.position.y + n.position.y,
-        },
+        position: resolveAbsoluteNodePos(n, stateSnapshot.nodes),
       };
     });
 
@@ -1386,9 +1503,12 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         const node = state.nodes[id];
         if (!node || node.locked || node.data?.locked) continue;
         const absPos = updates[id];
-        const parent = node.parentId ? state.nodes[node.parentId] : null;
-        node.position = parent
-          ? { x: absPos.x - parent.position.x, y: absPos.y - parent.position.y }
+        const parentAbs =
+          node.parentId && state.nodes[node.parentId]
+            ? resolveAbsoluteNodePos(state.nodes[node.parentId], state.nodes)
+            : null;
+        node.position = parentAbs
+          ? { x: absPos.x - parentAbs.x, y: absPos.y - parentAbs.y }
           : absPos;
       }
       const activePage = state.pages[state.activePageId];

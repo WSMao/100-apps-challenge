@@ -79,23 +79,47 @@ export {
 } from './geometry/svgArc.ts';
 
 export {
+  LINE_SHIFT_SNAP_ANGLES,
+  normalizeLineAngle,
+  snapLineRotationAngle,
+  computeLineEndpointDrag,
+  getLineArrowPoints,
+  type LineEndpointDragParams,
+  type LineEndpointDragResult,
+  type LineArrowPointsParams,
+} from './geometry/lineShapeGeometry.ts';
+
+export {
   GraphRoutingEngine,
   isPointInRect,
   lineSegmentsCross,
   isSegmentIntersectingRect,
   getNodeEndpoint,
+  resolvePerimeterAnchorPoint,
+  projectPointToNodePerimeter,
   isEdgeInSelectionRect,
   findEdgesInSelectionRect,
   computeJumpArcsForEdge,
   buildJumpSvgPath,
   sampleEdgePolyline,
+  buildRoundedOrthogonalPath,
+  buildConnectorGeometryPath,
+  computeOrthogonalStepPolyline,
+  updateSmoothstepSegment,
+  getConnectorControlHandles,
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
   computeSmartLabelPosition,
+  evaluatePolylineAtT,
+  projectPointOntoPolyline,
+  computeLabelPositionWithPlacement,
+  estimateConnectorLabelSize,
   type BoundingRect,
   type JumpArcData,
   type LeafRect,
   type HandleSide,
+  type ConnectorGeometryPathResult,
+  type ConnectorControlHandles,
 } from './geometry/graphRoutingEngine.ts';
 
 // 5. MindMap Mode Engine

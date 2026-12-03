@@ -501,6 +501,113 @@ export async function runStep21InlineTextEditAndDelete(pageSend) {
   }
 
   console.log('  ✓ Inline text editing (dblclick -> type -> Enter) & Delete key verified');
+
+  // Verify TextNode defaults (center + middle), 1-line stability on select, and input-container growth on resize
+  const textNodeCheck = await evalExpr(pageSend, `
+    (async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const store = window.__CREATIVE_NEURO_STORE__.getState();
+      const tId = store.addNode({
+        type: 'text',
+        position: { x: 400, y: 260 },
+        width: 160,
+        height: 40,
+        data: { label: 'Single Line' },
+      });
+      await sleep(150);
+      const storeAlign = window.__CREATIVE_NEURO_STORE__.getState().nodes[tId]?.data?.textAlign;
+      if (storeAlign !== 'center') throw new Error('Expected store textAlign center for TextNode, got ' + storeAlign);
+      const nodeEl = document.querySelector(".react-flow__node[data-id='" + tId + "']");
+      const pEl = nodeEl?.querySelector('p');
+      if (!pEl) throw new Error('Missing static <p> on unselected TextNode');
+      const defaultAlign = getComputedStyle(pEl).textAlign;
+      if (defaultAlign !== 'center') throw new Error('Expected default textAlign center, got ' + defaultAlign);
+
+      // Select TextNode -> textarea should remain 1 line (height < 32px)
+      store.setSelectedNodes([tId]);
+      await sleep(150);
+      const ta = nodeEl?.querySelector('textarea');
+      if (!ta) throw new Error('Missing textarea on selected TextNode');
+      const taHeight = ta.getBoundingClientRect().height;
+      if (taHeight >= 32) throw new Error('Expected 1-line textarea height < 32px, got ' + taHeight);
+
+      // Resize TextNode taller -> input container grows with it
+      store.updateNodeDimensions(tId, { width: 240, height: 160 });
+      await sleep(150);
+      const inputContainer = nodeEl?.querySelector("[data-testid='text-node-input-container']");
+      if (!inputContainer) throw new Error('Missing text-node-input-container');
+      const containerHeight = inputContainer.getBoundingClientRect().height;
+      if (containerHeight < 120) throw new Error('Expected input container to grow with resized TextNode (>=120px), got ' + containerHeight);
+
+      store.deleteNodes([tId]);
+      await sleep(100);
+
+      // Verify C-key connector cycling toast appears near pointer position
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: 420, clientY: 310, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      await sleep(120);
+      const toastEl = document.querySelector("[data-testid='tool-feedback-toast']");
+      if (!toastEl) throw new Error('Missing tool-feedback-toast after pressing C');
+      const toastRect = toastEl.getBoundingClientRect();
+      if (Math.abs(toastRect.left - 434) > 20 || Math.abs(toastRect.top - 278) > 20) {
+        throw new Error('Expected tool-feedback-toast near cursor (434, 278), got ' + JSON.stringify({ left: toastRect.left, top: toastRect.top }));
+      }
+      // Cycle back to smoothstep so default state is preserved
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      await sleep(50);
+
+      // Verify Shape empty label renders blank (no 'Empty Node' fallback)
+      const emptyShapeId = store.addNode({
+        type: 'shape',
+        position: { x: 420, y: 360 },
+        width: 160,
+        height: 60,
+        data: { label: '' },
+      });
+      await sleep(120);
+      const shapeEl = document.querySelector(".react-flow__node[data-id='" + emptyShapeId + "']");
+      const shapeSpanText = shapeEl?.querySelector('span')?.textContent ?? '';
+      if (shapeSpanText !== '') {
+        throw new Error('Expected empty Shape label to render blank, got ' + JSON.stringify(shapeSpanText));
+      }
+      store.deleteNodes([emptyShapeId]);
+
+      // Verify empty Image node placeholder is draggable (no nodrag on outer container)
+      const emptyImgId = store.addNode({
+        type: 'image',
+        position: { x: 520, y: 360 },
+        width: 200,
+        height: 140,
+        data: { label: 'Empty Img' },
+      });
+      await sleep(120);
+      const imgEl = document.querySelector("[data-testid='image-node-" + emptyImgId + "']");
+      const nodragOuter = imgEl?.querySelector('.nodrag.w-full.h-full');
+      if (nodragOuter) {
+        throw new Error('Expected empty ImageNode outer placeholder not to have nodrag class');
+      }
+      store.deleteNodes([emptyImgId]);
+
+      // Verify Frame title text is draggable (no nodrag before dblclick edit)
+      const dragFrameId = store.addNode({
+        type: 'frame',
+        position: { x: 640, y: 360 },
+        width: 260,
+        height: 180,
+        data: { label: 'Draggable Frame' },
+      });
+      await sleep(120);
+      const frameTitleEl = document.querySelector("[data-testid='frame-node-" + dragFrameId + "'] [data-testid='frame-title-text']");
+      if (!frameTitleEl || frameTitleEl.classList.contains('nodrag')) {
+        throw new Error('Expected Frame title span not to have nodrag class before editing');
+      }
+      store.deleteNodes([dragFrameId]);
+
+      return { defaultAlign, taHeight: Math.round(taHeight), containerHeight: Math.round(containerHeight), toastLeft: Math.round(toastRect.left), toastTop: Math.round(toastRect.top) };
+    })()
+  `);
+  console.log('  ✓ TextNode default center/middle, 1-line select & resize input growth verified:', JSON.stringify(textNodeCheck));
 }
 
 /**
@@ -866,4 +973,392 @@ export async function runStep24DiagramInlineAndAtomicUndo(pageSend) {
   }
 
   console.log('  ✓ Embedded Diagram inline/focus editing & Atomic Undo/Redo (spawn, non-mutating selection/hide, batch delete) verified');
+}
+
+/**
+ * Step 29: Issue #73 Frame drag-in visibility, nested Frame & Diagram containment,
+ * recursive Fold/Unfold, and persistence across page reload.
+ */
+export async function runStep29Issue73FrameNesting(pageSend) {
+  console.log('\n[E2E Step 29] Testing Issue #73 Frame Drag-In, Nesting, Recursive Fold & Reload...');
+
+  // Create Shape FIRST, then Outer Frame, Inner Frame, and Diagram (reverse creation order!)
+  const ids = await evalExpr(pageSend, `
+    (() => {
+      const store = window.__CREATIVE_NEURO_STORE__.getState();
+      const pageId = store.addPage('Issue 73 Frame Nesting');
+      store.setActivePage(pageId);
+      store.setViewport(pageId, { x: 0, y: 0, zoom: 1 });
+
+      // 1. Shape created BEFORE Frames
+      const shapeId = store.addNode({
+        type: 'shape',
+        position: { x: 80, y: 100 },
+        width: 120,
+        height: 60,
+        data: { label: 'Dragged Shape', layoutMode: 'manual' },
+      });
+
+      // 2. Outer Frame created AFTER Shape
+      const outerId = store.addNode({
+        type: 'frame',
+        position: { x: 350, y: 80 },
+        width: 560,
+        height: 440,
+        data: { title: 'Outer Frame', layoutMode: 'manual' },
+      });
+
+      // 3. Inner Frame outside Outer Frame initially
+      const innerId = store.addNode({
+        type: 'frame',
+        position: { x: 60, y: 240 },
+        width: 240,
+        height: 180,
+        data: { title: 'Inner Frame', layoutMode: 'manual' },
+      });
+
+      // 4. Diagram outside Outer Frame initially
+      const diagramId = store.addNode({
+        type: 'diagram',
+        position: { x: 60, y: 460 },
+        width: 220,
+        height: 140,
+        data: { title: 'Dragged Diagram', layoutMode: 'manual' },
+      });
+
+      return { pageId, shapeId, outerId, innerId, diagramId };
+    })()
+  `);
+  await sleep(300);
+  await evalExpr(pageSend, `document.querySelector("[data-testid='canvas-fit-view']")?.click()`);
+  await sleep(400);
+
+  const getRect = async (nodeId) =>
+    evalExpr(pageSend, `
+      (() => {
+        const el = document.querySelector('.react-flow__node[data-id="${nodeId}"]');
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return { left: r.left, top: r.top, width: r.width, height: r.height, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+      })()
+    `);
+
+  // Drag Inner Frame (by its header bar) into Outer Frame (left side of Outer Frame)
+  const innerHeaderRect = await evalExpr(pageSend, `
+    (() => {
+      const el = document.querySelector('.react-flow__node[data-id="${ids.innerId}"] [data-testid="frame-header-bar"]');
+      if (!el) return null;
+      const r = el.getBoundingClientRect();
+      return { cx: r.right - 40, cy: r.top + r.height / 2 };
+    })()
+  `);
+  const outerRect1 = await getRect(ids.outerId);
+  if (!innerHeaderRect || !outerRect1) throw new Error('Missing initial Frame rects');
+
+  await dragMouse(pageSend, {
+    startX: innerHeaderRect.cx,
+    startY: innerHeaderRect.cy,
+    endX: outerRect1.left + 160,
+    endY: outerRect1.top + 90,
+    steps: 10,
+  });
+  await sleep(250);
+
+  // Drag Shape into Inner Frame
+  const shapeRect1 = await getRect(ids.shapeId);
+  const innerRect2 = await getRect(ids.innerId);
+  if (!shapeRect1 || !innerRect2) throw new Error('Missing shape/inner rects after first drag');
+
+  await dragMouse(pageSend, {
+    startX: shapeRect1.cx,
+    startY: shapeRect1.cy,
+    endX: innerRect2.cx,
+    endY: innerRect2.cy + 15,
+    steps: 10,
+  });
+  await sleep(250);
+
+  // Drag Diagram into Outer Frame (right side of Outer Frame)
+  const diagRect1 = await getRect(ids.diagramId);
+  if (!diagRect1) throw new Error('Missing diagram rect');
+  await dragMouse(pageSend, {
+    startX: diagRect1.cx,
+    startY: diagRect1.cy,
+    endX: outerRect1.left + 420,
+    endY: outerRect1.top + 220,
+    steps: 10,
+  });
+  await sleep(250);
+
+  const afterDrag = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      const shape = s.nodes['${ids.shapeId}'];
+      const inner = s.nodes['${ids.innerId}'];
+      const outer = s.nodes['${ids.outerId}'];
+      const diag = s.nodes['${ids.diagramId}'];
+      const shapeEl = document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]');
+      const diagEl = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const shapeR = shapeEl ? shapeEl.getBoundingClientRect() : null;
+      const diagR = diagEl ? diagEl.getBoundingClientRect() : null;
+      const topAtShape = shapeR ? document.elementFromPoint(shapeR.left + shapeR.width / 2, shapeR.top + shapeR.height / 2) : null;
+      return {
+        shapeParent: shape?.parentId,
+        innerParent: inner?.parentId,
+        diagParent: diag?.parentId,
+        innerPos: inner?.position,
+        outerPos: outer?.position,
+        outerZ: outer?.zIndex ?? 0,
+        innerZ: inner?.zIndex ?? 0,
+        shapeZ: shape?.zIndex ?? 0,
+        diagZ: diag?.zIndex ?? 0,
+        shapeRect: shapeR ? { left: shapeR.left, top: shapeR.top } : null,
+        diagRect: diagR ? { left: diagR.left, top: diagR.top } : null,
+        shapeNotOccluded: Boolean(shapeEl && topAtShape && (shapeEl === topAtShape || shapeEl.contains(topAtShape))),
+      };
+    })()
+  `);
+
+  if (
+    afterDrag.shapeParent !== ids.innerId ||
+    afterDrag.innerParent !== ids.outerId ||
+    afterDrag.diagParent !== ids.outerId ||
+    !(afterDrag.innerZ > afterDrag.outerZ) ||
+    !(afterDrag.shapeZ > afterDrag.innerZ) ||
+    !(afterDrag.diagZ > afterDrag.outerZ) ||
+    !afterDrag.shapeNotOccluded
+  ) {
+    throw new Error(`Frame drag-in containment/Z-order check failed: ${JSON.stringify(afterDrag)}`);
+  }
+
+  // Test Recursive Fold & Unfold on Outer Frame
+  await evalExpr(pageSend, `window.__CREATIVE_NEURO_STORE__.getState().toggleFrameCollapse('${ids.outerId}')`);
+  await sleep(200);
+  const foldedDom = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      return {
+        outerCollapsed: s.nodes['${ids.outerId}']?.data?.collapsed,
+        innerHidden: s.nodes['${ids.innerId}']?.hidden,
+        shapeHidden: s.nodes['${ids.shapeId}']?.hidden,
+        diagHidden: s.nodes['${ids.diagramId}']?.hidden,
+        shapeDomCount: document.querySelectorAll('.react-flow__node[data-id="${ids.shapeId}"]').length,
+      };
+    })()
+  `);
+  if (!foldedDom.outerCollapsed || !foldedDom.innerHidden || !foldedDom.shapeHidden || !foldedDom.diagHidden) {
+    throw new Error(`Recursive fold failed: ${JSON.stringify(foldedDom)}`);
+  }
+
+  await evalExpr(pageSend, `window.__CREATIVE_NEURO_STORE__.getState().toggleFrameCollapse('${ids.outerId}')`);
+  await sleep(200);
+  const unfoldedDom = await evalExpr(pageSend, `
+    (() => {
+      const shapeEl = document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]');
+      const diagEl = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const shapeR = shapeEl ? shapeEl.getBoundingClientRect() : null;
+      const diagR = diagEl ? diagEl.getBoundingClientRect() : null;
+      return {
+        shapeLeft: shapeR?.left,
+        shapeTop: shapeR?.top,
+        diagLeft: diagR?.left,
+        diagTop: diagR?.top,
+      };
+    })()
+  `);
+  if (
+    Math.abs((unfoldedDom.shapeLeft ?? 0) - afterDrag.shapeRect.left) > 5 ||
+    Math.abs((unfoldedDom.diagLeft ?? 0) - afterDrag.diagRect.left) > 5
+  ) {
+    throw new Error(`Unfold position mismatch: before=${JSON.stringify(afterDrag)} after=${JSON.stringify(unfoldedDom)}`);
+  }
+
+  // Wait for IndexedDB auto-save, then reload page and verify persistence & visibility
+  await sleep(600);
+  await pageSend('Page.reload', {});
+  for (let i = 0; i < 20; i++) {
+    await sleep(250);
+    const ready = await evalExpr(pageSend, `Boolean(window.__CREATIVE_NEURO_STORE__ && document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]'))`);
+    if (ready) break;
+  }
+
+  const afterReload = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      const shapeEl = document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]');
+      const diagEl = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const outerEl = document.querySelector('.react-flow__node[data-id="${ids.outerId}"]');
+      const shapeR = shapeEl ? shapeEl.getBoundingClientRect() : null;
+      const diagR = diagEl ? diagEl.getBoundingClientRect() : null;
+      const outerR = outerEl ? outerEl.getBoundingClientRect() : null;
+      const topAtShape = shapeR ? document.elementFromPoint(shapeR.left + shapeR.width / 2, shapeR.top + shapeR.height / 2) : null;
+      return {
+        shapeParent: s.nodes['${ids.shapeId}']?.parentId,
+        innerParent: s.nodes['${ids.innerId}']?.parentId,
+        diagParent: s.nodes['${ids.diagramId}']?.parentId,
+        shapeInsideOuterDom: Boolean(shapeR && outerR && shapeR.left >= outerR.left && shapeR.top >= outerR.top && shapeR.right <= outerR.right && shapeR.bottom <= outerR.bottom),
+        diagInsideOuterDom: Boolean(diagR && outerR && diagR.left >= outerR.left && diagR.top >= outerR.top && diagR.right <= outerR.right && diagR.bottom <= outerR.bottom),
+        shapeNotOccluded: Boolean(shapeEl && topAtShape && (shapeEl === topAtShape || shapeEl.contains(topAtShape))),
+      };
+    })()
+  `);
+
+  if (
+    afterReload.shapeParent !== ids.innerId ||
+    afterReload.innerParent !== ids.outerId ||
+    afterReload.diagParent !== ids.outerId ||
+    !afterReload.shapeInsideOuterDom ||
+    !afterReload.diagInsideOuterDom ||
+    !afterReload.shapeNotOccluded
+  ) {
+    throw new Error(`Post-reload Frame containment verification failed: ${JSON.stringify(afterReload)}`);
+  }
+
+  console.log(`  ✓ Issue #73 Frame Nesting E2E verified (nested Shape & Diagram visible, Z-Order elevated, Fold/Unfold & Reload preserved)`);
+}
+
+/**
+ * Step 29: Issue #72 — TextNode 4-edge dual-layer (+) Connector handles parity with ShapeNode.
+ */
+export async function runStep29TextNodeHandlesParity(pageSend) {
+  console.log('\n[E2E Step 29] Testing TextNode 4-edge (+) Connector handles parity...');
+
+  const setup = await evalExpr(pageSend, `
+    (async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const store = window.__CREATIVE_NEURO_STORE__.getState();
+      const pId = store.addPage('TextNode Handles Parity Page');
+      store.setActivePage(pId);
+      await sleep(150);
+
+      const t1 = store.addNode({
+        type: 'text',
+        position: { x: 250, y: 260 },
+        width: 160,
+        height: 40,
+        data: { label: 'Source Text' },
+      });
+      const s1 = store.addNode({
+        type: 'shape',
+        position: { x: 600, y: 250 },
+        width: 160,
+        height: 60,
+        data: { label: 'Target Shape' },
+      });
+      await sleep(150);
+      document.querySelector("[data-testid='canvas-fit-view']")?.click();
+      await sleep(600);
+
+      const tEl = document.querySelector(".react-flow__node[data-id='" + t1 + "']");
+      const sEl = document.querySelector(".react-flow__node[data-id='" + s1 + "']");
+      const tr = tEl.getBoundingClientRect();
+      const targetHandles = Array.from(tEl.querySelectorAll('.react-flow__handle.target'));
+      const sourceHandles = Array.from(tEl.querySelectorAll('.react-flow__handle.source'));
+      const restOpacities = sourceHandles.map((h) => getComputedStyle(h).opacity);
+      const plusSvgCount = sourceHandles.filter((h) => Boolean(h.querySelector('svg'))).length;
+
+      const rightSrc = tEl.querySelector(".react-flow__handle.source[data-handleid='right']")?.getBoundingClientRect();
+      const bottomSrc = tEl.querySelector(".react-flow__handle.source[data-handleid='bottom']")?.getBoundingClientRect();
+      const leftTgt = sEl.querySelector(".react-flow__handle.target[data-handleid='left']")?.getBoundingClientRect();
+
+      return {
+        t1,
+        s1,
+        targetCount: targetHandles.length,
+        sourceCount: sourceHandles.length,
+        plusSvgCount,
+        restOpacities,
+        tCenter: { x: tr.left + tr.width / 2, y: tr.top + tr.height / 2 },
+        rightSrc: rightSrc ? { x: rightSrc.left + rightSrc.width / 2, y: rightSrc.top + rightSrc.height / 2 } : null,
+        bottomSrc: bottomSrc ? { x: bottomSrc.left + bottomSrc.width / 2, y: bottomSrc.top + bottomSrc.height / 2 } : null,
+        leftTgt: leftTgt ? { x: leftTgt.left + leftTgt.width / 2, y: leftTgt.top + leftTgt.height / 2 } : null,
+      };
+    })()
+  `);
+
+  if (setup.targetCount !== 4 || setup.sourceCount !== 4 || setup.plusSvgCount !== 4) {
+    throw new Error(`Expected 4 target + 4 '+' source handles on TextNode, got ${JSON.stringify(setup)}`);
+  }
+  if (setup.restOpacities.some((op) => Number(op) !== 0)) {
+    throw new Error(`Expected TextNode '+' handles hidden at rest, got ${JSON.stringify(setup.restOpacities)}`);
+  }
+
+  // Hover TextNode to reveal all 4 '+' handles
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: Math.round(setup.tCenter.x),
+    y: Math.round(setup.tCenter.y),
+    button: 'none',
+    buttons: 0,
+  });
+  await sleep(250);
+
+  const hoverState = await evalExpr(pageSend, `
+    (() => {
+      const tEl = document.querySelector(".react-flow__node[data-id='${setup.t1}']");
+      const sourceHandles = Array.from(tEl.querySelectorAll('.react-flow__handle.source'));
+      return {
+        opacities: sourceHandles.map((h) => getComputedStyle(h).opacity),
+      };
+    })()
+  `);
+  if (hoverState.opacities.some((op) => Number(op) < 0.9)) {
+    throw new Error(`Expected all 4 TextNode '+' handles revealed on hover, got ${JSON.stringify(hoverState)}`);
+  }
+
+  // Drag from TextNode right '+' handle to ShapeNode left target handle
+  await dragMouse(pageSend, {
+    startX: setup.rightSrc.x,
+    startY: setup.rightSrc.y,
+    endX: setup.leftTgt.x,
+    endY: setup.leftTgt.y,
+    button: 'left',
+    steps: 12,
+  });
+  await sleep(250);
+
+  const afterDragConnect = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      const page = s.pages[s.activePageId];
+      const edges = page.edgeIds.map((id) => s.edges[id]).filter(Boolean);
+      const edge = edges.find((e) => e.source === '${setup.t1}' && e.target === '${setup.s1}');
+      return { connectedId: edge?.id || null, sourceHandle: edge?.sourceHandle, targetHandle: edge?.targetHandle };
+    })()
+  `);
+  if (!afterDragConnect.connectedId) {
+    throw new Error(`Dragging from TextNode '+' handle did not create Connector: ${JSON.stringify(afterDragConnect)}`);
+  }
+
+  // Click bottom '+' handle to spawn a connected directional node
+  await pageSend('Input.dispatchMouseEvent', {
+    type: 'mouseMoved',
+    x: Math.round(setup.tCenter.x),
+    y: Math.round(setup.tCenter.y),
+    button: 'none',
+    buttons: 0,
+  });
+  await sleep(150);
+  await clickAt(pageSend, setup.bottomSrc.x, setup.bottomSrc.y);
+  await sleep(250);
+
+  const afterQuickAdd = await evalExpr(pageSend, `
+    (() => {
+      const s = window.__CREATIVE_NEURO_STORE__.getState();
+      const page = s.pages[s.activePageId];
+      const edges = page.edgeIds.map((id) => s.edges[id]).filter(Boolean);
+      const spawnEdge = edges.find((e) => e.source === '${setup.t1}' && e.sourceHandle === 'bottom');
+      const spawnedNode = spawnEdge ? s.nodes[spawnEdge.target] : null;
+      return {
+        nodeCount: page.nodeIds.length,
+        spawnEdgeId: spawnEdge?.id || null,
+        spawnedType: spawnedNode?.type || null,
+      };
+    })()
+  `);
+  if (!afterQuickAdd.spawnEdgeId || afterQuickAdd.spawnedType !== 'shape' || afterQuickAdd.nodeCount !== 3) {
+    throw new Error(`Clicking TextNode '+' handle did not spawn directional Shape node: ${JSON.stringify(afterQuickAdd)}`);
+  }
+
+  console.log('  ✓ TextNode 4-edge (+) handles (hidden at rest, hover reveal, drag-to-connect, click-to-spawn) verified');
 }

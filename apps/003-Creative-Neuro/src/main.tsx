@@ -5,6 +5,12 @@ import App from './App';
 
 // Global error telemetry to terminal
 window.addEventListener('error', (event) => {
+  if (
+    event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+    event.message === 'ResizeObserver loop limit exceeded'
+  ) {
+    return;
+  }
   const errObj = {
     message: event.message,
     filename: event.filename,
@@ -14,11 +20,11 @@ window.addEventListener('error', (event) => {
   };
   console.error('[UNCAUGHT ERROR]:', errObj);
   try {
-    fetch('/api/log-error', {
+    void fetch('/api/log-error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(errObj),
-    });
+    }).catch(() => {});
   } catch {}
 });
 
@@ -29,11 +35,11 @@ window.addEventListener('unhandledrejection', (event) => {
   };
   console.error('[UNHANDLED REJECTION]:', errObj);
   try {
-    fetch('/api/log-error', {
+    void fetch('/api/log-error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(errObj),
-    });
+    }).catch(() => {});
   } catch {}
 });
 

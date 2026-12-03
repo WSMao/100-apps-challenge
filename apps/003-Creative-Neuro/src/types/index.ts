@@ -66,6 +66,7 @@ export type ShapeType =
  */
 export type NeuroNodeType =
   | 'shape'
+  | 'line'
   | 'text'
   | 'frame'
   | 'diagram'
@@ -80,6 +81,7 @@ export type NeuroNodeType =
 export type ToolMode =
   | 'select'
   | 'shape'
+  | 'line'
   | 'text'
   | 'connect'
   | 'draw'
@@ -139,15 +141,20 @@ export interface MindMapSummary {
   style?: NodeStyle;
 }
 
+export interface MindMapBoundaryTitleStyle {
+  backgroundColor?: string;
+  color?: string;
+  fontSize?: number;
+  textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
+}
+
 export interface MindMapBoundary {
   id: string;
   parentId: string | null;
   siblingIds: string[];
   title?: string;
-  titleStyle?: {
-    backgroundColor?: string;
-    color?: string;
-  };
+  titleStyle?: MindMapBoundaryTitleStyle;
   style?: NodeStyle;
 }
 
@@ -188,6 +195,10 @@ export interface ProjectSummary {
 // 3. Styling & Presentation Types
 // ============================================================================
 
+export type VerticalAlign = 'top' | 'middle' | 'bottom';
+export type ImageCaptionPosition = 'top' | 'bottom';
+export type ImageCaptionOverflow = 'truncate' | 'wrap' | 'visible';
+
 export interface NodeStyle {
   backgroundColor?: string;
   borderColor?: string;
@@ -197,8 +208,13 @@ export interface NodeStyle {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
   strokeDasharray?: string;
+  rotation?: number;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  arrowSize?: number;
 }
 
 export interface EdgeStyle {
@@ -227,7 +243,12 @@ export interface NeuroNodeData {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
+  rotation?: number;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  arrowSize?: number;
 
   // Diagram Node & Standalone MindMap properties (Mermaid DSL & MindMap Object)
   mermaidCode?: string;
@@ -275,6 +296,9 @@ export interface NeuroNodeData {
   naturalWidth?: number;
   naturalHeight?: number;
   objectFit?: 'contain' | 'cover' | 'fill';
+  caption?: string;
+  captionPosition?: ImageCaptionPosition;
+  captionOverflow?: ImageCaptionOverflow;
 
   // Algorithmic flags
   isUnplaced?: boolean;
@@ -282,8 +306,31 @@ export interface NeuroNodeData {
   [key: string]: unknown;
 }
 
+export interface PerimeterAnchor {
+  side: 'top' | 'right' | 'bottom' | 'left';
+  /** Normalized position along the side in [0, 1] (0.5 = center). */
+  offset: number;
+}
+
+export interface ConnectorGeometry {
+  /** Intermediate waypoints in flow coordinates for 'straight' (Line) connectors. */
+  waypoints?: Point[];
+  /** Pixel offset for the middle segment of 'smoothstep' (Step) connectors. */
+  stepOffset?: number;
+  /** Custom intermediate orthogonal corner points for multi-segment 'smoothstep' connectors. */
+  stepPoints?: Point[];
+  /** Custom cubic bezier control points in flow coordinates for 'bezier' (Curve) connectors. */
+  controlPoint1?: Point;
+  controlPoint2?: Point;
+}
+
+export type ConnectorLabelPlacement = 'on-line' | 'above' | 'below';
+
 export interface NeuroEdgeData {
   label?: string;
+  labelT?: number;
+  labelPlacement?: ConnectorLabelPlacement;
+  labelStyle?: NodeStyle;
   edgeKind?: MindMapEdgeKind;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
   routingType?: EdgeRoutingType;
@@ -294,6 +341,9 @@ export interface NeuroEdgeData {
   animated?: boolean;
   jumpArc?: boolean;
   jumpPoints?: Point[];
+  sourceAnchor?: PerimeterAnchor;
+  targetAnchor?: PerimeterAnchor;
+  geometry?: ConnectorGeometry;
   [key: string]: unknown;
 }
 

@@ -48,12 +48,14 @@
 7. [ ] As a 思考工作者, I want 透過「Import Page」讀取其他 `.neuro.json` 專案檔，並勾選要匯入的一個或多個 Page（含節點、連線與 Asset）加入目前專案, so that 我能靈活複用其他專案的既有頁面。
 
 #### 三、物件與多媒體 (Canvas Objects & Media)
-1. [x] As a 畫布使用者, I want 透過左側工具列切換並建立多樣化 `Canvas Object`（Shape、Text、Image、Freehand、Frame、Diagram）, so that 我能在同一張無限畫布上混合使用各種視覺元素。
-2. [ ] As a 畫布編輯者, I want 所有物件均採用一致的 8 向縮放把手（按住 `Shift` 等比例縮放）與 4 邊「+」連接點設計（除非有額外聲明）, so that 我能以統一的操作手感自由調整物件尺寸並建立連線。
+1. [x] As a 畫布使用者, I want 透過左側工具列切換並建立多樣化 `Canvas Object`（Shape、Line、Text、Image、Freehand、Frame、Diagram）, so that 我能在同一張無限畫布上混合使用各種視覺元素。
+2. [x] As a 畫布編輯者, I want 所有物件均採用一致的 8 向縮放把手（按住 `Shift` 等比例縮放）與 4 邊「+」連接點設計（除非有額外聲明）, so that 我能以統一的操作手感自由調整物件尺寸並建立連線。
 3. [x] As a 畫布使用者, I want 透過拖拉檔案或匯入按鈕將圖片加入畫布成為 `Image` 物件（運行時二進位存於 IndexedDB Asset 表，匯出 `.neuro.json` 時轉為內嵌 Data URL；外部連結亦可存為 URL），並支援調整大小、使用 `Connector` 連接，以及透過右鍵選單的 `Replace With File` / `Replace With URL` 更換圖片, so that 我能在思考白板中自然整合截圖與視覺參考資料。
 4. [x] As a 畫布使用者, I want 在手繪模式（`Freehand Draw`）繪製具擬真筆壓感的手繪塗鴉, so that 我能像在實體白板上一樣快速草繪與標註。
-5. [ ] As a 畫布筆記使用者, I want 文字物件（Text）預設無實體背景色（`transparent`）與無邊框，僅在選取或懸停時保留細緻高亮外框, so that 純文字標註能自然融入白板背景。
+5. [x] As a 畫布筆記使用者, I want 文字物件（Text）預設無實體背景色（`transparent`）與無邊框，僅在選取或懸停時保留細緻高亮外框, so that 純文字標註能自然融入白板背景。
 6. [ ] As a 畫布使用者, I want 在 `Image` 物件上方或下方雙擊輸入同寬標題（支援靠左、置中、靠右對齊，以及截斷隱藏、自動換行或不截斷顯示）, so that 我能為圖片加上清楚的圖說標註。
+7. [ ] As a 畫布編輯者, I want `Text` 物件的四邊採用與 `Shape`、`Frame` 一致的雙層重疊「+」號四向 `Connector` 連結點（平時隱藏、Hover 顯示 `+` 號、中心精確對齊邊框交點並支援拖曳拉線與點擊快速衍生）, so that 所有 `Canvas Object` 的連線操作手感與視覺完全統一。
+8. [ ] As a 畫布使用者, I want 透過獨立的 `Line` 一級工具（快捷鍵 `L`）建立純粹 1D 線段物件（無文字輸入、點選線段任一處皆可選中、端點延伸 `Shift` 鎖定方向、旋轉 `Shift` 鎖定 `0/30/45/60/90°`、支援線段顏色／線寬／線種與同 `Connector` 款式頭尾箭頭）, so that 我能高效率繪製精確的獨立線段與箭頭標註。
 
 #### 四、連線與對齊 (Connectors & Alignment)
 1. [x] As a 流程圖繪製者, I want 在 `Connector` 模式下點選既有連線進行調整（包含拖曳尾端或起點重新指向其他物件），並支援依序點擊兩個物件自動挑選最近端點進行連續連接（按 `Esc` 取消）, so that 我能靈活建立與修正物件關係。
@@ -63,25 +65,29 @@
 5. [x] As a 畫布編輯者, I want 拖移或縮放物件時在目前螢幕顯示範圍內向四個方向優先對齊最近物件的上中下／左中右邊緣與中心線，且同時對齊多條線時全部顯示參考線（放開滑鼠維持所見即所得不偏移），並可按住 `⌘` 暫時關閉自動對齊功能, so that 手動排版時能一目瞭然物件關係並精準對齊。
 6. [ ] As a 流程圖繪製者, I want 雙擊 `Connector` 新增依附文字（可沿線拖曳且不超出連線範圍、支援完整文字樣式與線上／線下／線中遮罩位置）, so that 我能為每條連線加上清晰不遮擋的說明標籤。
 7. [ ] As a 流程圖繪製者, I want 針對 `Line`、`Step`、`Curve` 三種 `Connector` 進行細部幾何與段長調整，並支援將端點附著於物件周圍任意位置（不限預設四個連接點）, so that 我能精細控制複雜圖表的走線與對位。
+8. [ ] As a 流程圖繪製者, I want 在 `Connector` 工具模式下按快捷鍵 `C` 依 `Step → Line → Curve → Step` 順序輪詢切換線型（同步更新工具列圖示並顯示短暫線型提示），且在 `Connector` 模式下右鍵點擊 `Page` 畫布空白處時於 Context Menu 最上方主區塊顯示 `Connector` 子選單（點擊僅切換線型並關閉選單，不影響既有物件上的右鍵選單）, so that 我不需移動游標到左側工具列即可高速切換連線類型。
 
 #### 五、工具列與 MindMap 模式 (Tools & MindMap Mode)
 1. [ ] As a 畫布使用者, I want 選取工具（V）提供物件類別過濾選單（形狀、連線、文字、圖片、容器、圖表）搭配全選／取消全選按鈕與過濾提示圓點，且所有工具列彈出選單在點擊外部區域時自動收起, so that 在複雜畫布上能只選取特定類型的物件而不被誤觸干擾。
 2. [x] As a 心智圖發想者, I want `MindMap` 預設採透明背景與隱藏外框（僅在 Hover、選取、編輯或 Focus 時顯示淡淡外框；若設定自訂背景／外框 Style 則固定顯示），且在 Focus Mode 內支援物件自由縮放、`Tab` 新增子節點、`Enter` 新增兄弟節點、`Arrow` 方向鍵選取切換與 `⌘ + Arrow` 微調, so that MindMap 能自然融入 `Page` 並具備與 `Page` 一致的操作手感。
-3. [ ] As a 心智圖發想者, I want 從工具列建立獨立的 `MindMap` 物件（預設含一個 `Main` 中心節點），並可拖曳外框獨立調整顯示區域大小而不縮放內部元素, so that 我能自由決定 MindMap 在 Page 上的佔位範圍。
-4. [ ] As a 心智圖發想者, I want 在 `MindMap` 範圍內透過滑鼠側滾輪獨立縮放內部內容、點擊 `Fit` 按鈕一鍵縮放至符合外框，並在內容超出外框時透過滑鼠右鍵拖移（`Reading Mode` 下亦支援左鍵拖移）、垂直滾輪或 `⇧ + 垂直滾輪` 水平捲動（遵循「滑鼠所在元件優先」原則）, so that 我能流暢檢視任意大小的 MindMap 而不影響 Page 視野。
-5. [ ] As a 心智圖閱讀者, I want 在 Page 上將 `MindMap` Toggle 切換為 `Reading Mode`（僅可縮放與捲動，禁止修改內容）或 `Editing Mode`（Direct Editing，可於 Page 上使用內部工具列編輯並同時看見 Page 其他物件）, so that 我能安全瀏覽或就地編修心智圖。
-6. [ ] As a 心智圖發想者, I want 在選中 `MindMap` 外框本身時連按兩次 `Enter`（或點擊 Focus 按鈕）進入 `Focus Editing` 獨立專注視圖（隱藏 Page 其他物件並僅顯示 MindMap 可用工具），並於 Focus 內連按兩次 `Esc` 退出, so that 我能無干擾地專注建構大型心智圖。
-7. [ ] As a 心智圖發想者, I want 在 `MindMap` 內部使用 `Text`、`Shape`、`Image`、`Connector`、巢狀 `MindMap` 與 `Diagram` 工具建立節點與內容（操作邏輯與 Page 一致；已選中節點時點擊 `Text`、`Shape`、`Image` 工具直接加為該節點之子節點，未選中時於畫布空白處放置）, so that 心智圖能承載多媒體與複合圖表結構。
-8. [ ] As a 心智圖編輯者, I want 在 `Editing Mode`（Direct Editing 與 Focus Editing）下於空白處左鍵拖曳拉出矩形選取框，並以「碰到即選中（Intersection）」規則選取相交的內部節點及兩端皆選中的自由 `Connector`（按住 `⇧` 可累加選取）, so that 我能快速多選節點進行批次操作或建立 `Summary`／`Boundary`。
-9. [ ] As a 心智圖發想者, I want 區分受 Layout 控制的單向父子連線 **`Branch`** 與自由連接任意節點的 **`Connector`**，拖動 Parent 時所有後代同步移動，並於懸停 Parent 前方時顯示收合／展開按鈕（遞迴隱藏或恢復所有子孫節點）, so that 階層結構保持整潔且能按需折疊細節。
-10. [ ] As a 心智圖發想者, I want 提供預設開啟的 `Auto Layout` Toggle，並可透過右鍵 Context Menu 為任意節點個別設定 5 種排列方向（預設 `Left to Right`、`Right to Left`、`Top to Bottom`、`Bottom to Top`、`Radial`），且新增子節點預設繼承 Parent 的 Layout 方向, so that 心智圖能兼具自動均衡排版與局部方向彈性。
-11. [ ] As a 心智圖發想者, I want 拖曳節點時即時預覽結構變化，支援將節點拖離成為獨立 `Floating Node`、拖入其他 Parent 底下更換歸屬、或與同層 Child 交換位置，並可於拖回原位或按 `Esc` 時取消並恢復原狀, so that 我能直覺重組心智圖架構且不怕誤操作。
-12. [ ] As a 心智圖發想者, I want 在 `MindMap` 空白處雙擊左鍵建立 `Floating Node`（作為獨立中心節點發展子樹），並支援透過右鍵選單指定其中一個中心節點為 **`Main`**（正中心）及觸發「回到正中心」定位並選中它, so that 一張心智圖能同時承載多個發散主題且不會迷失主軸。
-13. [ ] As a 心智圖發想者, I want 為 `MindMap` 設定多層級 Theme（第 1 層、第 2 層、第 3+ 層的節點外框與背景顏色），使新增各類型節點時自動套用對應層級樣式並仍允許個別覆寫, so that 不同層級的資訊具備清晰一致的視覺層次。
-14. [ ] As a 心智圖發想者, I want 選取單一節點或同樹體系內任意 2 個以上節點（自動回推至共同 Siblings 階層）建立 **`Summary`** 現代極簡方括號彙總（隨內部節點收合／展開自適應涵蓋範圍），並可點選後透過方向性雙邊把手拖拉擴大／縮小涵蓋範圍，且編輯、刪除或拖入任意節點作為 `Summary Node`（可繼續向下展開子節點）, so that 我能靈活將平行或跨層分支收斂成共同結論並隨時微調範圍。
-15. [ ] As a 心智圖發想者, I want 選取單一節點或同樹體系內任意 2 個以上節點（自動回推至共同 Siblings 階層）建立獨立 **`Boundary`** 方框物件框選節點與後代（隨收合／移動自適應調整，預設虛線外框與透明背景），支援拖拉方向性雙邊把手調整涵蓋範圍、雙擊外框添加說明標題、自訂外框／背景 Style 及使用 `Connector` 連接, so that 我能在心智圖中劃分語意區塊並隨時微調涵蓋範圍與跨區關聯。
-16. [ ] As a 心智圖發想者, I want 在 Focus Mode 左側 Toggle 開啟 Mermaid 編輯區並點擊 `Import` 匯入檔案（格式錯誤時報錯並詢問是否僅顯示原始碼而不渲染），且透過上方 Checkbox 啟用雙向同步（遇到非心智圖支援物件時自動忽略而不刪除）, so that 我能安全結合文字語法與視覺化白板創作。
-17. [ ] As a 心智圖編輯者, I want 在 `MindMap` 內多選節點時透過 `Floating Action Bar` 執行靠左、水平置中、靠右、靠上、垂直置中、靠下對齊，以及 3 顆以上節點的水平均分與垂直均分（`Auto Layout: ON` 時僅在不打破樹狀排版原則下調整獨立 `Floating Node` 與其子樹；`Auto Layout: OFF` 時可自由對齊所有未鎖定節點）, so that 我能快速整理自由節點與手動版面的視覺對齊。
+3. [x] As a 心智圖發想者, I want 從工具列建立獨立的 `MindMap` 物件（預設含一個 `Main` 中心節點），並可拖曳外框獨立調整顯示區域大小而不縮放內部元素, so that 我能自由決定 MindMap 在 Page 上的佔位範圍。
+4. [x] As a 心智圖發想者, I want 在 `MindMap` 範圍內透過滑鼠側滾輪獨立縮放內部內容、點擊 `Fit` 按鈕一鍵縮放至符合外框，並在內容超出外框時透過滑鼠右鍵拖移（`Reading Mode` 下亦支援左鍵拖移）、垂直滾輪或 `⇧ + 垂直滾輪` 水平捲動（遵循「滑鼠所在元件優先」原則）, so that 我能流暢檢視任意大小的 MindMap 而不影響 Page 視野。
+5. [x] As a 心智圖閱讀者, I want 在 Page 上將 `MindMap` Toggle 切換為 `Reading Mode`（僅可縮放與捲動，禁止修改內容）或 `Editing Mode`（Direct Editing，可於 Page 上使用內部工具列編輯並同時看見 Page 其他物件）, so that 我能安全瀏覽或就地編修心智圖。
+6. [x] As a 心智圖發想者, I want 在選中 `MindMap` 外框本身時連按兩次 `Enter`（或點擊 Focus 按鈕）進入 `Focus Editing` 獨立專注視圖（隱藏 Page 其他物件並僅顯示 MindMap 可用工具），並於 Focus 內連按兩次 `Esc` 退出, so that 我能無干擾地專注建構大型心智圖。
+7. [x] As a 心智圖發想者, I want 在 `MindMap` 內部使用 `Text`、`Shape`、`Image`、`Connector`、巢狀 `MindMap` 與 `Diagram` 工具建立節點與內容（操作邏輯與 Page 一致；已選中節點時點擊 `Text`、`Shape`、`Image` 工具直接加為該節點之子節點，未選中時於畫布空白處放置）, so that 心智圖能承載多媒體與複合圖表結構。
+8. [x] As a 心智圖編輯者, I want 在 `Editing Mode`（Direct Editing 與 Focus Editing）下於空白處左鍵拖曳拉出矩形選取框，並以「碰到即選中（Intersection）」規則選取相交的內部節點及兩端皆選中的自由 `Connector`（按住 `⇧` 可累加選取）, so that 我能快速多選節點進行批次操作或建立 `Summary`／`Boundary`。
+9. [x] As a 心智圖發想者, I want 區分受 Layout 控制的單向父子連線 **`Branch`** 與自由連接任意節點的 **`Connector`**，拖動 Parent 時所有後代同步移動，並於懸停 Parent 前方時顯示收合／展開按鈕（遞迴隱藏或恢復所有子孫節點）, so that 階層結構保持整潔且能按需折疊細節。
+10. [x] As a 心智圖發想者, I want 提供預設開啟的 `Auto Layout` Toggle，並可透過右鍵 Context Menu 為任意節點個別設定 5 種排列方向（預設 `Left to Right`、`Right to Left`、`Top to Bottom`、`Bottom to Top`、`Radial`），且新增子節點預設繼承 Parent 的 Layout 方向, so that 心智圖能兼具自動均衡排版與局部方向彈性。
+11. [x] As a 心智圖發想者, I want 拖曳節點時即時預覽結構變化，支援將節點拖離成為獨立 `Floating Node`、拖入其他 Parent 底下更換歸屬、或與同層 Child 交換位置，並可於拖回原位或按 `Esc` 時取消並恢復原狀, so tha
+12. [x] t 我能直覺重組心智圖架構且不怕誤操作。
+13. [x] As a 心智圖發想者, I want 在 `MindMap` 空白處雙擊左鍵建立 `Floating Node`（作為獨立中心節點發展子樹），並支援透過右鍵選單指定其中一個中心節點為 **`Main`**（正中心）及觸發「回到正中心」定位並選中它, so that 一張心智圖能同時承載多個發散主題且不會迷失主軸。
+14. [x] As a 心智圖發想者, I want 為 `MindMap` 設定多層級 Theme（第 1 層、第 2 層、第 3+ 層的節點外框與背景顏色），使新增各類型節點時自動套用對應層級樣式並仍允許個別覆寫, so that 不同層級的資訊具備清晰一致的視覺層次。
+15. [x] As a 心智圖發想者, I want 選取單一節點或同樹體系內任意 2 個以上節點（自動回推至共同 Siblings 階層）建立 **`Summary`** 現代極簡方括號彙總（隨內部節點收合／展開自適應涵蓋範圍），並可點選後透過方向性雙邊把手拖拉擴大／縮小涵蓋範圍，且編輯、刪除或拖入任意節點作為 `Summary Node`（可繼續向下展開子節點）, so that 我能靈活將平行或跨層分支收斂成共同結論並隨時微調範圍。
+16. [x] As a 心智圖發想者, I want 選取單一節點或同樹體系內任意 2 個以上節點（自動回推至共同 Siblings 階層）建立獨立 **`Boundary`** 方框物件框選節點與後代（隨收合／移動自適應調整，預設虛線外框與透明背景），支援拖拉方向性雙邊把手調整涵蓋範圍、雙擊外框添加說明標題、自訂外框／背景 Style 及使用 `Connector` 連接, so that 我能在心智圖中劃分語意區塊並隨時微調涵蓋範圍與跨區關聯。
+17. [x] As a 心智圖發想者, I want 在 Focus Mode 左側 Toggle 開啟 Mermaid 編輯區並點擊 `Import` 匯入檔案（格式錯誤時報錯並詢問是否僅顯示原始碼而不渲染），且透過上方 Checkbox 啟用雙向同步（遇到非心智圖支援物件時自動忽略而不刪除）, so that 我能安全結合文字語法與視覺化白板創作。
+18. [x] As a 心智圖編輯者, I want 在 `MindMap` 內多選節點時透過 `Floating Action Bar` 執行靠左、水平置中、靠右、靠上、垂直置中、靠下對齊，以及 3 顆以上節點的水平均分與垂直均分（`Auto Layout: ON` 時僅在不打破樹狀排版原則下調整獨立 `Floating Node` 與其子樹；`Auto Layout: OFF` 時可自由對齊所有未鎖定節點）, so that 我能快速整理自由節點與手動版面的視覺對齊。
+19. [ ] As a 畫布使用者, I want 在 `Page` 工具列上將滑鼠 Hover 到 `Shape` 按鈕時即自動展開 `Shape` 子選單、移除每個子項目右側的 `+` 新增按鈕（點擊子項目即切換預設形狀並保持在 `Shape` 模式），且在按下 `R` 切換至 `Shape` 工具後右鍵點擊 `Page` 畫布空白處時於 Context Menu 最上方主區塊顯示 `Shape` 子選單（點擊僅切換形狀並關閉選單）, so that 我能不中斷繪圖視線地快速選用各種形狀。
+20. [ ] As a 心智圖發想者, I want 在 `MindMap` 編輯模式下（未選取內部節點或僅選取 `MindMap` 外框時）支援與 `Page` 一致的完整工具快捷鍵（`V` / `R` / `T` / `C` / `I` / `D` / `M`，單選內部節點時維持既有直接打字編輯），於 `MindMap` `Connector` 模式下按 `C` 輪詢切換 `Step → Line → Curve`，且於 `MindMap` 右鍵 Context Menu 中 Hover 至具備子選單的工具（`Shape` / `Connector`）時自動展開其子選單, so that `MindMap` 內部與 `Page` 具備一致的高效率鍵鼠操作體驗。
 
 #### 六、佈局、群組與容器 (Layout, Logical Group & Frame)
 1. [x] As a 畫布編輯者, I want 每個物件只保留一個 `Lock` 屬性（取代原本的 `auto-elk` / `manual` / `fixed` 三態標籤）；當 `Lock = true` 時，物件完全鎖定不可被滑鼠移動且不受 `Auto Layout` 影響，並可透過快速選單上的鎖頭圖示一鍵切換鎖定／解鎖, so that 我不用費心理解三態模式就能精準保護固定位置的元素。
@@ -89,6 +95,7 @@
 3. [x] As a 架構圖繪製者, I want 每個 `Diagram` 內部擁有獨立的佈局控制區：提供 **Auto Layout** 按鈕（One-shot 單次排版）與 **Continuous** 核取方塊（勾選後只要手動調整就自動依新位置持續平衡重排），且僅作用於該 `Diagram` 內部物件, so that 每個圖表區塊都能獨立決定要手動調整還是持續自動平衡。
 4. [x] As a 畫布編輯者, I want 使用 `⌘G` 切換選取物件的「群組（`Logical Group`）」或「取消群組」；Hover 群組任一元件時預覽群組外框，單擊即全選並可立即整組拖曳移動，雙擊內部元件則進入群組內單獨編輯模式（保留群組外框，可單擊切換操作群組內物件，點選群組外或按 `Esc` 退出），未選中時預設無背景色但可設定群組框的外框與背景色 Style，且群組不可收合, so that 我能彈性綁定多個既有關聯物件並兼顧整組移動與組內細調。
 5. [x] As a 畫布編輯者, I want 建立 `Frame` 容器並在 `Page` 中規劃獨立區塊（亮色預設白色背景）：僅點選／拖曳標題列時選中或移動 `Frame`（非標題列區域與一般畫布同樣可點選與框選物件，選中 `Frame` 時不遮擋內部物件），移動 `Frame` 時內部物件隨同移動，縮放 `Frame` 時自動收納或釋出物件，刪除 `Frame` 時僅移除容器並保留內容（右鍵選單另提供 `Delete with Content` 連同內容刪除），並支援收合（Fold）與四向連接點, so that 我能先劃分功能區塊並無阻礙地編輯內部元素。
+6. [ ] As a 畫布編輯者, I want 將任意 `Canvas Object`（含 `Diagram` 與巢狀 `Frame`，並禁止拖入自身或子孫 `Frame` 造成循環）拖曳進 `Frame` 時維持正確的父子拓撲順序與遞增 `Z-Order`（不再因相對座標誤判或背景遮罩而消失），且外層 `Frame` 收合（Fold）時遞迴隱藏所有子孫物件並在展開時保留內層 `Frame` 各自的收合狀態, so that 多層容器收納與組織架構圖時穩定可靠。
 
 #### 七、介面、樣式與 Z-Order (UI Layout, Style & Z-Order)
 1. [ ] As a 畫布使用者, I want 畫布右下角放置縮放與全螢幕控制列（放大、縮小、Fit View / 全螢幕），左下角放置狀態與快捷鍵提示清單, so that 視窗操作符合直覺且不遮擋主畫布。
@@ -97,6 +104,7 @@
 4. [x] As a 畫布編輯者, I want 單選物件（Shape / Text / Image / Frame / Diagram / Group / Connector）時於上方顯示橫向快速選單，多選時於包圍外框上方僅顯示單一集中式快速選單並強制置於絕對最頂層（`z-[99999]`）, so that 快捷設定永遠完整可視、絕不被畫布元素遮擋。
 5. [ ] As a 畫布編輯者, I want 透過快速選單調整物件的 `Style`（包含：**物件背景色**、**文字顏色**、**線條顏色**、**線條粗度**，以及形狀切換、字級、對齊與透明度）, so that 我能清晰區分不同層級與類型的視覺元素。
 6. [x] As a 畫布編輯者, I want 透過快速選單調整物件的 **`Z-Order`**（移至頂層、移至底層、上移一層、下移一層）, so that 重疊物件的前後遮罩順序符合預期。
+7. [ ] As a 畫布編輯者, I want 在所有具備文字或標題的區域（`Text`、`Shape`、`Frame` 標題、`MindMap` 標題與內部節點／`Boundary`／`Summary`、`Diagram` 標題與內部節點，並作為共用文字樣式契約供 `Image` 圖說與 `Connector` 依附文字沿用）皆能透過統一的 `Floating Action Bar` 調整文字 **大小**（`S / M / L / XL` 預設按鈕搭配 `- / +` 微調或數值輸入，約 `10~72px`）、**顏色**（保留預設文字色票並附帶自訂色碼 Color Picker）與 **6 向對齊**（水平左／中／右 × 垂直上／中／下，標題列於標題區域高度內對齊）, so that 全系統所有文字排版皆具備一致且完整的視覺控制能力。
 
 #### 八、復原與重做保證 (Undo / Redo Reliability & Atomicity)
 1. [x] As a 畫布編輯者, I want 按 `Tab` / `Enter` 產生節點與連線、拖曳移動位移、批次刪除（`Delete` / `Backspace`）與橡皮擦手勢皆視為單一原子交易, so that 按一次 `⌘Z` 就能完整復原，按 `⌘⇧Z` 也能一併重做。
@@ -104,7 +112,7 @@
 3. [x] As a 多專案使用者, I want 新建、切換或匯入專案時自動清空歷史紀錄, so that 不同專案的歷史狀態絕不互相污染。
 
 #### 九、Diagram 與雙向同步 / 匯出 (Diagrams, Mermaid Sync & Export)
-1. [ ] As a 架構圖繪製者, I want `Diagram` 支援畫布內嵌模式（直接點擊內部物件編輯移動）與全螢幕雙欄專注模式（雙擊或點擊 Focus Mode 展開左側 CodeMirror 6 編輯器與右側專屬畫布）, so that 我能自由切換全局瀏覽與專注編修。
+1. [x] As a 架構圖繪製者, I want `Diagram` 支援畫布內嵌模式（直接點擊內部物件編輯移動）與全螢幕雙欄專注模式（雙擊或點擊 Focus Mode 展開左側 CodeMirror 6 編輯器與右側專屬畫布）, so that 我能自由切換全局瀏覽與專注編修。
 2. [x] As a 架構圖繪製者, I want Mermaid 語法僅在 `Diagram` 內部作為結構化定義語言使用，修改左側 Mermaid 語法時透過 Node ID 對帳與右側圖形雙向同步並保留既有位置與 `Lock` 狀態, so that 程式碼與視覺微調能無損並存。
 
 ---
@@ -145,6 +153,14 @@
 - **Page Tab 生命週期與資產儲存（詳見 ADR-0003）**：
   - `Page` 新增隱藏狀態（`isOpenInTabs` 或對應視圖清單），關閉 Tab 僅隱藏、刪除 Page 才真正移除。
   - 專案匯入/匯出統一採 `.neuro.json`；圖片二進位運行時存於 IndexedDB 獨立 Asset 表，匯出 `.neuro.json` 時轉為內嵌 Data URL。
+- **統一文字 `Style` 契約與元件對齊一致性**：
+  - 在 `NodeStyle` 與節點／容器資料契約中補齊垂直對齊屬性（`verticalAlign`: `'top' | 'middle' | 'bottom'`），並與 `fontSize`、`color`、`textAlign` 共同作為全系統（`Page` 物件、`Frame`/`MindMap`/`Diagram` 標題與內部節點、`Boundary`、`Summary`）共用的文字排版介面；`Page` 與 `MindMap` 的 `Floating Action Bar` 需提供對等的字級微調（`S/M/L/XL` + `-/+` 或數值輸入）、預設色票 + 自訂色碼選擇器及 6 向對齊控制。
+  - `Text` 物件的四邊 `Connector` 連結點統一共用與 `Shape`/`Frame` 相同的雙層重疊 `+` 號連結點元件與中心邊框交點定位。
+- **多層 `Frame` 巢狀收納與拓撲渲染順序**：
+  - 畫布節點輸出層必須對 `Frame` 與其後代進行父先於子（Parent-before-Child）的拓撲排序，並確保子孫節點（含 `Diagram` 與巢狀 `Frame`）的 `Z-Order` 嚴格高於父層 `Frame`，同時防止循環父子指派；外層 `Frame` 收合（Fold）時遞迴隱藏後代並保留內層 `Frame` 獨立收合狀態。
+- **工具列 Hover 與情境式右鍵子選單 / `C` 輪詢**：
+  - `Page` 工具列的 `Shape` 按鈕改採 Hover 展開子選單並移除子項 `+` 按鈕；全域與 `MindMap` 快捷鍵分派器對齊 `V / R / T / C / I / D / M` 工具切換，並在 `connect` 模式下支援重複按 `C` 依 `Step → Line → Curve → Step` 輪詢切換且附帶狀態提示。
+  - 畫布右鍵 Context Menu 在 `Page` 空白處依目前作用工具（`Shape` / `Connector`）於最上方主區塊插入對應子選單；`MindMap` 右鍵 Context Menu 則支援 Hover 展開 `Shape` / `Connector` 工具子選單。
 
 ---
 
@@ -154,8 +170,8 @@
 - **分層測試策略**：
   1. **核心演算法純函數測試（Engine Tests）**：驗證 Mermaid AST 對帳、ELK 佈局、MindMap 對稱平衡演算法、AABB 碰撞避障、`Lock` 排除邏輯、畫布級 `Line Jump` 幾何與物件對齊吸附計算。
   2. **領域契約與狀態機測試（Domain Tests）**：驗證 Store 切片、Page 關閉隱藏 vs 確認刪除、Zundo 原子交易與歷史隔離、`.neuro.json` 與 Asset Store 匯出/匯入 round-trip、`Logical Group` 切換與 `Frame` 收納/Fold 狀態。
-  3. **元件與整合測試（Vitest）**：驗證快速選單（Style / Z-Order / Lock / Group / Alignment）、Page 管理清單與工具列互動。
-  4. **真實瀏覽器端對端測試（Headless Chrome CDP E2E）**：驗證右鍵拖移、左鍵完整框選、物件拖拉縮放、圖片拖入匯入、MindMap Floating 拖曳歸隊、`Continuous` 自動平衡、對齊參考線與絕對頂層選單可視性，確保 Console 零錯誤。
+  3. **元件與整合測試（Vitest）**：驗證快速選單（Style / 字級 / 6 向對齊 / Z-Order / Lock / Group / Alignment）、工具列 `Shape` Hover 子選單與無 `+` 按鈕、快捷鍵 `C` 輪詢切換、`R` / `C` 工具模式下的右鍵 Context Menu、`MindMap` 工具快捷鍵與 Hover 子選單、Page 管理清單互動。
+  4. **真實瀏覽器端對端測試（Headless Chrome CDP E2E）**：驗證右鍵拖移、左鍵完整框選、物件（含 `Diagram` 與巢狀 `Frame`）拖入 `Frame` 不消失與遞迴 Fold 行為、`Text` 物件四邊 `+` 連結點位置與拉線、圖片拖入匯入、MindMap Floating 拖曳歸隊、`Continuous` 自動平衡、對齊參考線與絕對頂層選單可視性，確保 Console 零錯誤。
 
 ---
 

@@ -88,6 +88,7 @@ export interface ProjectState {
   hoveredGroupId: string | null;
   editingGroupId: string | null;
   editingNodeId: string | null;
+  editingEdgeId: string | null;
   editingInitialValue: string | null;
   isDragging: boolean;
   isResizing: boolean;
@@ -98,6 +99,7 @@ export interface ProjectState {
   lastDirection: SpawnDirection;
   connectorSourceNodeId: string | null;
   defaultEdgeRoutingType: EdgeRoutingType;
+  toolFeedback: { message: string; routingType?: EdgeRoutingType; timestamp: number; x?: number; y?: number } | null;
   availableProjects: ProjectSummary[];
   selectionFilter: SelectionFilter;
   lastCreatedNodeType: NeuroNodeType;
@@ -115,6 +117,11 @@ export interface ProjectActions {
     boards?: Record<string, Board>
   ) => void;
   addPage: (name?: string) => string;
+  importPages: (
+    pagesToAdd: Page[],
+    nodesToAdd: Record<string, NeuroNode>,
+    edgesToAdd: Record<string, NeuroEdge>
+  ) => void;
   setActivePage: (pageId: string) => void;
   addNode: (
     node: Omit<Partial<NeuroNode>, 'data'> & {
@@ -153,13 +160,31 @@ export interface ProjectActions {
   hidePage: (pageId: string) => void;
   reopenPage: (pageId: string, activate?: boolean) => void;
   updatePageTitle: (pageId: string, title: string) => void;
+  reorderPageTabs: (sourcePageId: string, targetPageId: string) => void;
+  duplicatePage: (pageId: string) => string | null;
+  pastePagePayload: (
+    payload: import('../../utils/pageClipboard.ts').PageClipboardPayload,
+    options?: {
+      insertAfterPageId?: string;
+      database?: import('../../db/index.ts').CreativeNeuroDB;
+    }
+  ) => Promise<string | null>;
+  movePageToProject: (
+    pageId: string,
+    targetProjectId: string,
+    database?: import('../../db/index.ts').CreativeNeuroDB
+  ) => Promise<boolean>;
   setPageLineJump: (enabled: boolean, pageId?: string) => void;
   togglePageLineJump: (pageId?: string) => void;
   setViewport: (pageId: string, viewport: Viewport) => void;
   setToolMode: (mode: ToolMode) => void;
+  setToolFeedback: (
+    feedback: { message: string; routingType?: EdgeRoutingType; timestamp: number } | null
+  ) => void;
   setSelectedNodes: (ids: string[]) => void;
   setSelectedEdges: (ids: string[]) => void;
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
+  setEditingEdgeId: (id: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
   setFocusedMindMapId: (id: string | null, path?: string[]) => void;
   setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => void;
@@ -276,7 +301,7 @@ export interface ProjectActions {
     boundaryId: string,
     patch: {
       title?: string;
-      titleStyle?: { backgroundColor?: string; color?: string };
+      titleStyle?: import('../../types/index.ts').MindMapBoundaryTitleStyle;
       style?: Partial<NodeStyle>;
     }
   ) => void;

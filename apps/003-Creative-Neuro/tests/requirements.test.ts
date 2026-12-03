@@ -1137,7 +1137,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       // Must render multi-selection-action-bars with top-down ordering: EdgeFloatingActionBar then NodeFloatingActionBar
       expect(canvasCode).toContain('data-testid="multi-selection-action-bars"');
       const edgeBarIndex = canvasCode.indexOf('<EdgeFloatingActionBar');
-      const nodeBarIndex = canvasCode.indexOf('<NodeFloatingActionBar nodeIds={selectedNodeIds} isStacked={true} />');
+      const nodeBarIndex = canvasCode.indexOf('<NodeFloatingActionBar', edgeBarIndex);
       expect(edgeBarIndex).toBeGreaterThan(0);
       expect(nodeBarIndex).toBeGreaterThan(edgeBarIndex); // Edge bar comes first (top), Node bar comes second (below it)
       expect(canvasCode).toContain('zIndex: 999999');

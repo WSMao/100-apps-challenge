@@ -45,6 +45,7 @@ import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
 export interface ToolbarProps {
   activeShapeType?: ShapeType;
   onShapeTypeChange?: (shape: ShapeType) => void;
+  initialOpenMenu?: 'shape' | 'connect' | 'select';
   className?: string;
 }
 
@@ -55,9 +56,10 @@ interface ToolItemConfig {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const TOOL_ITEMS: ToolItemConfig[] = [
+export const TOOL_ITEMS: ToolItemConfig[] = [
   { mode: 'select', label: 'Select & Move', shortcut: 'V', icon: MousePointer2 },
   { mode: 'shape', label: 'Shape Node', shortcut: 'R', icon: Square },
+  { mode: 'line', label: 'Line', shortcut: 'L', icon: Minus },
   { mode: 'text', label: 'Text Block', shortcut: 'T', icon: Type },
   { mode: 'connect', label: 'Connector Line', shortcut: 'C', icon: Spline },
   { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
@@ -130,6 +132,7 @@ const FILTER_ITEMS: { key: keyof SelectionFilter; label: string; icon: React.Com
 export const Toolbar: React.FC<ToolbarProps> = ({
   activeShapeType: controlledShape,
   onShapeTypeChange,
+  initialOpenMenu,
   className = '',
 }) => {
   const toolMode = useProjectStore((s) => s.toolMode);
@@ -140,6 +143,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const isDark = themeMode === 'dark';
   const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
   const setDefaultEdgeRoutingType = useProjectStore((s) => s.setDefaultEdgeRoutingType);
+  const lastCreatedShapeType = useProjectStore((s) => s.lastCreatedShapeType || 'rounded');
   const selectionFilter = useProjectStore((s) => s.selectionFilter);
   const toggleSelectionFilterItem = useProjectStore((s) => s.toggleSelectionFilterItem);
   const resetSelectionFilter = useProjectStore((s) => s.resetSelectionFilter);
@@ -147,11 +151,69 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   const toolbarRef = useRef<HTMLElement | null>(null);
   const imageFileInputRef = useRef<HTMLInputElement | null>(null);
+  const shapeCloseTimerRef = useRef<number | null>(null);
+  const connectorCloseTimerRef = useRef<number | null>(null);
 
-  const [internalShape, setInternalShape] = useState<ShapeType>('rounded');
-  const [showShapeMenu, setShowShapeMenu] = useState<boolean>(false);
-  const [showConnectorMenu, setShowConnectorMenu] = useState<boolean>(false);
-  const [showSelectFilterMenu, setShowSelectFilterMenu] = useState<boolean>(false);
+  const [showShapeMenu, setShowShapeMenu] = useState<boolean>(initialOpenMenu === 'shape');
+  const [showConnectorMenu, setShowConnectorMenu] = useState<boolean>(initialOpenMenu === 'connect');
+  const [showSelectFilterMenu, setShowSelectFilterMenu] = useState<boolean>(initialOpenMenu === 'select');
+
+  useEffect(() => {
+    return () => {
+      if (shapeCloseTimerRef.current !== null) {
+        window.clearTimeout(shapeCloseTimerRef.current);
+      }
+      if (connectorCloseTimerRef.current !== null) {
+        window.clearTimeout(connectorCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearShapeCloseTimer = () => {
+    if (shapeCloseTimerRef.current !== null) {
+      window.clearTimeout(shapeCloseTimerRef.current);
+      shapeCloseTimerRef.current = null;
+    }
+  };
+
+  const clearConnectorCloseTimer = () => {
+    if (connectorCloseTimerRef.current !== null) {
+      window.clearTimeout(connectorCloseTimerRef.current);
+      connectorCloseTimerRef.current = null;
+    }
+  };
+
+  const openShapeMenuOnHover = () => {
+    clearShapeCloseTimer();
+    clearConnectorCloseTimer();
+    setShowShapeMenu(true);
+    setShowConnectorMenu(false);
+    setShowSelectFilterMenu(false);
+  };
+
+  const scheduleCloseShapeMenu = () => {
+    clearShapeCloseTimer();
+    shapeCloseTimerRef.current = window.setTimeout(() => {
+      setShowShapeMenu(false);
+      shapeCloseTimerRef.current = null;
+    }, 180);
+  };
+
+  const openConnectorMenuOnHover = () => {
+    clearConnectorCloseTimer();
+    clearShapeCloseTimer();
+    setShowConnectorMenu(true);
+    setShowShapeMenu(false);
+    setShowSelectFilterMenu(false);
+  };
+
+  const scheduleCloseConnectorMenu = () => {
+    clearConnectorCloseTimer();
+    connectorCloseTimerRef.current = window.setTimeout(() => {
+      setShowConnectorMenu(false);
+      connectorCloseTimerRef.current = null;
+    }, 180);
+  };
 
   // Close all submenus when clicking outside of the toolbar
   useEffect(() => {
@@ -169,7 +231,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     return () => window.removeEventListener('mousedown', handleClickOutside);
   }, [showSelectFilterMenu, showShapeMenu, showConnectorMenu]);
 
-  const selectedShape = controlledShape ?? internalShape;
+  const selectedShape = controlledShape ?? lastCreatedShapeType;
   const isAnyFilterDisabled = Object.values(selectionFilter).some((v) => !v);
 
   const handleSelectTool = (mode: ToolMode) => {
@@ -179,18 +241,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       setShowShapeMenu(false);
       setShowConnectorMenu(false);
     } else if (mode === 'shape') {
-      setShowShapeMenu((prev) => !prev);
+      clearShapeCloseTimer();
+      setShowShapeMenu(true);
       setShowConnectorMenu(false);
       setShowSelectFilterMenu(false);
     } else if (mode === 'connect') {
       setShowConnectorMenu((prev) => !prev);
       setShowShapeMenu(false);
       setShowSelectFilterMenu(false);
-    } else if (mode === 'image') {
-      setShowShapeMenu(false);
-      setShowConnectorMenu(false);
-      setShowSelectFilterMenu(false);
-      imageFileInputRef.current?.click();
     } else {
       setShowShapeMenu(false);
       setShowConnectorMenu(false);
@@ -199,7 +257,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
 
   const handleSelectShape = (shape: ShapeType) => {
-    setInternalShape(shape);
     onShapeTypeChange?.(shape);
     useProjectStore.setState({
       lastCreatedNodeType: 'shape',
@@ -222,6 +279,25 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           label: `${targetShape.charAt(0).toUpperCase() + targetShape.slice(1)} Node`,
           shapeType: targetShape,
           locked: false,
+        },
+      });
+      setSelectedNodes([newId]);
+    } else if (mode === 'line') {
+      const newId = addNode({
+        type: 'line',
+        position: { x: 260 + offset, y: 200 + offset },
+        width: 160,
+        height: 32,
+        locked: false,
+        data: {
+          label: '',
+          locked: false,
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          rotation: 0,
+          arrowStart: false,
+          arrowEnd: false,
+          arrowSize: 10,
         },
       });
       setSelectedNodes([newId]);
@@ -315,6 +391,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             type="button"
             onClick={() => handleSelectTool(mode)}
             onDoubleClick={() => handleQuickSpawnNode(mode)}
+            onMouseEnter={
+              mode === 'shape'
+                ? openShapeMenuOnHover
+                : mode === 'connect'
+                ? openConnectorMenuOnHover
+                : undefined
+            }
+            onMouseLeave={
+              mode === 'shape'
+                ? scheduleCloseShapeMenu
+                : mode === 'connect'
+                ? scheduleCloseConnectorMenu
+                : undefined
+            }
             title={buttonTitle}
             aria-label={`${label} (${shortcut})`}
             aria-pressed={isActive}
@@ -467,6 +557,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Floating Shape Sub-Selector Popover */}
       {showShapeMenu && (
         <div
+          onMouseEnter={openShapeMenuOnHover}
+          onMouseLeave={scheduleCloseShapeMenu}
           className={`absolute left-16 top-12 w-48 p-2 rounded-2xl shadow-2xl backdrop-blur-md space-y-1 z-30 border transition-all ${
             isDark
               ? 'bg-slate-900/95 border-slate-800 text-slate-100'
@@ -480,18 +572,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Shape Type
             </span>
-            <span className="text-[10px] text-indigo-500 font-medium">
-              {selectedShape}
-            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-0.5">
             {SHAPE_OPTIONS.map(({ shape, label, icon: ShapeIcon }) => {
               const isSelected = selectedShape === shape;
               return (
-                <div
+                <button
                   key={shape}
-                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
+                  type="button"
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
                     isSelected
                       ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 font-semibold'
                       : isDark
@@ -505,24 +595,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     <ShapeIcon className="w-3.5 h-3.5 text-indigo-500" />
                     <span>{label}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSelectShape(shape);
-                      handleQuickSpawnNode('shape', shape);
-                    }}
-                    title={`Insert ${label}`}
-                    className={`p-0.5 rounded cursor-pointer ${
-                      isDark
-                        ? 'hover:bg-indigo-500/30 text-slate-400 hover:text-white'
-                        : 'hover:bg-slate-200 text-slate-500 hover:text-slate-900'
-                    }`}
-                    data-testid={`insert-shape-${shape}`}
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
+                  {isSelected && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                  )}
+                </button>
               );
             })}
           </div>
@@ -532,6 +608,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Floating Connector Sub-Selector Popover (TL-05) */}
       {showConnectorMenu && (
         <div
+          onMouseEnter={openConnectorMenuOnHover}
+          onMouseLeave={scheduleCloseConnectorMenu}
           className={`absolute left-16 top-32 w-56 p-2 rounded-2xl shadow-2xl backdrop-blur-md space-y-1.5 z-30 border transition-all ${
             isDark
               ? 'bg-slate-900/95 border-slate-800 text-slate-100'
@@ -546,9 +624,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Connector Type
-            </span>
-            <span className="text-[10px] text-indigo-500 font-medium font-mono uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20">
-              {defaultEdgeRoutingType}
             </span>
           </div>
 

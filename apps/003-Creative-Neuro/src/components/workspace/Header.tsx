@@ -114,7 +114,7 @@ export const Header: React.FC<HeaderProps> = ({
         data-testid="workspace-header"
       >
         {/* Left: Brand Identity & Project Metadata */}
-        <div className="flex items-center gap-3.5 min-w-0 ml-11 sm:ml-12">
+        <div className="flex items-center gap-3.5 shrink-0 ml-11 sm:ml-12">
           <AppLogoMenu onOpenImport={onOpenImport} />
           <div className="min-w-0 flex items-center">
             <span
@@ -130,7 +130,7 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Center: Optional Embedded PageTabs or Custom Children */}
         {children ? (
-          <div className="flex items-center min-w-0">{children}</div>
+          <div className="flex items-center flex-1 min-w-0 justify-center">{children}</div>
         ) : showPageTabs ? (
           <PageTabs />
         ) : null}

@@ -73,6 +73,7 @@ function checkBalancedToken(token: string): {
     { open: '((', close: '))', shapeType: 'circle' },
     { open: '))', close: '((', shapeType: 'pill' },
     { open: '([', close: '])', shapeType: 'stadium' },
+    { open: '((', close: '))', shapeType: 'circle' },
     { open: '{{', close: '}}', shapeType: 'hexagon' },
     { open: '(', close: ')', shapeType: 'rounded' },
     { open: '[', close: ']', shapeType: 'rectangle' },

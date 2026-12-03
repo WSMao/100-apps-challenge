@@ -4,8 +4,58 @@
  */
 
 import type { TemporalState } from 'zundo';
-import type { Page, Viewport } from '../../types/index.ts';
+import type { Page, Viewport, NeuroNode, NeuroEdge } from '../../types/index.ts';
 import type { ProjectStore, StoreSet, StoreGet } from './types.ts';
+import {
+  clonePageGraph,
+  restorePageAssets,
+  serializePageForClipboard,
+  parsePageClipboardPayload,
+  type PageClipboardPayload,
+} from '../../utils/pageClipboard.ts';
+import { db, saveProjectToDb, type CreativeNeuroDB } from '../../db/index.ts';
+
+function insertClonedPage(
+  state: ProjectStore,
+  cloned: ReturnType<typeof clonePageGraph>,
+  targetBoardId: string,
+  insertAfterPageId?: string
+): void {
+  state.pages[cloned.page.id] = cloned.page;
+  Object.assign(state.nodes, cloned.nodes);
+  Object.assign(state.edges, cloned.edges);
+
+  const idx = insertAfterPageId ? state.project.pageIds.indexOf(insertAfterPageId) : -1;
+  const insertAt = idx >= 0 ? idx + 1 : state.project.pageIds.length;
+  state.project.pageIds.splice(insertAt, 0, cloned.page.id);
+
+  const now = Date.now();
+  state.project.pageIds.forEach((pid, orderIdx) => {
+    if (state.pages[pid]) {
+      state.pages[pid].order = orderIdx;
+    }
+  });
+
+  const board = state.boards[targetBoardId];
+  if (board && !board.pageIds.includes(cloned.page.id)) {
+    const bIdx = insertAfterPageId ? board.pageIds.indexOf(insertAfterPageId) : -1;
+    board.pageIds.splice(bIdx >= 0 ? bIdx + 1 : board.pageIds.length, 0, cloned.page.id);
+    board.activePageId = cloned.page.id;
+  }
+
+  state.activePageId = cloned.page.id;
+  state.project.activePageId = cloned.page.id;
+  state.selectedNodeIds = [];
+  state.selectedEdgeIds = [];
+  state.focusedDiagramId = null;
+  state.focusedMindMapId = null;
+  state.focusedMindMapPath = [];
+  state.activeMindMapSelection = null;
+  state.focusedNestedDiagramTarget = null;
+  state.editingNodeId = null;
+  state.editingInitialValue = null;
+  state.project.updatedAt = now;
+}
 
 export const createPageSlice = (
   set: StoreSet,
@@ -57,6 +107,59 @@ export const createPageSlice = (
     });
 
     return id;
+  },
+
+  importPages: (
+    pagesToAdd: Page[],
+    nodesToAdd: Record<string, NeuroNode>,
+    edgesToAdd: Record<string, NeuroEdge>
+  ) => {
+    if (pagesToAdd.length === 0) return;
+    set((state) => {
+      const boardId =
+        state.project.activeBoardId ||
+        Object.keys(state.boards)[0] ||
+        'board-1';
+      const board = state.boards[boardId];
+
+      Object.assign(state.nodes, nodesToAdd);
+      Object.assign(state.edges, edgesToAdd);
+
+      for (const page of pagesToAdd) {
+        const order = state.project.pageIds.length;
+        state.pages[page.id] = {
+          ...page,
+          projectId: state.project.id,
+          boardId,
+          order,
+          hidden: false,
+        };
+        if (!state.project.pageIds.includes(page.id)) {
+          state.project.pageIds.push(page.id);
+        }
+        if (board && !board.pageIds.includes(page.id)) {
+          board.pageIds.push(page.id);
+        }
+      }
+
+      const firstImportedId = pagesToAdd[0].id;
+      state.activePageId = firstImportedId;
+      state.project.activePageId = firstImportedId;
+      if (board) {
+        board.activePageId = firstImportedId;
+      }
+
+      state.selectedNodeIds = [];
+      state.selectedEdgeIds = [];
+      state.focusedDiagramId = null;
+      state.focusedMindMapId = null;
+      state.focusedMindMapPath = [];
+      state.activeMindMapSelection = null;
+      state.focusedNestedDiagramTarget = null;
+      state.editingNodeId = null;
+      state.editingInitialValue = null;
+      state.project.updatedAt = Date.now();
+    });
   },
 
   setActivePage: (pageId: string) => {
@@ -250,6 +353,190 @@ export const createPageSlice = (
         state.project.updatedAt = Date.now();
       }
     });
+  },
+
+  reorderPageTabs: (sourcePageId: string, targetPageId: string) => {
+    if (!sourcePageId || !targetPageId || sourcePageId === targetPageId) return;
+    const temporal = getTemporal?.();
+    temporal?.pause();
+    try {
+      set((state) => {
+        const ids = state.project.pageIds;
+        const fromIdx = ids.indexOf(sourcePageId);
+        const toIdx = ids.indexOf(targetPageId);
+        if (fromIdx === -1 || toIdx === -1) return;
+
+        const nextIds = [...ids];
+        const [moved] = nextIds.splice(fromIdx, 1);
+        nextIds.splice(toIdx, 0, moved);
+        state.project.pageIds = nextIds;
+
+        const now = Date.now();
+        nextIds.forEach((pid, index) => {
+          const p = state.pages[pid];
+          if (p) {
+            p.order = index;
+            p.updatedAt = now;
+          }
+        });
+
+        for (const board of Object.values(state.boards)) {
+          const bFrom = board.pageIds.indexOf(sourcePageId);
+          const bTo = board.pageIds.indexOf(targetPageId);
+          if (bFrom !== -1 && bTo !== -1) {
+            const nextBoardIds = [...board.pageIds];
+            const [bMoved] = nextBoardIds.splice(bFrom, 1);
+            nextBoardIds.splice(bTo, 0, bMoved);
+            board.pageIds = nextBoardIds;
+          }
+        }
+
+        state.project.updatedAt = now;
+      });
+    } finally {
+      temporal?.resume();
+    }
+  },
+
+  duplicatePage: (pageId: string): string | null => {
+    const current = get();
+    const sourcePage = current.pages[pageId];
+    if (!sourcePage) return null;
+
+    const sourceNodes = sourcePage.nodeIds
+      .map((id) => current.nodes[id])
+      .filter((n): n is NonNullable<typeof n> => Boolean(n));
+    const sourceEdges = sourcePage.edgeIds
+      .map((id) => current.edges[id])
+      .filter((e): e is NonNullable<typeof e> => Boolean(e));
+
+    const sourceTitle = sourcePage.title || sourcePage.name || 'Untitled Page';
+    const targetBoardId =
+      sourcePage.boardId ||
+      current.project.activeBoardId ||
+      Object.keys(current.boards)[0] ||
+      'board-1';
+
+    const cloned = clonePageGraph({
+      sourcePage,
+      sourceNodes,
+      sourceEdges,
+      targetProjectId: current.project.id,
+      targetBoardId,
+      titleOverride: `${sourceTitle} (Copy)`,
+    });
+
+    set((state) => {
+      insertClonedPage(state, cloned, targetBoardId, pageId);
+    });
+
+    return cloned.page.id;
+  },
+
+  pastePagePayload: async (
+    payload: PageClipboardPayload,
+    options?: { insertAfterPageId?: string; database?: CreativeNeuroDB }
+  ): Promise<string | null> => {
+    const current = get();
+    const database = options?.database ?? db;
+    const assetIdMap = await restorePageAssets(
+      payload.assets,
+      current.project.id,
+      database
+    );
+
+    const latest = get();
+    const targetBoardId =
+      latest.project.activeBoardId ||
+      Object.keys(latest.boards)[0] ||
+      'board-1';
+
+    const sourceNodes = Object.values(payload.nodes);
+    const sourceEdges = Object.values(payload.edges);
+    const cloned = clonePageGraph({
+      sourcePage: payload.page,
+      sourceNodes,
+      sourceEdges,
+      targetProjectId: latest.project.id,
+      targetBoardId,
+      assetIdMap,
+    });
+
+    set((state) => {
+      insertClonedPage(state, cloned, targetBoardId, options?.insertAfterPageId);
+    });
+
+    return cloned.page.id;
+  },
+
+  movePageToProject: async (
+    pageId: string,
+    targetProjectId: string,
+    database: CreativeNeuroDB = db
+  ): Promise<boolean> => {
+    const current = get();
+    if (
+      current.project.pageIds.length <= 1 ||
+      !current.pages[pageId] ||
+      !targetProjectId ||
+      targetProjectId === current.project.id
+    ) {
+      return false;
+    }
+
+    const targetRecord = await database.projects.get(targetProjectId);
+    if (!targetRecord) return false;
+
+    const serialized = await serializePageForClipboard(pageId, current, database);
+    if (!serialized) return false;
+    const payload = parsePageClipboardPayload(serialized);
+    if (!payload) return false;
+
+    const assetIdMap = await restorePageAssets(
+      payload.assets,
+      targetProjectId,
+      database
+    );
+
+    const targetBoardId =
+      targetRecord.activeBoardId ||
+      Object.keys(targetRecord.boards || {})[0] ||
+      'board-1';
+
+    const cloned = clonePageGraph({
+      sourcePage: payload.page,
+      sourceNodes: Object.values(payload.nodes),
+      sourceEdges: Object.values(payload.edges),
+      targetProjectId,
+      targetBoardId,
+      assetIdMap,
+    });
+
+    const now = Date.now();
+    targetRecord.pages = { ...(targetRecord.pages || {}), [cloned.page.id]: cloned.page };
+    targetRecord.nodes = { ...(targetRecord.nodes || {}), ...cloned.nodes };
+    targetRecord.edges = { ...(targetRecord.edges || {}), ...cloned.edges };
+    targetRecord.pageIds = [...(targetRecord.pageIds || []), cloned.page.id];
+    cloned.page.order = targetRecord.pageIds.length - 1;
+
+    if (targetRecord.boards?.[targetBoardId]) {
+      targetRecord.boards[targetBoardId].pageIds = [
+        ...(targetRecord.boards[targetBoardId].pageIds || []),
+        cloned.page.id,
+      ];
+    }
+    targetRecord.updatedAt = now;
+
+    await database.projects.put(targetRecord);
+
+    // Remove the moved page from the current project (preserving last-page guard)
+    get().deletePage(pageId);
+    await saveProjectToDb(get(), database);
+    if (database === db) {
+      await get().refreshAvailableProjects?.();
+    }
+
+    return true;
   },
 
   setPageLineJump: (enabled: boolean, pageId?: string) => {

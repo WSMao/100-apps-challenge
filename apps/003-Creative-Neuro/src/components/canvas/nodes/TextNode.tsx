@@ -10,12 +10,14 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import type { NodeProps } from '@xyflow/react';
 import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
-import { resolveNodeStyle } from './nodeStyleUtils.ts';
+import { ConnectorHandles } from './ConnectorHandles.tsx';
+import { quickAddDirectionalNode } from './ShapeNode.tsx';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   navigateSelectionDirectionally,
@@ -93,7 +95,7 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
   useEffect(() => {
     if (shouldRenderInput && textareaRef.current) {
       textareaRef.current.style.height = 'auto';
-      textareaRef.current.style.height = `${Math.max(36, textareaRef.current.scrollHeight)}px`;
+      textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`;
       if (isEditing) {
         if (document.activeElement !== textareaRef.current) {
           textareaRef.current.focus({ preventScroll: true });
@@ -123,20 +125,26 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
     }
   }, [id, text, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
 
-  const resolvedStyle = resolveNodeStyle(data, { fontSize: 14, textAlign: 'left' });
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 14,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  });
 
   return (
     <div
       style={{
         minWidth: 100,
         minHeight: H ? Math.max(32, H) : 32,
+        height: storeHeight || height ? Math.max(32, H) : undefined,
         width: W ? Math.max(100, W) : undefined,
         backgroundColor: data?.backgroundColor || 'transparent',
         borderColor: data?.borderColor || 'transparent',
         borderWidth: data?.borderWidth || 0,
         opacity: resolvedStyle.opacity,
+        justifyContent: verticalAlignToFlex(resolvedStyle.verticalAlign),
       }}
-      className={`relative group px-3 py-2 rounded-lg transition-all ${
+      className={`relative group flex flex-col px-3 py-2 rounded-lg transition-all ${
         isNodeSelected
           ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)]'
           : ''
@@ -166,9 +174,22 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
       />
 
       {shouldRenderInput ? (
-        <textarea
-          ref={textareaRef}
-          value={text}
+        <div
+          data-testid="text-node-input-container"
+          onClick={() => {
+            if (isEditing) {
+              textareaRef.current?.focus({ preventScroll: true });
+            }
+          }}
+          style={{ justifyContent: verticalAlignToFlex(resolvedStyle.verticalAlign) }}
+          className={`flex-1 w-full flex flex-col rounded transition-all ${
+            isEditing ? 'border border-indigo-500/70' : ''
+          }`}
+        >
+          <textarea
+            ref={textareaRef}
+            rows={1}
+            value={text}
           onChange={(e) => {
             setIsEditingLocal(true);
             if (!isEditingStore) {
@@ -319,12 +340,13 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
             fontWeight: data?.fontWeight || 'normal',
             textAlign: resolvedStyle.textAlign,
           }}
-          className={`w-full text-sm px-1.5 py-0.5 rounded outline-none resize-none overflow-hidden leading-relaxed bg-transparent transition-all ${
+          className={`w-full text-sm p-0 rounded outline-none resize-none overflow-hidden leading-relaxed bg-transparent transition-all ${
             isEditing
-              ? 'border border-indigo-500/70 pointer-events-auto caret-cyan-400 selection:bg-indigo-500/30'
+              ? 'pointer-events-auto caret-cyan-400 selection:bg-indigo-500/30'
               : 'border-none pointer-events-none caret-transparent select-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
           }`}
         />
+        </div>
       ) : (
         <p
           style={{
@@ -333,36 +355,15 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
             fontWeight: data?.fontWeight || 'normal',
             textAlign: resolvedStyle.textAlign,
           }}
-          className="whitespace-pre-wrap break-words leading-relaxed select-none"
+          className="w-full whitespace-pre-wrap break-words leading-relaxed select-none"
         >
           {text || 'Type text note...'}
         </p>
       )}
 
-      {/* Subtle 4-Way Connection Handles */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="top"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="right"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="bottom"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
-      />
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="left"
-        className="opacity-0 group-hover:opacity-100 !w-2 !h-2 !bg-indigo-400"
+      {/* Unified Dual-Layer 4-Direction (+) Connection Handles */}
+      <ConnectorHandles
+        onQuickAdd={(direction) => quickAddDirectionalNode(id, direction)}
       />
     </div>
   );

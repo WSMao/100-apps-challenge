@@ -28,6 +28,7 @@ export const initialState: ProjectState = {
   hoveredGroupId: null,
   editingGroupId: null,
   editingNodeId: null,
+  editingEdgeId: null,
   editingInitialValue: null,
   isDragging: false,
   isResizing: false,
@@ -37,6 +38,7 @@ export const initialState: ProjectState = {
   lastDirection: 'right',
   connectorSourceNodeId: null,
   defaultEdgeRoutingType: 'smoothstep',
+  toolFeedback: null,
   availableProjects: [
     {
       id: initialSeed.project.id,

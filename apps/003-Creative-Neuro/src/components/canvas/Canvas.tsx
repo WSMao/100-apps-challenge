@@ -59,8 +59,15 @@ import {
   constrainDeltaToDominantAxis,
 } from './hooks/useDragCoordinator.ts';
 import { useSelectionSync } from './hooks/useSelectionSync.ts';
+import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import {
+  createWheelGestureGuard,
+  handleReactFlowWheelEvent,
+  sharedWheelGestureOwner,
+} from '../../utils/canvasWheelViewport.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
+import LineNode from './nodes/LineNode.tsx';
 import TextNode from './nodes/TextNode.tsx';
 import FrameNode from './nodes/FrameNode.tsx';
 import DiagramNode from './nodes/DiagramNode.tsx';
@@ -79,6 +86,51 @@ import MindMapFocusModal from '../mindmap/MindMapFocusModal.tsx';
 import { ContextMenu } from './ContextMenu.tsx';
 import { NodeFloatingActionBar } from './NodeFloatingActionBar.tsx';
 import { EdgeFloatingActionBar } from './edges/EdgeFloatingActionBar.tsx';
+import { useDraggableFloatingBar } from './hooks/useDraggableFloatingBar.ts';
+
+const DraggableMultiSelectionBars: React.FC<{
+  selectionBounds: { x: number; y: number; width: number; height: number };
+  selectedEdgeIds: string[];
+  selectedNodeIds: string[];
+}> = ({ selectionBounds, selectedEdgeIds, selectedNodeIds }) => {
+  const canvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
+  const { isLocked, offsetFromAnchor, onDragHandleMouseDown } = useDraggableFloatingBar({
+    anchor: {
+      x: selectionBounds.x + selectionBounds.width / 2,
+      y: selectionBounds.y,
+    },
+    zoom: canvasZoom,
+  });
+
+  return (
+    <div
+      className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"
+      style={
+        isLocked
+          ? {
+              zIndex: 999999,
+              transform: `translate(${offsetFromAnchor.x}px, ${offsetFromAnchor.y}px)`,
+            }
+          : { zIndex: 999999 }
+      }
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      data-testid="multi-selection-action-bars"
+    >
+      {selectedEdgeIds.length > 0 && (
+        <EdgeFloatingActionBar
+          edgeIds={selectedEdgeIds}
+          onDragHandleMouseDown={onDragHandleMouseDown}
+        />
+      )}
+      <NodeFloatingActionBar
+        nodeIds={selectedNodeIds}
+        isStacked={true}
+        onDragHandleMouseDown={onDragHandleMouseDown}
+      />
+    </div>
+  );
+};
 import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
 import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
 
@@ -108,6 +160,7 @@ function getStableMeasured(id: string, width?: number, height?: number): { width
 // Custom Node & Edge Types Registration
 const nodeTypes: NodeTypes = {
   shape: ShapeNode,
+  line: LineNode,
   text: TextNode,
   frame: FrameNode,
   diagram: DiagramNode,
@@ -280,6 +333,31 @@ export function CanvasContent() {
       window.removeEventListener('blur', onBlur);
     };
   }, []);
+
+  useEffect(() => {
+    const el = canvasContainerRef.current;
+    if (!el) return;
+    const guard = createWheelGestureGuard();
+
+    const handleWheel = (e: WheelEvent) => {
+      const targetEl = e.target as HTMLElement | null;
+      const mindMapEl = targetEl?.closest?.('[data-mindmap-viewport="true"]') ?? null;
+      const owner = sharedWheelGestureOwner.resolve(e, mindMapEl, e.clientX, e.clientY);
+      if (owner !== 'page') {
+        return;
+      }
+
+      handleReactFlowWheelEvent(e, el, guard, getViewport, setViewport, {
+        minZoom: 0.1,
+        maxZoom: 2.5,
+      });
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener('wheel', handleWheel, { capture: true });
+    };
+  }, [getViewport, setViewport]);
 
   useEffect(() => {
     const handleEnsureVisible = (event: Event) => {
@@ -587,6 +665,22 @@ export function CanvasContent() {
     [toolMode, selectionFilter.edge, selectedEdgeIds, setSelectedEdges, setSelectedNodes]
   );
 
+  // Double-Click Edge to create/edit attached Connector Label
+  const handleEdgeDoubleClick = useCallback(
+    (event: React.MouseEvent, edge: Edge) => {
+      event.stopPropagation();
+      if (toolMode === 'select' || toolMode === 'connect') {
+        if (toolMode === 'connect') {
+          useProjectStore.getState().resetConnector();
+        }
+        setSelectedEdges([edge.id]);
+        setSelectedNodes([]);
+        useProjectStore.getState().setEditingEdgeId(edge.id);
+      }
+    },
+    [toolMode, setSelectedEdges, setSelectedNodes]
+  );
+
   const handleSelectionChange = useCallback(
     ({ nodes: selNodes, edges: selEdges }: OnSelectionChangeParams) => {
       const storeState = storeApi.getState();
@@ -816,9 +910,12 @@ export function CanvasContent() {
           primaryChange.position &&
           !(primaryNode.locked || primaryNode.data?.locked)
         ) {
-          const parent = primaryNode.parentId ? store.nodes[primaryNode.parentId] : null;
-          const absX = parent ? parent.position.x + primaryChange.position.x : primaryChange.position.x;
-          const absY = parent ? parent.position.y + primaryChange.position.y : primaryChange.position.y;
+          const primaryAbs = resolveAbsoluteNodePos(
+            { ...primaryNode, position: primaryChange.position },
+            store.nodes
+          );
+          const absX = primaryAbs.x;
+          const absY = primaryAbs.y;
           const w = primaryNode.width ?? primaryNode.measured?.width ?? 160;
           const h = primaryNode.height ?? primaryNode.measured?.height ?? 60;
 
@@ -827,11 +924,11 @@ export function CanvasContent() {
             if (draggedIds.has(nid)) continue;
             const n = store.nodes[nid];
             if (!n || n.hidden || n.type === 'freehand') continue;
-            const nParent = n.parentId ? store.nodes[n.parentId] : null;
+            const nAbs = resolveAbsoluteNodePos(n, store.nodes);
             otherRects.push({
               id: n.id,
-              x: nParent ? nParent.position.x + n.position.x : n.position.x,
-              y: nParent ? nParent.position.y + n.position.y : n.position.y,
+              x: nAbs.x,
+              y: nAbs.y,
               width: n.width ?? n.measured?.width ?? 160,
               height: n.height ?? n.measured?.height ?? 60,
             });
@@ -1116,33 +1213,6 @@ export function CanvasContent() {
       onDrop={handleCanvasDrop}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
-      onWheelCapture={(e) => {
-        const targetEl = e.target as HTMLElement | null;
-        if (targetEl?.closest?.('[data-mindmap-viewport="true"]')) {
-          return;
-        }
-        if (e.metaKey || e.ctrlKey) {
-          e.stopPropagation();
-          const vp = getViewport();
-          const factor = Math.exp(-e.deltaY * 0.002);
-          const nextZoom = Math.min(2.5, Math.max(0.1, vp.zoom * factor));
-          const rect = e.currentTarget.getBoundingClientRect();
-          const px = e.clientX - rect.left;
-          const py = e.clientY - rect.top;
-          const ratio = nextZoom / vp.zoom;
-          setViewport({
-            x: px - (px - vp.x) * ratio,
-            y: py - (py - vp.y) * ratio,
-            zoom: nextZoom,
-          });
-          return;
-        }
-        if (e.shiftKey && e.deltaX === 0 && e.deltaY !== 0) {
-          e.stopPropagation();
-          const vp = getViewport();
-          setViewport({ x: vp.x - e.deltaY * 0.5, y: vp.y, zoom: vp.zoom });
-        }
-      }}
     >
       <ReactFlow
         nodes={reactFlowNodes}
@@ -1166,6 +1236,7 @@ export function CanvasContent() {
         onNodeMouseEnter={handleNodeMouseEnter}
         onNodeMouseLeave={handleNodeMouseLeave}
         onEdgeClick={handleEdgeClick}
+        onEdgeDoubleClick={handleEdgeDoubleClick}
         onPaneContextMenu={handlePaneContextMenu}
         onNodeContextMenu={handleNodeContextMenu}
         onSelectionChange={handleSelectionChange}
@@ -1186,6 +1257,7 @@ export function CanvasContent() {
         // OP-02: Mouse wheel vertical scroll, Shift+wheel horizontal scroll
         panOnScroll={true}
         panOnScrollMode={PanOnScrollMode.Free}
+        panOnScrollSpeed={4}
         // OP-02: Cmd/Ctrl + wheel or side-wheel zooms in/out
         zoomOnScroll={false}
         zoomOnDoubleClick={false}
@@ -1277,21 +1349,11 @@ export function CanvasContent() {
               data-is-group={selectionBounds.isGroup ? 'true' : 'false'}
             >
               {/* Stacked Unified Floating Action Bars for Batch Multi-Selection */}
-              <div
-                className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"
-                style={{ zIndex: 999999 }}
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                data-testid="multi-selection-action-bars"
-              >
-                {/* 1. Top: Edge Floating Action Bar (連接線快速選單，由上而下排第一) */}
-                {selectedEdgeIds.length > 0 && (
-                  <EdgeFloatingActionBar edgeIds={selectedEdgeIds} />
-                )}
-
-                {/* 2. Below it: Node Floating Action Bar (節點快速選單，由上而下排第二) */}
-                <NodeFloatingActionBar nodeIds={selectedNodeIds} isStacked={true} />
-              </div>
+              <DraggableMultiSelectionBars
+                selectionBounds={selectionBounds}
+                selectedEdgeIds={selectedEdgeIds}
+                selectedNodeIds={selectedNodeIds}
+              />
             </div>
           </ViewportPortal>
         )}

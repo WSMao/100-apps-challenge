@@ -27,8 +27,16 @@ import {
   runStep22FreehandAndEraserUndo,
   runStep23ThemeAndLogoDropdown,
   runStep24DiagramInlineAndAtomicUndo,
+  runStep29Issue73FrameNesting,
+  runStep29TextNodeHandlesParity,
 } from './steps/phase1GapSteps.mjs';
 import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
+import { runStep29UnifiedTextStyleSuite } from './steps/unifiedTextStyleSteps.mjs';
+import { runStep30MindMapTextStyleSuite } from './steps/mindmapTextStyleSteps.mjs';
+import { runStep30ImportPageModalSuite } from './steps/importPageModalSteps.mjs';
+import { runStep30PageTabContextAndDndSuite } from './steps/pageTabContextDndSteps.mjs';
+import { runStep31ConnectorGeometrySuite } from './steps/connectorGeometrySteps.mjs';
+import { runStep31ConnectorLabelsSuite } from './steps/connectorLabelsSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -295,8 +303,15 @@ async function runE2EScenario() {
         (() => {
           const edgeEl = document.querySelector(".react-flow__edge.selected");
           if (!edgeEl) return { success: false, reason: "No selected edge found" };
-          const sourceHandle = edgeEl.querySelector(".react-flow__edge-endpoint-source");
-          const targetHandle = edgeEl.querySelector(".react-flow__edge-endpoint-target");
+          const edgeId = edgeEl.getAttribute("data-id") || "";
+          const sourceHandle =
+            edgeEl.querySelector(".react-flow__edge-endpoint-source") ||
+            (edgeId ? document.querySelector('[data-testid="edge-endpoint-source-' + edgeId + '"]') : null) ||
+            document.querySelector(".react-flow__edge-endpoint-source");
+          const targetHandle =
+            edgeEl.querySelector(".react-flow__edge-endpoint-target") ||
+            (edgeId ? document.querySelector('[data-testid="edge-endpoint-target-' + edgeId + '"]') : null) ||
+            document.querySelector(".react-flow__edge-endpoint-target");
           if (!sourceHandle || !targetHandle) {
             return {
               success: false,
@@ -305,10 +320,10 @@ async function runE2EScenario() {
               hasTarget: Boolean(targetHandle),
             };
           }
-          const sourceStroke = sourceHandle.getAttribute("stroke");
-          const targetStroke = targetHandle.getAttribute("stroke");
-          const sourceR = sourceHandle.getAttribute("r");
-          const targetR = targetHandle.getAttribute("r");
+          const sourceStroke = sourceHandle.getAttribute("stroke") || getComputedStyle(sourceHandle).borderColor;
+          const targetStroke = targetHandle.getAttribute("stroke") || getComputedStyle(targetHandle).borderColor;
+          const sourceR = sourceHandle.getAttribute("r") || getComputedStyle(sourceHandle).width;
+          const targetR = targetHandle.getAttribute("r") || getComputedStyle(targetHandle).width;
           return {
             success: true,
             sourceStroke,
@@ -432,6 +447,99 @@ async function runE2EScenario() {
     if (!fwdMarkerCheck.result?.result?.value?.hasForwardOnly) {
       throw new Error('Forward arrow marker check failed: expected only marker-end!');
     }
+
+    // 8d. Toggle single-direction arrow to Reversed, then back to Forward, and test Transparent Label BG
+    const flipAndLabelRes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const fwdBtn = document.querySelector("[data-testid='edge-arrow-forward']");
+          if (!fwdBtn) throw new Error("Missing edge-arrow-forward");
+          fwdBtn.click();
+          await sleep(250);
+          const edgeEl = document.querySelector(".react-flow__edge.selected") || document.querySelector(".react-flow__edge");
+          const pathEl = edgeEl?.querySelector("path.react-flow__edge-path");
+          const revStart = pathEl?.getAttribute("marker-start");
+          const revEnd = pathEl?.getAttribute("marker-end");
+          if (!revStart || revEnd) {
+            throw new Error("Single-arrow flip to reversed failed: start=" + revStart + ", end=" + revEnd);
+          }
+          // Flip back to Forward
+          fwdBtn.click();
+          await sleep(200);
+
+          // Test Transparent Label BG option
+          const styleBtn = document.querySelector("[data-testid='edge-label-style-btn']");
+          if (!styleBtn) throw new Error("Missing edge-label-style-btn");
+          styleBtn.click();
+          await sleep(150);
+          const transBtn = document.querySelector("[data-testid='edge-label-bg-transparent']");
+          if (!transBtn) throw new Error("Missing edge-label-bg-transparent");
+          transBtn.click();
+          await sleep(150);
+          const edgeId = edgeEl?.getAttribute("data-id");
+          const bgAfterTrans = window.__CREATIVE_NEURO_STORE__?.getState().edges[edgeId]?.data?.labelStyle?.backgroundColor;
+          if (bgAfterTrans !== 'transparent') {
+            throw new Error("Expected transparent label backgroundColor, got " + bgAfterTrans);
+          }
+          const autoBtn = document.querySelector("[data-testid='edge-label-bg-auto']");
+          autoBtn?.click();
+          styleBtn.click();
+          await sleep(150);
+          return { reversed: true, transparentBg: true };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (flipAndLabelRes.exceptionDetails) {
+      throw new Error(`PR #78 Edge flip/transparent BG E2E failed: ${JSON.stringify(flipAndLabelRes.exceptionDetails)}`);
+    }
+    console.log('  ✓ Single-arrow flip & Transparent Label BG verified:', JSON.stringify(flipAndLabelRes.result?.result?.value));
+
+    const barLockAndDragRes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const bar = document.querySelector("[data-testid='edge-floating-action-bar']");
+          const handle = bar?.querySelector("[data-testid='floating-bar-drag-handle']");
+          const labelToggle = document.querySelector("[data-testid='edge-label-placement-toggle']");
+          if (!bar || !handle || !labelToggle) throw new Error("Missing bar, drag handle, or labelToggle");
+          const beforeToggle = bar.getBoundingClientRect();
+          labelToggle.click();
+          await sleep(150);
+          const afterToggle = bar.getBoundingClientRect();
+          if (Math.abs(beforeToggle.top - afterToggle.top) > 1 || Math.abs(beforeToggle.left - afterToggle.left) > 1) {
+            throw new Error("EdgeFloatingActionBar moved when toggling label placement: " + JSON.stringify({ beforeToggle, afterToggle }));
+          }
+          // Cycle back to on-line
+          labelToggle.click();
+          await sleep(100);
+          labelToggle.click();
+          await sleep(100);
+
+          // Drag bar via handle
+          const hRect = handle.getBoundingClientRect();
+          const sx = hRect.left + hRect.width / 2;
+          const sy = hRect.top + hRect.height / 2;
+          handle.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true, button: 0, clientX: sx, clientY: sy }));
+          window.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, cancelable: true, clientX: sx + 80, clientY: sy - 40 }));
+          window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, cancelable: true, clientX: sx + 80, clientY: sy - 40 }));
+          await sleep(150);
+          const afterDrag = bar.getBoundingClientRect();
+          if (afterDrag.left - afterToggle.left < 50) {
+            throw new Error("Expected EdgeFloatingActionBar to move right on drag: " + JSON.stringify({ afterToggle, afterDrag }));
+          }
+          return { stableOnLabelToggle: true, draggedDx: Math.round(afterDrag.left - afterToggle.left) };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (barLockAndDragRes.exceptionDetails) {
+      throw new Error(`Floating bar drag/lock E2E failed: ${JSON.stringify(barLockAndDragRes.exceptionDetails)}`);
+    }
+    console.log('  ✓ Floating Action Bar drag handle & label-toggle stability verified:', JSON.stringify(barLockAndDragRes.result?.result?.value));
 
     // Capture arrow options screenshot
     const arrowSs = await pageSend('Page.captureScreenshot', { format: 'png' });
@@ -1635,6 +1743,44 @@ async function runE2EScenario() {
     }
     console.log('  ✓ Page hide/reopen/delete lifecycle verified:', JSON.stringify(pageLifecycleRes.result?.result?.value));
 
+    const tabScrollRes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const store = window.__CREATIVE_NEURO_STORE__;
+          const createdIds = [];
+          for (let i = 0; i < 10; i++) {
+            createdIds.push(store.getState().addPage('Scroll Page ' + (i + 1)));
+          }
+          await sleep(200);
+          const tabBar = document.querySelector("[data-testid='page-tabs-bar']");
+          const logoEl = document.querySelector("[data-testid='project-title']");
+          const addBtn = document.querySelector("[data-testid='add-page-btn']");
+          if (!tabBar || !logoEl || !addBtn) throw new Error('Missing header tab/logo elements');
+          const tabRect = tabBar.getBoundingClientRect();
+          const logoRect = logoEl.getBoundingClientRect();
+          const addRect = addBtn.getBoundingClientRect();
+          const canScroll = tabBar.scrollWidth > tabBar.clientWidth;
+          const noLogoOverlap = logoRect.right <= tabRect.left + 1;
+          const addBtnVisible = addRect.right <= window.innerWidth && addRect.width > 0;
+          for (const id of createdIds) {
+            store.getState().deletePage(id);
+          }
+          await sleep(150);
+          if (!canScroll) throw new Error('Expected page-tabs-bar to be horizontally scrollable: ' + tabBar.scrollWidth + ' vs ' + tabBar.clientWidth);
+          if (!noLogoOverlap) throw new Error('Expected page-tabs-bar not to overlap logo: logo.right=' + logoRect.right + ', tabBar.left=' + tabRect.left);
+          if (!addBtnVisible) throw new Error('Expected add-page-btn to stay visible outside scroll area');
+          return { canScroll, noLogoOverlap, addBtnVisible };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (tabScrollRes.exceptionDetails) {
+      throw new Error(`PageTabs scroll E2E failed: ${JSON.stringify(tabScrollRes.exceptionDetails)}`);
+    }
+    console.log('  ✓ PageTabs horizontal scroll & Logo non-overlap verified:', JSON.stringify(tabScrollRes.result?.result?.value));
+
     // -------------------------------------------------------------------------
     // Step 10c: ExportModal (no Import tab, pure PNG default) & Logo Open Project (.neuro.json)
     // -------------------------------------------------------------------------
@@ -1910,6 +2056,132 @@ async function runE2EScenario() {
     }
     console.log('  ✓ Image import, resize handles & dblclick verified:', JSON.stringify(imageAndDblClickRes.result?.result?.value));
 
+    // Step 10d: Issue #56 Image Caption (double-click inline edit, top/bottom, width-matched, align & overflow, export)
+    console.log('\n[E2E Step 10d] Verifying Image caption editing, Floating Action Bar controls, and export...');
+    const imageCaptionE2ERes = await pageSend('Runtime.evaluate', {
+      expression: `
+        (async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const store = window.__CREATIVE_NEURO_STORE__;
+          if (!store) throw new Error('__CREATIVE_NEURO_STORE__ not found');
+
+          const st = store.getState();
+          st.resetToSeed();
+          const imgId = st.addNode({
+            type: 'image',
+            position: { x: 140, y: 140 },
+            width: 240,
+            height: 160,
+            data: {
+              label: 'caption-e2e.png',
+              src: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+            },
+          });
+          st.setSelectedNodes([imgId]);
+          await sleep(200);
+
+          const imgEl = document.querySelector(\`[data-testid='image-node-\${imgId}']\`);
+          const capEl = document.querySelector(\`[data-testid='image-caption-\${imgId}']\`);
+          if (!imgEl || !capEl) throw new Error('ImageNode or caption region not rendered');
+
+          // Verify width matches image width
+          const imgRect = imgEl.getBoundingClientRect();
+          const capRect = capEl.getBoundingClientRect();
+          if (Math.abs(imgRect.width - capRect.width) > 2) {
+            throw new Error(\`Expected caption width \${capRect.width} to match image width \${imgRect.width}\`);
+          }
+
+          // Double-click caption region to enter inline editing and commit with Enter
+          capEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+          await sleep(100);
+          const input = document.querySelector(\`[data-testid='image-caption-input-\${imgId}']\`);
+          if (!input) throw new Error('image-caption-input did not open on double-click');
+
+          const nativeSetter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set;
+          nativeSetter.call(input, 'E2E Caption Text');
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+          await sleep(120);
+
+          const afterEnter = store.getState().nodes[imgId]?.data?.caption;
+          if (afterEnter !== 'E2E Caption Text') {
+            throw new Error('Expected caption after Enter to be "E2E Caption Text", got ' + afterEnter);
+          }
+
+          // Double-click again and cancel with Escape
+          capEl.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+          await sleep(100);
+          const input2 = document.querySelector(\`[data-testid='image-caption-input-\${imgId}']\`);
+          if (!input2) throw new Error('image-caption-input did not reopen');
+          nativeSetter.call(input2, 'Cancelled Draft');
+          input2.dispatchEvent(new Event('input', { bubbles: true }));
+          input2.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+          await sleep(120);
+
+          const afterEscape = store.getState().nodes[imgId]?.data?.caption;
+          if (afterEscape !== 'E2E Caption Text') {
+            throw new Error('Expected Escape to preserve "E2E Caption Text", got ' + afterEscape);
+          }
+
+          // Open Floating Action Bar Caption menu and set top + left + truncate
+          const capMenuBtn = document.querySelector("[data-testid='action-image-caption']");
+          if (!capMenuBtn) throw new Error('action-image-caption button not found in NodeFloatingActionBar');
+          capMenuBtn.click();
+          await sleep(80);
+          const posTopBtn = document.querySelector("[data-testid='caption-position-top']");
+          const alignLeftBtn = document.querySelector("[data-testid='caption-align-left']");
+          const overflowTruncBtn = document.querySelector("[data-testid='caption-overflow-truncate']");
+          if (!posTopBtn || !alignLeftBtn || !overflowTruncBtn) {
+            throw new Error('ImageCaptionPalette buttons missing');
+          }
+          posTopBtn.click();
+          alignLeftBtn.click();
+          overflowTruncBtn.click();
+          await sleep(100);
+
+          const updatedData = store.getState().nodes[imgId]?.data;
+          if (
+            updatedData?.captionPosition !== 'top' ||
+            updatedData?.textAlign !== 'left' ||
+            updatedData?.captionOverflow !== 'truncate'
+          ) {
+            throw new Error('Caption style controls did not persist to store: ' + JSON.stringify(updatedData));
+          }
+          if (capEl.getAttribute('data-caption-position') !== 'top') {
+            throw new Error('DOM data-caption-position did not update to top');
+          }
+
+          // Verify SVG export includes caption via ExportModal / export button or store
+          const exportBtn = document.querySelector("[data-testid='export-button']") || Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes('Export'));
+          let hasExportModal = false;
+          if (exportBtn) {
+            exportBtn.click();
+            await sleep(100);
+            hasExportModal = Boolean(document.querySelector("[data-testid='export-modal']") || document.body.textContent?.includes('SVG'));
+            const closeBtn = document.querySelector("[data-testid='close-export-modal']");
+            if (closeBtn) closeBtn.click();
+          }
+
+          return {
+            caption: updatedData.caption,
+            captionPosition: updatedData.captionPosition,
+            textAlign: updatedData.textAlign,
+            captionOverflow: updatedData.captionOverflow,
+            hasExportModal,
+          };
+        })()
+      `,
+      awaitPromise: true,
+      returnByValue: true,
+    });
+    if (imageCaptionE2ERes.exceptionDetails || imageCaptionE2ERes.result?.exceptionDetails || imageCaptionE2ERes.result?.result?.subtype === 'error') {
+      throw new Error(`Image caption E2E failed: ${JSON.stringify(imageCaptionE2ERes.result?.exceptionDetails || imageCaptionE2ERes.result?.result || imageCaptionE2ERes.exceptionDetails)}`);
+    }
+    if (!imageCaptionE2ERes.result?.result?.value) {
+      throw new Error(`Image caption E2E returned empty value: ${JSON.stringify(imageCaptionE2ERes)}`);
+    }
+    console.log('  ✓ Image caption E2E verified:', JSON.stringify(imageCaptionE2ERes.result?.result?.value));
+
     // Step 15: Issue #45 Multi-Object Alignment Tools & Live Auto-Snapping Alignment Guides
     console.log('\n[E2E Step 15] Testing Multi-Object Alignment Tools & Live Auto-Snapping Guides...');
     const alignSetupRes = await pageSend('Runtime.evaluate', {
@@ -2068,6 +2340,14 @@ async function runE2EScenario() {
     await runStep26Pr49Feedback(pageSend);
     await runStep27MindMapSurfaceAndFocusParity(pageSend);
     await runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot);
+    await runStep29Issue73FrameNesting(pageSend);
+    await runStep29TextNodeHandlesParity(pageSend);
+    await runStep29UnifiedTextStyleSuite(pageSend);
+    await runStep30MindMapTextStyleSuite(pageSend);
+    await runStep30ImportPageModalSuite(pageSend);
+    await runStep30PageTabContextAndDndSuite(pageSend);
+    await runStep31ConnectorGeometrySuite(pageSend);
+    await runStep31ConnectorLabelsSuite(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');
@@ -2331,9 +2611,11 @@ async function runStep25FrameAndGroupFeedback(pageSend) {
     throw new Error(`Selected Frame zIndex (${hcc.frameZ}) must stay below child zIndex (${hcc.childZ})!`);
   }
 
-  // 4. Click title text -> enters title edit mode, then Escape commits/exits
+  // 4. Double-click title text -> enters title edit mode, then Escape commits/exits
   await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 1, clickCount: 1 });
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 0, clickCount: 1 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 1, clickCount: 2 });
+  await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: fg.titlePoint.x, y: fg.titlePoint.y, button: 'left', buttons: 0, clickCount: 2 });
   await new Promise((r) => setTimeout(r, 150));
 
   const titleEditCheck = await pageSend('Runtime.evaluate', {
@@ -2341,7 +2623,7 @@ async function runStep25FrameAndGroupFeedback(pageSend) {
     returnByValue: true,
   });
   if (titleEditCheck.result?.result?.value !== ids.fid) {
-    throw new Error(`Clicking Frame title text should enter edit mode, got ${titleEditCheck.result?.result?.value}`);
+    throw new Error(`Double-clicking Frame title text should enter edit mode, got ${titleEditCheck.result?.result?.value}`);
   }
   await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
   await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
