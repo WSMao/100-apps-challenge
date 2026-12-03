@@ -138,6 +138,8 @@ export const MindMapFocusModal: React.FC = () => {
   const setMindMapAutoLayout = useProjectStore((s) => s.setMindMapAutoLayout);
   const setMindMapViewport = useProjectStore((s) => s.setMindMapViewport);
   const setMindMapTheme = useProjectStore((s) => s.setMindMapTheme);
+  const updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
   const focusMainRootInMindMap = useProjectStore((s) => s.focusMainRootInMindMap);
   const importMermaidIntoMindMap = useProjectStore(
     (s) => s.importMermaidIntoMindMap
@@ -152,8 +154,19 @@ export const MindMapFocusModal: React.FC = () => {
 
   const bodyRef = useRef<HTMLDivElement>(null);
   const mermaidFileInputRef = useRef<HTMLInputElement>(null);
+  const titleInputRef = useRef<HTMLInputElement>(null);
+  const skipTitleBlurCommitRef = useRef(false);
+  const scaledViewportContextRef = useRef<{
+    path: string[];
+    pageW: number;
+    pageH: number;
+    bodyW: number;
+    bodyH: number;
+  } | null>(null);
   const [bodySize, setBodySize] = useState({ width: 1200, height: 720 });
   const [escArmed, setEscArmed] = useState(false);
+  const [isEditingTitle, setIsEditingTitle] = useState(false);
+  const [titleDraft, setTitleDraft] = useState('');
   const [showThemeMenu, setShowThemeMenu] = useState(false);
   const [showMermaidPanel, setShowMermaidPanel] = useState(false);
   const [mermaidDraft, setMermaidDraft] = useState('');
@@ -191,28 +204,96 @@ export const MindMapFocusModal: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    if (!focusedMindMapId) {
+    if (!focusedMindMapId || effectivePath.length === 0) {
       lastEscTimeRef.current = null;
       setEscArmed(false);
+      setIsEditingTitle(false);
       setShowThemeMenu(false);
       return;
     }
 
     const el = bodyRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
+    if (!el) return;
 
+    const applyEntryViewport = (bodyW: number, bodyH: number) => {
+      if (scaledViewportContextRef.current || bodyW <= 0 || bodyH <= 0) return;
+      const liveResolved = resolveMindMapByPath(
+        useProjectStore.getState().nodes,
+        effectivePath
+      );
+      if (!liveResolved) return;
+      const tNode = liveResolved.targetNode;
+      const vp = liveResolved.doc.viewport;
+      const cardW = tNode.width ?? tNode.measured?.width ?? (effectivePath.length > 1 ? 380 : 520);
+      const cardH = tNode.height ?? tNode.measured?.height ?? (effectivePath.length > 1 ? 260 : 340);
+      const pageW = Math.max(120, cardW);
+      const pageH = Math.max(80, cardH - 40);
+      const centerWorldX = (pageW / 2 - vp.x) / (vp.zoom || 1);
+      const centerWorldY = (pageH / 2 - vp.y) / (vp.zoom || 1);
+      const scaleRatio = Math.min(bodyW / pageW, bodyH / pageH);
+      const nextZoom = Math.max(0.2, Math.min(2.5, (vp.zoom || 1) * scaleRatio));
+      const nextX = bodyW / 2 - centerWorldX * nextZoom;
+      const nextY = bodyH / 2 - centerWorldY * nextZoom;
+      scaledViewportContextRef.current = {
+        path: [...effectivePath],
+        pageW,
+        pageH,
+        bodyW,
+        bodyH,
+      };
+      setMindMapViewport(effectivePath, { x: nextX, y: nextY, zoom: nextZoom });
+    };
+
+    let rafId: number | null = null;
     const updateSize = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
-        setBodySize({ width: rect.width, height: rect.height });
+        setBodySize((prev) =>
+          Math.abs(prev.width - rect.width) < 1 && Math.abs(prev.height - rect.height) < 1
+            ? prev
+            : { width: rect.width, height: rect.height }
+        );
+        applyEntryViewport(rect.width, rect.height);
       }
+    };
+    const scheduleUpdateSize = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        rafId = null;
+        updateSize();
+      });
     };
     updateSize();
 
-    const ro = new ResizeObserver(updateSize);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [focusedMindMapId]);
+    const ro =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(scheduleUpdateSize) : null;
+    ro?.observe(el);
+
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      const ctx = scaledViewportContextRef.current;
+      scaledViewportContextRef.current = null;
+      if (ctx) {
+        const liveResolved = resolveMindMapByPath(
+          useProjectStore.getState().nodes,
+          ctx.path
+        );
+        if (liveResolved) {
+          const curVp = liveResolved.doc.viewport;
+          const curCenterX = (ctx.bodyW / 2 - curVp.x) / (curVp.zoom || 1);
+          const curCenterY = (ctx.bodyH / 2 - curVp.y) / (curVp.zoom || 1);
+          const invRatio = Math.max(ctx.pageW / ctx.bodyW, ctx.pageH / ctx.bodyH);
+          const restoredZoom = Math.max(0.15, Math.min(2.5, (curVp.zoom || 1) * invRatio));
+          setMindMapViewport(ctx.path, {
+            x: ctx.pageW / 2 - curCenterX * restoredZoom,
+            y: ctx.pageH / 2 - curCenterY * restoredZoom,
+            zoom: restoredZoom,
+          });
+        }
+      }
+    };
+  }, [focusedMindMapId, effectivePath.join('::'), setMindMapViewport]);
 
   useEffect(() => {
     if (!focusedMindMapId) return;
@@ -433,12 +514,74 @@ export const MindMapFocusModal: React.FC = () => {
                 </React.Fragment>
               );
             })}
-          <span
-            data-testid="mindmap-focus-title"
-            className="text-sm font-bold truncate"
-          >
-            {title}
-          </span>
+          {isEditingTitle ? (
+            <input
+              ref={titleInputRef}
+              type="text"
+              autoFocus
+              data-testid="mindmap-focus-title-input"
+              value={titleDraft}
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onBlur={() => {
+                if (skipTitleBlurCommitRef.current) {
+                  skipTitleBlurCommitRef.current = false;
+                  return;
+                }
+                const nextTitle = titleDraft.trim() || 'MindMap';
+                setIsEditingTitle(false);
+                if (nextTitle !== title) {
+                  if (effectivePath.length === 1) {
+                    updateNodeData(targetNode.id, { title: nextTitle, label: nextTitle });
+                  } else {
+                    updateMindMapInnerNode(effectivePath.slice(0, -1), targetNode.id, {
+                      data: { title: nextTitle, label: nextTitle },
+                    });
+                  }
+                }
+              }}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  titleInputRef.current?.blur();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  skipTitleBlurCommitRef.current = true;
+                  setIsEditingTitle(false);
+                  setTitleDraft(title);
+                }
+              }}
+              className={`text-sm font-bold px-2 py-0.5 rounded border border-cyan-500 outline-none min-w-[140px] max-w-[320px] ${
+                isDark ? 'bg-slate-800 text-slate-100' : 'bg-white text-slate-900'
+              }`}
+            />
+          ) : (
+            <div className="flex items-center gap-1.5 min-w-0 group/focustitle">
+              <span
+                data-testid="mindmap-focus-title"
+                onDoubleClick={() => {
+                  setTitleDraft(title);
+                  setIsEditingTitle(true);
+                }}
+                title="Double-click to rename MindMap"
+                className="text-sm font-bold truncate cursor-text"
+              >
+                {title}
+              </span>
+              <button
+                type="button"
+                data-testid="mindmap-focus-title-edit-btn"
+                title="Rename MindMap"
+                onClick={() => {
+                  setTitleDraft(title);
+                  setIsEditingTitle(true);
+                }}
+                className="p-1 rounded opacity-0 group-hover/focustitle:opacity-100 hover:bg-slate-500/20 text-slate-400 hover:text-slate-200 transition cursor-pointer shrink-0"
+              >
+                <Edit3 className="w-3 h-3" />
+              </button>
+            </div>
+          )}
           {escArmed && (
             <span
               data-testid="mindmap-focus-esc-hint"

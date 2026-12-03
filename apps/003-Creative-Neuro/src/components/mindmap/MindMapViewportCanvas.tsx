@@ -64,7 +64,10 @@ import type {
   ShapeType,
 } from '../../types/index.ts';
 import type { ActiveMindMapSelection } from '../../store/slices/types.ts';
+
+let lastMindMapPointerPos: { x: number; y: number } | null = null;
 import {
+  buildMindMapEdgePath,
   clientPointToMindMapWorld,
   commitMindMapDragDrop,
   computeMindMapBoundaryBounds,
@@ -1004,6 +1007,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   selectedConnectorTypeRef.current = selectedConnectorType;
 
   useEffect(() => {
+    const handlePointerMove = (e: PointerEvent | MouseEvent) => {
+      lastMindMapPointerPos = { x: e.clientX, y: e.clientY };
+    };
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('mousemove', handlePointerMove, { passive: true });
     const handleToolDetail = (detail?: { mindmapId?: string; tool?: InnerToolType }) => {
       if (!allowInlineEditHere || doc.mode !== 'editing') return;
       if (detail?.mindmapId === currentMindMapId && detail.tool) {
@@ -1025,12 +1033,20 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             message: `Connector: ${next.feedbackLabel}`,
             routingType: next.cycledConnectorType,
             timestamp: Date.now(),
+            ...(lastMindMapPointerPos
+              ? { x: lastMindMapPointerPos.x, y: lastMindMapPointerPos.y }
+              : {}),
           });
         }
       }
     };
-    return subscribeMindMapTool(handleToolDetail);
-  }, [allowInlineEditHere, doc.mode, currentMindMapId, setToolFeedback]);
+    const unsubscribeTool = subscribeMindMapTool(handleToolDetail);
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('mousemove', handlePointerMove);
+      unsubscribeTool();
+    };
+  }, [allowInlineEditHere, doc.mode, currentMindMapId, setToolFeedback, setDefaultEdgeRoutingType]);
 
   // Sync keyboard-triggered inline edit (Space append / F2 / Type-to-Edit) into inner input
   // Only the active Focus Modal instance may mount the inline input when Focus Mode is open,
@@ -4043,44 +4059,87 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       )}
 
       {/* Inline Connector Edge Label Editor */}
-      {editingEdgeId && (
-        <form
-          data-mindmap-transient="true"
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateMindMapInnerEdge(mindmapPath, editingEdgeId, {
-              label: editingEdgeDraft.trim() || undefined,
-              data: { label: editingEdgeDraft.trim() || undefined },
-            });
-            setEditingEdgeId(null);
-          }}
-          onMouseDown={(e) => e.stopPropagation()}
-          className={`absolute top-2 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-lg ${
-            isDark
-              ? 'bg-slate-900 border-slate-700 text-slate-100'
-              : 'bg-white border-slate-200 text-slate-900'
-          }`}
-        >
-          <span className="text-[11px] opacity-70">Edge Label:</span>
-          <input
-            autoFocus
-            value={editingEdgeDraft}
-            data-testid={`mindmap-edge-label-input-${editingEdgeId}`}
-            onChange={(e) => setEditingEdgeDraft(e.target.value)}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.key === 'Escape') setEditingEdgeId(null);
+      {editingEdgeId && (() => {
+        const editingEdge = liveDragDoc.edges.find((e) => e.id === editingEdgeId);
+        const editSrc = editingEdge
+          ? renderedDocNodes.find((n) => n.id === editingEdge.source)
+          : undefined;
+        const editTgt = editingEdge
+          ? renderedDocNodes.find((n) => n.id === editingEdge.target)
+          : undefined;
+        let editorStyle: React.CSSProperties = {
+          left: '50%',
+          top: '24px',
+          transform: 'translate(-50%, 0)',
+        };
+        if (editingEdge && editSrc && editTgt) {
+          const isBranch = (editingEdge.data?.edgeKind || 'branch') === 'branch';
+          const branchLayout =
+            editSrc.data.mindMapLayout || liveDragDoc.defaultLayout || 'left-to-right';
+          const geom = buildMindMapEdgePath(
+            editSrc,
+            editTgt,
+            editingEdge.data?.routingType || (isBranch ? 'bezier' : 'smoothstep'),
+            {
+              isBranch,
+              branchLayout,
+              sourceHandle: editingEdge.sourceHandle,
+              targetHandle: editingEdge.targetHandle,
+              strokeWidth: editingEdge.data?.strokeWidth ?? (isBranch ? 2.2 : 2),
+            },
+            isBranch ? undefined : renderedDocNodes,
+            isBranch ? undefined : { ...editingEdge.data, label: editingEdge.label }
+          );
+          const localX = geom.labelX * doc.viewport.zoom + doc.viewport.x;
+          const localY = geom.labelY * doc.viewport.zoom + doc.viewport.y;
+          const clampedX = Math.max(120, Math.min(Math.max(120, frameWidth - 120), localX));
+          const clampedY = Math.max(24, Math.min(Math.max(24, frameHeight - 24), localY));
+          editorStyle = {
+            left: `${clampedX}px`,
+            top: `${clampedY}px`,
+            transform: 'translate(-50%, -50%)',
+          };
+        }
+        return (
+          <form
+            data-mindmap-transient="true"
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateMindMapInnerEdge(mindmapPath, editingEdgeId, {
+                label: editingEdgeDraft.trim() || undefined,
+                data: { label: editingEdgeDraft.trim() || undefined },
+              });
+              setEditingEdgeId(null);
             }}
-            className="text-xs px-1.5 py-0.5 rounded border border-cyan-500 bg-transparent outline-none w-36"
-          />
-          <button
-            type="submit"
-            className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
+            onMouseDown={(e) => e.stopPropagation()}
+            style={editorStyle}
+            className={`absolute z-40 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border shadow-lg ${
+              isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
           >
-            Save
-          </button>
-        </form>
-      )}
+            <span className="text-[11px] opacity-70">Edge Label:</span>
+            <input
+              autoFocus
+              value={editingEdgeDraft}
+              data-testid={`mindmap-edge-label-input-${editingEdgeId}`}
+              onChange={(e) => setEditingEdgeDraft(e.target.value)}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Escape') setEditingEdgeId(null);
+              }}
+              className="text-xs px-1.5 py-0.5 rounded border border-cyan-500 bg-transparent outline-none w-36"
+            />
+            <button
+              type="submit"
+              className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
+            >
+              Save
+            </button>
+          </form>
+        );
+      })()}
 
       {/* Selected Inner Node / Multi-Sibling / Edge / Boundary / Summary Quick Controls */}
       {doc.mode === 'editing' &&

@@ -5,6 +5,12 @@ import App from './App';
 
 // Global error telemetry to terminal
 window.addEventListener('error', (event) => {
+  if (
+    event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+    event.message === 'ResizeObserver loop limit exceeded'
+  ) {
+    return;
+  }
   const errObj = {
     message: event.message,
     filename: event.filename,
