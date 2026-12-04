@@ -29,6 +29,8 @@ import type {
   ProjectSummary,
   FlowDirection,
   EdgeRoutingType,
+  ElkSpacingPreset,
+  DiagramOrientation,
   SelectionFilter,
   NodeStyle,
   MindMapDocument,
@@ -442,6 +444,27 @@ export interface ProjectActions {
     nodeIds: string[],
     dx: number,
     dy: number
+  ) => void;
+  runDiagramAutoLayout: (diagramIdOrPath: string | string[]) => void;
+  setDiagramContinuousLayout: (
+    diagramIdOrPath: string | string[],
+    continuousLayout: boolean
+  ) => void;
+  setDiagramOrientation: (
+    diagramIdOrPath: string | string[],
+    diagramOrientation: DiagramOrientation
+  ) => void;
+  setDiagramLayoutSpacing: (
+    diagramIdOrPath: string | string[],
+    layoutSpacing: ElkSpacingPreset
+  ) => void;
+  setDiagramConnectorRouting: (
+    diagramIdOrPath: string | string[],
+    connectorRouting: EdgeRoutingType
+  ) => void;
+  setDiagramLineJumpsEnabled: (
+    diagramIdOrPath: string | string[],
+    lineJumpsEnabled: boolean
   ) => void;
 }
 

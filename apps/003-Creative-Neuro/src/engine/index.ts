@@ -51,6 +51,7 @@ export {
   resolveDiagramByPath,
   resolveActiveEditingDiagramPath,
   buildDiagramInnerNode,
+  applyDiagramElkLayout,
   type DiagramWheelEventInput,
 } from './diagram/diagramDocumentEngine.ts';
 
