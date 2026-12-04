@@ -43,6 +43,14 @@ export {
   type DiagramPreviewEdge,
 } from './diagram/diagramPipeline.ts';
 
+export {
+  createDefaultDiagramDocument,
+  createStandaloneDiagramPayload,
+  computeDiagramViewportForFit,
+  computeDiagramWheelViewport,
+  type DiagramWheelEventInput,
+} from './diagram/diagramDocumentEngine.ts';
+
 // 2. ELK Layout Engine
 export {
   calculateElkLayout,

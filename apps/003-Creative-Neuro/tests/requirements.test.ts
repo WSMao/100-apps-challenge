@@ -2797,7 +2797,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(focusModalCode).toContain('handleAutoLayout');
       expect(focusModalCode).toContain('Auto Layout');
       expect(diagramNodeCode).toContain('calculateElkLayoutSync');
-      expect(diagramNodeCode).toContain('previewElements');
+      expect(diagramNodeCode).toContain('DiagramContainerBox');
     });
 
     it('DG-04: FocusDiagramModal sub-canvas configures identical mouse and wheel interaction contracts (OP-01, OP-02, OP-03)', () => {
@@ -2965,23 +2965,35 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(edgeBarCode).toContain('rfInstance.setEdges');
     });
 
-    it('DG-07: DiagramNode supports left-click position dragging on main canvas and 8-direction border/corner resizing', () => {
+    it('DG-07: DiagramNode supports header dragging on main canvas and 8-direction border/corner resizing via shared ResizeHandles', () => {
       const diagramNodePath = path.resolve(
         __dirname,
         '../src/components/canvas/nodes/DiagramNode.tsx'
       );
+      const diagramViewportPath = path.resolve(
+        __dirname,
+        '../src/components/diagram/DiagramViewportCanvas.tsx'
+      );
+      const resizeHandlesPath = path.resolve(
+        __dirname,
+        '../src/components/canvas/nodes/ResizeHandles.tsx'
+      );
       const diagramNodeCode = fs.readFileSync(diagramNodePath, 'utf8');
+      const diagramViewportCode = fs.readFileSync(diagramViewportPath, 'utf8');
+      const resizeHandlesCode = fs.readFileSync(resizeHandlesPath, 'utf8');
 
-      // 1. 4 border resize strips (n, s, e, w) and 4 corner resize handles (nw, ne, sw, se) with nodrag nopan
+      // 1. Uses shared ResizeHandles with testIdPrefix="diagram" for all 8 resize handles
+      expect(diagramNodeCode).toContain('useNodeResize');
+      expect(diagramViewportCode).toContain('ResizeHandles');
+      expect(diagramViewportCode).toContain('testIdPrefix="diagram"');
       for (const dir of ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
-        expect(diagramNodeCode).toContain(`data-testid="diagram-resize-${dir}"`);
+        expect(resizeHandlesCode).toContain(`-resize-${dir}`);
       }
-      expect(diagramNodeCode).toContain('handleResizeMouseDown');
-      expect(diagramNodeCode).toContain('nodrag nopan');
+      expect(resizeHandlesCode).toContain('nodrag nopan');
 
-      // 2. Hover overlay is pointer-events-none so left-click and left-click drag on diagram body move the node instead of hijacking click to open modal
-      expect(diagramNodeCode).toContain('Double-click to expand');
-      expect(diagramNodeCode).toContain('cursor-grab active:cursor-grabbing');
+      // 2. Header drag handle moves the container without hijacking viewport pan/scroll
+      expect(diagramViewportCode).toContain('diagram-drag-handle');
+      expect(diagramViewportCode).toContain('cursor-grab active:cursor-grabbing');
     });
   });
 });

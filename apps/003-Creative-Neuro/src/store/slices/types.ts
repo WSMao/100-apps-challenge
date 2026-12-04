@@ -355,6 +355,26 @@ export interface ProjectActions {
   resetSelectionFilter: () => void;
   clearSelectionFilter: () => void;
   spawnNodeForLastCreatedType: (centerPos: Point) => string;
+
+  // Diagram Container Actions (#82)
+  updateDiagramDocument: (
+    diagramId: string,
+    updater: (doc: import('../../types/index.ts').DiagramDocument) => import('../../types/index.ts').DiagramDocument,
+    options?: { recordHistory?: boolean }
+  ) => void;
+  setDiagramViewport: (
+    diagramId: string,
+    viewport: import('../../types/index.ts').DiagramViewport
+  ) => void;
+  setDiagramMode: (
+    diagramId: string,
+    mode: import('../../types/index.ts').DiagramInteractionMode
+  ) => void;
+  fitDiagramViewport: (
+    diagramId: string,
+    frameWidth: number,
+    frameHeight: number
+  ) => void;
 }
 
 export type ProjectStore = ProjectState & ProjectActions;
