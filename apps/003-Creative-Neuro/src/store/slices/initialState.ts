@@ -24,6 +24,7 @@ export const initialState: ProjectState = {
   focusedMindMapPath: [],
   activeMindMapSelection: null,
   activeDiagramSelection: null,
+  pureMermaidPendingWarning: null,
   focusedNestedDiagramTarget: null,
   hoveredNodeId: null,
   hoveredGroupId: null,

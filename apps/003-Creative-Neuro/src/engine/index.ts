@@ -34,6 +34,15 @@ export {
   type ReconcileResult,
 } from './mermaid/reconciliation.ts';
 
+export {
+  MERMAID_TYPE_OPTIONS,
+  MERMAID_TYPE_PREVIEWS,
+  getMermaidTypePreview,
+  isToolAllowedInPureMermaidMode,
+  isNodeTypeInMermaidScope,
+  findOutOfScopeDiagramNodes,
+} from './mermaid/scope.ts';
+
 // 1.5 Unified Diagram Pipeline Subsystem
 export {
   DiagramPipeline,

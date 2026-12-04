@@ -85,6 +85,8 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     (s) => s.setDiagramMermaidPanelOpen
   );
 
+  const mermaidType = doc.mermaidType || 'flowchart';
+  const isFlowchart = mermaidType === 'flowchart';
   const effectiveCode =
     codeOverride !== undefined ? codeOverride : doc.mermaidCode || 'flowchart TB\n';
   const syncEnabled =
@@ -270,9 +272,14 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
           <button
             type="button"
             data-testid="diagram-mermaid-to-canvas"
+            disabled={!isFlowchart}
             onClick={handleSyncToCanvas}
-            title="Sync Mermaid → Canvas"
-            className={btnClass}
+            title={
+              isFlowchart
+                ? 'Sync Mermaid → Canvas'
+                : `${mermaidType} mode supports syntax preview only`
+            }
+            className={`${btnClass} disabled:opacity-40 disabled:cursor-not-allowed`}
           >
             <ArrowRight className="w-3.5 h-3.5" />
           </button>

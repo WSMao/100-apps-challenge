@@ -12,7 +12,6 @@ import {
   AlignRight,
   AlignStartVertical,
   BookOpen,
-  Code2,
   Edit3,
   Group,
   Lock,
@@ -51,6 +50,7 @@ import {
   verticalAlignToFlex,
 } from '../canvas/nodes/nodeStyleUtils.ts';
 import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
+import { DiagramMermaidControls } from './DiagramMermaidControls.tsx';
 
 const HEADER_HEIGHT = 34;
 
@@ -365,6 +365,22 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     typeof window === 'undefined'
       ? useProjectStore.getState().activeDiagramSelection
       : storeActiveDiagramSelection;
+  const storePureMermaidPendingWarning = useProjectStore(
+    (s) => s.pureMermaidPendingWarning
+  );
+  const pureMermaidPendingWarning =
+    typeof window === 'undefined'
+      ? useProjectStore.getState().pureMermaidPendingWarning
+      : storePureMermaidPendingWarning;
+  const pendingOutOfScopeSet = useMemo(() => {
+    if (
+      !pureMermaidPendingWarning ||
+      pureMermaidPendingWarning.diagramId !== diagramId
+    ) {
+      return new Set<string>();
+    }
+    return new Set(pureMermaidPendingWarning.outOfScopeNodeIds);
+  }, [pureMermaidPendingWarning, diagramId]);
   const setActiveDiagramSelection = useProjectStore((s) => s.setActiveDiagramSelection);
   const addDiagramInnerNode = useProjectStore((s) => s.addDiagramInnerNode);
   const updateDiagramInnerNode = useProjectStore((s) => s.updateDiagramInnerNode);
@@ -828,6 +844,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
           const w = innerNode.width ?? 160;
           const h = innerNode.height ?? 60;
           const isSelected = selectedNodeIdSet.has(innerNode.id);
+          const isOutOfScopeHighlighted = pendingOutOfScopeSet.has(innerNode.id);
           const isLocked = Boolean(innerNode.locked || innerNode.data?.locked);
           const isEditingThis = editingInnerId === innerNode.id;
           const isText = innerNode.type === 'text';
@@ -864,6 +881,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
             <div
               key={innerNode.id}
               data-testid={`diagram-inner-node-${innerNode.id}`}
+              data-out-of-scope-highlight={isOutOfScopeHighlighted ? 'true' : undefined}
               onMouseDown={(e) => handleInnerNodeMouseDown(e, innerNode)}
               onDoubleClick={(e) => {
                 if (!isEditingMode || isLocked) return;
@@ -885,8 +903,12 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                 width: w,
                 height: h,
                 backgroundColor: bg,
-                borderColor: isSelected ? '#06b6d4' : border,
-                borderWidth: isSelected ? 2 : innerNode.data?.borderWidth ?? (isText || isLine || isFreehand ? 0 : 1.5),
+                borderColor: isOutOfScopeHighlighted
+                  ? '#f59e0b'
+                  : isSelected
+                  ? '#06b6d4'
+                  : border,
+                borderWidth: isOutOfScopeHighlighted || isSelected ? 2 : innerNode.data?.borderWidth ?? (isText || isLine || isFreehand ? 0 : 1.5),
                 borderStyle: isFrame ? 'dashed' : 'solid',
                 color: textColor,
                 borderRadius:
@@ -900,7 +922,13 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                 isEditingMode
                   ? 'pointer-events-auto cursor-pointer'
                   : 'pointer-events-none'
-              } ${isSelected ? 'ring-2 ring-cyan-400/60 shadow-md' : 'shadow-sm'} ${
+              } ${
+                isOutOfScopeHighlighted
+                  ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/30 animate-pulse'
+                  : isSelected
+                  ? 'ring-2 ring-cyan-400/60 shadow-md'
+                  : 'shadow-sm'
+              } ${
                 connectorSourceId === innerNode.id ? 'ring-2 ring-indigo-500' : ''
               }`}
             >
@@ -979,7 +1007,6 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
   const fitDiagramViewport = useProjectStore((s) => s.fitDiagramViewport);
   const setDiagramMode = useProjectStore((s) => s.setDiagramMode);
-  const toggleDiagramMermaidPanel = useProjectStore((s) => s.toggleDiagramMermaidPanel);
   const setFocusedDiagramId = useProjectStore((s) => s.setFocusedDiagramId);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
   const setActiveDiagramSelection = useProjectStore((s) => s.setActiveDiagramSelection);
@@ -1070,11 +1097,6 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
   const handleToggleMode = (e: React.MouseEvent) => {
     e.stopPropagation();
     setDiagramMode(id, doc.mode === 'reading' ? 'editing' : 'reading');
-  };
-
-  const handleToggleMermaidPanel = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    toggleDiagramMermaidPanel(id);
   };
 
   const handleEnterFocus = (e: React.MouseEvent) => {
@@ -1242,23 +1264,12 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
             )}
           </button>
 
-          <button
-            type="button"
-            onClick={handleToggleMermaidPanel}
-            data-testid={`diagram-mermaid-toggle-${id}`}
-            aria-pressed={Boolean(doc.mermaidPanelOpen)}
-            title="Toggle Mermaid Editor Panel"
-            className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition ${
-              doc.mermaidPanelOpen
-                ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/40'
-                : isDark
-                ? 'hover:bg-slate-800 text-slate-300'
-                : 'hover:bg-slate-200/80 text-slate-600'
-            }`}
-          >
-            <Code2 className="w-3 h-3" />
-            <span>Mermaid</span>
-          </button>
+          <DiagramMermaidControls
+            diagramPath={[id]}
+            doc={doc}
+            isDark={isDark}
+            variant="page"
+          />
 
           <button
             type="button"

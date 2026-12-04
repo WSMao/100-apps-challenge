@@ -11,6 +11,7 @@ import type {
   DiagramViewport,
   EdgeRoutingType,
   ElkSpacingPreset,
+  MermaidDiagramType,
   NeuroEdge,
   NeuroEdgeData,
   NeuroNode,
@@ -25,6 +26,9 @@ import {
   calculateAlignmentPositions,
   computeDiagramViewportForFit,
   createDefaultDiagramDocument,
+  findOutOfScopeDiagramNodes,
+  isNodeTypeInMermaidScope,
+  isToolAllowedInPureMermaidMode,
   parseMermaid,
   reconcileMermaidAST,
   resolveDiagramByPath,
@@ -281,6 +285,13 @@ export const createDiagramSlice = (
     ): string | null => {
       if (isReadingMode(diagramIdOrPath)) return null;
       const path = normalizeDiagramPath(diagramIdOrPath);
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (
+        resolved?.doc.pureMermaidMode &&
+        !isNodeTypeInMermaidScope(nodeInput.type || 'shape', resolved.doc.mermaidType || 'flowchart')
+      ) {
+        return null;
+      }
       const isDark = get().themeMode === 'dark';
       const newNode = buildDiagramInnerNode(nodeInput, isDark);
 
@@ -640,6 +651,146 @@ export const createDiagramSlice = (
         }),
         { recordHistory: false, skipAutoMermaidSync: true }
       );
+    },
+
+    setDiagramMermaidType: (
+      diagramIdOrPath: string | string[],
+      mermaidType: MermaidDiagramType
+    ) => {
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const diagramId = path[path.length - 1] || '';
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (!resolved) return;
+
+      updateDiagramDocument(
+        path,
+        (doc) => ({
+          ...doc,
+          mermaidType,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+
+      if (get().pureMermaidPendingWarning?.diagramId === diagramId) {
+        set({ pureMermaidPendingWarning: null });
+      }
+
+      if (resolved.doc.pureMermaidMode) {
+        const currentTool = get().toolMode;
+        if (!isToolAllowedInPureMermaidMode(currentTool, mermaidType)) {
+          set({ toolMode: 'select' });
+        }
+      }
+    },
+
+    requestDiagramPureMermaidMode: (
+      diagramIdOrPath: string | string[],
+      enabled: boolean
+    ): { ok: boolean; requiresConfirmation: boolean; outOfScopeNodeIds: string[] } => {
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const diagramId = path[path.length - 1] || '';
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (!resolved) {
+        return { ok: false, requiresConfirmation: false, outOfScopeNodeIds: [] };
+      }
+
+      if (!enabled) {
+        updateDiagramDocument(
+          path,
+          (doc) => ({
+            ...doc,
+            pureMermaidMode: false,
+          }),
+          { recordHistory: false, skipAutoMermaidSync: true }
+        );
+        if (get().pureMermaidPendingWarning?.diagramId === diagramId) {
+          set({ pureMermaidPendingWarning: null });
+        }
+        return { ok: true, requiresConfirmation: false, outOfScopeNodeIds: [] };
+      }
+
+      const mermaidType = resolved.doc.mermaidType || 'flowchart';
+      const outOfScopeNodes = findOutOfScopeDiagramNodes(resolved.doc.nodes, mermaidType);
+      const outOfScopeNodeIds = outOfScopeNodes.map((n) => n.id);
+
+      if (outOfScopeNodeIds.length > 0) {
+        set({
+          pureMermaidPendingWarning: {
+            diagramPath: path,
+            diagramId,
+            outOfScopeNodeIds,
+          },
+        });
+        return { ok: false, requiresConfirmation: true, outOfScopeNodeIds };
+      }
+
+      updateDiagramDocument(
+        path,
+        (doc) => ({
+          ...doc,
+          pureMermaidMode: true,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+
+      const currentTool = get().toolMode;
+      if (!isToolAllowedInPureMermaidMode(currentTool, mermaidType)) {
+        set({ toolMode: 'select' });
+      }
+      if (get().pureMermaidPendingWarning?.diagramId === diagramId) {
+        set({ pureMermaidPendingWarning: null });
+      }
+
+      return { ok: true, requiresConfirmation: false, outOfScopeNodeIds: [] };
+    },
+
+    confirmDiagramPureMermaidMode: (diagramIdOrPath: string | string[]) => {
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const diagramId = path[path.length - 1] || '';
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (!resolved) return;
+
+      const mermaidType = resolved.doc.mermaidType || 'flowchart';
+      const outOfScopeIds = new Set(
+        findOutOfScopeDiagramNodes(resolved.doc.nodes, mermaidType).map((n) => n.id)
+      );
+
+      updateDiagramDocument(path, (doc) => {
+        const nextNodes = doc.nodes.filter((n) => !outOfScopeIds.has(n.id));
+        const nextEdges = doc.edges.filter(
+          (e) => !outOfScopeIds.has(e.source) && !outOfScopeIds.has(e.target)
+        );
+        const nextDoc: DiagramDocument = {
+          ...doc,
+          nodes: nextNodes,
+          edges: nextEdges,
+          pureMermaidMode: true,
+        };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
+
+      const activeSel = get().activeDiagramSelection;
+      if (activeSel && activeSel.diagramPath.join('/') === path.join('/')) {
+        set({
+          activeDiagramSelection: {
+            ...activeSel,
+            nodeIds: activeSel.nodeIds.filter((id) => !outOfScopeIds.has(id)),
+          },
+        });
+      }
+
+      const currentTool = get().toolMode;
+      if (!isToolAllowedInPureMermaidMode(currentTool, mermaidType)) {
+        set({ toolMode: 'select' });
+      }
+
+      if (get().pureMermaidPendingWarning?.diagramId === diagramId) {
+        set({ pureMermaidPendingWarning: null });
+      }
+    },
+
+    cancelDiagramPureMermaidMode: () => {
+      set({ pureMermaidPendingWarning: null });
     },
 
     setDiagramMermaidCode: (
