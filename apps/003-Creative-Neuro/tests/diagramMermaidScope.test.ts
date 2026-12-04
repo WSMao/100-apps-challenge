@@ -465,6 +465,7 @@ describe('Ticket #85: Strict Mermaid Scope, Non-Destructive Reconciliation & Rig
       const store = useProjectStore.getState();
       const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 100, y: 100 }));
       useProjectStore.getState().setFocusedDiagramId(diagramId);
+      useProjectStore.getState().setDiagramMermaidPanelOpen(diagramId, true);
 
       const focusHtml = renderToStaticMarkup(
         React.createElement(FocusDiagramModal, null)

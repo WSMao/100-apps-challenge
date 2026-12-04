@@ -213,7 +213,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
 
           <button
             type="button"
-            data-testid="focus-diagram-mermaid-toggle"
+            data-testid="diagram-focus-mermaid-toggle"
             aria-pressed={Boolean(doc.mermaidPanelOpen)}
             onClick={() => toggleDiagramMermaidPanel(diagramId)}
             title="Toggle Mermaid Editor Panel"
