@@ -31,6 +31,7 @@ import {
   runStep29TextNodeHandlesParity,
 } from './steps/phase1GapSteps.mjs';
 import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
+import { runStep32DiagramRedesignSuite } from './steps/diagramRedesignSteps.mjs';
 import { runStep29UnifiedTextStyleSuite } from './steps/unifiedTextStyleSteps.mjs';
 import { runStep30MindMapTextStyleSuite } from './steps/mindmapTextStyleSteps.mjs';
 import { runStep30ImportPageModalSuite } from './steps/importPageModalSteps.mjs';
@@ -1012,9 +1013,34 @@ async function runE2EScenario() {
     }
     console.log('  -> Initial fc-diagram-card:', JSON.stringify(initDiag));
 
-    // 1. Real CDP Left-click drag on fc-diagram-card by (-120, +80)
-    const dragStartX = Math.round(initDiag.rect.centerX);
-    const dragStartY = Math.round(initDiag.rect.centerY);
+    // 1. Real CDP Left-click drag on fc-diagram-card header (.diagram-drag-handle) by (-120, +80).
+    // Redesigned Diagram (#81) mirrors MindMap: the body is a live Viewport, so the card moves via its header.
+    const headerPt = await pageSend('Runtime.evaluate', {
+      expression: `
+        (() => {
+          const el = document.querySelector("[data-testid='diagram-node-fc-diagram-card']");
+          const handle = el?.querySelector('.diagram-drag-handle');
+          if (!handle) return null;
+          const hr = handle.getBoundingClientRect();
+          // Scan the header for a grab point that is not on a control (button/input/.nodrag)
+          const y = Math.round(hr.top + hr.height / 2);
+          for (let x = Math.round(hr.left + 8); x < hr.right - 4; x += 4) {
+            const hit = document.elementFromPoint(x, y);
+            if (!hit || !handle.contains(hit)) continue;
+            if (hit.closest('button,input,select,textarea,.nodrag')) continue;
+            return { x, y };
+          }
+          return null;
+        })()
+      `,
+      returnByValue: true,
+    });
+    const headerStart = headerPt.result?.result?.value;
+    if (!headerStart) {
+      throw new Error('Redesigned Diagram header (.diagram-drag-handle) not found for drag');
+    }
+    const dragStartX = headerStart.x;
+    const dragStartY = headerStart.y;
     const dragEndX = dragStartX - 120;
     const dragEndY = dragStartY + 80;
 
@@ -2338,7 +2364,9 @@ async function runE2EScenario() {
     await runStep24DiagramInlineAndAtomicUndo(pageSend);
     await runStep25FrameAndGroupFeedback(pageSend);
     await runStep26Pr49Feedback(pageSend);
-    await runStep27MindMapSurfaceAndFocusParity(pageSend);
+    // Step 27 (legacy MindMap-as-Diagram-mode, ADR-0002) is retired: superseded by the standalone MindMap (ADR-0004) covered in Step 28.
+    void runStep27MindMapSurfaceAndFocusParity;
+    await runStep32DiagramRedesignSuite(pageSend, screenshotsDir, appRoot);
     await runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot);
     await runStep29Issue73FrameNesting(pageSend);
     await runStep29TextNodeHandlesParity(pageSend);
