@@ -8,23 +8,95 @@ import type {
   DiagramDocument,
   DiagramInteractionMode,
   DiagramViewport,
+  NeuroEdge,
+  NeuroEdgeData,
+  NeuroNode,
+  NeuroNodeData,
+  NeuroNodeType,
+  Point,
 } from '../../types/index.ts';
 import {
+  buildDiagramInnerNode,
+  calculateAlignmentPositions,
   computeDiagramViewportForFit,
   createDefaultDiagramDocument,
+  resolveDiagramByPath,
+  type AlignmentActionType,
 } from '../../engine/index.ts';
-import type { StoreGet, StoreSet } from './types.ts';
+import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
+
+function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
+  return Array.isArray(diagramIdOrPath) ? diagramIdOrPath : [diagramIdOrPath];
+}
+
+function updateDiagramAtPath(
+  nodes: Record<string, NeuroNode>,
+  diagramPath: string[],
+  updater: (doc: DiagramDocument) => DiagramDocument
+): boolean {
+  if (diagramPath.length === 0) return false;
+  const rootNode = nodes[diagramPath[0]];
+  if (!rootNode || rootNode.type !== 'diagram') return false;
+
+  if (diagramPath.length === 1) {
+    const currentDoc = rootNode.data.diagram || createDefaultDiagramDocument();
+    const nextDoc = updater(currentDoc);
+    if (!nextDoc || nextDoc === currentDoc) return false;
+    rootNode.data.diagram = nextDoc;
+    return true;
+  }
+
+  const rootDoc = rootNode.data.diagram || createDefaultDiagramDocument();
+  let mutated = false;
+
+  const updateNested = (doc: DiagramDocument, depth: number): DiagramDocument => {
+    const targetId = diagramPath[depth];
+    const idx = doc.nodes.findIndex(
+      (n) => n.id === targetId && n.type === 'diagram'
+    );
+    if (idx === -1) return doc;
+    const target = doc.nodes[idx];
+    const childDoc = target.data.diagram || createDefaultDiagramDocument();
+    let nextChildDoc: DiagramDocument;
+    if (depth === diagramPath.length - 1) {
+      nextChildDoc = updater(childDoc);
+      if (!nextChildDoc || nextChildDoc === childDoc) return doc;
+    } else {
+      nextChildDoc = updateNested(childDoc, depth + 1);
+      if (nextChildDoc === childDoc) return doc;
+    }
+    mutated = true;
+    const nextNodes = [...doc.nodes];
+    nextNodes[idx] = {
+      ...target,
+      data: {
+        ...target.data,
+        diagram: nextChildDoc,
+      },
+    };
+    return {
+      ...doc,
+      nodes: nextNodes,
+    };
+  };
+
+  const nextRootDoc = updateNested(rootDoc, 1);
+  if (!mutated) return false;
+  rootNode.data.diagram = nextRootDoc;
+  return true;
+}
 
 export const createDiagramSlice = (
   set: StoreSet,
-  _get: StoreGet,
+  get: StoreGet,
   getTemporal?: () => TemporalState<unknown> | undefined
 ) => {
   const updateDiagramDocument = (
-    diagramId: string,
+    diagramIdOrPath: string | string[],
     updater: (doc: DiagramDocument) => DiagramDocument,
     options?: { recordHistory?: boolean }
   ) => {
+    const diagramPath = normalizeDiagramPath(diagramIdOrPath);
     const temporal = getTemporal?.();
     const shouldPause = options?.recordHistory === false;
     const wasTracking = temporal?.isTracking;
@@ -34,15 +106,8 @@ export const createDiagramSlice = (
 
     try {
       set((state) => {
-        const targetNode = state.nodes[diagramId];
-        if (!targetNode || targetNode.type !== 'diagram') return;
-
-        const currentDoc =
-          targetNode.data.diagram || createDefaultDiagramDocument();
-        const nextDoc = updater(currentDoc);
-        if (!nextDoc || nextDoc === currentDoc) return;
-
-        targetNode.data.diagram = nextDoc;
+        const changed = updateDiagramAtPath(state.nodes, diagramPath, updater);
+        if (!changed) return;
 
         const page = state.pages[state.activePageId];
         if (page) {
@@ -57,12 +122,22 @@ export const createDiagramSlice = (
     }
   };
 
+  const isReadingMode = (diagramIdOrPath: string | string[]): boolean => {
+    const path = normalizeDiagramPath(diagramIdOrPath);
+    const resolved = resolveDiagramByPath(get().nodes, path);
+    if (!resolved) return true;
+    return resolved.doc.mode === 'reading';
+  };
+
   return {
     updateDiagramDocument,
 
-    setDiagramViewport: (diagramId: string, viewport: DiagramViewport) => {
+    setDiagramViewport: (
+      diagramIdOrPath: string | string[],
+      viewport: DiagramViewport
+    ) => {
       updateDiagramDocument(
-        diagramId,
+        diagramIdOrPath,
         (doc) => ({
           ...doc,
           viewport: { ...viewport },
@@ -71,24 +146,37 @@ export const createDiagramSlice = (
       );
     },
 
-    setDiagramMode: (diagramId: string, mode: DiagramInteractionMode) => {
+    setDiagramMode: (
+      diagramIdOrPath: string | string[],
+      mode: DiagramInteractionMode
+    ) => {
+      const path = normalizeDiagramPath(diagramIdOrPath);
       updateDiagramDocument(
-        diagramId,
+        path,
         (doc) => ({
           ...doc,
           mode,
         }),
         { recordHistory: false }
       );
+      if (mode === 'reading') {
+        const curSel = get().activeDiagramSelection;
+        if (
+          curSel &&
+          curSel.diagramPath.join('::') === path.join('::')
+        ) {
+          set({ activeDiagramSelection: null });
+        }
+      }
     },
 
     fitDiagramViewport: (
-      diagramId: string,
+      diagramIdOrPath: string | string[],
       frameWidth: number,
       frameHeight: number
     ) => {
       updateDiagramDocument(
-        diagramId,
+        diagramIdOrPath,
         (doc) => ({
           ...doc,
           viewport: computeDiagramViewportForFit(
@@ -100,6 +188,376 @@ export const createDiagramSlice = (
         }),
         { recordHistory: false }
       );
+    },
+
+    setActiveDiagramSelection: (selection: ActiveDiagramSelection | null) => {
+      if (!selection) {
+        set({ activeDiagramSelection: null });
+        return;
+      }
+      const hasInnerSelection =
+        selection.nodeIds.length > 0 ||
+        selection.edgeIds.length > 0 ||
+        Boolean(selection.editingItemId);
+      const isFocusModalOpen = Boolean(get().focusedDiagramId);
+      if (hasInnerSelection && !isFocusModalOpen) {
+        set({
+          activeDiagramSelection: selection,
+          activeMindMapSelection: null,
+          selectedNodeIds: [],
+          selectedEdgeIds: [],
+        });
+      } else {
+        set({
+          activeDiagramSelection: selection,
+          activeMindMapSelection: null,
+        });
+      }
+    },
+
+    addDiagramInnerNode: (
+      diagramIdOrPath: string | string[],
+      nodeInput: Omit<Partial<NeuroNode>, 'data'> & {
+        type?: NeuroNodeType;
+        data?: Partial<NeuroNodeData>;
+      }
+    ): string | null => {
+      if (isReadingMode(diagramIdOrPath)) return null;
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const isDark = get().themeMode === 'dark';
+      const newNode = buildDiagramInnerNode(nodeInput, isDark);
+
+      updateDiagramDocument(path, (doc) => ({
+        ...doc,
+        nodes: [...doc.nodes, newNode],
+      }));
+
+      get().setActiveDiagramSelection({
+        diagramPath: path,
+        nodeIds: [newNode.id],
+        edgeIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+
+      return newNode.id;
+    },
+
+    updateDiagramInnerNode: (
+      diagramIdOrPath: string | string[],
+      innerNodeId: string,
+      patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
+      options?: { recordHistory?: boolean }
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => {
+          const idx = doc.nodes.findIndex((n) => n.id === innerNodeId);
+          if (idx === -1) return doc;
+          const prev = doc.nodes[idx];
+          const nextLocked =
+            patch.locked !== undefined
+              ? patch.locked
+              : patch.data?.locked !== undefined
+              ? patch.data.locked
+              : prev.locked;
+          const nextNode: NeuroNode = {
+            ...prev,
+            ...patch,
+            locked: nextLocked,
+            data: patch.data
+              ? {
+                  ...prev.data,
+                  ...patch.data,
+                  locked: nextLocked,
+                }
+              : prev.data,
+          };
+          const nextNodes = [...doc.nodes];
+          nextNodes[idx] = nextNode;
+          return { ...doc, nodes: nextNodes };
+        },
+        options
+      );
+    },
+
+    batchUpdateDiagramInnerNodes: (
+      diagramIdOrPath: string | string[],
+      ids: string[],
+      patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> }
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || ids.length === 0) return;
+      const idSet = new Set(ids);
+      updateDiagramDocument(diagramIdOrPath, (doc) => ({
+        ...doc,
+        nodes: doc.nodes.map((n) => {
+          if (!idSet.has(n.id)) return n;
+          const nextLocked =
+            patch.locked !== undefined
+              ? patch.locked
+              : patch.data?.locked !== undefined
+              ? patch.data.locked
+              : n.locked;
+          return {
+            ...n,
+            ...patch,
+            locked: nextLocked,
+            data: patch.data
+              ? { ...n.data, ...patch.data, locked: nextLocked }
+              : n.data,
+          };
+        }),
+      }));
+    },
+
+    moveDiagramInnerNodes: (
+      diagramIdOrPath: string | string[],
+      updates: Array<{ id: string; position: Point }>
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || updates.length === 0) return;
+      const updateMap = new Map(updates.map((u) => [u.id, u.position]));
+      updateDiagramDocument(diagramIdOrPath, (doc) => ({
+        ...doc,
+        nodes: doc.nodes.map((n) => {
+          const nextPos = updateMap.get(n.id);
+          if (!nextPos || n.locked || n.data?.locked) return n;
+          return { ...n, position: { ...nextPos } };
+        }),
+      }));
+    },
+
+    addDiagramInnerEdge: (
+      diagramIdOrPath: string | string[],
+      edgeInput: Omit<NeuroEdge, 'id'> & { id?: string }
+    ): string | null => {
+      if (isReadingMode(diagramIdOrPath)) return null;
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const id =
+        edgeInput.id ||
+        `diag-edge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const newEdge: NeuroEdge = {
+        ...edgeInput,
+        id,
+        type: edgeInput.type || 'smoothstep',
+        data: {
+          routingType: get().defaultEdgeRoutingType || 'smoothstep',
+          arrowEnd: true,
+          ...edgeInput.data,
+        },
+      };
+
+      updateDiagramDocument(path, (doc) => ({
+        ...doc,
+        edges: [...doc.edges, newEdge],
+      }));
+
+      get().setActiveDiagramSelection({
+        diagramPath: path,
+        nodeIds: [],
+        edgeIds: [id],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+
+      return id;
+    },
+
+    updateDiagramInnerEdge: (
+      diagramIdOrPath: string | string[],
+      edgeId: string,
+      patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const idx = doc.edges.findIndex((e) => e.id === edgeId);
+        if (idx === -1) return doc;
+        const prev = doc.edges[idx];
+        const nextEdges = [...doc.edges];
+        nextEdges[idx] = {
+          ...prev,
+          ...patch,
+          data: patch.data ? { ...prev.data, ...patch.data } : prev.data,
+        };
+        return { ...doc, edges: nextEdges };
+      });
+    },
+
+    deleteDiagramSelection: (
+      diagramIdOrPath: string | string[],
+      selection?: { nodeIds?: string[]; edgeIds?: string[] }
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const curSel = get().activeDiagramSelection;
+      const targetNodeIds =
+        selection?.nodeIds ??
+        (curSel?.diagramPath.join('::') === path.join('::') ? curSel.nodeIds : []);
+      const targetEdgeIds =
+        selection?.edgeIds ??
+        (curSel?.diagramPath.join('::') === path.join('::') ? curSel.edgeIds : []);
+
+      if (targetNodeIds.length === 0 && targetEdgeIds.length === 0) return;
+
+      const nodeIdSet = new Set(targetNodeIds);
+      const edgeIdSet = new Set(targetEdgeIds);
+
+      updateDiagramDocument(path, (doc) => ({
+        ...doc,
+        nodes: doc.nodes.filter((n) => !nodeIdSet.has(n.id)),
+        edges: doc.edges.filter(
+          (e) =>
+            !edgeIdSet.has(e.id) &&
+            !nodeIdSet.has(e.source) &&
+            !nodeIdSet.has(e.target)
+        ),
+      }));
+
+      if (curSel && curSel.diagramPath.join('::') === path.join('::')) {
+        set({
+          activeDiagramSelection: {
+            ...curSel,
+            nodeIds: curSel.nodeIds.filter((id) => !nodeIdSet.has(id)),
+            edgeIds: curSel.edgeIds.filter((id) => !edgeIdSet.has(id)),
+            editingItemId:
+              curSel.editingItemId && nodeIdSet.has(curSel.editingItemId)
+                ? null
+                : curSel.editingItemId,
+          },
+        });
+      }
+    },
+
+    toggleDiagramInnerLock: (
+      diagramIdOrPath: string | string[],
+      nodeIds: string[]
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || nodeIds.length === 0) return;
+      const idSet = new Set(nodeIds);
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const targets = doc.nodes.filter((n) => idSet.has(n.id));
+        if (targets.length === 0) return doc;
+        const allLocked = targets.every((n) => Boolean(n.locked || n.data?.locked));
+        const nextLocked = !allLocked;
+        return {
+          ...doc,
+          nodes: doc.nodes.map((n) =>
+            idSet.has(n.id)
+              ? {
+                  ...n,
+                  locked: nextLocked,
+                  data: { ...n.data, locked: nextLocked },
+                }
+              : n
+          ),
+        };
+      });
+    },
+
+    groupDiagramInnerNodes: (
+      diagramIdOrPath: string | string[],
+      nodeIds: string[]
+    ): string | null => {
+      if (isReadingMode(diagramIdOrPath) || nodeIds.length < 2) return null;
+      const groupId = `group-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      const idSet = new Set(nodeIds);
+      updateDiagramDocument(diagramIdOrPath, (doc) => ({
+        ...doc,
+        nodes: doc.nodes.map((n) =>
+          idSet.has(n.id)
+            ? {
+                ...n,
+                groupId,
+                data: { ...n.data, groupId },
+              }
+            : n
+        ),
+      }));
+      return groupId;
+    },
+
+    ungroupDiagramInnerNodes: (
+      diagramIdOrPath: string | string[],
+      targetIdOrGroupId: string
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        let targetGroupId: string | null = null;
+        const isDirect = doc.nodes.some(
+          (n) => n.groupId === targetIdOrGroupId || n.data?.groupId === targetIdOrGroupId
+        );
+        if (isDirect) {
+          targetGroupId = targetIdOrGroupId;
+        } else {
+          const target = doc.nodes.find((n) => n.id === targetIdOrGroupId);
+          targetGroupId = target?.groupId || target?.data?.groupId || null;
+        }
+        if (!targetGroupId) return doc;
+        return {
+          ...doc,
+          nodes: doc.nodes.map((n) => {
+            if (n.groupId !== targetGroupId && n.data?.groupId !== targetGroupId) {
+              return n;
+            }
+            const nextNode = { ...n };
+            delete nextNode.groupId;
+            if (nextNode.data) {
+              const nextData = { ...nextNode.data };
+              delete nextData.groupId;
+              nextNode.data = nextData;
+            }
+            return nextNode;
+          }),
+        };
+      });
+    },
+
+    alignDiagramInnerNodes: (
+      diagramIdOrPath: string | string[],
+      nodeIds: string[],
+      action: AlignmentActionType
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || nodeIds.length < 2) return;
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (!resolved) return;
+
+      const selectedNodes = nodeIds
+        .map((id) => resolved.doc.nodes.find((n) => n.id === id))
+        .filter((n): n is NeuroNode => Boolean(n));
+      if (selectedNodes.length < 2) return;
+
+      const updates = calculateAlignmentPositions(selectedNodes, action);
+      if (Object.keys(updates).length === 0) return;
+
+      updateDiagramDocument(path, (doc) => ({
+        ...doc,
+        nodes: doc.nodes.map((n) => {
+          const nextPos = updates[n.id];
+          if (!nextPos || n.locked || n.data?.locked) return n;
+          return { ...n, position: nextPos };
+        }),
+      }));
+    },
+
+    nudgeDiagramInnerNodes: (
+      diagramIdOrPath: string | string[],
+      nodeIds: string[],
+      dx: number,
+      dy: number
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || nodeIds.length === 0) return;
+      const idSet = new Set(nodeIds);
+      updateDiagramDocument(diagramIdOrPath, (doc) => ({
+        ...doc,
+        nodes: doc.nodes.map((n) => {
+          if (!idSet.has(n.id) || n.locked || n.data?.locked) return n;
+          return {
+            ...n,
+            position: { x: n.position.x + dx, y: n.position.y + dy },
+          };
+        }),
+      }));
     },
   };
 };

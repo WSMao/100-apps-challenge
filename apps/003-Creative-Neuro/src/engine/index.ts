@@ -48,6 +48,9 @@ export {
   createStandaloneDiagramPayload,
   computeDiagramViewportForFit,
   computeDiagramWheelViewport,
+  resolveDiagramByPath,
+  resolveActiveEditingDiagramPath,
+  buildDiagramInnerNode,
   type DiagramWheelEventInput,
 } from './diagram/diagramDocumentEngine.ts';
 

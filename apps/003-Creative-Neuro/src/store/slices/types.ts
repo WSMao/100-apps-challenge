@@ -54,6 +54,14 @@ export interface ActiveMindMapSelection {
   editingInitialValue?: string | null;
 }
 
+export interface ActiveDiagramSelection {
+  diagramPath: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  editingItemId: string | null;
+  editingInitialValue?: string | null;
+}
+
 export interface FocusedNestedDiagramTarget {
   mindmapPath: string[];
   nodeId: string;
@@ -83,6 +91,7 @@ export interface ProjectState {
   focusedMindMapId: string | null;
   focusedMindMapPath: string[];
   activeMindMapSelection: ActiveMindMapSelection | null;
+  activeDiagramSelection: ActiveDiagramSelection | null;
   focusedNestedDiagramTarget: FocusedNestedDiagramTarget | null;
   hoveredNodeId: string | null;
   hoveredGroupId: string | null;
@@ -358,22 +367,81 @@ export interface ProjectActions {
 
   // Diagram Container Actions (#82)
   updateDiagramDocument: (
-    diagramId: string,
+    diagramIdOrPath: string | string[],
     updater: (doc: import('../../types/index.ts').DiagramDocument) => import('../../types/index.ts').DiagramDocument,
     options?: { recordHistory?: boolean }
   ) => void;
   setDiagramViewport: (
-    diagramId: string,
+    diagramIdOrPath: string | string[],
     viewport: import('../../types/index.ts').DiagramViewport
   ) => void;
   setDiagramMode: (
-    diagramId: string,
+    diagramIdOrPath: string | string[],
     mode: import('../../types/index.ts').DiagramInteractionMode
   ) => void;
   fitDiagramViewport: (
-    diagramId: string,
+    diagramIdOrPath: string | string[],
     frameWidth: number,
     frameHeight: number
+  ) => void;
+  setActiveDiagramSelection: (selection: ActiveDiagramSelection | null) => void;
+  addDiagramInnerNode: (
+    diagramIdOrPath: string | string[],
+    node: Omit<Partial<NeuroNode>, 'data'> & {
+      type?: NeuroNodeType;
+      data?: Partial<NeuroNodeData>;
+    }
+  ) => string | null;
+  updateDiagramInnerNode: (
+    diagramIdOrPath: string | string[],
+    innerNodeId: string,
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
+    options?: { recordHistory?: boolean }
+  ) => void;
+  batchUpdateDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    ids: string[],
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> }
+  ) => void;
+  moveDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    updates: Array<{ id: string; position: Point }>
+  ) => void;
+  addDiagramInnerEdge: (
+    diagramIdOrPath: string | string[],
+    edge: Omit<NeuroEdge, 'id'> & { id?: string }
+  ) => string | null;
+  updateDiagramInnerEdge: (
+    diagramIdOrPath: string | string[],
+    edgeId: string,
+    patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+  ) => void;
+  deleteDiagramSelection: (
+    diagramIdOrPath: string | string[],
+    selection?: { nodeIds?: string[]; edgeIds?: string[] }
+  ) => void;
+  toggleDiagramInnerLock: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[]
+  ) => void;
+  groupDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[]
+  ) => string | null;
+  ungroupDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    targetIdOrGroupId: string
+  ) => void;
+  alignDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[],
+    action: AlignmentActionType
+  ) => void;
+  nudgeDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
   ) => void;
 }
 

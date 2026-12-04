@@ -67,6 +67,7 @@ export default defineConfig({
       'tests/mindmapConnectorParity.test.ts',
       'tests/mindmapNodeHandlesAndIcon.test.ts',
       'tests/diagramContainer.test.ts',
+      'tests/diagramDirectEditing.test.ts',
     ],
   },
 });

@@ -23,6 +23,7 @@ export const initialState: ProjectState = {
   focusedMindMapId: null,
   focusedMindMapPath: [],
   activeMindMapSelection: null,
+  activeDiagramSelection: null,
   focusedNestedDiagramTarget: null,
   hoveredNodeId: null,
   hoveredGroupId: null,
