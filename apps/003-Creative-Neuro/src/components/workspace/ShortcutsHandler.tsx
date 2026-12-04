@@ -22,6 +22,7 @@ import {
   findCollisionFreePosition,
   findSiblingPosition,
   navigateMindMapSelection,
+  resolveDiagramByPath,
   resolveMindMapByPath,
   type PlacementDirection,
 } from '../../engine/index.ts';
@@ -741,6 +742,20 @@ export function handleGlobalKeyDown(e: {
       state.setActiveMindMapSelection(null);
       return true;
     }
+    if (state.activeDiagramSelection?.editingItemId) {
+      e.preventDefault?.();
+      state.setActiveDiagramSelection({
+        ...state.activeDiagramSelection,
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+      return true;
+    }
+    if (state.activeDiagramSelection) {
+      e.preventDefault?.();
+      state.setActiveDiagramSelection(null);
+      return true;
+    }
     if (state.connectorSourceNodeId) {
       e.preventDefault?.();
       useProjectStore.setState({ connectorSourceNodeId: null });
@@ -820,6 +835,87 @@ export function handleGlobalKeyDown(e: {
   );
   if (hasInnerMindMapSelection) {
     return handleActiveMindMapKeyDown(e);
+  }
+
+  // Handle active Diagram inner shortcuts (Cmd+G, Cmd+Arrow nudge, F2/Space, Delete) before Page fallbacks (#83)
+  if (
+    state.activeDiagramSelection &&
+    (state.activeDiagramSelection.editingItemId ||
+      state.activeDiagramSelection.nodeIds.length > 0 ||
+      state.activeDiagramSelection.edgeIds.length > 0)
+  ) {
+    const sel = state.activeDiagramSelection;
+    const resolved = resolveDiagramByPath(state.nodes, sel.diagramPath);
+    if (resolved && resolved.doc.mode !== 'reading') {
+      if (isMod && !e.altKey) {
+        const lowerKey = e.key.toLowerCase();
+        if (lowerKey === 'g') {
+          e.preventDefault?.();
+          if (e.shiftKey) {
+            if (sel.nodeIds.length > 0) {
+              state.ungroupDiagramInnerNodes(sel.diagramPath, sel.nodeIds[0]);
+            }
+          } else if (sel.nodeIds.length > 0) {
+            const selectedNodes = sel.nodeIds
+              .map((id) => resolved.doc.nodes.find((n) => n.id === id))
+              .filter((n): n is NeuroNode => Boolean(n));
+            const firstGid = selectedNodes[0]?.groupId || selectedNodes[0]?.data?.groupId;
+            const isAllSameGroup =
+              Boolean(firstGid) &&
+              selectedNodes.every((n) => (n.groupId || n.data?.groupId) === firstGid);
+            if (isAllSameGroup && firstGid) {
+              state.ungroupDiagramInnerNodes(sel.diagramPath, firstGid);
+            } else if (sel.nodeIds.length > 1) {
+              state.groupDiagramInnerNodes(sel.diagramPath, sel.nodeIds);
+            }
+          }
+          return true;
+        }
+        if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+          if (sel.nodeIds.length > 0) {
+            e.preventDefault?.();
+            const step = e.shiftKey ? 10 : 1;
+            const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+            const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+            state.nudgeDiagramInnerNodes(sel.diagramPath, sel.nodeIds, dx, dy);
+            return true;
+          }
+        }
+      }
+
+      if ((e.key === 'Delete' || e.key === 'Backspace') && !isMod && !e.altKey) {
+        e.preventDefault?.();
+        state.deleteDiagramSelection(sel.diagramPath, {
+          nodeIds: sel.nodeIds,
+          edgeIds: sel.edgeIds,
+        });
+        return true;
+      }
+
+      if (
+        (e.key === 'F2' || (e.key === 'Enter' && e.shiftKey)) &&
+        !isMod &&
+        !e.altKey &&
+        sel.nodeIds.length === 1
+      ) {
+        const targetNode = resolved.doc.nodes.find((n) => n.id === sel.nodeIds[0]);
+        if (
+          targetNode &&
+          targetNode.type !== 'diagram' &&
+          targetNode.type !== 'mindmap' &&
+          targetNode.type !== 'image' &&
+          targetNode.type !== 'line'
+        ) {
+          e.preventDefault?.();
+          state.setActiveDiagramSelection({
+            ...sel,
+            editingItemId: targetNode.id,
+            editingInitialValue: null,
+          });
+          return true;
+        }
+      }
+    }
   }
 
   // Guard: When MindMapFocusModal is open without an inner item selected, allow Focus tree fallback on Main root and block Page shortcuts underneath

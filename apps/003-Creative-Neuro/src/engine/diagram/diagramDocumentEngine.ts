@@ -10,11 +10,14 @@ import type {
   DiagramDocument,
   DiagramViewport,
   NeuroNode,
+  NeuroNodeData,
+  NeuroNodeType,
   Point,
 } from '../../types/index.ts';
 import {
   computeMindMapViewportForFit,
   computeMindMapWheelViewport,
+  createDefaultMindMapDocument,
   type MindMapWheelEventInput,
 } from '../mindmap/mindmapDocumentEngine.ts';
 
@@ -82,4 +85,116 @@ export function computeDiagramWheelViewport(
   input: DiagramWheelEventInput
 ): DiagramViewport {
   return computeMindMapWheelViewport(viewport, input);
+}
+
+export function resolveDiagramByPath(
+  nodes: Record<string, NeuroNode>,
+  diagramPath: string[]
+): { hostNode: NeuroNode; doc: DiagramDocument } | null {
+  if (!diagramPath || diagramPath.length === 0) return null;
+  const rootNode = nodes[diagramPath[0]];
+  if (!rootNode || rootNode.type !== 'diagram') return null;
+
+  let currentHost: NeuroNode = rootNode;
+  let currentDoc: DiagramDocument =
+    rootNode.data.diagram || createDefaultDiagramDocument();
+
+  for (let i = 1; i < diagramPath.length; i += 1) {
+    const segId = diagramPath[i];
+    const nested = currentDoc.nodes.find(
+      (n) => n.id === segId && n.type === 'diagram'
+    );
+    if (!nested) return null;
+    currentHost = nested;
+    currentDoc = nested.data.diagram || createDefaultDiagramDocument();
+  }
+
+  return { hostNode: currentHost, doc: currentDoc };
+}
+
+export function resolveActiveEditingDiagramPath(state: {
+  nodes: Record<string, NeuroNode>;
+  selectedNodeIds: string[];
+  focusedDiagramId: string | null;
+  activeDiagramSelection: { diagramPath: string[] } | null;
+}): string[] | null {
+  if (state.focusedDiagramId && state.nodes[state.focusedDiagramId]?.type === 'diagram') {
+    return [state.focusedDiagramId];
+  }
+  if (state.activeDiagramSelection) {
+    const resolved = resolveDiagramByPath(
+      state.nodes,
+      state.activeDiagramSelection.diagramPath
+    );
+    if (resolved && (resolved.doc.mode ?? 'editing') === 'editing') {
+      return state.activeDiagramSelection.diagramPath;
+    }
+  }
+  if (state.selectedNodeIds.length === 1) {
+    const node = state.nodes[state.selectedNodeIds[0]];
+    if (node?.type === 'diagram') {
+      const mode = node.data?.diagram?.mode ?? 'editing';
+      if (mode === 'editing') {
+        return [node.id];
+      }
+    }
+  }
+  return null;
+}
+
+export function buildDiagramInnerNode(
+  nodeInput: Omit<Partial<NeuroNode>, 'data'> & {
+    type?: NeuroNodeType;
+    data?: Partial<NeuroNodeData>;
+  },
+  isDark = false
+): NeuroNode {
+  const id =
+    nodeInput.id ||
+    `diag-node-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const type: NeuroNodeType = nodeInput.type || 'shape';
+  const defaultDims: Record<string, { w: number; h: number }> = {
+    shape: { w: 160, h: 60 },
+    line: { w: 160, h: 32 },
+    text: { w: 160, h: 40 },
+    image: { w: 240, h: 180 },
+    freehand: { w: 160, h: 100 },
+    frame: { w: 360, h: 240 },
+    diagram: { w: 420, h: 280 },
+    mindmap: { w: 420, h: 280 },
+  };
+  const dims = defaultDims[type] || { w: 160, h: 60 };
+  const inputData = (nodeInput.data || {}) as Partial<NeuroNodeData>;
+  const data: NeuroNodeData = {
+    label: inputData.label ?? (type === 'text' ? 'Text Note' : type === 'frame' ? 'Frame' : 'Node'),
+    ...inputData,
+    locked: Boolean(inputData.locked ?? nodeInput.locked),
+  };
+
+  if (type === 'diagram' && !data.diagram) {
+    data.diagram = createDefaultDiagramDocument();
+    data.diagramMode = data.diagramMode ?? 'embedded';
+    data.diagramKind = data.diagramKind ?? 'flowchart';
+    data.title = data.title ?? data.label ?? 'Untitled Diagram';
+    data.backgroundColor = data.backgroundColor ?? 'transparent';
+    data.borderColor = data.borderColor ?? 'transparent';
+  } else if (type === 'mindmap' && !data.mindmap) {
+    data.mindmap = createDefaultMindMapDocument({ isDark });
+    data.title = data.title ?? data.label ?? 'Untitled MindMap';
+    data.backgroundColor = data.backgroundColor ?? 'transparent';
+    data.borderColor = data.borderColor ?? 'transparent';
+  }
+
+  return {
+    id,
+    type,
+    position: nodeInput.position ? { ...nodeInput.position } : { x: 40, y: 40 },
+    width: nodeInput.width ?? dims.w,
+    height: nodeInput.height ?? dims.h,
+    locked: Boolean(nodeInput.locked ?? data.locked),
+    ...(nodeInput.groupId ? { groupId: nodeInput.groupId } : {}),
+    ...(nodeInput.parentId ? { parentId: nodeInput.parentId } : {}),
+    ...(nodeInput.zIndex !== undefined ? { zIndex: nodeInput.zIndex } : {}),
+    data,
+  };
 }
