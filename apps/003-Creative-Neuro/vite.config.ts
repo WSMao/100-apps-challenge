@@ -70,6 +70,7 @@ export default defineConfig({
       'tests/diagramDirectEditing.test.ts',
       'tests/diagramFocusAndAutoLayout.test.ts',
       'tests/diagramMermaidScope.test.ts',
+      'tests/diagramMermaidPopout.test.ts',
     ],
   },
 });

@@ -64,6 +64,12 @@ export interface ActiveDiagramSelection {
   editingInitialValue?: string | null;
 }
 
+export interface PureMermaidPendingWarning {
+  diagramPath: string[];
+  diagramId: string;
+  outOfScopeNodeIds: string[];
+}
+
 export interface FocusedNestedDiagramTarget {
   mindmapPath: string[];
   nodeId: string;
@@ -94,6 +100,7 @@ export interface ProjectState {
   focusedMindMapPath: string[];
   activeMindMapSelection: ActiveMindMapSelection | null;
   activeDiagramSelection: ActiveDiagramSelection | null;
+  pureMermaidPendingWarning: PureMermaidPendingWarning | null;
   focusedNestedDiagramTarget: FocusedNestedDiagramTarget | null;
   hoveredNodeId: string | null;
   hoveredGroupId: string | null;
@@ -375,6 +382,16 @@ export interface ProjectActions {
   ) => void;
   toggleDiagramMermaidPanel: (diagramIdOrPath: string | string[]) => void;
   setDiagramMermaidPanelOpen: (diagramIdOrPath: string | string[], open: boolean) => void;
+  setDiagramMermaidType: (
+    diagramIdOrPath: string | string[],
+    mermaidType: import('../../types/index.ts').MermaidDiagramType
+  ) => void;
+  requestDiagramPureMermaidMode: (
+    diagramIdOrPath: string | string[],
+    enabled: boolean
+  ) => { ok: boolean; requiresConfirmation: boolean; outOfScopeNodeIds: string[] };
+  confirmDiagramPureMermaidMode: (diagramIdOrPath: string | string[]) => void;
+  cancelDiagramPureMermaidMode: () => void;
   setDiagramMermaidCode: (diagramIdOrPath: string | string[], code: string) => void;
   setDiagramMermaidSyncEnabled: (diagramIdOrPath: string | string[], enabled: boolean) => void;
   setDiagramMermaidFileName: (diagramIdOrPath: string | string[], fileName: string | undefined) => void;

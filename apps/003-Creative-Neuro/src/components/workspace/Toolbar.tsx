@@ -41,7 +41,9 @@ import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../.
 import {
   createStandaloneMindMapPayload,
   createStandaloneDiagramPayload,
+  isToolAllowedInPureMermaidMode,
   resolveActiveEditingDiagramPath,
+  resolveDiagramByPath,
 } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
@@ -160,6 +162,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const activeDiagramTargetId = activeDiagramPath
     ? activeDiagramPath[activeDiagramPath.length - 1]
     : '';
+  const activeDiagramDoc = activeDiagramPath
+    ? resolveDiagramByPath(
+        ssrState ? ssrState.nodes : storeNodes,
+        activeDiagramPath
+      )?.doc ?? null
+    : null;
+  const isPureMermaidActive = Boolean(activeDiagramDoc?.pureMermaidMode);
+  const activeMermaidType = activeDiagramDoc?.mermaidType || 'flowchart';
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
   const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
@@ -256,6 +266,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const isAnyFilterDisabled = Object.values(selectionFilter).some((v) => !v);
 
   const handleSelectTool = (mode: ToolMode) => {
+    if (isPureMermaidActive && !isToolAllowedInPureMermaidMode(mode, activeMermaidType)) {
+      return;
+    }
     setToolMode(mode);
     if (mode === 'select') {
       setShowSelectFilterMenu((prev) => !prev);
@@ -288,7 +301,17 @@ export const Toolbar: React.FC<ToolbarProps> = ({
 
   const handleQuickSpawnNode = (mode: ToolMode, shapeOverride?: ShapeType) => {
     const offset = Math.floor(Math.random() * 60);
-    const spawnTargetPath = resolveActiveEditingDiagramPath(useProjectStore.getState());
+    const currentState = useProjectStore.getState();
+    const spawnTargetPath = resolveActiveEditingDiagramPath(currentState);
+    if (spawnTargetPath) {
+      const targetDoc = resolveDiagramByPath(currentState.nodes, spawnTargetPath)?.doc;
+      if (
+        targetDoc?.pureMermaidMode &&
+        !isToolAllowedInPureMermaidMode(mode, targetDoc.mermaidType || 'flowchart')
+      ) {
+        return;
+      }
+    }
     const insertNode = (
       payload: Parameters<typeof addNode>[0]
     ) => {
@@ -396,30 +419,41 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     >
       {TOOL_ITEMS.map(({ mode, label, shortcut, icon: Icon }) => {
         const isActive = toolMode === mode;
+        const isPureDisabled =
+          isPureMermaidActive &&
+          !isToolAllowedInPureMermaidMode(mode, activeMermaidType);
         const DynamicIcon =
           mode === 'connect'
             ? CONNECTOR_ICON_MAP[defaultEdgeRoutingType] || Icon
             : Icon;
-        const buttonTitle =
-          mode === 'connect'
-            ? `Connector Tool (${shortcut}) — Preset: ${defaultEdgeRoutingType} (Click to switch type)`
-            : `${label} (${shortcut}) — Double-click to quick-insert`;
+        const buttonTitle = isPureDisabled
+          ? `${label} (${shortcut}) — Disabled in Pure Mermaid (${activeMermaidType}) Mode`
+          : mode === 'connect'
+          ? `Connector Tool (${shortcut}) — Preset: ${defaultEdgeRoutingType} (Click to switch type)`
+          : `${label} (${shortcut}) — Double-click to quick-insert`;
 
         return (
           <button
             key={mode}
             type="button"
+            disabled={isPureDisabled}
+            aria-disabled={isPureDisabled}
+            data-pure-mermaid-disabled={isPureDisabled ? 'true' : 'false'}
             onClick={() => handleSelectTool(mode)}
             onDoubleClick={() => handleQuickSpawnNode(mode)}
             onMouseEnter={
-              mode === 'shape'
+              isPureDisabled
+                ? undefined
+                : mode === 'shape'
                 ? openShapeMenuOnHover
                 : mode === 'connect'
                 ? openConnectorMenuOnHover
                 : undefined
             }
             onMouseLeave={
-              mode === 'shape'
+              isPureDisabled
+                ? undefined
+                : mode === 'shape'
                 ? scheduleCloseShapeMenu
                 : mode === 'connect'
                 ? scheduleCloseConnectorMenu
@@ -428,7 +462,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             title={buttonTitle}
             aria-label={`${label} (${shortcut})`}
             aria-pressed={isActive}
-            className={`group relative w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+            className={`group relative w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
               isActive
                 ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/25'
                 : isDark
@@ -465,10 +499,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Quick Spawn Active Shape Button */}
       <button
         type="button"
+        disabled={
+          isPureMermaidActive &&
+          !isToolAllowedInPureMermaidMode('shape', activeMermaidType)
+        }
         onClick={() => handleQuickSpawnNode('shape', selectedShape)}
         title={`Quick Insert ${selectedShape} node`}
         aria-label={`Quick Insert ${selectedShape} node`}
-        className="w-10 h-10 rounded-xl flex items-center justify-center text-emerald-500 hover:text-white bg-emerald-500/10 hover:bg-emerald-600 border border-emerald-500/25 transition cursor-pointer"
+        className="w-10 h-10 rounded-xl flex items-center justify-center text-emerald-500 hover:text-white bg-emerald-500/10 hover:bg-emerald-600 border border-emerald-500/25 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
         data-testid="quick-spawn-shape-btn"
       >
         <Plus className="w-4 h-4" />
