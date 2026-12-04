@@ -78,8 +78,8 @@
 8. [x] As a 心智圖編輯者, I want 在 `Editing Mode`（Direct Editing 與 Focus Editing）下於空白處左鍵拖曳拉出矩形選取框，並以「碰到即選中（Intersection）」規則選取相交的內部節點及兩端皆選中的自由 `Connector`（按住 `⇧` 可累加選取）, so that 我能快速多選節點進行批次操作或建立 `Summary`／`Boundary`。
 9. [x] As a 心智圖發想者, I want 區分受 Layout 控制的單向父子連線 **`Branch`** 與自由連接任意節點的 **`Connector`**，拖動 Parent 時所有後代同步移動，並於懸停 Parent 前方時顯示收合／展開按鈕（遞迴隱藏或恢復所有子孫節點）, so that 階層結構保持整潔且能按需折疊細節。
 10. [x] As a 心智圖發想者, I want 提供預設開啟的 `Auto Layout` Toggle，並可透過右鍵 Context Menu 為任意節點個別設定 5 種排列方向（預設 `Left to Right`、`Right to Left`、`Top to Bottom`、`Bottom to Top`、`Radial`），且新增子節點預設繼承 Parent 的 Layout 方向, so that 心智圖能兼具自動均衡排版與局部方向彈性。
-11. [ ] As a 心智圖發想者, I want 拖曳節點時即時預覽結構變化，支援將節點拖離成為獨立 `Floating Node`、拖入其他 Parent 底下更換歸屬、或與同層 Child 交換位置，並可於拖回原位或按 `Esc` 時取消並恢復原狀, so tha
-12. [ ] t 我能直覺重組心智圖架構且不怕誤操作。
+11. [x] As a 心智圖發想者, I want 拖曳節點時即時預覽結構變化，支援將節點拖離成為獨立 `Floating Node`、拖入其他 Parent 底下更換歸屬、或與同層 Child 交換位置，並可於拖回原位或按 `Esc` 時取消並恢復原狀, so tha
+12. [x] t 我能直覺重組心智圖架構且不怕誤操作。
 13. [x] As a 心智圖發想者, I want 在 `MindMap` 空白處雙擊左鍵建立 `Floating Node`（作為獨立中心節點發展子樹），並支援透過右鍵選單指定其中一個中心節點為 **`Main`**（正中心）及觸發「回到正中心」定位並選中它, so that 一張心智圖能同時承載多個發散主題且不會迷失主軸。
 14. [x] As a 心智圖發想者, I want 為 `MindMap` 設定多層級 Theme（第 1 層、第 2 層、第 3+ 層的節點外框與背景顏色），使新增各類型節點時自動套用對應層級樣式並仍允許個別覆寫, so that 不同層級的資訊具備清晰一致的視覺層次。
 15. [x] As a 心智圖發想者, I want 選取單一節點或同樹體系內任意 2 個以上節點（自動回推至共同 Siblings 階層）建立 **`Summary`** 現代極簡方括號彙總（隨內部節點收合／展開自適應涵蓋範圍），並可點選後透過方向性雙邊把手拖拉擴大／縮小涵蓋範圍，且編輯、刪除或拖入任意節點作為 `Summary Node`（可繼續向下展開子節點）, so that 我能靈活將平行或跨層分支收斂成共同結論並隨時微調範圍。
@@ -113,12 +113,12 @@
 3. [x] As a 多專案使用者, I want 新建、切換或匯入專案時自動清空歷史紀錄, so that 不同專案的歷史狀態絕不互相污染。
 
 #### 九、Diagram 與雙向同步 / 匯出 (Diagrams, Mermaid Sync & Export)
-1. [ ] As a 架構圖繪製者, I want `Diagram` 在 `Page` 上採用與 `MindMap` 一致的 Light／Dark 自適應透明表面（Hover／選取時顯示外框，可自訂背景／邊框 `Style`）、4 邊 `+` `ConnectorHandles` 與獨立 Viewport 縮放／捲動（含 `Fit` 按鈕）, so that `Diagram` 能自然融入淺色與深色 `Page` 並維持一致的外框互動手感。
-2. [ ] As a 架構圖繪製者, I want `Diagram` 支援 `Reading`、`Editing`（Page Direct Editing，作用中時直接共用 `Page` 左側完整工具列；點擊外部空白處回到 `Page` 層級）與 `Focus`（全螢幕左側完整工具列）三態操作，且內部承載獨立隔離的 `DiagramDocument`（拖動外框或執行 `Page` `Auto Layout` 時互不影響）, so that 我不需每次都進全螢幕就能就地使用完整繪圖工具編修圖表。
-3. [ ] As a 架構圖繪製者, I want 在 `Diagram` 控制列點擊 `Auto Layout` 時按鈕變色 `1s` 暗示觸發 ELK 排版、若 `Continuous` 為 `true` 則維持觸發亮色，並可透過緊鄰的 **Auto Layout Pop-out Menu** 集中設定 `Line Jump`（跳線）、`Connector` 連接線類型、`Spacing`、`Continuous` 與 `Layout Direction`（`TB` / `LR` / `BT` / `RL`）, so that 我能快速調整排版參數並即時獲得視覺回饋。
-4. [ ] As a 架構圖繪製者, I want 在 Page Direct Editing 與 Focus 模式下都能透過 Toggle 按鈕在畫布**右側**開關 Mermaid 編輯面板（新建預設關閉），面板工具列以精簡 Icon 提供 `Open`（匯入）、`Save`（存檔或另存）、`Save As`（另存新檔）、`→`（Mermaid 同步至 Canvas）、`←`（Canvas 同步至 Mermaid）與 `Sync`（即時雙向同步開關）, so that 我能依需求自由選擇純視覺繪圖或搭配 Mermaid 語法編修。
-5. [ ] As a 架構圖繪製者, I want Mermaid 僅對應 `Shape`、`Text`（匯出 fallback 為矩形節點）、`Frame`（`subgraph` 與 `direction`）與 `Connector`，而 `Image`、`Freehand`、`Line` 與巢狀 `Diagram`／`MindMap` 屬於純畫布補充元素（匯出 Mermaid 時捨棄、開啟雙向同步時透過 ID 對帳非破壞性保留既有座標／`Style`／`Lock` 與範圍外物件，語法錯誤時保留畫布）, so that 我能在圖表中自由混用豐富視覺元素而不被 Mermaid 語法限制或誤刪。
-6. [ ] As a 架構圖繪製者, I want 在 `Mermaid` Toggle 按鈕旁的 **Mermaid Pop-out Menu** 中選擇 `Mermaid Type`（預設 `Flowchart`，預留 `Sequence`／`State`／`Class` 擴充）與切換 **`純 Mermaid 模式`（Pure Mermaid Mode）**（勾選前若畫布存在範圍外物件，先發出警告並高亮顯示將移除的物件，經確認後才移除並限制工具列僅開放該類型支援的工具）, so that 我能確保產出的圖表 100% 符合純 Mermaid 語法規範。
+1. [x] As a 架構圖繪製者, I want `Diagram` 在 `Page` 上採用與 `MindMap` 一致的 Light／Dark 自適應透明表面（Hover／選取時顯示外框，可自訂背景／邊框 `Style`）、4 邊 `+` `ConnectorHandles` 與獨立 Viewport 縮放／捲動（含 `Fit` 按鈕）, so that `Diagram` 能自然融入淺色與深色 `Page` 並維持一致的外框互動手感。
+2. [x] As a 架構圖繪製者, I want `Diagram` 支援 `Reading`、`Editing`（Page Direct Editing，作用中時直接共用 `Page` 左側完整工具列；點擊外部空白處回到 `Page` 層級）與 `Focus`（全螢幕左側完整工具列）三態操作，且內部承載獨立隔離的 `DiagramDocument`（拖動外框或執行 `Page` `Auto Layout` 時互不影響）, so that 我不需每次都進全螢幕就能就地使用完整繪圖工具編修圖表。
+3. [x] As a 架構圖繪製者, I want 在 `Diagram` 控制列點擊 `Auto Layout` 時按鈕變色 `1s` 暗示觸發 ELK 排版、若 `Continuous` 為 `true` 則維持觸發亮色，並可透過緊鄰的 **Auto Layout Pop-out Menu** 集中設定 `Line Jump`（跳線）、`Connector` 連接線類型、`Spacing`、`Continuous` 與 `Layout Direction`（`TB` / `LR` / `BT` / `RL`）, so that 我能快速調整排版參數並即時獲得視覺回饋。
+4. [x] As a 架構圖繪製者, I want 在 Page Direct Editing 與 Focus 模式下都能透過 Toggle 按鈕在畫布**右側**開關 Mermaid 編輯面板（新建預設關閉），面板工具列以精簡 Icon 提供 `Open`（匯入）、`Save`（存檔或另存）、`Save As`（另存新檔）、`→`（Mermaid 同步至 Canvas）、`←`（Canvas 同步至 Mermaid）與 `Sync`（即時雙向同步開關）, so that 我能依需求自由選擇純視覺繪圖或搭配 Mermaid 語法編修。
+5. [x] As a 架構圖繪製者, I want Mermaid 僅對應 `Shape`、`Text`（匯出 fallback 為矩形節點）、`Frame`（`subgraph` 與 `direction`）與 `Connector`，而 `Image`、`Freehand`、`Line` 與巢狀 `Diagram`／`MindMap` 屬於純畫布補充元素（匯出 Mermaid 時捨棄、開啟雙向同步時透過 ID 對帳非破壞性保留既有座標／`Style`／`Lock` 與範圍外物件，語法錯誤時保留畫布）, so that 我能在圖表中自由混用豐富視覺元素而不被 Mermaid 語法限制或誤刪。
+6. [x] As a 架構圖繪製者, I want 在 `Mermaid` Toggle 按鈕旁的 **Mermaid Pop-out Menu** 中選擇 `Mermaid Type`（預設 `Flowchart`，預留 `Sequence`／`State`／`Class` 擴充）與切換 **`純 Mermaid 模式`（Pure Mermaid Mode）**（勾選前若畫布存在範圍外物件，先發出警告並高亮顯示將移除的物件，經確認後才移除並限制工具列僅開放該類型支援的工具）, so that 我能確保產出的圖表 100% 符合純 Mermaid 語法規範。
 
 ---
 
