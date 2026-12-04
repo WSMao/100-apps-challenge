@@ -210,23 +210,75 @@ export function buildDiagramInnerNode(
 export function applyDiagramElkLayout(doc: DiagramDocument): DiagramDocument {
   if (doc.nodes.length === 0) return doc;
   const spacingCfg = SPACING_PRESETS[doc.layoutSpacing] || SPACING_PRESETS.normal;
-  const originalById = new Map(doc.nodes.map((n) => [n.id, n]));
-  const layoutResult = calculateElkLayoutSync(doc.nodes, doc.edges, {
-    direction: doc.diagramOrientation || 'TB',
+  const isLocked = (n: NeuroNode) => Boolean(n.locked || n.data?.locked);
+  const lockedIds = new Set(doc.nodes.filter(isLocked).map((n) => n.id));
+  const movable = doc.nodes.filter((n) => !lockedIds.has(n.id));
+  const movableEdges = doc.edges.filter(
+    (e) => !lockedIds.has(e.source) && !lockedIds.has(e.target)
+  );
+  const direction = doc.diagramOrientation || 'TB';
+  const layoutResult = calculateElkLayoutSync(movable, movableEdges, {
+    direction,
     nodeSpacing: spacingCfg.nodeSpacing,
     layerSpacing: spacingCfg.layerSpacing,
   });
 
-  const nextNodes = layoutResult.nodes.map((laidOutNode) => {
-    const orig = originalById.get(laidOutNode.id);
-    if (orig && (orig.locked || orig.data?.locked)) {
-      return orig;
+  // Locked root-level nodes are fixed obstacles: shift the laid-out block (preserving its
+  // relative structure) along the flow axis until it no longer overlaps any of them.
+  const obstacles = doc.nodes.filter((n) => lockedIds.has(n.id) && !n.parentId);
+  let laidOut = layoutResult.nodes;
+  if (obstacles.length > 0) {
+    const gap = spacingCfg.nodeSpacing;
+    const horizontal = direction === 'LR' || direction === 'RL';
+    const rect = (n: NeuroNode) => ({
+      x: n.position.x,
+      y: n.position.y,
+      w: n.width ?? 160,
+      h: n.height ?? 60,
+    });
+    let shift = 0;
+    for (let i = 0; i < 100; i += 1) {
+      let needed = 0;
+      for (const n of laidOut) {
+        if (n.parentId) continue;
+        const r = rect(n);
+        const ax = horizontal ? r.x + shift : r.x;
+        const ay = horizontal ? r.y : r.y + shift;
+        for (const o of obstacles) {
+          const q = rect(o);
+          const overlaps =
+            ax < q.x + q.w + gap && ax + r.w + gap > q.x &&
+            ay < q.y + q.h + gap && ay + r.h + gap > q.y;
+          if (overlaps) {
+            const clear = horizontal ? q.x + q.w + gap - r.x : q.y + q.h + gap - r.y;
+            needed = Math.max(needed, clear);
+          }
+        }
+      }
+      if (needed === 0) break;
+      shift = needed;
     }
-    return laidOutNode;
-  });
+    if (shift !== 0) {
+      laidOut = laidOut.map((n) =>
+        n.parentId
+          ? n
+          : {
+              ...n,
+              position: horizontal
+                ? { x: n.position.x + shift, y: n.position.y }
+                : { x: n.position.x, y: n.position.y + shift },
+            }
+      );
+    }
+  }
+
+  const laidOutById = new Map(laidOut.map((n) => [n.id, n]));
+  const nextNodes = doc.nodes.map((orig) => laidOutById.get(orig.id) ?? orig);
+  const laidOutEdgesById = new Map(layoutResult.edges.map((e) => [e.id, e]));
+  const mergedEdges = doc.edges.map((e) => laidOutEdgesById.get(e.id) ?? e);
 
   const nextEdges = applyEdgeRouting(
-    layoutResult.edges,
+    mergedEdges,
     doc.connectorRouting || 'smoothstep',
     false,
     doc.lineJumpsEnabled

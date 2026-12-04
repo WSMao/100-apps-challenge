@@ -237,5 +237,19 @@ describe('Ticket #86: Mermaid Pop-out Menu & Pure Mermaid Mode', () => {
         );
       }
     });
+
+    it('does not wipe content when confirming Pure Mermaid Mode for a type without a supported scope (sequence)', () => {
+      const store = useProjectStore.getState();
+      const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+      const s1 = store.addDiagramInnerNode(diagramId, { id: 'keep-s', type: 'shape', position: { x: 0, y: 0 }, data: { label: 'S' } })!;
+      store.setDiagramMermaidType(diagramId, 'sequence');
+
+      const req = useProjectStore.getState().requestDiagramPureMermaidMode(diagramId, true);
+      expect(req.requiresConfirmation).toBe(false);
+      expect(req.outOfScopeNodeIds).toEqual([]);
+      useProjectStore.getState().confirmDiagramPureMermaidMode(diagramId);
+      const doc = useProjectStore.getState().nodes[diagramId].data.diagram!;
+      expect(doc.nodes.map((n) => n.id)).toContain(s1);
+    });
   });
 });

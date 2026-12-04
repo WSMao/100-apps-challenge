@@ -1081,9 +1081,27 @@ export async function runStep29Issue73FrameNesting(pageSend) {
   // Drag Diagram into Outer Frame (right side of Outer Frame)
   const diagRect1 = await getRect(ids.diagramId);
   if (!diagRect1) throw new Error('Missing diagram rect');
+  // Redesigned Diagram (#81/#82): only the header (.diagram-drag-handle) drags the card; scan for a non-control point
+  const diagGrab = await evalExpr(pageSend, `
+    (() => {
+      const el = document.querySelector('.react-flow__node[data-id="${ids.diagramId}"]');
+      const handle = el?.querySelector('.diagram-drag-handle');
+      if (!handle) return null;
+      const hr = handle.getBoundingClientRect();
+      const y = Math.round(hr.top + hr.height / 2);
+      for (let x = Math.round(hr.left + 8); x < hr.right - 4; x += 4) {
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || !handle.contains(hit)) continue;
+        if (hit.closest('button,input,select,textarea,.nodrag')) continue;
+        return { x, y };
+      }
+      return null;
+    })()
+  `);
+  if (!diagGrab) throw new Error('Diagram header (.diagram-drag-handle) grab point not found');
   await dragMouse(pageSend, {
-    startX: diagRect1.cx,
-    startY: diagRect1.cy,
+    startX: diagGrab.x,
+    startY: diagGrab.y,
     endX: outerRect1.left + 420,
     endY: outerRect1.top + 220,
     steps: 10,

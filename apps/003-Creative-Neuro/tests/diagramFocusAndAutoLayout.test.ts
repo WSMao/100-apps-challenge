@@ -17,6 +17,31 @@ describe('Ticket #84: Diagram Focus Mode, Auto Layout 1s Feedback & Pop-out Menu
     useProjectStore.temporal.getState().clear();
   });
 
+  it('Auto Layout does not place unlocked nodes overlapping a locked node', () => {
+    const store = useProjectStore.getState();
+    const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+    // Locked node sits where ELK would place the first layer (origin 100,100)
+    store.addDiagramInnerNode(diagramId, {
+      id: 'lk', type: 'shape', position: { x: 100, y: 240 }, locked: true,
+      data: { label: 'L', locked: true },
+    });
+    const a = store.addDiagramInnerNode(diagramId, { id: 'ua', type: 'shape', position: { x: 0, y: 0 }, data: { label: 'A' } })!;
+    const b = store.addDiagramInnerNode(diagramId, { id: 'ub', type: 'shape', position: { x: 0, y: 0 }, data: { label: 'B' } })!;
+    store.addDiagramInnerEdge(diagramId, { source: a, target: b, type: 'smoothstep' });
+    useProjectStore.getState().runDiagramAutoLayout(diagramId);
+
+    const doc = useProjectStore.getState().nodes[diagramId].data.diagram!;
+    const lk = doc.nodes.find((n) => n.id === 'lk')!;
+    expect(lk.position).toEqual({ x: 100, y: 240 });
+    const box = (n: typeof lk) => ({ x: n.position.x, y: n.position.y, w: n.width ?? 160, h: n.height ?? 60 });
+    const L = box(lk);
+    for (const id of [a, b]) {
+      const r = box(doc.nodes.find((n) => n.id === id)!);
+      const overlap = r.x < L.x + L.w && r.x + r.w > L.x && r.y < L.y + L.h && r.y + r.h > L.y;
+      expect(overlap).toBe(false);
+    }
+  });
+
   it('Slice 1: runDiagramAutoLayout runs ELK layout, skips Lock=true nodes, and continuousLayout auto-layouts on structural changes', () => {
     const store = useProjectStore.getState();
     const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 100, y: 100 }));

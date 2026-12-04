@@ -95,10 +95,13 @@ export function isNodeTypeInMermaidScope(
 
 /**
  * Returns all nodes from `nodes` that fall outside the supported scope of `mermaidType`.
+ * Only flowchart defines a node scope today; other types (sequence/state/class) have no
+ * supported scope yet, so nothing is reported out of scope (confirming Pure Mode never wipes content).
  */
 export function findOutOfScopeDiagramNodes(
   nodes: NeuroNode[],
   mermaidType: MermaidDiagramType = 'flowchart'
 ): NeuroNode[] {
+  if (mermaidType !== 'flowchart') return [];
   return nodes.filter((node) => !isNodeTypeInMermaidScope(node.type, mermaidType));
 }
