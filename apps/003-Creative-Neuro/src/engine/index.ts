@@ -13,16 +13,19 @@
 export {
   parseMermaid,
   parseNodeToken,
+  validateFlowchartMermaidSyntax,
   type ParsedMermaidAST,
   type MermaidParsedNode,
   type MermaidParsedEdge,
   type MermaidParsedSubgraph,
+  type MermaidSyntaxErrorDetail,
 } from './mermaid/parser.ts';
 
 export {
   serializeMermaid,
   formatNodeToken,
   formatEdgeToken,
+  isMermaidFlowchartInScopeNodeType,
 } from './mermaid/serializer.ts';
 
 export {

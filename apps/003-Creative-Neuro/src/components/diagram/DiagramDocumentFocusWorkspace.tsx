@@ -14,6 +14,7 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  Code2,
   Edit3,
   Scan,
   Workflow,
@@ -24,6 +25,7 @@ import { useProjectStore } from '../../store/useProjectStore.ts';
 import { Toolbar } from '../workspace/Toolbar.tsx';
 import { DiagramViewportCanvas } from './DiagramViewportCanvas.tsx';
 import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
+import { DiagramMermaidPanel } from './DiagramMermaidPanel.tsx';
 
 export interface DiagramDocumentFocusWorkspaceProps {
   diagramId: string;
@@ -36,6 +38,9 @@ export const DiagramDocumentFocusWorkspace: React.FC<
 > = ({ diagramId, node, onClose }) => {
   const isDark = useProjectStore((s) => s.themeMode === 'dark');
   const setDiagramMode = useProjectStore((s) => s.setDiagramMode);
+  const toggleDiagramMermaidPanel = useProjectStore(
+    (s) => s.toggleDiagramMermaidPanel
+  );
   const fitDiagramViewport = useProjectStore((s) => s.fitDiagramViewport);
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
 
@@ -208,6 +213,24 @@ export const DiagramDocumentFocusWorkspace: React.FC<
 
           <button
             type="button"
+            data-testid="focus-diagram-mermaid-toggle"
+            aria-pressed={Boolean(doc.mermaidPanelOpen)}
+            onClick={() => toggleDiagramMermaidPanel(diagramId)}
+            title="Toggle Mermaid Editor Panel"
+            className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition cursor-pointer ${
+              doc.mermaidPanelOpen
+                ? 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40'
+                : isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+            }`}
+          >
+            <Code2 className="w-3.5 h-3.5" />
+            <span>Mermaid</span>
+          </button>
+
+          <button
+            type="button"
             data-testid="focus-diagram-done"
             onClick={onClose}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition cursor-pointer"
@@ -236,6 +259,15 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             isDark={isDark}
           />
         </div>
+
+        {doc.mermaidPanelOpen && (
+          <DiagramMermaidPanel
+            diagramId={diagramId}
+            doc={doc}
+            isDark={isDark}
+            title={node.data?.title || node.data?.label || 'diagram'}
+          />
+        )}
       </div>
     </div>
   );

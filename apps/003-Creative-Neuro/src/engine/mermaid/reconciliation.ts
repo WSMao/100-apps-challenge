@@ -14,9 +14,12 @@ import type {
   Point,
 } from '../../types/index.ts';
 import type { ParsedMermaidAST } from './parser.ts';
+import { isMermaidFlowchartInScopeNodeType } from './serializer.ts';
 
 export interface ReconcileOptions {
   defaultLocked?: boolean;
+  existingEdges?: NeuroEdge[];
+  preserveOutOfScope?: boolean;
 }
 
 export interface ReconcileResult {
@@ -63,6 +66,7 @@ export function reconcileMermaidAST(
   options: ReconcileOptions = {}
 ): ReconcileResult {
   const effectiveDefaultLocked = options.defaultLocked ?? defaultLocked;
+  const preserveOutOfScope = options.preserveOutOfScope ?? true;
 
   const existingNodeMap = new Map<string, NeuroNode>(
     existingNodes.map((n) => [n.id, n])
@@ -72,6 +76,7 @@ export function reconcileMermaidAST(
   const addedNodeIds: string[] = [];
   const updatedNodeIds: string[] = [];
   const processedNodeIds = new Set<string>();
+  const preservedOutOfScopeIds = new Set<string>();
 
   // Incremental coordinate allocator for new unplaced nodes
   let autoX = 100;
@@ -170,7 +175,7 @@ export function reconcileMermaidAST(
         data: {
           ...existing.data,
           label: astNode.label,
-          shapeType: astNode.shapeType,
+          ...(existing.type === 'text' ? {} : { shapeType: astNode.shapeType }),
           locked: preservedLocked,
           ...styleOverrides,
         },
@@ -207,7 +212,17 @@ export function reconcileMermaidAST(
     }
   }
 
-  // 3. Identify Removed Nodes
+  // 3. Preserve Out-of-Scope Nodes (image, freehand, line, nested diagram/mindmap) & Identify Removed Nodes
+  if (preserveOutOfScope) {
+    for (const existing of existingNodes) {
+      if (!processedNodeIds.has(existing.id) && !isMermaidFlowchartInScopeNodeType(existing.type)) {
+        processedNodeIds.add(existing.id);
+        preservedOutOfScopeIds.add(existing.id);
+        nextNodes.push(existing);
+      }
+    }
+  }
+
   const removedNodeIds = existingNodes
     .filter((n) => !processedNodeIds.has(n.id))
     .map((n) => n.id);
@@ -236,6 +251,22 @@ export function reconcileMermaidAST(
     };
     nextEdges.push(edge);
   });
+
+  if (preserveOutOfScope && options.existingEdges) {
+    const existingEdgeIds = new Set(nextEdges.map((e) => e.id));
+    for (const existingEdge of options.existingEdges) {
+      if (existingEdgeIds.has(existingEdge.id)) continue;
+      if (
+        (preservedOutOfScopeIds.has(existingEdge.source) ||
+          preservedOutOfScopeIds.has(existingEdge.target)) &&
+        processedNodeIds.has(existingEdge.source) &&
+        processedNodeIds.has(existingEdge.target)
+      ) {
+        nextEdges.push(existingEdge);
+        existingEdgeIds.add(existingEdge.id);
+      }
+    }
+  }
 
   return {
     nodes: nextNodes,

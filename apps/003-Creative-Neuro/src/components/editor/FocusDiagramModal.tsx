@@ -55,6 +55,11 @@ import {
   serializeMindMapMermaid,
   resolveMindMapRootId,
   resolveMindMapByPath,
+  createDefaultDiagramDocument,
+  parseMermaid,
+  reconcileMermaidAST,
+  serializeMermaid,
+  validateFlowchartMermaidSyntax,
 } from '../../engine/index.ts';
 import type {
   NeuroNode,
@@ -66,6 +71,7 @@ import type {
 } from '../../types/index.ts';
 import { MermaidEditor } from './MermaidEditor.tsx';
 import { DiagramDocumentFocusWorkspace } from '../diagram/DiagramDocumentFocusWorkspace.tsx';
+import { DiagramMermaidPanel } from '../diagram/DiagramMermaidPanel.tsx';
 import ShapeNode from '../canvas/nodes/ShapeNode.tsx';
 import TextNode from '../canvas/nodes/TextNode.tsx';
 import FrameNode from '../canvas/nodes/FrameNode.tsx';
@@ -377,7 +383,9 @@ export function nudgeSubNodes(
 
 export function FocusDiagramModal() {
   const storeFocusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
-  const storeFocusedNestedDiagramTarget = useProjectStore((s) => s.focusedNestedDiagramTarget);
+  const storeFocusedNestedDiagramTarget = useProjectStore(
+    (s) => s.focusedNestedDiagramTarget
+  );
   const focusedDiagramId =
     typeof window === 'undefined'
       ? useProjectStore.getState().focusedDiagramId
@@ -397,17 +405,15 @@ export function FocusDiagramModal() {
     }
     return s.focusedDiagramId ? s.nodes[s.focusedDiagramId] : undefined;
   });
-  const parentNode =
-    typeof window === 'undefined'
-      ? (() => {
-          const s = useProjectStore.getState();
-          if (s.focusedNestedDiagramTarget) {
-            const resolved = resolveMindMapByPath(s.nodes, s.focusedNestedDiagramTarget.mindmapPath);
-            return resolved?.doc.nodes.find((n) => n.id === s.focusedNestedDiagramTarget!.nodeId);
-          }
-          return s.focusedDiagramId ? s.nodes[s.focusedDiagramId] : undefined;
-        })()
-      : storeParentNode;
+  const parentNode = useMemo(() => {
+    if (typeof window !== 'undefined') return storeParentNode;
+    const s = useProjectStore.getState();
+    if (s.focusedNestedDiagramTarget) {
+      const resolved = resolveMindMapByPath(s.nodes, s.focusedNestedDiagramTarget.mindmapPath);
+      return resolved?.doc.nodes.find((n) => n.id === s.focusedNestedDiagramTarget!.nodeId);
+    }
+    return s.focusedDiagramId ? s.nodes[s.focusedDiagramId] : undefined;
+  }, [storeParentNode]);
   const activeFocusKey = focusedNestedDiagramTarget
     ? `nested:${focusedNestedDiagramTarget.mindmapPath.join('::')}:${focusedNestedDiagramTarget.nodeId}`
     : focusedDiagramId;
@@ -431,6 +437,7 @@ export function FocusDiagramModal() {
     (parentNode?.data?.mindMapDirection as MindMapDirection) || 'radial'
   );
   const [showMermaidEditor, setShowMermaidEditor] = useState<boolean>(!isMindMapMode);
+  const [mermaidSyncEnabled, setMermaidSyncEnabled] = useState<boolean>(false);
   const [attachPreview, setAttachPreview] = useState<{
     childId: string;
     targetId: string;
@@ -1280,6 +1287,23 @@ export function FocusDiagramModal() {
               </button>
             </div>
           )}
+          {!isMindMapMode && (
+            <button
+              type="button"
+              data-testid="diagram-focus-mermaid-toggle"
+              aria-pressed={showMermaidEditor}
+              onClick={() => setShowMermaidEditor((v) => !v)}
+              className={`flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md border cursor-pointer ${
+                showMermaidEditor
+                  ? 'bg-indigo-600/25 text-indigo-200 border-indigo-500/40'
+                  : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
+              }`}
+              title="Toggle Mermaid Editor Panel"
+            >
+              <Code2 className="w-3 h-3" />
+              <span>Mermaid</span>
+            </button>
+          )}
           {syntaxError ? (
             <span className="flex items-center gap-1 text-xs text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded-md border border-rose-500/20">
               <AlertCircle className="w-3.5 h-3.5" />
@@ -1423,28 +1447,7 @@ export function FocusDiagramModal() {
 
       {/* Main Split Content Workspace */}
       <div className="flex-1 flex overflow-hidden">
-        {/* Left Side: CodeMirror 6 Mermaid Editor (optional in MindMap Mode) */}
-        {showMermaidEditor && (
-          <div className="w-[420px] lg:w-[480px] border-r border-slate-800 flex flex-col bg-slate-900/50 shrink-0">
-            <div className="px-4 py-2 border-b border-slate-800/80 bg-slate-950/40 flex items-center justify-between text-xs text-slate-400">
-              <span className="flex items-center gap-1.5 font-medium text-slate-300">
-                <Code2 className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Mermaid Source Code</span>
-              </span>
-              <span className="text-[11px] text-slate-500">Auto-syncs 300ms</span>
-            </div>
-
-            <div className="flex-1 overflow-hidden relative">
-              <MermaidEditor
-                value={code}
-                onChange={handleCodeChange}
-                error={syntaxError}
-              />
-            </div>
-          </div>
-        )}
-
-        {/* Right Side: Dedicated Sub-Canvas */}
+        {/* Left / Main Side: Dedicated Sub-Canvas */}
         <div ref={subCanvasContainerRef} className="flex-1 relative bg-slate-950">
           <SubCanvasContext.Provider value={subCanvasContextValue}>
             <ReactFlowProvider>
@@ -1512,6 +1515,71 @@ export function FocusDiagramModal() {
             <span>右鍵拖移平移畫布 · 滾輪上下/左右捲動 · ⌘+滾輪縮放 · 左鍵框選多選</span>
           </div>
         </div>
+
+        {/* Right Side: Toggleable Mermaid Editor Panel */}
+        {showMermaidEditor && (
+          <DiagramMermaidPanel
+            diagramId={focusedDiagramId || activeFocusKey}
+            doc={
+              parentNode?.data?.diagram ||
+              createDefaultDiagramDocument({
+                mermaidCode: code,
+                mermaidPanelOpen: true,
+              })
+            }
+            isDark={true}
+            title={title}
+            widthClassName="w-[380px] lg:w-[440px]"
+            testId="focus-diagram-mermaid-panel"
+            onClose={() => setShowMermaidEditor(false)}
+            codeOverride={code}
+            syncEnabledOverride={mermaidSyncEnabled}
+            errorOverride={syntaxError}
+            onCodeChangeOverride={(nextCode) => {
+              setCode(nextCode);
+              if (mermaidSyncEnabled) {
+                handleCodeChange(nextCode);
+              }
+            }}
+            onSyncToCanvasOverride={(nextCode) => {
+              if (!isMindMapMode) {
+                const err = validateFlowchartMermaidSyntax(nextCode);
+                if (err) {
+                  const msg = `Line ${err.line}: ${err.message}`;
+                  setSyntaxError(msg);
+                  return { ok: false, error: msg };
+                }
+                const ast = parseMermaid(nextCode);
+                const reconciled = reconcileMermaidAST(ast, nodes, false, {
+                  existingEdges: edges,
+                  preserveOutOfScope: true,
+                });
+                setSyntaxError(null);
+                setDirection(ast.direction);
+                setNodes(reconciled.nodes);
+                setEdges(applyRoutingToEdges(reconciled.edges, edgeRouting, lineJump));
+                return { ok: true };
+              }
+              handleCodeChange(nextCode);
+              return { ok: true };
+            }}
+            onSyncToMermaidOverride={() => {
+              const next = isMindMapMode
+                ? code
+                : serializeMermaid(nodes, edges, direction);
+              setCode(next);
+              setSyntaxError(null);
+              return next;
+            }}
+            onToggleSyncOverride={() => {
+              const next = !mermaidSyncEnabled;
+              setMermaidSyncEnabled(next);
+              if (next) {
+                handleCodeChange(code);
+              }
+            }}
+          />
+        )}
       </div>
     </div>
   );

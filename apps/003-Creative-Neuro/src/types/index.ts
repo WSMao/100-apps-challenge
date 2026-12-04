@@ -126,6 +126,8 @@ export interface DiagramDocument {
   pureMermaidMode: boolean;
   mermaidType: MermaidDiagramType;
   mermaidCode?: string;
+  mermaidSyncEnabled?: boolean;
+  mermaidFileName?: string;
 }
 
 /**
