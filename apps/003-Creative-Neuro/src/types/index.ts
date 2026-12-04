@@ -103,6 +103,30 @@ export type EdgeRoutingType = 'smoothstep' | 'bezier' | 'straight';
  * - 'focused': Full split-screen with CodeMirror 6 editor on left, camera focused on diagram.
  */
 export type DiagramMode = 'embedded' | 'focused';
+export type DiagramInteractionMode = 'reading' | 'editing';
+export type MermaidDiagramType = 'flowchart' | 'sequence' | 'state' | 'class';
+
+export interface DiagramViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface DiagramDocument {
+  nodes: NeuroNode[];
+  edges: NeuroEdge[];
+  viewport: DiagramViewport;
+  mode: DiagramInteractionMode;
+  diagramOrientation: DiagramOrientation;
+  continuousLayout: boolean;
+  lineJumpsEnabled: boolean;
+  connectorRouting: EdgeRoutingType;
+  layoutSpacing: ElkSpacingPreset;
+  mermaidPanelOpen: boolean;
+  pureMermaidMode: boolean;
+  mermaidType: MermaidDiagramType;
+  mermaidCode?: string;
+}
 
 /**
  * Directional flow directive for Mermaid subgraphs and ELK layouts.
@@ -265,6 +289,7 @@ export interface NeuroNodeData {
   mindMapCollapsed?: boolean;
   mindMapStyleOverrides?: string[];
   mindmap?: MindMapDocument;
+  diagram?: DiagramDocument;
   continuousLayout?: boolean;
   isFocused?: boolean;
   lineJump?: boolean;

@@ -66,6 +66,7 @@ export default defineConfig({
       'tests/canvasWheelViewport.test.ts',
       'tests/mindmapConnectorParity.test.ts',
       'tests/mindmapNodeHandlesAndIcon.test.ts',
+      'tests/diagramContainer.test.ts',
     ],
   },
 });

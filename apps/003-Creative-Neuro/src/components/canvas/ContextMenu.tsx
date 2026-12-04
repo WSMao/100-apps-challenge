@@ -11,7 +11,10 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
 import type { EdgeRoutingType, ShapeType, ToolMode } from '../../types/index.ts';
-import { createStandaloneMindMapPayload } from '../../engine/index.ts';
+import {
+  createStandaloneMindMapPayload,
+  createStandaloneDiagramPayload,
+} from '../../engine/index.ts';
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
 import { SHAPE_OPTIONS, CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { saveAsset } from '../../db/index.ts';
@@ -528,17 +531,10 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <button
               type="button"
               onClick={() => {
-                addNode({
-                  type: 'diagram',
-                  position: { x: flowX, y: flowY },
-                  width: 320,
-                  height: 240,
-                  data: {
-                    title: 'Mermaid Sub-Flow',
-                    mermaidCode: 'flowchart TD\n  A[Step 1] --> B[Step 2]',
-                    locked: false,
-                  },
-                });
+                const newId = addNode(
+                  createStandaloneDiagramPayload({ x: flowX, y: flowY }, isDark)
+                );
+                useProjectStore.getState().setSelectedNodes([newId]);
                 onClose();
               }}
               className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${

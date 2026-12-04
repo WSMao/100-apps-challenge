@@ -38,7 +38,10 @@ import {
 } from 'lucide-react';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../../types/index.ts';
-import { createStandaloneMindMapPayload } from '../../engine/index.ts';
+import {
+  createStandaloneMindMapPayload,
+  createStandaloneDiagramPayload,
+} from '../../engine/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
 
@@ -334,21 +337,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       });
       setSelectedNodes([newId]);
     } else if (mode === 'diagram') {
-      const newId = addNode({
-        type: 'diagram',
-        position: { x: 240 + offset, y: 180 + offset },
-        width: 340,
-        height: 260,
-        locked: false,
-        data: {
-          label: 'Mermaid Diagram',
-          title: 'Mermaid Diagram',
-          diagramMode: 'embedded',
-          diagramOrientation: 'TB',
-          mermaidCode: 'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
-          locked: false,
-        },
-      });
+      const isDarkMode = useProjectStore.getState().themeMode === 'dark';
+      const newId = addNode(
+        createStandaloneDiagramPayload(
+          { x: 240 + offset, y: 180 + offset },
+          isDarkMode
+        )
+      );
       setSelectedNodes([newId]);
     } else if (mode === 'mindmap') {
       const isDarkMode = useProjectStore.getState().themeMode === 'dark';
