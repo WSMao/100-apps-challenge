@@ -369,8 +369,18 @@ export interface ProjectActions {
   updateDiagramDocument: (
     diagramIdOrPath: string | string[],
     updater: (doc: import('../../types/index.ts').DiagramDocument) => import('../../types/index.ts').DiagramDocument,
-    options?: { recordHistory?: boolean }
+    options?: { recordHistory?: boolean; skipAutoMermaidSync?: boolean }
   ) => void;
+  toggleDiagramMermaidPanel: (diagramIdOrPath: string | string[]) => void;
+  setDiagramMermaidPanelOpen: (diagramIdOrPath: string | string[], open: boolean) => void;
+  setDiagramMermaidCode: (diagramIdOrPath: string | string[], code: string) => void;
+  setDiagramMermaidSyncEnabled: (diagramIdOrPath: string | string[], enabled: boolean) => void;
+  setDiagramMermaidFileName: (diagramIdOrPath: string | string[], fileName: string | undefined) => void;
+  syncDiagramMermaidToCanvas: (
+    diagramIdOrPath: string | string[],
+    mermaidCode?: string
+  ) => { ok: boolean; error?: string };
+  syncDiagramCanvasToMermaid: (diagramIdOrPath: string | string[]) => string;
   setDiagramViewport: (
     diagramIdOrPath: string | string[],
     viewport: import('../../types/index.ts').DiagramViewport

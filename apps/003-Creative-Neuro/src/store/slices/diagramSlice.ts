@@ -16,11 +16,16 @@ import type {
   Point,
 } from '../../types/index.ts';
 import {
+  applyEdgeRouting,
   buildDiagramInnerNode,
   calculateAlignmentPositions,
   computeDiagramViewportForFit,
   createDefaultDiagramDocument,
+  parseMermaid,
+  reconcileMermaidAST,
   resolveDiagramByPath,
+  serializeMermaid,
+  validateFlowchartMermaidSyntax,
   type AlignmentActionType,
 } from '../../engine/index.ts';
 import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
@@ -29,10 +34,37 @@ function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
   return Array.isArray(diagramIdOrPath) ? diagramIdOrPath : [diagramIdOrPath];
 }
 
+function applyDiagramDocUpdate(
+  currentDoc: DiagramDocument,
+  updater: (doc: DiagramDocument) => DiagramDocument,
+  skipAutoMermaidSync?: boolean
+): DiagramDocument {
+  let nextDoc = updater(currentDoc);
+  if (!nextDoc || nextDoc === currentDoc) return currentDoc;
+
+  const structureChanged =
+    nextDoc.nodes !== currentDoc.nodes ||
+    nextDoc.edges !== currentDoc.edges ||
+    nextDoc.diagramOrientation !== currentDoc.diagramOrientation;
+
+  if (nextDoc.mermaidSyncEnabled && !skipAutoMermaidSync && structureChanged) {
+    nextDoc = {
+      ...nextDoc,
+      mermaidCode: serializeMermaid(
+        nextDoc.nodes,
+        nextDoc.edges,
+        nextDoc.diagramOrientation
+      ),
+    };
+  }
+  return nextDoc;
+}
+
 function updateDiagramAtPath(
   nodes: Record<string, NeuroNode>,
   diagramPath: string[],
-  updater: (doc: DiagramDocument) => DiagramDocument
+  updater: (doc: DiagramDocument) => DiagramDocument,
+  options?: { skipAutoMermaidSync?: boolean }
 ): boolean {
   if (diagramPath.length === 0) return false;
   const rootNode = nodes[diagramPath[0]];
@@ -40,9 +72,17 @@ function updateDiagramAtPath(
 
   if (diagramPath.length === 1) {
     const currentDoc = rootNode.data.diagram || createDefaultDiagramDocument();
-    const nextDoc = updater(currentDoc);
+    const nextDoc = applyDiagramDocUpdate(
+      currentDoc,
+      updater,
+      options?.skipAutoMermaidSync
+    );
     if (!nextDoc || nextDoc === currentDoc) return false;
     rootNode.data.diagram = nextDoc;
+    if (nextDoc.mermaidCode !== undefined) {
+      rootNode.data.mermaidCode = nextDoc.mermaidCode;
+    }
+    rootNode.data.diagramOrientation = nextDoc.diagramOrientation;
     return true;
   }
 
@@ -59,7 +99,11 @@ function updateDiagramAtPath(
     const childDoc = target.data.diagram || createDefaultDiagramDocument();
     let nextChildDoc: DiagramDocument;
     if (depth === diagramPath.length - 1) {
-      nextChildDoc = updater(childDoc);
+      nextChildDoc = applyDiagramDocUpdate(
+        childDoc,
+        updater,
+        options?.skipAutoMermaidSync
+      );
       if (!nextChildDoc || nextChildDoc === childDoc) return doc;
     } else {
       nextChildDoc = updateNested(childDoc, depth + 1);
@@ -71,6 +115,10 @@ function updateDiagramAtPath(
       ...target,
       data: {
         ...target.data,
+        ...(nextChildDoc.mermaidCode !== undefined
+          ? { mermaidCode: nextChildDoc.mermaidCode }
+          : {}),
+        diagramOrientation: nextChildDoc.diagramOrientation,
         diagram: nextChildDoc,
       },
     };
@@ -94,7 +142,7 @@ export const createDiagramSlice = (
   const updateDiagramDocument = (
     diagramIdOrPath: string | string[],
     updater: (doc: DiagramDocument) => DiagramDocument,
-    options?: { recordHistory?: boolean }
+    options?: { recordHistory?: boolean; skipAutoMermaidSync?: boolean }
   ) => {
     const diagramPath = normalizeDiagramPath(diagramIdOrPath);
     const temporal = getTemporal?.();
@@ -106,7 +154,12 @@ export const createDiagramSlice = (
 
     try {
       set((state) => {
-        const changed = updateDiagramAtPath(state.nodes, diagramPath, updater);
+        const changed = updateDiagramAtPath(
+          state.nodes,
+          diagramPath,
+          updater,
+          { skipAutoMermaidSync: options?.skipAutoMermaidSync }
+        );
         if (!changed) return;
 
         const page = state.pages[state.activePageId];
@@ -538,6 +591,153 @@ export const createDiagramSlice = (
           return { ...n, position: nextPos };
         }),
       }));
+    },
+
+    toggleDiagramMermaidPanel: (diagramIdOrPath: string | string[]) => {
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => ({
+          ...doc,
+          mermaidPanelOpen: !doc.mermaidPanelOpen,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+    },
+
+    setDiagramMermaidPanelOpen: (
+      diagramIdOrPath: string | string[],
+      open: boolean
+    ) => {
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => ({
+          ...doc,
+          mermaidPanelOpen: open,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+    },
+
+    setDiagramMermaidCode: (
+      diagramIdOrPath: string | string[],
+      code: string
+    ) => {
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => ({
+          ...doc,
+          mermaidCode: code,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+    },
+
+    setDiagramMermaidSyncEnabled: (
+      diagramIdOrPath: string | string[],
+      enabled: boolean
+    ) => {
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => ({
+          ...doc,
+          mermaidSyncEnabled: enabled,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+    },
+
+    setDiagramMermaidFileName: (
+      diagramIdOrPath: string | string[],
+      fileName: string | undefined
+    ) => {
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => ({
+          ...doc,
+          mermaidFileName: fileName,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+    },
+
+    syncDiagramMermaidToCanvas: (
+      diagramIdOrPath: string | string[],
+      mermaidCode?: string
+    ): { ok: boolean; error?: string } => {
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (!resolved) {
+        return { ok: false, error: 'Diagram not found' };
+      }
+
+      const sourceCode =
+        mermaidCode !== undefined
+          ? mermaidCode
+          : resolved.doc.mermaidCode || '';
+      const syntaxError = validateFlowchartMermaidSyntax(sourceCode);
+      if (syntaxError) {
+        return {
+          ok: false,
+          error: `Line ${syntaxError.line}: ${syntaxError.message}`,
+        };
+      }
+
+      let ast;
+      try {
+        ast = parseMermaid(sourceCode);
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Invalid Mermaid syntax',
+        };
+      }
+
+      updateDiagramDocument(
+        path,
+        (doc) => {
+          const reconciled = reconcileMermaidAST(ast, doc.nodes, false, {
+            existingEdges: doc.edges,
+            preserveOutOfScope: true,
+          });
+          const styledEdges = applyEdgeRouting(
+            reconciled.edges,
+            doc.connectorRouting,
+            false,
+            doc.lineJumpsEnabled
+          );
+          return {
+            ...doc,
+            nodes: reconciled.nodes,
+            edges: styledEdges,
+            diagramOrientation: ast.direction,
+            mermaidCode: sourceCode,
+          };
+        },
+        { skipAutoMermaidSync: true }
+      );
+
+      return { ok: true };
+    },
+
+    syncDiagramCanvasToMermaid: (diagramIdOrPath: string | string[]): string => {
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (!resolved) return '';
+
+      const code = serializeMermaid(
+        resolved.doc.nodes,
+        resolved.doc.edges,
+        resolved.doc.diagramOrientation
+      );
+      updateDiagramDocument(
+        path,
+        (doc) => ({
+          ...doc,
+          mermaidCode: code,
+        }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+      return code;
     },
 
     nudgeDiagramInnerNodes: (

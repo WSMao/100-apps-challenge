@@ -40,6 +40,8 @@ export function createDefaultDiagramDocument(
     pureMermaidMode: options.pureMermaidMode ?? false,
     mermaidType: options.mermaidType ?? 'flowchart',
     mermaidCode: options.mermaidCode ?? 'flowchart TB\n',
+    mermaidSyncEnabled: options.mermaidSyncEnabled ?? false,
+    ...(options.mermaidFileName ? { mermaidFileName: options.mermaidFileName } : {}),
   };
 }
 

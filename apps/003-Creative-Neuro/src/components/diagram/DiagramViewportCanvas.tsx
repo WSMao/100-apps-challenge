@@ -12,6 +12,7 @@ import {
   AlignRight,
   AlignStartVertical,
   BookOpen,
+  Code2,
   Edit3,
   Group,
   Lock,
@@ -40,6 +41,7 @@ import {
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
+import { DiagramMermaidPanel } from './DiagramMermaidPanel.tsx';
 import {
   ResizeHandles,
   type ResizeDirection,
@@ -972,6 +974,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
   const fitDiagramViewport = useProjectStore((s) => s.fitDiagramViewport);
   const setDiagramMode = useProjectStore((s) => s.setDiagramMode);
+  const toggleDiagramMermaidPanel = useProjectStore((s) => s.toggleDiagramMermaidPanel);
   const setFocusedDiagramId = useProjectStore((s) => s.setFocusedDiagramId);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
   const setActiveDiagramSelection = useProjectStore((s) => s.setActiveDiagramSelection);
@@ -1062,6 +1065,11 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
   const handleToggleMode = (e: React.MouseEvent) => {
     e.stopPropagation();
     setDiagramMode(id, doc.mode === 'reading' ? 'editing' : 'reading');
+  };
+
+  const handleToggleMermaidPanel = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    toggleDiagramMermaidPanel(id);
   };
 
   const handleEnterFocus = (e: React.MouseEvent) => {
@@ -1224,6 +1232,24 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
           <button
             type="button"
+            onClick={handleToggleMermaidPanel}
+            data-testid={`diagram-mermaid-toggle-${id}`}
+            aria-pressed={Boolean(doc.mermaidPanelOpen)}
+            title="Toggle Mermaid Editor Panel"
+            className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition ${
+              doc.mermaidPanelOpen
+                ? 'bg-indigo-500/20 text-indigo-400 border border-indigo-500/40'
+                : isDark
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-slate-200/80 text-slate-600'
+            }`}
+          >
+            <Code2 className="w-3 h-3" />
+            <span>Mermaid</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleFitView}
             data-testid={`diagram-fit-${id}`}
             title="Fit Diagram Content"
@@ -1252,14 +1278,24 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
         </div>
       </div>
 
-      <div className="nodrag nopan flex-1 min-h-0 overflow-hidden rounded-b-2xl">
-        <DiagramViewportCanvas
-          diagramId={id}
-          doc={doc}
-          frameWidth={W}
-          frameHeight={viewportHeight}
-          isDark={isDark}
-        />
+      <div className="nodrag nopan flex-1 min-h-0 overflow-hidden rounded-b-2xl flex flex-row">
+        <div className="flex-1 min-w-0 min-h-0 h-full">
+          <DiagramViewportCanvas
+            diagramId={id}
+            doc={doc}
+            frameWidth={doc.mermaidPanelOpen ? Math.max(160, W - 280) : W}
+            frameHeight={viewportHeight}
+            isDark={isDark}
+          />
+        </div>
+        {doc.mermaidPanelOpen && (
+          <DiagramMermaidPanel
+            diagramId={id}
+            doc={doc}
+            isDark={isDark}
+            title={data.title || data.label || 'diagram'}
+          />
+        )}
       </div>
     </div>
   );

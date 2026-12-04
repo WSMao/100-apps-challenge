@@ -484,3 +484,96 @@ export function parseMermaid(code: string): ParsedMermaidAST {
     ...(Object.keys(classDefs).length > 0 ? { classDefs } : {}),
   };
 }
+
+export interface MermaidSyntaxErrorDetail {
+  line: number;
+  message: string;
+}
+
+/**
+ * Validates Mermaid flowchart syntax before applying reconciliation to a DiagramDocument.
+ * Returns null if valid, or the first syntax error detail if invalid.
+ */
+export function validateFlowchartMermaidSyntax(
+  code: string
+): MermaidSyntaxErrorDetail | null {
+  if (!code || !code.trim()) {
+    return { line: 1, message: 'Mermaid code cannot be empty' };
+  }
+
+  const lines = code.split(/\r?\n/);
+  let openSubgraphs = 0;
+  let sawHeader = false;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].replace(/%%.*$/, '').trim();
+    if (!line) continue;
+
+    if (!sawHeader) {
+      if (!/^(?:flowchart|graph)(?:\s+(?:TB|TD|BT|RL|LR))?\s*$/i.test(line)) {
+        return {
+          line: i + 1,
+          message: 'Flowchart Mermaid must start with "flowchart <direction>" or "graph <direction>"',
+        };
+      }
+      sawHeader = true;
+      continue;
+    }
+
+    if (/^subgraph\b/.test(line)) openSubgraphs++;
+    if (line === 'end') {
+      openSubgraphs--;
+      if (openSubgraphs < 0) {
+        return {
+          line: i + 1,
+          message: 'Unexpected "end" without matching "subgraph"',
+        };
+      }
+    }
+
+    const unquoted = line.replace(/"(?:\\"|[^"])*"/g, '""');
+
+    const squareOpen = (unquoted.match(/\[/g) || []).length;
+    const squareClose = (unquoted.match(/\]/g) || []).length;
+    if (squareOpen !== squareClose) {
+      return {
+        line: i + 1,
+        message: 'Unclosed square bracket "[" in node definition',
+      };
+    }
+
+    const parenOpen = (unquoted.match(/\(/g) || []).length;
+    const parenClose = (unquoted.match(/\)/g) || []).length;
+    if (parenOpen !== parenClose) {
+      return {
+        line: i + 1,
+        message: 'Unclosed parenthesis "(" in node definition',
+      };
+    }
+
+    const curlyOpen = (unquoted.match(/\{/g) || []).length;
+    const curlyClose = (unquoted.match(/\}/g) || []).length;
+    if (curlyOpen !== curlyClose) {
+      return {
+        line: i + 1,
+        message: 'Unclosed curly brace "{" in node definition',
+      };
+    }
+
+    if (/(?:-->|---|-.->|-.-|==>|===)\s*$/.test(line)) {
+      return {
+        line: i + 1,
+        message: 'Hanging connector arrow missing target node',
+      };
+    }
+  }
+
+  if (openSubgraphs > 0) {
+    return {
+      line: lines.length,
+      message: `Missing "end" for ${openSubgraphs} open subgraph(s)`,
+    };
+  }
+
+  return null;
+}
