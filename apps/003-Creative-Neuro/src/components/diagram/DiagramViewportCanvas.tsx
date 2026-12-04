@@ -48,6 +48,7 @@ import {
   resolveNodeStyle,
   verticalAlignToFlex,
 } from '../canvas/nodes/nodeStyleUtils.ts';
+import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
 
 const HEADER_HEIGHT = 34;
 
@@ -764,7 +765,11 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
               const tgt = dragOverrides?.[tgtRaw.id]
                 ? { ...tgtRaw, position: dragOverrides[tgtRaw.id] }
                 : tgtRaw;
-              const { d } = computeInnerEdgeSvgPath(src, tgt, edge.data?.routingType);
+              const { d } = computeInnerEdgeSvgPath(
+                src,
+                tgt,
+                edge.data?.routingType || doc.connectorRouting
+              );
               const isEdgeSelected = selectedEdgeIdSet.has(edge.id);
               return (
                 <path
@@ -1192,6 +1197,13 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
         </div>
 
         <div className="nodrag nopan flex items-center gap-1 shrink-0">
+          <DiagramAutoLayoutControls
+            diagramPath={[id]}
+            doc={doc}
+            isDark={isDark}
+            variant="page"
+          />
+
           <button
             type="button"
             onClick={handleToggleMode}

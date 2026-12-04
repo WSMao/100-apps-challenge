@@ -65,6 +65,7 @@ import type {
   ElkSpacingPreset,
 } from '../../types/index.ts';
 import { MermaidEditor } from './MermaidEditor.tsx';
+import { DiagramDocumentFocusWorkspace } from '../diagram/DiagramDocumentFocusWorkspace.tsx';
 import ShapeNode from '../canvas/nodes/ShapeNode.tsx';
 import TextNode from '../canvas/nodes/TextNode.tsx';
 import FrameNode from '../canvas/nodes/FrameNode.tsx';
@@ -375,19 +376,38 @@ export function nudgeSubNodes(
 }
 
 export function FocusDiagramModal() {
-  const focusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
-  const focusedNestedDiagramTarget = useProjectStore((s) => s.focusedNestedDiagramTarget);
+  const storeFocusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
+  const storeFocusedNestedDiagramTarget = useProjectStore((s) => s.focusedNestedDiagramTarget);
+  const focusedDiagramId =
+    typeof window === 'undefined'
+      ? useProjectStore.getState().focusedDiagramId
+      : storeFocusedDiagramId;
+  const focusedNestedDiagramTarget =
+    typeof window === 'undefined'
+      ? useProjectStore.getState().focusedNestedDiagramTarget
+      : storeFocusedNestedDiagramTarget;
   const setFocusedDiagramId = useProjectStore((s) => s.setFocusedDiagramId);
   const setFocusedNestedDiagramTarget = useProjectStore((s) => s.setFocusedNestedDiagramTarget);
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
   const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
-  const parentNode = useProjectStore((s) => {
+  const storeParentNode = useProjectStore((s) => {
     if (s.focusedNestedDiagramTarget) {
       const resolved = resolveMindMapByPath(s.nodes, s.focusedNestedDiagramTarget.mindmapPath);
       return resolved?.doc.nodes.find((n) => n.id === s.focusedNestedDiagramTarget!.nodeId);
     }
     return s.focusedDiagramId ? s.nodes[s.focusedDiagramId] : undefined;
   });
+  const parentNode =
+    typeof window === 'undefined'
+      ? (() => {
+          const s = useProjectStore.getState();
+          if (s.focusedNestedDiagramTarget) {
+            const resolved = resolveMindMapByPath(s.nodes, s.focusedNestedDiagramTarget.mindmapPath);
+            return resolved?.doc.nodes.find((n) => n.id === s.focusedNestedDiagramTarget!.nodeId);
+          }
+          return s.focusedDiagramId ? s.nodes[s.focusedDiagramId] : undefined;
+        })()
+      : storeParentNode;
   const activeFocusKey = focusedNestedDiagramTarget
     ? `nested:${focusedNestedDiagramTarget.mindmapPath.join('::')}:${focusedNestedDiagramTarget.nodeId}`
     : focusedDiagramId;
@@ -1120,6 +1140,22 @@ export function FocusDiagramModal() {
   }, [focusedDiagramId, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
 
   if (!activeFocusKey || !parentNode) return null;
+
+  if (
+    focusedDiagramId &&
+    !focusedNestedDiagramTarget &&
+    parentNode.type === 'diagram' &&
+    parentNode.data?.diagram &&
+    !isMindMapMode
+  ) {
+    return (
+      <DiagramDocumentFocusWorkspace
+        diagramId={focusedDiagramId}
+        node={parentNode}
+        onClose={() => setFocusedDiagramId(null)}
+      />
+    );
+  }
 
   const renderedEdges: Edge[] = (
     attachPreview

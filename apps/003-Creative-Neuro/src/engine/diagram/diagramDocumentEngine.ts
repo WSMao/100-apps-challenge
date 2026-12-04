@@ -20,6 +20,8 @@ import {
   createDefaultMindMapDocument,
   type MindMapWheelEventInput,
 } from '../mindmap/mindmapDocumentEngine.ts';
+import { calculateElkLayoutSync } from '../layout/elkEngine.ts';
+import { SPACING_PRESETS, applyEdgeRouting } from './diagramPipeline.ts';
 
 export type DiagramWheelEventInput = MindMapWheelEventInput;
 
@@ -196,5 +198,41 @@ export function buildDiagramInnerNode(
     ...(nodeInput.parentId ? { parentId: nodeInput.parentId } : {}),
     ...(nodeInput.zIndex !== undefined ? { zIndex: nodeInput.zIndex } : {}),
     data,
+  };
+}
+
+/**
+ * Applies ELK hierarchical auto-layout to a DiagramDocument while skipping locked nodes
+ * and preserving the document's connector routing and line jump settings.
+ */
+export function applyDiagramElkLayout(doc: DiagramDocument): DiagramDocument {
+  if (doc.nodes.length === 0) return doc;
+  const spacingCfg = SPACING_PRESETS[doc.layoutSpacing] || SPACING_PRESETS.normal;
+  const originalById = new Map(doc.nodes.map((n) => [n.id, n]));
+  const layoutResult = calculateElkLayoutSync(doc.nodes, doc.edges, {
+    direction: doc.diagramOrientation || 'TB',
+    nodeSpacing: spacingCfg.nodeSpacing,
+    layerSpacing: spacingCfg.layerSpacing,
+  });
+
+  const nextNodes = layoutResult.nodes.map((laidOutNode) => {
+    const orig = originalById.get(laidOutNode.id);
+    if (orig && (orig.locked || orig.data?.locked)) {
+      return orig;
+    }
+    return laidOutNode;
+  });
+
+  const nextEdges = applyEdgeRouting(
+    layoutResult.edges,
+    doc.connectorRouting || 'smoothstep',
+    false,
+    doc.lineJumpsEnabled
+  );
+
+  return {
+    ...doc,
+    nodes: nextNodes,
+    edges: nextEdges,
   };
 }

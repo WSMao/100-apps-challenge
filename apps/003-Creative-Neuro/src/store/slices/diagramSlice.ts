@@ -7,7 +7,10 @@ import type { TemporalState } from 'zundo';
 import type {
   DiagramDocument,
   DiagramInteractionMode,
+  DiagramOrientation,
   DiagramViewport,
+  EdgeRoutingType,
+  ElkSpacingPreset,
   NeuroEdge,
   NeuroEdgeData,
   NeuroNode,
@@ -16,6 +19,8 @@ import type {
   Point,
 } from '../../types/index.ts';
 import {
+  applyDiagramElkLayout,
+  applyEdgeRouting,
   buildDiagramInnerNode,
   calculateAlignmentPositions,
   computeDiagramViewportForFit,
@@ -227,10 +232,13 @@ export const createDiagramSlice = (
       const isDark = get().themeMode === 'dark';
       const newNode = buildDiagramInnerNode(nodeInput, isDark);
 
-      updateDiagramDocument(path, (doc) => ({
-        ...doc,
-        nodes: [...doc.nodes, newNode],
-      }));
+      updateDiagramDocument(path, (doc) => {
+        const nextDoc: DiagramDocument = {
+          ...doc,
+          nodes: [...doc.nodes, newNode],
+        };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
 
       get().setActiveDiagramSelection({
         diagramPath: path,
@@ -347,10 +355,24 @@ export const createDiagramSlice = (
         },
       };
 
-      updateDiagramDocument(path, (doc) => ({
-        ...doc,
-        edges: [...doc.edges, newEdge],
-      }));
+      updateDiagramDocument(path, (doc) => {
+        const routing = doc.connectorRouting || get().defaultEdgeRoutingType || 'smoothstep';
+        const edgeWithDocDefaults: NeuroEdge = {
+          ...newEdge,
+          type: edgeInput.type || routing,
+          data: {
+            routingType: routing,
+            jumpArc: doc.lineJumpsEnabled,
+            arrowEnd: true,
+            ...edgeInput.data,
+          },
+        };
+        const nextDoc: DiagramDocument = {
+          ...doc,
+          edges: [...doc.edges, edgeWithDocDefaults],
+        };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
 
       get().setActiveDiagramSelection({
         diagramPath: path,
@@ -402,16 +424,19 @@ export const createDiagramSlice = (
       const nodeIdSet = new Set(targetNodeIds);
       const edgeIdSet = new Set(targetEdgeIds);
 
-      updateDiagramDocument(path, (doc) => ({
-        ...doc,
-        nodes: doc.nodes.filter((n) => !nodeIdSet.has(n.id)),
-        edges: doc.edges.filter(
-          (e) =>
-            !edgeIdSet.has(e.id) &&
-            !nodeIdSet.has(e.source) &&
-            !nodeIdSet.has(e.target)
-        ),
-      }));
+      updateDiagramDocument(path, (doc) => {
+        const nextDoc: DiagramDocument = {
+          ...doc,
+          nodes: doc.nodes.filter((n) => !nodeIdSet.has(n.id)),
+          edges: doc.edges.filter(
+            (e) =>
+              !edgeIdSet.has(e.id) &&
+              !nodeIdSet.has(e.source) &&
+              !nodeIdSet.has(e.target)
+          ),
+        };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
 
       if (curSel && curSel.diagramPath.join('::') === path.join('::')) {
         set({
@@ -557,6 +582,85 @@ export const createDiagramSlice = (
             position: { x: n.position.x + dx, y: n.position.y + dy },
           };
         }),
+      }));
+    },
+
+    runDiagramAutoLayout: (diagramIdOrPath: string | string[]) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => applyDiagramElkLayout(doc));
+    },
+
+    setDiagramContinuousLayout: (
+      diagramIdOrPath: string | string[],
+      continuousLayout: boolean
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const nextDoc: DiagramDocument = {
+          ...doc,
+          continuousLayout,
+        };
+        return continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
+    },
+
+    setDiagramOrientation: (
+      diagramIdOrPath: string | string[],
+      diagramOrientation: DiagramOrientation
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) =>
+        applyDiagramElkLayout({
+          ...doc,
+          diagramOrientation,
+        })
+      );
+    },
+
+    setDiagramLayoutSpacing: (
+      diagramIdOrPath: string | string[],
+      layoutSpacing: ElkSpacingPreset
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) =>
+        applyDiagramElkLayout({
+          ...doc,
+          layoutSpacing,
+        })
+      );
+    },
+
+    setDiagramConnectorRouting: (
+      diagramIdOrPath: string | string[],
+      connectorRouting: EdgeRoutingType
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => ({
+        ...doc,
+        connectorRouting,
+        edges: applyEdgeRouting(
+          doc.edges,
+          connectorRouting,
+          true,
+          doc.lineJumpsEnabled
+        ),
+      }));
+    },
+
+    setDiagramLineJumpsEnabled: (
+      diagramIdOrPath: string | string[],
+      lineJumpsEnabled: boolean
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => ({
+        ...doc,
+        lineJumpsEnabled,
+        edges: applyEdgeRouting(
+          doc.edges,
+          doc.connectorRouting || 'smoothstep',
+          false,
+          lineJumpsEnabled
+        ),
       }));
     },
   };

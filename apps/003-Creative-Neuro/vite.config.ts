@@ -68,6 +68,7 @@ export default defineConfig({
       'tests/mindmapNodeHandlesAndIcon.test.ts',
       'tests/diagramContainer.test.ts',
       'tests/diagramDirectEditing.test.ts',
+      'tests/diagramFocusAndAutoLayout.test.ts',
     ],
   },
 });
