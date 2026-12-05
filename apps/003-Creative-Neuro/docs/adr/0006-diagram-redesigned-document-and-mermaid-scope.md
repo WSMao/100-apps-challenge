@@ -38,3 +38,10 @@ Status: accepted
      - `Diagram` 內 `MindMap` 改名走 `setMindMapTitle`（依父層是 `Diagram` 或 `MindMap` 分派）；其 Focus 全螢幕層級高於 `Diagram` Focus（`resolveMindMapFocusZIndex`），否則會被 `Diagram` Focus 遮住而看似無法進入 Focus。
    - **已知限制**：巢狀 `Diagram`（`Diagram` 內的 `Diagram`）尚不支援獨立 `Focus`（`focusedDiagramId` 仍為頂層 `Diagram`），對其按 `Enter` 為無動作。
 
+
+## Mermaid ID alias（PR #88 review 第三輪）
+
+- 畫布物件 `id` 不變；Mermaid 文字使用獨立欄位 `data.mermaidId`（缺省時退回物件 `id`，因此既有 `Diagram` 與匯入的 Mermaid 完全不改寫）。序列化、解析對帳與連線端點一律經 `getMermaidId` 轉換。
+- 新建物件（`addDiagramInnerNode`／`addDiagramConnectedNode`）取「類型縮寫 + 流水號」：`rec`／`rnd`／`cir`／`dia`／`cyl`／`dbs`／`pil`／`std`／`sub`／`nte`／`hex`（依 `shapeType`）、`txt`（Text）、`frm`（Frame／subgraph）。計數器 `DiagramDocument.mermaidIdCounters` 依 `Diagram` 與縮寫各自計數、只增不減（刪除後不重用）、分配後不變（改名、排序、改形狀都不影響）；分配時略過與既有 Mermaid ID 撞名的流水號。
+- 對帳以 Mermaid ID 比對既有物件，因此手改 Mermaid 文字仍保留座標、`Style` 與 `Lock`；文字中新出現的 ID 維持原樣建立（不自動改成短 ID）。
+- Mermaid 面板寬度存於 `DiagramDocument.mermaidPanelWidth`（240–720px，預設 280／Focus 440）。面板與其編輯器標記 `data-wheel-region`，`Canvas` 的滾輪仲裁（ADR-0005）視其為巢狀手勢區域而不攔截，編輯器不換行並以 `overscroll-behavior: contain` 讓側滾輪水平捲動。

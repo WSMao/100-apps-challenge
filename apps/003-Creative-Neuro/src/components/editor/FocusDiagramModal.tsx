@@ -1529,7 +1529,7 @@ export function FocusDiagramModal() {
             }
             isDark={true}
             title={title}
-            widthClassName="w-[380px] lg:w-[440px]"
+            defaultWidth={440}
             testId="focus-diagram-mermaid-panel"
             onClose={() => setShowMermaidEditor(false)}
             codeOverride={code}

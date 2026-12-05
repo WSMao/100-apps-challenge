@@ -121,6 +121,8 @@
 6. [x] As a 架構圖繪製者, I want 在 `Mermaid` Toggle 按鈕旁的 **Mermaid Pop-out Menu** 中選擇 `Mermaid Type`（預設 `Flowchart`，預留 `Sequence`／`State`／`Class` 擴充）與切換 **`純 Mermaid 模式`（Pure Mermaid Mode）**（勾選前若畫布存在範圍外物件，先發出警告並高亮顯示將移除的物件，經確認後才移除並限制工具列僅開放該類型支援的工具）, so that 我能確保產出的圖表 100% 符合純 Mermaid 語法規範。
 7. [ ] As a 架構圖繪製者, I want `Diagram` 內部的物件（`Shape`、`Text`、`Image`、`Line`、`Frame`、巢狀 `Diagram`／`MindMap`）在 `Editing` 與 `Focus` 兩態都與 `Page` 上的同類物件行為與樣式一致：具備 4 角 Resize 點與 4 邊 `+` `ConnectorHandles`、可拖拉改變大小（`Line` 拖拉端點）、可用 `Tab`／`Enter`／直接輸入／`Space` 追加內容與快捷鍵選工具、物件上方顯示 `Floating Action Bar`、可用滑鼠左鍵框選、可調整 `Connector` 並雙擊 `Connector` 新增依附文字標籤，且按鍵只作用於該 `Diagram` 內部、不會在 `Page` 新增物件, so that 我在 `Diagram` 內與在 `Page` 上使用同一套熟悉的操作，不必重新學習。
 8. [ ] As a 架構圖繪製者, I want 在 `Page` 上選中 `Diagram` 後按 `Enter` 直接進入 `Focus` 全螢幕編輯, so that 我能只用鍵盤從 `Page` 快速進入圖表編輯。
+9. [ ] As a 架構圖繪製者, I want 新建物件在 Mermaid 文字中使用「類型縮寫 + 流水號」的短 ID（如 `rec_1`、`dia_2`），建立後固定不變（改名、排序、刪除都不改變）且流水號只增不減，匯入的 Mermaid 與既有 `Diagram` 則保留原 ID, so that Mermaid 文字簡短好讀、手動編修後對帳仍保留座標／`Style`／`Lock`。
+10. [ ] As a 架構圖繪製者, I want 拖拉 Mermaid 面板左側邊緣調整面板寬度（Page 與 Focus 皆可，有合理的最小／最大寬度），並在編輯器中以側滾輪／水平滾輪左右捲動長行（不自動換行、不被畫布縮放或平移搶走）, so that 長 Mermaid 文字也能舒適閱讀與編輯。
 
 ---
 

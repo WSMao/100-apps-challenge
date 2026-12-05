@@ -327,8 +327,11 @@ export function MermaidEditor({
               'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             backgroundColor: '#090d16',
           },
+          // No line wrapping: long lines scroll horizontally (side / horizontal wheel, ADR-0005);
+          // contain keeps a horizontal overscroll from becoming browser back-swipe or canvas pan.
           '.cm-scroller': {
             overflow: 'auto',
+            overscrollBehavior: 'contain',
           },
           '.cm-gutters': {
             backgroundColor: '#060911',

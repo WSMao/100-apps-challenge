@@ -520,6 +520,7 @@ describe('Objects created inside a Diagram are identical to the same object on t
   const scalars = (n: NeuroNode) => {
     const data: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(n.data)) {
+      if (k === 'mermaidId') continue; // per-Diagram short id alias, Page objects have none
       if (k === 'diagram' || k === 'mindmap') {
         data[k] = Boolean(v);
       } else {
