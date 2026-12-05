@@ -47,6 +47,7 @@ import {
   type AddMindMapInnerNodeOptions,
   type MindMapDragPreview,
 } from '../../engine/mindmap/mindmapDocumentEngine.ts';
+import { resolveDiagramByPath } from '../../engine/diagram/diagramDocumentEngine.ts';
 import {
   importMermaidIntoMindMapDocument,
   reconcileMermaidIntoMindMapDocument,
@@ -241,6 +242,23 @@ export const createMindMapSlice = (
         (doc) => updateNodeInMindMapDocument(doc, nodeId, patch),
         options
       );
+    },
+
+    setMindMapTitle: (mindmapPath: string[], title: string) => {
+      if (mindmapPath.length === 0) return;
+      const id = mindmapPath[mindmapPath.length - 1];
+      const patch = { data: { title, label: title } };
+      if (mindmapPath.length === 1) {
+        get().updateNodeData(id, patch.data);
+        return;
+      }
+      // The parent is either a Diagram document (MindMap hosted in a Diagram) or a MindMap.
+      const parentPath = mindmapPath.slice(0, -1);
+      if (resolveDiagramByPath(get().nodes, parentPath)) {
+        get().updateDiagramInnerNode(parentPath, id, patch);
+      } else {
+        get().updateMindMapInnerNode(parentPath, id, patch);
+      }
     },
 
     alignMindMapNodes: (

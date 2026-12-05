@@ -26,9 +26,15 @@ Status: accepted
    - **決策**：把與容器無關的互動抽成「**作用域 + 行為策略**」兩個概念，放在 Layer 2 零 DOM 的 `src/engine/interaction/`：
      - `InteractionScope`：描述「現在在哪裡操作」——`Page`，或某個 `Diagram` 路徑（`Editing` 或 `Focus`）及其物件、`Connector`、選取與工具狀態。
      - `InteractionPolicy`：描述「適用哪些行為」，以 `Page` 行為為基準預設（`Tab`／`Enter`／直接輸入／`Space`／方向鍵／`⌘G`／`Delete`／單鍵選工具、`Enter` 對 `Diagram` 進入 `Focus`），可覆寫（`Diagram` 僅追加 Pure Mermaid Mode 的工具限制）。
-     - `resolveInteractionKey(scope, policy, event)` 回傳與容器無關的 `InteractionCommand`；`Page` 與 `Diagram` 各有一個執行器（`ShortcutsHandler`／`diagramInteractionScope`），只修改自己作用域的資料。
+     - `resolveInteractionKey(scope, policy, event)` 回傳與容器無關的 `InteractionCommand`。**只有「解析」是共用的；「執行」目前有兩個獨立的執行器，且刻意不合併**：
+       - `ShortcutsHandler.tsx`（`handleGlobalKeyDown`）是**唯一的鍵盤入口**：負責 `Escape`、編輯中守門、Undo／Redo、`MindMap` 內部選取的路由，並在 `Page` 作用域呼叫 `executePageCommand`（寫入 Page 的 store 資料）。同一個檔案仍保留 `Page` 上 `MindMap` 的 `Enter` 雙擊（`lastMindMapFrameEnter`）與 `MindMap` 工具快捷鍵（`V/R/T/C/I/D/M` 轉送 `dispatchMindMapTool`），這兩段行為與 `5a93abc` 逐行等價、未被共用層改動。
+       - `diagramInteractionScope.ts`（`handleDiagramScopeKeyDown` → `executeDiagramCommand`）是 `Diagram` 作用域的執行器：由 `ShortcutsHandler` 在「`Diagram` 內部有選取／行內編輯」或「`Diagram` 處於 `Focus`」時呼叫，只寫入該 `Diagram` 文件。
+       - 已知的重複（非設計目標，日後合併前須同步修改）：兩個執行器各自實作 `spawn-*`／`nudge`／`delete`／`cycle-connector`；`Diagram` 內 `MindMap` 的 `Enter` 雙擊另有 `lastDiagramMindMapEnter` 狀態（與 `Page` 的 `lastMindMapFrameEnter` 各自計時）。
+       - 兩者都只修改自己作用域的資料；`Page` 執行器不會被 `Diagram` 作用域的按鍵呼叫。
    - **作用域規則**：選中 `Diagram` 內部物件、或 `Diagram` 處於 `Focus` 時，按鍵一律由該 `Diagram` 作用域處理，**不會**在 `Page` 新增或修改物件（即使外層 `Diagram` 仍被 `Page` 選中）；`Page` 選中 `Diagram` 並按 `Enter` 進入 `Focus`；`Reading` 模式的 `Diagram` 作用域為唯讀。
    - **外觀與預設一致**：新物件一律經 `resolveNewNodeDefaults` 與 `buildToolCreationPayload`／`buildLastCreatedTypePayload`（`Page` 的 `addNode` 與 `Diagram` 的 `buildDiagramInnerNode` 共用），`Shape` 圖形使用同一個 `buildShapeGeometry`，因此 `Diagram` 內生成的 `Shape`、`Text`、`Image`、`Line`、`Frame`、`Diagram`、`MindMap` 與 `Page` 上完全一致；`Floating Action Bar` 以 `NodeBarScope`／`EdgeBarScope` 綁定作用域，`Page` 與 `Diagram` 使用同一組元件。
+   - **`Diagram` 內 `Frame` 收納**：`Diagram` 內物件拖放進 `Frame` 與 `Page` 同規則（以中心點選最深層 `Frame`、`parentId` + `Frame` 相對座標、`Z-Order` 提升至 `Frame` 之上、禁止拖入自身子孫造成循環、`Frame` 自動擴張；拖出則釋出並還原絕對座標），由 `moveDiagramInnerNodes` 呼叫與 `Page` 共用的 `applyFrameDropContainment`。文件中 `Frame` 子物件儲存**相對座標**（與 ELK／Mermaid `subgraph` 一致）；繪製、命中測試、吸附與框選一律使用 `withAbsolutePositions` 取得的絕對座標。移動 `Frame` 時子物件隨之移動；刪除 `Frame`（不含內容）時子物件轉為絕對座標保留。尚未涵蓋：縮放 `Frame` 時自動收納／釋出、`Frame` 收合（Fold）。
    - **`MindMap` 邊界**：`MindMap` 既有互動層（`activeMindMapSelection`、`handleActiveMindMapKeyDown`、`MindMapInnerItems`）不遷移、行為不變；建立於 `Diagram` 內的 `MindMap` 直接使用 `MindMap` 自己的互動層（`resolveMindMapByPath` 僅新增「先穿過 `Diagram` 文件再進入 `MindMap`」的路徑解析）。日後 `MindMap` 可替其作用域掛上自己的 `InteractionPolicy` 而不必改動解析器。
+     - `Diagram` 內 `MindMap` 改名走 `setMindMapTitle`（依父層是 `Diagram` 或 `MindMap` 分派）；其 Focus 全螢幕層級高於 `Diagram` Focus（`resolveMindMapFocusZIndex`），否則會被 `Diagram` Focus 遮住而看似無法進入 Focus。
    - **已知限制**：巢狀 `Diagram`（`Diagram` 內的 `Diagram`）尚不支援獨立 `Focus`（`focusedDiagramId` 仍為頂層 `Diagram`），對其按 `Enter` 為無動作。
 

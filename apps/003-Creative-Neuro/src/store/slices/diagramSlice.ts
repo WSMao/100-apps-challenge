@@ -26,6 +26,8 @@ import {
   calculateAlignmentPositions,
   computeDiagramViewportForFit,
   createDefaultDiagramDocument,
+  detachChildrenOfRemovedNodes,
+  excludeMovedDescendants,
   findOutOfScopeDiagramNodes,
   isNodeTypeInMermaidScope,
   isToolAllowedInPureMermaidMode,
@@ -36,6 +38,7 @@ import {
   validateFlowchartMermaidSyntax,
   type AlignmentActionType,
 } from '../../engine/index.ts';
+import { applyFrameDropContainment } from '../../utils/frameContainment.ts';
 import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
 
 function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
@@ -462,14 +465,24 @@ export const createDiagramSlice = (
     ) => {
       if (isReadingMode(diagramIdOrPath) || updates.length === 0) return;
       const updateMap = new Map(updates.map((u) => [u.id, u.position]));
-      updateDiagramDocument(diagramIdOrPath, (doc) => ({
-        ...doc,
-        nodes: doc.nodes.map((n) => {
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const moved: string[] = [];
+        const movedNodes = doc.nodes.map((n) => {
           const nextPos = updateMap.get(n.id);
           if (!nextPos || n.locked || n.data?.locked) return n;
+          moved.push(n.id);
           return { ...n, position: { ...nextPos } };
-        }),
-      }));
+        });
+        // Frame capture / release on drop: same rules as the Page (deepest enclosing Frame by
+        // center, Frame-relative position, Z-Order above the Frame, cycle prevention, auto-grow)
+        const nodesMap: Record<string, NeuroNode> = {};
+        for (const n of movedNodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
+        applyFrameDropContainment(
+          nodesMap,
+          moved.map((id) => ({ id }))
+        );
+        return { ...doc, nodes: movedNodes.map((n) => nodesMap[n.id]) };
+      });
     },
 
     addDiagramInnerEdge: (
@@ -564,7 +577,9 @@ export const createDiagramSlice = (
       updateDiagramDocument(path, (doc) => {
         const nextDoc: DiagramDocument = {
           ...doc,
-          nodes: doc.nodes.filter((n) => !nodeIdSet.has(n.id)),
+          nodes: detachChildrenOfRemovedNodes(doc.nodes, nodeIdSet).filter(
+            (n) => !nodeIdSet.has(n.id)
+          ),
           edges: doc.edges.filter(
             (e) =>
               !edgeIdSet.has(e.id) &&
@@ -996,17 +1011,20 @@ export const createDiagramSlice = (
       dy: number
     ) => {
       if (isReadingMode(diagramIdOrPath) || nodeIds.length === 0) return;
-      const idSet = new Set(nodeIds);
-      updateDiagramDocument(diagramIdOrPath, (doc) => ({
-        ...doc,
-        nodes: doc.nodes.map((n) => {
-          if (!idSet.has(n.id) || n.locked || n.data?.locked) return n;
-          return {
-            ...n,
-            position: { x: n.position.x + dx, y: n.position.y + dy },
-          };
-        }),
-      }));
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        // A Frame carries its children: do not also move a child selected together with its Frame
+        const idSet = new Set(excludeMovedDescendants(doc.nodes, nodeIds));
+        return {
+          ...doc,
+          nodes: doc.nodes.map((n) => {
+            if (!idSet.has(n.id) || n.locked || n.data?.locked) return n;
+            return {
+              ...n,
+              position: { x: n.position.x + dx, y: n.position.y + dy },
+            };
+          }),
+        };
+      });
     },
 
     runDiagramAutoLayout: (diagramIdOrPath: string | string[]) => {

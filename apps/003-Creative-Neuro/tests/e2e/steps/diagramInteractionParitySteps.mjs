@@ -565,5 +565,153 @@ export async function runStep33DiagramInteractionParity(pageSend, screenshotsDir
   doc = await readDoc(pageSend, diagId);
   assert(doc.focusedDiagramId === null, 'Escape leaves Focus', doc.focusedDiagramId);
 
+  // ---------------------------------------------------------------------------
+  // 9. #89 follow-ups in the real browser: MindMap hosted in a Diagram (rename + Focus) and
+  //    dragging objects into a Frame inside a Diagram
+  // ---------------------------------------------------------------------------
+  const ids2 = await evalExpr(
+    pageSend,
+    `(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const s = ${STORE}.getState();
+      s.setActiveDiagramSelection(null);
+      s.setSelectedNodes([]);
+      s.setToolMode('select');
+      s.deleteDiagramSelection(${JSON.stringify(diagId)}, { nodeIds: ${JSON.stringify([a, b, t, l])} });
+      const st = ${STORE}.getState();
+      const mm = st.addDiagramInnerNode(${JSON.stringify(diagId)}, { type: 'mindmap', position: { x: 30, y: 20 }, width: 360, height: 240, data: { title: 'Hosted Map', label: 'Hosted Map' } });
+      const fr = st.addDiagramInnerNode(${JSON.stringify(diagId)}, { type: 'frame', position: { x: 400, y: 260 }, width: 340, height: 220, data: { label: 'Zone', title: 'Zone' } });
+      const sh = st.addDiagramInnerNode(${JSON.stringify(diagId)}, { type: 'shape', position: { x: 470, y: 40 }, data: { label: 'Mover', shapeType: 'rounded' } });
+      st.setDiagramViewport(${JSON.stringify(diagId)}, { x: 0, y: 0, zoom: 1 });
+      await sleep(300);
+      return { mm, fr, sh };
+    })()`
+  );
+  assert(ids2?.mm && ids2.fr && ids2.sh, 'Failed to seed #89 follow-up fixtures', ids2);
+  const { mm: mmId, fr: frameId, sh: moverId } = ids2;
+  const mmTitleOf = () =>
+    evalExpr(
+      pageSend,
+      `(() => { const n = ${STORE}.getState().nodes[${JSON.stringify(diagId)}].data.diagram.nodes.find((x) => x.id === ${JSON.stringify(mmId)}); return { title: n.data.title, label: n.data.label }; })()`
+    );
+
+  // 9a. Rename a MindMap hosted in a Diagram: double-click its title, type, Enter
+  const titleRect = await rectOf(pageSend, `[data-testid='mindmap-title-${mmId}']`);
+  assert(titleRect, 'Hosted MindMap title must render');
+  await dblClickAt(pageSend, titleRect.x, titleRect.y);
+  await sleep(150);
+  const titleInput = await evalExpr(pageSend, `Boolean(document.querySelector("[data-testid='mindmap-title-input-${mmId}']"))`);
+  assert(titleInput, 'Double-clicking the hosted MindMap title must open the title editor');
+  await pageSend('Input.insertText', { text: 'Renamed In Diagram' });
+  await press(pageSend, 'Enter');
+  await sleep(200);
+  const renamed = await mmTitleOf();
+  assert(renamed.title === 'Renamed In Diagram' && renamed.label === 'Renamed In Diagram', 'Hosted MindMap rename must be saved in the Diagram document', renamed);
+  const renamedDom = await evalExpr(pageSend, `document.querySelector("[data-testid='mindmap-title-${mmId}']")?.textContent`);
+  assert(renamedDom === 'Renamed In Diagram', 'Hosted MindMap title must show the new name', renamedDom);
+  console.log('  ✓ Diagram-hosted MindMap: double-click title renames it');
+
+  // 9b. Enter Focus on a MindMap hosted in a Diagram (Editing): select the MindMap, Enter twice
+  const mmHeader = await rectOf(pageSend, `[data-testid='mindmap-header-${mmId}']`);
+  await clickAt(pageSend, mmHeader.left + 120, mmHeader.y);
+  await sleep(120);
+  await press(pageSend, 'Enter');
+  await press(pageSend, 'Enter');
+  await sleep(300);
+  const focusState = await evalExpr(
+    pageSend,
+    `(() => {
+      const s = ${STORE}.getState();
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      const r = modal?.getBoundingClientRect();
+      const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+      return { id: s.focusedMindMapId, path: s.focusedMindMapPath, modal: Boolean(modal), topmost: Boolean(modal && hit && modal.contains(hit)) };
+    })()`
+  );
+  assert(focusState.id === mmId && focusState.path.join('::') === `${diagId}::${mmId}` && focusState.modal && focusState.topmost, 'Double Enter on a Diagram-hosted MindMap must open its Focus on top', focusState);
+  await evalExpr(pageSend, `document.querySelector("[data-testid='mindmap-focus-exit']")?.click()`);
+  await sleep(250);
+  assert((await evalExpr(pageSend, `${STORE}.getState().focusedMindMapId`)) === null, 'Exiting MindMap Focus must clear it');
+  console.log('  ✓ Diagram-hosted MindMap: Enter x2 opens MindMap Focus on top (Editing)');
+
+  // 9c. Drag a Shape into the Frame, then back out (real mouse)
+  await evalExpr(pageSend, `${STORE}.getState().setActiveDiagramSelection(null)`);
+  await sleep(100);
+  const moverRect = await rectOf(pageSend, inner(moverId));
+  const frameRect = await rectOf(pageSend, inner(frameId));
+  assert(moverRect && frameRect, 'Mover Shape and Frame must render');
+  const intoFrame = { x: frameRect.left + 170, y: frameRect.top + 130 };
+  await dragMouse(pageSend, { startX: moverRect.x, startY: moverRect.y, endX: intoFrame.x, endY: intoFrame.y, steps: 12 });
+  await sleep(250);
+  const captured = await evalExpr(
+    pageSend,
+    `(() => {
+      const d = ${STORE}.getState().nodes[${JSON.stringify(diagId)}].data.diagram;
+      const sh = d.nodes.find((n) => n.id === ${JSON.stringify(moverId)});
+      const fr = d.nodes.find((n) => n.id === ${JSON.stringify(frameId)});
+      const shEl = document.querySelector("[data-testid='diagram-inner-node-${moverId}']").getBoundingClientRect();
+      const frEl = document.querySelector("[data-testid='diagram-inner-node-${frameId}']").getBoundingClientRect();
+      return { parentId: sh.parentId, relX: sh.position.x, relY: sh.position.y, z: sh.zIndex, frameZ: fr.zIndex ?? 0,
+               inside: shEl.left >= frEl.left - 1 && shEl.right <= frEl.right + 1 && shEl.top >= frEl.top - 1 && shEl.bottom <= frEl.bottom + 1 };
+    })()`
+  );
+  assert(captured.parentId === frameId && captured.inside && captured.z > captured.frameZ, 'Dragging a Shape into a Diagram Frame must capture it (parentId, rendered inside, above the Frame)', captured);
+  assert(captured.relX < 340 && captured.relY < 220, 'Captured Shape stores a Frame-relative position', captured);
+
+  // The Frame carries its captured object
+  const shBefore = await rectOf(pageSend, inner(moverId));
+  const frNow = await rectOf(pageSend, inner(frameId));
+  await dragMouse(pageSend, { startX: frNow.left + 20, startY: frNow.bottom - 20, endX: frNow.left + 20 - 60, endY: frNow.bottom - 20, steps: 8 });
+  await sleep(250);
+  const shAfter = await rectOf(pageSend, inner(moverId));
+  assert(Math.abs(shAfter.left - (shBefore.left - 60)) <= 6, 'Moving the Frame must carry its captured Shape', { shBefore, shAfter });
+
+  // Drag it back out onto the empty canvas releases it
+  const shNow = await rectOf(pageSend, inner(moverId));
+  await dragMouse(pageSend, { startX: shNow.x, startY: shNow.y, endX: shNow.x - 90, endY: shNow.y - 240, steps: 12 });
+  await sleep(250);
+  const released = await evalExpr(
+    pageSend,
+    `(() => { const sh = ${STORE}.getState().nodes[${JSON.stringify(diagId)}].data.diagram.nodes.find((n) => n.id === ${JSON.stringify(moverId)}); return { parentId: sh.parentId ?? null }; })()`
+  );
+  assert(released.parentId === null, 'Dragging a captured Shape out of the Frame must release it', released);
+  console.log('  ✓ Diagram Frame: drag-in captures, Frame carries content, drag-out releases');
+  await screenshot(pageSend, screenshotsDir, appRoot, '17_diagram_followup_frame_and_hosted_mindmap.png');
+
+  // 9d. Enter Focus on a MindMap hosted in a Diagram while the Diagram is in Focus
+  await evalExpr(pageSend, `(() => { const s = ${STORE}.getState(); s.setActiveDiagramSelection(null); s.setSelectedNodes([${JSON.stringify(diagId)}]); })()`);
+  await sleep(120);
+  await press(pageSend, 'Enter');
+  await sleep(350);
+  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === diagId, 'Enter on the Diagram must open its Focus');
+  await evalExpr(pageSend, `document.querySelector("[data-testid='focus-diagram-fit']")?.click()`);
+  await sleep(300);
+  const fmmHeader = await rectOf(pageSend, `[data-testid='focus-diagram-modal'] [data-testid='mindmap-header-${mmId}']`);
+  assert(fmmHeader, 'Hosted MindMap must render in the Diagram Focus');
+  await clickAt(pageSend, fmmHeader.left + 120, fmmHeader.y);
+  await sleep(120);
+  await press(pageSend, 'Enter');
+  await press(pageSend, 'Enter');
+  await sleep(300);
+  const focusInFocus = await evalExpr(
+    pageSend,
+    `(() => {
+      const s = ${STORE}.getState();
+      const modal = document.querySelector("[data-testid='mindmap-focus-modal']");
+      const r = modal?.getBoundingClientRect();
+      const hit = r ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null;
+      return { id: s.focusedMindMapId, diagramFocus: s.focusedDiagramId, modal: Boolean(modal), topmost: Boolean(modal && hit && modal.contains(hit)) };
+    })()`
+  );
+  assert(focusInFocus.id === mmId && focusInFocus.diagramFocus === diagId && focusInFocus.modal && focusInFocus.topmost, 'Inside a Focused Diagram, Enter x2 on a hosted MindMap must open its Focus above the Diagram Focus', focusInFocus);
+  await screenshot(pageSend, screenshotsDir, appRoot, '18_diagram_focus_hosted_mindmap_focus.png');
+  await evalExpr(pageSend, `document.querySelector("[data-testid='mindmap-focus-exit']")?.click()`);
+  await sleep(250);
+  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === diagId, 'Leaving MindMap Focus returns to the Diagram Focus');
+  await press(pageSend, 'Escape');
+  await sleep(250);
+  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === null, 'Escape leaves the Diagram Focus');
+  console.log('  ✓ Diagram-hosted MindMap: Focus opens above the Diagram Focus too');
+
   console.log('  ✓ Diagram interaction parity (Editing + Focus vs Page) verified in real browser');
 }

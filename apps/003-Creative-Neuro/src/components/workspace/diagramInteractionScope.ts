@@ -16,6 +16,7 @@ import {
   planSiblingSpawn,
   resolveDiagramByPath,
   resolveInteractionKey,
+  withAbsolutePositions,
   type InteractionCommand,
   type InteractionKeyEvent,
   type InteractionScope,
@@ -68,7 +69,8 @@ export function buildDiagramScope(state: StoreState, path: string[]): Interactio
   return {
     kind: 'diagram',
     path,
-    nodes: doc.nodes,
+    // Frame children store Frame-relative positions; spawn / navigation geometry is absolute
+    nodes: withAbsolutePositions(doc.nodes),
     edges: doc.edges,
     selectedNodeIds: belongs && sel ? sel.nodeIds : [],
     selectedEdgeIds: belongs && sel ? sel.edgeIds : [],
