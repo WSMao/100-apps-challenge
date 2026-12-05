@@ -209,6 +209,150 @@ export function quickAddDirectionalNode(
   return result;
 }
 
+/**
+ * Pure SVG geometry of a Shape object. Shared by the Page `ShapeNode` and the Diagram
+ * (Editing / Focus) so a Shape looks identical in both scopes.
+ */
+export function buildShapeGeometry(
+  shapeType: NormalizedShape,
+  W: number,
+  H: number,
+  data: NeuroNode['data'] | undefined
+): React.ReactElement {
+  const strokeWidth = data?.borderWidth ?? 1.5;
+  const fill = data?.backgroundColor || '#1e293b';
+  const stroke = data?.borderColor || '#475569';
+  const strokeDasharray =
+    data?.borderStyle === 'dashed'
+      ? '6 4'
+      : data?.borderStyle === 'dotted'
+      ? '2 3'
+      : data?.style?.strokeDasharray;
+
+  const commonProps = {
+    fill,
+    stroke,
+    strokeWidth,
+    strokeDasharray,
+  };
+
+  switch (shapeType) {
+    case 'rounded':
+      return (
+        <rect
+          x={1}
+          y={1}
+          width={W - 2}
+          height={H - 2}
+          rx={16}
+          ry={16}
+          {...commonProps}
+        />
+      );
+    case 'stadium':
+      return (
+        <rect
+          x={1}
+          y={1}
+          width={W - 2}
+          height={H - 2}
+          rx={(H - 2) / 2}
+          ry={(H - 2) / 2}
+          {...commonProps}
+        />
+      );
+    case 'diamond':
+      return (
+        <polygon
+          points={`${W / 2},1 ${W - 1},${H / 2} ${W / 2},${H - 1} 1,${H / 2}`}
+          {...commonProps}
+        />
+      );
+    case 'circle':
+      return (
+        <ellipse
+          cx={W / 2}
+          cy={H / 2}
+          rx={(W - 2) / 2}
+          ry={(H - 2) / 2}
+          {...commonProps}
+        />
+      );
+    case 'cylinder': {
+      const ry = Math.min(10, H / 5);
+      return (
+        <g {...commonProps}>
+          <path
+            d={`M 1,${ry} L 1,${H - ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${H - ry} L ${W - 1},${ry}`}
+          />
+          <ellipse cx={W / 2} cy={ry} rx={(W - 2) / 2} ry={ry} />
+          <path
+            d={`M 1,${ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${ry}`}
+            fill="none"
+          />
+        </g>
+      );
+    }
+    case 'subroutine':
+      return (
+        <g {...commonProps}>
+          <rect x={1} y={1} width={W - 2} height={H - 2} rx={2} />
+          <line x1={12} y1={1} x2={12} y2={H - 1} />
+          <line x1={W - 12} y1={1} x2={W - 12} y2={H - 1} />
+        </g>
+      );
+    case 'asymmetry': {
+      const notch = 14;
+      return (
+        <polygon
+          points={`1,1 ${W - notch},1 ${W - 1},${H / 2} ${W - notch},${H - 1} 1,${H - 1} ${notch},${H / 2}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'inverted_trapezoid': {
+      const inset = 16;
+      return (
+        <polygon
+          points={`1,1 ${W - 1},1 ${W - inset},${H - 1} ${inset},${H - 1}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'parallelogram': {
+      const skew = 18;
+      return (
+        <polygon
+          points={`${skew},1 ${W - 1},1 ${W - skew},${H - 1} 1,${H - 1}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'hexagon': {
+      const off = 16;
+      return (
+        <polygon
+          points={`${off},1 ${W - off},1 ${W - 1},${H / 2} ${W - off},${H - 1} ${off},${H - 1} 1,${H / 2}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'rectangle':
+    default:
+      return (
+        <rect
+          x={1}
+          y={1}
+          width={W - 2}
+          height={H - 2}
+          rx={4}
+          ry={4}
+          {...commonProps}
+        />
+      );
+  }
+}
+
 export function ShapeNode({
   id,
   data: rawData,
@@ -315,140 +459,10 @@ export function ShapeNode({
   );
 
   // Pure SVG Geometry Generator
-  const shapeSvg = useMemo(() => {
-    const strokeWidth = data?.borderWidth ?? 1.5;
-    const fill = data?.backgroundColor || '#1e293b';
-    const stroke = data?.borderColor || '#475569';
-    const strokeDasharray =
-      data?.borderStyle === 'dashed'
-        ? '6 4'
-        : data?.borderStyle === 'dotted'
-        ? '2 3'
-        : data?.style?.strokeDasharray;
-
-    const commonProps = {
-      fill,
-      stroke,
-      strokeWidth,
-      strokeDasharray,
-    };
-
-    switch (shapeType) {
-      case 'rounded':
-        return (
-          <rect
-            x={1}
-            y={1}
-            width={W - 2}
-            height={H - 2}
-            rx={16}
-            ry={16}
-            {...commonProps}
-          />
-        );
-      case 'stadium':
-        return (
-          <rect
-            x={1}
-            y={1}
-            width={W - 2}
-            height={H - 2}
-            rx={(H - 2) / 2}
-            ry={(H - 2) / 2}
-            {...commonProps}
-          />
-        );
-      case 'diamond':
-        return (
-          <polygon
-            points={`${W / 2},1 ${W - 1},${H / 2} ${W / 2},${H - 1} 1,${H / 2}`}
-            {...commonProps}
-          />
-        );
-      case 'circle':
-        return (
-          <ellipse
-            cx={W / 2}
-            cy={H / 2}
-            rx={(W - 2) / 2}
-            ry={(H - 2) / 2}
-            {...commonProps}
-          />
-        );
-      case 'cylinder': {
-        const ry = Math.min(10, H / 5);
-        return (
-          <g {...commonProps}>
-            <path
-              d={`M 1,${ry} L 1,${H - ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${H - ry} L ${W - 1},${ry}`}
-            />
-            <ellipse cx={W / 2} cy={ry} rx={(W - 2) / 2} ry={ry} />
-            <path
-              d={`M 1,${ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${ry}`}
-              fill="none"
-            />
-          </g>
-        );
-      }
-      case 'subroutine':
-        return (
-          <g {...commonProps}>
-            <rect x={1} y={1} width={W - 2} height={H - 2} rx={2} />
-            <line x1={12} y1={1} x2={12} y2={H - 1} />
-            <line x1={W - 12} y1={1} x2={W - 12} y2={H - 1} />
-          </g>
-        );
-      case 'asymmetry': {
-        const notch = 14;
-        return (
-          <polygon
-            points={`1,1 ${W - notch},1 ${W - 1},${H / 2} ${W - notch},${H - 1} 1,${H - 1} ${notch},${H / 2}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'inverted_trapezoid': {
-        const inset = 16;
-        return (
-          <polygon
-            points={`1,1 ${W - 1},1 ${W - inset},${H - 1} ${inset},${H - 1}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'parallelogram': {
-        const skew = 18;
-        return (
-          <polygon
-            points={`${skew},1 ${W - 1},1 ${W - skew},${H - 1} 1,${H - 1}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'hexagon': {
-        const off = 16;
-        return (
-          <polygon
-            points={`${off},1 ${W - off},1 ${W - 1},${H / 2} ${W - off},${H - 1} ${off},${H - 1} 1,${H / 2}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'rectangle':
-      default:
-        return (
-          <rect
-            x={1}
-            y={1}
-            width={W - 2}
-            height={H - 2}
-            rx={4}
-            ry={4}
-            {...commonProps}
-          />
-        );
-    }
-  }, [W, H, shapeType, data]);
+  const shapeSvg = useMemo(
+    () => buildShapeGeometry(shapeType, W, H, data),
+    [W, H, shapeType, data]
+  );
 
   // 4-Direction Quick-Add handler
   const handleQuickAdd = useCallback(

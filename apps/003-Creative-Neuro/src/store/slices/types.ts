@@ -62,6 +62,8 @@ export interface ActiveDiagramSelection {
   edgeIds: string[];
   editingItemId: string | null;
   editingInitialValue?: string | null;
+  /** Connector whose attached text label is being edited (double-click on a Connector, #54/#89). */
+  editingEdgeId?: string | null;
 }
 
 export interface PureMermaidPendingWarning {
@@ -414,6 +416,8 @@ export interface ProjectActions {
     frameHeight: number
   ) => void;
   setActiveDiagramSelection: (selection: ActiveDiagramSelection | null) => void;
+  /** Starts attached-label editing for a Connector on Page (`path === null`) or inside a Diagram. */
+  beginConnectorLabelEdit: (path: string[] | null, edgeId: string) => void;
   addDiagramInnerNode: (
     diagramIdOrPath: string | string[],
     node: Omit<Partial<NeuroNode>, 'data'> & {
@@ -421,6 +425,15 @@ export interface ProjectActions {
       data?: Partial<NeuroNodeData>;
     }
   ) => string | null;
+  /** Atomically adds a node and its connecting Connector (single undo step), selecting the new node. */
+  addDiagramConnectedNode: (
+    diagramIdOrPath: string | string[],
+    node: Omit<Partial<NeuroNode>, 'data'> & {
+      type?: NeuroNodeType;
+      data?: Partial<NeuroNodeData>;
+    },
+    edge: Omit<NeuroEdge, 'id' | 'target'> & { id?: string; target?: string }
+  ) => { nodeId: string; edgeId: string } | null;
   updateDiagramInnerNode: (
     diagramIdOrPath: string | string[],
     innerNodeId: string,

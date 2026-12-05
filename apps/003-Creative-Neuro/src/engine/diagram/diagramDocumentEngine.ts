@@ -21,6 +21,7 @@ import {
   type MindMapWheelEventInput,
 } from '../mindmap/mindmapDocumentEngine.ts';
 import { calculateElkLayoutSync } from '../layout/elkEngine.ts';
+import { resolveNewNodeDefaults } from '../interaction/nodeDefaults.ts';
 import { SPACING_PRESETS, applyEdgeRouting } from './diagramPipeline.ts';
 
 export type DiagramWheelEventInput = MindMapWheelEventInput;
@@ -156,49 +157,25 @@ export function buildDiagramInnerNode(
   const id =
     nodeInput.id ||
     `diag-node-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const type: NeuroNodeType = nodeInput.type || 'shape';
-  const defaultDims: Record<string, { w: number; h: number }> = {
-    shape: { w: 160, h: 60 },
-    line: { w: 160, h: 32 },
-    text: { w: 160, h: 40 },
-    image: { w: 240, h: 180 },
-    freehand: { w: 160, h: 100 },
-    frame: { w: 360, h: 240 },
-    diagram: { w: 420, h: 280 },
-    mindmap: { w: 420, h: 280 },
-  };
-  const dims = defaultDims[type] || { w: 160, h: 60 };
-  const inputData = (nodeInput.data || {}) as Partial<NeuroNodeData>;
-  const data: NeuroNodeData = {
-    label: inputData.label ?? (type === 'text' ? 'Text Note' : type === 'frame' ? 'Frame' : 'Node'),
-    ...inputData,
-    locked: Boolean(inputData.locked ?? nodeInput.locked),
-  };
-
-  if (type === 'diagram' && !data.diagram) {
-    data.diagram = createDefaultDiagramDocument();
-    data.diagramMode = data.diagramMode ?? 'embedded';
-    data.diagramKind = data.diagramKind ?? 'flowchart';
-    data.title = data.title ?? data.label ?? 'Untitled Diagram';
-    data.backgroundColor = data.backgroundColor ?? 'transparent';
-    data.borderColor = data.borderColor ?? 'transparent';
-  } else if (type === 'mindmap' && !data.mindmap) {
-    data.mindmap = createDefaultMindMapDocument({ isDark });
-    data.title = data.title ?? data.label ?? 'Untitled MindMap';
-    data.backgroundColor = data.backgroundColor ?? 'transparent';
-    data.borderColor = data.borderColor ?? 'transparent';
+  // Same normalization as Page `addNode`: an object created inside a Diagram is identical
+  // (label, colors, border, size, z-order, container documents) to the same object on the Page.
+  const resolved = resolveNewNodeDefaults(nodeInput, isDark);
+  const data = resolved.data;
+  const type = resolved.type;
+  if (type === 'diagram' && data.diagramKind === undefined) {
+    data.diagramKind = 'flowchart';
   }
 
   return {
     id,
     type,
     position: nodeInput.position ? { ...nodeInput.position } : { x: 40, y: 40 },
-    width: nodeInput.width ?? dims.w,
-    height: nodeInput.height ?? dims.h,
-    locked: Boolean(nodeInput.locked ?? data.locked),
+    width: resolved.width,
+    height: resolved.height,
+    locked: resolved.locked,
     ...(nodeInput.groupId ? { groupId: nodeInput.groupId } : {}),
     ...(nodeInput.parentId ? { parentId: nodeInput.parentId } : {}),
-    ...(nodeInput.zIndex !== undefined ? { zIndex: nodeInput.zIndex } : {}),
+    zIndex: resolved.zIndex,
     data,
   };
 }

@@ -16,6 +16,8 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { calculateElkLayoutSync } from '../../engine/layout/elkEngine.ts';
+import { resolveNewNodeDefaults } from '../../engine/interaction/nodeDefaults.ts';
+import { buildLastCreatedTypePayload } from '../../engine/interaction/interactionCreate.ts';
 import { createMindMapDiagramPayload } from '../../engine/mindmap/mindmapEngine.ts';
 import {
   createDefaultMindMapDocument,
@@ -149,114 +151,22 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const activePageId = get().activePageId;
 
     set((state) => {
-      const resolvedType: NeuroNodeType = nodeData.type || 'shape';
-      const isLineType = resolvedType === 'line';
-      const isTextType = resolvedType === 'text';
-      const isFrameType = resolvedType === 'frame';
-      const isImageType = resolvedType === 'image';
-      const isMindMapType = resolvedType === 'mindmap';
-      const isDiagramType = resolvedType === 'diagram';
-      const isLegacyMindMapDiagram = isDiagramType && nodeData.data?.diagramKind === 'mindmap';
-      const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const isDark = state.themeMode === 'dark';
-      const defaultBg = isTextType || isImageType || isMindMapType || isDiagramType || isLineType
-        ? 'transparent'
-        : isFrameType
-        ? isDark
-          ? 'rgba(15, 23, 42, 0.55)'
-          : '#ffffff'
-        : '#ffffff';
-      const defaultBorder = isTextType || isMindMapType || isDiagramType
-        ? 'transparent'
-        : isFrameType
-        ? isDark
-          ? '#475569'
-          : '#94a3b8'
-        : '#94a3b8';
-
-      const defaultData: NeuroNodeData = {
-        ...nodeData.data,
-        label:
-          nodeData.data?.label !== undefined
-            ? nodeData.data.label
-            : isTextType
-            ? 'Type text here...'
-            : isFrameType
-            ? 'Container Frame'
-            : isImageType
-            ? 'Image'
-            : isMindMapType
-            ? 'Untitled'
-            : isLineType
-            ? ''
-            : 'New Node',
-        ...(isMindMapType
-          ? {
-              title: nodeData.data?.title || nodeData.data?.label || 'Untitled',
-              mindmap:
-                nodeData.data?.mindmap ||
-                createDefaultMindMapDocument({ isDark }),
-            }
-          : {}),
-        ...(isDiagramType && !isLegacyMindMapDiagram
-          ? {
-              title: nodeData.data?.title || nodeData.data?.label || 'Untitled Diagram',
-              diagramMode: nodeData.data?.diagramMode ?? 'embedded',
-              diagramKind: nodeData.data?.diagramKind ?? 'flowchart',
-              diagramOrientation: nodeData.data?.diagramOrientation ?? 'TB',
-              continuousLayout: nodeData.data?.continuousLayout ?? false,
-              diagram:
-                nodeData.data?.diagram ||
-                createDefaultDiagramDocument({
-                  diagramOrientation: nodeData.data?.diagramOrientation ?? 'TB',
-                  continuousLayout: nodeData.data?.continuousLayout ?? false,
-                  mermaidCode: nodeData.data?.mermaidCode,
-                }),
-            }
-          : {}),
-        ...(isLineType
-          ? {
-              rotation: nodeData.data?.rotation ?? 0,
-              arrowStart: nodeData.data?.arrowStart ?? false,
-              arrowEnd: nodeData.data?.arrowEnd ?? false,
-              arrowSize: nodeData.data?.arrowSize ?? 10,
-            }
-          : {}),
-        locked: isLocked,
-        shapeType:
-          nodeData.data?.shapeType ||
-          (isTextType || isFrameType || isImageType || isMindMapType || isLineType
-            ? undefined
-            : 'rounded'),
-        backgroundColor: nodeData.data?.backgroundColor || defaultBg,
-        borderColor: nodeData.data?.borderColor || defaultBorder,
-        borderWidth: isTextType
-          ? (nodeData.data?.borderWidth ?? 0)
-          : isLineType
-          ? (nodeData.data?.borderWidth ?? 2)
-          : (nodeData.data?.borderWidth ?? 1.5),
-        color:
-          nodeData.data?.color ||
-          (isTextType ? undefined : isFrameType && isDark ? '#e2e8f0' : '#0f172a'),
-        fontSize: nodeData.data?.fontSize || 14,
-        textAlign: nodeData.data?.textAlign || 'center',
-      };
+      const resolved = resolveNewNodeDefaults(nodeData, isDark);
+      const resolvedType: NeuroNodeType = resolved.type;
+      const defaultData: NeuroNodeData = resolved.data;
 
       const newNode: NeuroNode = {
         id,
         type: resolvedType,
         position: nodeData.position || { x: 100, y: 100 },
-        width:
-          nodeData.width ||
-          (isMindMapType || isDiagramType ? 520 : isFrameType ? 360 : isImageType ? 240 : 160),
-        height:
-          nodeData.height ||
-          (isMindMapType || isDiagramType ? 340 : isFrameType ? 260 : isImageType ? 180 : isLineType ? 32 : 60),
+        width: resolved.width,
+        height: resolved.height,
         parentId: nodeData.parentId,
         extent: nodeData.extent,
-        locked: isLocked,
+        locked: resolved.locked,
         data: defaultData,
-        zIndex: nodeData.zIndex ?? (isFrameType ? 0 : 1),
+        zIndex: resolved.zIndex,
       };
 
       state.nodes[id] = newNode;
@@ -305,116 +215,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const targetType = state.lastCreatedNodeType || 'shape';
     const isDark = state.themeMode === 'dark';
 
-    let newNodeId: string;
-    if (targetType === 'text') {
-      newNodeId = state.addNode({
-        type: 'text',
-        position: { x: Math.round(centerPos.x - 100), y: Math.round(centerPos.y - 30) },
-        width: 200,
-        height: 60,
-        locked: false,
-        data: {
-          label: 'Text Note',
-          locked: false,
-          backgroundColor: 'transparent',
-          borderColor: 'transparent',
-          borderWidth: 0,
-          color: isDark ? '#f8fafc' : '#0f172a',
-        },
-      });
-    } else if (targetType === 'frame') {
-      newNodeId = state.addNode({
-        type: 'frame',
-        position: { x: Math.round(centerPos.x - 180), y: Math.round(centerPos.y - 130) },
-        width: 360,
-        height: 260,
-        locked: false,
-        data: {
-          label: 'Container Group',
-          title: 'Container Group',
-          collapsed: false,
-          direction: 'TB',
-          locked: false,
-        },
-      });
-    } else if (targetType === 'diagram') {
-      const diagramKind = state.lastCreatedDiagramKind || 'flowchart';
-      if (diagramKind === 'mindmap') {
-        newNodeId = state.addNode(
-          createMindMapDiagramPayload(
-            { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 120) },
-            isDark
-          )
-        );
-      } else {
-        newNodeId = state.addNode(
-          createStandaloneDiagramPayload(
-            { x: Math.round(centerPos.x - 260), y: Math.round(centerPos.y - 170) },
-            isDark
-          )
-        );
-      }
-    } else if (targetType === 'mindmap') {
-      newNodeId = state.addNode(
-        createStandaloneMindMapPayload(
-          { x: Math.round(centerPos.x - 260), y: Math.round(centerPos.y - 170) },
-          isDark
-        )
-      );
-    } else if (targetType === 'line') {
-      const w = 160;
-      const h = 32;
-      newNodeId = state.addNode({
-        type: 'line',
-        position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
-        width: w,
-        height: h,
-        locked: false,
-        data: {
-          label: '',
-          locked: false,
-          backgroundColor: 'transparent',
-          borderColor: isDark ? '#475569' : '#94a3b8',
-          borderWidth: 2,
-          rotation: 0,
-          arrowStart: false,
-          arrowEnd: false,
-          arrowSize: 10,
-        },
-      });
-    } else if (targetType === 'image') {
-      newNodeId = state.addNode({
-        type: 'image',
-        position: { x: Math.round(centerPos.x - 120), y: Math.round(centerPos.y - 90) },
-        width: 240,
-        height: 180,
-        locked: false,
-        data: {
-          label: 'Image',
-          locked: false,
-        },
-      });
-    } else {
-      const shapeType = state.lastCreatedShapeType || 'rounded';
-      const w = shapeType === 'diamond' ? 150 : 160;
-      const h = shapeType === 'diamond' ? 90 : 60;
-      newNodeId = state.addNode({
-        type: 'shape',
-        position: { x: Math.round(centerPos.x - w / 2), y: Math.round(centerPos.y - h / 2) },
-        width: w,
-        height: h,
-        locked: false,
-        data: {
-          label: 'New Idea',
-          locked: false,
-          shapeType,
-          backgroundColor: isDark ? '#1e293b' : '#ffffff',
-          borderColor: isDark ? '#475569' : '#cbd5e1',
-          borderWidth: 1.5,
-          color: isDark ? '#f8fafc' : '#0f172a',
-        },
-      });
-    }
+    const newNodeId = state.addNode(
+      buildLastCreatedTypePayload(state.lastCreatedNodeType || 'shape', centerPos, {
+        isDark,
+        shapeType: state.lastCreatedShapeType || 'rounded',
+        diagramKind: state.lastCreatedDiagramKind || 'flowchart',
+      })
+    );
 
     state.setSelectedNodes([newNodeId]);
     return newNodeId;

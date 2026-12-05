@@ -276,6 +276,26 @@ export const createDiagramSlice = (
       }
     },
 
+    beginConnectorLabelEdit: (path: string[] | null, edgeId: string) => {
+      if (!path) {
+        set({
+          selectedNodeIds: [],
+          selectedEdgeIds: [edgeId],
+          editingEdgeId: edgeId,
+        });
+        return;
+      }
+      if (isReadingMode(path)) return;
+      get().setActiveDiagramSelection({
+        diagramPath: path,
+        nodeIds: [],
+        edgeIds: [edgeId],
+        editingItemId: null,
+        editingInitialValue: null,
+        editingEdgeId: edgeId,
+      });
+    },
+
     addDiagramInnerNode: (
       diagramIdOrPath: string | string[],
       nodeInput: Omit<Partial<NeuroNode>, 'data'> & {
@@ -312,6 +332,60 @@ export const createDiagramSlice = (
       });
 
       return newNode.id;
+    },
+
+    addDiagramConnectedNode: (
+      diagramIdOrPath: string | string[],
+      nodeInput: Omit<Partial<NeuroNode>, 'data'> & {
+        type?: NeuroNodeType;
+        data?: Partial<NeuroNodeData>;
+      },
+      edgeInput: Omit<NeuroEdge, 'id' | 'target'> & { id?: string; target?: string }
+    ): { nodeId: string; edgeId: string } | null => {
+      if (isReadingMode(diagramIdOrPath)) return null;
+      const path = normalizeDiagramPath(diagramIdOrPath);
+      const resolved = resolveDiagramByPath(get().nodes, path);
+      if (
+        resolved?.doc.pureMermaidMode &&
+        !isNodeTypeInMermaidScope(nodeInput.type || 'shape', resolved.doc.mermaidType || 'flowchart')
+      ) {
+        return null;
+      }
+      const newNode = buildDiagramInnerNode(nodeInput, get().themeMode === 'dark');
+      const edgeId =
+        edgeInput.id ||
+        `diag-edge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+
+      updateDiagramDocument(path, (doc) => {
+        const routing = doc.connectorRouting || get().defaultEdgeRoutingType || 'smoothstep';
+        const newEdge: NeuroEdge = {
+          ...edgeInput,
+          id: edgeId,
+          target: newNode.id,
+          type: edgeInput.type || routing,
+          data: {
+            routingType: (edgeInput.type && edgeInput.type !== 'default' ? edgeInput.type : routing) as NeuroEdgeData['routingType'],
+            jumpArc: doc.lineJumpsEnabled,
+            arrowEnd: true,
+            ...edgeInput.data,
+          },
+        };
+        const nextDoc: DiagramDocument = {
+          ...doc,
+          nodes: [...doc.nodes, newNode],
+          edges: [...doc.edges, newEdge],
+        };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
+
+      get().setActiveDiagramSelection({
+        diagramPath: path,
+        nodeIds: [newNode.id],
+        edgeIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+      return { nodeId: newNode.id, edgeId };
     },
 
     updateDiagramInnerNode: (

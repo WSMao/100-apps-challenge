@@ -256,3 +256,46 @@ export {
   type ResizeSnapConstraints,
   type ResizeSnapResult,
 } from './geometry/alignmentEngine.ts';
+
+// Shared Interaction Layer (Page + Diagram Editing/Focus; scope + behavior policy)
+export {
+  resolveInteractionKey,
+  createInteractionPolicy,
+  createDiagramInteractionPolicy,
+  isArrowKey,
+  PAGE_INTERACTION_POLICY,
+  DEFAULT_TOOL_KEYS,
+  type InteractionScope,
+  type InteractionScopeKind,
+  type InteractionPolicy,
+  type InteractionCommand,
+  type InteractionKeyEvent,
+  type ArrowKey,
+  type ContainerEnterBehavior,
+} from './interaction/interactionLayer.ts';
+
+export {
+  buildToolCreationPayload,
+  buildLastCreatedTypePayload,
+  CLICK_TO_CREATE_TOOLS,
+  type NodeCreationPayload,
+  type CreationContext,
+} from './interaction/interactionCreate.ts';
+
+export {
+  resolveNewNodeDefaults,
+  type NewNodeInput,
+  type ResolvedNewNode,
+} from './interaction/nodeDefaults.ts';
+
+export {
+  findDirectionalNeighbor,
+  normalizeMarqueeRect,
+  selectInMarquee,
+  planChildSpawn,
+  planSiblingSpawn,
+  planDirectionalSpawn,
+  type MarqueeRect,
+  type SpawnPlan,
+  type SpawnContext,
+} from './interaction/interactionGeometry.ts';
