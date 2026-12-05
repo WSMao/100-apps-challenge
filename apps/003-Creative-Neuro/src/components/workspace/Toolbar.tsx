@@ -149,12 +149,14 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   const storeNodes = useProjectStore((s) => s.nodes);
   const storeSelectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const storeFocusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
+  const storeFocusedDiagramPath = useProjectStore((s) => s.focusedDiagramPath);
   const storeActiveDiagramSelection = useProjectStore((s) => s.activeDiagramSelection);
   const ssrState = typeof window === 'undefined' ? useProjectStore.getState() : null;
   const activeDiagramPath = resolveActiveEditingDiagramPath({
     nodes: ssrState ? ssrState.nodes : storeNodes,
     selectedNodeIds: ssrState ? ssrState.selectedNodeIds : storeSelectedNodeIds,
     focusedDiagramId: ssrState ? ssrState.focusedDiagramId : storeFocusedDiagramId,
+    focusedDiagramPath: ssrState ? ssrState.focusedDiagramPath : storeFocusedDiagramPath,
     activeDiagramSelection: ssrState
       ? ssrState.activeDiagramSelection
       : storeActiveDiagramSelection,

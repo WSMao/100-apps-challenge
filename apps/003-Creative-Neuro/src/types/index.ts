@@ -128,6 +128,8 @@ export interface DiagramDocument {
   mermaidCode?: string;
   mermaidSyncEnabled?: boolean;
   mermaidFileName?: string;
+  /** Logical Group border / background styles inside this Diagram (same shape as `Page.groupStyles`). */
+  groupStyles?: Record<string, NodeStyle>;
 }
 
 /**

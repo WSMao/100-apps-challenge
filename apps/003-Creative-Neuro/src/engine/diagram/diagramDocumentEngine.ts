@@ -117,15 +117,34 @@ export function resolveDiagramByPath(
   return { hostNode: currentHost, doc: currentDoc };
 }
 
+/**
+ * The Diagram path currently open in Focus: the full (possibly nested) `focusedDiagramPath` when it
+ * is consistent with `focusedDiagramId` and resolves, otherwise just `[focusedDiagramId]`.
+ * `null` when no Diagram is focused.
+ */
+export function resolveFocusedDiagramPath(state: {
+  nodes: Record<string, NeuroNode>;
+  focusedDiagramId: string | null;
+  focusedDiagramPath?: string[];
+}): string[] | null {
+  const id = state.focusedDiagramId;
+  if (!id || state.nodes[id]?.type !== 'diagram') return null;
+  const path = state.focusedDiagramPath;
+  if (path && path.length > 0 && path[0] === id && resolveDiagramByPath(state.nodes, path)) {
+    return [...path];
+  }
+  return [id];
+}
+
 export function resolveActiveEditingDiagramPath(state: {
   nodes: Record<string, NeuroNode>;
   selectedNodeIds: string[];
   focusedDiagramId: string | null;
+  focusedDiagramPath?: string[];
   activeDiagramSelection: { diagramPath: string[] } | null;
 }): string[] | null {
-  if (state.focusedDiagramId && state.nodes[state.focusedDiagramId]?.type === 'diagram') {
-    return [state.focusedDiagramId];
-  }
+  const focusedPath = resolveFocusedDiagramPath(state);
+  if (focusedPath) return focusedPath;
   if (state.activeDiagramSelection) {
     const resolved = resolveDiagramByPath(
       state.nodes,

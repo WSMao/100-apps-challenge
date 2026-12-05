@@ -55,6 +55,8 @@ import {
   serializeMindMapMermaid,
   resolveMindMapRootId,
   resolveMindMapByPath,
+  resolveDiagramByPath,
+  resolveFocusedDiagramPath,
   createDefaultDiagramDocument,
   parseMermaid,
   reconcileMermaidAST,
@@ -383,6 +385,9 @@ export function nudgeSubNodes(
 
 export function FocusDiagramModal() {
   const storeFocusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
+  const storeFocusedDiagramPath = useProjectStore((s) => s.focusedDiagramPath);
+  // Subscribing to `nodes` keeps the nested Focus host fresh while its document is edited
+  useProjectStore((s) => s.nodes);
   const storeFocusedNestedDiagramTarget = useProjectStore(
     (s) => s.focusedNestedDiagramTarget
   );
@@ -701,9 +706,18 @@ export function FocusDiagramModal() {
     setFocusedNestedDiagramTarget,
   ]);
 
+  // The DiagramDocument Focus workspace owns its own Esc x2 rule (see diagramFocusNavigation)
+  const isDocumentFocus = Boolean(
+    focusedDiagramId &&
+      !focusedNestedDiagramTarget &&
+      parentNode?.type === 'diagram' &&
+      parentNode.data?.diagram &&
+      !isMindMapMode
+  );
+
   // Global Escape Key Listener (bubble phase so inline node input Escape can cancel editing first)
   useEffect(() => {
-    if (!activeFocusKey) return;
+    if (!activeFocusKey || isDocumentFocus) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
@@ -713,7 +727,7 @@ export function FocusDiagramModal() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeFocusKey, handleClose]);
+  }, [activeFocusKey, handleClose, isDocumentFocus]);
 
   // CodeMirror -> Sub-Canvas Sync with ELK or MindMap Auto-Layout
   const handleCodeChange = useCallback(
@@ -1155,10 +1169,18 @@ export function FocusDiagramModal() {
     parentNode.data?.diagram &&
     !isMindMapMode
   ) {
+    // Path-based Focus: a Diagram inside a Diagram is shown on its own (nested path)
+    const focusPath = resolveFocusedDiagramPath({
+      nodes: useProjectStore.getState().nodes,
+      focusedDiagramId,
+      focusedDiagramPath: storeFocusedDiagramPath,
+    }) ?? [focusedDiagramId];
+    const focusHost = resolveDiagramByPath(useProjectStore.getState().nodes, focusPath)?.hostNode;
     return (
       <DiagramDocumentFocusWorkspace
-        diagramId={focusedDiagramId}
-        node={parentNode}
+        key={focusPath.join('::')}
+        diagramPath={focusPath}
+        node={focusHost ?? parentNode}
         onClose={() => setFocusedDiagramId(null)}
       />
     );

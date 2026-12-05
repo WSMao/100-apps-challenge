@@ -116,7 +116,17 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
   },
 
   setFocusedDiagramId: (focusedDiagramId: string | null) =>
-    set({ focusedDiagramId }),
+    set({
+      focusedDiagramId,
+      focusedDiagramPath: focusedDiagramId ? [focusedDiagramId] : [],
+    }),
+
+  setFocusedDiagramPath: (path: string[] | null) =>
+    set(
+      path && path.length > 0
+        ? { focusedDiagramId: path[0], focusedDiagramPath: [...path] }
+        : { focusedDiagramId: null, focusedDiagramPath: [] }
+    ),
 
   setHoveredNodeId: (hoveredNodeId: string | null) =>
     set({ hoveredNodeId }),

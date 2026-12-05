@@ -72,6 +72,10 @@ _Avoid_: SubCanvas, MermaidBox
 鍵盤與指標互動所作用的範圍：`Page`，或某個 `Diagram`（`Editing` 或 `Focus`）。`Page` 與 `Diagram` 共用同一個互動層（行為以 `Page` 為準，透過 `InteractionPolicy` 可覆寫），按鍵只會修改當前作用域的物件，絕不會因內部物件被選中而在 `Page` 新增物件；`MindMap` 保有自己的互動層。
 _Avoid_: Context, Mode（`Mode` 指 `Reading` / `Editing` / `Focus` 三態）
 
+**Last-Used Tool**:
+最後一次建立的物件類型（含 `Shape` 圖形、`Diagram` 種類）。`Page` 與所有 `Diagram` 作用域共用同一份，僅本次工作階段有效、不寫入 `.neuro.json`；雙擊空白處會在當前作用域生成該類型的物件。
+_Avoid_: Recent Tool, Tool Memory
+
 **MindMap**:
 工具列中的獨立畫布物件，支援 Reading / Direct Editing / Focus 三態操作、獨立外框尺寸調整與內容縮放/捲動，以及多中心節點（含 `Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch`、5 種可繼承 Layout、多層級 Theme、`Summary`、`Boundary` 與 Focus Mode Mermaid 匯入/非破壞性同步。
 

@@ -38,6 +38,11 @@ import {
   handleDiagramScopeKeyDown,
   resolveActiveDiagramScopePath,
 } from './diagramInteractionScope.ts';
+import {
+  breakDiagramFocusEnterSequence,
+  pressEscapeInDiagramFocus,
+  registerDiagramFocusEnter,
+} from '../diagram/diagramFocusNavigation.ts';
 
 let lastMindMapFrameEnter: { nodeId: string; timestamp: number } | null = null;
 
@@ -444,6 +449,7 @@ export function handleGlobalKeyDown(e: {
 
   if (e.key !== 'Enter') {
     lastMindMapFrameEnter = null;
+    breakDiagramFocusEnterSequence();
   }
 
   // 1. Escape works globally to exit focused diagram mode, cancel inline editing, or reset tool mode
@@ -467,14 +473,9 @@ export function handleGlobalKeyDown(e: {
         return false;
       }
       e.preventDefault?.();
-      const focusedId = state.focusedDiagramId;
-      state.setFocusedDiagramId(null);
-      if (state.nodes[focusedId]) {
-        state.updateNodeData(focusedId, {
-          isFocused: false,
-          diagramMode: 'embedded',
-        });
-      }
+      // Esc x2 leaves Focus (one level for a nested Diagram); an Esc that cancels another state
+      // (connect mode, group edit, inline editing) does not count.
+      pressEscapeInDiagramFocus();
       return true;
     }
     if (state.focusedNestedDiagramTarget) {
@@ -510,6 +511,12 @@ export function handleGlobalKeyDown(e: {
         editingItemId: null,
         editingInitialValue: null,
       });
+      return true;
+    }
+    if (state.activeDiagramSelection?.editingGroupId) {
+      // Leave in-group editing first; the selection stays (Page parity)
+      e.preventDefault?.();
+      state.setActiveDiagramSelection({ ...state.activeDiagramSelection, editingGroupId: null });
       return true;
     }
     if (state.activeDiagramSelection) {
@@ -749,7 +756,10 @@ function executePageCommand(
       return true;
     case 'enter-focus':
       e.preventDefault?.();
-      state.setFocusedDiagramId(cmd.nodeId);
+      // Same double-press rule as MindMap: Enter x2 enters Focus
+      if (registerDiagramFocusEnter([cmd.nodeId])) {
+        state.setFocusedDiagramId(cmd.nodeId);
+      }
       return true;
     case 'mindmap-enter': {
       e.preventDefault?.();

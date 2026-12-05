@@ -17,6 +17,7 @@ import type {
   NeuroNode,
   NeuroNodeData,
   NeuroNodeType,
+  NodeStyle,
   Point,
 } from '../../types/index.ts';
 import {
@@ -34,11 +35,17 @@ import {
   parseMermaid,
   reconcileMermaidAST,
   resolveDiagramByPath,
+  resolveLastUsedToolPatch,
   serializeMermaid,
   validateFlowchartMermaidSyntax,
   type AlignmentActionType,
+  type ResolvedNewNode,
 } from '../../engine/index.ts';
-import { applyFrameDropContainment } from '../../utils/frameContainment.ts';
+import {
+  applyFrameDropContainment,
+  captureNodesInFrameBounds,
+  toggleFrameFold,
+} from '../../utils/frameContainment.ts';
 import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
 
 function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
@@ -326,6 +333,13 @@ export const createDiagramSlice = (
         return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
       });
 
+      // Last-Used Tool: the same single session-only value the Page records
+      const lastUsed = resolveLastUsedToolPatch(nodeInput, {
+        type: newNode.type,
+        data: newNode.data,
+      } as ResolvedNewNode);
+      if (lastUsed) set(lastUsed);
+
       get().setActiveDiagramSelection({
         diagramPath: path,
         nodeIds: [newNode.id],
@@ -482,6 +496,67 @@ export const createDiagramSlice = (
           moved.map((id) => ({ id }))
         );
         return { ...doc, nodes: movedNodes.map((n) => nodesMap[n.id]) };
+      });
+    },
+
+    resizeDiagramFrame: (
+      diagramIdOrPath: string | string[],
+      frameId: string,
+      bounds: { x: number; y: number; width: number; height: number }
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const nodesMap: Record<string, NeuroNode> = {};
+        for (const n of doc.nodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
+        const frame = nodesMap[frameId];
+        if (!frame || frame.type !== 'frame' || frame.locked || frame.data?.locked) return doc;
+        const dx = bounds.x - frame.position.x;
+        const dy = bounds.y - frame.position.y;
+        frame.position = { x: bounds.x, y: bounds.y };
+        frame.width = bounds.width;
+        frame.height = bounds.height;
+        // Children keep their place on the canvas while the origin moves (same as the Page)
+        if (dx !== 0 || dy !== 0) {
+          for (const n of Object.values(nodesMap)) {
+            if (n.parentId === frameId) n.position = { x: n.position.x - dx, y: n.position.y - dy };
+          }
+        }
+        // Capture newly enclosed objects / release the ones that are no longer inside
+        captureNodesInFrameBounds(nodesMap, frameId);
+        return { ...doc, nodes: doc.nodes.map((n) => nodesMap[n.id]) };
+      });
+    },
+
+    setDiagramGroupStyle: (
+      diagramIdOrPath: string | string[],
+      groupId: string,
+      style: Partial<NodeStyle> | null
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const nextStyles = { ...(doc.groupStyles ?? {}) };
+        if (style === null) {
+          delete nextStyles[groupId];
+        } else {
+          nextStyles[groupId] = { ...(nextStyles[groupId] ?? {}), ...style };
+        }
+        return { ...doc, groupStyles: nextStyles };
+      });
+    },
+
+    toggleDiagramFrameFold: (diagramIdOrPath: string | string[], frameId: string) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const nodesMap: Record<string, NeuroNode> = {};
+        for (const n of doc.nodes) nodesMap[n.id] = { ...n };
+        const edgesMap: Record<string, NeuroEdge> = {};
+        for (const e of doc.edges) edgesMap[e.id] = { ...e };
+        if (!toggleFrameFold(nodesMap, edgesMap as never, frameId)) return doc;
+        return {
+          ...doc,
+          nodes: doc.nodes.map((n) => nodesMap[n.id]),
+          edges: doc.edges.map((e) => edgesMap[e.id]),
+        };
       });
     },
 

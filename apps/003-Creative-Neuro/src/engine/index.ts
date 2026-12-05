@@ -65,6 +65,7 @@ export {
   computeDiagramWheelViewport,
   resolveDiagramByPath,
   resolveActiveEditingDiagramPath,
+  resolveFocusedDiagramPath,
   buildDiagramInnerNode,
   applyDiagramElkLayout,
   type DiagramWheelEventInput,
@@ -286,7 +287,31 @@ export {
 } from './interaction/interactionCreate.ts';
 
 export {
+  OPPOSITE_SIDE,
+  computeConnectPreview,
+  nearestSide,
+  sidePoint,
+  type ConnectPreview,
+  type ConnectPreviewInput,
+} from './interaction/connectPreview.ts';
+
+export {
+  computeSelectionBounds,
+  resolveNodeAbsolutePosition,
+} from './interaction/selectionBounds.ts';
+
+export {
+  FOCUS_DOUBLE_PRESS_WINDOW_MS,
+  handleFocusMindMapKeyDown,
+  isWithinDoublePressWindow,
+  type FocusMindMapKeyInput,
+  type FocusMindMapKeyResult,
+} from './interaction/focusDoublePress.ts';
+
+export {
   resolveNewNodeDefaults,
+  resolveLastUsedToolPatch,
+  type LastUsedToolPatch,
   type NewNodeInput,
   type ResolvedNewNode,
 } from './interaction/nodeDefaults.ts';

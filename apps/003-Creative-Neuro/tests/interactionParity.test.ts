@@ -322,11 +322,13 @@ describe('Interaction scope rules (#89)', () => {
     useProjectStore.temporal.getState().clear();
   });
 
-  it('Enter on a Page-selected Diagram enters Focus and creates no Page object', () => {
+  it('Enter x2 on a Page-selected Diagram enters Focus and creates no Page object', () => {
     const s = store();
     const diagramId = s.addNode(createStandaloneDiagramPayload({ x: 200, y: 200 }));
     s.setSelectedNodes([diagramId]);
     const before = Object.keys(store().nodes).length;
+    expect(press('Enter')).toBe(true);
+    expect(store().focusedDiagramId).toBeNull();
     expect(press('Enter')).toBe(true);
     expect(store().focusedDiagramId).toBe(diagramId);
     expect(Object.keys(store().nodes).length).toBe(before);

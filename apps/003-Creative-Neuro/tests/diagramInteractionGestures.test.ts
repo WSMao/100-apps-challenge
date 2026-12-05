@@ -283,6 +283,8 @@ describe('Inner-editing keyboard guard does not block Page inline editing (#89)'
       editingInitialValue: null,
     });
     press('Enter');
+    expect(store().focusedDiagramId).toBeNull(); // a single Enter no longer enters Focus (#89 round 3)
+    press('Enter');
     expect(store().focusedDiagramId).toBe(diagramId);
   });
 });

@@ -29,46 +29,12 @@ import { MermaidEditor } from '../editor/MermaidEditor.tsx';
 import { MindMapThemeMenu } from './MindMapInnerItems.tsx';
 import { MindMapViewportCanvas } from './MindMapViewportCanvas.tsx';
 
-export interface FocusMindMapKeyInput {
-  key: string;
-  now: number;
-  lastEscTime: number | null;
-  hasTransientState: boolean;
-}
-
-export interface FocusMindMapKeyResult {
-  shouldClose: boolean;
-  nextLastEscTime: number | null;
-  clearTransient?: boolean;
-}
-
-export function handleFocusMindMapKeyDown(
-  input: FocusMindMapKeyInput
-): FocusMindMapKeyResult {
-  if (input.key !== 'Escape') {
-    return {
-      shouldClose: false,
-      nextLastEscTime: null,
-    };
-  }
-  if (input.hasTransientState) {
-    return {
-      shouldClose: false,
-      nextLastEscTime: null,
-      clearTransient: true,
-    };
-  }
-  if (input.lastEscTime !== null && input.now - input.lastEscTime <= 600) {
-    return {
-      shouldClose: true,
-      nextLastEscTime: null,
-    };
-  }
-  return {
-    shouldClose: false,
-    nextLastEscTime: input.now,
-  };
-}
+export {
+  handleFocusMindMapKeyDown,
+  type FocusMindMapKeyInput,
+  type FocusMindMapKeyResult,
+} from '../../engine/interaction/focusDoublePress.ts';
+import { handleFocusMindMapKeyDown } from '../../engine/interaction/focusDoublePress.ts';
 
 export interface ResolveSyncedMermaidDraftParams {
   doc: MindMapDocument;
@@ -528,11 +494,18 @@ export const MindMapFocusModal: React.FC = () => {
                 <React.Fragment key={ancestorId}>
                   <button
                     type="button"
-                    onClick={() =>
-                      ancestorDiagram
-                        ? setFocusedMindMapId(null)
-                        : setFocusedMindMapId(ancestorId, ancestorPath)
-                    }
+                    onClick={() => {
+                      if (!ancestorDiagram) {
+                        setFocusedMindMapId(ancestorId, ancestorPath);
+                        return;
+                      }
+                      setFocusedMindMapId(null);
+                      // Inside a (nested) Diagram Focus, the breadcrumb returns to that very level
+                      const st = useProjectStore.getState();
+                      if (st.focusedDiagramId && st.focusedDiagramPath.join('::') !== ancestorPath.join('::')) {
+                        st.setFocusedDiagramPath(ancestorPath);
+                      }
+                    }}
                     className="text-xs font-medium text-indigo-400 hover:underline cursor-pointer truncate max-w-[140px]"
                   >
                     {ancestorTitle}

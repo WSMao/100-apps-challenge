@@ -16,7 +16,10 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { calculateElkLayoutSync } from '../../engine/layout/elkEngine.ts';
-import { resolveNewNodeDefaults } from '../../engine/interaction/nodeDefaults.ts';
+import {
+  resolveLastUsedToolPatch,
+  resolveNewNodeDefaults,
+} from '../../engine/interaction/nodeDefaults.ts';
 import { buildLastCreatedTypePayload } from '../../engine/interaction/interactionCreate.ts';
 import { createMindMapDiagramPayload } from '../../engine/mindmap/mindmapEngine.ts';
 import {
@@ -35,6 +38,8 @@ import {
   resolveAbsoluteNodePos,
   isNodeDescendantOf,
   propagateDescendantZOrder,
+  captureNodesInFrameBounds,
+  toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
 
@@ -171,29 +176,16 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
       state.nodes[id] = newNode;
 
-      if (
-        resolvedType === 'shape' ||
-        resolvedType === 'line' ||
-        resolvedType === 'text' ||
-        resolvedType === 'frame' ||
-        resolvedType === 'diagram' ||
-        resolvedType === 'mindmap' ||
-        resolvedType === 'image'
-      ) {
-        state.lastCreatedNodeType = resolvedType;
-      }
-
-      if (resolvedType === 'shape') {
-        state.lastCreatedShapeType = defaultData.shapeType || 'rounded';
-      } else if (resolvedType === 'diagram') {
-        const resolvedDiagramKind: 'flowchart' | 'mindmap' =
-          nodeData.data?.diagramKind ||
-          (nodeData.data?.mermaidCode?.trimStart().startsWith('mindmap')
-            ? 'mindmap'
-            : 'flowchart');
-        state.lastCreatedDiagramKind = resolvedDiagramKind;
-        if (!newNode.data.diagramKind) {
-          newNode.data.diagramKind = resolvedDiagramKind;
+      // Last-Used Tool: one session-only value shared with every Diagram scope
+      const lastUsed = resolveLastUsedToolPatch(nodeData, resolved);
+      if (lastUsed) {
+        state.lastCreatedNodeType = lastUsed.lastCreatedNodeType;
+        if (lastUsed.lastCreatedShapeType) state.lastCreatedShapeType = lastUsed.lastCreatedShapeType;
+        if (lastUsed.lastCreatedDiagramKind) {
+          state.lastCreatedDiagramKind = lastUsed.lastCreatedDiagramKind;
+          if (!newNode.data.diagramKind) {
+            newNode.data.diagramKind = lastUsed.lastCreatedDiagramKind;
+          }
         }
       }
 
@@ -1108,106 +1100,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
   captureNodesInFrame: (frameId: string): string[] => {
     const capturedIds: string[] = [];
-    let changed = false;
     set((state) => {
-      const frame = state.nodes[frameId];
-      if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return;
-
-      const frameAbs = resolveAbsoluteNodePos(frame, state.nodes);
-      const fx = frameAbs.x;
-      const fy = frameAbs.y;
-      const fw = frame.width || 360;
-      const fh = frame.height || 260;
-
       const activePage = state.pages[state.activePageId];
       const pageNodeIds = activePage ? activePage.nodeIds : Object.keys(state.nodes);
-
-      // 1. Detach existing children whose center falls outside the shrunk Frame bounds
-      for (const nid of pageNodeIds) {
-        if (nid === frameId) continue;
-        const node = state.nodes[nid];
-        if (!node || node.parentId !== frameId || node.hidden) continue;
-
-        const nw = node.width || 160;
-        const nh = node.height || 60;
-        const absX = fx + node.position.x;
-        const absY = fy + node.position.y;
-        const cx = absX + nw / 2;
-        const cy = absY + nh / 2;
-
-        if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
-          // Walk up ancestor Frames to find the nearest enclosing ancestor, or detach to root
-          let targetParent: { id: string; absX: number; absY: number } | null = null;
-          let ancId = frame.parentId;
-          const visited = new Set<string>([frameId]);
-          while (ancId && !visited.has(ancId)) {
-            visited.add(ancId);
-            const anc = state.nodes[ancId];
-            if (!anc) break;
-            if (anc.type === 'frame' && !anc.hidden && !anc.data?.collapsed) {
-              const ancAbs = resolveAbsoluteNodePos(anc, state.nodes);
-              const ancW = anc.width || 360;
-              const ancH = anc.height || 260;
-              if (
-                cx >= ancAbs.x &&
-                cx <= ancAbs.x + ancW &&
-                cy >= ancAbs.y &&
-                cy <= ancAbs.y + ancH
-              ) {
-                targetParent = { id: anc.id, absX: ancAbs.x, absY: ancAbs.y };
-                break;
-              }
-            }
-            ancId = anc.parentId;
-          }
-
-          if (targetParent) {
-            node.parentId = targetParent.id;
-            node.position = {
-              x: absX - targetParent.absX,
-              y: absY - targetParent.absY,
-            };
-          } else {
-            node.position = { x: absX, y: absY };
-            delete node.parentId;
-          }
-          delete node.extent;
-          changed = true;
-        }
-      }
-
-      // 2. Capture enclosed objects (including Diagram and non-ancestor Frame) inside the Frame bounds
-      for (const nid of pageNodeIds) {
-        if (nid === frameId) continue;
-        const node = state.nodes[nid];
-        if (
-          !node ||
-          (node.parentId && node.parentId !== frame.parentId) ||
-          node.hidden ||
-          isNodeDescendantOf(frameId, nid, state.nodes)
-        ) {
-          continue;
-        }
-        const nw = node.width || 160;
-        const nh = node.height || 60;
-        const nodeAbs = resolveAbsoluteNodePos(node, state.nodes);
-        const cx = nodeAbs.x + nw / 2;
-        const cy = nodeAbs.y + nh / 2;
-
-        if (cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh) {
-          node.parentId = frameId;
-          node.position = {
-            x: nodeAbs.x - fx,
-            y: nodeAbs.y - fy,
-          };
-          node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
-          propagateDescendantZOrder(nid, state.nodes);
-          capturedIds.push(nid);
-          changed = true;
-        }
-      }
-
-      if (changed) {
+      // Shared with every Diagram scope (`captureDiagramNodesInFrame`)
+      const result = captureNodesInFrameBounds(state.nodes, frameId, pageNodeIds);
+      capturedIds.push(...result.capturedIds);
+      if (result.changed) {
         if (activePage) activePage.updatedAt = Date.now();
         state.project.updatedAt = Date.now();
       }
@@ -1217,79 +1116,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
   toggleFrameCollapse: (frameId: string) => {
     set((state) => {
-      const frame = state.nodes[frameId];
-      if (!frame || frame.type !== 'frame') return;
-
-      const nextCollapsed = !Boolean(frame.data?.collapsed);
-      const affectedIdSet = new Set<string>();
-      const allNodes = Object.values(state.nodes);
-
-      if (nextCollapsed) {
-        frame.data = {
-          ...frame.data,
-          collapsed: true,
-          minWidth: frame.width || frame.data?.minWidth || 360,
-          minHeight: frame.height || frame.data?.minHeight || 260,
-        };
-        frame.width = 180;
-        frame.height = 44;
-
-        // Recursively hide all descendants
-        const queue: string[] = [frameId];
-        const seen = new Set<string>([frameId]);
-        while (queue.length > 0) {
-          const currId = queue.shift()!;
-          for (const node of allNodes) {
-            if (node.parentId === currId && !seen.has(node.id)) {
-              seen.add(node.id);
-              node.hidden = true;
-              affectedIdSet.add(node.id);
-              queue.push(node.id);
-            }
-          }
-        }
-      } else {
-        const restoredW = frame.data?.minWidth || 360;
-        const restoredH = frame.data?.minHeight || 260;
-        frame.data = {
-          ...frame.data,
-          collapsed: false,
-        };
-        frame.width = restoredW;
-        frame.height = restoredH;
-
-        // Top-down restore: only unhide descendants whose ancestors are all uncollapsed
-        const queue: string[] = [frameId];
-        const seen = new Set<string>([frameId]);
-        while (queue.length > 0) {
-          const currId = queue.shift()!;
-          const currNode = state.nodes[currId];
-          if (!currNode || currNode.hidden || currNode.data?.collapsed) {
-            continue;
-          }
-          for (const node of allNodes) {
-            if (node.parentId === currId && !seen.has(node.id)) {
-              seen.add(node.id);
-              node.hidden = false;
-              affectedIdSet.add(node.id);
-              queue.push(node.id);
-            }
-          }
-        }
-      }
-
-      for (const edge of Object.values(state.edges)) {
-        if (affectedIdSet.has(edge.source) || affectedIdSet.has(edge.target)) {
-          if (nextCollapsed) {
-            (edge as any).hidden = true;
-          } else {
-            const src = state.nodes[edge.source];
-            const tgt = state.nodes[edge.target];
-            (edge as any).hidden = Boolean(src?.hidden || tgt?.hidden);
-          }
-        }
-      }
-
+      // Shared with every Diagram scope (`toggleDiagramFrameFold`)
+      if (!toggleFrameFold(state.nodes, state.edges, frameId)) return;
       const activePage = state.pages[state.activePageId];
       if (activePage) activePage.updatedAt = Date.now();
       state.project.updatedAt = Date.now();

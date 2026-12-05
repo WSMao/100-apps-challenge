@@ -64,6 +64,8 @@ export interface ActiveDiagramSelection {
   editingInitialValue?: string | null;
   /** Connector whose attached text label is being edited (double-click on a Connector, #54/#89). */
   editingEdgeId?: string | null;
+  /** Logical Group entered for in-group individual editing (double-click a member, #89). */
+  editingGroupId?: string | null;
 }
 
 export interface PureMermaidPendingWarning {
@@ -98,6 +100,8 @@ export interface ProjectState {
   selectedNodeIds: string[];
   selectedEdgeIds: string[];
   focusedDiagramId: string | null;
+  /** Full Focus path `[topLevelDiagramId, ...nestedDiagramIds]`; `[]` when no Diagram is focused. */
+  focusedDiagramPath: string[];
   focusedMindMapId: string | null;
   focusedMindMapPath: string[];
   activeMindMapSelection: ActiveMindMapSelection | null;
@@ -206,6 +210,8 @@ export interface ProjectActions {
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
   setEditingEdgeId: (id: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
+  /** Enters (or moves) Diagram Focus at a possibly nested path; `null` / `[]` leaves Focus. */
+  setFocusedDiagramPath: (path: string[] | null) => void;
   setFocusedMindMapId: (id: string | null, path?: string[]) => void;
   setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => void;
   setFocusedNestedDiagramTarget: (target: FocusedNestedDiagramTarget | null) => void;
@@ -454,6 +460,20 @@ export interface ProjectActions {
     diagramIdOrPath: string | string[],
     updates: Array<{ id: string; position: Point }>
   ) => void;
+  /** Resizes a Frame inside a Diagram and captures / releases objects like the Page (one undo step). */
+  resizeDiagramFrame: (
+    diagramIdOrPath: string | string[],
+    frameId: string,
+    bounds: { x: number; y: number; width: number; height: number }
+  ) => void;
+  /** Logical Group border / background style inside a Diagram; `null` resets it (Page `setGroupStyle`). */
+  setDiagramGroupStyle: (
+    diagramIdOrPath: string | string[],
+    groupId: string,
+    style: Partial<NodeStyle> | null
+  ) => void;
+  /** Frame Fold inside a Diagram (recursive hide, inner Frame fold state preserved). */
+  toggleDiagramFrameFold: (diagramIdOrPath: string | string[], frameId: string) => void;
   addDiagramInnerEdge: (
     diagramIdOrPath: string | string[],
     edge: Omit<NeuroEdge, 'id'> & { id?: string }

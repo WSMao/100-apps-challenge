@@ -145,3 +145,42 @@ export function resolveNewNodeDefaults(input: NewNodeInput, isDark: boolean): Re
     data,
   };
 }
+
+/** The session-only "Last-Used Tool" fields on the store (shared by the Page and every Diagram). */
+export interface LastUsedToolPatch {
+  lastCreatedNodeType: NeuroNodeType;
+  lastCreatedShapeType?: NonNullable<NeuroNodeData['shapeType']>;
+  lastCreatedDiagramKind?: 'flowchart' | 'mindmap';
+}
+
+const LAST_USED_TOOL_TYPES = new Set<NeuroNodeType>([
+  'shape',
+  'line',
+  'text',
+  'frame',
+  'diagram',
+  'mindmap',
+  'image',
+]);
+
+/**
+ * What creating `input` (already normalized by `resolveNewNodeDefaults`) records as the Last-Used
+ * Tool. Page `addNode` and Diagram `addDiagramInnerNode` apply the same function, so the
+ * double-click spawn type is one global value no matter where the object was created.
+ * Returns `null` for types that are not tools (e.g. freehand).
+ */
+export function resolveLastUsedToolPatch(
+  input: NewNodeInput,
+  resolved: ResolvedNewNode
+): LastUsedToolPatch | null {
+  if (!LAST_USED_TOOL_TYPES.has(resolved.type)) return null;
+  const patch: LastUsedToolPatch = { lastCreatedNodeType: resolved.type };
+  if (resolved.type === 'shape') {
+    patch.lastCreatedShapeType = resolved.data.shapeType || 'rounded';
+  } else if (resolved.type === 'diagram') {
+    patch.lastCreatedDiagramKind =
+      input.data?.diagramKind ||
+      (input.data?.mermaidCode?.trimStart().startsWith('mindmap') ? 'mindmap' : 'flowchart');
+  }
+  return patch;
+}

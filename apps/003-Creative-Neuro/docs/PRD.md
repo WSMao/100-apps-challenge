@@ -120,7 +120,14 @@
 5. [x] As a 架構圖繪製者, I want Mermaid 僅對應 `Shape`、`Text`（匯出 fallback 為矩形節點）、`Frame`（`subgraph` 與 `direction`）與 `Connector`，而 `Image`、`Freehand`、`Line` 與巢狀 `Diagram`／`MindMap` 屬於純畫布補充元素（匯出 Mermaid 時捨棄、開啟雙向同步時透過 ID 對帳非破壞性保留既有座標／`Style`／`Lock` 與範圍外物件，語法錯誤時保留畫布）, so that 我能在圖表中自由混用豐富視覺元素而不被 Mermaid 語法限制或誤刪。
 6. [x] As a 架構圖繪製者, I want 在 `Mermaid` Toggle 按鈕旁的 **Mermaid Pop-out Menu** 中選擇 `Mermaid Type`（預設 `Flowchart`，預留 `Sequence`／`State`／`Class` 擴充）與切換 **`純 Mermaid 模式`（Pure Mermaid Mode）**（勾選前若畫布存在範圍外物件，先發出警告並高亮顯示將移除的物件，經確認後才移除並限制工具列僅開放該類型支援的工具）, so that 我能確保產出的圖表 100% 符合純 Mermaid 語法規範。
 7. [ ] As a 架構圖繪製者, I want `Diagram` 內部的物件（`Shape`、`Text`、`Image`、`Line`、`Frame`、巢狀 `Diagram`／`MindMap`）在 `Editing` 與 `Focus` 兩態都與 `Page` 上的同類物件行為與樣式一致：具備 4 角 Resize 點與 4 邊 `+` `ConnectorHandles`、可拖拉改變大小（`Line` 拖拉端點）、可用 `Tab`／`Enter`／直接輸入／`Space` 追加內容與快捷鍵選工具、物件上方顯示 `Floating Action Bar`、可用滑鼠左鍵框選、可調整 `Connector` 並雙擊 `Connector` 新增依附文字標籤，且按鍵只作用於該 `Diagram` 內部、不會在 `Page` 新增物件, so that 我在 `Diagram` 內與在 `Page` 上使用同一套熟悉的操作，不必重新學習。
-8. [ ] As a 架構圖繪製者, I want 在 `Page` 上選中 `Diagram` 後按 `Enter` 直接進入 `Focus` 全螢幕編輯, so that 我能只用鍵盤從 `Page` 快速進入圖表編輯。
+8. [ ] As a 架構圖繪製者, I want 在 `Page` 上選中 `Diagram` 後連按兩次 `Enter` 進入 `Focus` 全螢幕編輯、並於 `Focus` 內連按兩次 `Esc` 退出（與 `MindMap` 相同的連按判定與時間窗；`Esc` 若先用來取消連接模式、群組內編輯、拖曳或文字編輯等其他狀態則不計入連按；`Diagram` 內的 `Diagram` 同樣以連按兩次 `Enter` 進入、連按兩次 `Esc` 退出一層）, so that 我能只用鍵盤從 `Page` 快速進出圖表編輯，且不會因單次誤觸而離開目前畫面。
+9. [ ] As a 架構圖繪製者, I want `Diagram` 內的 `Image` 與 `Page` 上一樣可雙擊新增 `Caption`（行內編輯）、在 `Floating Action Bar` 調整位置／對齊／溢出樣式，並在匯出 SVG／PNG 時包含 `Caption`, so that 圖表內的圖片也能附上圖說。
+10. [ ] As a 架構圖繪製者, I want 在 `Diagram` 內拖拉或縮放 `Frame` 外框變大時自動納入範圍內的物件、縮小時釋出範圍外的物件（與 `Page` 相同）, so that 我能用調整外框的方式整理分區。
+11. [ ] As a 架構圖繪製者, I want 在 `Diagram` 內從 `+` 控制點拖出 `Connector` 時即時預覽連線（依目前連接線類型走線，並吸附到游標下物件最近的一側）, so that 放開前就能確認連線結果。
+12. [ ] As a 架構圖繪製者, I want 在 `Diagram` 內多選物件時顯示整體外框，並支援與 `Page` 相同的 `Logical Group`：`⌘G` 切換群組、Hover 預覽群組外框、單擊選取整組、雙擊進入組內單獨編輯（`Esc` 退出），以及在 `Floating Action Bar` 設定群組外框與背景色, so that 我能在圖表內綁定並整組操作相關物件。
+13. [ ] As a 架構圖繪製者, I want 在 `Diagram` 內可將 `Frame` 收合（Fold）成標題列，遞迴隱藏所有子孫物件並保留內層 `Frame` 各自的收合狀態, so that 我能暫時收起細節專注於大局。
+14. [ ] As a 架構圖繪製者, I want 對 `Diagram` 內的 `Diagram` 也能進入 `Focus`（連按兩次 `Enter`；Focus 標題列顯示麵包屑路徑，連按兩次 `Esc` 退一層）, so that 巢狀圖表可獨立專注編輯並能回到上一層。
+15. [ ] As a 畫布編輯者, I want `Page` 與 `Diagram` 共用同一個「最後使用的工具」（僅本次工作階段有效、不寫入 `.neuro.json`），在任一處雙擊空白處都生成該物件, so that 無論在哪個畫布層級，雙擊的行為都一致。
 
 ---
 
