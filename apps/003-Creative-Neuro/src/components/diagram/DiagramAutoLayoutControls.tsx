@@ -9,9 +9,11 @@
  */
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronDown, LayoutGrid } from 'lucide-react';
 import type {
   DiagramDocument,
+  DiagramFloatingLayout,
   DiagramOrientation,
   EdgeRoutingType,
   ElkSpacingPreset,
@@ -39,6 +41,15 @@ const ROUTING_OPTIONS: ReadonlyArray<{
   { id: 'straight', label: 'Line', title: '直線 (Straight)' },
 ];
 
+const FLOATING_OPTIONS: ReadonlyArray<{
+  id: DiagramFloatingLayout;
+  label: string;
+  title: string;
+}> = [
+  { id: 'leave', label: '不排列', title: 'Floating 物件留在原地，並視為固定障礙物' },
+  { id: 'gather', label: '集中', title: '排版後把 Floating 物件整齊排成一區' },
+];
+
 const DIRECTION_OPTIONS: ReadonlyArray<{
   value: DiagramOrientation;
   label: string;
@@ -59,6 +70,7 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
 }) => {
   const runDiagramAutoLayout = useProjectStore((s) => s.runDiagramAutoLayout);
   const setDiagramContinuousLayout = useProjectStore((s) => s.setDiagramContinuousLayout);
+  const setDiagramFloatingLayout = useProjectStore((s) => s.setDiagramFloatingLayout);
   const setDiagramOrientation = useProjectStore((s) => s.setDiagramOrientation);
   const setDiagramLayoutSpacing = useProjectStore((s) => s.setDiagramLayoutSpacing);
   const setDiagramConnectorRouting = useProjectStore((s) => s.setDiagramConnectorRouting);
@@ -68,6 +80,14 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  // The Diagram header is its own stacking context, so an inline popover would sit UNDER the canvas
+  // and its lower options could not be clicked. Render it in a body portal, anchored (fixed) below the button.
+  const [anchor, setAnchor] = useState<{ top: number; right: number } | null>(null);
+  const canPortal = typeof document !== 'undefined';
+
+  const renderPopover = (node: React.ReactElement) =>
+    canPortal && anchor ? createPortal(node, document.body) : node;
 
   const diagramId = diagramPath[diagramPath.length - 1] || 'diagram';
   const isReading = doc.mode === 'reading';
@@ -84,7 +104,12 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
   useEffect(() => {
     if (!menuOpen) return;
     const handleOutside = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+      const t = e.target as Node;
+      if (
+        containerRef.current &&
+        !containerRef.current.contains(t) &&
+        !popoverRef.current?.contains(t)
+      ) {
         setMenuOpen(false);
       }
     };
@@ -109,6 +134,8 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
 
   const handleToggleMenu = (e: React.MouseEvent) => {
     e.stopPropagation();
+    const r = containerRef.current?.getBoundingClientRect();
+    if (r) setAnchor({ top: r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
     setMenuOpen((prev) => !prev);
   };
 
@@ -174,11 +201,14 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
         </button>
       </div>
 
-      {menuOpen && (
+      {menuOpen && renderPopover(
         <div
+          ref={popoverRef}
           data-testid="diagram-auto-layout-popover"
           onClick={(e) => e.stopPropagation()}
-          className={`absolute right-0 top-full mt-1.5 w-64 p-3 rounded-xl border shadow-2xl z-50 space-y-2.5 text-xs ${
+          onMouseDown={(e) => e.stopPropagation()}
+          style={canPortal && anchor ? { position: 'fixed', top: anchor.top, right: anchor.right } : undefined}
+          className={`${canPortal && anchor ? '' : 'absolute right-0 top-full mt-1.5'} w-64 p-3 rounded-xl border shadow-2xl z-[10000] space-y-2.5 text-xs ${
             isDark
               ? 'bg-slate-900/95 border-slate-700 text-slate-100 shadow-black/60'
               : 'bg-white/95 border-slate-200 text-slate-800 shadow-slate-300/50'
@@ -259,6 +289,44 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
                     type="button"
                     data-testid={`focus-routing-${opt.id}`}
                     onClick={() => setDiagramConnectorRouting(diagramPath, opt.id)}
+                    title={opt.title}
+                    className={`px-2 py-1 text-[11px] font-medium rounded-md transition cursor-pointer ${
+                      active
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : isDark
+                        ? 'text-slate-300 hover:text-white hover:bg-slate-700/60'
+                        : 'text-slate-600 hover:text-slate-900 hover:bg-white'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Floating (objects with no Connector attached) */}
+          <div className="space-y-1">
+            <span className="block text-[11px] font-medium text-slate-400">
+              Floating
+            </span>
+            <div
+              data-testid="diagram-floating-layout"
+              className={`grid grid-cols-2 gap-1 p-0.5 rounded-lg border ${
+                isDark
+                  ? 'bg-slate-800/90 border-slate-700'
+                  : 'bg-slate-100 border-slate-200'
+              }`}
+            >
+              {FLOATING_OPTIONS.map((opt) => {
+                const active = (doc.floatingLayout === 'gather' ? 'gather' : 'leave') === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    data-testid={`diagram-floating-${opt.id}`}
+                    aria-pressed={active}
+                    onClick={() => setDiagramFloatingLayout(diagramPath, opt.id)}
                     title={opt.title}
                     className={`px-2 py-1 text-[11px] font-medium rounded-md transition cursor-pointer ${
                       active

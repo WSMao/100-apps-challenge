@@ -10,6 +10,7 @@ import type {
   DiagramOrientation,
   DiagramViewport,
   EdgeRoutingType,
+  DiagramFloatingLayout,
   ElkSpacingPreset,
   MermaidDiagramType,
   NeuroEdge,
@@ -1078,6 +1079,16 @@ export const createDiagramSlice = (
         };
         return continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
       });
+    },
+
+    setDiagramFloatingLayout: (
+      diagramIdOrPath: string | string[],
+      floatingLayout: DiagramFloatingLayout
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) =>
+        applyDiagramElkLayout({ ...doc, floatingLayout })
+      );
     },
 
     setDiagramOrientation: (

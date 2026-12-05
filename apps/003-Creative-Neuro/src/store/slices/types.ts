@@ -29,6 +29,7 @@ import type {
   ProjectSummary,
   FlowDirection,
   EdgeRoutingType,
+  DiagramFloatingLayout,
   ElkSpacingPreset,
   DiagramOrientation,
   SelectionFilter,
@@ -495,6 +496,10 @@ export interface ProjectActions {
   setDiagramContinuousLayout: (
     diagramIdOrPath: string | string[],
     continuousLayout: boolean
+  ) => void;
+  setDiagramFloatingLayout: (
+    diagramIdOrPath: string | string[],
+    floatingLayout: DiagramFloatingLayout
   ) => void;
   setDiagramOrientation: (
     diagramIdOrPath: string | string[],

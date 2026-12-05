@@ -499,7 +499,11 @@ export async function runStep32DiagramRedesignSuite(pageSend, screenshotsDir, ap
     (() => {
       const s = ${STORE}.getState();
       const lockedId = s.addDiagramInnerNode(${JSON.stringify(diagId)}, { type: 'shape', position: { x: 333, y: 444 }, width: 100, height: 40, locked: true, data: { label: 'Locked', locked: true } });
-      s.addDiagramInnerNode(${JSON.stringify(diagId)}, { type: 'shape', position: { x: 10, y: 10 }, width: 100, height: 40, data: { label: 'Continuous Add' } });
+      // #84 Floating: an unconnected object is Floating and stays in place (default 不排列), so connect it
+      // to an existing unlocked object to make it part of the laid-out graph.
+      const addedId = s.addDiagramInnerNode(${JSON.stringify(diagId)}, { type: 'shape', position: { x: 10, y: 10 }, width: 100, height: 40, data: { label: 'Continuous Add' } });
+      const peer = ${STORE}.getState().nodes[${JSON.stringify(diagId)}].data.diagram.nodes.find((n) => n.id !== addedId && n.id !== lockedId && !n.locked && n.type === 'shape');
+      ${STORE}.getState().addDiagramInnerEdge(${JSON.stringify(diagId)}, { source: peer.id, target: addedId, type: 'smoothstep' });
       return { lockedId };
     })()
   `

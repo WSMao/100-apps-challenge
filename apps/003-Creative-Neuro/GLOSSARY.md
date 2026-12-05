@@ -81,6 +81,9 @@ MindMap 中表示 Parent 與 Child 階層關係的單向連接線，受節點 La
 **Floating Node**:
 在 MindMap 空白處雙擊左鍵建立、不隸屬於任何 Parent Node 的獨立節點，本身即作為一個中心節點（Root Node）可向下發展樹狀結構。
 
+**Floating Object (Diagram)**:
+`Diagram` 內沒有任何 `Connector` 相連的物件（含連線被刪除後的孤立物件；一旦被連線即不再是 Floating）。由 `DiagramDocument.floatingLayout` 決定 Auto Layout 的處理方式：`leave`（不排列，視為固定障礙物）或 `gather`（集中，排版後整齊排進空位）。與 MindMap 的 `Floating Node`（可獨立發展樹狀結構的中心節點）無關。
+
 **Main**:
 在擁有多個中心節點的 MindMap 中，由使用者透過右鍵選單指定的「正中心」節點（預設為建立 MindMap 時的第一個中心節點），可透過「回到正中心」功能快速定位並選中。
 

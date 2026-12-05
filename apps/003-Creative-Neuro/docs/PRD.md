@@ -123,6 +123,7 @@
 8. [ ] As a 架構圖繪製者, I want 在 `Page` 上選中 `Diagram` 後按 `Enter` 直接進入 `Focus` 全螢幕編輯, so that 我能只用鍵盤從 `Page` 快速進入圖表編輯。
 9. [ ] As a 架構圖繪製者, I want 新建物件在 Mermaid 文字中使用「類型縮寫 + 流水號」的短 ID（如 `rec_1`、`dia_2`），建立後固定不變（改名、排序、刪除都不改變）且流水號只增不減，匯入的 Mermaid 與既有 `Diagram` 則保留原 ID, so that Mermaid 文字簡短好讀、手動編修後對帳仍保留座標／`Style`／`Lock`。
 10. [ ] As a 架構圖繪製者, I want 拖拉 Mermaid 面板左側邊緣調整面板寬度（Page 與 Focus 皆可，有合理的最小／最大寬度），並在編輯器中以側滾輪／水平滾輪左右捲動長行（不自動換行、不被畫布縮放或平移搶走）, so that 長 Mermaid 文字也能舒適閱讀與編輯。
+11. [ ] As a 架構圖繪製者, I want 在 `Auto Layout` Pop-out Menu 選擇如何處理 `Floating Object (Diagram)`（沒有任何 `Connector` 相連的物件）：「不排列」讓其留在原地並視為固定障礙物、「集中」則在有連線物件排版完成後整齊排進空位，且 `Continuous` 每次自動排版也套用同一設定, so that 零散物件不會干擾或被捲入有連線圖的排版。
 
 ---
 
