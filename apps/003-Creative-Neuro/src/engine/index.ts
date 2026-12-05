@@ -56,6 +56,9 @@ export {
 } from './diagram/diagramPipeline.ts';
 
 export {
+  withAbsolutePositions,
+  excludeMovedDescendants,
+  detachChildrenOfRemovedNodes,
   createDefaultDiagramDocument,
   createStandaloneDiagramPayload,
   computeDiagramViewportForFit,

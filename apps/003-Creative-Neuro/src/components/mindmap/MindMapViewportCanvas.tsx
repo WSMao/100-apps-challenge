@@ -5207,8 +5207,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
   const setFocusedMindMapId = useProjectStore((s) => s.setFocusedMindMapId);
   const setActiveMindMapSelection = useProjectStore((s) => s.setActiveMindMapSelection);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
-  const updateNodeData = useProjectStore((s) => s.updateNodeData);
-  const updateMindMapDocument = useProjectStore((s) => s.updateMindMapDocument);
+  const setMindMapTitle = useProjectStore((s) => s.setMindMapTitle);
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
   const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
   const activeMindMapSelection = useProjectStore((s) => s.activeMindMapSelection);
@@ -5270,18 +5269,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
     if (isEditingStore) {
       setEditingNodeId(null);
     }
-    if (mindmapPath.length === 1) {
-      updateNodeData(id, { title: trimmed, label: trimmed });
-    } else {
-      updateMindMapDocument(mindmapPath.slice(0, -1), (parentDoc) => ({
-        ...parentDoc,
-        nodes: parentDoc.nodes.map((n) =>
-          n.id === id
-            ? { ...n, data: { ...n.data, title: trimmed, label: trimmed } }
-            : n
-        ),
-      }));
-    }
+    setMindMapTitle(mindmapPath, trimmed);
   };
 
   const handleHeaderMouseDown = () => {

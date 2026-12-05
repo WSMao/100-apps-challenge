@@ -230,6 +230,11 @@ export interface ProjectActions {
     patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
     options?: { recordHistory?: boolean }
   ) => void;
+  /**
+   * Renames the MindMap addressed by `mindmapPath`, wherever it lives: on the Page, in a Diagram
+   * document (`[diagramId, ..., mindmapId]`) or nested in another MindMap.
+   */
+  setMindMapTitle: (mindmapPath: string[], title: string) => void;
   alignMindMapNodes: (
     mindmapPath: string[],
     nodeIds: string[],

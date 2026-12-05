@@ -24,6 +24,7 @@ import {
   planChildSpawn,
   planDirectionalSpawn,
   planSiblingSpawn,
+  resolveDiagramByPath,
   resolveInteractionKey,
   resolveMindMapByPath,
   PAGE_INTERACTION_POLICY,
@@ -562,8 +563,13 @@ export function handleGlobalKeyDown(e: {
     return false;
   }
 
-  // Guard: Inline editing of an inner Diagram object / Connector label owns the keyboard
-  if (state.activeDiagramSelection?.editingItemId || state.activeDiagramSelection?.editingEdgeId) {
+  // Guard: Inline editing of an inner Diagram object / Connector label owns the keyboard.
+  // Only a selection that still points at an existing Diagram can own it; a stale one (the
+  // Diagram was deleted / replaced) must never block the Page keyboard.
+  if (
+    (state.activeDiagramSelection?.editingItemId || state.activeDiagramSelection?.editingEdgeId) &&
+    resolveDiagramByPath(state.nodes, state.activeDiagramSelection.diagramPath)
+  ) {
     return false;
   }
 

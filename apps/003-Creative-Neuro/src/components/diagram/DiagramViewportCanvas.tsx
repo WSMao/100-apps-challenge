@@ -33,11 +33,13 @@ import {
   computeDragSnap,
   computeLineEndpointDrag,
   createDefaultDiagramDocument,
+  excludeMovedDescendants,
   normalizeMarqueeRect,
   planDirectionalSpawn,
   resolveDiagramByPath,
   selectInMarquee,
   snapLineRotationAngle,
+  withAbsolutePositions,
   type AlignmentGuide,
   type MarqueeRect,
   type PlacementDirection,
@@ -545,7 +547,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       window.removeEventListener('mouseup', onUp);
       setMarquee(null);
       if (dragged && latestRect) {
-        const hit = selectInMarquee(doc.nodes, doc.edges, latestRect);
+        const hit = selectInMarquee(absDocNodes, doc.edges, latestRect);
         select(
           Array.from(new Set([...baseNodeIds, ...hit.nodeIds])),
           Array.from(new Set([...baseEdgeIds, ...hit.edgeIds]))
@@ -633,7 +635,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       editingEdgeId: null,
     });
 
-    const movableIds = nextSelectedIds.filter((nid) => {
+    // A Frame carries its children (relative positions): never move a child twice
+    const movableIds = excludeMovedDescendants(doc.nodes, nextSelectedIds).filter((nid) => {
       const n = doc.nodes.find((item) => item.id === nid);
       return n && !n.locked && !n.data?.locked;
     });
@@ -648,7 +651,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       if (n) origPositions.set(nid, { ...n.position });
     }
     const primaryOrig = origPositions.get(innerNode.id);
-    const otherRects = doc.nodes
+    const primaryAbs = absDocNodes.find((n) => n.id === innerNode.id)?.position ?? primaryOrig;
+    const otherRects = absDocNodes
       .filter((n) => !movableIds.includes(n.id))
       .map((n) => ({
         id: n.id,
@@ -669,20 +673,20 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
 
       let snapDx = dx;
       let snapDy = dy;
-      if (primaryOrig && !(ev.metaKey || ev.ctrlKey)) {
+      if (primaryOrig && primaryAbs && !(ev.metaKey || ev.ctrlKey)) {
         const snap = computeDragSnap(
           {
             id: innerNode.id,
-            x: primaryOrig.x + dx,
-            y: primaryOrig.y + dy,
+            x: primaryAbs.x + dx,
+            y: primaryAbs.y + dy,
             width: innerNode.width ?? 160,
             height: innerNode.height ?? 60,
           },
           otherRects,
           { snapToObjects: true, snapToGrid: false }
         );
-        snapDx = snap.x - primaryOrig.x;
-        snapDy = snap.y - primaryOrig.y;
+        snapDx = snap.x - primaryAbs.x;
+        snapDy = snap.y - primaryAbs.y;
         setInnerGuides(snap.guides);
       } else {
         setInnerGuides([]);
@@ -725,9 +729,10 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const worldScale = getWorldScale() || 1;
+    const ownNode = doc.nodes.find((n) => n.id === node.id) ?? node;
     const start = {
-      x: node.position.x,
-      y: node.position.y,
+      x: ownNode.position.x,
+      y: ownNode.position.y,
       width: node.width ?? 160,
       height: node.height ?? 60,
     };
@@ -789,6 +794,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     const startH = node.height ?? 32;
     const startRot = node.data?.rotation ?? 0;
     const center = { x: node.position.x + startW / 2, y: node.position.y + startH / 2 };
+    const frameOffset = frameOffsetOf(node);
     const startX = e.clientX;
     const startY = e.clientY;
     let latest: Bounds | null = null;
@@ -804,8 +810,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         minLength: 24,
       });
       return {
-        x: Math.round(next.center.x - next.length / 2),
-        y: Math.round(next.center.y - startH / 2),
+        x: Math.round(next.center.x - next.length / 2 - frameOffset.x),
+        y: Math.round(next.center.y - startH / 2 - frameOffset.y),
         width: Math.round(next.length),
         height: startH,
         rotation: ev.shiftKey ? startRot : Math.round(next.rotationDeg),
@@ -840,13 +846,14 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     const cx = rect ? rect.left + rect.width / 2 : e.clientX;
     const cy = rect ? rect.top + rect.height / 2 : e.clientY;
     let latestRotation = node.data?.rotation ?? 0;
+    const rotateOffset = frameOffsetOf(node);
     const onMove = (ev: MouseEvent) => {
       const raw = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI + 90;
       latestRotation = snapLineRotationAngle(raw, ev.shiftKey);
       setBoundsOverrides({
         [node.id]: {
-          x: node.position.x,
-          y: node.position.y,
+          x: node.position.x - rotateOffset.x,
+          y: node.position.y - rotateOffset.y,
           width: node.width ?? 160,
           height: node.height ?? 32,
           rotation: latestRotation,
@@ -898,11 +905,12 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       const live = resolveDiagramByPath(st.nodes, diagramPath);
       if (!live) return;
       if (!moved) {
+        const liveAbs = withAbsolutePositions(live.doc.nodes);
         const plan = planDirectionalSpawn(
-          live.doc.nodes.find((n) => n.id === node.id) ?? node,
+          liveAbs.find((n) => n.id === node.id) ?? node,
           direction,
           {
-            nodes: live.doc.nodes,
+            nodes: liveAbs,
             edges: live.doc.edges,
             lastDirection: st.lastDirection || 'right',
             defaultRouting: st.defaultEdgeRoutingType || 'smoothstep',
@@ -917,7 +925,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         ?.closest('[data-diagram-inner-id]') as HTMLElement | null;
       const targetId = hit?.getAttribute('data-diagram-inner-id');
       if (!targetId || targetId === node.id || !viewportRef.current?.contains(hit)) return;
-      const target = live.doc.nodes.find((n) => n.id === targetId);
+      const target = withAbsolutePositions(live.doc.nodes).find((n) => n.id === targetId);
       if (!target) return;
       const world = toWorldPoint(ev.clientX, ev.clientY);
       const tw = target.width ?? 160;
@@ -969,6 +977,18 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     });
   }, [doc.nodes, dragOverrides, boundsOverrides]);
 
+  // Frame children store a Frame-relative position (Page parity); everything that is drawn,
+  // hit-tested, snapped or marquee-selected works on absolute positions.
+  const renderNodes = useMemo(() => withAbsolutePositions(liveNodes), [liveNodes]);
+  const absDocNodes = useMemo(() => withAbsolutePositions(doc.nodes), [doc.nodes]);
+  /** Offset between a node's absolute (rendered) position and its stored Frame-relative one. */
+  const frameOffsetOf = (node: NeuroNode): Point => {
+    const own = doc.nodes.find((n) => n.id === node.id);
+    return own
+      ? { x: node.position.x - own.position.x, y: node.position.y - own.position.y }
+      : { x: 0, y: 0 };
+  };
+
   const layerEdges = useMemo(
     () =>
       doc.edges.map((edge) => ({
@@ -995,11 +1015,11 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     [myPathKey, doc, isDark]
   );
 
-  const primarySelectedId = selectedNodeIds.find((id) => liveNodes.some((n) => n.id === id));
+  const primarySelectedId = selectedNodeIds.find((id) => renderNodes.some((n) => n.id === id));
   const primaryEdgeId =
     selectedNodeIds.length === 0 ? selectedEdgeIds.find((id) => doc.edges.some((e) => e.id === id)) : undefined;
   const barBelow = (() => {
-    const n = liveNodes.find((x) => x.id === primarySelectedId);
+    const n = renderNodes.find((x) => x.id === primarySelectedId);
     if (!n) return false;
     return n.position.y * (vp.zoom || 1) + vp.y < 64;
   })();
@@ -1007,8 +1027,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
   const edgeLabelAnchor = (edgeId: string | null | undefined): Point | null => {
     if (!edgeId) return null;
     const edge = layerEdges.find((e) => e.id === edgeId);
-    const src = liveNodes.find((n) => n.id === edge?.source);
-    const tgt = liveNodes.find((n) => n.id === edge?.target);
+    const src = renderNodes.find((n) => n.id === edge?.source);
+    const tgt = renderNodes.find((n) => n.id === edge?.target);
     if (!edge || !src || !tgt) return null;
     const geom = buildMindMapEdgePath(
       src,
@@ -1020,7 +1040,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         targetHandle: edge.targetHandle,
         strokeWidth: edge.data?.strokeWidth ?? 2,
       },
-      liveNodes,
+      renderNodes,
       { ...edge.data, label: edge.label }
     );
     return { x: geom.labelX, y: geom.labelY };
@@ -1078,7 +1098,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       >
         {/* Connector layer: the same Page-geometry renderer used for MindMap connectors */}
         <MindMapEdgeSvgLayer
-          nodes={liveNodes}
+          nodes={renderNodes}
           edges={layerEdges as NeuroEdge[]}
           selectedEdgeIds={selectedEdgeIdSet}
           isDark={isDark}
@@ -1151,7 +1171,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
           </svg>
         )}
 
-        {liveNodes.map((innerNode) => {
+        {renderNodes.map((innerNode) => {
           const w = innerNode.width ?? 160;
           const h = innerNode.height ?? 60;
           const isSelected = selectedNodeIdSet.has(innerNode.id);

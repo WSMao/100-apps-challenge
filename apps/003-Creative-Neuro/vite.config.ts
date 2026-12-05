@@ -72,6 +72,9 @@ export default defineConfig({
       'tests/diagramMermaidScope.test.ts',
       'tests/diagramMermaidPopout.test.ts',
       'tests/interactionParity.test.ts',
+      'tests/diagramHostedMindMap.test.ts',
+      'tests/diagramInteractionGestures.test.ts',
+      'tests/diagramFrameContainment.test.ts',
     ],
   },
 });

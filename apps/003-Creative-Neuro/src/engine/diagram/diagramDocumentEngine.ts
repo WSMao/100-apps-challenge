@@ -22,7 +22,7 @@ import {
 } from '../mindmap/mindmapDocumentEngine.ts';
 import { calculateElkLayoutSync } from '../layout/elkEngine.ts';
 import { resolveNewNodeDefaults } from '../interaction/nodeDefaults.ts';
-import { SPACING_PRESETS, applyEdgeRouting } from './diagramPipeline.ts';
+import { SPACING_PRESETS, applyEdgeRouting, flattenNestedCoordinates } from './diagramPipeline.ts';
 
 export type DiagramWheelEventInput = MindMapWheelEventInput;
 
@@ -266,4 +266,60 @@ export function applyDiagramElkLayout(doc: DiagramDocument): DiagramDocument {
     nodes: nextNodes,
     edges: nextEdges,
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Frame containment (Page parity): children of a Frame store a Frame-relative `position`
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * Same nodes, but every Frame child carries its ABSOLUTE position. Used for rendering, hit
+ * testing, snapping and marquee selection; the stored document keeps Frame-relative positions.
+ */
+export function withAbsolutePositions(nodes: NeuroNode[]): NeuroNode[] {
+  if (!nodes.some((n) => n.parentId)) return nodes;
+  const abs = flattenNestedCoordinates(nodes);
+  return nodes.map((n) => {
+    if (!n.parentId) return n;
+    const p = abs.get(n.id);
+    return p ? { ...n, position: p } : n;
+  });
+}
+
+/**
+ * Drops ids whose ancestor is also in the set: when a Frame and its child are both selected only
+ * the Frame moves explicitly, the child follows through its relative position.
+ */
+export function excludeMovedDescendants(nodes: NeuroNode[], ids: string[]): string[] {
+  const idSet = new Set(ids);
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  return ids.filter((id) => {
+    let cur = byId.get(id)?.parentId;
+    const seen = new Set<string>();
+    while (cur && !seen.has(cur)) {
+      if (idSet.has(cur)) return false;
+      seen.add(cur);
+      cur = byId.get(cur)?.parentId;
+    }
+    return true;
+  });
+}
+
+/**
+ * Removes `removedIds` and keeps their former children: each child gets its absolute position and
+ * loses its `parentId` (Page `deleteNodes` semantics, "Delete Frame keeps content").
+ */
+export function detachChildrenOfRemovedNodes(
+  nodes: NeuroNode[],
+  removedIds: Set<string>
+): NeuroNode[] {
+  if (!nodes.some((n) => n.parentId && removedIds.has(n.parentId))) return nodes;
+  const abs = flattenNestedCoordinates(nodes);
+  return nodes.map((n) => {
+    if (!n.parentId || !removedIds.has(n.parentId) || removedIds.has(n.id)) return n;
+    const { parentId: _parentId, extent: _extent, ...rest } = n;
+    void _parentId;
+    void _extent;
+    return { ...rest, position: abs.get(n.id) ?? n.position } as NeuroNode;
+  });
 }
