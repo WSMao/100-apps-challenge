@@ -8,6 +8,7 @@
 
 import type {
   DiagramDocument,
+  NeuroEdge,
   DiagramViewport,
   NeuroNode,
   NeuroNodeData,
@@ -36,6 +37,7 @@ export function createDefaultDiagramDocument(
     mode: options.mode ?? 'editing',
     diagramOrientation: options.diagramOrientation ?? 'TB',
     continuousLayout: options.continuousLayout ?? false,
+    floatingLayout: options.floatingLayout === 'gather' ? 'gather' : 'leave',
     lineJumpsEnabled: options.lineJumpsEnabled ?? false,
     connectorRouting: options.connectorRouting ?? 'smoothstep',
     layoutSpacing: options.layoutSpacing ?? 'normal',
@@ -208,20 +210,39 @@ export function applyDiagramElkLayout(doc: DiagramDocument): DiagramDocument {
   const spacingCfg = SPACING_PRESETS[doc.layoutSpacing] || SPACING_PRESETS.normal;
   const isLocked = (n: NeuroNode) => Boolean(n.locked || n.data?.locked);
   const lockedIds = new Set(doc.nodes.filter(isLocked).map((n) => n.id));
-  const movable = doc.nodes.filter((n) => !lockedIds.has(n.id));
+  // Floating = unlocked root-level, non-Frame object with no Connector attached.
+  const connectedIds = new Set<string>();
+  for (const e of doc.edges) {
+    connectedIds.add(e.source);
+    connectedIds.add(e.target);
+  }
+  const floatingMode = doc.floatingLayout === 'gather' ? 'gather' : 'leave';
+  const floating = doc.nodes.filter(
+    (n) => !lockedIds.has(n.id) && !n.parentId && n.type !== 'frame' && !connectedIds.has(n.id)
+  );
+  const floatingIds = new Set(floating.map((n) => n.id));
+  const movable = doc.nodes.filter((n) => !lockedIds.has(n.id) && !floatingIds.has(n.id));
   const movableEdges = doc.edges.filter(
     (e) => !lockedIds.has(e.source) && !lockedIds.has(e.target)
   );
   const direction = doc.diagramOrientation || 'TB';
-  const layoutResult = calculateElkLayoutSync(movable, movableEdges, {
-    direction,
-    nodeSpacing: spacingCfg.nodeSpacing,
-    layerSpacing: spacingCfg.layerSpacing,
-  });
+  const layoutResult =
+    movable.length > 0
+      ? calculateElkLayoutSync(movable, movableEdges, {
+          direction,
+          nodeSpacing: spacingCfg.nodeSpacing,
+          layerSpacing: spacingCfg.layerSpacing,
+        })
+      : { nodes: [] as NeuroNode[], edges: [] as NeuroEdge[] };
 
   // Locked root-level nodes are fixed obstacles: shift the laid-out block (preserving its
   // relative structure) along the flow axis until it no longer overlaps any of them.
-  const obstacles = doc.nodes.filter((n) => lockedIds.has(n.id) && !n.parentId);
+  // In 'leave' mode Floating objects are fixed obstacles too.
+  const obstacles = doc.nodes.filter(
+    (n) =>
+      !n.parentId &&
+      (lockedIds.has(n.id) || (floatingMode === 'leave' && floatingIds.has(n.id)))
+  );
   let laidOut = layoutResult.nodes;
   if (obstacles.length > 0) {
     const gap = spacingCfg.nodeSpacing;
@@ -269,7 +290,15 @@ export function applyDiagramElkLayout(doc: DiagramDocument): DiagramDocument {
   }
 
   const laidOutById = new Map(laidOut.map((n) => [n.id, n]));
-  const nextNodes = doc.nodes.map((orig) => laidOutById.get(orig.id) ?? orig);
+  let nextNodes = doc.nodes.map((orig) => laidOutById.get(orig.id) ?? orig);
+  if (floatingMode === 'gather' && floating.length > 0) {
+    nextNodes = gatherFloatingNodes(
+      nextNodes,
+      floatingIds,
+      direction,
+      spacingCfg.nodeSpacing
+    );
+  }
   const laidOutEdgesById = new Map(layoutResult.edges.map((e) => [e.id, e]));
   const mergedEdges = doc.edges.map((e) => laidOutEdgesById.get(e.id) ?? e);
 
@@ -285,6 +314,45 @@ export function applyDiagramElkLayout(doc: DiagramDocument): DiagramDocument {
     nodes: nextNodes,
     edges: nextEdges,
   };
+}
+
+/**
+ * Places Floating objects as a tidy grid block in free space: beside everything else
+ * (laid-out, locked, Frames) along the cross axis of the flow, so it can never overlap them.
+ */
+function gatherFloatingNodes(
+  nodes: NeuroNode[],
+  floatingIds: Set<string>,
+  direction: string,
+  gap: number
+): NeuroNode[] {
+  const abs = withAbsolutePositions(nodes);
+  const others = abs.filter((n) => !floatingIds.has(n.id));
+  const floats = abs
+    .filter((n) => floatingIds.has(n.id))
+    .sort((a, b) => a.position.y - b.position.y || a.position.x - b.position.x);
+  const horizontal = direction === 'LR' || direction === 'RL';
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const n of others) {
+    minX = Math.min(minX, n.position.x);
+    minY = Math.min(minY, n.position.y);
+    maxX = Math.max(maxX, n.position.x + (n.width ?? 160));
+    maxY = Math.max(maxY, n.position.y + (n.height ?? 60));
+  }
+  const hasOthers = others.length > 0;
+  const cols = Math.ceil(Math.sqrt(floats.length));
+  const cellW = Math.max(...floats.map((n) => n.width ?? 160)) + gap;
+  const cellH = Math.max(...floats.map((n) => n.height ?? 60)) + gap;
+  const originX = hasOthers ? (horizontal ? minX : maxX + gap * 2) : 100;
+  const originY = hasOthers ? (horizontal ? maxY + gap * 2 : minY) : 100;
+  const placed = new Map<string, { x: number; y: number }>();
+  floats.forEach((n, i) => {
+    placed.set(n.id, {
+      x: originX + (i % cols) * cellW,
+      y: originY + Math.floor(i / cols) * cellH,
+    });
+  });
+  return nodes.map((n) => (placed.has(n.id) ? { ...n, position: placed.get(n.id)! } : n));
 }
 
 // ---------------------------------------------------------------------------------------------

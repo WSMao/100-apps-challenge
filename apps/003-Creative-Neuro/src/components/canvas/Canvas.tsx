@@ -281,7 +281,7 @@ export function CanvasContent() {
     const handleWheel = (e: WheelEvent) => {
       const targetEl = e.target as HTMLElement | null;
       const nestedViewportEl =
-        targetEl?.closest?.('[data-mindmap-viewport="true"], [data-diagram-viewport="true"]') ?? null;
+        targetEl?.closest?.('[data-mindmap-viewport="true"], [data-diagram-viewport="true"], [data-wheel-region="true"]') ?? null;
       const owner = sharedWheelGestureOwner.resolve(e, nestedViewportEl, e.clientX, e.clientY);
       if (owner !== 'page') {
         return;

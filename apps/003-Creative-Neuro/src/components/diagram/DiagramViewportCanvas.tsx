@@ -59,6 +59,7 @@ import {
   MindMapInnerImageContent,
 } from '../mindmap/MindMapInnerItems.tsx';
 import { DiagramMermaidPanel } from './DiagramMermaidPanel.tsx';
+import { resolveMermaidPanelWidth } from './mermaidPanelWidth.ts';
 import {
   computeResizedBounds,
   ResizeHandles,
@@ -1973,7 +1974,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
           <DiagramViewportCanvas
             diagramPath={diagramPath}
             doc={doc}
-            frameWidth={doc.mermaidPanelOpen ? Math.max(160, W - 280) : W}
+            frameWidth={doc.mermaidPanelOpen ? Math.max(160, W - resolveMermaidPanelWidth(doc)) : W}
             frameHeight={viewportHeight}
             isDark={isDark}
             suspended={isFocusedElsewhere}

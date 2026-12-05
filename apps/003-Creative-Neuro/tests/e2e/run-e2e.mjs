@@ -33,13 +33,15 @@ import {
 import { runStep28Spec61MindMapSuite } from './steps/mindmapSpec61Steps.mjs';
 import { runStep32DiagramRedesignSuite } from './steps/diagramRedesignSteps.mjs';
 import { runStep33DiagramInteractionParity } from './steps/diagramInteractionParitySteps.mjs';
-import { runStep34DiagramParityRound3 } from './steps/diagramParity3Steps.mjs';
+import { runStep34DiagramFloatingLayout } from './steps/diagramFloatingLayoutSteps.mjs';
+import { runStep35DiagramParityRound3 } from './steps/diagramParity3Steps.mjs';
 import { runStep29UnifiedTextStyleSuite } from './steps/unifiedTextStyleSteps.mjs';
 import { runStep30MindMapTextStyleSuite } from './steps/mindmapTextStyleSteps.mjs';
 import { runStep30ImportPageModalSuite } from './steps/importPageModalSteps.mjs';
 import { runStep30PageTabContextAndDndSuite } from './steps/pageTabContextDndSteps.mjs';
 import { runStep31ConnectorGeometrySuite } from './steps/connectorGeometrySteps.mjs';
 import { runStep31ConnectorLabelsSuite } from './steps/connectorLabelsSteps.mjs';
+import { runStep34MermaidShortIdsAndPanel } from './steps/mermaidShortIdPanelSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2390,7 +2392,8 @@ async function runE2EScenario() {
     void runStep27MindMapSurfaceAndFocusParity;
     await runStep32DiagramRedesignSuite(pageSend, screenshotsDir, appRoot);
     await runStep33DiagramInteractionParity(pageSend, screenshotsDir, appRoot);
-    await runStep34DiagramParityRound3(pageSend, screenshotsDir, appRoot);
+    await runStep34DiagramFloatingLayout(pageSend);
+    await runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot);
     await runKnownFailureStep(
       'Step 28 (Spec #61 MindMap suite, MindMap drag preview)',
       '#90',
@@ -2404,6 +2407,7 @@ async function runE2EScenario() {
     await runStep30PageTabContextAndDndSuite(pageSend);
     await runStep31ConnectorGeometrySuite(pageSend);
     await runStep31ConnectorLabelsSuite(pageSend);
+    await runStep34MermaidShortIdsAndPanel(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');

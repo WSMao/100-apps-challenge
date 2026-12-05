@@ -83,8 +83,8 @@ async function mouse(pageSend, type, x, y, extra = {}) {
   });
 }
 
-export async function runStep34DiagramParityRound3(pageSend, screenshotsDir, appRoot) {
-  console.log('\n[E2E Step 34] Testing Diagram parity round 3 (#89): Caption, Frame resize/fold, connect preview, groups, nested Focus, Enter/Esc x2, last-used tool...');
+export async function runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot) {
+  console.log('\n[E2E Step 35] Testing Diagram parity round 3 (#89): Caption, Frame resize/fold, connect preview, groups, nested Focus, Enter/Esc x2, last-used tool...');
 
   // ---------------------------------------------------------------------------
   // Setup

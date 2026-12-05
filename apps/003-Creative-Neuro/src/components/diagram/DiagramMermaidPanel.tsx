@@ -20,13 +20,15 @@ import {
 import type { DiagramDocument } from '../../types/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { MermaidEditor } from '../editor/MermaidEditor.tsx';
+import { clampMermaidPanelWidth, resolveMermaidPanelWidth } from './mermaidPanelWidth.ts';
 
 export interface DiagramMermaidPanelProps {
   diagramId: string;
   doc: DiagramDocument;
   isDark: boolean;
   title?: string;
-  widthClassName?: string;
+  /** Width (px) used until the user drags the left edge (then the Diagram's stored width wins). */
+  defaultWidth?: number;
   testId?: string;
   onClose?: () => void;
   // Optional overrides for FocusDiagramModal controlled state
@@ -57,7 +59,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
   doc,
   isDark,
   title = 'diagram',
-  widthClassName = 'w-[280px]',
+  defaultWidth,
   testId,
   onClose,
   codeOverride,
@@ -93,6 +95,37 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     syncEnabledOverride !== undefined
       ? syncEnabledOverride
       : Boolean(doc.mermaidSyncEnabled);
+
+  const setDiagramMermaidPanelWidth = useProjectStore(
+    (s) => s.setDiagramMermaidPanelWidth
+  );
+  const asideRef = useRef<HTMLElement>(null);
+  const [dragWidth, setDragWidth] = useState<number | null>(null);
+  const width = dragWidth ?? resolveMermaidPanelWidth(doc, defaultWidth);
+
+  // Drag the left edge: the panel sits on the right, so moving left widens it.
+  const handleResizeStart = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const startX = e.clientX;
+    const startWidth = width;
+    // The panel lives inside a zoomed Page canvas: convert screen px to the panel's own CSS px.
+    const rect = asideRef.current?.getBoundingClientRect();
+    const scale = rect && asideRef.current?.offsetWidth ? rect.width / asideRef.current.offsetWidth : 1;
+    const onMove = (ev: PointerEvent) => {
+      const next = clampMermaidPanelWidth(startWidth + (startX - ev.clientX) / (scale || 1));
+      setDragWidth(next);
+      setDiagramMermaidPanelWidth(diagramId, next);
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   const [draft, setDraft] = useState<string>(effectiveCode);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -207,16 +240,28 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
 
   return (
     <aside
+      ref={asideRef}
       data-testid={testId || `diagram-mermaid-panel-${diagramId}`}
       data-side="right"
       onMouseDown={(e) => e.stopPropagation()}
       onWheel={(e) => e.stopPropagation()}
-      className={`nodrag nopan ${widthClassName} h-full shrink-0 flex flex-col border-l ${
+      data-wheel-region="true"
+      style={{ width }}
+      className={`nodrag nopan nowheel relative h-full shrink-0 flex flex-col border-l ${
         isDark
           ? 'bg-slate-900/95 border-slate-700/70 text-slate-200'
           : 'bg-white/95 border-slate-200 text-slate-800'
       }`}
     >
+      <div
+        data-testid="diagram-mermaid-resize-handle"
+        role="separator"
+        aria-orientation="vertical"
+        title="Drag to resize the Mermaid panel"
+        onPointerDown={handleResizeStart}
+        className="absolute left-0 top-0 bottom-0 w-1.5 -translate-x-1/2 z-20 cursor-col-resize hover:bg-sky-500/40 active:bg-sky-500/60 touch-none"
+      />
+
       {/* Compact Icon Toolbar */}
       <div
         className={`h-8 px-2 flex items-center justify-between gap-1 border-b shrink-0 ${

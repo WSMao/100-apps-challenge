@@ -40,3 +40,19 @@ Status: accepted
    - **`Enter` ×2 進入、`Esc` ×2 退出**：判定與時間窗直接沿用 `MindMap`（`engine/interaction/focusDoublePress.ts` 的 `handleFocusMindMapKeyDown` 與 600ms，`MindMapFocusModal` 改由此處匯出，行為不變）。第三個與 `Diagram` `Focus` 相關的模組 `components/diagram/diagramFocusNavigation.ts` 負責 `Esc` 序列：先取消其他狀態（連接／工具模式、群組內編輯、行內文字／`Connector` 標籤編輯，皆不計入連按），否則計入連按並在第二次於當前層級退出；`ShortcutsHandler`（無 Focus 視窗時）與 `DiagramDocumentFocusWorkspace`（有視窗時）呼叫同一函式，舊版 `FocusDiagramModal` 的立即關閉 `Esc` 監聽在 `DiagramDocument` Focus 時停用。
    - **其餘與 `Page` 對齊的行為**：`Image` `Caption` 使用與 `Page` 相同的 `ImageCaption` 元件（行內編輯、`Floating Action Bar` 樣式），Page 匯出 SVG／PNG 時遞迴輸出 `Diagram` 文件內容（含 `Caption`）；多選整體外框與 `Logical Group` 外框共用 `engine/interaction/selectionBounds.ts`（`Page` 的 `computeSelectionBounds` 搬至此處並由 `Canvas.tsx` 轉匯出），群組 Hover 預覽、組內編輯（`ActiveDiagramSelection.editingGroupId`）與群組樣式（`DiagramDocument.groupStyles`、`setDiagramGroupStyle`）寫入該 `Diagram` 文件；連接時預覽以 `engine/interaction/connectPreview.ts` 用與最終 `Connector` 相同的路由幾何繪製；「最後使用的工具」維持 store 單一份 `lastCreatedNodeType`／`lastCreatedShapeType`／`lastCreatedDiagramKind`，`Page` 的 `addNode` 與 `Diagram` 的 `addDiagramInnerNode` 以同一個 `resolveLastUsedToolPatch` 更新，僅工作階段有效、不序列化。
 
+
+## Mermaid ID alias（PR #88 review 第三輪）
+
+- 畫布物件 `id` 不變；Mermaid 文字使用獨立欄位 `data.mermaidId`（缺省時退回物件 `id`，因此既有 `Diagram` 與匯入的 Mermaid 完全不改寫）。序列化、解析對帳與連線端點一律經 `getMermaidId` 轉換。
+- 新建物件（`addDiagramInnerNode`／`addDiagramConnectedNode`）取「類型縮寫 + 流水號」：`rec`／`rnd`／`cir`／`dia`／`cyl`／`dbs`／`pil`／`std`／`sub`／`nte`／`hex`（依 `shapeType`）、`txt`（Text）、`frm`（Frame／subgraph）。計數器 `DiagramDocument.mermaidIdCounters` 依 `Diagram` 與縮寫各自計數、只增不減（刪除後不重用）、分配後不變（改名、排序、改形狀都不影響）；分配時略過與既有 Mermaid ID 撞名的流水號。
+- 對帳以 Mermaid ID 比對既有物件，因此手改 Mermaid 文字仍保留座標、`Style` 與 `Lock`；文字中新出現的 ID 維持原樣建立（不自動改成短 ID）。
+- Mermaid 面板寬度存於 `DiagramDocument.mermaidPanelWidth`（240–720px，預設 280／Focus 440）。面板與其編輯器標記 `data-wheel-region`，`Canvas` 的滾輪仲裁（ADR-0005）視其為巢狀手勢區域而不攔截，編輯器不換行並以 `overscroll-behavior: contain` 讓側滾輪水平捲動。
+
+## Floating layout policy
+
+`Floating Object (Diagram)`＝`Diagram` 內未被任何 `Connector` 相連、未 `Lock`、位於根層且非 `Frame` 的物件（連線被刪除即成為 Floating，重新連線即不再是）。`DiagramDocument.floatingLayout: 'leave' | 'gather'`，預設 `'leave'`；缺少此欄位的既有文件由 `createDefaultDiagramDocument` 與 `applyDiagramElkLayout` 一律視為 `'leave'`，不需資料遷移。
+
+- **`leave`（不排列）**：Floating 不進入 ELK，沿用 `Lock` 的固定障礙物處理（排版區塊沿流向位移以避開），因此既不被排動也不被有連線的圖壓到。
+- **`gather`（集中）**：先完成有連線物件的 ELK 排版，再把 Floating 依位置排序、以 `⌈√n⌉` 欄的整齊格狀區塊，放在「所有非 Floating 物件（已排版、`Lock`、`Frame` 含子物件的絕對範圍）外包框」沿流向交叉軸的外側空位，保證不重疊。
+- 套用於**每一次** Auto Layout，包含 `Continuous` 的自動重排（`Continuous` 也會集中，為刻意設計）；`Lock` 物件永不移動；`Frame` 與其子物件維持既有收納行為。
+- Auto Layout Pop-out Menu 以 `Floating` 區塊（`不排列` / `集中`）切換；切換即以新設定重新排版（與 Direction／Spacing 一致）。Pop-out 以 body portal 呈現，避免被 `Diagram` 標題列的堆疊內容（stacking context）遮住而無法以真實點擊操作下方選項。

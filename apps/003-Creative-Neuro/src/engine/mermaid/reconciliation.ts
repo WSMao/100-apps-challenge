@@ -14,6 +14,7 @@ import type {
   Point,
 } from '../../types/index.ts';
 import type { ParsedMermaidAST } from './parser.ts';
+import { getMermaidId } from './mermaidId.ts';
 import { isMermaidFlowchartInScopeNodeType } from './serializer.ts';
 
 export interface ReconcileOptions {
@@ -69,8 +70,12 @@ export function reconcileMermaidAST(
   const preserveOutOfScope = options.preserveOutOfScope ?? true;
 
   const existingNodeMap = new Map<string, NeuroNode>(
-    existingNodes.map((n) => [n.id, n])
+    existingNodes
+      .filter((n) => isMermaidFlowchartInScopeNodeType(n.type))
+      .map((n) => [getMermaidId(n), n])
   );
+  // Mermaid ID (as written in the text) -> canvas object id, for edges and parents
+  const canvasIdOf = new Map<string, string>();
 
   const nextNodes: NeuroNode[] = [];
   const addedNodeIds: string[] = [];
@@ -82,18 +87,26 @@ export function reconcileMermaidAST(
   let autoX = 100;
   let autoY = 100;
 
+  for (const sub of ast.subgraphs || []) {
+    canvasIdOf.set(sub.id, existingNodeMap.get(sub.id)?.id ?? sub.id);
+  }
+  for (const astNode of ast.nodes) {
+    canvasIdOf.set(astNode.id, existingNodeMap.get(astNode.id)?.id ?? astNode.id);
+  }
+
   // 1. Process Subgraphs from AST -> create/update frame container nodes
   const astSubgraphs = ast.subgraphs || [];
   const astSubgraphIds = new Set<string>(astSubgraphs.map((s) => s.id));
 
   for (const sub of astSubgraphs) {
-    processedNodeIds.add(sub.id);
+    const subCanvasId = canvasIdOf.get(sub.id)!;
+    processedNodeIds.add(subCanvasId);
     const existing = existingNodeMap.get(sub.id);
 
     // Canonical parentId: only valid if parent container exists in AST
     const canonicalParentId =
       sub.parentSubgraphId && astSubgraphIds.has(sub.parentSubgraphId)
-        ? sub.parentSubgraphId
+        ? canvasIdOf.get(sub.parentSubgraphId)
         : undefined;
 
     if (existing) {
@@ -114,11 +127,11 @@ export function reconcileMermaidAST(
         locked: preservedLocked,
       };
       nextNodes.push(updatedFrame);
-      updatedNodeIds.push(sub.id);
+      updatedNodeIds.push(subCanvasId);
     } else {
       // New Subgraph Frame Node
       const newFrame: NeuroNode = {
-        id: sub.id,
+        id: subCanvasId,
         type: 'frame',
         position: { x: autoX, y: autoY },
         width: 320,
@@ -133,7 +146,7 @@ export function reconcileMermaidAST(
         },
       };
       nextNodes.push(newFrame);
-      addedNodeIds.push(sub.id);
+      addedNodeIds.push(subCanvasId);
 
       autoX += 360;
       if (autoX > 1200) {
@@ -145,14 +158,15 @@ export function reconcileMermaidAST(
 
   // 2. Process Leaf Nodes from AST
   for (const astNode of ast.nodes) {
-    processedNodeIds.add(astNode.id);
+    const nodeCanvasId = canvasIdOf.get(astNode.id)!;
+    processedNodeIds.add(nodeCanvasId);
     const existing = existingNodeMap.get(astNode.id);
 
     // Canonical parentId: if astNode specifies a parent that exists in AST, use it;
     // otherwise it is at the root level (undefined).
     const canonicalParentId =
       astNode.parentId && astSubgraphIds.has(astNode.parentId)
-        ? astNode.parentId
+        ? canvasIdOf.get(astNode.parentId)
         : undefined;
 
     const estimatedDims = estimateNodeDimensions(astNode.label);
@@ -181,7 +195,7 @@ export function reconcileMermaidAST(
         },
       };
       nextNodes.push(updatedNode);
-      updatedNodeIds.push(astNode.id);
+      updatedNodeIds.push(nodeCanvasId);
     } else {
       // NEW Node created in Mermaid code
       const pos: Point = { x: autoX, y: autoY };
@@ -192,7 +206,7 @@ export function reconcileMermaidAST(
       }
 
       const newNode: NeuroNode = {
-        id: astNode.id,
+        id: nodeCanvasId,
         type: 'shape',
         position: pos,
         width: estimatedDims.width,
@@ -208,7 +222,7 @@ export function reconcileMermaidAST(
         },
       };
       nextNodes.push(newNode);
-      addedNodeIds.push(astNode.id);
+      addedNodeIds.push(nodeCanvasId);
     }
   }
 
@@ -231,14 +245,16 @@ export function reconcileMermaidAST(
   const nextEdges: NeuroEdge[] = [];
   ast.edges.forEach((astEdge, idx) => {
     // Only link if both endpoints exist in nextNodes
-    if (!processedNodeIds.has(astEdge.source) || !processedNodeIds.has(astEdge.target)) {
+    const source = canvasIdOf.get(astEdge.source) ?? astEdge.source;
+    const target = canvasIdOf.get(astEdge.target) ?? astEdge.target;
+    if (!processedNodeIds.has(source) || !processedNodeIds.has(target)) {
       return;
     }
 
     const edge: NeuroEdge = {
       id: `e_${astEdge.source}_${astEdge.target}_${idx}`,
-      source: astEdge.source,
-      target: astEdge.target,
+      source,
+      target,
       label: astEdge.label,
       type: 'smoothstep',
       data: {

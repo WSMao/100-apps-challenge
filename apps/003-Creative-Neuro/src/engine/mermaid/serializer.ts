@@ -6,6 +6,7 @@
  * Converts NeuroNode[] and NeuroEdge[] scene graph entities back into valid Mermaid flowchart DSL.
  */
 
+import { getMermaidId } from './mermaidId.ts';
 import type { FlowDirection, NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../../types/index.ts';
 
 const MERMAID_FLOWCHART_IN_SCOPE_TYPES = new Set<NeuroNodeType>(['shape', 'text', 'frame']);
@@ -34,7 +35,7 @@ function escapeLabel(raw: string): string {
  * Formats a node with the appropriate Mermaid shape enclosure.
  */
 export function formatNodeToken(node: NeuroNode): string {
-  const id = node.id;
+  const id = getMermaidId(node);
   const rawLabel = node.data.label || id;
   const label = escapeLabel(rawLabel);
   if (node.type === 'text') {
@@ -105,6 +106,9 @@ export function serializeMermaid(
   direction: FlowDirection = 'TB'
 ): string {
   const lines: string[] = [`flowchart ${direction}`];
+  // canvas object id -> Mermaid ID (alias `data.mermaidId`, else the canvas id)
+  const mid = new Map<string, string>(nodes.map((n) => [n.id, getMermaidId(n)]));
+  const mermaidIdOf = (canvasId: string) => mid.get(canvasId) ?? canvasId;
 
   // Separate in-scope nodes into root nodes and frame subgraphs
   const nodesByParent = new Map<string, NeuroNode[]>();
@@ -152,10 +156,10 @@ export function serializeMermaid(
     const frame = frameContainers.get(subId);
     if (!frame) return; // Safeguard against missing container definitions
 
-    const title = frame.data?.title || frame.data?.label || subId;
+    const title = frame.data?.title || frame.data?.label || mermaidIdOf(subId);
     const dir = frame.data?.direction;
 
-    lines.push(`${indent}subgraph ${subId} ["${escapeLabel(title)}"]`);
+    lines.push(`${indent}subgraph ${mermaidIdOf(subId)} ["${escapeLabel(title)}"]`);
     if (dir) {
       lines.push(`${indent}  direction ${dir}`);
     }
@@ -193,7 +197,7 @@ export function serializeMermaid(
     if (!inScopeNodeIds.has(e.source) || !inScopeNodeIds.has(e.target)) {
       continue;
     }
-    lines.push(`  ${formatEdgeToken(e)}`);
+    lines.push(`  ${formatEdgeToken({ ...e, source: mermaidIdOf(e.source), target: mermaidIdOf(e.target) })}`);
   }
 
   return lines.join('\n');

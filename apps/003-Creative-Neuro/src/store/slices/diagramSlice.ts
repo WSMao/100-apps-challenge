@@ -10,6 +10,7 @@ import type {
   DiagramOrientation,
   DiagramViewport,
   EdgeRoutingType,
+  DiagramFloatingLayout,
   ElkSpacingPreset,
   MermaidDiagramType,
   NeuroEdge,
@@ -21,6 +22,7 @@ import type {
   Point,
 } from '../../types/index.ts';
 import {
+  allocateMermaidId,
   applyDiagramElkLayout,
   applyEdgeRouting,
   buildDiagramInnerNode,
@@ -32,6 +34,7 @@ import {
   findOutOfScopeDiagramNodes,
   isNodeTypeInMermaidScope,
   isToolAllowedInPureMermaidMode,
+  mermaidIdPrefixFor,
   parseMermaid,
   reconcileMermaidAST,
   resolveDiagramByPath,
@@ -41,6 +44,7 @@ import {
   type AlignmentActionType,
   type ResolvedNewNode,
 } from '../../engine/index.ts';
+import { clampMermaidPanelWidth } from '../../components/diagram/mermaidPanelWidth.ts';
 import {
   applyFrameDropContainment,
   captureNodesInFrameBounds,
@@ -76,6 +80,22 @@ function applyDiagramDocUpdate(
     };
   }
   return nextDoc;
+}
+
+/** Gives a new in-scope object its short Mermaid ID and advances the Diagram's counter. */
+function withShortMermaidId(
+  doc: DiagramDocument,
+  node: NeuroNode
+): { node: NeuroNode; counters: Record<string, number> | undefined } {
+  if (node.data.mermaidId || !isNodeTypeInMermaidScope(node.type, 'flowchart')) {
+    return { node, counters: doc.mermaidIdCounters };
+  }
+  const { mermaidId, counters } = allocateMermaidId(
+    doc.mermaidIdCounters,
+    doc.nodes,
+    mermaidIdPrefixFor(node.type, node.data.shapeType)
+  );
+  return { node: { ...node, data: { ...node.data, mermaidId } }, counters };
 }
 
 function updateDiagramAtPath(
@@ -326,9 +346,11 @@ export const createDiagramSlice = (
       const newNode = buildDiagramInnerNode(nodeInput, isDark);
 
       updateDiagramDocument(path, (doc) => {
+        const withId = withShortMermaidId(doc, newNode);
         const nextDoc: DiagramDocument = {
           ...doc,
-          nodes: [...doc.nodes, newNode],
+          nodes: [...doc.nodes, withId.node],
+          mermaidIdCounters: withId.counters,
         };
         return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
       });
@@ -387,10 +409,12 @@ export const createDiagramSlice = (
             ...edgeInput.data,
           },
         };
+        const withId = withShortMermaidId(doc, newNode);
         const nextDoc: DiagramDocument = {
           ...doc,
-          nodes: [...doc.nodes, newNode],
+          nodes: [...doc.nodes, withId.node],
           edges: [...doc.edges, newEdge],
+          mermaidIdCounters: withId.counters,
         };
         return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
       });
@@ -817,6 +841,17 @@ export const createDiagramSlice = (
       );
     },
 
+    setDiagramMermaidPanelWidth: (
+      diagramIdOrPath: string | string[],
+      width: number
+    ) => {
+      updateDiagramDocument(
+        diagramIdOrPath,
+        (doc) => ({ ...doc, mermaidPanelWidth: clampMermaidPanelWidth(width) }),
+        { recordHistory: false, skipAutoMermaidSync: true }
+      );
+    },
+
     setDiagramMermaidType: (
       diagramIdOrPath: string | string[],
       mermaidType: MermaidDiagramType
@@ -1119,6 +1154,16 @@ export const createDiagramSlice = (
         };
         return continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
       });
+    },
+
+    setDiagramFloatingLayout: (
+      diagramIdOrPath: string | string[],
+      floatingLayout: DiagramFloatingLayout
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) =>
+        applyDiagramElkLayout({ ...doc, floatingLayout })
+      );
     },
 
     setDiagramOrientation: (

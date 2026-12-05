@@ -106,6 +106,9 @@ export type DiagramMode = 'embedded' | 'focused';
 export type DiagramInteractionMode = 'reading' | 'editing';
 export type MermaidDiagramType = 'flowchart' | 'sequence' | 'state' | 'class';
 
+/** How Auto Layout treats Floating objects (no Connector attached): keep in place or gather into a free grid block. */
+export type DiagramFloatingLayout = 'leave' | 'gather';
+
 export interface DiagramViewport {
   x: number;
   y: number;
@@ -119,6 +122,8 @@ export interface DiagramDocument {
   mode: DiagramInteractionMode;
   diagramOrientation: DiagramOrientation;
   continuousLayout: boolean;
+  /** Floating handling for Auto Layout; missing on legacy documents (treated as 'leave'). */
+  floatingLayout: DiagramFloatingLayout;
   lineJumpsEnabled: boolean;
   connectorRouting: EdgeRoutingType;
   layoutSpacing: ElkSpacingPreset;
@@ -130,6 +135,10 @@ export interface DiagramDocument {
   mermaidFileName?: string;
   /** Logical Group border / background styles inside this Diagram (same shape as `Page.groupStyles`). */
   groupStyles?: Record<string, NodeStyle>;
+  /** Per-Diagram running number per Mermaid ID prefix (only increases; see engine/mermaid/mermaidId.ts). */
+  mermaidIdCounters?: Record<string, number>;
+  /** Mermaid panel width in px (drag its left edge). */
+  mermaidPanelWidth?: number;
 }
 
 /**
@@ -258,6 +267,8 @@ export interface EdgeStyle {
 
 export interface NeuroNodeData {
   label: string;
+  /** Short stable Mermaid ID alias (e.g. rec_1); absent => the canvas object id is used. */
+  mermaidId?: string;
   shapeType?: ShapeType;
   locked?: boolean;
 
