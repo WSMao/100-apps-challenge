@@ -13,16 +13,19 @@
 export {
   parseMermaid,
   parseNodeToken,
+  validateFlowchartMermaidSyntax,
   type ParsedMermaidAST,
   type MermaidParsedNode,
   type MermaidParsedEdge,
   type MermaidParsedSubgraph,
+  type MermaidSyntaxErrorDetail,
 } from './mermaid/parser.ts';
 
 export {
   serializeMermaid,
   formatNodeToken,
   formatEdgeToken,
+  isMermaidFlowchartInScopeNodeType,
 } from './mermaid/serializer.ts';
 
 export {
@@ -30,6 +33,15 @@ export {
   type ReconcileOptions,
   type ReconcileResult,
 } from './mermaid/reconciliation.ts';
+
+export {
+  MERMAID_TYPE_OPTIONS,
+  MERMAID_TYPE_PREVIEWS,
+  getMermaidTypePreview,
+  isToolAllowedInPureMermaidMode,
+  isNodeTypeInMermaidScope,
+  findOutOfScopeDiagramNodes,
+} from './mermaid/scope.ts';
 
 // 1.5 Unified Diagram Pipeline Subsystem
 export {
@@ -42,6 +54,18 @@ export {
   type DiagramPreviewNode,
   type DiagramPreviewEdge,
 } from './diagram/diagramPipeline.ts';
+
+export {
+  createDefaultDiagramDocument,
+  createStandaloneDiagramPayload,
+  computeDiagramViewportForFit,
+  computeDiagramWheelViewport,
+  resolveDiagramByPath,
+  resolveActiveEditingDiagramPath,
+  buildDiagramInnerNode,
+  applyDiagramElkLayout,
+  type DiagramWheelEventInput,
+} from './diagram/diagramDocumentEngine.ts';
 
 // 2. ELK Layout Engine
 export {

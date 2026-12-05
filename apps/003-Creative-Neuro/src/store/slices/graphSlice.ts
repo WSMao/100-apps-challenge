@@ -22,6 +22,10 @@ import {
   createStandaloneMindMapPayload,
 } from '../../engine/mindmap/mindmapDocumentEngine.ts';
 import {
+  createDefaultDiagramDocument,
+  createStandaloneDiagramPayload,
+} from '../../engine/diagram/diagramDocumentEngine.ts';
+import {
   calculateAlignmentPositions,
   type AlignmentActionType,
 } from '../../engine/geometry/alignmentEngine.ts';
@@ -151,16 +155,18 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const isFrameType = resolvedType === 'frame';
       const isImageType = resolvedType === 'image';
       const isMindMapType = resolvedType === 'mindmap';
+      const isDiagramType = resolvedType === 'diagram';
+      const isLegacyMindMapDiagram = isDiagramType && nodeData.data?.diagramKind === 'mindmap';
       const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const isDark = state.themeMode === 'dark';
-      const defaultBg = isTextType || isImageType || isMindMapType || isLineType
+      const defaultBg = isTextType || isImageType || isMindMapType || isDiagramType || isLineType
         ? 'transparent'
         : isFrameType
         ? isDark
           ? 'rgba(15, 23, 42, 0.55)'
           : '#ffffff'
         : '#ffffff';
-      const defaultBorder = isTextType || isMindMapType
+      const defaultBorder = isTextType || isMindMapType || isDiagramType
         ? 'transparent'
         : isFrameType
         ? isDark
@@ -190,6 +196,22 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
               mindmap:
                 nodeData.data?.mindmap ||
                 createDefaultMindMapDocument({ isDark }),
+            }
+          : {}),
+        ...(isDiagramType && !isLegacyMindMapDiagram
+          ? {
+              title: nodeData.data?.title || nodeData.data?.label || 'Untitled Diagram',
+              diagramMode: nodeData.data?.diagramMode ?? 'embedded',
+              diagramKind: nodeData.data?.diagramKind ?? 'flowchart',
+              diagramOrientation: nodeData.data?.diagramOrientation ?? 'TB',
+              continuousLayout: nodeData.data?.continuousLayout ?? false,
+              diagram:
+                nodeData.data?.diagram ||
+                createDefaultDiagramDocument({
+                  diagramOrientation: nodeData.data?.diagramOrientation ?? 'TB',
+                  continuousLayout: nodeData.data?.continuousLayout ?? false,
+                  mermaidCode: nodeData.data?.mermaidCode,
+                }),
             }
           : {}),
         ...(isLineType
@@ -226,10 +248,10 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         position: nodeData.position || { x: 100, y: 100 },
         width:
           nodeData.width ||
-          (isMindMapType ? 520 : isFrameType ? 360 : isImageType ? 240 : 160),
+          (isMindMapType || isDiagramType ? 520 : isFrameType ? 360 : isImageType ? 240 : 160),
         height:
           nodeData.height ||
-          (isMindMapType ? 340 : isFrameType ? 260 : isImageType ? 180 : isLineType ? 32 : 60),
+          (isMindMapType || isDiagramType ? 340 : isFrameType ? 260 : isImageType ? 180 : isLineType ? 32 : 60),
         parentId: nodeData.parentId,
         extent: nodeData.extent,
         locked: isLocked,
@@ -325,23 +347,12 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           )
         );
       } else {
-        newNodeId = state.addNode({
-          type: 'diagram',
-          position: { x: Math.round(centerPos.x - 170), y: Math.round(centerPos.y - 130) },
-          width: 340,
-          height: 260,
-          locked: false,
-          data: {
-            label: 'Mermaid Diagram',
-            title: 'Mermaid Diagram',
-            diagramKind: 'flowchart',
-            diagramMode: 'embedded',
-            diagramOrientation: 'TB',
-            mermaidCode:
-              'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
-            locked: false,
-          },
-        });
+        newNodeId = state.addNode(
+          createStandaloneDiagramPayload(
+            { x: Math.round(centerPos.x - 260), y: Math.round(centerPos.y - 170) },
+            isDark
+          )
+        );
       }
     } else if (targetType === 'mindmap') {
       newNodeId = state.addNode(

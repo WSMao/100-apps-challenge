@@ -65,6 +65,12 @@ export default defineConfig({
       'tests/connectorLabels.test.ts',
       'tests/canvasWheelViewport.test.ts',
       'tests/mindmapConnectorParity.test.ts',
+      'tests/mindmapNodeHandlesAndIcon.test.ts',
+      'tests/diagramContainer.test.ts',
+      'tests/diagramDirectEditing.test.ts',
+      'tests/diagramFocusAndAutoLayout.test.ts',
+      'tests/diagramMermaidScope.test.ts',
+      'tests/diagramMermaidPopout.test.ts',
     ],
   },
 });

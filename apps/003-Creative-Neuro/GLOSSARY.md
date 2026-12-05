@@ -65,7 +65,7 @@ _Avoid_: Group, BoxContainer
 ### 圖表與心智圖 (Diagrams & MindMap)
 
 **Diagram**:
-Page 上的獨立作用域容器，定義內部 Auto Layout（One-shot 或 `Continuous`）的明確邊界，負責結構化流程圖繪製與 Mermaid 雙向同步。
+Page 上的獨立作用域容器，比照 `MindMap` 採 Light / Dark 自適應透明表面與獨立 Viewport 縮放／捲動，支援 `Reading` / `Editing`（Page 上共用左側工具列就地編輯）/ `Focus` 三態操作。內部承載與 Page 一致的 `Canvas Object` 與 `Connector` 工具組，定義獨立的 ELK `Auto Layout`（One-shot 或 `Continuous`）邊界，並提供可 Toggle 的 `Mermaid` 面板進行匯入、匯出與非破壞性雙向同步。
 _Avoid_: SubCanvas, MermaidBox
 
 **MindMap**:
@@ -87,7 +87,7 @@ MindMap 中以大括號框選鄰近同層 Sibling Nodes（含其所有後代，�
 MindMap 中的獨立方框物件，比照 `Summary` 框選同層節點與後代並隨收合/移動自適應調整範圍；預設為虛線外框與透明背景，支援雙擊外框添加說明標題與透過 `Connector` 連接。
 
 **Mermaid**:
-僅於 Diagram 內部使用的文字結構化繪圖語言，負責定義物件內容與關係，不負責像素座標或細部樣式。
+用於 `Diagram`（以及 `MindMap` Focus Mode）的文字結構化繪圖語言，僅負責定義物件內容與關係，不負責像素座標、方向（Orientation 除外）或細部 `Style`。在 `Diagram` 中僅對應 `Shape`、`Text`（匯出 fallback 為矩形節點）、`Frame`（`subgraph`）與 `Connector`；`Image`、`Freehand`、`Line` 與巢狀 `Diagram` / `MindMap` 屬於範圍外物件，匯出時捨棄、即時同步時非破壞性保留。
 
 **ELK**:
 自動階層式排版引擎，負責計算 Page 或 Diagram 內未鎖定元素的座標與連線佈局。

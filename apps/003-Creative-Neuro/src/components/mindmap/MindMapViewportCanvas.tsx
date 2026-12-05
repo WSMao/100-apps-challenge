@@ -5380,10 +5380,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
             }
           }}
         >
-          <span
-            className="w-2 h-2 rounded-full bg-indigo-500 shrink-0"
-            aria-hidden="true"
-          />
+          <RadialMindMapIcon className="w-3.5 h-3.5 text-indigo-500 dark:text-indigo-400 shrink-0" />
           {editingActive ? (
             <input
               ref={titleInputRef}

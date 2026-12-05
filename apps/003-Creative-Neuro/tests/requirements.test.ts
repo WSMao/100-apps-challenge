@@ -47,7 +47,12 @@ import {
   parseMermaid,
   reconcileMermaidAST,
   calculateElkLayoutSync,
+  createStandaloneDiagramPayload,
 } from '../src/engine/index.ts';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ReactFlowProvider } from '@xyflow/react';
+import { DiagramContainerBox } from '../src/components/diagram/DiagramViewportCanvas.tsx';
 import type { NeuroNode, PlacementDirection, EdgeRoutingType } from '../src/types/index.ts';
 
 describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
@@ -2786,18 +2791,30 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(nodeC.locked).toBe(false);
     });
 
-    it('DG-03: FocusDiagramModal and DiagramNode static contracts include calculateElkLayoutSync and Auto Layout', () => {
-      const focusModalPath = path.resolve(__dirname, '../src/components/editor/FocusDiagramModal.tsx');
-      const diagramNodePath = path.resolve(__dirname, '../src/components/canvas/nodes/DiagramNode.tsx');
+    it('DG-03: Diagram Auto Layout lays out unlocked nodes through the store and the container exposes the Auto Layout control', () => {
+      const store = useProjectStore.getState();
+      const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+      const a = store.addDiagramInnerNode(diagramId, { id: 'dg3-a', type: 'shape', position: { x: 5, y: 5 }, data: { label: 'A' } })!;
+      const b = store.addDiagramInnerNode(diagramId, { id: 'dg3-b', type: 'shape', position: { x: 5, y: 5 }, data: { label: 'B' } })!;
+      store.addDiagramInnerEdge(diagramId, { source: a, target: b, type: 'smoothstep' });
+      useProjectStore.getState().runDiagramAutoLayout(diagramId);
 
-      const focusModalCode = fs.readFileSync(focusModalPath, 'utf8');
-      const diagramNodeCode = fs.readFileSync(diagramNodePath, 'utf8');
+      const doc = useProjectStore.getState().nodes[diagramId].data.diagram!;
+      const na = doc.nodes.find((n) => n.id === a)!;
+      const nb = doc.nodes.find((n) => n.id === b)!;
+      expect(nb.position.y).toBeGreaterThan(na.position.y);
 
-      expect(focusModalCode).toContain('calculateElkLayoutSync');
-      expect(focusModalCode).toContain('handleAutoLayout');
-      expect(focusModalCode).toContain('Auto Layout');
-      expect(diagramNodeCode).toContain('calculateElkLayoutSync');
-      expect(diagramNodeCode).toContain('previewElements');
+      const html = renderToStaticMarkup(
+        React.createElement(
+          ReactFlowProvider,
+          null,
+          React.createElement(DiagramContainerBox, {
+            node: useProjectStore.getState().nodes[diagramId],
+            selected: true,
+          })
+        )
+      );
+      expect(html).toContain('Auto');
     });
 
     it('DG-04: FocusDiagramModal sub-canvas configures identical mouse and wheel interaction contracts (OP-01, OP-02, OP-03)', () => {
@@ -2965,23 +2982,24 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(edgeBarCode).toContain('rfInstance.setEdges');
     });
 
-    it('DG-07: DiagramNode supports left-click position dragging on main canvas and 8-direction border/corner resizing', () => {
-      const diagramNodePath = path.resolve(
-        __dirname,
-        '../src/components/canvas/nodes/DiagramNode.tsx'
+    it('DG-07: Diagram container renders a header drag handle and 8-direction resize handles', () => {
+      const store = useProjectStore.getState();
+      const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+      const html = renderToStaticMarkup(
+        React.createElement(
+          ReactFlowProvider,
+          null,
+          React.createElement(DiagramContainerBox, {
+            node: useProjectStore.getState().nodes[diagramId],
+            selected: true,
+          })
+        )
       );
-      const diagramNodeCode = fs.readFileSync(diagramNodePath, 'utf8');
-
-      // 1. 4 border resize strips (n, s, e, w) and 4 corner resize handles (nw, ne, sw, se) with nodrag nopan
       for (const dir of ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
-        expect(diagramNodeCode).toContain(`data-testid="diagram-resize-${dir}"`);
+        expect(html).toContain(`data-testid="diagram-resize-${dir}"`);
       }
-      expect(diagramNodeCode).toContain('handleResizeMouseDown');
-      expect(diagramNodeCode).toContain('nodrag nopan');
-
-      // 2. Hover overlay is pointer-events-none so left-click and left-click drag on diagram body move the node instead of hijacking click to open modal
-      expect(diagramNodeCode).toContain('Double-click to expand');
-      expect(diagramNodeCode).toContain('cursor-grab active:cursor-grabbing');
+      const header = html.match(/<[^>]*data-testid="diagram-header-[^"]*"[^>]*>/)?.[0] ?? '';
+      expect(header).toContain('diagram-drag-handle');
     });
   });
 });

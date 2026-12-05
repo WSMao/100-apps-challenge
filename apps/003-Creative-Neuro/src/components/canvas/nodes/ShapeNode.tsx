@@ -121,11 +121,19 @@ export function quickAddDirectionalNode(
   if (!targetNode) return null;
 
   const W =
-    targetNode.type === 'frame' || targetNode.type === 'image' || targetNode.type === 'text'
+    targetNode.type === 'frame' ||
+    targetNode.type === 'image' ||
+    targetNode.type === 'text' ||
+    targetNode.type === 'mindmap' ||
+    targetNode.type === 'diagram'
       ? 160
       : targetNode.width || 160;
   const H =
-    targetNode.type === 'frame' || targetNode.type === 'image' || targetNode.type === 'text'
+    targetNode.type === 'frame' ||
+    targetNode.type === 'image' ||
+    targetNode.type === 'text' ||
+    targetNode.type === 'mindmap' ||
+    targetNode.type === 'diagram'
       ? 60
       : targetNode.height || 60;
 

@@ -3,9 +3,12 @@
  */
 
 import React, { useCallback } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import type { NodeProps } from '@xyflow/react';
 import type { NeuroNode, NeuroNodeData } from '../../types/index.ts';
+import type { PlacementDirection } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
+import { ConnectorHandles } from '../canvas/nodes/ConnectorHandles.tsx';
+import { quickAddDirectionalNode } from '../canvas/nodes/ShapeNode.tsx';
 import {
   useNodeResize,
   type ResizeDirection,
@@ -60,66 +63,18 @@ export const MindMapNode: React.FC<NodeProps> = ({
     [handleResizeMouseDown]
   );
 
+  const handleQuickAdd = useCallback(
+    (direction: PlacementDirection) => {
+      quickAddDirectionalNode(id, direction);
+    },
+    [id]
+  );
+
   const isOuterSelected = Boolean(selected || isStoreSelected);
 
   return (
-    <div className="relative group/mmframe">
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="top"
-        style={{
-          left: '50%',
-          top: 0,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-3.5 !h-3.5 !bg-indigo-500 !border-2 !border-white dark:!border-slate-900 !rounded-full opacity-0 group-hover/mmframe:opacity-100 transition-opacity !z-20"
-      />
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="right"
-        style={{
-          left: '100%',
-          top: '50%',
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-3.5 !h-3.5 !bg-indigo-500 !border-2 !border-white dark:!border-slate-900 !rounded-full opacity-0 group-hover/mmframe:opacity-100 transition-opacity !z-20"
-      />
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="bottom"
-        style={{
-          left: '50%',
-          top: '100%',
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-3.5 !h-3.5 !bg-indigo-500 !border-2 !border-white dark:!border-slate-900 !rounded-full opacity-0 group-hover/mmframe:opacity-100 transition-opacity !z-20"
-      />
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="left"
-        style={{
-          left: 0,
-          top: '50%',
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-3.5 !h-3.5 !bg-indigo-500 !border-2 !border-white dark:!border-slate-900 !rounded-full opacity-0 group-hover/mmframe:opacity-100 transition-opacity !z-20"
-      />
+    <div className="relative group group/mmframe">
+      <ConnectorHandles onQuickAdd={handleQuickAdd} />
 
       <MindMapContainerBox
         node={effectiveNode}

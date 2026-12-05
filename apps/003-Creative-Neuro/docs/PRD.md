@@ -88,6 +88,7 @@
 18. [x] As a 心智圖編輯者, I want 在 `MindMap` 內多選節點時透過 `Floating Action Bar` 執行靠左、水平置中、靠右、靠上、垂直置中、靠下對齊，以及 3 顆以上節點的水平均分與垂直均分（`Auto Layout: ON` 時僅在不打破樹狀排版原則下調整獨立 `Floating Node` 與其子樹；`Auto Layout: OFF` 時可自由對齊所有未鎖定節點）, so that 我能快速整理自由節點與手動版面的視覺對齊。
 19. [ ] As a 畫布使用者, I want 在 `Page` 工具列上將滑鼠 Hover 到 `Shape` 按鈕時即自動展開 `Shape` 子選單、移除每個子項目右側的 `+` 新增按鈕（點擊子項目即切換預設形狀並保持在 `Shape` 模式），且在按下 `R` 切換至 `Shape` 工具後右鍵點擊 `Page` 畫布空白處時於 Context Menu 最上方主區塊顯示 `Shape` 子選單（點擊僅切換形狀並關閉選單）, so that 我能不中斷繪圖視線地快速選用各種形狀。
 20. [ ] As a 心智圖發想者, I want 在 `MindMap` 編輯模式下（未選取內部節點或僅選取 `MindMap` 外框時）支援與 `Page` 一致的完整工具快捷鍵（`V` / `R` / `T` / `C` / `I` / `D` / `M`，單選內部節點時維持既有直接打字編輯），於 `MindMap` `Connector` 模式下按 `C` 輪詢切換 `Step → Line → Curve`，且於 `MindMap` 右鍵 Context Menu 中 Hover 至具備子選單的工具（`Shape` / `Connector`）時自動展開其子選單, so that `MindMap` 內部與 `Page` 具備一致的高效率鍵鼠操作體驗。
+21. [x] As a 畫布與心智圖使用者, I want 在 `Page` 上的 `MindMap` 容器四個邊中心使用與 `Shape` 相同的雙層「+」連接點（支援拖曳連線與點擊快速生成標準 `160×60` `Shape` 節點），並將 `MindMap` 容器標題左側的圓點替換為專屬 `MindMap` 圖示（靛藍色系）, so that `MindMap` 在 `Page` 上的連線互動與視覺辨識度與其他畫布物件一致。
 
 #### 六、佈局、群組與容器 (Layout, Logical Group & Frame)
 1. [x] As a 畫布編輯者, I want 每個物件只保留一個 `Lock` 屬性（取代原本的 `auto-elk` / `manual` / `fixed` 三態標籤）；當 `Lock = true` 時，物件完全鎖定不可被滑鼠移動且不受 `Auto Layout` 影響，並可透過快速選單上的鎖頭圖示一鍵切換鎖定／解鎖, so that 我不用費心理解三態模式就能精準保護固定位置的元素。
@@ -112,8 +113,12 @@
 3. [x] As a 多專案使用者, I want 新建、切換或匯入專案時自動清空歷史紀錄, so that 不同專案的歷史狀態絕不互相污染。
 
 #### 九、Diagram 與雙向同步 / 匯出 (Diagrams, Mermaid Sync & Export)
-1. [x] As a 架構圖繪製者, I want `Diagram` 支援畫布內嵌模式（直接點擊內部物件編輯移動）與全螢幕雙欄專注模式（雙擊或點擊 Focus Mode 展開左側 CodeMirror 6 編輯器與右側專屬畫布）, so that 我能自由切換全局瀏覽與專注編修。
-2. [x] As a 架構圖繪製者, I want Mermaid 語法僅在 `Diagram` 內部作為結構化定義語言使用，修改左側 Mermaid 語法時透過 Node ID 對帳與右側圖形雙向同步並保留既有位置與 `Lock` 狀態, so that 程式碼與視覺微調能無損並存。
+1. [x] As a 架構圖繪製者, I want `Diagram` 在 `Page` 上採用與 `MindMap` 一致的 Light／Dark 自適應透明表面（Hover／選取時顯示外框，可自訂背景／邊框 `Style`）、4 邊 `+` `ConnectorHandles` 與獨立 Viewport 縮放／捲動（含 `Fit` 按鈕）, so that `Diagram` 能自然融入淺色與深色 `Page` 並維持一致的外框互動手感。
+2. [x] As a 架構圖繪製者, I want `Diagram` 支援 `Reading`、`Editing`（Page Direct Editing，作用中時直接共用 `Page` 左側完整工具列；點擊外部空白處回到 `Page` 層級）與 `Focus`（全螢幕左側完整工具列）三態操作，且內部承載獨立隔離的 `DiagramDocument`（拖動外框或執行 `Page` `Auto Layout` 時互不影響）, so that 我不需每次都進全螢幕就能就地使用完整繪圖工具編修圖表。
+3. [x] As a 架構圖繪製者, I want 在 `Diagram` 控制列點擊 `Auto Layout` 時按鈕變色 `1s` 暗示觸發 ELK 排版、若 `Continuous` 為 `true` 則維持觸發亮色，並可透過緊鄰的 **Auto Layout Pop-out Menu** 集中設定 `Line Jump`（跳線）、`Connector` 連接線類型、`Spacing`、`Continuous` 與 `Layout Direction`（`TB` / `LR` / `BT` / `RL`）, so that 我能快速調整排版參數並即時獲得視覺回饋。
+4. [x] As a 架構圖繪製者, I want 在 Page Direct Editing 與 Focus 模式下都能透過 Toggle 按鈕在畫布**右側**開關 Mermaid 編輯面板（新建預設關閉），面板工具列以精簡 Icon 提供 `Open`（匯入）、`Save`（存檔或另存）、`Save As`（另存新檔）、`→`（Mermaid 同步至 Canvas）、`←`（Canvas 同步至 Mermaid）與 `Sync`（即時雙向同步開關）, so that 我能依需求自由選擇純視覺繪圖或搭配 Mermaid 語法編修。
+5. [x] As a 架構圖繪製者, I want Mermaid 僅對應 `Shape`、`Text`（匯出 fallback 為矩形節點）、`Frame`（`subgraph` 與 `direction`）與 `Connector`，而 `Image`、`Freehand`、`Line` 與巢狀 `Diagram`／`MindMap` 屬於純畫布補充元素（匯出 Mermaid 時捨棄、開啟雙向同步時透過 ID 對帳非破壞性保留既有座標／`Style`／`Lock` 與範圍外物件，語法錯誤時保留畫布）, so that 我能在圖表中自由混用豐富視覺元素而不被 Mermaid 語法限制或誤刪。
+6. [x] As a 架構圖繪製者, I want 在 `Mermaid` Toggle 按鈕旁的 **Mermaid Pop-out Menu** 中選擇 `Mermaid Type`（預設 `Flowchart`，預留 `Sequence`／`State`／`Class` 擴充）與切換 **`純 Mermaid 模式`（Pure Mermaid Mode）**（勾選前若畫布存在範圍外物件，先發出警告並高亮顯示將移除的物件，經確認後才移除並限制工具列僅開放該類型支援的工具）, so that 我能確保產出的圖表 100% 符合純 Mermaid 語法規範。
 
 ---
 
@@ -122,6 +127,7 @@
 #### 一、AI 輔助與自然語言繪圖 (AI & Natural Language)
 1. [ ] As a 思考工作者, I want 在 `Diagram` 內以自然語言輸入描述並自動轉化為標準 Mermaid 結構化語言後同步渲染圖表, so that 我不需背誦 Mermaid 語法就能快速產出與保存結構化架構圖。
 2. [ ] As a 思考工作者, I want 透過即時語音（Gemini Live API / OpenAI Realtime API）與 AI 對話並即時在畫布上增刪與調整節點及架構圖, so that 我能進行流暢的語音腦力激盪。
+3. [ ] As a 架構圖繪製者, I want AI Agent 能透過結構化介面協同調整 `Diagram` 內部物件位置與增刪元素，同時保留使用者在畫布上的手動調整與 `Lock` 保護, so that 人機共創能即時流暢協作。
 
 #### 二、進階畫布圖層、變形與多媒體 (Layers, Transform & Rich Media)
 1. [ ] As a 畫布編輯者, I want 使用完整的 **圖層（Layer）面板** 管理不同圖層的顯示／隱藏、鎖定與跨層分類（獨立於單純的 `Z-Order` 疊放順序）, so that 超大型複雜畫布能分層管理。
@@ -144,6 +150,11 @@
   - `Page` 提供 One-shot Auto Layout；`Diagram` 獨立提供 `Auto Layout`（One-shot）與 `Continuous` 核取方塊，且兩者作用域完全隔離。
 - **MindMap 作為獨立畫布物件（詳見 ADR-0004，取代 ADR-0002）**：
   - `MindMap` 提升為工具列中的獨立一等公民物件，支援 Reading / Direct Editing / Focus 三態、外框與內容獨立縮放/捲動、多中心節點（`Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch` 與 `Connector` 分離、5 種可繼承 Layout、多層級 Theme、`Summary` 與獨立 `Boundary` 物件，以及 Focus Mode 左側可選的 Mermaid 匯入與非破壞性雙向同步；一般 `Page` 仍保留普通節點的 `Tab` / `Enter` 衍生行為。
+- **Diagram 重設計：獨立 `DiagramDocument`、三態互動與嚴格 Mermaid 作用域（詳見 ADR-0006）**：
+  - `Diagram` 採用獨立隔離的 `DiagramDocument`（`nodes`、`edges`、`viewport`、`mode`、`diagramOrientation`、`continuousLayout`、`lineJumpsEnabled`、`connectorRouting`、`layoutSpacing`、`mermaidPanelOpen`、`pureMermaidMode`、`mermaidType`），在 `Page` 上採 Light/Dark 自適應透明表面、4 邊 `+` 連結點與 `Reading` / `Editing`（作用中時共用 `Page` 左側工具列）/ `Focus` 三態（新建預設為 `Editing`、`mermaidPanelOpen: false`、`pureMermaidMode: false`、`mermaidType: 'flowchart'`、`continuousLayout: false`、方向 `TB`）。
+  - `Auto` 按鈕支援 `1s` 觸發變色回饋（`Continuous=true` 時維持亮色），緊鄰提供 **Auto Layout Pop-out Menu** 整合 `Line Jump`、`Connector` 線型、`Spacing`、`Continuous` 與 `Layout Direction`。
+  - 無論在 Page Direct Editing 或 Focus 模式，右側皆可 Toggle 開關 Mermaid 面板（含 `Open`、`Save`、`Save As`、`→`、`←`、`Sync` 精簡圖示按鈕）；緊鄰提供 **Mermaid Pop-out Menu**（`Mermaid Type` 下拉選單與 `純 Mermaid 模式` Checkbox，開啟純模式前先檢查並警告高亮將移除的範圍外物件，經確認後才切換並限制工具列）。
+  - Mermaid 嚴格限定對應 `Shape`、`Text`（匯出 fallback 為矩形）、`Frame`（`subgraph`，支援跨區連線與分區 `direction`）與 `Connector`；`Image`、`Freehand`、`Line` 與巢狀容器匯出時捨棄、即時同步時非破壞性保留。
 - **Group vs Frame 嚴格區分**：
   - `Logical Group` 採用 `groupId` 邏輯綁定（`⌘G` 切換），選中任一成員即全選移動與設樣式，支援群組外框與背景色 Style，不可 Fold。
   - `Frame` 採用父子巢狀歸屬，預設有獨立背景色，拉大範圍自動收納被包圍物件，移動時相對座標同步移動，可單獨點選內部物件，支援 Fold 收合為標題列。
@@ -155,7 +166,7 @@
   - 專案匯入/匯出統一採 `.neuro.json`；圖片二進位運行時存於 IndexedDB 獨立 Asset 表，匯出 `.neuro.json` 時轉為內嵌 Data URL。
 - **統一文字 `Style` 契約與元件對齊一致性**：
   - 在 `NodeStyle` 與節點／容器資料契約中補齊垂直對齊屬性（`verticalAlign`: `'top' | 'middle' | 'bottom'`），並與 `fontSize`、`color`、`textAlign` 共同作為全系統（`Page` 物件、`Frame`/`MindMap`/`Diagram` 標題與內部節點、`Boundary`、`Summary`）共用的文字排版介面；`Page` 與 `MindMap` 的 `Floating Action Bar` 需提供對等的字級微調（`S/M/L/XL` + `-/+` 或數值輸入）、預設色票 + 自訂色碼選擇器及 6 向對齊控制。
-  - `Text` 物件的四邊 `Connector` 連結點統一共用與 `Shape`/`Frame` 相同的雙層重疊 `+` 號連結點元件與中心邊框交點定位。
+  - `Text` 與 `Page` 上 `MindMap` 容器的四邊 `Connector` 連結點統一共用與 `Shape`/`Frame` 相同的雙層重疊 `+` 號連結點元件與中心邊框交點定位（點擊 `+` 於對應方向生成標準 `160×60` `Shape` 節點並連線）；`MindMap` 容器標題左側統一採用專案 `MindMap` 專屬圖示（靛藍色系）取代原本的圓點。
 - **多層 `Frame` 巢狀收納與拓撲渲染順序**：
   - 畫布節點輸出層必須對 `Frame` 與其後代進行父先於子（Parent-before-Child）的拓撲排序，並確保子孫節點（含 `Diagram` 與巢狀 `Frame`）的 `Z-Order` 嚴格高於父層 `Frame`，同時防止循環父子指派；外層 `Frame` 收合（Fold）時遞迴隱藏後代並保留內層 `Frame` 獨立收合狀態。
 - **工具列 Hover 與情境式右鍵子選單 / `C` 輪詢**：
@@ -171,7 +182,7 @@
   1. **核心演算法純函數測試（Engine Tests）**：驗證 Mermaid AST 對帳、ELK 佈局、MindMap 對稱平衡演算法、AABB 碰撞避障、`Lock` 排除邏輯、畫布級 `Line Jump` 幾何與物件對齊吸附計算。
   2. **領域契約與狀態機測試（Domain Tests）**：驗證 Store 切片、Page 關閉隱藏 vs 確認刪除、Zundo 原子交易與歷史隔離、`.neuro.json` 與 Asset Store 匯出/匯入 round-trip、`Logical Group` 切換與 `Frame` 收納/Fold 狀態。
   3. **元件與整合測試（Vitest）**：驗證快速選單（Style / 字級 / 6 向對齊 / Z-Order / Lock / Group / Alignment）、工具列 `Shape` Hover 子選單與無 `+` 按鈕、快捷鍵 `C` 輪詢切換、`R` / `C` 工具模式下的右鍵 Context Menu、`MindMap` 工具快捷鍵與 Hover 子選單、Page 管理清單互動。
-  4. **真實瀏覽器端對端測試（Headless Chrome CDP E2E）**：驗證右鍵拖移、左鍵完整框選、物件（含 `Diagram` 與巢狀 `Frame`）拖入 `Frame` 不消失與遞迴 Fold 行為、`Text` 物件四邊 `+` 連結點位置與拉線、圖片拖入匯入、MindMap Floating 拖曳歸隊、`Continuous` 自動平衡、對齊參考線與絕對頂層選單可視性，確保 Console 零錯誤。
+  4. **真實瀏覽器端對端測試（Headless Chrome CDP E2E）**：驗證右鍵拖移、左鍵完整框選、物件（含 `Diagram` 與巢狀 `Frame`）拖入 `Frame` 不消失與遞迴 Fold 行為、`Text` 與 `MindMap` 容器四邊 `+` 連結點位置與拉線/快速生成、`MindMap` 標題圖示顯示、圖片拖入匯入、MindMap Floating 拖曳歸隊、`Continuous` 自動平衡、對齊參考線與絕對頂層選單可視性，確保 Console 零錯誤。
 
 ---
 
@@ -183,5 +194,5 @@
 
 ## Further Notes
 
-- 相關領域詞彙定義請參見 [`GLOSSARY.md`](file:///Users/wsmao/Personal_Projects/100%20Apps%20Challenge/apps/003-Creative-Neuro/GLOSSARY.md)，重大架構取捨請參見 `docs/adr/0001 ~ 0004`。
+- 相關領域詞彙定義請參見 [`GLOSSARY.md`](file:///Users/wsmao/Personal_Projects/100%20Apps%20Challenge/apps/003-Creative-Neuro/GLOSSARY.md)，重大架構取捨請參見 `docs/adr/0001 ~ 0006`。
 - 檢閱無誤後，可依此份 `PRD.md` 為 Phase 1 各功能分類建立對應 GitHub Spec / Tracking Issues（透過 `/to-spec` 與 `/to-tickets`）。

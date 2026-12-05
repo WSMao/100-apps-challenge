@@ -341,8 +341,9 @@ export function CanvasContent() {
 
     const handleWheel = (e: WheelEvent) => {
       const targetEl = e.target as HTMLElement | null;
-      const mindMapEl = targetEl?.closest?.('[data-mindmap-viewport="true"]') ?? null;
-      const owner = sharedWheelGestureOwner.resolve(e, mindMapEl, e.clientX, e.clientY);
+      const nestedViewportEl =
+        targetEl?.closest?.('[data-mindmap-viewport="true"], [data-diagram-viewport="true"]') ?? null;
+      const owner = sharedWheelGestureOwner.resolve(e, nestedViewportEl, e.clientX, e.clientY);
       if (owner !== 'page') {
         return;
       }
@@ -793,12 +794,23 @@ export function CanvasContent() {
             activeMmSel.boundaryIds.length > 0 ||
             Boolean(activeMmSel.editingItemId))
       );
+      const activeDiagSel = useProjectStore.getState().activeDiagramSelection;
+      const hasActiveDiagramInnerSel = Boolean(
+        activeDiagSel &&
+          (activeDiagSel.nodeIds.length > 0 ||
+            activeDiagSel.edgeIds.length > 0 ||
+            Boolean(activeDiagSel.editingItemId))
+      );
 
       // Only allow React Flow's onSelectionChange to overwrite node selection if:
       // - The user is actively marquee-selecting (isBoxSelecting), OR
-      // - The store currently has NO selected nodes AND no active MindMap inner selection is intentionally holding outer Page deselected
+      // - The store currently has NO selected nodes AND no active MindMap/Diagram inner selection is intentionally holding outer Page deselected
       if (nodesChanged) {
-        if (!hasActiveMindMapInnerSel && (isBoxSelecting || currNodeIds.length === 0)) {
+        if (
+          !hasActiveMindMapInnerSel &&
+          !hasActiveDiagramInnerSel &&
+          (isBoxSelecting || currNodeIds.length === 0)
+        ) {
           setSelectedNodes(targetNodeIds);
         }
       }
@@ -1058,6 +1070,8 @@ export function CanvasContent() {
               ? '.frame-drag-handle'
               : n.type === 'mindmap'
               ? '.mindmap-drag-handle'
+              : n.type === 'diagram'
+              ? '.diagram-drag-handle'
               : undefined,
           selected: selectedSet.has(n.id),
           selectable: isSelectable,

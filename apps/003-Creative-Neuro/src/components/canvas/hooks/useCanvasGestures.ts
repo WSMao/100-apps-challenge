@@ -12,7 +12,10 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ToolMode, Point } from '../../../types/index.ts';
-import { createStandaloneMindMapPayload } from '../../../engine/index.ts';
+import {
+  createStandaloneMindMapPayload,
+  createStandaloneDiagramPayload,
+} from '../../../engine/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface ContextMenuState {
@@ -344,23 +347,7 @@ export function useCanvasGestures({
         });
         setToolMode('select');
       } else if (toolMode === 'diagram') {
-        addNode({
-          type: 'diagram',
-          position,
-          width: 320,
-          height: 260,
-          locked: false,
-          data: {
-            label: 'Architecture Diagram',
-            title: 'Architecture Diagram',
-            locked: false,
-            mermaidCode:
-              'flowchart TD\n  Start([Start]) --> Process[Process]\n  Process --> End([End])',
-            diagramOrientation: 'TB',
-            diagramMode: 'embedded',
-            isFocused: false,
-          },
-        });
+        addNode(createStandaloneDiagramPayload(position, isDark));
         setToolMode('select');
       } else if (toolMode === 'image') {
         addNode({
