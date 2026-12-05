@@ -38,3 +38,11 @@ Status: accepted
      - `Diagram` 內 `MindMap` 改名走 `setMindMapTitle`（依父層是 `Diagram` 或 `MindMap` 分派）；其 Focus 全螢幕層級高於 `Diagram` Focus（`resolveMindMapFocusZIndex`），否則會被 `Diagram` Focus 遮住而看似無法進入 Focus。
    - **已知限制**：巢狀 `Diagram`（`Diagram` 內的 `Diagram`）尚不支援獨立 `Focus`（`focusedDiagramId` 仍為頂層 `Diagram`），對其按 `Enter` 為無動作。
 
+## Floating layout policy
+
+`Floating Object (Diagram)`＝`Diagram` 內未被任何 `Connector` 相連、未 `Lock`、位於根層且非 `Frame` 的物件（連線被刪除即成為 Floating，重新連線即不再是）。`DiagramDocument.floatingLayout: 'leave' | 'gather'`，預設 `'leave'`；缺少此欄位的既有文件由 `createDefaultDiagramDocument` 與 `applyDiagramElkLayout` 一律視為 `'leave'`，不需資料遷移。
+
+- **`leave`（不排列）**：Floating 不進入 ELK，沿用 `Lock` 的固定障礙物處理（排版區塊沿流向位移以避開），因此既不被排動也不被有連線的圖壓到。
+- **`gather`（集中）**：先完成有連線物件的 ELK 排版，再把 Floating 依位置排序、以 `⌈√n⌉` 欄的整齊格狀區塊，放在「所有非 Floating 物件（已排版、`Lock`、`Frame` 含子物件的絕對範圍）外包框」沿流向交叉軸的外側空位，保證不重疊。
+- 套用於**每一次** Auto Layout，包含 `Continuous` 的自動重排（`Continuous` 也會集中，為刻意設計）；`Lock` 物件永不移動；`Frame` 與其子物件維持既有收納行為。
+- Auto Layout Pop-out Menu 以 `Floating` 區塊（`不排列` / `集中`）切換；切換即以新設定重新排版（與 Direction／Spacing 一致）。Pop-out 以 body portal 呈現，避免被 `Diagram` 標題列的堆疊內容（stacking context）遮住而無法以真實點擊操作下方選項。

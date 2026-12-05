@@ -75,6 +75,7 @@ export default defineConfig({
       'tests/diagramHostedMindMap.test.ts',
       'tests/diagramInteractionGestures.test.ts',
       'tests/diagramFrameContainment.test.ts',
+      'tests/diagramFloatingLayout.test.ts',
     ],
   },
 });
