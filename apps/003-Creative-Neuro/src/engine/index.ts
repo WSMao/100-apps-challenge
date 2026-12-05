@@ -29,6 +29,12 @@ export {
 } from './mermaid/serializer.ts';
 
 export {
+  allocateMermaidId,
+  getMermaidId,
+  mermaidIdPrefixFor,
+} from './mermaid/mermaidId.ts';
+
+export {
   reconcileMermaidAST,
   type ReconcileOptions,
   type ReconcileResult,

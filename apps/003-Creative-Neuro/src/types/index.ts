@@ -128,6 +128,10 @@ export interface DiagramDocument {
   mermaidCode?: string;
   mermaidSyncEnabled?: boolean;
   mermaidFileName?: string;
+  /** Per-Diagram running number per Mermaid ID prefix (only increases; see engine/mermaid/mermaidId.ts). */
+  mermaidIdCounters?: Record<string, number>;
+  /** Mermaid panel width in px (drag its left edge). */
+  mermaidPanelWidth?: number;
 }
 
 /**
@@ -256,6 +260,8 @@ export interface EdgeStyle {
 
 export interface NeuroNodeData {
   label: string;
+  /** Short stable Mermaid ID alias (e.g. rec_1); absent => the canvas object id is used. */
+  mermaidId?: string;
   shapeType?: ShapeType;
   locked?: boolean;
 

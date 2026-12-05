@@ -74,6 +74,8 @@ export default defineConfig({
       'tests/interactionParity.test.ts',
       'tests/diagramHostedMindMap.test.ts',
       'tests/diagramInteractionGestures.test.ts',
+      'tests/mermaidShortIds.test.ts',
+      'tests/mermaidPanelResize.test.ts',
       'tests/diagramFrameContainment.test.ts',
     ],
   },

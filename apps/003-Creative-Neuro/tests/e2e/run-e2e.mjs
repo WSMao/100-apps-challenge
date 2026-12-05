@@ -39,6 +39,7 @@ import { runStep30ImportPageModalSuite } from './steps/importPageModalSteps.mjs'
 import { runStep30PageTabContextAndDndSuite } from './steps/pageTabContextDndSteps.mjs';
 import { runStep31ConnectorGeometrySuite } from './steps/connectorGeometrySteps.mjs';
 import { runStep31ConnectorLabelsSuite } from './steps/connectorLabelsSteps.mjs';
+import { runStep34MermaidShortIdsAndPanel } from './steps/mermaidShortIdPanelSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2402,6 +2403,7 @@ async function runE2EScenario() {
     await runStep30PageTabContextAndDndSuite(pageSend);
     await runStep31ConnectorGeometrySuite(pageSend);
     await runStep31ConnectorLabelsSuite(pageSend);
+    await runStep34MermaidShortIdsAndPanel(pageSend);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');

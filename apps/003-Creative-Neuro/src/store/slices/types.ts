@@ -389,6 +389,7 @@ export interface ProjectActions {
   ) => void;
   toggleDiagramMermaidPanel: (diagramIdOrPath: string | string[]) => void;
   setDiagramMermaidPanelOpen: (diagramIdOrPath: string | string[], open: boolean) => void;
+  setDiagramMermaidPanelWidth: (diagramIdOrPath: string | string[], width: number) => void;
   setDiagramMermaidType: (
     diagramIdOrPath: string | string[],
     mermaidType: import('../../types/index.ts').MermaidDiagramType

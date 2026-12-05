@@ -98,3 +98,6 @@ MindMap 中的獨立方框物件，比照 `Summary` 框選同層節點與後代�
 
 **Reconciliation**:
 Node ID 對帳程序，將 Mermaid 語法變更同步至 Scene Graph，同時保留既有節點座標與 `Lock` 狀態。
+
+**Mermaid ID**:
+物件在 Mermaid 文字中的識別碼，與畫布物件 `id` 分開儲存（`data.mermaidId`）。新建物件取「類型縮寫 + 流水號」短 ID（如 `rec_1`）；流水號依 `Diagram` 與類型各自計數、只增不減、建立後不變。匯入的 Mermaid 與既有 `Diagram` 沒有此欄位時沿用原 ID。_Avoid_: Node ID（易與畫布物件 `id` 混淆）
