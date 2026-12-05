@@ -14,32 +14,44 @@ import {
   ArrowLeft,
   BookOpen,
   Check,
+  ChevronRight,
   Edit3,
   Scan,
   Workflow,
 } from 'lucide-react';
 import type { DiagramDocument, NeuroNode } from '../../types/index.ts';
-import { createDefaultDiagramDocument } from '../../engine/index.ts';
+import { createDefaultDiagramDocument, resolveDiagramByPath } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { Toolbar } from '../workspace/Toolbar.tsx';
 import { DiagramViewportCanvas } from './DiagramViewportCanvas.tsx';
 import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
 import { DiagramMermaidControls } from './DiagramMermaidControls.tsx';
 import { DiagramMermaidPanel } from './DiagramMermaidPanel.tsx';
+import { pressEscapeInDiagramFocus } from './diagramFocusNavigation.ts';
 
 export interface DiagramDocumentFocusWorkspaceProps {
-  diagramId: string;
+  /** Full Focus path: `[topLevelDiagramId, ...nestedDiagramIds]` (the last id is the one shown). */
+  diagramPath?: string[];
+  /** A top-level Diagram id; shorthand for `diagramPath={[diagramId]}`. */
+  diagramId?: string;
   node: NeuroNode;
+  /** Leaves Focus entirely (Back to Canvas / Done). `Esc` x2 climbs one level instead. */
   onClose: () => void;
 }
 
 export const DiagramDocumentFocusWorkspace: React.FC<
   DiagramDocumentFocusWorkspaceProps
-> = ({ diagramId, node, onClose }) => {
+> = ({ diagramPath: diagramPathProp, diagramId: diagramIdProp, node, onClose }) => {
+  const diagramPath = diagramPathProp ?? [diagramIdProp ?? node.id];
+  const diagramId = diagramPath[diagramPath.length - 1];
+  const parentPath = diagramPath.length > 1 ? diagramPath.slice(0, -1) : null;
   const isDark = useProjectStore((s) => s.themeMode === 'dark');
+  const nodes = useProjectStore((s) => s.nodes);
   const setDiagramMode = useProjectStore((s) => s.setDiagramMode);
   const fitDiagramViewport = useProjectStore((s) => s.fitDiagramViewport);
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const updateDiagramInnerNode = useProjectStore((s) => s.updateDiagramInnerNode);
+  const setFocusedDiagramPath = useProjectStore((s) => s.setFocusedDiagramPath);
 
   const doc: DiagramDocument =
     node.data?.diagram || createDefaultDiagramDocument();
@@ -87,16 +99,22 @@ export const DiagramDocumentFocusWorkspace: React.FC<
         return;
       }
       e.preventDefault();
-      onClose();
+      // Esc x2 leaves Focus (one level when nested); an Esc that cancels another state
+      // (connect mode, group edit, inline editing) does not count.
+      pressEscapeInDiagramFocus();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  }, []);
 
   const commitTitle = (nextTitle: string) => {
     const trimmed = nextTitle.trim() || 'Untitled Diagram';
     setTitleDraft(trimmed);
-    updateNodeData(diagramId, { title: trimmed, label: trimmed });
+    if (parentPath) {
+      updateDiagramInnerNode(parentPath, diagramId, { data: { title: trimmed, label: trimmed } });
+    } else {
+      updateNodeData(diagramId, { title: trimmed, label: trimmed });
+    }
   };
 
   return (
@@ -130,7 +148,25 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             <span>Back to Canvas</span>
           </button>
 
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0" data-testid="focus-diagram-breadcrumb">
+            {diagramPath.slice(0, -1).map((_, idx) => {
+              const ancestorPath = diagramPath.slice(0, idx + 1);
+              const ancestor = resolveDiagramByPath(nodes, ancestorPath)?.hostNode;
+              const ancestorTitle = ancestor?.data?.title || ancestor?.data?.label || 'Diagram';
+              return (
+                <React.Fragment key={ancestorPath.join('::')}>
+                  <button
+                    type="button"
+                    data-testid={`focus-diagram-breadcrumb-${ancestorPath.join('::')}`}
+                    onClick={() => setFocusedDiagramPath(ancestorPath)}
+                    className="text-xs font-medium text-indigo-400 hover:underline cursor-pointer truncate max-w-[140px]"
+                  >
+                    {ancestorTitle}
+                  </button>
+                  <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                </React.Fragment>
+              );
+            })}
             <Workflow className="w-4 h-4 text-indigo-500 shrink-0" />
             <input
               type="text"
@@ -159,7 +195,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             data-testid="focus-diagram-mode-toggle"
             onClick={() =>
               setDiagramMode(
-                diagramId,
+                diagramPath,
                 doc.mode === 'reading' ? 'editing' : 'reading'
               )
             }
@@ -188,7 +224,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             type="button"
             data-testid="focus-diagram-fit"
             onClick={() =>
-              fitDiagramViewport(diagramId, canvasSize.w, canvasSize.h)
+              fitDiagramViewport(diagramPath, canvasSize.w, canvasSize.h)
             }
             title="Fit Diagram Content"
             className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition cursor-pointer ${
@@ -202,14 +238,14 @@ export const DiagramDocumentFocusWorkspace: React.FC<
           </button>
 
           <DiagramAutoLayoutControls
-            diagramPath={[diagramId]}
+            diagramPath={diagramPath}
             doc={doc}
             isDark={isDark}
             variant="focus"
           />
 
           <DiagramMermaidControls
-            diagramPath={[diagramId]}
+            diagramPath={diagramPath}
             doc={doc}
             isDark={isDark}
             variant="focus"
@@ -238,7 +274,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
           }`}
         >
           <DiagramViewportCanvas
-            diagramPath={[diagramId]}
+            diagramPath={diagramPath}
             doc={doc}
             frameWidth={canvasSize.w}
             frameHeight={canvasSize.h}

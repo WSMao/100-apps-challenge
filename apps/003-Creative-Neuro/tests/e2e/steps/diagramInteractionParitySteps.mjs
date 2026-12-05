@@ -7,7 +7,7 @@
  *    Delete) acting only inside the Diagram, marquee selection, double-click Connector label,
  *    Connector adjustment, objects created by tool shortcuts (Shape/Text/Image/Line/Frame/
  *    Diagram/MindMap) with Page defaults
- *  - Page: Enter on a selected Diagram enters Focus
+ *  - Page: Enter x2 on a selected Diagram enters Focus; Focus: Esc x2 leaves (MindMap rule)
  *  - Focus: FAB visible, left-drag marquee, tool shortcuts, Connector adjustment
  * Console errors are asserted globally by the suite runner (zero tolerated).
  */
@@ -445,11 +445,14 @@ export async function runStep33DiagramInteractionParity(pageSend, screenshotsDir
   await sleep(150);
   const pageCountPreEnter = (await readDoc(pageSend, diagId)).pageNodeCount;
   await press(pageSend, 'Enter');
+  doc = await readDoc(pageSend, diagId);
+  assert(doc.focusedDiagramId === null, 'A single Enter on a Page-selected Diagram must not enter Focus (Enter x2, like MindMap)', doc.focusedDiagramId);
+  await press(pageSend, 'Enter');
   await sleep(250);
   doc = await readDoc(pageSend, diagId);
-  assert(doc.focusedDiagramId === diagId, 'Enter on a Page-selected Diagram must enter Focus', doc.focusedDiagramId);
+  assert(doc.focusedDiagramId === diagId, 'Enter x2 on a Page-selected Diagram must enter Focus', doc.focusedDiagramId);
   assert(doc.pageNodeCount === pageCountPreEnter, 'Enter on a Page-selected Diagram must not create a Page object', doc.pageNodeCount);
-  console.log('  ✓ Page: Enter on a selected Diagram enters Focus (no Page object created)');
+  console.log('  ✓ Page: Enter x2 on a selected Diagram enters Focus (no Page object created)');
 
   // ---------------------------------------------------------------------------
   // 8. Focus: FAB, marquee, tool shortcuts, Connector adjustment
@@ -561,9 +564,12 @@ export async function runStep33DiagramInteractionParity(pageSend, screenshotsDir
   console.log('  ✓ Focus: Connector adjustment handles + Connector action bar work', JSON.stringify(handle));
 
   await press(pageSend, 'Escape');
+  doc = await readDoc(pageSend, diagId);
+  assert(doc.focusedDiagramId === diagId, 'A single Escape must not leave Focus (Esc x2, like MindMap)', doc.focusedDiagramId);
+  await press(pageSend, 'Escape');
   await sleep(250);
   doc = await readDoc(pageSend, diagId);
-  assert(doc.focusedDiagramId === null, 'Escape leaves Focus', doc.focusedDiagramId);
+  assert(doc.focusedDiagramId === null, 'Escape x2 leaves Focus', doc.focusedDiagramId);
 
   // ---------------------------------------------------------------------------
   // 9. #89 follow-ups in the real browser: MindMap hosted in a Diagram (rename + Focus) and
@@ -682,8 +688,9 @@ export async function runStep33DiagramInteractionParity(pageSend, screenshotsDir
   await evalExpr(pageSend, `(() => { const s = ${STORE}.getState(); s.setActiveDiagramSelection(null); s.setSelectedNodes([${JSON.stringify(diagId)}]); })()`);
   await sleep(120);
   await press(pageSend, 'Enter');
+  await press(pageSend, 'Enter');
   await sleep(350);
-  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === diagId, 'Enter on the Diagram must open its Focus');
+  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === diagId, 'Enter x2 on the Diagram must open its Focus');
   await evalExpr(pageSend, `document.querySelector("[data-testid='focus-diagram-fit']")?.click()`);
   await sleep(300);
   const fmmHeader = await rectOf(pageSend, `[data-testid='focus-diagram-modal'] [data-testid='mindmap-header-${mmId}']`);
@@ -709,8 +716,9 @@ export async function runStep33DiagramInteractionParity(pageSend, screenshotsDir
   await sleep(250);
   assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === diagId, 'Leaving MindMap Focus returns to the Diagram Focus');
   await press(pageSend, 'Escape');
+  await press(pageSend, 'Escape');
   await sleep(250);
-  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === null, 'Escape leaves the Diagram Focus');
+  assert((await evalExpr(pageSend, `${STORE}.getState().focusedDiagramId`)) === null, 'Escape x2 leaves the Diagram Focus');
   console.log('  ✓ Diagram-hosted MindMap: Focus opens above the Diagram Focus too');
 
   console.log('  ✓ Diagram interaction parity (Editing + Focus vs Page) verified in real browser');

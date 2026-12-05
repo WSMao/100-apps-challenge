@@ -259,3 +259,183 @@ export function applyFrameDropContainment(
     }
   }
 }
+
+/**
+ * Frame outline capture / release (Page `captureNodesInFrame`, shared with every Diagram scope).
+ * After the Frame outline changed: children whose center left the Frame are released (to the nearest
+ * enclosing ancestor Frame, else the root with absolute coordinates) and enclosed objects become
+ * children (Frame-relative position, Z-Order above the Frame). Mutates `nodesMap` in place.
+ * `scopeNodeIds` limits the candidates (the Page passes the active page's ids).
+ */
+export function captureNodesInFrameBounds(
+  nodesMap: Record<string, NeuroNode>,
+  frameId: string,
+  scopeNodeIds?: string[]
+): { capturedIds: string[]; changed: boolean } {
+  const capturedIds: string[] = [];
+  let changed = false;
+  const frame = nodesMap[frameId];
+  if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return { capturedIds, changed };
+
+  const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+  const fx = frameAbs.x;
+  const fy = frameAbs.y;
+  const fw = frame.width || 360;
+  const fh = frame.height || 260;
+  const pageNodeIds = scopeNodeIds ?? Object.keys(nodesMap);
+
+  // 1. Detach existing children whose center falls outside the shrunk Frame bounds
+  for (const nid of pageNodeIds) {
+    if (nid === frameId) continue;
+    const node = nodesMap[nid];
+    if (!node || node.parentId !== frameId || node.hidden) continue;
+
+    const nw = node.width || 160;
+    const nh = node.height || 60;
+    const absX = fx + node.position.x;
+    const absY = fy + node.position.y;
+    const cx = absX + nw / 2;
+    const cy = absY + nh / 2;
+
+    if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
+      // Walk up ancestor Frames to find the nearest enclosing ancestor, or detach to root
+      let targetParent: { id: string; absX: number; absY: number } | null = null;
+      let ancId = frame.parentId;
+      const visited = new Set<string>([frameId]);
+      while (ancId && !visited.has(ancId)) {
+        visited.add(ancId);
+        const anc = nodesMap[ancId];
+        if (!anc) break;
+        if (anc.type === 'frame' && !anc.hidden && !anc.data?.collapsed) {
+          const ancAbs = resolveAbsoluteNodePos(anc, nodesMap);
+          const ancW = anc.width || 360;
+          const ancH = anc.height || 260;
+          if (cx >= ancAbs.x && cx <= ancAbs.x + ancW && cy >= ancAbs.y && cy <= ancAbs.y + ancH) {
+            targetParent = { id: anc.id, absX: ancAbs.x, absY: ancAbs.y };
+            break;
+          }
+        }
+        ancId = anc.parentId;
+      }
+
+      if (targetParent) {
+        node.parentId = targetParent.id;
+        node.position = { x: absX - targetParent.absX, y: absY - targetParent.absY };
+      } else {
+        node.position = { x: absX, y: absY };
+        delete node.parentId;
+      }
+      delete node.extent;
+      changed = true;
+    }
+  }
+
+  // 2. Capture enclosed objects (including Diagram and non-ancestor Frame) inside the Frame bounds
+  for (const nid of pageNodeIds) {
+    if (nid === frameId) continue;
+    const node = nodesMap[nid];
+    if (
+      !node ||
+      (node.parentId && node.parentId !== frame.parentId) ||
+      node.hidden ||
+      isNodeDescendantOf(frameId, nid, nodesMap)
+    ) {
+      continue;
+    }
+    const nw = node.width || 160;
+    const nh = node.height || 60;
+    const nodeAbs = resolveAbsoluteNodePos(node, nodesMap);
+    const cx = nodeAbs.x + nw / 2;
+    const cy = nodeAbs.y + nh / 2;
+
+    if (cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh) {
+      node.parentId = frameId;
+      node.position = { x: nodeAbs.x - fx, y: nodeAbs.y - fy };
+      node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+      propagateDescendantZOrder(nid, nodesMap);
+      capturedIds.push(nid);
+      changed = true;
+    }
+  }
+
+  return { capturedIds, changed };
+}
+
+/**
+ * Frame Fold (Page `toggleFrameCollapse`, shared with every Diagram scope): folding collapses the
+ * Frame to 180x44 and recursively hides all descendants; unfolding restores the size and only
+ * unhides descendants whose ancestors are all unfolded (an inner Frame keeps its own fold state).
+ * Connectors touching affected objects follow. Mutates `nodesMap` / `edgesMap` in place.
+ */
+export function toggleFrameFold(
+  nodesMap: Record<string, NeuroNode>,
+  edgesMap: Record<string, { source: string; target: string; hidden?: boolean }>,
+  frameId: string
+): boolean {
+  const frame = nodesMap[frameId];
+  if (!frame || frame.type !== 'frame') return false;
+
+  const nextCollapsed = !Boolean(frame.data?.collapsed);
+  const affectedIdSet = new Set<string>();
+  const allNodes = Object.values(nodesMap);
+
+  if (nextCollapsed) {
+    frame.data = {
+      ...frame.data,
+      collapsed: true,
+      minWidth: frame.width || frame.data?.minWidth || 360,
+      minHeight: frame.height || frame.data?.minHeight || 260,
+    };
+    frame.width = 180;
+    frame.height = 44;
+
+    // Recursively hide all descendants
+    const queue: string[] = [frameId];
+    const seen = new Set<string>([frameId]);
+    while (queue.length > 0) {
+      const currId = queue.shift()!;
+      for (const node of allNodes) {
+        if (node.parentId === currId && !seen.has(node.id)) {
+          seen.add(node.id);
+          node.hidden = true;
+          affectedIdSet.add(node.id);
+          queue.push(node.id);
+        }
+      }
+    }
+  } else {
+    const restoredW = frame.data?.minWidth || 360;
+    const restoredH = frame.data?.minHeight || 260;
+    frame.data = { ...frame.data, collapsed: false };
+    frame.width = restoredW;
+    frame.height = restoredH;
+
+    // Top-down restore: only unhide descendants whose ancestors are all unfolded
+    const queue: string[] = [frameId];
+    const seen = new Set<string>([frameId]);
+    while (queue.length > 0) {
+      const currId = queue.shift()!;
+      const currNode = nodesMap[currId];
+      if (!currNode || currNode.hidden || currNode.data?.collapsed) continue;
+      for (const node of allNodes) {
+        if (node.parentId === currId && !seen.has(node.id)) {
+          seen.add(node.id);
+          node.hidden = false;
+          affectedIdSet.add(node.id);
+          queue.push(node.id);
+        }
+      }
+    }
+  }
+
+  for (const edge of Object.values(edgesMap)) {
+    if (affectedIdSet.has(edge.source) || affectedIdSet.has(edge.target)) {
+      if (nextCollapsed) {
+        edge.hidden = true;
+      } else {
+        edge.hidden = Boolean(nodesMap[edge.source]?.hidden || nodesMap[edge.target]?.hidden);
+      }
+    }
+  }
+  return true;
+}

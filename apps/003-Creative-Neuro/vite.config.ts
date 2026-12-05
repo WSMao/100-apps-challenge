@@ -78,6 +78,7 @@ export default defineConfig({
       'tests/mermaidPanelResize.test.ts',
       'tests/diagramFrameContainment.test.ts',
       'tests/diagramFloatingLayout.test.ts',
+      'tests/diagramParity3*.test.ts',
     ],
   },
 });

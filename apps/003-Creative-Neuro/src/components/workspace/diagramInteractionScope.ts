@@ -15,6 +15,7 @@ import {
   planDirectionalSpawn,
   planSiblingSpawn,
   resolveDiagramByPath,
+  resolveFocusedDiagramPath,
   resolveInteractionKey,
   withAbsolutePositions,
   type InteractionCommand,
@@ -24,6 +25,7 @@ import {
 } from '../../engine/index.ts';
 import type { EdgeRoutingType, ToolMode } from '../../types/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { registerDiagramFocusEnter } from '../diagram/diagramFocusNavigation.ts';
 
 type StoreState = ReturnType<typeof useProjectStore.getState>;
 
@@ -41,14 +43,11 @@ let lastDiagramMindMapEnter: { nodeId: string; timestamp: number } | null = null
  */
 export function resolveActiveDiagramScopePath(state: StoreState): string[] | null {
   const sel = state.activeDiagramSelection;
-  const focusedDoc =
-    state.focusedDiagramId && state.nodes[state.focusedDiagramId]?.type === 'diagram'
-      ? state.focusedDiagramId
-      : null;
+  const focusedPath = resolveFocusedDiagramPath(state);
   if (
     sel &&
     // In Focus Mode only the focused Diagram (or its nested Diagrams) can own the keyboard
-    (!focusedDoc || sel.diagramPath[0] === focusedDoc) &&
+    (!focusedPath || focusedPath.every((seg, i) => sel.diagramPath[i] === seg)) &&
     (sel.nodeIds.length > 0 ||
       sel.edgeIds.length > 0 ||
       sel.editingItemId ||
@@ -56,7 +55,7 @@ export function resolveActiveDiagramScopePath(state: StoreState): string[] | nul
   ) {
     if (resolveDiagramByPath(state.nodes, sel.diagramPath)) return sel.diagramPath;
   }
-  if (focusedDoc) return [focusedDoc];
+  if (focusedPath) return focusedPath;
   return null;
 }
 
@@ -156,8 +155,11 @@ export function executeDiagramCommand(
       });
       return true;
     case 'enter-focus':
-      // A nested Diagram cannot be focused on its own yet; Enter is still owned by this scope.
+      // Enter x2 on a nested Diagram enters Focus at its path (the scope owns the key either way).
       e.preventDefault?.();
+      if (registerDiagramFocusEnter([...path, cmd.nodeId])) {
+        state.setFocusedDiagramPath([...path, cmd.nodeId]);
+      }
       return true;
     case 'mindmap-enter': {
       e.preventDefault?.();

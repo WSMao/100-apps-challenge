@@ -76,8 +76,11 @@ export interface NodeBarScope {
   groupSelectedNodes: () => void;
   ungroupNodes: (groupId: string) => void;
   alignSelectedNodes: (action: AlignmentActionType) => void;
-  /** Logical Group border/background styling is a Page-only feature. */
+  /** Logical Group border/background styling (Page and Diagram). */
   supportsGroupStyle: boolean;
+  /** Group styles of this scope (the Page reads its own page when omitted). */
+  groupStyles?: Record<string, NodeStyle>;
+  setGroupStyle?: (groupId: string, style: Partial<NodeStyle> | null) => void;
 }
 
 export interface NodeFloatingActionBarProps {
@@ -537,7 +540,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const store_batchSetNodeLocked = useProjectStore((s) => s.batchSetNodeLocked);
   const store_groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
   const store_ungroupNodes = useProjectStore((s) => s.ungroupNodes);
-  const setGroupStyle = useProjectStore((s) => s.setGroupStyle);
+  const store_setGroupStyle = useProjectStore((s) => s.setGroupStyle);
+  const setGroupStyle = scope?.setGroupStyle ?? store_setGroupStyle;
   const store_alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
   const storeCanvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
@@ -1398,7 +1402,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                     title={sw.label}
                     data-testid={`group-bg-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
                     onClick={() => {
-                      const currentGroupStyle = pages[activePageId]?.groupStyles?.[firstGid];
+                      const currentGroupStyle = (scope ? scope.groupStyles : pages[activePageId]?.groupStyles)?.[firstGid];
                       setGroupStyle(firstGid, {
                         ...currentGroupStyle,
                         backgroundColor: sw.value === 'transparent' ? 'transparent' : `${sw.value}26`,
@@ -1421,7 +1425,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                     title={sw.label}
                     data-testid={`group-border-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
                     onClick={() => {
-                      const currentGroupStyle = pages[activePageId]?.groupStyles?.[firstGid];
+                      const currentGroupStyle = (scope ? scope.groupStyles : pages[activePageId]?.groupStyles)?.[firstGid];
                       setGroupStyle(firstGid, {
                         ...currentGroupStyle,
                         borderColor: sw.value,

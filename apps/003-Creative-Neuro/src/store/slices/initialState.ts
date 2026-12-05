@@ -20,6 +20,7 @@ export const initialState: ProjectState = {
   selectedNodeIds: [],
   selectedEdgeIds: [],
   focusedDiagramId: null,
+  focusedDiagramPath: [],
   focusedMindMapId: null,
   focusedMindMapPath: [],
   activeMindMapSelection: null,

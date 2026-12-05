@@ -9,9 +9,10 @@
  */
 
 import React from 'react';
-import { Plus } from 'lucide-react';
+import { ChevronDown, ChevronRight, Frame as FrameIcon, Plus } from 'lucide-react';
 import type { NeuroNode } from '../../types/index.ts';
-import type { PlacementDirection } from '../../engine/index.ts';
+import type { ConnectPreview, PlacementDirection } from '../../engine/index.ts';
+import type { EdgeRoutingType } from '../../types/index.ts';
 import { buildShapeGeometry, normalizeShapeType } from '../canvas/nodes/ShapeNode.tsx';
 import {
   resolveNodeStyle,
@@ -156,9 +157,17 @@ export const InnerTextBody: React.FC<InnerBodyBaseProps> = (p) => {
   );
 };
 
-/** Frame: dashed rounded container with a header title, as on the Page. */
-export const InnerFrameBody: React.FC<InnerBodyBaseProps> = (p) => {
+export interface InnerFrameBodyProps extends InnerBodyBaseProps {
+  /** Frame Fold toggle (header chevron / folded pill), as on the Page. */
+  onToggleFold?: () => void;
+  /** Number of objects folded inside (shown on the folded pill). */
+  childrenCount?: number;
+}
+
+/** Frame: dashed rounded container with a header title and Fold toggle, as on the Page. */
+export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
   const data = p.node.data;
+  const isCollapsed = Boolean(data?.collapsed);
   const resolved = resolveNodeStyle(data, {
     fontSize: 12,
     textAlign: 'left',
@@ -176,6 +185,54 @@ export const InnerFrameBody: React.FC<InnerBodyBaseProps> = (p) => {
       : p.isDark
       ? '#475569'
       : '#94a3b8';
+  if (isCollapsed) {
+    return (
+      <div
+        className="absolute inset-0 rounded-xl px-3 flex items-center justify-between shadow-xl pointer-events-auto cursor-grab"
+        style={{
+          backgroundColor: bg,
+          borderColor: border,
+          borderWidth: data?.borderWidth ?? 2,
+          borderStyle: 'solid',
+          opacity: resolved.opacity,
+        }}
+        data-testid={`diagram-inner-frame-${p.node.id}`}
+        data-collapsed="true"
+        onDoubleClick={(e) => {
+          e.stopPropagation();
+          p.onToggleFold?.();
+        }}
+      >
+        <div className="flex gap-2 overflow-hidden flex-1 min-w-0 items-center">
+          <FrameIcon className="w-4 h-4 text-indigo-400 shrink-0" />
+          <span
+            className="text-xs font-semibold truncate flex-1 min-w-0"
+            style={{ color: data?.color || (p.isDark ? '#e2e8f0' : '#0f172a'), fontSize: resolved.fontSize }}
+          >
+            {data?.title || data?.label}
+          </span>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="text-[10px] bg-indigo-500/20 text-indigo-400 font-mono px-1.5 py-0.5 rounded-full border border-indigo-500/30">
+            {p.childrenCount ?? 0}
+          </span>
+          <button
+            type="button"
+            data-testid={`diagram-frame-fold-${p.node.id}`}
+            title="Unfold Frame"
+            onMouseDown={stopAll}
+            onClick={(e) => {
+              e.stopPropagation();
+              p.onToggleFold?.();
+            }}
+            className="p-0.5 rounded hover:bg-indigo-500/20 cursor-pointer transition"
+          >
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          </button>
+        </div>
+      </div>
+    );
+  }
   return (
     <div
       className="absolute inset-0 border-dashed rounded-2xl p-3 flex flex-col pointer-events-none"
@@ -186,6 +243,7 @@ export const InnerFrameBody: React.FC<InnerBodyBaseProps> = (p) => {
         opacity: resolved.opacity,
       }}
       data-testid={`diagram-inner-frame-${p.node.id}`}
+      data-collapsed="false"
     >
       <div
         className={`pointer-events-auto cursor-grab min-h-8 flex items-center pb-2 border-b gap-2 ${
@@ -210,6 +268,21 @@ export const InnerFrameBody: React.FC<InnerBodyBaseProps> = (p) => {
           >
             {data?.title || data?.label}
           </span>
+        )}
+        {p.onToggleFold && (
+          <button
+            type="button"
+            data-testid={`diagram-frame-fold-${p.node.id}`}
+            title="Fold Frame"
+            onMouseDown={stopAll}
+            onClick={(e) => {
+              e.stopPropagation();
+              p.onToggleFold?.();
+            }}
+            className="nodrag nopan ml-auto p-1 hover:bg-slate-500/20 rounded text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
+          >
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
         )}
       </div>
     </div>
@@ -374,4 +447,22 @@ export const InnerConnectorHandles: React.FC<InnerConnectorHandlesProps> = ({
       </button>
     ))}
   </>
+);
+
+/** Live Connector preview path (drawn inside a Diagram world-layer `<svg>`). */
+export const ConnectPreviewPath: React.FC<{
+  preview: ConnectPreview;
+  routingType: EdgeRoutingType;
+}> = ({ preview, routingType }) => (
+  <path
+    data-testid="diagram-connect-preview"
+    data-routing={routingType}
+    data-target-id={preview.targetId ?? undefined}
+    d={preview.pathD}
+    fill="none"
+    stroke="#06b6d4"
+    strokeWidth={2}
+    strokeLinecap="round"
+    strokeDasharray="6 4"
+  />
 );
