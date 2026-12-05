@@ -68,6 +68,10 @@ _Avoid_: Group, BoxContainer
 Page 上的獨立作用域容器，比照 `MindMap` 採 Light / Dark 自適應透明表面與獨立 Viewport 縮放／捲動，支援 `Reading` / `Editing`（Page 上共用左側工具列就地編輯）/ `Focus` 三態操作。內部承載與 Page 一致的 `Canvas Object` 與 `Connector` 工具組，定義獨立的 ELK `Auto Layout`（One-shot 或 `Continuous`）邊界，並提供可 Toggle 的 `Mermaid` 面板進行匯入、匯出與非破壞性雙向同步。
 _Avoid_: SubCanvas, MermaidBox
 
+**Interaction Scope**:
+鍵盤與指標互動所作用的範圍：`Page`，或某個 `Diagram`（`Editing` 或 `Focus`）。`Page` 與 `Diagram` 共用同一個互動層（行為以 `Page` 為準，透過 `InteractionPolicy` 可覆寫），按鍵只會修改當前作用域的物件，絕不會因內部物件被選中而在 `Page` 新增物件；`MindMap` 保有自己的互動層。
+_Avoid_: Context, Mode（`Mode` 指 `Reading` / `Editing` / `Focus` 三態）
+
 **MindMap**:
 工具列中的獨立畫布物件，支援 Reading / Direct Editing / Focus 三態操作、獨立外框尺寸調整與內容縮放/捲動，以及多中心節點（含 `Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch`、5 種可繼承 Layout、多層級 Theme、`Summary`、`Boundary` 與 Focus Mode Mermaid 匯入/非破壞性同步。
 

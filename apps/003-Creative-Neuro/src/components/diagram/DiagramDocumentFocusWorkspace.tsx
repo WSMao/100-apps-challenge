@@ -238,7 +238,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
           }`}
         >
           <DiagramViewportCanvas
-            diagramId={diagramId}
+            diagramPath={[diagramId]}
             doc={doc}
             frameWidth={canvasSize.w}
             frameHeight={canvasSize.h}

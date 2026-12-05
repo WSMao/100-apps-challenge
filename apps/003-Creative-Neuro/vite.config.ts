@@ -71,6 +71,7 @@ export default defineConfig({
       'tests/diagramFocusAndAutoLayout.test.ts',
       'tests/diagramMermaidScope.test.ts',
       'tests/diagramMermaidPopout.test.ts',
+      'tests/interactionParity.test.ts',
     ],
   },
 });

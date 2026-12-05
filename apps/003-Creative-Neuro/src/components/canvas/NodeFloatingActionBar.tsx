@@ -56,11 +56,39 @@ import {
   resolveImageCaptionConfig,
 } from './nodes/nodeStyleUtils.ts';
 
+/**
+ * Container-agnostic bindings for the Floating Action Bar. The Page uses the global store;
+ * a Diagram (Editing / Focus) supplies bindings that mutate only its own DiagramDocument, so the
+ * very same bar renders and behaves identically in both scopes (#89).
+ */
+export interface NodeBarScope {
+  nodes: Record<string, NeuroNode>;
+  zoom: number;
+  updateNodeData: (id: string, patch: Partial<NodeStyle> & Record<string, unknown>) => void;
+  batchUpdateNodeData: (ids: string[], patch: Partial<NodeStyle> & Record<string, unknown>) => void;
+  bringToFront: (ids: string[]) => void;
+  sendToBack: (ids: string[]) => void;
+  bringForward: (ids: string[]) => void;
+  sendBackward: (ids: string[]) => void;
+  deleteNodes: (ids: string[]) => void;
+  setNodeLocked: (id: string, locked: boolean) => void;
+  batchSetNodeLocked: (ids: string[], locked: boolean) => void;
+  groupSelectedNodes: () => void;
+  ungroupNodes: (groupId: string) => void;
+  alignSelectedNodes: (action: AlignmentActionType) => void;
+  /** Logical Group border/background styling is a Page-only feature. */
+  supportsGroupStyle: boolean;
+}
+
 export interface NodeFloatingActionBarProps {
   nodeId?: string;
   nodeIds?: string[];
   isStacked?: boolean;
   onDragHandleMouseDown?: (e: React.MouseEvent) => void;
+  /** When provided, the bar operates on this scope instead of the Page store. */
+  scope?: NodeBarScope;
+  /** `below` flips the bar under the object when there is no room above it. */
+  placement?: 'above' | 'below';
 }
 
 const COLOR_SWATCHES = [
@@ -492,25 +520,42 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   nodeIds,
   isStacked = false,
   onDragHandleMouseDown: externalDragHandleMouseDown,
+  scope,
+  placement = 'above',
 }) => {
-  const nodes = useProjectStore((s) => s.nodes);
+  const store_nodes = useProjectStore((s) => s.nodes);
   const pages = useProjectStore((s) => s.pages);
   const activePageId = useProjectStore((s) => s.activePageId);
-  const updateNodeData = useProjectStore((s) => s.updateNodeData);
-  const batchUpdateNodeData = useProjectStore((s) => s.batchUpdateNodeData);
-  const bringToFront = useProjectStore((s) => s.bringToFront);
-  const sendToBack = useProjectStore((s) => s.sendToBack);
-  const bringForward = useProjectStore((s) => s.bringForward);
-  const sendBackward = useProjectStore((s) => s.sendBackward);
-  const deleteNodes = useProjectStore((s) => s.deleteNodes);
-  const setNodeLocked = useProjectStore((s) => s.setNodeLocked);
-  const batchSetNodeLocked = useProjectStore((s) => s.batchSetNodeLocked);
-  const groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
-  const ungroupNodes = useProjectStore((s) => s.ungroupNodes);
+  const store_updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const store_batchUpdateNodeData = useProjectStore((s) => s.batchUpdateNodeData);
+  const store_bringToFront = useProjectStore((s) => s.bringToFront);
+  const store_sendToBack = useProjectStore((s) => s.sendToBack);
+  const store_bringForward = useProjectStore((s) => s.bringForward);
+  const store_sendBackward = useProjectStore((s) => s.sendBackward);
+  const store_deleteNodes = useProjectStore((s) => s.deleteNodes);
+  const store_setNodeLocked = useProjectStore((s) => s.setNodeLocked);
+  const store_batchSetNodeLocked = useProjectStore((s) => s.batchSetNodeLocked);
+  const store_groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
+  const store_ungroupNodes = useProjectStore((s) => s.ungroupNodes);
   const setGroupStyle = useProjectStore((s) => s.setGroupStyle);
-  const alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
+  const store_alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
-  const canvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
+  const storeCanvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
+  const nodes = scope?.nodes ?? store_nodes;
+  const updateNodeData = scope?.updateNodeData ?? store_updateNodeData;
+  const batchUpdateNodeData = scope?.batchUpdateNodeData ?? store_batchUpdateNodeData;
+  const bringToFront = scope?.bringToFront ?? store_bringToFront;
+  const sendToBack = scope?.sendToBack ?? store_sendToBack;
+  const bringForward = scope?.bringForward ?? store_bringForward;
+  const sendBackward = scope?.sendBackward ?? store_sendBackward;
+  const deleteNodes = scope?.deleteNodes ?? store_deleteNodes;
+  const setNodeLocked = scope?.setNodeLocked ?? store_setNodeLocked;
+  const batchSetNodeLocked = scope?.batchSetNodeLocked ?? store_batchSetNodeLocked;
+  const groupSelectedNodes = scope?.groupSelectedNodes ?? store_groupSelectedNodes;
+  const ungroupNodes = scope?.ungroupNodes ?? store_ungroupNodes;
+  const alignSelectedNodes = scope?.alignSelectedNodes ?? store_alignSelectedNodes;
+  const canvasZoom = scope?.zoom ?? storeCanvasZoom;
+  const supportsGroupStyle = scope ? scope.supportsGroupStyle : true;
 
   const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | null>(null);
   const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption') =>
@@ -592,7 +637,9 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
 
   const positionClasses = isStacked
     ? 'flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto'
-    : 'absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto';
+    : `absolute ${
+        placement === 'below' ? 'top-full mt-3' : '-top-12'
+      } left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto`;
 
   const singleBarStyle: React.CSSProperties =
     !isStacked && isSingleBarLocked
@@ -1320,7 +1367,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         </button>
       )}
 
-      {isAllGrouped && firstGid && (
+      {isAllGrouped && firstGid && supportsGroupStyle && (
         <div className="relative">
           <button
             type="button"

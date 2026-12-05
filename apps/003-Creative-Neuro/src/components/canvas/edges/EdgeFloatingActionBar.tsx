@@ -63,50 +63,27 @@ const LABEL_PLACEMENT_TITLE: Record<ConnectorLabelPlacement, string> = {
   'on-line': 'Label On-Line (click to cycle)',
 };
 
-export interface EdgeFloatingActionBarProps {
-  edgeId?: string;
-  edgeIds?: string[];
+interface EdgeFloatingActionBarViewProps {
+  targetEdges: NeuroEdge[];
+  targetIds: string[];
+  isDark: boolean;
+  onUpdate: (patch: Partial<NeuroEdgeData>) => void;
+  onDelete: () => void;
   onDragHandleMouseDown?: (e: React.MouseEvent) => void;
 }
 
-export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({
-  edgeId,
-  edgeIds,
+const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
+  targetEdges,
+  targetIds,
+  isDark,
+  onUpdate,
+  onDelete,
   onDragHandleMouseDown,
 }) => {
-  const edges = useProjectStore((s) => s.edges);
-  const updateEdgeData = useProjectStore((s) => s.updateEdgeData);
-  const batchUpdateEdgeData = useProjectStore((s) => s.batchUpdateEdgeData);
-  const deleteEdges = useProjectStore((s) => s.deleteEdges);
-  const themeMode = useProjectStore((s) => s.themeMode);
-  const rfEdges = useEdges();
-  const rfInstance = useReactFlow();
-
-  const targetIds = useMemo(() => {
-    if (edgeIds && edgeIds.length > 0) return edgeIds;
-    if (edgeId) return [edgeId];
-    return [];
-  }, [edgeId, edgeIds]);
-
-  const isStoreEdge = useMemo(
-    () => targetIds.some((id) => Boolean(edges[id])),
-    [targetIds, edges]
-  );
-
-  const targetEdges = useMemo(() => {
-    if (isStoreEdge) {
-      return targetIds.map((id) => edges[id]).filter(Boolean);
-    }
-    return targetIds
-      .map((id) => rfEdges.find((e) => e.id === id) as unknown as NeuroEdge | undefined)
-      .filter((e): e is NeuroEdge => Boolean(e));
-  }, [targetIds, edges, isStoreEdge, rfEdges]);
-
   const [showLabelStylePalette, setShowLabelStylePalette] = useState(false);
 
   if (targetEdges.length === 0) return null;
 
-  const isDark = themeMode === 'dark';
   const isMulti = targetEdges.length > 1;
   const primaryEdge = targetEdges[0];
   const data = primaryEdge.data || {};
@@ -143,37 +120,8 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({
     { value: '#f43f5e', name: 'rose', title: 'Rose (#f43f5e)' },
   ];
 
-  const handleUpdate = (patch: Partial<NeuroEdgeData>) => {
-    if (isStoreEdge) {
-      if (isMulti) {
-        batchUpdateEdgeData(targetIds, patch);
-      } else {
-        updateEdgeData(targetIds[0], patch);
-      }
-    } else {
-      rfInstance.setEdges((eds) =>
-        eds.map((ed) =>
-          targetIds.includes(ed.id)
-            ? {
-                ...ed,
-                data: {
-                  ...(ed.data || {}),
-                  ...patch,
-                },
-              }
-            : ed
-        )
-      );
-    }
-  };
-
-  const handleDelete = () => {
-    if (isStoreEdge) {
-      deleteEdges(targetIds);
-    } else {
-      rfInstance.setEdges((eds) => eds.filter((ed) => !targetIds.includes(ed.id)));
-    }
-  };
+  const handleUpdate = onUpdate;
+  const handleDelete = onDelete;
 
   return (
     <div
@@ -585,5 +533,119 @@ export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({
         <Trash2 className="w-3.5 h-3.5" />
       </button>
     </div>
+  );
+};
+
+export interface EdgeFloatingActionBarProps {
+  edgeId?: string;
+  edgeIds?: string[];
+  onDragHandleMouseDown?: (e: React.MouseEvent) => void;
+}
+
+export const EdgeFloatingActionBar: React.FC<EdgeFloatingActionBarProps> = ({
+  edgeId,
+  edgeIds,
+  onDragHandleMouseDown,
+}) => {
+  const edges = useProjectStore((s) => s.edges);
+  const updateEdgeData = useProjectStore((s) => s.updateEdgeData);
+  const batchUpdateEdgeData = useProjectStore((s) => s.batchUpdateEdgeData);
+  const deleteEdges = useProjectStore((s) => s.deleteEdges);
+  const themeMode = useProjectStore((s) => s.themeMode);
+  const rfEdges = useEdges();
+  const rfInstance = useReactFlow();
+
+  const targetIds = useMemo(() => {
+    if (edgeIds && edgeIds.length > 0) return edgeIds;
+    if (edgeId) return [edgeId];
+    return [];
+  }, [edgeId, edgeIds]);
+
+  const isStoreEdge = useMemo(
+    () => targetIds.some((id) => Boolean(edges[id])),
+    [targetIds, edges]
+  );
+
+  const targetEdges = useMemo(() => {
+    if (isStoreEdge) {
+      return targetIds.map((id) => edges[id]).filter(Boolean);
+    }
+    return targetIds
+      .map((id) => rfEdges.find((e) => e.id === id) as unknown as NeuroEdge | undefined)
+      .filter((e): e is NeuroEdge => Boolean(e));
+  }, [targetIds, edges, isStoreEdge, rfEdges]);
+
+  const handleUpdate = (patch: Partial<NeuroEdgeData>) => {
+    if (isStoreEdge) {
+      if (targetEdges.length > 1) {
+        batchUpdateEdgeData(targetIds, patch);
+      } else {
+        updateEdgeData(targetIds[0], patch);
+      }
+    } else {
+      rfInstance.setEdges((eds) =>
+        eds.map((ed) =>
+          targetIds.includes(ed.id)
+            ? {
+                ...ed,
+                data: {
+                  ...(ed.data || {}),
+                  ...patch,
+                },
+              }
+            : ed
+        )
+      );
+    }
+  };
+
+  const handleDelete = () => {
+    if (isStoreEdge) {
+      deleteEdges(targetIds);
+    } else {
+      rfInstance.setEdges((eds) => eds.filter((ed) => !targetIds.includes(ed.id)));
+    }
+  };
+
+  return (
+    <EdgeFloatingActionBarView
+      targetEdges={targetEdges}
+      targetIds={targetIds}
+      isDark={themeMode === 'dark'}
+      onUpdate={handleUpdate}
+      onDelete={handleDelete}
+      onDragHandleMouseDown={onDragHandleMouseDown}
+    />
+  );
+};
+
+/**
+ * Container-agnostic bindings for the Connector bar. A Diagram (Editing / Focus) supplies
+ * bindings that mutate only its own DiagramDocument; no React Flow context is required.
+ */
+export interface EdgeBarScope {
+  edges: NeuroEdge[];
+  isDark: boolean;
+  updateEdgeData: (ids: string[], patch: Partial<NeuroEdgeData>) => void;
+  deleteEdges: (ids: string[]) => void;
+}
+
+export const ScopedEdgeFloatingActionBar: React.FC<{
+  scope: EdgeBarScope;
+  edgeIds: string[];
+  onDragHandleMouseDown?: (e: React.MouseEvent) => void;
+}> = ({ scope, edgeIds, onDragHandleMouseDown }) => {
+  const targetEdges = edgeIds
+    .map((id) => scope.edges.find((e) => e.id === id))
+    .filter((e): e is NeuroEdge => Boolean(e));
+  return (
+    <EdgeFloatingActionBarView
+      targetEdges={targetEdges}
+      targetIds={edgeIds}
+      isDark={scope.isDark}
+      onUpdate={(patch) => scope.updateEdgeData(edgeIds, patch)}
+      onDelete={() => scope.deleteEdges(edgeIds)}
+      onDragHandleMouseDown={onDragHandleMouseDown}
+    />
   );
 };

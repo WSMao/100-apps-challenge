@@ -1,27 +1,21 @@
 /**
  * Creative-Neuro Diagram Container & Independent Viewport Canvas
  * Path: src/components/diagram/DiagramViewportCanvas.tsx
+ *
+ * Renders a Diagram's isolated DiagramDocument in Editing (on the Page) and Focus. All
+ * interaction behavior follows the Page (reference) through the shared interaction layer:
+ *   - keyboard: `engine/interaction` resolver + `workspace/diagramInteractionScope` executor
+ *   - object creation / defaults: `engine/interaction/interactionCreate` + `nodeDefaults`
+ *   - handles: shared `ResizeHandles`, 4-edge `+` ConnectorHandles, Line endpoint handles
+ *   - Floating Action Bar: the Page's `NodeFloatingActionBar` / `EdgeFloatingActionBar`
+ *     bound to this Diagram's document, shown above the selected inner object
+ *   - marquee, Connector adjustment and attached labels
+ * A MindMap hosted here keeps using the MindMap interaction layer (`MindMapContainerBox`).
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  AlignCenterHorizontal,
-  AlignCenterVertical,
-  AlignEndVertical,
-  AlignLeft,
-  AlignRight,
-  AlignStartVertical,
-  BookOpen,
-  Edit3,
-  Group,
-  Lock,
-  Maximize2,
-  Scan,
-  Trash2,
-  Ungroup,
-  Unlock,
-  Workflow,
-} from 'lucide-react';
+import { BookOpen, Edit3, Lock, Maximize2, Scan, Workflow } from 'lucide-react';
+import { getStroke } from 'perfect-freehand';
 import type {
   DiagramDocument,
   DiagramViewport,
@@ -29,52 +23,65 @@ import type {
   NeuroNode,
   NeuroNodeData,
   Point,
-  ToolMode,
 } from '../../types/index.ts';
 import {
+  CLICK_TO_CREATE_TOOLS,
+  buildLastCreatedTypePayload,
+  buildMindMapEdgePath,
+  buildToolCreationPayload,
   computeDiagramWheelViewport,
   computeDragSnap,
+  computeLineEndpointDrag,
   createDefaultDiagramDocument,
+  normalizeMarqueeRect,
+  planDirectionalSpawn,
+  resolveDiagramByPath,
+  selectInMarquee,
+  snapLineRotationAngle,
   type AlignmentGuide,
+  type MarqueeRect,
+  type PlacementDirection,
 } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
+import { ScopedEdgeFloatingActionBar } from '../canvas/edges/EdgeFloatingActionBar.tsx';
+import { getSvgPathFromStroke } from '../canvas/freehand/FreehandOverlay.tsx';
+import { MindMapContainerBox } from '../mindmap/MindMapViewportCanvas.tsx';
+import {
+  MindMapEdgeSvgLayer,
+  MindMapInnerImageContent,
+} from '../mindmap/MindMapInnerItems.tsx';
 import { DiagramMermaidPanel } from './DiagramMermaidPanel.tsx';
 import {
+  computeResizedBounds,
   ResizeHandles,
   type ResizeDirection,
 } from '../canvas/nodes/ResizeHandles.tsx';
-import {
-  resolveNodeStyle,
-  verticalAlignToFlex,
-} from '../canvas/nodes/nodeStyleUtils.ts';
+import { resolveNodeStyle, verticalAlignToFlex } from '../canvas/nodes/nodeStyleUtils.ts';
 import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
 import { DiagramMermaidControls } from './DiagramMermaidControls.tsx';
+import { buildDiagramEdgeBarScope, buildDiagramNodeBarScope } from './diagramBarScopes.ts';
+import {
+  InnerConnectorHandles,
+  InnerFrameBody,
+  InnerLineBody,
+  InnerShapeBody,
+  InnerTextBody,
+} from './diagramInnerViews.tsx';
 
 const HEADER_HEIGHT = 34;
 
-const INNER_COLOR_SWATCHES = [
-  '#ffffff',
-  '#e2e8f0',
-  '#1e293b',
-  '#06b6d4',
-  '#6366f1',
-  '#10b981',
-  '#f59e0b',
-  '#f43f5e',
-];
+const TEXT_EDITABLE_TYPES = new Set(['shape', 'text', 'frame']);
 
-const CREATABLE_INNER_TOOLS = new Set<ToolMode>([
-  'shape',
-  'line',
-  'text',
-  'image',
-  'draw',
-  'frame',
-  'diagram',
-  'mindmap',
-]);
+const OPPOSITE_HANDLE: Record<PlacementDirection, PlacementDirection> = {
+  top: 'bottom',
+  bottom: 'top',
+  left: 'right',
+  right: 'left',
+};
+
+const pathKey = (p: string[]) => p.join('::');
 
 export interface DiagramContainerSurfaceStyle {
   isTransparent: boolean;
@@ -109,274 +116,50 @@ export function resolveDiagramContainerSurfaceStyle(
   };
 }
 
-interface DiagramInnerFloatingActionBarProps {
-  diagramId: string;
-  doc: DiagramDocument;
-  selectedNodeIds: string[];
-  selectedEdgeIds: string[];
-  isDark: boolean;
-}
-
-const DiagramInnerFloatingActionBar: React.FC<DiagramInnerFloatingActionBarProps> = ({
-  diagramId,
-  doc,
-  selectedNodeIds,
-  selectedEdgeIds,
-  isDark,
-}) => {
-  const toggleDiagramInnerLock = useProjectStore((s) => s.toggleDiagramInnerLock);
-  const groupDiagramInnerNodes = useProjectStore((s) => s.groupDiagramInnerNodes);
-  const ungroupDiagramInnerNodes = useProjectStore((s) => s.ungroupDiagramInnerNodes);
-  const alignDiagramInnerNodes = useProjectStore((s) => s.alignDiagramInnerNodes);
-  const batchUpdateDiagramInnerNodes = useProjectStore(
-    (s) => s.batchUpdateDiagramInnerNodes
-  );
-  const updateDiagramInnerEdge = useProjectStore((s) => s.updateDiagramInnerEdge);
-  const deleteDiagramSelection = useProjectStore((s) => s.deleteDiagramSelection);
-
-  const selectedNodes = doc.nodes.filter((n) => selectedNodeIds.includes(n.id));
-  const allLocked =
-    selectedNodes.length > 0 &&
-    selectedNodes.every((n) => Boolean(n.locked || n.data?.locked));
-  const firstGroupId = selectedNodes[0]?.groupId || selectedNodes[0]?.data?.groupId;
-  const isAllSameGroup =
-    Boolean(firstGroupId) &&
-    selectedNodes.length >= 2 &&
-    selectedNodes.every((n) => (n.groupId || n.data?.groupId) === firstGroupId);
-
-  const btnClass = `p-1.5 rounded-lg transition cursor-pointer ${
-    isDark
-      ? 'hover:bg-slate-800 text-slate-200'
-      : 'hover:bg-slate-100 text-slate-700'
-  }`;
-
-  return (
-    <div
-      data-testid={`diagram-inner-floating-bar-${diagramId}`}
-      onMouseDown={(e) => e.stopPropagation()}
-      onClick={(e) => e.stopPropagation()}
-      className={`nodrag nopan absolute -top-11 left-1/2 -translate-x-1/2 z-40 flex items-center gap-1 px-2 py-1 rounded-xl border shadow-lg backdrop-blur-md whitespace-nowrap ${
-        isDark
-          ? 'bg-slate-900/95 border-slate-700 text-slate-100'
-          : 'bg-white/95 border-slate-200 text-slate-800'
-      }`}
-    >
-      {selectedNodeIds.length > 0 && (
-        <>
-          <div className="flex items-center gap-0.5 pr-1 border-r border-slate-300/40">
-            {INNER_COLOR_SWATCHES.map((color) => (
-              <button
-                key={color}
-                type="button"
-                title={`Fill ${color}`}
-                onClick={() =>
-                  batchUpdateDiagramInnerNodes(diagramId, selectedNodeIds, {
-                    data: { backgroundColor: color },
-                  })
-                }
-                style={{ backgroundColor: color }}
-                className="w-3.5 h-3.5 rounded-full border border-slate-400/50 cursor-pointer hover:scale-110 transition-transform"
-              />
-            ))}
-          </div>
-
-          <button
-            type="button"
-            title={allLocked ? 'Unlock' : 'Lock'}
-            data-testid={`diagram-inner-lock-${diagramId}`}
-            onClick={() => toggleDiagramInnerLock(diagramId, selectedNodeIds)}
-            className={`${btnClass} ${allLocked ? 'text-amber-500' : ''}`}
-          >
-            {allLocked ? <Unlock className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
-          </button>
-
-          {selectedNodeIds.length >= 2 && (
-            <>
-              <button
-                type="button"
-                title={isAllSameGroup ? 'Ungroup (⌘G)' : 'Logical Group (⌘G)'}
-                data-testid={`diagram-inner-group-${diagramId}`}
-                onClick={() => {
-                  if (isAllSameGroup && firstGroupId) {
-                    ungroupDiagramInnerNodes(diagramId, firstGroupId);
-                  } else {
-                    groupDiagramInnerNodes(diagramId, selectedNodeIds);
-                  }
-                }}
-                className={btnClass}
-              >
-                {isAllSameGroup ? (
-                  <Ungroup className="w-3.5 h-3.5" />
-                ) : (
-                  <Group className="w-3.5 h-3.5" />
-                )}
-              </button>
-
-              <div className="flex items-center gap-0.5 pl-1 border-l border-slate-300/40">
-                <button
-                  type="button"
-                  title="Align Left"
-                  onClick={() => alignDiagramInnerNodes(diagramId, selectedNodeIds, 'align-left')}
-                  className={btnClass}
-                >
-                  <AlignLeft className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Align Center Horizontal"
-                  onClick={() =>
-                    alignDiagramInnerNodes(diagramId, selectedNodeIds, 'align-center-h')
-                  }
-                  className={btnClass}
-                >
-                  <AlignCenterHorizontal className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Align Right"
-                  onClick={() => alignDiagramInnerNodes(diagramId, selectedNodeIds, 'align-right')}
-                  className={btnClass}
-                >
-                  <AlignRight className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Align Top"
-                  onClick={() => alignDiagramInnerNodes(diagramId, selectedNodeIds, 'align-top')}
-                  className={btnClass}
-                >
-                  <AlignStartVertical className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Align Middle Vertical"
-                  onClick={() =>
-                    alignDiagramInnerNodes(diagramId, selectedNodeIds, 'align-center-v')
-                  }
-                  className={btnClass}
-                >
-                  <AlignCenterVertical className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  title="Align Bottom"
-                  onClick={() => alignDiagramInnerNodes(diagramId, selectedNodeIds, 'align-bottom')}
-                  className={btnClass}
-                >
-                  <AlignEndVertical className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </>
-          )}
-        </>
-      )}
-
-      {selectedEdgeIds.length > 0 && selectedNodeIds.length === 0 && (
-        <div className="flex items-center gap-1 pr-1 border-r border-slate-300/40">
-          {(['smoothstep', 'straight', 'bezier'] as const).map((routing) => (
-            <button
-              key={routing}
-              type="button"
-              onClick={() => {
-                for (const eid of selectedEdgeIds) {
-                  updateDiagramInnerEdge(diagramId, eid, {
-                    data: { routingType: routing },
-                  });
-                }
-              }}
-              className={`px-1.5 py-0.5 rounded text-[10px] font-medium capitalize cursor-pointer ${
-                isDark
-                  ? 'hover:bg-slate-800 text-slate-300'
-                  : 'hover:bg-slate-100 text-slate-700'
-              }`}
-            >
-              {routing}
-            </button>
-          ))}
-        </div>
-      )}
-
-      <button
-        type="button"
-        title="Delete Selected"
-        data-testid={`diagram-inner-delete-${diagramId}`}
-        onClick={() =>
-          deleteDiagramSelection(diagramId, {
-            nodeIds: selectedNodeIds,
-            edgeIds: selectedEdgeIds,
-          })
-        }
-        className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-500/15 transition cursor-pointer"
-      >
-        <Trash2 className="w-3.5 h-3.5" />
-      </button>
-    </div>
-  );
-};
-
-function computeInnerEdgeSvgPath(
-  src: NeuroNode,
-  tgt: NeuroNode,
-  routingType: string | undefined
-): { d: string; sx: number; sy: number; tx: number; ty: number } {
-  const sx = src.position.x + (src.width ?? 160) / 2;
-  const sy = src.position.y + (src.height ?? 60) / 2;
-  const tx = tgt.position.x + (tgt.width ?? 160) / 2;
-  const ty = tgt.position.y + (tgt.height ?? 60) / 2;
-
-  if (routingType === 'straight') {
-    return { d: `M ${sx} ${sy} L ${tx} ${ty}`, sx, sy, tx, ty };
-  }
-  if (routingType === 'bezier') {
-    const cx = (sx + tx) / 2;
-    return { d: `M ${sx} ${sy} C ${cx} ${sy}, ${cx} ${ty}, ${tx} ${ty}`, sx, sy, tx, ty };
-  }
-  const midX = (sx + tx) / 2;
-  return {
-    d: `M ${sx} ${sy} L ${midX} ${sy} L ${midX} ${ty} L ${tx} ${ty}`,
-    sx,
-    sy,
-    tx,
-    ty,
-  };
-}
+type Bounds = { x: number; y: number; width: number; height: number; rotation?: number };
 
 interface DiagramViewportCanvasProps {
-  diagramId: string;
+  /** Full path of this Diagram: `[topLevelDiagramId, ...nestedDiagramIds]`. */
+  diagramPath: string[];
   doc: DiagramDocument;
   frameWidth: number;
   frameHeight: number;
   isDark: boolean;
+  /**
+   * True while the same Diagram is open in Focus Mode: the Page-side mirror stays rendered under
+   * the Focus overlay but must not open label editors or Floating Action Bars of its own.
+   */
+  suspended?: boolean;
 }
 
 export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
-  diagramId,
+  diagramPath,
   doc,
   frameWidth,
   frameHeight,
   isDark,
+  suspended = false,
 }) => {
+  const diagramId = diagramPath[diagramPath.length - 1];
+  const myPathKey = pathKey(diagramPath);
   const viewportRef = useRef<HTMLDivElement>(null);
+  const worldRef = useRef<HTMLDivElement>(null);
   const setDiagramViewport = useProjectStore((s) => s.setDiagramViewport);
   const toolMode = useProjectStore((s) => s.toolMode);
   const setToolMode = useProjectStore((s) => s.setToolMode);
+  const projectId = useProjectStore((s) => s.project.id);
   const storeActiveDiagramSelection = useProjectStore((s) => s.activeDiagramSelection);
   const activeDiagramSelection =
     typeof window === 'undefined'
       ? useProjectStore.getState().activeDiagramSelection
       : storeActiveDiagramSelection;
-  const storePureMermaidPendingWarning = useProjectStore(
-    (s) => s.pureMermaidPendingWarning
-  );
+  const storePureMermaidPendingWarning = useProjectStore((s) => s.pureMermaidPendingWarning);
   const pureMermaidPendingWarning =
     typeof window === 'undefined'
       ? useProjectStore.getState().pureMermaidPendingWarning
       : storePureMermaidPendingWarning;
   const pendingOutOfScopeSet = useMemo(() => {
-    if (
-      !pureMermaidPendingWarning ||
-      pureMermaidPendingWarning.diagramId !== diagramId
-    ) {
+    if (!pureMermaidPendingWarning || pureMermaidPendingWarning.diagramId !== diagramId) {
       return new Set<string>();
     }
     return new Set(pureMermaidPendingWarning.outOfScopeNodeIds);
@@ -386,17 +169,26 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
   const updateDiagramInnerNode = useProjectStore((s) => s.updateDiagramInnerNode);
   const moveDiagramInnerNodes = useProjectStore((s) => s.moveDiagramInnerNodes);
   const addDiagramInnerEdge = useProjectStore((s) => s.addDiagramInnerEdge);
-  const defaultEdgeRoutingType = useProjectStore(
-    (s) => s.defaultEdgeRoutingType || 'smoothstep'
-  );
+  const updateDiagramInnerEdge = useProjectStore((s) => s.updateDiagramInnerEdge);
+  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
 
   const [localPanViewport, setLocalPanViewport] = useState<DiagramViewport | null>(null);
   const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
   const [dragOverrides, setDragOverrides] = useState<Record<string, Point> | null>(null);
+  const [boundsOverrides, setBoundsOverrides] = useState<Record<string, Bounds> | null>(null);
   const [innerGuides, setInnerGuides] = useState<AlignmentGuide[]>([]);
-  const [editingInnerId, setEditingInnerId] = useState<string | null>(null);
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [connectPreview, setConnectPreview] = useState<{
+    sourceId: string;
+    from: Point;
+    to: Point;
+  } | null>(null);
+  const [drawPoints, setDrawPoints] = useState<Array<[number, number, number]>>([]);
   const [editingDraft, setEditingDraft] = useState('');
+  const [edgeDraft, setEdgeDraft] = useState('');
   const editInputRef = useRef<HTMLInputElement>(null);
+  const edgeInputRef = useRef<HTMLInputElement>(null);
+  const lastDraftSeedRef = useRef<string | null>(null);
 
   const panStateRef = useRef<{
     active: boolean;
@@ -411,47 +203,95 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
   const isEditingMode = doc.mode !== 'reading';
 
   const selectionBelongsHere = Boolean(
-    activeDiagramSelection &&
-      activeDiagramSelection.diagramPath[activeDiagramSelection.diagramPath.length - 1] ===
-        diagramId
+    activeDiagramSelection && pathKey(activeDiagramSelection.diagramPath) === myPathKey
   );
-
-  const selectedNodeIdSet = useMemo(
-    () =>
-      new Set(selectionBelongsHere ? activeDiagramSelection?.nodeIds || [] : []),
+  const selectedNodeIds = useMemo(
+    () => (selectionBelongsHere ? activeDiagramSelection?.nodeIds || [] : []),
     [selectionBelongsHere, activeDiagramSelection]
   );
-
-  const selectedEdgeIdSet = useMemo(
-    () =>
-      new Set(selectionBelongsHere ? activeDiagramSelection?.edgeIds || [] : []),
+  const selectedEdgeIds = useMemo(
+    () => (selectionBelongsHere ? activeDiagramSelection?.edgeIds || [] : []),
     [selectionBelongsHere, activeDiagramSelection]
   );
+  const selectedNodeIdSet = useMemo(() => new Set(selectedNodeIds), [selectedNodeIds]);
+  const selectedEdgeIdSet = useMemo(() => new Set(selectedEdgeIds), [selectedEdgeIds]);
 
+  const editingInnerId =
+    isEditingMode && !suspended && selectionBelongsHere
+      ? activeDiagramSelection?.editingItemId ?? null
+      : null;
+  const editingEdgeId =
+    isEditingMode && !suspended && selectionBelongsHere
+      ? activeDiagramSelection?.editingEdgeId ?? null
+      : null;
+  const editingInitialValue = selectionBelongsHere
+    ? activeDiagramSelection?.editingInitialValue
+    : undefined;
+
+  // ---------------------------------------------------------------------------------------------
+  // Inline label edit lifecycle (shared semantics with the Page: Space appends, '' clears,
+  // a printable character replaces, null keeps the text)
+  // ---------------------------------------------------------------------------------------------
   useEffect(() => {
-    if (
-      isEditingMode &&
-      selectionBelongsHere &&
-      activeDiagramSelection?.editingItemId &&
-      activeDiagramSelection.editingItemId !== editingInnerId
-    ) {
-      const target = doc.nodes.find((n) => n.id === activeDiagramSelection.editingItemId);
-      if (target) {
-        setEditingInnerId(target.id);
-        setEditingDraft(
-          activeDiagramSelection.editingInitialValue ?? target.data?.label ?? ''
-        );
-      }
+    if (!editingInnerId) {
+      lastDraftSeedRef.current = null;
+      return;
     }
-  }, [isEditingMode, selectionBelongsHere, activeDiagramSelection, doc.nodes, editingInnerId]);
+    const seedKey = `${editingInnerId}::${String(editingInitialValue)}`;
+    if (lastDraftSeedRef.current === seedKey) return;
+    lastDraftSeedRef.current = seedKey;
+    const target = doc.nodes.find((n) => n.id === editingInnerId);
+    const current = target?.data?.label ?? '';
+    const raw = current.trim().toLowerCase();
+    const isPlaceholder =
+      !raw ||
+      raw === 'new node' ||
+      raw === 'new idea' ||
+      raw === 'empty node' ||
+      raw === 'child node' ||
+      raw === 'sibling node' ||
+      raw === 'text note' ||
+      raw === 'type text here...';
+    if (editingInitialValue === ' ') {
+      setEditingDraft(isPlaceholder ? ' ' : current + ' ');
+    } else if (editingInitialValue === '') {
+      setEditingDraft('');
+    } else if (editingInitialValue !== null && editingInitialValue !== undefined) {
+      setEditingDraft(editingInitialValue);
+    } else {
+      setEditingDraft(current);
+    }
+  }, [editingInnerId, editingInitialValue, doc.nodes]);
 
   useEffect(() => {
     if (editingInnerId && editInputRef.current) {
       editInputRef.current.focus({ preventScroll: true });
-      editInputRef.current.select();
+      if (editingInitialValue !== null && editingInitialValue !== undefined) {
+        const len = editInputRef.current.value.length;
+        editInputRef.current.setSelectionRange(len, len);
+      } else {
+        editInputRef.current.select();
+      }
     }
-  }, [editingInnerId]);
+  }, [editingInnerId, editingInitialValue]);
 
+  useEffect(() => {
+    if (!editingEdgeId) return;
+    const edge = doc.edges.find((e) => e.id === editingEdgeId);
+    setEdgeDraft(edge?.label ?? '');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editingEdgeId]);
+
+  useEffect(() => {
+    if (editingEdgeId && edgeInputRef.current) {
+      edgeInputRef.current.focus({ preventScroll: true });
+      edgeInputRef.current.select();
+    }
+  }, [editingEdgeId]);
+
+  // ---------------------------------------------------------------------------------------------
+  // Wheel pan / zoom (independent viewport)
+  // ---------------------------------------------------------------------------------------------
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
@@ -460,9 +300,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       const owner = sharedWheelGestureOwner.resolve(e, el, e.clientX, e.clientY);
       if (owner !== el) return;
 
-      const storeNode = useProjectStore.getState().nodes[diagramId];
-      const currentVp =
-        storeNode?.data?.diagram?.viewport ?? doc.viewport ?? { x: 0, y: 0, zoom: 1 };
+      const resolved = resolveDiagramByPath(useProjectStore.getState().nodes, diagramPath);
+      const currentVp = resolved?.doc.viewport ?? doc.viewport ?? { x: 0, y: 0, zoom: 1 };
 
       const rect = el.getBoundingClientRect();
       const nextVp = computeDiagramWheelViewport(currentVp, {
@@ -484,7 +323,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       ) {
         e.preventDefault();
         e.stopPropagation();
-        setDiagramViewport(diagramId, nextVp);
+        setDiagramViewport(diagramPath, nextVp);
       }
     };
 
@@ -492,25 +331,45 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     return () => {
       el.removeEventListener('wheel', handleWheel);
     };
-  }, [diagramId, doc.viewport, setDiagramViewport]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myPathKey, doc.viewport, setDiagramViewport]);
+
+  // ---------------------------------------------------------------------------------------------
+  // Coordinates: the world layer's measured scale includes Page zoom and any nested scaling
+  // ---------------------------------------------------------------------------------------------
+  const getWorldScale = (): number => {
+    const el = worldRef.current;
+    if (el && el.offsetWidth > 0) {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) return w / el.offsetWidth;
+    }
+    return vp.zoom || 1;
+  };
 
   const toWorldPoint = (clientX: number, clientY: number): Point => {
-    const rect = viewportRef.current?.getBoundingClientRect();
-    if (!rect) return { x: 40, y: 40 };
-    return {
-      x: (clientX - rect.left - vp.x) / (vp.zoom || 1),
-      y: (clientY - rect.top - vp.y) / (vp.zoom || 1),
-    };
+    const el = worldRef.current;
+    if (!el) return { x: 40, y: 40 };
+    const rect = el.getBoundingClientRect();
+    const scale = getWorldScale() || 1;
+    return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
+  };
+
+  const select = (nodeIds: string[], edgeIds: string[] = []) => {
+    setActiveDiagramSelection({
+      diagramPath,
+      nodeIds,
+      edgeIds,
+      editingItemId: null,
+      editingInitialValue: null,
+      editingEdgeId: null,
+    });
   };
 
   const commitInnerEdit = () => {
     if (!editingInnerId) return;
     if (isEditingMode) {
-      updateDiagramInnerNode(diagramId, editingInnerId, {
-        data: { label: editingDraft },
-      });
+      updateDiagramInnerNode(diagramPath, editingInnerId, { data: { label: editingDraft } });
     }
-    setEditingInnerId(null);
     if (selectionBelongsHere && activeDiagramSelection) {
       setActiveDiagramSelection({
         ...activeDiagramSelection,
@@ -520,6 +379,37 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     }
   };
 
+  const cancelInnerEdit = () => {
+    if (selectionBelongsHere && activeDiagramSelection) {
+      setActiveDiagramSelection({
+        ...activeDiagramSelection,
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+    }
+  };
+
+  const commitEdgeLabel = () => {
+    if (!editingEdgeId) return;
+    updateDiagramInnerEdge(diagramPath, editingEdgeId, { label: edgeDraft });
+    if (selectionBelongsHere && activeDiagramSelection) {
+      setActiveDiagramSelection({ ...activeDiagramSelection, editingEdgeId: null });
+    }
+  };
+
+  const beginEdit = (nodeId: string) => {
+    setActiveDiagramSelection({
+      diagramPath,
+      nodeIds: [nodeId],
+      edgeIds: [],
+      editingItemId: nodeId,
+      editingInitialValue: null,
+    });
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // Viewport mouse down: pan, create by tool, draw, marquee selection
+  // ---------------------------------------------------------------------------------------------
   const handleViewportMouseDown = (e: React.MouseEvent) => {
     const isMiddleOrRight = e.button === 1 || e.button === 2;
     const isLeftReadingPan = e.button === 0 && doc.mode === 'reading';
@@ -535,12 +425,13 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         origY: startVp.y,
         latestVp: startVp,
       };
+      const panScale = getWorldScale() / (vp.zoom || 1) || 1;
 
       const onMouseMove = (moveEvent: MouseEvent) => {
         const state = panStateRef.current;
         if (!state || !state.active) return;
-        const dx = moveEvent.clientX - state.startX;
-        const dy = moveEvent.clientY - state.startY;
+        const dx = (moveEvent.clientX - state.startX) / panScale;
+        const dy = (moveEvent.clientY - state.startY) / panScale;
         const nextVp: DiagramViewport = {
           ...state.latestVp,
           x: state.origX + dx,
@@ -557,7 +448,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         panStateRef.current = null;
         setLocalPanViewport(null);
         if (state && (state.latestVp.x !== startVp.x || state.latestVp.y !== startVp.y)) {
-          setDiagramViewport(diagramId, state.latestVp);
+          setDiagramViewport(diagramPath, state.latestVp);
         }
       };
 
@@ -566,44 +457,133 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       return;
     }
 
-    if (e.button === 0 && isEditingMode) {
-      e.stopPropagation();
-      if (CREATABLE_INNER_TOOLS.has(toolMode)) {
-        const worldPos = toWorldPoint(e.clientX, e.clientY);
-        const mappedType = toolMode === 'draw' ? 'freehand' : toolMode;
-        const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
-        addDiagramInnerNode(diagramId, {
-          type: mappedType as NeuroNode['type'],
-          position: worldPos,
-          data:
-            mappedType === 'shape'
-              ? { label: 'New Node', shapeType }
-              : mappedType === 'freehand'
-              ? {
-                  label: '',
-                  freehandPoints: [
-                    { x: 10, y: 50 },
-                    { x: 60, y: 20 },
-                    { x: 120, y: 60 },
-                  ],
-                }
-              : undefined,
-        });
+    if (e.button !== 0 || !isEditingMode) return;
+    e.stopPropagation();
+
+    // Commit any open label editor first (blur does it, but keep selection consistent)
+    if (CLICK_TO_CREATE_TOOLS.has(toolMode)) {
+      const worldPos = toWorldPoint(e.clientX, e.clientY);
+      const st = useProjectStore.getState();
+      const payload = buildToolCreationPayload(
+        toolMode,
+        { x: Math.round(worldPos.x), y: Math.round(worldPos.y) },
+        { isDark, shapeType: st.lastCreatedShapeType || 'rounded' }
+      );
+      if (payload) {
+        addDiagramInnerNode(diagramPath, payload);
         setToolMode('select');
+      }
+      return;
+    }
+
+    if (toolMode === 'draw') {
+      const origin = toWorldPoint(e.clientX, e.clientY);
+      let points: Array<[number, number, number]> = [[origin.x, origin.y, 0.5]];
+      setDrawPoints(points);
+      const onMove = (ev: MouseEvent) => {
+        const p = toWorldPoint(ev.clientX, ev.clientY);
+        points = [...points, [p.x, p.y, 0.5]];
+        setDrawPoints(points);
+      };
+      const onUp = () => {
+        window.removeEventListener('mousemove', onMove);
+        window.removeEventListener('mouseup', onUp);
+        setDrawPoints([]);
+        if (points.length > 1) {
+          let minX = Infinity;
+          let minY = Infinity;
+          let maxX = -Infinity;
+          let maxY = -Infinity;
+          for (const [x, y] of points) {
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x);
+            maxY = Math.max(maxY, y);
+          }
+          addDiagramInnerNode(diagramPath, {
+            type: 'freehand',
+            position: { x: minX, y: minY },
+            width: Math.max(20, maxX - minX),
+            height: Math.max(20, maxY - minY),
+            locked: false,
+            data: {
+              label: 'Freehand Stroke',
+              locked: false,
+              points,
+              color: '#6366f1',
+              strokeColor: '#6366f1',
+              strokeWidth: 6,
+            },
+          });
+        }
+      };
+      window.addEventListener('mousemove', onMove);
+      window.addEventListener('mouseup', onUp);
+      return;
+    }
+
+    // select / connect tool on the empty canvas: marquee (left-drag) or clear selection
+    setConnectorSourceId(null);
+    const isAdditive = e.shiftKey || e.metaKey || e.ctrlKey;
+    const startClient = { x: e.clientX, y: e.clientY };
+    const startWorld = toWorldPoint(e.clientX, e.clientY);
+    const baseNodeIds = isAdditive ? selectedNodeIds : [];
+    const baseEdgeIds = isAdditive ? selectedEdgeIds : [];
+    let dragged = false;
+    let latestRect: MarqueeRect | null = null;
+
+    const onMove = (ev: MouseEvent) => {
+      if (!dragged && Math.hypot(ev.clientX - startClient.x, ev.clientY - startClient.y) < 4) {
         return;
       }
-
-      setConnectorSourceId(null);
-      setActiveDiagramSelection({
-        diagramPath: [diagramId],
-        nodeIds: [],
-        edgeIds: [],
-        editingItemId: null,
-        editingInitialValue: null,
-      });
-    }
+      dragged = true;
+      latestRect = normalizeMarqueeRect(startWorld, toWorldPoint(ev.clientX, ev.clientY));
+      setMarquee(latestRect);
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setMarquee(null);
+      if (dragged && latestRect) {
+        const hit = selectInMarquee(doc.nodes, doc.edges, latestRect);
+        select(
+          Array.from(new Set([...baseNodeIds, ...hit.nodeIds])),
+          Array.from(new Set([...baseEdgeIds, ...hit.edgeIds]))
+        );
+      } else if (!isAdditive) {
+        select([], []);
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
   };
 
+  // OP-06: double-click on the empty canvas spawns the last created object type
+  const handleViewportDoubleClick = (e: React.MouseEvent) => {
+    if (!isEditingMode) return;
+    if (toolMode !== 'select' && toolMode !== 'connect') return;
+    const st = useProjectStore.getState();
+    // Only the Diagram that owns the interaction spawns: the focused one, a nested one, or the
+    // single Page-selected host. Otherwise the double-click belongs to the Page (e.g. Logical
+    // Group editing) and must keep bubbling to it.
+    const ownsInteraction =
+      st.focusedDiagramId === diagramPath[0] ||
+      diagramPath.length > 1 ||
+      (st.selectedNodeIds.length === 1 && st.selectedNodeIds[0] === diagramPath[0]);
+    if (!ownsInteraction) return;
+    e.stopPropagation();
+    const world = toWorldPoint(e.clientX, e.clientY);
+    const payload = buildLastCreatedTypePayload(st.lastCreatedNodeType || 'shape', world, {
+      isDark,
+      shapeType: st.lastCreatedShapeType || 'rounded',
+      diagramKind: st.lastCreatedDiagramKind || 'flowchart',
+    });
+    addDiagramInnerNode(diagramPath, payload);
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // Node interaction: connect tool, selection, drag
+  // ---------------------------------------------------------------------------------------------
   const handleInnerNodeMouseDown = (e: React.MouseEvent, innerNode: NeuroNode) => {
     if (!isEditingMode || e.button !== 0) return;
     e.stopPropagation();
@@ -612,7 +592,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       if (!connectorSourceId) {
         setConnectorSourceId(innerNode.id);
       } else if (connectorSourceId !== innerNode.id) {
-        addDiagramInnerEdge(diagramId, {
+        addDiagramInnerEdge(diagramPath, {
           source: connectorSourceId,
           target: innerNode.id,
           type: defaultEdgeRoutingType,
@@ -626,13 +606,11 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
 
     const gid = innerNode.groupId || innerNode.data?.groupId;
     const groupMembers = gid
-      ? doc.nodes
-          .filter((n) => (n.groupId || n.data?.groupId) === gid)
-          .map((n) => n.id)
+      ? doc.nodes.filter((n) => (n.groupId || n.data?.groupId) === gid).map((n) => n.id)
       : [innerNode.id];
 
     let nextSelectedIds: string[];
-    if (e.shiftKey) {
+    if (e.shiftKey || e.metaKey || e.ctrlKey) {
       const base = new Set(selectedNodeIdSet);
       if (base.has(innerNode.id)) {
         for (const m of groupMembers) base.delete(m);
@@ -647,11 +625,12 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     }
 
     setActiveDiagramSelection({
-      diagramPath: [diagramId],
+      diagramPath,
       nodeIds: nextSelectedIds,
       edgeIds: [],
       editingItemId: null,
       editingInitialValue: null,
+      editingEdgeId: null,
     });
 
     const movableIds = nextSelectedIds.filter((nid) => {
@@ -662,6 +641,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
+    const worldScale = getWorldScale() || 1;
     const origPositions = new Map<string, Point>();
     for (const nid of movableIds) {
       const n = doc.nodes.find((item) => item.id === nid);
@@ -682,14 +662,14 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     let moved = false;
 
     const onMove = (ev: MouseEvent) => {
-      const dx = (ev.clientX - startClientX) / (vp.zoom || 1);
-      const dy = (ev.clientY - startClientY) / (vp.zoom || 1);
-      if (!moved && Math.hypot(dx, dy) < 2) return;
+      const dx = (ev.clientX - startClientX) / worldScale;
+      const dy = (ev.clientY - startClientY) / worldScale;
+      if (!moved && Math.hypot(dx * worldScale, dy * worldScale) < 3) return;
       moved = true;
 
       let snapDx = dx;
       let snapDy = dy;
-      if (primaryOrig) {
+      if (primaryOrig && !(ev.metaKey || ev.ctrlKey)) {
         const snap = computeDragSnap(
           {
             id: innerNode.id,
@@ -704,6 +684,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         snapDx = snap.x - primaryOrig.x;
         snapDy = snap.y - primaryOrig.y;
         setInnerGuides(snap.guides);
+      } else {
+        setInnerGuides([]);
       }
 
       const nextOverrides: Record<string, Point> = {};
@@ -721,7 +703,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
       setInnerGuides([]);
       if (moved && latestOverrides) {
         moveDiagramInnerNodes(
-          diagramId,
+          diagramPath,
           Object.entries(latestOverrides).map(([id, position]) => ({ id, position }))
         );
       }
@@ -731,22 +713,362 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     window.addEventListener('mouseup', onUp);
   };
 
+  // ---------------------------------------------------------------------------------------------
+  // Resize (shared 8-direction handles) and Line endpoint / rotate handles
+  // ---------------------------------------------------------------------------------------------
+  const startResize = (e: React.MouseEvent, node: NeuroNode, dir: ResizeDirection) => {
+    if (!isEditingMode || e.button !== 0) return;
+    if (node.locked || node.data?.locked) return;
+    e.stopPropagation();
+    e.preventDefault();
+
+    const startX = e.clientX;
+    const startY = e.clientY;
+    const worldScale = getWorldScale() || 1;
+    const start = {
+      x: node.position.x,
+      y: node.position.y,
+      width: node.width ?? 160,
+      height: node.height ?? 60,
+    };
+    const isImage = node.type === 'image';
+    const isContainer = node.type === 'diagram' || node.type === 'mindmap';
+    const constraints = {
+      minWidth: isContainer ? 240 : 60,
+      minHeight: isContainer ? 160 : 32,
+      maxWidth: 2400,
+      maxHeight: 1800,
+    };
+    let latest: Bounds = start;
+
+    const compute = (ev: MouseEvent) =>
+      computeResizedBounds(
+        start,
+        dir,
+        (ev.clientX - startX) / worldScale,
+        (ev.clientY - startY) / worldScale,
+        { ...constraints, shiftKey: isImage ? !ev.shiftKey : ev.shiftKey }
+      );
+
+    const onMove = (ev: MouseEvent) => {
+      latest = compute(ev);
+      setBoundsOverrides({ [node.id]: latest });
+    };
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      latest = compute(ev);
+      setBoundsOverrides(null);
+      if (
+        latest.width !== start.width ||
+        latest.height !== start.height ||
+        latest.x !== start.x ||
+        latest.y !== start.y
+      ) {
+        updateDiagramInnerNode(diagramPath, node.id, {
+          position: { x: latest.x, y: latest.y },
+          width: latest.width,
+          height: latest.height,
+        });
+      }
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startLineEndpointDrag = (
+    e: React.MouseEvent,
+    node: NeuroNode,
+    endpoint: 'start' | 'end'
+  ) => {
+    if (e.button !== 0 || !isEditingMode) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const worldScale = getWorldScale() || 1;
+    const startW = node.width ?? 160;
+    const startH = node.height ?? 32;
+    const startRot = node.data?.rotation ?? 0;
+    const center = { x: node.position.x + startW / 2, y: node.position.y + startH / 2 };
+    const startX = e.clientX;
+    const startY = e.clientY;
+    let latest: Bounds | null = null;
+
+    const compute = (ev: MouseEvent): Bounds => {
+      const next = computeLineEndpointDrag({
+        center,
+        length: startW,
+        rotationDeg: startRot,
+        endpoint,
+        delta: { x: (ev.clientX - startX) / worldScale, y: (ev.clientY - startY) / worldScale },
+        shiftKey: ev.shiftKey,
+        minLength: 24,
+      });
+      return {
+        x: Math.round(next.center.x - next.length / 2),
+        y: Math.round(next.center.y - startH / 2),
+        width: Math.round(next.length),
+        height: startH,
+        rotation: ev.shiftKey ? startRot : Math.round(next.rotationDeg),
+      };
+    };
+    const onMove = (ev: MouseEvent) => {
+      latest = compute(ev);
+      setBoundsOverrides({ [node.id]: latest });
+    };
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      latest = compute(ev);
+      setBoundsOverrides(null);
+      updateDiagramInnerNode(diagramPath, node.id, {
+        position: { x: latest.x, y: latest.y },
+        width: latest.width,
+        height: latest.height,
+        data: { rotation: latest.rotation },
+      });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  const startLineRotateDrag = (e: React.MouseEvent, node: NeuroNode) => {
+    if (e.button !== 0 || !isEditingMode) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const nodeEl = (e.currentTarget as HTMLElement).closest('[data-diagram-inner-id]');
+    const rect = nodeEl?.getBoundingClientRect();
+    const cx = rect ? rect.left + rect.width / 2 : e.clientX;
+    const cy = rect ? rect.top + rect.height / 2 : e.clientY;
+    let latestRotation = node.data?.rotation ?? 0;
+    const onMove = (ev: MouseEvent) => {
+      const raw = (Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180) / Math.PI + 90;
+      latestRotation = snapLineRotationAngle(raw, ev.shiftKey);
+      setBoundsOverrides({
+        [node.id]: {
+          x: node.position.x,
+          y: node.position.y,
+          width: node.width ?? 160,
+          height: node.height ?? 32,
+          rotation: latestRotation,
+        },
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setBoundsOverrides(null);
+      updateDiagramInnerNode(diagramPath, node.id, { data: { rotation: latestRotation } });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // 4-edge `+` ConnectorHandles: click quick-adds a neighbor, drag connects to another object
+  // ---------------------------------------------------------------------------------------------
+  const startConnectorHandleDrag = (
+    e: React.MouseEvent,
+    node: NeuroNode,
+    direction: PlacementDirection
+  ) => {
+    if (!isEditingMode || e.button !== 0) return;
+    const w = node.width ?? 160;
+    const h = node.height ?? 60;
+    const from: Point =
+      direction === 'top'
+        ? { x: node.position.x + w / 2, y: node.position.y }
+        : direction === 'bottom'
+        ? { x: node.position.x + w / 2, y: node.position.y + h }
+        : direction === 'left'
+        ? { x: node.position.x, y: node.position.y + h / 2 }
+        : { x: node.position.x + w, y: node.position.y + h / 2 };
+    const startClient = { x: e.clientX, y: e.clientY };
+    let moved = false;
+
+    const onMove = (ev: MouseEvent) => {
+      if (!moved && Math.hypot(ev.clientX - startClient.x, ev.clientY - startClient.y) < 4) return;
+      moved = true;
+      setConnectPreview({ sourceId: node.id, from, to: toWorldPoint(ev.clientX, ev.clientY) });
+    };
+    const onUp = (ev: MouseEvent) => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      setConnectPreview(null);
+      const st = useProjectStore.getState();
+      const live = resolveDiagramByPath(st.nodes, diagramPath);
+      if (!live) return;
+      if (!moved) {
+        const plan = planDirectionalSpawn(
+          live.doc.nodes.find((n) => n.id === node.id) ?? node,
+          direction,
+          {
+            nodes: live.doc.nodes,
+            edges: live.doc.edges,
+            lastDirection: st.lastDirection || 'right',
+            defaultRouting: st.defaultEdgeRoutingType || 'smoothstep',
+          }
+        );
+        st.setLastDirection(direction);
+        st.addDiagramConnectedNode(diagramPath, plan.node, plan.edge);
+        return;
+      }
+      const hit = document
+        .elementFromPoint(ev.clientX, ev.clientY)
+        ?.closest('[data-diagram-inner-id]') as HTMLElement | null;
+      const targetId = hit?.getAttribute('data-diagram-inner-id');
+      if (!targetId || targetId === node.id || !viewportRef.current?.contains(hit)) return;
+      const target = live.doc.nodes.find((n) => n.id === targetId);
+      if (!target) return;
+      const world = toWorldPoint(ev.clientX, ev.clientY);
+      const tw = target.width ?? 160;
+      const th = target.height ?? 60;
+      const dTop = Math.abs(world.y - target.position.y);
+      const dBottom = Math.abs(world.y - (target.position.y + th));
+      const dLeft = Math.abs(world.x - target.position.x);
+      const dRight = Math.abs(world.x - (target.position.x + tw));
+      const nearest = Math.min(dTop, dBottom, dLeft, dRight);
+      const targetHandle: PlacementDirection =
+        nearest === dTop
+          ? 'top'
+          : nearest === dBottom
+          ? 'bottom'
+          : nearest === dLeft
+          ? 'left'
+          : 'right';
+      st.addDiagramInnerEdge(diagramPath, {
+        source: node.id,
+        target: targetId,
+        sourceHandle: direction,
+        targetHandle: targetHandle || OPPOSITE_HANDLE[direction],
+        type: st.defaultEdgeRoutingType || 'smoothstep',
+        data: { routingType: st.defaultEdgeRoutingType || 'smoothstep', arrowEnd: true },
+      });
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  };
+
+  // ---------------------------------------------------------------------------------------------
+  // Derived render data
+  // ---------------------------------------------------------------------------------------------
+  const liveNodes = useMemo(() => {
+    if (!dragOverrides && !boundsOverrides) return doc.nodes;
+    return doc.nodes.map((n) => {
+      const b = boundsOverrides?.[n.id];
+      if (b) {
+        return {
+          ...n,
+          position: { x: b.x, y: b.y },
+          width: b.width,
+          height: b.height,
+          data: b.rotation !== undefined ? { ...n.data, rotation: b.rotation } : n.data,
+        };
+      }
+      const p = dragOverrides?.[n.id];
+      return p ? { ...n, position: p } : n;
+    });
+  }, [doc.nodes, dragOverrides, boundsOverrides]);
+
+  const layerEdges = useMemo(
+    () =>
+      doc.edges.map((edge) => ({
+        ...edge,
+        data: { ...edge.data, edgeKind: 'connector' as const },
+      })),
+    [doc.edges]
+  );
+
+  const nodeBarScope = useMemo(
+    () =>
+      buildDiagramNodeBarScope(
+        diagramPath,
+        { ...doc, nodes: liveNodes },
+        selectedNodeIds,
+        getWorldScale()
+      ),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [myPathKey, doc, liveNodes, selectedNodeIds, vp.zoom]
+  );
+  const edgeBarScope = useMemo(
+    () => buildDiagramEdgeBarScope(diagramPath, doc, isDark),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [myPathKey, doc, isDark]
+  );
+
+  const primarySelectedId = selectedNodeIds.find((id) => liveNodes.some((n) => n.id === id));
+  const primaryEdgeId =
+    selectedNodeIds.length === 0 ? selectedEdgeIds.find((id) => doc.edges.some((e) => e.id === id)) : undefined;
+  const barBelow = (() => {
+    const n = liveNodes.find((x) => x.id === primarySelectedId);
+    if (!n) return false;
+    return n.position.y * (vp.zoom || 1) + vp.y < 64;
+  })();
+
+  const edgeLabelAnchor = (edgeId: string | null | undefined): Point | null => {
+    if (!edgeId) return null;
+    const edge = layerEdges.find((e) => e.id === edgeId);
+    const src = liveNodes.find((n) => n.id === edge?.source);
+    const tgt = liveNodes.find((n) => n.id === edge?.target);
+    if (!edge || !src || !tgt) return null;
+    const geom = buildMindMapEdgePath(
+      src,
+      tgt,
+      edge.data?.routingType,
+      {
+        isBranch: false,
+        sourceHandle: edge.sourceHandle,
+        targetHandle: edge.targetHandle,
+        strokeWidth: edge.data?.strokeWidth ?? 2,
+      },
+      liveNodes,
+      { ...edge.data, label: edge.label }
+    );
+    return { x: geom.labelX, y: geom.labelY };
+  };
+
+  const hasFab =
+    isEditingMode &&
+    !suspended &&
+    ((primarySelectedId && !editingInnerId) || (primaryEdgeId && !editingEdgeId));
+  const edgeBarAnchor = hasFab && primaryEdgeId ? edgeLabelAnchor(primaryEdgeId) : null;
+  const edgeInputAnchor = editingEdgeId ? edgeLabelAnchor(editingEdgeId) : null;
+
+  const drawOutline = useMemo(
+    () =>
+      drawPoints.length > 1
+        ? getSvgPathFromStroke(
+            getStroke(drawPoints, {
+              size: 6,
+              thinning: 0.5,
+              smoothing: 0.5,
+              streamline: 0.5,
+              simulatePressure: true,
+            })
+          )
+        : '',
+    [drawPoints]
+  );
+
+  const cursorClass =
+    doc.mode === 'reading'
+      ? 'cursor-grab active:cursor-grabbing'
+      : CLICK_TO_CREATE_TOOLS.has(toolMode) || toolMode === 'connect' || toolMode === 'draw'
+      ? 'cursor-crosshair'
+      : 'cursor-default';
+
   return (
     <div
       ref={viewportRef}
       data-diagram-viewport="true"
+      data-diagram-path={myPathKey}
       onMouseDown={handleViewportMouseDown}
+      onDoubleClick={handleViewportDoubleClick}
       onContextMenu={(e) => e.preventDefault()}
       style={{ width: frameWidth, height: frameHeight }}
-      className={`nodrag nopan relative w-full h-full overflow-hidden select-none ${
-        doc.mode === 'reading'
-          ? 'cursor-grab active:cursor-grabbing'
-          : CREATABLE_INNER_TOOLS.has(toolMode) || toolMode === 'connect'
-          ? 'cursor-crosshair'
-          : 'cursor-default'
-      }`}
+      className={`nodrag nopan relative w-full h-full overflow-hidden select-none ${cursorClass}`}
     >
       <div
+        ref={worldRef}
         data-diagram-world="true"
         style={{
           transform: `translate(${vp.x}px, ${vp.y}px) scale(${vp.zoom})`,
@@ -754,63 +1076,41 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         }}
         className="absolute top-0 left-0 w-full h-full"
       >
-        {(doc.edges.length > 0 || innerGuides.length > 0) && (
+        {/* Connector layer: the same Page-geometry renderer used for MindMap connectors */}
+        <MindMapEdgeSvgLayer
+          nodes={liveNodes}
+          edges={layerEdges as NeuroEdge[]}
+          selectedEdgeIds={selectedEdgeIdSet}
+          isDark={isDark}
+          isReading={!isEditingMode}
+          worldScale={vp.zoom || 1}
+          onSelectEdge={(edge, ev) => {
+            if (!isEditingMode) return;
+            if (ev.shiftKey || ev.metaKey || ev.ctrlKey) {
+              const next = selectedEdgeIdSet.has(edge.id)
+                ? selectedEdgeIds.filter((id) => id !== edge.id)
+                : [...selectedEdgeIds, edge.id];
+              select([], next);
+            } else {
+              select([], [edge.id]);
+            }
+          }}
+          onDoubleClickEdge={(edge) => {
+            if (!isEditingMode) return;
+            useProjectStore.getState().beginConnectorLabelEdit(diagramPath, edge.id);
+          }}
+          onUpdateEdge={(edgeId, patch) => {
+            if (!isEditingMode) return;
+            updateDiagramInnerEdge(diagramPath, edgeId, patch);
+          }}
+        />
+
+        {(innerGuides.length > 0 || connectPreview) && (
           <svg
             className="absolute top-0 left-0 overflow-visible pointer-events-none"
             width={1}
             height={1}
           >
-            <defs>
-              <marker
-                id={`diagram-arrow-${diagramId}`}
-                viewBox="0 0 10 10"
-                refX="8"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill={isDark ? '#818cf8' : '#4f46e5'} />
-              </marker>
-            </defs>
-            {doc.edges.map((edge: NeuroEdge) => {
-              const srcRaw = doc.nodes.find((n) => n.id === edge.source);
-              const tgtRaw = doc.nodes.find((n) => n.id === edge.target);
-              if (!srcRaw || !tgtRaw) return null;
-              const src = dragOverrides?.[srcRaw.id]
-                ? { ...srcRaw, position: dragOverrides[srcRaw.id] }
-                : srcRaw;
-              const tgt = dragOverrides?.[tgtRaw.id]
-                ? { ...tgtRaw, position: dragOverrides[tgtRaw.id] }
-                : tgtRaw;
-              const { d } = computeInnerEdgeSvgPath(
-                src,
-                tgt,
-                edge.data?.routingType || doc.connectorRouting
-              );
-              const isEdgeSelected = selectedEdgeIdSet.has(edge.id);
-              return (
-                <path
-                  key={edge.id}
-                  d={d}
-                  fill="none"
-                  stroke={isEdgeSelected ? '#06b6d4' : isDark ? '#818cf8' : '#4f46e5'}
-                  strokeWidth={isEdgeSelected ? 2.5 : 1.75}
-                  markerEnd={`url(#diagram-arrow-${diagramId})`}
-                  className={isEditingMode ? 'pointer-events-auto cursor-pointer' : ''}
-                  onMouseDown={(e) => {
-                    if (!isEditingMode) return;
-                    e.stopPropagation();
-                    setActiveDiagramSelection({
-                      diagramPath: [diagramId],
-                      nodeIds: [],
-                      edgeIds: [edge.id],
-                      editingItemId: null,
-                    });
-                  }}
-                />
-              );
-            })}
             {innerGuides.map((g, idx) =>
               g.orientation === 'vertical' ? (
                 <line
@@ -836,153 +1136,277 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                 />
               )
             )}
+            {connectPreview && (
+              <line
+                data-testid="diagram-connect-preview"
+                x1={connectPreview.from.x}
+                y1={connectPreview.from.y}
+                x2={connectPreview.to.x}
+                y2={connectPreview.to.y}
+                stroke="#06b6d4"
+                strokeWidth={2}
+                strokeDasharray="6 4"
+              />
+            )}
           </svg>
         )}
 
-        {doc.nodes.map((innerNode) => {
-          const pos = dragOverrides?.[innerNode.id] ?? innerNode.position;
+        {liveNodes.map((innerNode) => {
           const w = innerNode.width ?? 160;
           const h = innerNode.height ?? 60;
           const isSelected = selectedNodeIdSet.has(innerNode.id);
           const isOutOfScopeHighlighted = pendingOutOfScopeSet.has(innerNode.id);
           const isLocked = Boolean(innerNode.locked || innerNode.data?.locked);
           const isEditingThis = editingInnerId === innerNode.id;
-          const isText = innerNode.type === 'text';
-          const isFrame = innerNode.type === 'frame';
-          const isLine = innerNode.type === 'line';
-          const isFreehand = innerNode.type === 'freehand';
-          const bg =
-            innerNode.data?.backgroundColor &&
-            innerNode.data.backgroundColor !== 'transparent'
-              ? innerNode.data.backgroundColor
-              : isText || isLine || isFreehand
-              ? 'transparent'
-              : isFrame
-              ? isDark
-                ? 'rgba(15, 23, 42, 0.35)'
-                : 'rgba(248, 250, 252, 0.7)'
-              : isDark
-              ? '#1e293b'
-              : '#ffffff';
-          const border =
-            innerNode.data?.borderColor &&
-            innerNode.data.borderColor !== 'transparent'
-              ? innerNode.data.borderColor
-              : isText || isLine || isFreehand
-              ? 'transparent'
-              : isDark
-              ? '#475569'
-              : '#94a3b8';
-          const textColor =
-            innerNode.data?.color || (isDark ? '#f8fafc' : '#0f172a');
-          const shapeType = innerNode.data?.shapeType || 'rounded';
+          const type = innerNode.type;
+          const isContainer = type === 'diagram' || type === 'mindmap';
+          const isLine = type === 'line';
+          const isFreehand = type === 'freehand';
+          const isPrimary = primarySelectedId === innerNode.id;
+          const labelEditor = {
+            isEditing: isEditingThis,
+            draft: editingDraft,
+            onDraftChange: setEditingDraft,
+            onCommit: commitInnerEdit,
+            onCancel: cancelInnerEdit,
+            inputRef: editInputRef,
+          };
 
           return (
             <div
               key={innerNode.id}
               data-testid={`diagram-inner-node-${innerNode.id}`}
               data-out-of-scope-highlight={isOutOfScopeHighlighted ? 'true' : undefined}
+              data-diagram-inner-id={innerNode.id}
+              data-inner-type={type}
               onMouseDown={(e) => handleInnerNodeMouseDown(e, innerNode)}
               onDoubleClick={(e) => {
-                if (!isEditingMode || isLocked) return;
+                if (!isEditingMode) return;
                 e.stopPropagation();
-                if (
-                  innerNode.type !== 'diagram' &&
-                  innerNode.type !== 'mindmap' &&
-                  innerNode.type !== 'image' &&
-                  innerNode.type !== 'line'
-                ) {
-                  setEditingInnerId(innerNode.id);
-                  setEditingDraft(innerNode.data?.label || '');
-                }
+                if (isLocked) return;
+                if (TEXT_EDITABLE_TYPES.has(type)) beginEdit(innerNode.id);
               }}
               style={{
                 position: 'absolute',
-                left: pos.x,
-                top: pos.y,
+                left: innerNode.position.x,
+                top: innerNode.position.y,
                 width: w,
                 height: h,
-                backgroundColor: bg,
-                borderColor: isOutOfScopeHighlighted
-                  ? '#f59e0b'
-                  : isSelected
-                  ? '#06b6d4'
-                  : border,
-                borderWidth: isOutOfScopeHighlighted || isSelected ? 2 : innerNode.data?.borderWidth ?? (isText || isLine || isFreehand ? 0 : 1.5),
-                borderStyle: isFrame ? 'dashed' : 'solid',
-                color: textColor,
-                borderRadius:
-                  shapeType === 'circle' || shapeType === 'pill'
-                    ? '9999px'
-                    : shapeType === 'rectangle'
-                    ? '2px'
-                    : '8px',
+                zIndex: innerNode.zIndex ?? (type === 'frame' ? 0 : 1),
               }}
-              className={`flex items-center justify-center px-2 text-xs font-medium ${
-                isEditingMode
-                  ? 'pointer-events-auto cursor-pointer'
-                  : 'pointer-events-none'
+              className={`group group/dgnode ${
+                isEditingMode ? 'pointer-events-auto' : 'pointer-events-none'
               } ${
                 isOutOfScopeHighlighted
-                  ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/30 animate-pulse'
-                  : isSelected
-                  ? 'ring-2 ring-cyan-400/60 shadow-md'
-                  : 'shadow-sm'
-              } ${
-                connectorSourceId === innerNode.id ? 'ring-2 ring-indigo-500' : ''
-              }`}
+                  ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/30 animate-pulse rounded-lg'
+                  : isSelected && !isContainer && !isLine
+                  ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)] rounded-lg'
+                  : ''
+              } ${connectorSourceId === innerNode.id ? 'ring-2 ring-emerald-400 rounded-lg' : ''}`}
             >
-              {isLine ? (
-                <div
-                  className="w-full h-0.5"
-                  style={{ backgroundColor: border !== 'transparent' ? border : '#64748b' }}
+              {type === 'shape' || !type ? (
+                <InnerShapeBody node={innerNode} width={w} height={h} isDark={isDark} {...labelEditor} />
+              ) : type === 'text' ? (
+                <InnerTextBody node={innerNode} width={w} height={h} isDark={isDark} {...labelEditor} />
+              ) : type === 'frame' ? (
+                <InnerFrameBody node={innerNode} width={w} height={h} isDark={isDark} {...labelEditor} />
+              ) : isLine ? (
+                <InnerLineBody
+                  node={innerNode}
+                  width={w}
+                  height={h}
+                  isSelected={isSelected && selectedNodeIds.length <= 1}
+                  disabled={isLocked || !isEditingMode}
+                  onEndpointMouseDown={(e, endpoint) => startLineEndpointDrag(e, innerNode, endpoint)}
+                  onRotateMouseDown={(e) => startLineRotateDrag(e, innerNode)}
+                />
+              ) : type === 'image' ? (
+                <div className="absolute inset-0">
+                  <MindMapInnerImageContent
+                    node={innerNode}
+                    isDark={isDark}
+                    isReading={!isEditingMode}
+                    projectId={projectId}
+                    onUpdateImageData={(patch, dims) =>
+                      updateDiagramInnerNode(diagramPath, innerNode.id, {
+                        ...(dims ? { width: dims.width, height: dims.height } : {}),
+                        data: patch,
+                      })
+                    }
+                  />
+                </div>
+              ) : type === 'diagram' ? (
+                <DiagramContainerBox
+                  node={innerNode}
+                  diagramPath={[...diagramPath, innerNode.id]}
+                  parentPath={diagramPath}
+                  isOuterSelected={isSelected}
+                  isDark={isDark}
+                  onResizeMouseDown={(e, dir) => startResize(e, innerNode, dir)}
+                />
+              ) : type === 'mindmap' ? (
+                <MindMapContainerBox
+                  node={innerNode}
+                  mindmapPath={[...diagramPath, innerNode.id]}
+                  isOuterSelected={isSelected}
+                  isDark={isDark}
+                  onResizeMouseDown={(e, dir) => startResize(e, innerNode, dir)}
+                  onSelectSelf={() => select([innerNode.id])}
                 />
               ) : isFreehand ? (
-                <svg className="w-full h-full overflow-visible" viewBox={`0 0 ${w} ${h}`}>
-                  <polyline
-                    fill="none"
-                    stroke={textColor}
-                    strokeWidth={2}
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={(innerNode.data?.freehandPoints || [
-                      { x: 10, y: h * 0.6 },
-                      { x: w * 0.5, y: h * 0.25 },
-                      { x: w - 10, y: h * 0.6 },
-                    ])
-                      .map((p) => `${p.x},${p.y}`)
-                      .join(' ')}
-                  />
-                </svg>
-              ) : isEditingThis ? (
-                <input
-                  ref={editInputRef}
-                  value={editingDraft}
-                  onMouseDown={(e) => e.stopPropagation()}
-                  onChange={(e) => setEditingDraft(e.target.value)}
-                  onBlur={commitInnerEdit}
-                  onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === 'Enter') commitInnerEdit();
-                    if (e.key === 'Escape') setEditingInnerId(null);
-                  }}
-                  className={`w-full text-center text-xs px-1 py-0.5 rounded border outline-none ${
-                    isDark
-                      ? 'bg-slate-950 border-cyan-500 text-white'
-                      : 'bg-white border-cyan-500 text-slate-900'
-                  }`}
-                />
+                <FreehandBody node={innerNode} />
               ) : (
-                <span className="truncate">{innerNode.data?.label || ''}</span>
+                <div className="absolute inset-0 flex items-center justify-center text-xs">
+                  {innerNode.data?.label}
+                </div>
               )}
-              {isLocked && (
-                <Lock className="w-2.5 h-2.5 text-amber-500 absolute top-1 right-1" />
+
+              {/* Shared 8-direction Resize handles + 4-edge `+` ConnectorHandles (Page parity) */}
+              {isEditingMode && !isContainer && !isLine && !isFreehand && (
+                <ResizeHandles
+                  isSelected={isSelected}
+                  testIdPrefix="diagram-inner"
+                  onResizeMouseDown={(e, dir) => startResize(e, innerNode, dir)}
+                  disabled={isLocked}
+                  hoverGroupClassName="group-hover/dgnode:opacity-100"
+                />
+              )}
+              {isEditingMode && !isContainer && !isFreehand && !isLine && type !== 'frame' && !isLocked && (
+                <InnerConnectorHandles
+                  nodeId={innerNode.id}
+                  onConnectDragStart={(e, dir) => startConnectorHandleDrag(e, innerNode, dir)}
+                />
+              )}
+              {isEditingMode && type === 'frame' && !isLocked && (
+                <InnerConnectorHandles
+                  nodeId={innerNode.id}
+                  onConnectDragStart={(e, dir) => startConnectorHandleDrag(e, innerNode, dir)}
+                />
+              )}
+
+              {isLocked && <Lock className="w-2.5 h-2.5 text-amber-500 absolute top-1 right-1 z-20" />}
+
+              {/* Floating Action Bar directly above the selected inner object (below it when
+                  there is no room above), identical to the Page bar */}
+              {hasFab && isPrimary && (
+                <div data-testid={`diagram-inner-floating-bar-${diagramId}`}>
+                  <NodeFloatingActionBar
+                    nodeId={innerNode.id}
+                    nodeIds={selectedNodeIds}
+                    scope={nodeBarScope}
+                    placement={barBelow ? 'below' : 'above'}
+                  />
+                </div>
               )}
             </div>
           );
         })}
+
+        {hasFab && edgeBarAnchor && primaryEdgeId && (
+          <div
+            data-testid={`diagram-inner-floating-bar-${diagramId}`}
+            className="absolute z-40"
+            style={{
+              left: edgeBarAnchor.x,
+              top: edgeBarAnchor.y - 56,
+              transform: 'translateX(-50%)',
+            }}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <ScopedEdgeFloatingActionBar scope={edgeBarScope} edgeIds={selectedEdgeIds} />
+          </div>
+        )}
+
+        {editingEdgeId && edgeInputAnchor && (
+          <input
+            ref={edgeInputRef}
+            data-testid="diagram-edge-label-input"
+            value={edgeDraft}
+            onMouseDown={(e) => e.stopPropagation()}
+            onDoubleClick={(e) => e.stopPropagation()}
+            onChange={(e) => setEdgeDraft(e.target.value)}
+            onBlur={commitEdgeLabel}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.nativeEvent.isComposing) return;
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commitEdgeLabel();
+              } else if (e.key === 'Escape') {
+                e.preventDefault();
+                e.nativeEvent.stopImmediatePropagation?.();
+                if (selectionBelongsHere && activeDiagramSelection) {
+                  setActiveDiagramSelection({ ...activeDiagramSelection, editingEdgeId: null });
+                }
+              }
+            }}
+            className={`absolute z-40 w-28 text-center text-xs px-1 py-0.5 rounded border outline-none ${
+              isDark
+                ? 'bg-slate-950 border-cyan-500 text-white'
+                : 'bg-white border-cyan-500 text-slate-900'
+            }`}
+            style={{
+              left: edgeInputAnchor.x,
+              top: edgeInputAnchor.y,
+              transform: 'translate(-50%, -50%)',
+            }}
+          />
+        )}
+
+        {marquee && (
+          <div
+            data-testid="diagram-marquee"
+            className="absolute pointer-events-none border border-cyan-400 bg-cyan-400/10 z-30"
+            style={{
+              left: marquee.minX,
+              top: marquee.minY,
+              width: marquee.maxX - marquee.minX,
+              height: marquee.maxY - marquee.minY,
+            }}
+          />
+        )}
+
+        {drawOutline && (
+          <svg
+            className="absolute top-0 left-0 overflow-visible pointer-events-none"
+            width={1}
+            height={1}
+          >
+            <path d={drawOutline} fill="#6366f1" opacity={0.9} />
+          </svg>
+        )}
       </div>
     </div>
+  );
+};
+
+/** Freehand stroke: perfect-freehand outline of the stored points, following the node position. */
+const FreehandBody: React.FC<{ node: NeuroNode }> = ({ node }) => {
+  const pts = (node.data?.points || []) as Array<[number, number, number?]>;
+  if (pts.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  for (const [x, y] of pts) {
+    minX = Math.min(minX, x);
+    minY = Math.min(minY, y);
+  }
+  const size = node.data?.strokeWidth || 6;
+  const outline = getSvgPathFromStroke(
+    getStroke(pts as unknown as number[][], {
+      size,
+      thinning: 0.5,
+      smoothing: 0.5,
+      streamline: 0.5,
+      simulatePressure: true,
+    })
+  );
+  const color = node.data?.color || node.data?.strokeColor || '#6366f1';
+  return (
+    <svg className="absolute overflow-visible pointer-events-none" width={1} height={1}>
+      <g transform={`translate(${node.position.x - minX - node.position.x}, ${node.position.y - minY - node.position.y})`}>
+        <path d={outline} fill={color} opacity={0.9} />
+      </g>
+    </svg>
   );
 };
 
@@ -992,6 +1416,10 @@ export interface DiagramContainerBoxProps {
   isDark: boolean;
   onResizeMouseDown: (e: React.MouseEvent, dir: ResizeDirection) => void;
   showPageActionBar?: boolean;
+  /** Full Diagram path. Defaults to `[node.id]` (a Diagram placed directly on the Page). */
+  diagramPath?: string[];
+  /** Set when this Diagram is hosted inside another Diagram (its host's path). */
+  parentPath?: string[];
 }
 
 export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
@@ -1000,8 +1428,13 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
   isDark,
   onResizeMouseDown,
   showPageActionBar = false,
+  diagramPath: diagramPathProp,
+  parentPath,
 }) => {
   const id = node.id;
+  const diagramPath = diagramPathProp ?? [id];
+  const isNested = Boolean(parentPath);
+  const isFocusedElsewhere = useProjectStore((s) => s.focusedDiagramId === diagramPath[0]);
   const data = node.data || ({} as NeuroNodeData);
   const doc: DiagramDocument = data.diagram || createDefaultDiagramDocument();
 
@@ -1010,38 +1443,33 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
   const setFocusedDiagramId = useProjectStore((s) => s.setFocusedDiagramId);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
   const setActiveDiagramSelection = useProjectStore((s) => s.setActiveDiagramSelection);
+  const updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const updateDiagramInnerNode = useProjectStore((s) => s.updateDiagramInnerNode);
+  const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
+  const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
+  const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const storeActiveDiagramSelection = useProjectStore((s) => s.activeDiagramSelection);
   const activeDiagramSelection =
     typeof window === 'undefined'
       ? useProjectStore.getState().activeDiagramSelection
       : storeActiveDiagramSelection;
-  const updateNodeData = useProjectStore((s) => s.updateNodeData);
-  const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
-  const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
-  const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(
-    data.title || data.label || 'Untitled Diagram'
-  );
+  const [titleDraft, setTitleDraft] = useState(data.title || data.label || 'Untitled Diagram');
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const editingActive = isEditingTitle || isEditingStore;
 
   const selectionBelongsHere = Boolean(
-    activeDiagramSelection &&
-      activeDiagramSelection.diagramPath[activeDiagramSelection.diagramPath.length - 1] ===
-        id
+    activeDiagramSelection && pathKey(activeDiagramSelection.diagramPath) === pathKey(diagramPath)
   );
-  const innerSelectedNodeIds = selectionBelongsHere
-    ? activeDiagramSelection?.nodeIds || []
-    : [];
-  const innerSelectedEdgeIds = selectionBelongsHere
-    ? activeDiagramSelection?.edgeIds || []
-    : [];
   const hasInnerSelection =
     doc.mode !== 'reading' &&
-    (innerSelectedNodeIds.length > 0 || innerSelectedEdgeIds.length > 0);
+    selectionBelongsHere &&
+    Boolean(
+      (activeDiagramSelection?.nodeIds.length ?? 0) > 0 ||
+        (activeDiagramSelection?.edgeIds.length ?? 0) > 0
+    );
 
   useEffect(() => {
     if (!editingActive) {
@@ -1060,10 +1488,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
   const H = node.height ?? node.measured?.height ?? 340;
   const viewportHeight = Math.max(80, H - HEADER_HEIGHT);
 
-  const surface = resolveDiagramContainerSurfaceStyle(
-    data,
-    isDark ? 'dark' : 'light'
-  );
+  const surface = resolveDiagramContainerSurfaceStyle(data, isDark ? 'dark' : 'light');
   const resolvedTitleStyle = resolveNodeStyle(data, {
     fontSize: 12,
     textAlign: 'left',
@@ -1079,10 +1504,24 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
     if (isEditingStore) {
       setEditingNodeId(null);
     }
-    updateNodeData(id, { title: trimmed, label: trimmed });
+    if (parentPath) {
+      updateDiagramInnerNode(parentPath, id, { data: { title: trimmed, label: trimmed } });
+    } else {
+      updateNodeData(id, { title: trimmed, label: trimmed });
+    }
   };
 
   const handleHeaderMouseDown = () => {
+    if (parentPath) {
+      setActiveDiagramSelection({
+        diagramPath: parentPath,
+        nodeIds: [id],
+        edgeIds: [],
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+      return;
+    }
     setActiveDiagramSelection(null);
     if (useProjectStore.getState().selectionFilter.diagram ?? true) {
       setSelectedNodes([id]);
@@ -1091,12 +1530,12 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
   const handleFitView = (e: React.MouseEvent) => {
     e.stopPropagation();
-    fitDiagramViewport(id, W, viewportHeight);
+    fitDiagramViewport(diagramPath, W, viewportHeight);
   };
 
   const handleToggleMode = (e: React.MouseEvent) => {
     e.stopPropagation();
-    setDiagramMode(id, doc.mode === 'reading' ? 'editing' : 'reading');
+    setDiagramMode(diagramPath, doc.mode === 'reading' ? 'editing' : 'reading');
   };
 
   const handleEnterFocus = (e: React.MouseEvent) => {
@@ -1117,9 +1556,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
         ...(isOuterSelected || surface.hasCustomBorder
           ? { borderColor: isOuterSelected ? '#06b6d4' : surface.borderColor }
           : {}),
-        borderWidth: isOuterSelected
-          ? Math.max(1.5, surface.borderWidth)
-          : surface.borderWidth,
+        borderWidth: isOuterSelected ? Math.max(1.5, surface.borderWidth) : surface.borderWidth,
         borderStyle: surface.borderStyle,
         opacity: data.opacity ?? data.style?.opacity ?? 1,
       }}
@@ -1133,25 +1570,16 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
     >
       <ResizeHandles
         isSelected={isOuterSelected}
-        testIdPrefix="diagram"
+        testIdPrefix={isNested ? 'diagram-nested' : 'diagram'}
         onResizeMouseDown={onResizeMouseDown}
         disabled={isLocked}
       />
 
       {showPageActionBar &&
+        !isNested &&
         isOuterSelected &&
         selectedNodeCount <= 1 &&
         !hasInnerSelection && <NodeFloatingActionBar nodeId={id} />}
-
-      {hasInnerSelection && (
-        <DiagramInnerFloatingActionBar
-          diagramId={id}
-          doc={doc}
-          selectedNodeIds={innerSelectedNodeIds}
-          selectedEdgeIds={innerSelectedEdgeIds}
-          isDark={isDark}
-        />
-      )}
 
       <div
         data-testid={`diagram-header-${id}`}
@@ -1228,7 +1656,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
         <div className="nodrag nopan flex items-center gap-1 shrink-0">
           <DiagramAutoLayoutControls
-            diagramPath={[id]}
+            diagramPath={diagramPath}
             doc={doc}
             isDark={isDark}
             variant="page"
@@ -1265,7 +1693,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
           </button>
 
           <DiagramMermaidControls
-            diagramPath={[id]}
+            diagramPath={diagramPath}
             doc={doc}
             isDark={isDark}
             variant="page"
@@ -1285,30 +1713,33 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
             <Scan className="w-3 h-3" />
           </button>
 
-          <button
-            type="button"
-            onClick={handleEnterFocus}
-            data-testid={`diagram-focus-${id}`}
-            title="Focus Editing"
-            className={`p-1 rounded cursor-pointer transition ${
-              isDark
-                ? 'hover:bg-indigo-500/25 text-indigo-400'
-                : 'hover:bg-indigo-100 text-indigo-600'
-            }`}
-          >
-            <Maximize2 className="w-3 h-3" />
-          </button>
+          {!isNested && (
+            <button
+              type="button"
+              onClick={handleEnterFocus}
+              data-testid={`diagram-focus-${id}`}
+              title="Focus Editing"
+              className={`p-1 rounded cursor-pointer transition ${
+                isDark
+                  ? 'hover:bg-indigo-500/25 text-indigo-400'
+                  : 'hover:bg-indigo-100 text-indigo-600'
+              }`}
+            >
+              <Maximize2 className="w-3 h-3" />
+            </button>
+          )}
         </div>
       </div>
 
       <div className="nodrag nopan flex-1 min-h-0 overflow-hidden rounded-b-2xl flex flex-row">
         <div className="flex-1 min-w-0 min-h-0 h-full">
           <DiagramViewportCanvas
-            diagramId={id}
+            diagramPath={diagramPath}
             doc={doc}
             frameWidth={doc.mermaidPanelOpen ? Math.max(160, W - 280) : W}
             frameHeight={viewportHeight}
             isDark={isDark}
+            suspended={isFocusedElsewhere}
           />
         </div>
         {doc.mermaidPanelOpen && (

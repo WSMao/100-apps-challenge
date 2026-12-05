@@ -381,12 +381,27 @@ export function resolveMindMapByPath(
 ): ResolvedMindMapPath | null {
   if (!Array.isArray(mindmapPath) || mindmapPath.length === 0) return null;
   const rootPageNode = nodes[mindmapPath[0]];
-  if (!rootPageNode || rootPageNode.type !== 'mindmap' || !rootPageNode.data?.mindmap) {
+  if (!rootPageNode) return null;
+
+  // A MindMap hosted inside a Diagram: the path first descends through Diagram documents
+  // (`[diagramId, ...nestedDiagramIds, mindmapId, ...nestedMindMapIds]`). The MindMap itself
+  // keeps using its own interaction layer; only its location is resolved here.
+  let startNode: NeuroNode = rootPageNode;
+  let start = 1;
+  while (startNode.type === 'diagram' && start < mindmapPath.length) {
+    const hosted: NeuroNode | undefined = startNode.data?.diagram?.nodes.find(
+      (n) => n.id === mindmapPath[start]
+    );
+    if (!hosted) return null;
+    startNode = hosted;
+    start += 1;
+  }
+  if (startNode.type !== 'mindmap' || !startNode.data?.mindmap) {
     return null;
   }
-  let currentNode: NeuroNode = rootPageNode;
-  let currentDoc: MindMapDocument = rootPageNode.data.mindmap;
-  for (let i = 1; i < mindmapPath.length; i++) {
+  let currentNode: NeuroNode = startNode;
+  let currentDoc: MindMapDocument = startNode.data.mindmap;
+  for (let i = start; i < mindmapPath.length; i++) {
     const child = currentDoc.nodes.find((n) => n.id === mindmapPath[i]);
     if (!child || child.type !== 'mindmap' || !child.data?.mindmap) {
       return null;

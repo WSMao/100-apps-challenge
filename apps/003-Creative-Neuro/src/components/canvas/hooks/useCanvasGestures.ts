@@ -12,10 +12,7 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ToolMode, Point } from '../../../types/index.ts';
-import {
-  createStandaloneMindMapPayload,
-  createStandaloneDiagramPayload,
-} from '../../../engine/index.ts';
+import { buildToolCreationPayload } from '../../../engine/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface ContextMenuState {
@@ -271,96 +268,13 @@ export function useCanvasGestures({
         y: event.clientY,
       });
 
-      if (toolMode === 'mindmap') {
-        addNode(createStandaloneMindMapPayload(position, isDark));
-        setToolMode('select');
-      } else if (toolMode === 'line') {
-        addNode({
-          type: 'line',
-          position,
-          width: 160,
-          height: 32,
-          locked: false,
-          data: {
-            label: '',
-            locked: false,
-            backgroundColor: 'transparent',
-            borderColor: isDark ? '#475569' : '#94a3b8',
-            borderWidth: 2,
-            rotation: 0,
-            arrowStart: false,
-            arrowEnd: false,
-            arrowSize: 10,
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'shape') {
-        const shapeType = useProjectStore.getState().lastCreatedShapeType || 'rounded';
-        const w = shapeType === 'diamond' ? 150 : 160;
-        const h = shapeType === 'diamond' ? 90 : 60;
-        addNode({
-          type: 'shape',
-          position,
-          width: w,
-          height: h,
-          locked: false,
-          data: {
-            label: 'New Node',
-            locked: false,
-            shapeType,
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
-            borderColor: isDark ? '#475569' : '#cbd5e1',
-            borderWidth: 1.5,
-            color: isDark ? '#f8fafc' : '#0f172a',
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'text') {
-        addNode({
-          type: 'text',
-          position,
-          width: 160,
-          height: 40,
-          locked: false,
-          data: {
-            label: 'Text Note',
-            locked: false,
-            backgroundColor: 'transparent',
-            borderColor: 'transparent',
-            color: isDark ? '#f8fafc' : '#0f172a',
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'frame') {
-        addNode({
-          type: 'frame',
-          position,
-          width: 400,
-          height: 300,
-          locked: false,
-          data: {
-            label: 'New Frame',
-            locked: false,
-            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : '#ffffff',
-            borderColor: isDark ? '#475569' : '#cbd5e1',
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'diagram') {
-        addNode(createStandaloneDiagramPayload(position, isDark));
-        setToolMode('select');
-      } else if (toolMode === 'image') {
-        addNode({
-          type: 'image',
-          position,
-          width: 240,
-          height: 180,
-          locked: false,
-          data: {
-            label: 'Image',
-            locked: false,
-          },
-        });
+      // Shared with every Diagram scope: the same payload builds the same object everywhere
+      const payload = buildToolCreationPayload(toolMode, position, {
+        isDark,
+        shapeType: useProjectStore.getState().lastCreatedShapeType || 'rounded',
+      });
+      if (payload) {
+        addNode(payload);
         setToolMode('select');
       }
     },
