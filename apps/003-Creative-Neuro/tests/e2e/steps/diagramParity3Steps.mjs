@@ -38,6 +38,7 @@ const KEYS = {
   Enter: { key: 'Enter', code: 'Enter', keyCode: 13 },
   Escape: { key: 'Escape', code: 'Escape', keyCode: 27 },
   ArrowRight: { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 },
+  Backspace: { key: 'Backspace', code: 'Backspace', keyCode: 8 },
 };
 
 async function press(pageSend, name, extra = {}) {
@@ -83,7 +84,7 @@ async function mouse(pageSend, type, x, y, extra = {}) {
   });
 }
 
-export async function runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot) {
+export async function runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot, downloadDir) {
   console.log('\n[E2E Step 35] Testing Diagram parity round 3 (#89): Caption, Frame resize/fold, connect preview, groups, nested Focus, Enter/Esc x2, last-used tool...');
 
   // ---------------------------------------------------------------------------
@@ -366,6 +367,86 @@ export async function runStep35DiagramParityRound3(pageSend, screenshotsDir, app
   const capShown = await evalExpr(pageSend, `document.querySelector("[data-testid='image-caption-${img}']")?.textContent`);
   assert(capShown === 'Figure R3: Round three', 'The caption text renders under the image', capShown);
 
+  // Export modal helpers (real CDP clicks only)
+  const openExportModal = async () => {
+    const r = await evalExpr(pageSend, `(() => { const b = document.querySelector("[data-testid='open-export-modal-btn']") || Array.from(document.querySelectorAll('button')).find((x) => x.textContent?.includes('Export')); if (!b) return null; const r = b.getBoundingClientRect(); return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`);
+    assert(r, 'Export button missing');
+    await clickAt(pageSend, r.x, r.y);
+    await sleep(300);
+  };
+  const clickTestId = async (testId, what) => {
+    const r = await rectOf(pageSend, `[data-testid='${testId}']`);
+    assert(r, `${what} (${testId}) must be rendered`);
+    await clickAt(pageSend, r.x, r.y);
+  };
+
+  // PNG export (real CDP clicks on the modal), returns the newly downloaded file path
+  let exportSeq = 0;
+  const exportPng = async () => {
+    const before = new Set(fs.readdirSync(downloadDir));
+    await clickTestId('export-tab-png', 'PNG tab');
+    await sleep(200);
+    await clickTestId('download-png-btn', 'Download PNG button');
+    let fresh = null;
+    for (let i = 0; i < 50 && !fresh; i++) {
+      await sleep(200);
+      fresh = fs.readdirSync(downloadDir).find((f) => !before.has(f) && f.endsWith('.png') && fs.statSync(path.join(downloadDir, f)).size > 0);
+    }
+    assert(fresh, 'PNG export must land in the temp download dir', { files: fs.readdirSync(downloadDir), dbg: await evalExpr(pageSend, `(() => { const b = document.querySelector("[data-testid='download-png-btn']"); if (!b) return null; const r = b.getBoundingClientRect(); const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return { disabled: b.disabled, text: b.textContent, hit: e && (e.getAttribute('data-testid') || e.tagName) }; })()`) });
+    await sleep(200);
+    // Move it aside so the next export (same file name) cannot be mistaken for / overwrite this one
+    const kept = path.join(downloadDir, `step35-export-${exportSeq++}.png`);
+    fs.renameSync(path.join(downloadDir, fresh), kept);
+    return kept;
+  };
+
+  // Clear the caption through the real inline editor, then export the same Diagram again.
+  // (Done with the Caption below the image: with it on top the selected image's Floating Action Bar
+  // overlaps the caption, so the first click of a double-click lands on the FAB and the editor never opens.)
+  const reselect = async () => {
+    const r = await rectOf(pageSend, inner(img));
+    assert(r, 'Inner image must be rendered');
+    await clickAt(pageSend, r.x, r.y);
+    await sleep(150);
+  };
+  const editCaption = async (finish) => {
+    await reselect();
+    const c = await rectOf(pageSend, `[data-testid='image-caption-${img}']`);
+    assert(c, 'Caption area must be rendered');
+    await dblClickAt(pageSend, c.x, c.y);
+    await sleep(200);
+    assert(await rectOf(pageSend, `[data-testid='image-caption-input-${img}']`), 'Caption editor must open', { c });
+    await finish();
+    await press(pageSend, 'Enter');
+    await sleep(250);
+  };
+  await evalExpr(pageSend, `${STORE}.getState().setActiveDiagramSelection(null)`);
+  await sleep(200);
+  await openExportModal();
+  const pngWith = await exportPng();
+  await clickTestId('close-export-modal', 'Close export modal');
+  await sleep(250);
+  await editCaption(async () => {
+    await typeKey(pageSend, 'a', 4);
+    await press(pageSend, 'Backspace');
+  });
+  dc = await doc();
+  assert(!nodeOf(dc, img).caption, 'Clearing the inline editor removes the caption', nodeOf(dc, img));
+  await evalExpr(pageSend, `${STORE}.getState().setActiveDiagramSelection(null)`);
+  await sleep(200);
+  await openExportModal();
+  const pngWithout = await exportPng();
+  await clickTestId('close-export-modal', 'Close export modal');
+  await sleep(250);
+  // Put the caption back for the style / SVG assertions below
+  await editCaption(async () => {
+    await pageSend('Input.insertText', { text: 'Figure R3: Round three' });
+    await sleep(100);
+  });
+  dc = await doc();
+  assert(nodeOf(dc, img).caption === 'Figure R3: Round three', 'Caption restored through the inline editor', nodeOf(dc, img));
+
+
   // style control from the Floating Action Bar: position top
   const capBtn = await rectOf(pageSend, "[data-testid='action-image-caption']");
   assert(capBtn, 'Selected Diagram Image offers the Caption style control in the Floating Action Bar');
@@ -382,20 +463,48 @@ export async function runStep35DiagramParityRound3(pageSend, screenshotsDir, app
 
   // SVG export through the real Export modal contains the caption
   await evalExpr(pageSend, `${STORE}.getState().setActiveDiagramSelection(null)`);
-  const exportBtn = await evalExpr(pageSend, `(() => { const b = document.querySelector("[data-testid='open-export-modal-btn']") || Array.from(document.querySelectorAll('button')).find((x) => x.textContent?.includes('Export')); b?.click(); return Boolean(b); })()`);
-  assert(exportBtn, 'Export button missing');
-  await sleep(300);
-  await evalExpr(pageSend, `document.querySelector("[data-testid='export-tab-svg']")?.click()`);
+  await openExportModal();
+  await clickTestId('export-tab-svg', 'SVG tab');
   await sleep(300);
   const svgText = await evalExpr(pageSend, `document.querySelector("[data-testid='svg-export-preview']")?.textContent || ''`);
   const svgPlain = svgText.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
   assert(svgPlain.includes('Figure R3: Round three') && svgText.includes('data-diagram-export="true"'), 'SVG export must include the Diagram Image caption', { len: svgText.length, cap: svgText.includes('Figure R3'), dg: svgText.includes('data-diagram-export'), nodesIdx: svgText.indexOf('id="nodes"'), tail: svgText.slice(svgText.indexOf('id="nodes"'), svgText.indexOf('id="nodes"') + 300) });
-  await evalExpr(pageSend, `document.querySelector("[data-testid='export-tab-png']")?.click()`);
-  await sleep(200);
-  await evalExpr(pageSend, `document.querySelector("[data-testid='download-png-btn']")?.click()`);
-  await sleep(700);
-  await evalExpr(pageSend, `document.querySelector("[data-testid='close-export-modal']")?.click()`);
-  await sleep(200);
+  await clickTestId('close-export-modal', 'Close export modal');
+  await sleep(250);
+
+  // Keep both PNGs for eyeballing
+  fs.copyFileSync(pngWith, path.join(screenshotsDir, 'e2e-step35-export-with-caption.png'));
+  fs.copyFileSync(pngWithout, path.join(screenshotsDir, 'e2e-step35-export-without-caption.png'));
+
+  // Pixel proof: decode both PNGs in the page and compare RGBA.
+  // Threshold: the caption text "Figure R3: Round three" (~22 glyphs) at the exported font size paints
+  // several hundred anti-aliased pixels, so require >= 150 changed pixels (a blank/identical export gives 0).
+  // Sanity: both exports are the same size (the caption must not resize the canvas), and the changed
+  // pixels must be localised: they fit in a bounding box covering < 10% of the image area.
+  const urlOf = (f) => `data:image/png;base64,${fs.readFileSync(f).toString('base64')}`;
+  const diff = await evalExpr(pageSend, `(async () => {
+    const load = (src) => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('png decode failed')); i.src = src; });
+    const px = (img) => { const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight; const g = c.getContext('2d'); g.drawImage(img, 0, 0); return g.getImageData(0, 0, c.width, c.height); };
+    const a = await load(${JSON.stringify(urlOf(pngWith))});
+    const b = await load(${JSON.stringify(urlOf(pngWithout))});
+    const A = px(a), B = px(b);
+    if (A.width !== B.width || A.height !== B.height) return { sameSize: false, aw: A.width, ah: A.height, bw: B.width, bh: B.height };
+    let changed = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, opaqueA = 0;
+    for (let y = 0; y < A.height; y++) for (let x = 0; x < A.width; x++) {
+      const i = (y * A.width + x) * 4;
+      if (A.data[i + 3] > 0) opaqueA++;
+      const d = Math.abs(A.data[i] - B.data[i]) + Math.abs(A.data[i + 1] - B.data[i + 1]) + Math.abs(A.data[i + 2] - B.data[i + 2]) + Math.abs(A.data[i + 3] - B.data[i + 3]);
+      if (d > 40) { changed++; x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    }
+    const total = A.width * A.height;
+    const bboxArea = changed ? (x1 - x0 + 1) * (y1 - y0 + 1) : 0;
+    return { sameSize: true, w: A.width, h: A.height, total, opaqueA, changed, bbox: [x0, y0, x1, y1], bboxRatio: bboxArea / total };
+  })()`);
+  console.log('  PNG pixel diff:', JSON.stringify(diff));
+  assert(diff.sameSize, 'PNG exports with / without Caption must have the same dimensions', diff);
+  assert(diff.opaqueA > 0, 'Exported PNG must not be blank', diff);
+  assert(diff.changed >= 150, 'Caption text must paint pixels in the exported PNG (changed pixel count below threshold)', diff);
+  assert(diff.bboxRatio < 0.1, 'Caption pixels must be localised, the rest of the exported PNG must be unchanged', diff);
   console.log('  ✓ Diagram Image Caption: inline edit, FAB style, SVG export (PNG rasterizes the same SVG) verified');
 
   // ---------------------------------------------------------------------------

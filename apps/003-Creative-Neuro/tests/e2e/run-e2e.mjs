@@ -10,6 +10,10 @@
  * 5. Dispatches real mouse clicks and Tab (child node) / Enter (sibling node) keyboard shortcuts
  * 6. Verifies DOM node count progression (spawns 5 children + 5 siblings)
  * 7. Captures real browser view screenshots to tests/e2e/screenshots/
+ *
+ * Env: E2E_HEADFUL=1 launches Chrome with a visible window (omits --headless=new, everything else is
+ * identical). Default is headless. Useful for watching the run or probing behaviour that only a real
+ * window has; the suite itself is not changed by it.
  */
 
 import { spawn, execSync } from 'node:child_process';
@@ -90,7 +94,7 @@ const tempProfileDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-neuro-e2e
 const chrome = spawn(
   chromePath,
   [
-    '--headless=new',
+    ...(process.env.E2E_HEADFUL === '1' ? [] : ['--headless=new']),
     '--no-sandbox',
     '--allow-file-access-from-files',
     '--remote-debugging-pipe',
@@ -2402,7 +2406,7 @@ async function runE2EScenario() {
     await runStep32DiagramRedesignSuite(pageSend, screenshotsDir, appRoot);
     await runStep33DiagramInteractionParity(pageSend, screenshotsDir, appRoot);
     await runStep34DiagramFloatingLayout(pageSend);
-    await runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot);
+    await runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot, downloadDir);
     await runStep36DiagramPr88Feedback(pageSend, screenshotsDir, appRoot);
     await runStep37Round5(pageSend, screenshotsDir, appRoot);
     await runStep38Round6(pageSend, screenshotsDir, appRoot);
