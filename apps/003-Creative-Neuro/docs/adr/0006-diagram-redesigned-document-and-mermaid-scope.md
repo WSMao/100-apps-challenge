@@ -56,3 +56,8 @@ Status: accepted
 - **`gather`（集中）**：先完成有連線物件的 ELK 排版，再把 Floating 依位置排序、以 `⌈√n⌉` 欄的整齊格狀區塊，放在「所有非 Floating 物件（已排版、`Lock`、`Frame` 含子物件的絕對範圍）外包框」沿流向交叉軸的外側空位，保證不重疊。
 - 套用於**每一次** Auto Layout，包含 `Continuous` 的自動重排（`Continuous` 也會集中，為刻意設計）；`Lock` 物件永不移動；`Frame` 與其子物件維持既有收納行為。
 - Auto Layout Pop-out Menu 以 `Floating` 區塊（`不排列` / `集中`）切換；切換即以新設定重新排版（與 Direction／Spacing 一致）。Pop-out 以 body portal 呈現，避免被 `Diagram` 標題列的堆疊內容（stacking context）遮住而無法以真實點擊操作下方選項。
+
+## Focus 視圖與浮動選單層級
+
+- `Page` 與 `Focus` 共用同一個 `DiagramDocument.viewport`，視圖一致（與 `MindMap` 相同）：進入 `Focus` 時以畫面中心為基準等比放大（`min(Focus 寬/Page 寬, Focus 高/Page 高)`），保留 `Page` 上看到的範圍；離開時以精確反運算還原 `Page` 視圖。`Page` 畫面尺寸為外框扣除標題列與開啟中的 Mermaid 面板。
+- `Focus` 視窗層級為 `z-[1000050]`；從 `Focus` 內開啟的 body portal 浮動選單（Auto Layout Pop-out）依 `variant` 使用更高層級（`focus` → `z-[1000100]`，`page` → `z-[10000]`），且外部點擊以 capture 階段監聽，不被畫布的 `stopPropagation` 吞掉。

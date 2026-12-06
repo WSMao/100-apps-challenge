@@ -42,6 +42,7 @@ import { runStep30PageTabContextAndDndSuite } from './steps/pageTabContextDndSte
 import { runStep31ConnectorGeometrySuite } from './steps/connectorGeometrySteps.mjs';
 import { runStep31ConnectorLabelsSuite } from './steps/connectorLabelsSteps.mjs';
 import { runStep34MermaidShortIdsAndPanel } from './steps/mermaidShortIdPanelSteps.mjs';
+import { runStep36DiagramPr88Feedback } from './steps/diagramPr88FeedbackSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2394,6 +2395,7 @@ async function runE2EScenario() {
     await runStep33DiagramInteractionParity(pageSend, screenshotsDir, appRoot);
     await runStep34DiagramFloatingLayout(pageSend);
     await runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot);
+    await runStep36DiagramPr88Feedback(pageSend, screenshotsDir, appRoot);
     await runKnownFailureStep(
       'Step 28 (Spec #61 MindMap suite, MindMap drag preview)',
       '#90',

@@ -326,7 +326,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             }
             className={`${btnClass} disabled:opacity-40 disabled:cursor-not-allowed`}
           >
-            <ArrowRight className="w-3.5 h-3.5" />
+            <ArrowLeft className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"
@@ -335,7 +335,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             title="Sync Canvas → Mermaid"
             className={btnClass}
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
           <button
             type="button"

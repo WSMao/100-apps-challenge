@@ -113,8 +113,9 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
         setMenuOpen(false);
       }
     };
-    document.addEventListener('mousedown', handleOutside);
-    return () => document.removeEventListener('mousedown', handleOutside);
+    // Capture phase: canvases stopPropagation on mousedown, which would otherwise hide outside clicks.
+    document.addEventListener('mousedown', handleOutside, true);
+    return () => document.removeEventListener('mousedown', handleOutside, true);
   }, [menuOpen]);
 
   const handleAutoLayoutClick = (e: React.MouseEvent) => {
@@ -208,7 +209,9 @@ export const DiagramAutoLayoutControls: React.FC<DiagramAutoLayoutControlsProps>
           onClick={(e) => e.stopPropagation()}
           onMouseDown={(e) => e.stopPropagation()}
           style={canPortal && anchor ? { position: 'fixed', top: anchor.top, right: anchor.right } : undefined}
-          className={`${canPortal && anchor ? '' : 'absolute right-0 top-full mt-1.5'} w-64 p-3 rounded-xl border shadow-2xl z-[10000] space-y-2.5 text-xs ${
+          className={`${canPortal && anchor ? '' : 'absolute right-0 top-full mt-1.5'} w-64 p-3 rounded-xl border shadow-2xl ${
+            variant === 'focus' ? 'z-[1000100]' : 'z-[10000]'
+          } space-y-2.5 text-xs ${
             isDark
               ? 'bg-slate-900/95 border-slate-700 text-slate-100 shadow-black/60'
               : 'bg-white/95 border-slate-200 text-slate-800 shadow-slate-300/50'

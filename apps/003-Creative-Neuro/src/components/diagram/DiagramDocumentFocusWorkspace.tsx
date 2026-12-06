@@ -28,6 +28,12 @@ import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
 import { DiagramMermaidControls } from './DiagramMermaidControls.tsx';
 import { DiagramMermaidPanel } from './DiagramMermaidPanel.tsx';
 import { pressEscapeInDiagramFocus } from './diagramFocusNavigation.ts';
+import {
+  diagramPageFrameSize,
+  enterDiagramFocusView,
+  exitDiagramFocusView,
+  type DiagramFocusViewContext,
+} from './diagramFocusViewport.ts';
 
 export interface DiagramDocumentFocusWorkspaceProps {
   /** Full Focus path: `[topLevelDiagramId, ...nestedDiagramIds]` (the last id is the one shown). */
@@ -63,6 +69,9 @@ export const DiagramDocumentFocusWorkspace: React.FC<
     h: 640,
   });
   const canvasHostRef = useRef<HTMLDivElement>(null);
+  // Page and Focus share one view (ADR-0006): scale the viewport on entry, restore it on exit.
+  const pageFrameRef = useRef(diagramPageFrameSize(node, doc));
+  const focusViewRef = useRef<DiagramFocusViewContext | null>(null);
 
   useEffect(() => {
     setTitleDraft(node.data?.title || node.data?.label || 'Untitled Diagram');
@@ -74,6 +83,12 @@ export const DiagramDocumentFocusWorkspace: React.FC<
     const measure = () => {
       const rect = el.getBoundingClientRect();
       if (rect.width > 0 && rect.height > 0) {
+        if (!focusViewRef.current) {
+          focusViewRef.current = enterDiagramFocusView(diagramPath, pageFrameRef.current, {
+            w: rect.width,
+            h: rect.height,
+          });
+        }
         setCanvasSize({
           w: Math.round(rect.width),
           h: Math.round(rect.height),
@@ -83,8 +98,14 @@ export const DiagramDocumentFocusWorkspace: React.FC<
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
+    return () => {
+      observer.disconnect();
+      const ctx = focusViewRef.current;
+      focusViewRef.current = null;
+      if (ctx) exitDiagramFocusView(ctx);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [diagramPath.join('::')]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
