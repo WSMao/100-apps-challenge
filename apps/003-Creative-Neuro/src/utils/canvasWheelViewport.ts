@@ -1,3 +1,5 @@
+import { reportWheelConsumer } from './wheelDebug.ts';
+
 export interface CanvasWheelViewport {
   x: number;
   y: number;
@@ -218,6 +220,7 @@ export function handleReactFlowWheelEvent(
   });
 
   if (!nextViewport) return;
+  reportWheelConsumer(e, 'canvas');
   e.preventDefault();
   e.stopPropagation();
   setViewport(nextViewport);

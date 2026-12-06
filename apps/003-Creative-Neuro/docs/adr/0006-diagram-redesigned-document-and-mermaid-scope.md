@@ -69,3 +69,4 @@ Status: accepted
 ## 選中 Connector 時的端點把手優先
 
 - 選中 `Connector` 時，其兩端節點抑制 hover `+` 與隱形連接目標把手（`isConnectorEndpointNode`，`engine/interaction/connectorEndpoints.ts`，Page 與 `Diagram` 共用），且端點把手所在的 edge-label 圖層（`.react-flow__edgelabel-renderer`）層級高於被選取而抬升的節點，端點把手的命中優先於任何節點把手。
+- 選中 `Connector` 的端點圓圈畫在節點之上（`Diagram`／`MindMap` 內為高於所有內部節點的獨立 `handles` 圖層，`Diagram` 內同樣有可拖曳端點把手），且兩端節點的縮放把手一律停用（`isConnectorEndpointNode`，Page／MindMap／Diagram 共用）。

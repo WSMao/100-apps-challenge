@@ -26,6 +26,7 @@ import {
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { resolveNodeStyle } from './nodeStyleUtils.ts';
 import { ImageCaption } from './ImageCaption.tsx';
+import { useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
 
@@ -41,6 +42,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const isNodeSelected = Boolean(selected || isStoreSelected);
+  const isConnectorEnd = useIsConnectorEndpointNode(id);
 
   const W = storeWidth || width || 240;
   const H = storeHeight || height || 180;
@@ -172,6 +174,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
         isSelected={isNodeSelected}
         testIdPrefix="image"
         onResizeMouseDown={handleResizeMouseDown}
+        disabled={isConnectorEnd}
       />
 
       {/* 4-Way Inward Target Connection Handles */}

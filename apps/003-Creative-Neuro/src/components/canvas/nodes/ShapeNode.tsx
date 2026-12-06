@@ -22,7 +22,7 @@ import {
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize, useSubCanvasContext } from './ResizeHandles.tsx';
-import { ConnectorHandles } from './ConnectorHandles.tsx';
+import { ConnectorHandles, useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
 import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
@@ -378,6 +378,7 @@ export function ShapeNode({
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
   const isConnectorSource = !subCanvas && connectorSourceNodeId === id;
   const isNodeSelected = Boolean(selected || (!subCanvas && isStoreSelected));
+  const isConnectorEnd = useIsConnectorEndpointNode(id);
   const isSingleSelected = !subCanvas && isNodeSelected && selectedNodeCount === 1;
   const shouldRenderInput = isSingleSelected || isEditing;
 
@@ -533,6 +534,7 @@ export function ShapeNode({
         isSelected={isNodeSelected}
         testIdPrefix="shape"
         onResizeMouseDown={handleResizeMouseDown}
+        disabled={isConnectorEnd}
       />
 
       {/* Connector Source Selection Badge */}

@@ -49,6 +49,7 @@ import {
   reconcileMermaidAST,
 } from '../../engine/index.ts';
 import { routeEditorWheel } from '../../utils/editorWheel.ts';
+import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
 import type { FlowDirection, NeuroNode } from '../../types/index.ts';
 
 export interface MermaidEditorProps {
@@ -361,11 +362,22 @@ export function MermaidEditor({
     // from canvas pan/zoom and the browser back-swipe.
     const host = containerRef.current;
     const onWheel = (e: WheelEvent) => {
-      const route = routeEditorWheel(e);
+      const sc = view.scrollDOM;
+      const route = routeEditorWheel({
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        canScrollX: sc.scrollWidth > sc.clientWidth,
+        canScrollY: sc.scrollHeight > sc.clientHeight,
+      });
       if (!route.consume) return;
+      reportWheelConsumer(e, 'editor');
       e.preventDefault();
       e.stopPropagation();
-      view.scrollDOM.scrollLeft += route.scrollLeftBy;
+      sc.scrollLeft += route.scrollLeftBy;
     };
     host.addEventListener('wheel', onWheel, { passive: false, capture: true });
 
