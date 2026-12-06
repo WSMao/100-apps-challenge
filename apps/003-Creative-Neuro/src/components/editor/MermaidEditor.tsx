@@ -48,6 +48,7 @@ import {
   serializeMermaid,
   reconcileMermaidAST,
 } from '../../engine/index.ts';
+import { routeEditorWheel } from '../../utils/editorWheel.ts';
 import type { FlowDirection, NeuroNode } from '../../types/index.ts';
 
 export interface MermaidEditorProps {
@@ -356,7 +357,20 @@ export function MermaidEditor({
     viewRef.current = view;
     (containerRef.current as unknown as { __cmView?: EditorView }).__cmView = view;
 
+    // Horizontal / side wheel is handled here (ADR-0005): scroll the editor, and keep the event away
+    // from canvas pan/zoom and the browser back-swipe.
+    const host = containerRef.current;
+    const onWheel = (e: WheelEvent) => {
+      const route = routeEditorWheel(e);
+      if (!route.consume) return;
+      e.preventDefault();
+      e.stopPropagation();
+      view.scrollDOM.scrollLeft += route.scrollLeftBy;
+    };
+    host.addEventListener('wheel', onWheel, { passive: false, capture: true });
+
     return () => {
+      host.removeEventListener('wheel', onWheel, { capture: true });
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }
