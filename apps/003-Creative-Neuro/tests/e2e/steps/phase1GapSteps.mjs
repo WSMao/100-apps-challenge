@@ -1049,7 +1049,7 @@ export async function runStep29Issue73FrameNesting(pageSend) {
       const el = document.querySelector('.react-flow__node[data-id="${ids.innerId}"] [data-testid="frame-header-bar"]');
       if (!el) return null;
       const r = el.getBoundingClientRect();
-      return { cx: r.right - 40, cy: r.top + r.height / 2 };
+      return { cx: r.left + 40, cy: r.top + r.height / 2 };
     })()
   `);
   const outerRect1 = await getRect(ids.outerId);
@@ -1189,6 +1189,21 @@ export async function runStep29Issue73FrameNesting(pageSend) {
     Math.abs((unfoldedDom.diagLeft ?? 0) - afterDrag.diagRect.left) > 5
   ) {
     throw new Error(`Unfold position mismatch: before=${JSON.stringify(afterDrag)} after=${JSON.stringify(unfoldedDom)}`);
+  }
+
+  // Geometry guard BEFORE reload (#91): a child is parented by its CENTER, so a drop can legally leave a
+  // child overhanging its Frame. This scenario must drop everything fully inside Outer Frame, otherwise the
+  // post-reload containment check below would fail for geometry reasons unrelated to persistence.
+  const preReloadInside = await evalExpr(pageSend, `
+    (() => {
+      const box = (id) => { const el = document.querySelector('.react-flow__node[data-id="' + id + '"]'); return el ? el.getBoundingClientRect() : null; };
+      const o = box('${ids.outerId}');
+      const inside = (id) => { const r = box(id); return Boolean(r && o && r.left >= o.left && r.top >= o.top && r.right <= o.right && r.bottom <= o.bottom); };
+      return { inner: inside('${ids.innerId}'), shape: inside('${ids.shapeId}'), diagram: inside('${ids.diagramId}') };
+    })()
+  `);
+  if (!preReloadInside.inner || !preReloadInside.shape || !preReloadInside.diagram) {
+    throw new Error(`Pre-reload geometry: children must be fully inside Outer Frame: ${JSON.stringify(preReloadInside)}`);
   }
 
   // Wait for IndexedDB auto-save, then reload page and verify persistence & visibility
