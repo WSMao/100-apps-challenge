@@ -114,3 +114,8 @@ body,
   pointer-events: none !important;
 }
 
+
+/* Connector endpoint handles are rendered in the edge-label layer: keep that layer above selected / elevated nodes so no node handle can cover them (#89). */
+.react-flow__edgelabel-renderer {
+  z-index: 2000;
+}

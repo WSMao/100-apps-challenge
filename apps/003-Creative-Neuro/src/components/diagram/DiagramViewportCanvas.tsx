@@ -33,6 +33,7 @@ import {
   buildMindMapEdgePath,
   buildToolCreationPayload,
   computeDiagramWheelViewport,
+  isConnectorEndpointNode,
   computeDragSnap,
   computeLineEndpointDrag,
   createDefaultDiagramDocument,
@@ -1470,12 +1471,18 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
               {isEditingMode && !isContainer && !isFreehand && !isLine && type !== 'frame' && !isLocked && (
                 <InnerConnectorHandles
                   nodeId={innerNode.id}
+                  suppressed={isConnectorEndpointNode(innerNode.id, selectedEdgeIds, (eid) =>
+                    doc.edges.find((e) => e.id === eid)
+                  )}
                   onConnectDragStart={(e, dir) => startConnectorHandleDrag(e, innerNode, dir)}
                 />
               )}
               {isEditingMode && type === 'frame' && !isLocked && (
                 <InnerConnectorHandles
                   nodeId={innerNode.id}
+                  suppressed={isConnectorEndpointNode(innerNode.id, selectedEdgeIds, (eid) =>
+                    doc.edges.find((e) => e.id === eid)
+                  )}
                   onConnectDragStart={(e, dir) => startConnectorHandleDrag(e, innerNode, dir)}
                 />
               )}

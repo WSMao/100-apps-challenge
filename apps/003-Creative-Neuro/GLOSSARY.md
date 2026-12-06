@@ -59,6 +59,14 @@ _Avoid_: GroupNode, Cluster
 在 Page 上規劃獨立區域的視覺容器（預設具備與 Page 區隔的背景色），支援收納各類 Canvas Object（包含 Diagram 與巢狀 Frame，並禁止循環巢狀）；移動時內部物件相對位置不變隨同移動，拉大範圍可自動收納被包圍的 Canvas Object，並支援收合（Fold）成標題列（遞迴隱藏所有子孫物件並保留內層 Frame 各自的收合狀態）。
 _Avoid_: Group, BoxContainer
 
+**Subgraph**:
+Mermaid 語法中的分區用語（`subgraph`），在 Creative-Neuro 對應 `Frame`；僅在談及 Mermaid 文字時使用此詞，畫布上一律稱 `Frame`。
+_Avoid_: 將畫布上的容器稱為 Subgraph
+
+**Embedded Diagram**:
+放置於 `Page` 或另一個 `Diagram` 內的 `Diagram`（原稱「巢狀 Diagram」），有自己的 `DiagramDocument`，可獨立進入 `Focus`；屬 Mermaid 範圍外物件。
+_Avoid_: Nested Diagram, Sub-Diagram
+
 **Auto Layout**:
 作用於容器層級的自動排版機制，自動調整未鎖定 Canvas Object 的位置與 Connector 走線；Page 提供單次觸發（One-shot），Diagram 則同時支援 One-shot 與 `Continuous` 持續自動平衡模式。
 

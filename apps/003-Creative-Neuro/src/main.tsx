@@ -2,6 +2,10 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
+
+// Zoom only ever affects canvas interiors: Cmd/Ctrl + wheel never page-zooms the app UI (ADR-0006).
+installBrowserZoomGuard(window);
 
 // Global error telemetry to terminal
 window.addEventListener('error', (event) => {

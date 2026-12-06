@@ -67,6 +67,7 @@ import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import {
   createWheelGestureGuard,
   handleReactFlowWheelEvent,
+  isWheelRegionTarget,
   sharedWheelGestureOwner,
 } from '../../utils/canvasWheelViewport.ts';
 
@@ -279,6 +280,8 @@ export function CanvasContent() {
     const guard = createWheelGestureGuard();
 
     const handleWheel = (e: WheelEvent) => {
+      // A gesture inside a Mermaid panel belongs to the editor, regardless of the owner lock.
+      if (isWheelRegionTarget(e.target)) return;
       const targetEl = e.target as HTMLElement | null;
       const nestedViewportEl =
         targetEl?.closest?.('[data-mindmap-viewport="true"], [data-diagram-viewport="true"], [data-wheel-region="true"]') ?? null;

@@ -302,6 +302,11 @@ export {
 } from './interaction/connectPreview.ts';
 
 export {
+  isConnectorEndpointNode,
+  type ConnectorEnds,
+} from './interaction/connectorEndpoints.ts';
+
+export {
   computeSelectionBounds,
   resolveNodeAbsolutePosition,
 } from './interaction/selectionBounds.ts';

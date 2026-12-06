@@ -20,14 +20,19 @@ export interface EditorWheelRoute {
 }
 
 const LINE_PX = 16;
+const PAGE_PX = 100;
 
 export function routeEditorWheel(e: EditorWheelInput): EditorWheelRoute {
-  // Modified wheel (cmd / ctrl) keeps its existing native behavior inside the editor.
-  if (e.ctrlKey || e.metaKey) return { scrollLeftBy: 0, consume: false };
-
-  const unit = e.deltaMode === 1 ? LINE_PX : 1;
+  const unit = e.deltaMode === 1 ? LINE_PX : e.deltaMode === 2 ? PAGE_PX : 1;
   const dx = e.deltaX * unit;
   const dy = e.deltaY * unit;
+
+  // Modified wheel (cmd / ctrl): a vertical one keeps its native behavior, but a horizontal one
+  // (side wheel reported with a modifier) is still a horizontal scroll request.
+  if (e.ctrlKey || e.metaKey) {
+    if (dx !== 0 && Math.abs(dx) >= Math.abs(dy)) return { scrollLeftBy: dx, consume: true };
+    return { scrollLeftBy: 0, consume: false };
+  }
 
   if (e.shiftKey && dx === 0 && dy !== 0) return { scrollLeftBy: dy, consume: true };
   if (dx !== 0 && Math.abs(dx) >= Math.abs(dy)) return { scrollLeftBy: dx, consume: true };
