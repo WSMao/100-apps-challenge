@@ -54,7 +54,8 @@ import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
 import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import { ImageCaption } from '../canvas/nodes/ImageCaption.tsx';
-import { ScopedEdgeFloatingActionBar } from '../canvas/edges/EdgeFloatingActionBar.tsx';
+import { ScopedEdgeFloatingActionBar, type EdgeBarScope } from '../canvas/edges/EdgeFloatingActionBar.tsx';
+import { useDraggableFloatingBar } from '../canvas/hooks/useDraggableFloatingBar.ts';
 import { getSvgPathFromStroke } from '../canvas/freehand/FreehandOverlay.tsx';
 import { MindMapContainerBox } from '../mindmap/MindMapViewportCanvas.tsx';
 import {
@@ -1537,18 +1538,14 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         />
 
         {hasFab && edgeBarAnchor && primaryEdgeId && (
-          <div
-            data-testid={`diagram-inner-floating-bar-${diagramId}`}
-            className="absolute z-40"
-            style={{
-              left: edgeBarAnchor.x,
-              top: edgeBarAnchor.y - 56,
-              transform: 'translateX(-50%)',
-            }}
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <ScopedEdgeFloatingActionBar scope={edgeBarScope} edgeIds={selectedEdgeIds} />
-          </div>
+          <DraggableDiagramEdgeBar
+            key={selectedEdgeIds.join('|')}
+            diagramId={diagramId}
+            anchor={edgeBarAnchor}
+            zoom={getWorldScale()}
+            scope={edgeBarScope}
+            edgeIds={selectedEdgeIds}
+          />
         )}
 
         {editingEdgeId && edgeInputAnchor && (
@@ -1658,6 +1655,34 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
 };
 
 /** Freehand stroke: perfect-freehand outline of the stored points, following the node position. */
+/**
+ * Diagram connector Floating Action Bar with the Page's drag handle: before a manual drag it follows the
+ * connector's label anchor; after, it locks at the dragged world coordinate (world layer is scaled, so
+ * pointer deltas are divided by the measured world scale) until it unmounts. Keyed per selection.
+ */
+const DraggableDiagramEdgeBar: React.FC<{
+  diagramId: string;
+  anchor: Point;
+  zoom: number;
+  scope: EdgeBarScope;
+  edgeIds: string[];
+}> = ({ diagramId, anchor, zoom, scope, edgeIds }) => {
+  const { currentPos, onDragHandleMouseDown } = useDraggableFloatingBar({
+    anchor: { x: anchor.x, y: anchor.y - 56 },
+    zoom,
+  });
+  return (
+    <div
+      data-testid={`diagram-inner-floating-bar-${diagramId}`}
+      className="absolute z-40"
+      style={{ left: currentPos.x, top: currentPos.y, width: 'max-content', transform: 'translateX(-50%)' }}
+      onMouseDown={(e) => e.stopPropagation()}
+    >
+      <ScopedEdgeFloatingActionBar scope={scope} edgeIds={edgeIds} onDragHandleMouseDown={onDragHandleMouseDown} />
+    </div>
+  );
+};
+
 const FreehandBody: React.FC<{ node: NeuroNode }> = ({ node }) => {
   const pts = (node.data?.points || []) as Array<[number, number, number?]>;
   if (pts.length === 0) return null;
