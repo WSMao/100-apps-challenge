@@ -46,6 +46,7 @@ import { runStep36DiagramPr88Feedback } from './steps/diagramPr88FeedbackSteps.m
 import { runStep37Round5 } from './steps/diagramPr88Round5Steps.mjs';
 import { runStep38Round6, runStep38WheelDebug } from './steps/diagramPr89Round6Steps.mjs';
 import { runStep39Round7 } from './steps/diagramRound7Steps.mjs';
+import { runStep40DiagramFocusParity } from './steps/diagramFocusParitySteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2406,6 +2407,7 @@ async function runE2EScenario() {
     await runStep37Round5(pageSend, screenshotsDir, appRoot);
     await runStep38Round6(pageSend, screenshotsDir, appRoot);
     await runStep39Round7(pageSend);
+    await runStep40DiagramFocusParity(pageSend, screenshotsDir, appRoot);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

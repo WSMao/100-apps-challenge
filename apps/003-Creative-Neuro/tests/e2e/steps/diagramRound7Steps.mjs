@@ -101,7 +101,7 @@ async function ctrlWheelCanvasZooms(pageSend, scope, diagId, label) {
   await sleep(500);
 }
 
-async function barDragScenario(pageSend, scope, diagId, label, kind, anchorSel) {
+export async function barDragScenario(pageSend, scope, diagId, label, kind, anchorSel) {
   const barSel = `${scope} [data-testid='diagram-inner-floating-bar-${diagId}']`;
   const innerSel = `${barSel} [data-testid='${kind}-floating-action-bar']`;
   const handleSel = `${barSel} [data-testid='floating-bar-drag-handle']`;
@@ -155,7 +155,7 @@ async function barDragScenario(pageSend, scope, diagId, label, kind, anchorSel) 
   console.log(`  ✓ ${label}: ${kind} bar handle drags (${Math.round(bar1.l - bar0.l)},${Math.round(bar1.t - bar0.t)}) and stays at its canvas coordinate after a pan`);
 }
 
-const select = (pageSend, diagId, nodeIds, edgeIds) =>
+export const select = (pageSend, diagId, nodeIds, edgeIds) =>
   evalExpr(
     pageSend,
     `${STORE}.getState().setActiveDiagramSelection({ diagramPath: [${JSON.stringify(diagId)}], nodeIds: ${JSON.stringify(nodeIds)}, edgeIds: ${JSON.stringify(edgeIds)}, editingItemId: null })`
