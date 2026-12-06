@@ -61,3 +61,11 @@ Status: accepted
 
 - `Page` 與 `Focus` 共用同一個 `DiagramDocument.viewport`，視圖一致（與 `MindMap` 相同）：進入 `Focus` 時以畫面中心為基準等比放大（`min(Focus 寬/Page 寬, Focus 高/Page 高)`），保留 `Page` 上看到的範圍；離開時以精確反運算還原 `Page` 視圖。`Page` 畫面尺寸為外框扣除標題列與開啟中的 Mermaid 面板。
 - `Focus` 視窗層級為 `z-[1000050]`；從 `Focus` 內開啟的 body portal 浮動選單（Auto Layout Pop-out）依 `variant` 使用更高層級（`focus` → `z-[1000100]`，`page` → `z-[10000]`），且外部點擊以 capture 階段監聽，不被畫布的 `stopPropagation` 吞掉。
+
+## Focus 縮放不外溢至介面
+
+- `Focus` 內的縮放只作用於畫布內部：畫布框為 `overflow-hidden`，且任何 `Cmd`／`Ctrl` + 滾輪（含已達縮放上下限、落在 Pinch Deadzone、游標在標題列或工具列上）一律 `preventDefault()`（ADR-0005），否則 Chrome 會整頁縮放，使左側工具列、標題列與上方工具列跟著放大。原因出在 `DiagramViewportCanvas` 僅在視口實際改變時才 `preventDefault()`；達到縮放上限後的後續事件即外溢。`Page` 與 `Focus` 行為一致。
+
+## 選中 Connector 時的端點把手優先
+
+- 選中 `Connector` 時，其兩端節點抑制 hover `+` 與隱形連接目標把手（`isConnectorEndpointNode`，`engine/interaction/connectorEndpoints.ts`，Page 與 `Diagram` 共用），且端點把手所在的 edge-label 圖層（`.react-flow__edgelabel-renderer`）層級高於被選取而抬升的節點，端點把手的命中優先於任何節點把手。

@@ -416,6 +416,8 @@ const PLUS_DIRECTIONS: ReadonlyArray<{
 
 export interface InnerConnectorHandlesProps {
   nodeId: string;
+  /** True while a Connector ending at this node is selected: no hover `+`, nothing over its endpoint handles. */
+  suppressed?: boolean;
   /** Press on a `+`: a click (no movement) quick-adds a neighbor, a drag connects to a target. */
   onConnectDragStart: (e: React.MouseEvent, direction: PlacementDirection) => void;
 }
@@ -423,6 +425,7 @@ export interface InnerConnectorHandlesProps {
 /** The 4 edge `+` ConnectorHandles of the Page, without React Flow: click to add, drag to connect. */
 export const InnerConnectorHandles: React.FC<InnerConnectorHandlesProps> = ({
   nodeId,
+  suppressed = false,
   onConnectDragStart,
 }) => (
   <>
@@ -441,7 +444,11 @@ export const InnerConnectorHandles: React.FC<InnerConnectorHandlesProps> = ({
           e.stopPropagation();
         }}
         style={{ ...style, transform: 'translate(-50%, -50%)' }}
-        className="nodrag nopan absolute w-5 h-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center opacity-0 group-hover/dgnode:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair border border-white/30 pointer-events-auto"
+        className={`nodrag nopan absolute w-5 h-5 rounded-full bg-indigo-600 hover:bg-indigo-500 text-white flex items-center justify-center opacity-0 ${
+          suppressed ? '' : 'group-hover/dgnode:opacity-100'
+        } transition-opacity duration-150 shadow-md z-30 cursor-crosshair border border-white/30 ${
+          suppressed ? 'pointer-events-none' : 'pointer-events-auto'
+        }`}
       >
         <Plus className="w-3.5 h-3.5 pointer-events-none" />
       </button>
