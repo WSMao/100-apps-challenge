@@ -127,7 +127,13 @@ export async function runStep34MermaidShortIdsAndPanel(pageSend) {
   doc = await readDoc(pageSend, diagId);
   assert(doc.width === widened, 'Width is stored on the Diagram', { stored: doc.width, widened });
 
-  // Clamp: far left -> max 720, far right -> min 240
+  // Clamp: far left -> max 720, far right -> min 240.
+  // A screen-space drag cannot go past the window's left edge, so zoom the Page out (real store viewport,
+  // restored right after): the same screen drag then covers far more CSS px and no longer depends on the
+  // handle being >= 900px from the left.
+  const savedPageVp = await evalExpr(pageSend, `(() => { const s = ${STORE}.getState(); return s.pages[s.activePageId].viewport; })()`);
+  await evalExpr(pageSend, `(() => { const s = ${STORE}.getState(); s.setViewport(s.activePageId, { ...s.pages[s.activePageId].viewport, zoom: 0.4 }); })()`);
+  await sleep(400);
   let h2 = await evalExpr(
     pageSend,
     `(() => { const r = document.querySelector("[data-testid='diagram-mermaid-resize-handle']").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`
@@ -136,6 +142,8 @@ export async function runStep34MermaidShortIdsAndPanel(pageSend) {
   await sleep(200);
   const maxed = await panelWidth(pageSend, diagId);
   assert(Math.round(maxed) === 720, 'Panel width must clamp to max 720', maxed);
+  await evalExpr(pageSend, `(() => { const s = ${STORE}.getState(); s.setViewport(s.activePageId, ${JSON.stringify(savedPageVp)}); })()`);
+  await sleep(400);
   h2 = await evalExpr(
     pageSend,
     `(() => { const r = document.querySelector("[data-testid='diagram-mermaid-resize-handle']").getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`

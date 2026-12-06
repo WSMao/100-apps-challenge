@@ -45,6 +45,7 @@ import { runStep34MermaidShortIdsAndPanel } from './steps/mermaidShortIdPanelSte
 import { runStep36DiagramPr88Feedback } from './steps/diagramPr88FeedbackSteps.mjs';
 import { runStep37Round5 } from './steps/diagramPr88Round5Steps.mjs';
 import { runStep38Round6, runStep38WheelDebug } from './steps/diagramPr89Round6Steps.mjs';
+import { runStep39Round7 } from './steps/diagramRound7Steps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2404,6 +2405,7 @@ async function runE2EScenario() {
     await runStep36DiagramPr88Feedback(pageSend, screenshotsDir, appRoot);
     await runStep37Round5(pageSend, screenshotsDir, appRoot);
     await runStep38Round6(pageSend, screenshotsDir, appRoot);
+    await runStep39Round7(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
