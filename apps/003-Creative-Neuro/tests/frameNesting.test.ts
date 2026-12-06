@@ -344,6 +344,35 @@ describe('Issue #73: Frame Drag-In Containment, Nesting & Recursive Fold', () =>
     });
   });
 
+  describe('Slice 6 (#91): drop parenting is by CENTER, so a child may legally overhang its Frame', () => {
+    it('keeps a negative Frame-relative position (absolute position preserved) when only the center is inside', () => {
+      const store = useProjectStore.getState();
+      const outerId = store.addNode({
+        type: 'frame',
+        position: { x: 5350, y: 5080 },
+        width: 560,
+        height: 440,
+        data: { title: 'Outer', layoutMode: 'manual' },
+      });
+      // Left edge 47px outside Outer, center (x=423) inside it.
+      const innerId = store.addNode({
+        type: 'frame',
+        position: { x: 5303, y: 5250 },
+        width: 240,
+        height: 180,
+        data: { title: 'Inner', layoutMode: 'manual' },
+      });
+
+      useProjectStore.setState((s) => {
+        applyFrameDropContainment(s.nodes, [s.nodes[innerId]]);
+      });
+
+      const s = useProjectStore.getState();
+      expect(s.nodes[innerId].parentId).toBe(outerId);
+      expect(s.nodes[innerId].position).toEqual({ x: -47, y: 170 });
+    });
+  });
+
   describe('Slice 5: Nested Frame shrink-detach re-parents to enclosing ancestor Frame', () => {
     it('re-parents child to enclosing outer Frame when inner Frame shrinks past child center, or detaches to root if outside outer Frame too', () => {
       const store = useProjectStore.getState();
