@@ -52,6 +52,8 @@ import {
   createWheelGestureGuard,
   sharedWheelGestureOwner,
 } from '../../utils/canvasWheelViewport.ts';
+import { useIsConnectorEndpointNode } from '../canvas/nodes/ConnectorHandles.tsx';
+import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
 import type {
   EdgeRoutingType,
   MindMapDocument,
@@ -83,6 +85,7 @@ import {
   getMindMapParentId,
   getMindMapSubtreeIds,
   hasMindMapContentOverflow,
+  isConnectorEndpointNode,
   resolveSiblingSpanSelection,
   type MindMapDragPreview,
   type MindMapPortSide,
@@ -1265,6 +1268,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         return;
       }
 
+      reportWheelConsumer(e, 'canvas');
       e.preventDefault();
       e.stopPropagation();
 
@@ -3343,6 +3347,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   isDark={isDark}
                   onResizeMouseDown={(e, dir) => handleInnerNodeResize(n, e, dir)}
                   showPageActionBar={false}
+                  resizeSuppressed={isConnectorEndpointNode(n.id, [...selectedInnerEdgeIds], (eid) =>
+                    liveDragDoc.edges.find((e) => e.id === eid)
+                  )}
                 />
                 {renderConnectorHandles(n.id)}
               </div>
@@ -3454,7 +3461,12 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 <InnerNodeResizeHandles
                   isSelected={isInnerSelected}
                   onResizeMouseDown={(e, dir) => handleInnerNodeResize(n, e, dir)}
-                  disabled={Boolean(n.locked || n.data.locked)}
+                  disabled={
+                    Boolean(n.locked || n.data.locked) ||
+                    isConnectorEndpointNode(n.id, [...selectedInnerEdgeIds], (eid) =>
+                      liveDragDoc.edges.find((e) => e.id === eid)
+                    )
+                  }
                 />
               )}
 
@@ -3649,6 +3661,23 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             </div>
           );
         })}
+
+        {/* Selected Connector endpoint / control handles: above every inner node (full circle, wins hit-test) */}
+        <MindMapEdgeSvgLayer
+          layer="handles"
+          nodes={renderedDocNodes}
+          edges={liveDragDoc.edges}
+          boundaries={liveDragDoc.boundaries}
+          docForBounds={liveDragDoc}
+          selectedEdgeIds={selectedInnerEdgeIds}
+          isDark={isDark}
+          isReading={doc.mode === 'reading'}
+          onSelectEdge={() => {}}
+          worldScale={getCumulativeWorldScale()}
+          onUpdateEdge={(edgeId, patch) =>
+            updateMindMapInnerEdge(mindmapPath, edgeId, patch)
+          }
+        />
 
         {/* Live Drag-and-Drop XMind-Style Reflow Previews (#64) */}
         {dragVisualState && <div data-mindmap-transient="true" className="hidden" />}
@@ -5183,6 +5212,8 @@ export interface MindMapContainerBoxProps {
   onResizeMouseDown: (e: React.MouseEvent, dir: ResizeDirection) => void;
   showPageActionBar?: boolean;
   onSelectSelf?: () => void;
+  /** A selected inner Connector ends at this box: its resize handles stand down. */
+  resizeSuppressed?: boolean;
 }
 
 export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
@@ -5193,8 +5224,10 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
   onResizeMouseDown,
   showPageActionBar = false,
   onSelectSelf,
+  resizeSuppressed = false,
 }) => {
   const id = node.id;
+  const pageConnectorEnd = useIsConnectorEndpointNode(id);
   const data = node.data || ({} as NeuroNodeData);
   const doc: MindMapDocument =
     data.mindmap || createDefaultMindMapDocument({ isDark });
@@ -5333,7 +5366,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
         isSelected={isOuterSelected}
         testIdPrefix="mindmap"
         onResizeMouseDown={onResizeMouseDown}
-        disabled={isLocked}
+        disabled={isLocked || resizeSuppressed || pageConnectorEnd}
       />
 
       {showPageActionBar &&

@@ -15,7 +15,7 @@ import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
-import { ConnectorHandles } from './ConnectorHandles.tsx';
+import { ConnectorHandles, useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
 import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
@@ -41,6 +41,7 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const isNodeSelected = Boolean(selected || isStoreSelected);
+  const isConnectorEnd = useIsConnectorEndpointNode(id);
   const isSingleSelected = isNodeSelected && selectedNodeCount === 1;
   const shouldRenderInput = isSingleSelected || isEditing;
 
@@ -171,6 +172,7 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
         isSelected={isNodeSelected}
         testIdPrefix="text"
         onResizeMouseDown={handleResizeMouseDown}
+        disabled={isConnectorEnd}
       />
 
       {shouldRenderInput ? (

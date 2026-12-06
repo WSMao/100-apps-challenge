@@ -49,7 +49,9 @@ import {
   type PlacementDirection,
 } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
+import { useIsConnectorEndpointNode } from '../canvas/nodes/ConnectorHandles.tsx';
 import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
+import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import { ImageCaption } from '../canvas/nodes/ImageCaption.tsx';
 import { ScopedEdgeFloatingActionBar } from '../canvas/edges/EdgeFloatingActionBar.tsx';
@@ -341,6 +343,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         nextVp.y !== currentVp.y ||
         nextVp.zoom !== currentVp.zoom
       ) {
+        reportWheelConsumer(e, 'canvas');
         e.preventDefault();
         e.stopPropagation();
         setDiagramViewport(diagramPath, nextVp);
@@ -1440,6 +1443,9 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                   isOuterSelected={isSelected}
                   isDark={isDark}
                   onResizeMouseDown={(e, dir) => startResize(e, innerNode, dir)}
+                  resizeSuppressed={isConnectorEndpointNode(innerNode.id, selectedEdgeIds, (eid) =>
+                    doc.edges.find((e) => e.id === eid)
+                  )}
                 />
               ) : type === 'mindmap' ? (
                 <MindMapContainerBox
@@ -1449,6 +1455,9 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                   isDark={isDark}
                   onResizeMouseDown={(e, dir) => startResize(e, innerNode, dir)}
                   onSelectSelf={() => select([innerNode.id])}
+                  resizeSuppressed={isConnectorEndpointNode(innerNode.id, selectedEdgeIds, (eid) =>
+                    doc.edges.find((e) => e.id === eid)
+                  )}
                 />
               ) : isFreehand ? (
                 <FreehandBody node={innerNode} />
@@ -1464,7 +1473,13 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                   isSelected={isSelected}
                   testIdPrefix="diagram-inner"
                   onResizeMouseDown={(e, dir) => startResize(e, innerNode, dir)}
-                  disabled={isLocked || (type === 'frame' && Boolean(innerNode.data?.collapsed))}
+                  disabled={
+                    isLocked ||
+                    (type === 'frame' && Boolean(innerNode.data?.collapsed)) ||
+                    isConnectorEndpointNode(innerNode.id, selectedEdgeIds, (eid) =>
+                      doc.edges.find((e) => e.id === eid)
+                    )
+                  }
                   hoverGroupClassName="group-hover/dgnode:opacity-100"
                 />
               )}
@@ -1504,6 +1519,22 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
             </div>
           );
         })}
+
+        {/* Selected Connector endpoint / control handles: above every inner node (full circle, wins hit-test) */}
+        <MindMapEdgeSvgLayer
+          layer="handles"
+          nodes={renderNodes}
+          edges={layerEdges as NeuroEdge[]}
+          selectedEdgeIds={selectedEdgeIdSet}
+          isDark={isDark}
+          isReading={!isEditingMode}
+          worldScale={vp.zoom || 1}
+          onSelectEdge={() => {}}
+          onUpdateEdge={(edgeId, patch) => {
+            if (!isEditingMode) return;
+            updateDiagramInnerEdge(diagramPath, edgeId, patch);
+          }}
+        />
 
         {hasFab && edgeBarAnchor && primaryEdgeId && (
           <div
@@ -1666,6 +1697,8 @@ export interface DiagramContainerBoxProps {
   diagramPath?: string[];
   /** Set when this Diagram is hosted inside another Diagram (its host's path). */
   parentPath?: string[];
+  /** A selected Diagram-inner Connector ends at this box: its resize handles stand down. */
+  resizeSuppressed?: boolean;
 }
 
 export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
@@ -1676,8 +1709,10 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
   showPageActionBar = false,
   diagramPath: diagramPathProp,
   parentPath,
+  resizeSuppressed = false,
 }) => {
   const id = node.id;
+  const pageConnectorEnd = useIsConnectorEndpointNode(id);
   const diagramPath = diagramPathProp ?? [id];
   const isNested = Boolean(parentPath);
   const isFocusedElsewhere = useProjectStore((s) => s.focusedDiagramId === diagramPath[0]);
@@ -1819,7 +1854,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
         isSelected={isOuterSelected}
         testIdPrefix={isNested ? 'diagram-nested' : 'diagram'}
         onResizeMouseDown={onResizeMouseDown}
-        disabled={isLocked}
+        disabled={isLocked || resizeSuppressed || pageConnectorEnd}
       />
 
       {showPageActionBar &&

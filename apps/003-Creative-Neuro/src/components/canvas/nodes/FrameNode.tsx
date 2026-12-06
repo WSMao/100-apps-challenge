@@ -16,6 +16,7 @@ import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import type { PlacementDirection } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
+import { useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
 import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
@@ -81,6 +82,7 @@ export function FrameNode({
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const isNodeSelected = Boolean(selected || isStoreSelected);
+  const isConnectorEnd = useIsConnectorEndpointNode(id);
   const isCollapsed = Boolean(data?.collapsed);
 
   useEffect(() => {
@@ -316,7 +318,7 @@ export function FrameNode({
         isSelected={isNodeSelected}
         testIdPrefix="frame"
         onResizeMouseDown={handleResizeMouseDown}
-        disabled={isCollapsed}
+        disabled={isCollapsed || isConnectorEnd}
       />
 
       {/* Horizontal Floating Quick-Action Menu directly above frame when single frame is selected */}

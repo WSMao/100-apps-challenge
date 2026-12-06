@@ -44,6 +44,7 @@ import { runStep31ConnectorLabelsSuite } from './steps/connectorLabelsSteps.mjs'
 import { runStep34MermaidShortIdsAndPanel } from './steps/mermaidShortIdPanelSteps.mjs';
 import { runStep36DiagramPr88Feedback } from './steps/diagramPr88FeedbackSteps.mjs';
 import { runStep37Round5 } from './steps/diagramPr88Round5Steps.mjs';
+import { runStep38Round6, runStep38WheelDebug } from './steps/diagramPr89Round6Steps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -188,6 +189,10 @@ async function runE2EScenario() {
     const sessionId = attachRes.result.sessionId;
 
     const pageSend = (method, params = {}) => sendCdp(method, params, sessionId);
+
+    // Downloads (e.g. the Export modal's PNG) go to a throwaway directory instead of ~/Downloads.
+    const downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-neuro-e2e-downloads-'));
+    await sendCdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
 
     await pageSend('Page.enable');
     await pageSend('DOM.enable');
@@ -2398,6 +2403,21 @@ async function runE2EScenario() {
     await runStep35DiagramParityRound3(pageSend, screenshotsDir, appRoot);
     await runStep36DiagramPr88Feedback(pageSend, screenshotsDir, appRoot);
     await runStep37Round5(pageSend, screenshotsDir, appRoot);
+    await runStep38Round6(pageSend, screenshotsDir, appRoot);
+    {
+      // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
+      let pngs = [];
+      for (let i = 0; i < 25 && pngs.length === 0; i++) {
+        pngs = fs
+          .readdirSync(downloadDir)
+          .filter((f) => f.endsWith('.png') && fs.statSync(path.join(downloadDir, f)).size > 0);
+        if (pngs.length === 0) await new Promise((r) => setTimeout(r, 200));
+      }
+      if (pngs.length === 0) {
+        throw new Error(`Export PNG download must land in the temp download dir (${downloadDir}), found: ${fs.readdirSync(downloadDir).join(', ') || 'nothing'}`);
+      }
+      console.log(`  ✓ Export PNG downloaded to the temp dir, not ~/Downloads: ${pngs.map((f) => `${f} (${fs.statSync(path.join(downloadDir, f)).size} bytes)`).join(', ')}`);
+    }
     await runKnownFailureStep(
       'Step 28 (Spec #61 MindMap suite, MindMap drag preview)',
       '#90',
@@ -2412,6 +2432,7 @@ async function runE2EScenario() {
     await runStep31ConnectorGeometrySuite(pageSend);
     await runStep31ConnectorLabelsSuite(pageSend);
     await runStep34MermaidShortIdsAndPanel(pageSend);
+    await runStep38WheelDebug(pageSend, appRoot, distHtmlPath);
 
     // Verify Error Boundary state
     console.log('\n[E2E Step 11] Validating browser crash & error-boundary guarantees:');

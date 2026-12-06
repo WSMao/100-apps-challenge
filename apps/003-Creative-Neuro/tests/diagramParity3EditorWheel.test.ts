@@ -39,4 +39,35 @@ describe('routeEditorWheel', () => {
   it('line-mode deltas are converted to pixels', () => {
     expect(routeEditorWheel({ ...base, deltaX: 3, deltaMode: 1 })).toEqual({ scrollLeftBy: 48, consume: true });
   });
+  // Round 6 (#85): tolerant routing for devices whose side wheel reports a sizeable deltaY too.
+  it('an unmodified event with deltaX at least half of deltaY still counts as horizontal', () => {
+    expect(routeEditorWheel({ ...base, deltaX: 6, deltaY: 10 })).toEqual({ scrollLeftBy: 6, consume: true });
+    expect(routeEditorWheel({ ...base, deltaX: -5, deltaY: 10 })).toEqual({ scrollLeftBy: -5, consume: true });
+  });
+
+  it('a vertical-dominant event with only incidental deltaX is NOT hijacked', () => {
+    expect(routeEditorWheel({ ...base, deltaX: 3, deltaY: 100 })).toEqual({ scrollLeftBy: 0, consume: false });
+    expect(routeEditorWheel({ ...base, deltaX: 4, deltaY: 9 })).toEqual({ scrollLeftBy: 0, consume: false });
+  });
+
+  it('shift + an event carrying both axes scrolls by the dominant one', () => {
+    expect(routeEditorWheel({ ...base, deltaX: 2, deltaY: 90, shiftKey: true })).toEqual({ scrollLeftBy: 90, consume: true });
+    expect(routeEditorWheel({ ...base, deltaX: -80, deltaY: 3, shiftKey: true })).toEqual({ scrollLeftBy: -80, consume: true });
+  });
+
+  it('plain deltaY scrolls horizontally only when the editor cannot scroll vertically but can horizontally', () => {
+    const horizontalOnly = { canScrollX: true, canScrollY: false };
+    expect(routeEditorWheel({ ...base, deltaY: 100, ...horizontalOnly })).toEqual({ scrollLeftBy: 100, consume: true });
+    expect(routeEditorWheel({ ...base, deltaY: -30, ...horizontalOnly })).toEqual({ scrollLeftBy: -30, consume: true });
+  });
+
+  it('plain deltaY is never hijacked while the editor can scroll vertically or has no horizontal overflow', () => {
+    expect(routeEditorWheel({ ...base, deltaY: 100, canScrollX: true, canScrollY: true })).toEqual({ scrollLeftBy: 0, consume: false });
+    expect(routeEditorWheel({ ...base, deltaY: 100, canScrollX: false, canScrollY: false })).toEqual({ scrollLeftBy: 0, consume: false });
+    expect(routeEditorWheel({ ...base, deltaY: 100 })).toEqual({ scrollLeftBy: 0, consume: false });
+  });
+
+  it('cmd/ctrl + plain deltaY stays untouched even for a horizontal-only editor', () => {
+    expect(routeEditorWheel({ ...base, deltaY: 100, metaKey: true, canScrollX: true, canScrollY: false })).toEqual({ scrollLeftBy: 0, consume: false });
+  });
 });

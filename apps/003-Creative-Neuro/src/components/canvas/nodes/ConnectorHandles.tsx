@@ -47,6 +47,16 @@ function toCssCoord(value: number | string): string | number {
   return typeof value === 'number' ? `${value}px` : value;
 }
 
+/**
+ * True while a Connector touching `nodeId` is selected on the Page (shared rule, ADR-0006): the node's
+ * hover `+` handles AND its resize handles stand down so they can never cover the endpoint handle.
+ */
+export function useIsConnectorEndpointNode(nodeId: string | null | undefined): boolean {
+  return useProjectStore((s) =>
+    nodeId ? isConnectorEndpointNode(nodeId, s.selectedEdgeIds, (eid) => s.edges[eid]) : false
+  );
+}
+
 export const ConnectorHandles: React.FC<ConnectorHandlesProps> = ({
   positions = DEFAULT_RECT_POSITIONS,
   onQuickAdd,
@@ -54,9 +64,7 @@ export const ConnectorHandles: React.FC<ConnectorHandlesProps> = ({
   const nodeId = useNodeId();
   // While a Connector touching this node is selected, its endpoint handles must win every hit-test:
   // drop the hover `+` and the invisible target handles of this node (shared rule, ADR-0006).
-  const suppressed = useProjectStore((s) =>
-    nodeId ? isConnectorEndpointNode(nodeId, s.selectedEdgeIds, (eid) => s.edges[eid]) : false
-  );
+  const suppressed = useIsConnectorEndpointNode(nodeId);
   return (
     <>
       {HANDLE_DIRECTIONS.map(({ id, position }) => {

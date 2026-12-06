@@ -10,6 +10,10 @@ export interface EditorWheelInput {
   shiftKey: boolean;
   ctrlKey: boolean;
   metaKey: boolean;
+  /** Editor has horizontal overflow (scrollWidth > clientWidth). Optional: omitted means unknown. */
+  canScrollX?: boolean;
+  /** Editor has vertical overflow (scrollHeight > clientHeight). Optional: omitted means unknown. */
+  canScrollY?: boolean;
 }
 
 export interface EditorWheelRoute {
@@ -34,7 +38,17 @@ export function routeEditorWheel(e: EditorWheelInput): EditorWheelRoute {
     return { scrollLeftBy: 0, consume: false };
   }
 
-  if (e.shiftKey && dx === 0 && dy !== 0) return { scrollLeftBy: dy, consume: true };
-  if (dx !== 0 && Math.abs(dx) >= Math.abs(dy)) return { scrollLeftBy: dx, consume: true };
+  // Shift turns whichever axis carries the gesture into a horizontal scroll (some devices report both).
+  if (e.shiftKey && (dx !== 0 || dy !== 0)) {
+    return { scrollLeftBy: Math.abs(dy) > Math.abs(dx) ? dy : dx, consume: true };
+  }
+  // Tolerant side-wheel detection: some devices attach a sizeable deltaY to a side-wheel notch, so
+  // deltaX only has to reach half of deltaY. Vertical-dominant gestures with incidental deltaX are kept.
+  if (dx !== 0 && Math.abs(dx) >= Math.abs(dy) * 0.5) return { scrollLeftBy: dx, consume: true };
+  // A plain vertical wheel over an editor that can only scroll sideways would do nothing: use it
+  // horizontally. Never taken while the editor can scroll vertically (that stays native).
+  if (dx === 0 && dy !== 0 && e.canScrollX === true && e.canScrollY === false) {
+    return { scrollLeftBy: dy, consume: true };
+  }
   return { scrollLeftBy: 0, consume: false };
 }
