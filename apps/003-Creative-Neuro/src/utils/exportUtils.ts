@@ -861,54 +861,26 @@ function renderSvgMultiLineText(
  * Generates a standalone vector SVG document for a given page or the current active page,
  * including SVG line jumps and embedded compressed project metadata (`data-neuro-payload`).
  */
-export function exportCanvasAsSvg(
-  pageOrSource?: Page | Partial<ProjectState>,
-  includeMetadata: boolean = true
-): string {
-  const state = getStoreStateFallback();
-
-  let nodes: NeuroNode[] = [];
-  let edges: NeuroEdge[] = [];
-  let nodeMapRecord: Record<string, NeuroNode> = {};
-
-  if (pageOrSource && 'id' in pageOrSource && ('nodeIds' in pageOrSource || 'nodes' in pageOrSource)) {
-    const page = pageOrSource as Page;
-    if (page.nodes && Object.keys(page.nodes).length > 0) {
-      nodeMapRecord = page.nodes;
-      nodes = Object.values(page.nodes);
-    } else if (Array.isArray(page.nodeIds)) {
-      for (const nid of page.nodeIds) {
-        const n = state.nodes?.[nid];
-        if (n) {
-          nodeMapRecord[nid] = n;
-          nodes.push(n);
-        }
-      }
-    }
-
-    if (page.edges && Object.keys(page.edges).length > 0) {
-      edges = Object.values(page.edges);
-    } else if (Array.isArray(page.edgeIds)) {
-      edges = page.edgeIds
-        .map((eid) => state.edges?.[eid])
-        .filter((e): e is NeuroEdge => Boolean(e));
-    }
-  } else {
-    const activePage = state.pages?.[state.activePageId || ''];
-    if (activePage) {
-      for (const nid of activePage.nodeIds || []) {
-        const n = state.nodes?.[nid];
-        if (n) {
-          nodeMapRecord[nid] = n;
-          nodes.push(n);
-        }
-      }
-      edges = (activePage.edgeIds || [])
-        .map((eid) => state.edges?.[eid])
-        .filter((e): e is NeuroEdge => Boolean(e));
-    }
-  }
-
+/**
+ * Renders a set of objects and Connectors to SVG markup (absolute geometry resolved through
+ * `parentId`). Used for a Page and, recursively, for the document of every Diagram on it, so an
+ * object inside a Diagram (Shape / Text / Frame / Image with its Caption / Line ...) exports with
+ * exactly the same markup as the same object on the Page.
+ */
+function renderGraphSvgBody(
+  nodes: NeuroNode[],
+  edges: NeuroEdge[],
+  nodeMapRecord: Record<string, NeuroNode>,
+  pageLineJump: boolean
+): {
+  minX: number;
+  minY: number;
+  viewWidth: number;
+  viewHeight: number;
+  edgeSvgs: string[];
+  nodeSvgs: string[];
+  markerColors: Map<string, string>;
+} {
   // Resolve absolute positions (walking parentId for Frame children) and filter hidden children of collapsed Frames
   const isNodeHiddenByCollapsedFrame = (node: NeuroNode): boolean => {
     let curr = node.parentId;
@@ -971,13 +943,6 @@ export function exportCanvasAsSvg(
 
   const viewWidth = Math.max(800, Math.round(maxX - minX));
   const viewHeight = Math.max(600, Math.round(maxY - minY));
-
-  // Compute line jumps for edges when page-level lineJump is enabled
-  const resolvedPage =
-    pageOrSource && 'id' in pageOrSource
-      ? (pageOrSource as Page)
-      : state.pages?.[state.activePageId || ''];
-  const pageLineJump = resolvedPage?.lineJump ?? true;
 
   const handleToSide = (
     handleId: string | null | undefined,
@@ -1231,6 +1196,29 @@ export function exportCanvasAsSvg(
       }
     }
 
+    if (n.type === 'diagram' && n.data.diagram) {
+      const doc = n.data.diagram;
+      const innerNodes = doc.nodes.filter((m) => !m.hidden);
+      const innerRecord: Record<string, NeuroNode> = {};
+      for (const m of innerNodes) innerRecord[m.id] = m;
+      const innerEdges = doc.edges.filter((e) => !(e as { hidden?: boolean }).hidden);
+      const inner = renderGraphSvgBody(innerNodes, innerEdges, innerRecord, doc.lineJumpsEnabled ?? false);
+      const headerH = 34;
+      const vx = doc.viewport?.x ?? 0;
+      const vy = doc.viewport?.y ?? 0;
+      const vz = doc.viewport?.zoom ?? 1;
+      const dgFill = n.data.backgroundColor && n.data.backgroundColor !== 'transparent' ? n.data.backgroundColor : 'none';
+      const dgStroke = n.data.borderColor && n.data.borderColor !== 'transparent' ? n.data.borderColor : '#cbd5e1';
+      const clipId = `dg-clip-${escapeXml(n.id).replace(/[^A-Za-z0-9_-]/g, '_')}`;
+      const innerMarkerDefs = Array.from(inner.markerColors.entries())
+        .map(
+          ([mid, color]) =>
+            `<marker id="${mid}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="${color}"/></marker>`
+        )
+        .join('');
+      return `<g data-node-id="${escapeXml(n.id)}" data-diagram-export="true"${opacityAttr}><clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14"/></clipPath><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="14" fill="${dgFill}" stroke="${dgStroke}" stroke-width="1.5" stroke-dasharray="6 4"/><text x="${x + 12}" y="${y + 21}" font-size="12" font-weight="600" fill="#475569">${escapeXml(n.data.title || n.data.label || 'Diagram')}</text><g clip-path="url(#${clipId})"><g transform="translate(${x + vx}, ${y + headerH + vy}) scale(${vz})"><defs>${innerMarkerDefs}</defs><g data-diagram-edges="true">${inner.edgeSvgs.join('')}</g><g data-diagram-nodes="true">${inner.nodeSvgs.join('')}</g></g></g></g>`;
+    }
+
     if (n.type === 'mindmap' && n.data.mindmap) {
       const renderMindMapDocSvg = (
         doc: MindMapDocument,
@@ -1468,6 +1456,67 @@ export function exportCanvasAsSvg(
 
     return `<g data-node-id="${escapeXml(n.id)}"${opacityAttr}>${shapeMarkup}${textMarkup}</g>`;
   });
+
+  return { minX, minY, viewWidth, viewHeight, edgeSvgs, nodeSvgs, markerColors };
+}
+
+export function exportCanvasAsSvg(
+  pageOrSource?: Page | Partial<ProjectState>,
+  includeMetadata: boolean = true
+): string {
+  const state = getStoreStateFallback();
+
+  let nodes: NeuroNode[] = [];
+  let edges: NeuroEdge[] = [];
+  let nodeMapRecord: Record<string, NeuroNode> = {};
+
+  if (pageOrSource && 'id' in pageOrSource && ('nodeIds' in pageOrSource || 'nodes' in pageOrSource)) {
+    const page = pageOrSource as Page;
+    if (page.nodes && Object.keys(page.nodes).length > 0) {
+      nodeMapRecord = page.nodes;
+      nodes = Object.values(page.nodes);
+    } else if (Array.isArray(page.nodeIds)) {
+      for (const nid of page.nodeIds) {
+        const n = state.nodes?.[nid];
+        if (n) {
+          nodeMapRecord[nid] = n;
+          nodes.push(n);
+        }
+      }
+    }
+
+    if (page.edges && Object.keys(page.edges).length > 0) {
+      edges = Object.values(page.edges);
+    } else if (Array.isArray(page.edgeIds)) {
+      edges = page.edgeIds
+        .map((eid) => state.edges?.[eid])
+        .filter((e): e is NeuroEdge => Boolean(e));
+    }
+  } else {
+    const activePage = state.pages?.[state.activePageId || ''];
+    if (activePage) {
+      for (const nid of activePage.nodeIds || []) {
+        const n = state.nodes?.[nid];
+        if (n) {
+          nodeMapRecord[nid] = n;
+          nodes.push(n);
+        }
+      }
+      edges = (activePage.edgeIds || [])
+        .map((eid) => state.edges?.[eid])
+        .filter((e): e is NeuroEdge => Boolean(e));
+    }
+  }
+
+  // Compute line jumps for edges when page-level lineJump is enabled
+  const resolvedPage =
+    pageOrSource && 'id' in pageOrSource
+      ? (pageOrSource as Page)
+      : state.pages?.[state.activePageId || ''];
+  const pageLineJump = resolvedPage?.lineJump ?? true;
+
+  const { minX, minY, viewWidth, viewHeight, edgeSvgs, nodeSvgs, markerColors } =
+    renderGraphSvgBody(nodes, edges, nodeMapRecord, pageLineJump);
 
   const markerDefs = Array.from(markerColors.entries())
     .map(

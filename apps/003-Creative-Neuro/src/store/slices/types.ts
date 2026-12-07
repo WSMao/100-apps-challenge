@@ -29,6 +29,9 @@ import type {
   ProjectSummary,
   FlowDirection,
   EdgeRoutingType,
+  DiagramFloatingLayout,
+  ElkSpacingPreset,
+  DiagramOrientation,
   SelectionFilter,
   NodeStyle,
   MindMapDocument,
@@ -52,6 +55,24 @@ export interface ActiveMindMapSelection {
   boundaryIds: string[];
   editingItemId: string | null;
   editingInitialValue?: string | null;
+}
+
+export interface ActiveDiagramSelection {
+  diagramPath: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  editingItemId: string | null;
+  editingInitialValue?: string | null;
+  /** Connector whose attached text label is being edited (double-click on a Connector, #54/#89). */
+  editingEdgeId?: string | null;
+  /** Logical Group entered for in-group individual editing (double-click a member, #89). */
+  editingGroupId?: string | null;
+}
+
+export interface PureMermaidPendingWarning {
+  diagramPath: string[];
+  diagramId: string;
+  outOfScopeNodeIds: string[];
 }
 
 export interface FocusedNestedDiagramTarget {
@@ -80,9 +101,13 @@ export interface ProjectState {
   selectedNodeIds: string[];
   selectedEdgeIds: string[];
   focusedDiagramId: string | null;
+  /** Full Focus path `[topLevelDiagramId, ...nestedDiagramIds]`; `[]` when no Diagram is focused. */
+  focusedDiagramPath: string[];
   focusedMindMapId: string | null;
   focusedMindMapPath: string[];
   activeMindMapSelection: ActiveMindMapSelection | null;
+  activeDiagramSelection: ActiveDiagramSelection | null;
+  pureMermaidPendingWarning: PureMermaidPendingWarning | null;
   focusedNestedDiagramTarget: FocusedNestedDiagramTarget | null;
   hoveredNodeId: string | null;
   hoveredGroupId: string | null;
@@ -186,6 +211,8 @@ export interface ProjectActions {
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
   setEditingEdgeId: (id: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
+  /** Enters (or moves) Diagram Focus at a possibly nested path; `null` / `[]` leaves Focus. */
+  setFocusedDiagramPath: (path: string[] | null) => void;
   setFocusedMindMapId: (id: string | null, path?: string[]) => void;
   setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => void;
   setFocusedNestedDiagramTarget: (target: FocusedNestedDiagramTarget | null) => void;
@@ -210,6 +237,11 @@ export interface ProjectActions {
     patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
     options?: { recordHistory?: boolean }
   ) => void;
+  /**
+   * Renames the MindMap addressed by `mindmapPath`, wherever it lives: on the Page, in a Diagram
+   * document (`[diagramId, ..., mindmapId]`) or nested in another MindMap.
+   */
+  setMindMapTitle: (mindmapPath: string[], title: string) => void;
   alignMindMapNodes: (
     mindmapPath: string[],
     nodeIds: string[],
@@ -355,6 +387,156 @@ export interface ProjectActions {
   resetSelectionFilter: () => void;
   clearSelectionFilter: () => void;
   spawnNodeForLastCreatedType: (centerPos: Point) => string;
+
+  // Diagram Container Actions (#82)
+  updateDiagramDocument: (
+    diagramIdOrPath: string | string[],
+    updater: (doc: import('../../types/index.ts').DiagramDocument) => import('../../types/index.ts').DiagramDocument,
+    options?: { recordHistory?: boolean; skipAutoMermaidSync?: boolean }
+  ) => void;
+  toggleDiagramMermaidPanel: (diagramIdOrPath: string | string[]) => void;
+  setDiagramMermaidPanelOpen: (diagramIdOrPath: string | string[], open: boolean) => void;
+  setDiagramMermaidPanelWidth: (diagramIdOrPath: string | string[], width: number) => void;
+  setDiagramMermaidType: (
+    diagramIdOrPath: string | string[],
+    mermaidType: import('../../types/index.ts').MermaidDiagramType
+  ) => void;
+  requestDiagramPureMermaidMode: (
+    diagramIdOrPath: string | string[],
+    enabled: boolean
+  ) => { ok: boolean; requiresConfirmation: boolean; outOfScopeNodeIds: string[] };
+  confirmDiagramPureMermaidMode: (diagramIdOrPath: string | string[]) => void;
+  cancelDiagramPureMermaidMode: () => void;
+  setDiagramMermaidCode: (diagramIdOrPath: string | string[], code: string) => void;
+  setDiagramMermaidSyncEnabled: (diagramIdOrPath: string | string[], enabled: boolean) => void;
+  setDiagramMermaidFileName: (diagramIdOrPath: string | string[], fileName: string | undefined) => void;
+  syncDiagramMermaidToCanvas: (
+    diagramIdOrPath: string | string[],
+    mermaidCode?: string
+  ) => { ok: boolean; error?: string };
+  syncDiagramCanvasToMermaid: (diagramIdOrPath: string | string[]) => string;
+  setDiagramViewport: (
+    diagramIdOrPath: string | string[],
+    viewport: import('../../types/index.ts').DiagramViewport
+  ) => void;
+  setDiagramMode: (
+    diagramIdOrPath: string | string[],
+    mode: import('../../types/index.ts').DiagramInteractionMode
+  ) => void;
+  fitDiagramViewport: (
+    diagramIdOrPath: string | string[],
+    frameWidth: number,
+    frameHeight: number
+  ) => void;
+  setActiveDiagramSelection: (selection: ActiveDiagramSelection | null) => void;
+  /** Starts attached-label editing for a Connector on Page (`path === null`) or inside a Diagram. */
+  beginConnectorLabelEdit: (path: string[] | null, edgeId: string) => void;
+  addDiagramInnerNode: (
+    diagramIdOrPath: string | string[],
+    node: Omit<Partial<NeuroNode>, 'data'> & {
+      type?: NeuroNodeType;
+      data?: Partial<NeuroNodeData>;
+    }
+  ) => string | null;
+  /** Atomically adds a node and its connecting Connector (single undo step), selecting the new node. */
+  addDiagramConnectedNode: (
+    diagramIdOrPath: string | string[],
+    node: Omit<Partial<NeuroNode>, 'data'> & {
+      type?: NeuroNodeType;
+      data?: Partial<NeuroNodeData>;
+    },
+    edge: Omit<NeuroEdge, 'id' | 'target'> & { id?: string; target?: string }
+  ) => { nodeId: string; edgeId: string } | null;
+  updateDiagramInnerNode: (
+    diagramIdOrPath: string | string[],
+    innerNodeId: string,
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
+    options?: { recordHistory?: boolean }
+  ) => void;
+  batchUpdateDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    ids: string[],
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> }
+  ) => void;
+  moveDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    updates: Array<{ id: string; position: Point }>
+  ) => void;
+  /** Resizes a Frame inside a Diagram and captures / releases objects like the Page (one undo step). */
+  resizeDiagramFrame: (
+    diagramIdOrPath: string | string[],
+    frameId: string,
+    bounds: { x: number; y: number; width: number; height: number }
+  ) => void;
+  /** Logical Group border / background style inside a Diagram; `null` resets it (Page `setGroupStyle`). */
+  setDiagramGroupStyle: (
+    diagramIdOrPath: string | string[],
+    groupId: string,
+    style: Partial<NodeStyle> | null
+  ) => void;
+  /** Frame Fold inside a Diagram (recursive hide, inner Frame fold state preserved). */
+  toggleDiagramFrameFold: (diagramIdOrPath: string | string[], frameId: string) => void;
+  addDiagramInnerEdge: (
+    diagramIdOrPath: string | string[],
+    edge: Omit<NeuroEdge, 'id'> & { id?: string }
+  ) => string | null;
+  updateDiagramInnerEdge: (
+    diagramIdOrPath: string | string[],
+    edgeId: string,
+    patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+  ) => void;
+  deleteDiagramSelection: (
+    diagramIdOrPath: string | string[],
+    selection?: { nodeIds?: string[]; edgeIds?: string[] }
+  ) => void;
+  toggleDiagramInnerLock: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[]
+  ) => void;
+  groupDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[]
+  ) => string | null;
+  ungroupDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    targetIdOrGroupId: string
+  ) => void;
+  alignDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[],
+    action: AlignmentActionType
+  ) => void;
+  nudgeDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
+  ) => void;
+  runDiagramAutoLayout: (diagramIdOrPath: string | string[]) => void;
+  setDiagramContinuousLayout: (
+    diagramIdOrPath: string | string[],
+    continuousLayout: boolean
+  ) => void;
+  setDiagramFloatingLayout: (
+    diagramIdOrPath: string | string[],
+    floatingLayout: DiagramFloatingLayout
+  ) => void;
+  setDiagramOrientation: (
+    diagramIdOrPath: string | string[],
+    diagramOrientation: DiagramOrientation
+  ) => void;
+  setDiagramLayoutSpacing: (
+    diagramIdOrPath: string | string[],
+    layoutSpacing: ElkSpacingPreset
+  ) => void;
+  setDiagramConnectorRouting: (
+    diagramIdOrPath: string | string[],
+    connectorRouting: EdgeRoutingType
+  ) => void;
+  setDiagramLineJumpsEnabled: (
+    diagramIdOrPath: string | string[],
+    lineJumpsEnabled: boolean
+  ) => void;
 }
 
 export type ProjectStore = ProjectState & ProjectActions;

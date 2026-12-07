@@ -48,6 +48,8 @@ import {
   serializeMermaid,
   reconcileMermaidAST,
 } from '../../engine/index.ts';
+import { routeEditorWheel } from '../../utils/editorWheel.ts';
+import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
 import type { FlowDirection, NeuroNode } from '../../types/index.ts';
 
 export interface MermaidEditorProps {
@@ -327,8 +329,11 @@ export function MermaidEditor({
               'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
             backgroundColor: '#090d16',
           },
+          // No line wrapping: long lines scroll horizontally (side / horizontal wheel, ADR-0005);
+          // contain keeps a horizontal overscroll from becoming browser back-swipe or canvas pan.
           '.cm-scroller': {
             overflow: 'auto',
+            overscrollBehavior: 'contain',
           },
           '.cm-gutters': {
             backgroundColor: '#060911',
@@ -353,7 +358,31 @@ export function MermaidEditor({
     viewRef.current = view;
     (containerRef.current as unknown as { __cmView?: EditorView }).__cmView = view;
 
+    // Horizontal / side wheel is handled here (ADR-0005): scroll the editor, and keep the event away
+    // from canvas pan/zoom and the browser back-swipe.
+    const host = containerRef.current;
+    const onWheel = (e: WheelEvent) => {
+      const sc = view.scrollDOM;
+      const route = routeEditorWheel({
+        deltaX: e.deltaX,
+        deltaY: e.deltaY,
+        deltaMode: e.deltaMode,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        metaKey: e.metaKey,
+        canScrollX: sc.scrollWidth > sc.clientWidth,
+        canScrollY: sc.scrollHeight > sc.clientHeight,
+      });
+      if (!route.consume) return;
+      reportWheelConsumer(e, 'editor');
+      e.preventDefault();
+      e.stopPropagation();
+      sc.scrollLeft += route.scrollLeftBy;
+    };
+    host.addEventListener('wheel', onWheel, { passive: false, capture: true });
+
     return () => {
+      host.removeEventListener('wheel', onWheel, { capture: true });
       if (debounceTimerRef.current) {
         clearTimeout(debounceTimerRef.current);
       }

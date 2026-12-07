@@ -6,7 +6,20 @@
  * Converts NeuroNode[] and NeuroEdge[] scene graph entities back into valid Mermaid flowchart DSL.
  */
 
-import type { FlowDirection, NeuroEdge, NeuroNode, ShapeType } from '../../types/index.ts';
+import { getMermaidId } from './mermaidId.ts';
+import type { FlowDirection, NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../../types/index.ts';
+
+const MERMAID_FLOWCHART_IN_SCOPE_TYPES = new Set<NeuroNodeType>(['shape', 'text', 'frame']);
+
+/**
+ * Returns true if the given Canvas Object type participates in Mermaid Flowchart serialization.
+ * Out-of-scope types (image, freehand, line, diagram, mindmap) are excluded on export
+ * and preserved non-destructively during reconciliation.
+ */
+export function isMermaidFlowchartInScopeNodeType(type?: NeuroNodeType | string): boolean {
+  if (!type) return true; // default legacy nodes without explicit type are treated as shape
+  return MERMAID_FLOWCHART_IN_SCOPE_TYPES.has(type as NeuroNodeType);
+}
 
 /**
  * Escapes labels for Mermaid syntax safety.
@@ -22,9 +35,12 @@ function escapeLabel(raw: string): string {
  * Formats a node with the appropriate Mermaid shape enclosure.
  */
 export function formatNodeToken(node: NeuroNode): string {
-  const id = node.id;
+  const id = getMermaidId(node);
   const rawLabel = node.data.label || id;
   const label = escapeLabel(rawLabel);
+  if (node.type === 'text') {
+    return `${id}["${label}"]`;
+  }
   const shape: ShapeType = node.data.shapeType || 'rectangle';
 
   switch (shape) {
@@ -90,20 +106,31 @@ export function serializeMermaid(
   direction: FlowDirection = 'TB'
 ): string {
   const lines: string[] = [`flowchart ${direction}`];
+  // canvas object id -> Mermaid ID (alias `data.mermaidId`, else the canvas id)
+  const mid = new Map<string, string>(nodes.map((n) => [n.id, getMermaidId(n)]));
+  const mermaidIdOf = (canvasId: string) => mid.get(canvasId) ?? canvasId;
 
-  // Separate nodes into root nodes and subgraphs
+  // Separate in-scope nodes into root nodes and frame subgraphs
   const nodesByParent = new Map<string, NeuroNode[]>();
   const rootNodes: NeuroNode[] = [];
   const frameContainers = new Map<string, NeuroNode>();
+  const inScopeNodeIds = new Set<string>();
 
   for (const n of nodes) {
-    if (n.type === 'frame' || n.type === 'diagram') {
+    if (!isMermaidFlowchartInScopeNodeType(n.type)) {
+      continue;
+    }
+    inScopeNodeIds.add(n.id);
+    if (n.type === 'frame') {
       frameContainers.set(n.id, n);
     }
   }
 
   for (const n of nodes) {
-    if (n.type === 'frame' || n.type === 'diagram') {
+    if (!isMermaidFlowchartInScopeNodeType(n.type)) {
+      continue;
+    }
+    if (n.type === 'frame') {
       // Frame containers are handled as subgraphs, not leaf nodes
       continue;
     }
@@ -129,10 +156,10 @@ export function serializeMermaid(
     const frame = frameContainers.get(subId);
     if (!frame) return; // Safeguard against missing container definitions
 
-    const title = frame.data?.title || frame.data?.label || subId;
+    const title = frame.data?.title || frame.data?.label || mermaidIdOf(subId);
     const dir = frame.data?.direction;
 
-    lines.push(`${indent}subgraph ${subId} ["${escapeLabel(title)}"]`);
+    lines.push(`${indent}subgraph ${mermaidIdOf(subId)} ["${escapeLabel(title)}"]`);
     if (dir) {
       lines.push(`${indent}  direction ${dir}`);
     }
@@ -165,9 +192,12 @@ export function serializeMermaid(
     lines.push(`  ${formatNodeToken(rn)}`);
   }
 
-  // Emit edges
+  // Emit edges (only connectors whose both endpoints are in Mermaid scope)
   for (const e of edges) {
-    lines.push(`  ${formatEdgeToken(e)}`);
+    if (!inScopeNodeIds.has(e.source) || !inScopeNodeIds.has(e.target)) {
+      continue;
+    }
+    lines.push(`  ${formatEdgeToken({ ...e, source: mermaidIdOf(e.source), target: mermaidIdOf(e.target) })}`);
   }
 
   return lines.join('\n');

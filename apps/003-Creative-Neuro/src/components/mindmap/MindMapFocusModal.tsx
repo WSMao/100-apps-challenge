@@ -17,9 +17,10 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import type { MindMapDocument } from '../../types/index.ts';
+import type { MindMapDocument, NeuroNode } from '../../types/index.ts';
 import {
   computeMindMapViewportForFit,
+  resolveDiagramByPath,
   resolveMindMapByPath,
   serializeMindMapDocumentToMermaid,
 } from '../../engine/index.ts';
@@ -28,46 +29,12 @@ import { MermaidEditor } from '../editor/MermaidEditor.tsx';
 import { MindMapThemeMenu } from './MindMapInnerItems.tsx';
 import { MindMapViewportCanvas } from './MindMapViewportCanvas.tsx';
 
-export interface FocusMindMapKeyInput {
-  key: string;
-  now: number;
-  lastEscTime: number | null;
-  hasTransientState: boolean;
-}
-
-export interface FocusMindMapKeyResult {
-  shouldClose: boolean;
-  nextLastEscTime: number | null;
-  clearTransient?: boolean;
-}
-
-export function handleFocusMindMapKeyDown(
-  input: FocusMindMapKeyInput
-): FocusMindMapKeyResult {
-  if (input.key !== 'Escape') {
-    return {
-      shouldClose: false,
-      nextLastEscTime: null,
-    };
-  }
-  if (input.hasTransientState) {
-    return {
-      shouldClose: false,
-      nextLastEscTime: null,
-      clearTransient: true,
-    };
-  }
-  if (input.lastEscTime !== null && input.now - input.lastEscTime <= 600) {
-    return {
-      shouldClose: true,
-      nextLastEscTime: null,
-    };
-  }
-  return {
-    shouldClose: false,
-    nextLastEscTime: input.now,
-  };
-}
+export {
+  handleFocusMindMapKeyDown,
+  type FocusMindMapKeyInput,
+  type FocusMindMapKeyResult,
+} from '../../engine/interaction/focusDoublePress.ts';
+import { handleFocusMindMapKeyDown } from '../../engine/interaction/focusDoublePress.ts';
 
 export interface ResolveSyncedMermaidDraftParams {
   doc: MindMapDocument;
@@ -121,6 +88,18 @@ export function resolveSyncedMermaidDraft(
   };
 }
 
+/**
+ * Stacking layer of the MindMap Focus overlay. A MindMap hosted inside a Diagram is focused while
+ * the Diagram Focus overlay (z-[1000050]) may be open, so it must sit above it; a Page MindMap
+ * keeps its original layer.
+ */
+export function resolveMindMapFocusZIndex(
+  nodes: Record<string, NeuroNode>,
+  focusPath: string[]
+): number {
+  return nodes[focusPath[0]]?.type === 'diagram' ? 1000060 : 1000000;
+}
+
 export const MindMapFocusModal: React.FC = () => {
   const focusedMindMapId = useProjectStore((s) => s.focusedMindMapId);
   const focusedMindMapPath = useProjectStore((s) => s.focusedMindMapPath);
@@ -138,8 +117,7 @@ export const MindMapFocusModal: React.FC = () => {
   const setMindMapAutoLayout = useProjectStore((s) => s.setMindMapAutoLayout);
   const setMindMapViewport = useProjectStore((s) => s.setMindMapViewport);
   const setMindMapTheme = useProjectStore((s) => s.setMindMapTheme);
-  const updateNodeData = useProjectStore((s) => s.updateNodeData);
-  const updateMindMapInnerNode = useProjectStore((s) => s.updateMindMapInnerNode);
+  const setMindMapTitle = useProjectStore((s) => s.setMindMapTitle);
   const focusMainRootInMindMap = useProjectStore((s) => s.focusMainRootInMindMap);
   const importMermaidIntoMindMap = useProjectStore(
     (s) => s.importMermaidIntoMindMap
@@ -482,7 +460,10 @@ export const MindMapFocusModal: React.FC = () => {
   return (
     <div
       data-testid="mindmap-focus-modal"
-      className={`fixed inset-0 z-[1000000] flex flex-col ${
+      // A MindMap hosted in a Diagram opens above the Diagram Focus overlay (z-[1000050]);
+      // a Page MindMap keeps its original layer.
+      style={{ zIndex: resolveMindMapFocusZIndex(nodes, effectivePath) }}
+      className={`fixed inset-0 flex flex-col ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
     >
@@ -498,14 +479,33 @@ export const MindMapFocusModal: React.FC = () => {
           {effectivePath.length > 1 &&
             effectivePath.slice(0, -1).map((ancestorId, idx) => {
               const ancestorPath = effectivePath.slice(0, idx + 1);
-              const ancestorTitle =
-                resolveMindMapByPath(nodes, ancestorPath)?.targetNode.data?.title ||
-                'MindMap';
+              const ancestorMindMap = resolveMindMapByPath(nodes, ancestorPath);
+              // A Diagram ancestor (MindMap hosted in a Diagram) is not a MindMap Focus target:
+              // clicking it returns to that Diagram.
+              const ancestorDiagram = ancestorMindMap
+                ? null
+                : resolveDiagramByPath(nodes, ancestorPath);
+              const ancestorTitle = ancestorMindMap
+                ? ancestorMindMap.targetNode.data?.title || 'MindMap'
+                : ancestorDiagram?.hostNode.data?.title ||
+                  ancestorDiagram?.hostNode.data?.label ||
+                  'Diagram';
               return (
                 <React.Fragment key={ancestorId}>
                   <button
                     type="button"
-                    onClick={() => setFocusedMindMapId(ancestorId, ancestorPath)}
+                    onClick={() => {
+                      if (!ancestorDiagram) {
+                        setFocusedMindMapId(ancestorId, ancestorPath);
+                        return;
+                      }
+                      setFocusedMindMapId(null);
+                      // Inside a (nested) Diagram Focus, the breadcrumb returns to that very level
+                      const st = useProjectStore.getState();
+                      if (st.focusedDiagramId && st.focusedDiagramPath.join('::') !== ancestorPath.join('::')) {
+                        st.setFocusedDiagramPath(ancestorPath);
+                      }
+                    }}
                     className="text-xs font-medium text-indigo-400 hover:underline cursor-pointer truncate max-w-[140px]"
                   >
                     {ancestorTitle}
@@ -530,13 +530,7 @@ export const MindMapFocusModal: React.FC = () => {
                 const nextTitle = titleDraft.trim() || 'MindMap';
                 setIsEditingTitle(false);
                 if (nextTitle !== title) {
-                  if (effectivePath.length === 1) {
-                    updateNodeData(targetNode.id, { title: nextTitle, label: nextTitle });
-                  } else {
-                    updateMindMapInnerNode(effectivePath.slice(0, -1), targetNode.id, {
-                      data: { title: nextTitle, label: nextTitle },
-                    });
-                  }
+                  setMindMapTitle(effectivePath, nextTitle);
                 }
               }}
               onKeyDown={(e) => {

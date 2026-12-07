@@ -52,12 +52,20 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
     const shouldClearMindMapSelection =
       Boolean(state.activeMindMapSelection) && !keepMindMapSelection;
 
+    const keepDiagramSelection =
+      Boolean(state.activeDiagramSelection) &&
+      nextIds.length === 1 &&
+      nextIds[0] === state.activeDiagramSelection?.diagramPath[0];
+    const shouldClearDiagramSelection =
+      Boolean(state.activeDiagramSelection) && !keepDiagramSelection;
+
     const currentSet = new Set(state.selectedNodeIds);
     if (
       currentSet.size === expanded.size &&
       Array.from(expanded).every((id) => currentSet.has(id)) &&
       state.editingGroupId === nextEditingGroupId &&
-      !shouldClearMindMapSelection
+      !shouldClearMindMapSelection &&
+      !shouldClearDiagramSelection
     ) {
       return;
     }
@@ -71,6 +79,7 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
       editingNodeId: nextEditingId,
       editingInitialValue: nextEditingId ? state.editingInitialValue : null,
       activeMindMapSelection: keepMindMapSelection ? state.activeMindMapSelection : null,
+      activeDiagramSelection: keepDiagramSelection ? state.activeDiagramSelection : null,
     });
   },
 
@@ -102,11 +111,22 @@ export const createSelectionSlice = (set: StoreSet, get: StoreGet) => ({
           ? state.editingEdgeId
           : null,
       activeMindMapSelection: selectedEdgeIds.length > 0 ? null : state.activeMindMapSelection,
+      activeDiagramSelection: selectedEdgeIds.length > 0 ? null : state.activeDiagramSelection,
     });
   },
 
   setFocusedDiagramId: (focusedDiagramId: string | null) =>
-    set({ focusedDiagramId }),
+    set({
+      focusedDiagramId,
+      focusedDiagramPath: focusedDiagramId ? [focusedDiagramId] : [],
+    }),
+
+  setFocusedDiagramPath: (path: string[] | null) =>
+    set(
+      path && path.length > 0
+        ? { focusedDiagramId: path[0], focusedDiagramPath: [...path] }
+        : { focusedDiagramId: null, focusedDiagramPath: [] }
+    ),
 
   setHoveredNodeId: (hoveredNodeId: string | null) =>
     set({ hoveredNodeId }),

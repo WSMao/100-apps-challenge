@@ -59,14 +59,30 @@ _Avoid_: GroupNode, Cluster
 在 Page 上規劃獨立區域的視覺容器（預設具備與 Page 區隔的背景色），支援收納各類 Canvas Object（包含 Diagram 與巢狀 Frame，並禁止循環巢狀）；移動時內部物件相對位置不變隨同移動，拉大範圍可自動收納被包圍的 Canvas Object，並支援收合（Fold）成標題列（遞迴隱藏所有子孫物件並保留內層 Frame 各自的收合狀態）。
 _Avoid_: Group, BoxContainer
 
+**Subgraph**:
+Mermaid 語法中的分區用語（`subgraph`），在 Creative-Neuro 對應 `Frame`；僅在談及 Mermaid 文字時使用此詞，畫布上一律稱 `Frame`。
+_Avoid_: 將畫布上的容器稱為 Subgraph
+
+**Embedded Diagram**:
+放置於 `Page` 或另一個 `Diagram` 內的 `Diagram`（原稱「巢狀 Diagram」），有自己的 `DiagramDocument`，可獨立進入 `Focus`；屬 Mermaid 範圍外物件。
+_Avoid_: Nested Diagram, Sub-Diagram
+
 **Auto Layout**:
 作用於容器層級的自動排版機制，自動調整未鎖定 Canvas Object 的位置與 Connector 走線；Page 提供單次觸發（One-shot），Diagram 則同時支援 One-shot 與 `Continuous` 持續自動平衡模式。
 
 ### 圖表與心智圖 (Diagrams & MindMap)
 
 **Diagram**:
-Page 上的獨立作用域容器，定義內部 Auto Layout（One-shot 或 `Continuous`）的明確邊界，負責結構化流程圖繪製與 Mermaid 雙向同步。
+Page 上的獨立作用域容器，比照 `MindMap` 採 Light / Dark 自適應透明表面與獨立 Viewport 縮放／捲動，支援 `Reading` / `Editing`（Page 上共用左側工具列就地編輯）/ `Focus` 三態操作。內部承載與 Page 一致的 `Canvas Object` 與 `Connector` 工具組，定義獨立的 ELK `Auto Layout`（One-shot 或 `Continuous`）邊界，並提供可 Toggle 的 `Mermaid` 面板進行匯入、匯出與非破壞性雙向同步。
 _Avoid_: SubCanvas, MermaidBox
+
+**Interaction Scope**:
+鍵盤與指標互動所作用的範圍：`Page`，或某個 `Diagram`（`Editing` 或 `Focus`）。`Page` 與 `Diagram` 共用同一個互動層（行為以 `Page` 為準，透過 `InteractionPolicy` 可覆寫），按鍵只會修改當前作用域的物件，絕不會因內部物件被選中而在 `Page` 新增物件；`MindMap` 保有自己的互動層。
+_Avoid_: Context, Mode（`Mode` 指 `Reading` / `Editing` / `Focus` 三態）
+
+**Last-Used Tool**:
+最後一次建立的物件類型（含 `Shape` 圖形、`Diagram` 種類）。`Page` 與所有 `Diagram` 作用域共用同一份，僅本次工作階段有效、不寫入 `.neuro.json`；雙擊空白處會在當前作用域生成該類型的物件。
+_Avoid_: Recent Tool, Tool Memory
 
 **MindMap**:
 工具列中的獨立畫布物件，支援 Reading / Direct Editing / Focus 三態操作、獨立外框尺寸調整與內容縮放/捲動，以及多中心節點（含 `Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch`、5 種可繼承 Layout、多層級 Theme、`Summary`、`Boundary` 與 Focus Mode Mermaid 匯入/非破壞性同步。
@@ -76,6 +92,9 @@ MindMap 中表示 Parent 與 Child 階層關係的單向連接線，受節點 La
 
 **Floating Node**:
 在 MindMap 空白處雙擊左鍵建立、不隸屬於任何 Parent Node 的獨立節點，本身即作為一個中心節點（Root Node）可向下發展樹狀結構。
+
+**Floating Object (Diagram)**:
+`Diagram` 內沒有任何 `Connector` 相連的物件（含連線被刪除後的孤立物件；一旦被連線即不再是 Floating）。由 `DiagramDocument.floatingLayout` 決定 Auto Layout 的處理方式：`leave`（不排列，視為固定障礙物）或 `gather`（集中，排版後整齊排進空位）。與 MindMap 的 `Floating Node`（可獨立發展樹狀結構的中心節點）無關。
 
 **Main**:
 在擁有多個中心節點的 MindMap 中，由使用者透過右鍵選單指定的「正中心」節點（預設為建立 MindMap 時的第一個中心節點），可透過「回到正中心」功能快速定位並選中。
@@ -87,10 +106,13 @@ MindMap 中以大括號框選鄰近同層 Sibling Nodes（含其所有後代，�
 MindMap 中的獨立方框物件，比照 `Summary` 框選同層節點與後代並隨收合/移動自適應調整範圍；預設為虛線外框與透明背景，支援雙擊外框添加說明標題與透過 `Connector` 連接。
 
 **Mermaid**:
-僅於 Diagram 內部使用的文字結構化繪圖語言，負責定義物件內容與關係，不負責像素座標或細部樣式。
+用於 `Diagram`（以及 `MindMap` Focus Mode）的文字結構化繪圖語言，僅負責定義物件內容與關係，不負責像素座標、方向（Orientation 除外）或細部 `Style`。在 `Diagram` 中僅對應 `Shape`、`Text`（匯出 fallback 為矩形節點）、`Frame`（`subgraph`）與 `Connector`；`Image`、`Freehand`、`Line` 與巢狀 `Diagram` / `MindMap` 屬於範圍外物件，匯出時捨棄、即時同步時非破壞性保留。
 
 **ELK**:
 自動階層式排版引擎，負責計算 Page 或 Diagram 內未鎖定元素的座標與連線佈局。
 
 **Reconciliation**:
 Node ID 對帳程序，將 Mermaid 語法變更同步至 Scene Graph，同時保留既有節點座標與 `Lock` 狀態。
+
+**Mermaid ID**:
+物件在 Mermaid 文字中的識別碼，與畫布物件 `id` 分開儲存（`data.mermaidId`）。新建物件取「類型縮寫 + 流水號」短 ID（如 `rec_1`）；流水號依 `Diagram` 與類型各自計數、只增不減、建立後不變。匯入的 Mermaid 與既有 `Diagram` 沒有此欄位時沿用原 ID。_Avoid_: Node ID（易與畫布物件 `id` 混淆）

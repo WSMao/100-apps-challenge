@@ -8,9 +8,10 @@
  */
 
 import React from 'react';
-import { Handle, Position } from '@xyflow/react';
+import { Handle, Position, useNodeId } from '@xyflow/react';
 import { Plus } from 'lucide-react';
-import type { PlacementDirection } from '../../../engine/index.ts';
+import { isConnectorEndpointNode, type PlacementDirection } from '../../../engine/index.ts';
+import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface HandleIntersectionMap {
   top: { x: number | string; y: number | string };
@@ -46,10 +47,24 @@ function toCssCoord(value: number | string): string | number {
   return typeof value === 'number' ? `${value}px` : value;
 }
 
+/**
+ * True while a Connector touching `nodeId` is selected on the Page (shared rule, ADR-0006): the node's
+ * hover `+` handles AND its resize handles stand down so they can never cover the endpoint handle.
+ */
+export function useIsConnectorEndpointNode(nodeId: string | null | undefined): boolean {
+  return useProjectStore((s) =>
+    nodeId ? isConnectorEndpointNode(nodeId, s.selectedEdgeIds, (eid) => s.edges[eid]) : false
+  );
+}
+
 export const ConnectorHandles: React.FC<ConnectorHandlesProps> = ({
   positions = DEFAULT_RECT_POSITIONS,
   onQuickAdd,
 }) => {
+  const nodeId = useNodeId();
+  // While a Connector touching this node is selected, its endpoint handles must win every hit-test:
+  // drop the hover `+` and the invisible target handles of this node (shared rule, ADR-0006).
+  const suppressed = useIsConnectorEndpointNode(nodeId);
   return (
     <>
       {HANDLE_DIRECTIONS.map(({ id, position }) => {
@@ -68,7 +83,9 @@ export const ConnectorHandles: React.FC<ConnectorHandlesProps> = ({
               transform: 'translate(-50%, -50%)',
               translate: 'none',
             }}
-            className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
+            className={`!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 ${
+              suppressed ? '!pointer-events-none' : '!pointer-events-auto'
+            }`}
           />
         );
       })}
@@ -94,7 +111,11 @@ export const ConnectorHandles: React.FC<ConnectorHandlesProps> = ({
               transform: 'translate(-50%, -50%)',
               translate: 'none',
             }}
-            className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+            className={`!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 ${
+              suppressed ? '' : 'group-hover:opacity-100'
+            } transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 ${
+              suppressed ? '!pointer-events-none' : '!pointer-events-auto'
+            }`}
           >
             <Plus className="w-3.5 h-3.5 pointer-events-none" />
           </Handle>

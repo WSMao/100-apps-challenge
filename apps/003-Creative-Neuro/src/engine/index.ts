@@ -13,23 +13,41 @@
 export {
   parseMermaid,
   parseNodeToken,
+  validateFlowchartMermaidSyntax,
   type ParsedMermaidAST,
   type MermaidParsedNode,
   type MermaidParsedEdge,
   type MermaidParsedSubgraph,
+  type MermaidSyntaxErrorDetail,
 } from './mermaid/parser.ts';
 
 export {
   serializeMermaid,
   formatNodeToken,
   formatEdgeToken,
+  isMermaidFlowchartInScopeNodeType,
 } from './mermaid/serializer.ts';
+
+export {
+  allocateMermaidId,
+  getMermaidId,
+  mermaidIdPrefixFor,
+} from './mermaid/mermaidId.ts';
 
 export {
   reconcileMermaidAST,
   type ReconcileOptions,
   type ReconcileResult,
 } from './mermaid/reconciliation.ts';
+
+export {
+  MERMAID_TYPE_OPTIONS,
+  MERMAID_TYPE_PREVIEWS,
+  getMermaidTypePreview,
+  isToolAllowedInPureMermaidMode,
+  isNodeTypeInMermaidScope,
+  findOutOfScopeDiagramNodes,
+} from './mermaid/scope.ts';
 
 // 1.5 Unified Diagram Pipeline Subsystem
 export {
@@ -42,6 +60,22 @@ export {
   type DiagramPreviewNode,
   type DiagramPreviewEdge,
 } from './diagram/diagramPipeline.ts';
+
+export {
+  withAbsolutePositions,
+  excludeMovedDescendants,
+  detachChildrenOfRemovedNodes,
+  createDefaultDiagramDocument,
+  createStandaloneDiagramPayload,
+  computeDiagramViewportForFit,
+  computeDiagramWheelViewport,
+  resolveDiagramByPath,
+  resolveActiveEditingDiagramPath,
+  resolveFocusedDiagramPath,
+  buildDiagramInnerNode,
+  applyDiagramElkLayout,
+  type DiagramWheelEventInput,
+} from './diagram/diagramDocumentEngine.ts';
 
 // 2. ELK Layout Engine
 export {
@@ -232,3 +266,75 @@ export {
   type ResizeSnapConstraints,
   type ResizeSnapResult,
 } from './geometry/alignmentEngine.ts';
+
+// Shared Interaction Layer (Page + Diagram Editing/Focus; scope + behavior policy)
+export {
+  resolveInteractionKey,
+  createInteractionPolicy,
+  createDiagramInteractionPolicy,
+  isArrowKey,
+  PAGE_INTERACTION_POLICY,
+  DEFAULT_TOOL_KEYS,
+  type InteractionScope,
+  type InteractionScopeKind,
+  type InteractionPolicy,
+  type InteractionCommand,
+  type InteractionKeyEvent,
+  type ArrowKey,
+  type ContainerEnterBehavior,
+} from './interaction/interactionLayer.ts';
+
+export {
+  buildToolCreationPayload,
+  buildLastCreatedTypePayload,
+  CLICK_TO_CREATE_TOOLS,
+  type NodeCreationPayload,
+  type CreationContext,
+} from './interaction/interactionCreate.ts';
+
+export {
+  OPPOSITE_SIDE,
+  computeConnectPreview,
+  nearestSide,
+  sidePoint,
+  type ConnectPreview,
+  type ConnectPreviewInput,
+} from './interaction/connectPreview.ts';
+
+export {
+  isConnectorEndpointNode,
+  type ConnectorEnds,
+} from './interaction/connectorEndpoints.ts';
+
+export {
+  computeSelectionBounds,
+  resolveNodeAbsolutePosition,
+} from './interaction/selectionBounds.ts';
+
+export {
+  FOCUS_DOUBLE_PRESS_WINDOW_MS,
+  handleFocusMindMapKeyDown,
+  isWithinDoublePressWindow,
+  type FocusMindMapKeyInput,
+  type FocusMindMapKeyResult,
+} from './interaction/focusDoublePress.ts';
+
+export {
+  resolveNewNodeDefaults,
+  resolveLastUsedToolPatch,
+  type LastUsedToolPatch,
+  type NewNodeInput,
+  type ResolvedNewNode,
+} from './interaction/nodeDefaults.ts';
+
+export {
+  findDirectionalNeighbor,
+  normalizeMarqueeRect,
+  selectInMarquee,
+  planChildSpawn,
+  planSiblingSpawn,
+  planDirectionalSpawn,
+  type MarqueeRect,
+  type SpawnPlan,
+  type SpawnContext,
+} from './interaction/interactionGeometry.ts';

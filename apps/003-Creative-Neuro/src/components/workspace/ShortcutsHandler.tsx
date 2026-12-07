@@ -19,12 +19,30 @@ import type { NeuroNode, NeuroEdge, ToolMode, EdgeRoutingType } from '../../type
 let lastPointerPos: { x: number; y: number } | null = null;
 import { useProjectStore } from '../../store/projectStore.ts';
 import {
-  findCollisionFreePosition,
-  findSiblingPosition,
+  findDirectionalNeighbor,
   navigateMindMapSelection,
+  planChildSpawn,
+  planDirectionalSpawn,
+  planSiblingSpawn,
+  resolveDiagramByPath,
+  resolveInteractionKey,
   resolveMindMapByPath,
+  PAGE_INTERACTION_POLICY,
+  type InteractionCommand,
+  type InteractionScope,
   type PlacementDirection,
+  type SpawnContext,
+  type SpawnPlan,
 } from '../../engine/index.ts';
+import {
+  handleDiagramScopeKeyDown,
+  resolveActiveDiagramScopePath,
+} from './diagramInteractionScope.ts';
+import {
+  breakDiagramFocusEnterSequence,
+  pressEscapeInDiagramFocus,
+  registerDiagramFocusEnter,
+} from '../diagram/diagramFocusNavigation.ts';
 
 let lastMindMapFrameEnter: { nodeId: string; timestamp: number } | null = null;
 
@@ -289,200 +307,51 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-/**
- * Spawns a child node from the target/selected node in `lastDirection` (defaulting to 'right').
- * Automatically connects an edge from source to target with matching handles,
- * and updates selection to the newly created child node.
- */
-export function spawnChildNode(sourceNodeId?: string, label: string = 'Child Node'): string | null {
+function buildPageSpawnContext(): SpawnContext {
   const state = useProjectStore.getState();
-  const targetId = sourceNodeId || state.selectedNodeIds[0];
-  if (!targetId) return null;
-
-  const targetNode = state.nodes[targetId];
-  if (!targetNode) return null;
-
   const activePage = state.pages[state.activePageId];
-  const existingNodes: NeuroNode[] = activePage
-    ? activePage.nodeIds
-        .map((id) => state.nodes[id])
-        .filter((n): n is NeuroNode => Boolean(n))
+  const nodes: NeuroNode[] = activePage
+    ? activePage.nodeIds.map((id) => state.nodes[id]).filter((n): n is NeuroNode => Boolean(n))
     : Object.values(state.nodes);
-
-  // Inherit last directional spawn orientation (defaults to 'right')
-  const direction: PlacementDirection = state.lastDirection || 'right';
-  const newPos = findCollisionFreePosition(targetNode, direction, existingNodes);
-
-  const handlePairs: Record<
-    PlacementDirection,
-    { sourceHandle: string; targetHandle: string }
-  > = {
-    top: { sourceHandle: 'top', targetHandle: 'bottom' },
-    bottom: { sourceHandle: 'bottom', targetHandle: 'top' },
-    left: { sourceHandle: 'left', targetHandle: 'right' },
-    right: { sourceHandle: 'right', targetHandle: 'left' },
-  };
-
-  const { sourceHandle, targetHandle } = handlePairs[direction];
-
-  const pageEdges: NeuroEdge[] = activePage
-    ? activePage.edgeIds
-        .map((id) => state.edges[id])
-        .filter((e): e is NeuroEdge => Boolean(e))
+  const edges: NeuroEdge[] = activePage
+    ? activePage.edgeIds.map((id) => state.edges[id]).filter((e): e is NeuroEdge => Boolean(e))
     : Object.values(state.edges);
-  const incomingEdge = pageEdges.find((e) => e.target === targetNode.id);
-  const routingType = incomingEdge?.type || (state.defaultEdgeRoutingType || 'smoothstep');
-  const edgeColor = incomingEdge?.data?.color;
-  const strokeWidth = incomingEdge?.data?.strokeWidth;
+  return {
+    nodes,
+    edges,
+    lastDirection: state.lastDirection || 'right',
+    defaultRouting: (state.defaultEdgeRoutingType || 'smoothstep') as EdgeRoutingType,
+  };
+}
 
-  const { nodeId: newChildId } = state.addConnectedNode(
-    {
-      type: 'shape',
-      position: newPos,
-      width: targetNode.width ?? 160,
-      height: targetNode.height ?? 60,
-      parentId: targetNode.parentId,
-      extent: targetNode.extent,
-      locked: false,
-      data: {
-        label,
-        shapeType: targetNode.data.shapeType || 'rounded',
-        locked: false,
-        backgroundColor: targetNode.data.backgroundColor,
-        borderColor: targetNode.data.borderColor,
-        borderWidth: targetNode.data.borderWidth,
-        color: targetNode.data.color,
-      },
-    },
-    {
-      source: targetNode.id,
-      target: '',
-      sourceHandle,
-      targetHandle,
-      type: routingType,
-      data: {
-        color: edgeColor,
-        strokeWidth: strokeWidth,
-      },
-    }
-  );
-
-  // Switch selection to new child node for immediate typing & continuous tree branching
-  state.setSelectedNodes([newChildId]);
-
-  return newChildId;
+/** Executes a shared spawn plan on the Page (single atomic node + Connector creation). */
+function executePageSpawnPlan(plan: SpawnPlan): string {
+  const state = useProjectStore.getState();
+  const { nodeId } = state.addConnectedNode(plan.node, plan.edge);
+  state.setSelectedNodes([nodeId]);
+  if (plan.nextLastDirection) state.setLastDirection(plan.nextLastDirection);
+  return nodeId;
 }
 
 /**
- * Spawns a sibling node:
- * Finds the parent node of the current node, and connects the new sibling to that parent.
- * The geometric candidate position is anchored to targetNode (the selected node) using findSiblingPosition.
- * If the current node has no parent (e.g. root node), spawns a child node (Main Topic) connected to targetNode.
- * Automatically updates selection to the newly created sibling node.
+ * Spawns a child node from the target/selected node in `lastDirection` (defaulting to 'right').
+ * Plan geometry is shared with the Diagram scope (`planChildSpawn`).
+ */
+export function spawnChildNode(sourceNodeId?: string, label: string = 'Child Node'): string | null {
+  const state = useProjectStore.getState();
+  const targetNode = state.nodes[sourceNodeId || state.selectedNodeIds[0]];
+  if (!targetNode) return null;
+  return executePageSpawnPlan(planChildSpawn(targetNode, buildPageSpawnContext(), label));
+}
+
+/**
+ * Spawns a sibling node (shares the parent Connector); a root node spawns a Main Topic child.
  */
 export function spawnSiblingNode(sourceNodeId?: string, label: string = 'Sibling Node'): string | null {
   const state = useProjectStore.getState();
-  const targetId = sourceNodeId || state.selectedNodeIds[0];
-  if (!targetId) return null;
-
-  const targetNode = state.nodes[targetId];
+  const targetNode = state.nodes[sourceNodeId || state.selectedNodeIds[0]];
   if (!targetNode) return null;
-
-  const activePage = state.pages[state.activePageId];
-  const pageEdges: NeuroEdge[] = activePage
-    ? activePage.edgeIds
-        .map((id) => state.edges[id])
-        .filter((e): e is NeuroEdge => Boolean(e))
-    : Object.values(state.edges);
-
-  // 1. Find parent node of current node
-  const parentEdge = pageEdges.find((e) => e.target === targetNode.id);
-  const parentNode = parentEdge ? state.nodes[parentEdge.source] : null;
-
-  // 2. Root Node (No Parent) Handling:
-  // If !parentNode || !parentEdge, spawn a child node (Main Topic) connected to targetNode
-  if (!parentNode || !parentEdge) {
-    return spawnChildNode(targetNode.id, 'Main Topic');
-  }
-
-  // 3. Determine branch direction
-  let branchDir: PlacementDirection = state.lastDirection || 'right';
-  if (
-    parentEdge.sourceHandle &&
-    ['left', 'right', 'top', 'bottom'].includes(parentEdge.sourceHandle)
-  ) {
-    branchDir = parentEdge.sourceHandle as PlacementDirection;
-  } else if (parentNode) {
-    const dx = targetNode.position.x - parentNode.position.x;
-    const dy = targetNode.position.y - parentNode.position.y;
-    if (Math.abs(dx) > 10 || Math.abs(dy) > 10) {
-      if (Math.abs(dx) >= Math.abs(dy)) {
-        branchDir = dx < 0 ? 'left' : 'right';
-      } else {
-        branchDir = dy < 0 ? 'top' : 'bottom';
-      }
-    }
-  }
-
-  const existingNodes: NeuroNode[] = activePage
-    ? activePage.nodeIds
-        .map((id) => state.nodes[id])
-        .filter((n): n is NeuroNode => Boolean(n))
-    : Object.values(state.nodes);
-
-  // 4. Find collision-free sibling position anchored to targetNode
-  const newPos = findSiblingPosition(targetNode, branchDir, existingNodes);
-
-  // 5. Determine source and target handles
-  const sourceHandle =
-    parentEdge.sourceHandle ||
-    (branchDir === 'left' ? 'left' : branchDir === 'top' ? 'top' : branchDir === 'bottom' ? 'bottom' : 'right');
-  const targetHandle =
-    parentEdge.targetHandle ||
-    (branchDir === 'left' ? 'right' : branchDir === 'top' ? 'bottom' : branchDir === 'bottom' ? 'top' : 'left');
-
-  const routingType = parentEdge.type || (parentEdge.data?.routingType as EdgeRoutingType) || 'smoothstep';
-  const edgeColor = parentEdge.data?.color;
-  const strokeWidth = parentEdge.data?.strokeWidth;
-
-  // 6. Create connected sibling node
-  const { nodeId: newSiblingId } = state.addConnectedNode(
-    {
-      type: 'shape',
-      position: newPos,
-      width: targetNode.width ?? 160,
-      height: targetNode.height ?? 60,
-      parentId: targetNode.parentId,
-      extent: targetNode.extent,
-      locked: false,
-      data: {
-        label,
-        shapeType: targetNode.data.shapeType || 'rounded',
-        locked: false,
-        backgroundColor: targetNode.data.backgroundColor,
-        borderColor: targetNode.data.borderColor,
-        borderWidth: targetNode.data.borderWidth,
-        color: targetNode.data.color,
-      },
-    },
-    {
-      source: parentNode.id,
-      target: '',
-      sourceHandle,
-      targetHandle,
-      type: routingType,
-      data: {
-        color: edgeColor,
-        strokeWidth: strokeWidth,
-      },
-    }
-  );
-
-  // 7. Select newly created sibling node & update lastDirection
-  state.setSelectedNodes([newSiblingId]);
-  state.setLastDirection(branchDir);
-
-  return newSiblingId;
+  return executePageSpawnPlan(planSiblingSpawn(targetNode, buildPageSpawnContext(), label));
 }
 
 /**
@@ -493,63 +362,10 @@ export function spawnDirectionalNode(
   sourceNodeId?: string
 ): string | null {
   const state = useProjectStore.getState();
-  const targetId = sourceNodeId || state.selectedNodeIds[0];
-  if (!targetId) return null;
-
-  const targetNode = state.nodes[targetId];
+  const targetNode = state.nodes[sourceNodeId || state.selectedNodeIds[0]];
   if (!targetNode) return null;
-
-  // Record last spawn direction for OP-07
   state.setLastDirection(direction);
-
-  const activePage = state.pages[state.activePageId];
-  const existingNodes: NeuroNode[] = activePage
-    ? activePage.nodeIds
-        .map((id) => state.nodes[id])
-        .filter((n): n is NeuroNode => Boolean(n))
-    : Object.values(state.nodes);
-
-  const newPos = findCollisionFreePosition(targetNode, direction, existingNodes);
-
-  const handlePairs: Record<
-    PlacementDirection,
-    { sourceHandle: string; targetHandle: string; labelPrefix: string }
-  > = {
-    top: { sourceHandle: 'top', targetHandle: 'bottom', labelPrefix: 'Up' },
-    bottom: { sourceHandle: 'bottom', targetHandle: 'top', labelPrefix: 'Down' },
-    left: { sourceHandle: 'left', targetHandle: 'right', labelPrefix: 'Left' },
-    right: { sourceHandle: 'right', targetHandle: 'left', labelPrefix: 'Right' },
-  };
-
-  const { sourceHandle, targetHandle, labelPrefix } = handlePairs[direction];
-
-  const { nodeId: newId } = state.addConnectedNode(
-    {
-      type: 'shape',
-      position: newPos,
-      width: targetNode.width ?? 160,
-      height: targetNode.height ?? 60,
-      parentId: targetNode.parentId,
-      extent: targetNode.extent,
-      locked: false,
-      data: {
-        label: `${labelPrefix} Node`,
-        shapeType: targetNode.data.shapeType || 'rounded',
-        locked: false,
-      },
-    },
-    {
-      source: targetNode.id,
-      target: '',
-      sourceHandle,
-      targetHandle,
-    }
-  );
-
-  // Switch selection to the newly spawned directional node
-  state.setSelectedNodes([newId]);
-
-  return newId;
+  return executePageSpawnPlan(planDirectionalSpawn(targetNode, direction, buildPageSpawnContext()));
 }
 
 /**
@@ -559,63 +375,14 @@ export function spawnDirectionalNode(
 export function navigateSelectionDirectionally(arrowKey: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'): string | null {
   const state = useProjectStore.getState();
   const currentId = state.selectedNodeIds[0];
-  if (!currentId) return null;
-
-  const currentNode = state.nodes[currentId];
-  if (!currentNode) return null;
+  if (!currentId || !state.nodes[currentId]) return null;
 
   const activePage = state.pages[state.activePageId];
-  const candidateIds = activePage ? activePage.nodeIds : Object.keys(state.nodes);
+  const candidates = (activePage ? activePage.nodeIds : Object.keys(state.nodes))
+    .map((id) => state.nodes[id])
+    .filter((n): n is NeuroNode => Boolean(n));
 
-  const cX = currentNode.position.x + (currentNode.width || 160) / 2;
-  const cY = currentNode.position.y + (currentNode.height || 60) / 2;
-
-  let bestNodeId: string | null = null;
-  let bestDist = Infinity;
-
-  for (const nid of candidateIds) {
-    if (nid === currentId) continue;
-    const node = state.nodes[nid];
-    if (!node) continue;
-
-    const nX = node.position.x + (node.width || 160) / 2;
-    const nY = node.position.y + (node.height || 60) / 2;
-
-    const dx = nX - cX;
-    const dy = nY - cY;
-
-    // Check angle / direction eligibility with strong primary axis dominance
-    let isEligible = false;
-    let score = Infinity;
-
-    if (arrowKey === 'ArrowUp' && dy < -5) {
-      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
-        isEligible = true;
-        score = Math.abs(dy) * 1.0 + Math.abs(dx) * 1.8;
-      }
-    } else if (arrowKey === 'ArrowDown' && dy > 5) {
-      if (Math.abs(dx) <= Math.abs(dy) * 1.2) {
-        isEligible = true;
-        score = Math.abs(dy) * 1.0 + Math.abs(dx) * 1.8;
-      }
-    } else if (arrowKey === 'ArrowLeft' && dx < -5) {
-      if (Math.abs(dy) <= Math.abs(dx) * 1.2) {
-        isEligible = true;
-        score = Math.abs(dx) * 1.0 + Math.abs(dy) * 1.8;
-      }
-    } else if (arrowKey === 'ArrowRight' && dx > 5) {
-      if (Math.abs(dy) <= Math.abs(dx) * 1.2) {
-        isEligible = true;
-        score = Math.abs(dx) * 1.0 + Math.abs(dy) * 1.8;
-      }
-    }
-
-    if (isEligible && score < bestDist) {
-      bestDist = score;
-      bestNodeId = nid;
-    }
-  }
-
+  const bestNodeId = findDirectionalNeighbor(candidates, currentId, arrowKey);
   if (bestNodeId) {
     state.setSelectedNodes([bestNodeId]);
     if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
@@ -682,6 +449,7 @@ export function handleGlobalKeyDown(e: {
 
   if (e.key !== 'Enter') {
     lastMindMapFrameEnter = null;
+    breakDiagramFocusEnterSequence();
   }
 
   // 1. Escape works globally to exit focused diagram mode, cancel inline editing, or reset tool mode
@@ -705,14 +473,9 @@ export function handleGlobalKeyDown(e: {
         return false;
       }
       e.preventDefault?.();
-      const focusedId = state.focusedDiagramId;
-      state.setFocusedDiagramId(null);
-      if (state.nodes[focusedId]) {
-        state.updateNodeData(focusedId, {
-          isFocused: false,
-          diagramMode: 'embedded',
-        });
-      }
+      // Esc x2 leaves Focus (one level for a nested Diagram); an Esc that cancels another state
+      // (connect mode, group edit, inline editing) does not count.
+      pressEscapeInDiagramFocus();
       return true;
     }
     if (state.focusedNestedDiagramTarget) {
@@ -741,6 +504,26 @@ export function handleGlobalKeyDown(e: {
       state.setActiveMindMapSelection(null);
       return true;
     }
+    if (state.activeDiagramSelection?.editingItemId) {
+      e.preventDefault?.();
+      state.setActiveDiagramSelection({
+        ...state.activeDiagramSelection,
+        editingItemId: null,
+        editingInitialValue: null,
+      });
+      return true;
+    }
+    if (state.activeDiagramSelection?.editingGroupId) {
+      // Leave in-group editing first; the selection stays (Page parity)
+      e.preventDefault?.();
+      state.setActiveDiagramSelection({ ...state.activeDiagramSelection, editingGroupId: null });
+      return true;
+    }
+    if (state.activeDiagramSelection) {
+      e.preventDefault?.();
+      state.setActiveDiagramSelection(null);
+      return true;
+    }
     if (state.connectorSourceNodeId) {
       e.preventDefault?.();
       useProjectStore.setState({ connectorSourceNodeId: null });
@@ -763,8 +546,17 @@ export function handleGlobalKeyDown(e: {
     }
   }
 
-  // Guard: When FocusDiagramModal (or nested Diagram) is open, do not fire Page-level shortcuts behind the modal
-  if (state.focusedDiagramId || state.focusedNestedDiagramTarget) {
+  // Guard: nested MindMap Focus targets keep Page-level shortcuts suppressed
+  if (state.focusedNestedDiagramTarget) {
+    return false;
+  }
+
+  // The Diagram scope (inner selection in Editing, or Focus Mode) owns keyboard input
+  // so that no key can ever create or change a Page object while working inside a Diagram.
+  const diagramScopePath = resolveActiveDiagramScopePath(state);
+
+  // Guard: legacy (non-document) focused Diagram: do not fire Page-level shortcuts behind it
+  if (state.focusedDiagramId && !diagramScopePath) {
     return false;
   }
 
@@ -775,6 +567,16 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: When inline text editing is active for a node, suppress all canvas-level hotkeys (e.g. Delete, Tab, navigation)
   if (state.editingNodeId) {
+    return false;
+  }
+
+  // Guard: Inline editing of an inner Diagram object / Connector label owns the keyboard.
+  // Only a selection that still points at an existing Diagram can own it; a stale one (the
+  // Diagram was deleted / replaced) must never block the Page keyboard.
+  if (
+    (state.activeDiagramSelection?.editingItemId || state.activeDiagramSelection?.editingEdgeId) &&
+    resolveDiagramByPath(state.nodes, state.activeDiagramSelection.diagramPath)
+  ) {
     return false;
   }
 
@@ -822,6 +624,11 @@ export function handleGlobalKeyDown(e: {
     return handleActiveMindMapKeyDown(e);
   }
 
+  // Shared interaction layer, Diagram scope (Editing inner selection or Focus Mode) (#83, #89)
+  if (diagramScopePath && !state.focusedMindMapId) {
+    return handleDiagramScopeKeyDown(state, diagramScopePath, e);
+  }
+
   // Guard: When MindMapFocusModal is open without an inner item selected, allow Focus tree fallback on Main root and block Page shortcuts underneath
   if (state.focusedMindMapId) {
     const mappedTool = !isMod && !e.altKey && !e.shiftKey ? resolveMindMapToolShortcut(e.key) : null;
@@ -860,196 +667,23 @@ export function handleGlobalKeyDown(e: {
     return false;
   }
 
-  if (isMod && !e.altKey) {
-    const lowerKey = e.key.toLowerCase();
-    if (lowerKey === 'g') {
-      e.preventDefault?.();
-      if (e.shiftKey) {
-        if (state.selectedNodeIds.length > 0) {
-          state.ungroupNodes(state.selectedNodeIds[0]);
-        }
-      } else if (state.selectedNodeIds.length > 0) {
-        const selectedNodes = state.selectedNodeIds
-          .map((id) => state.nodes[id])
-          .filter(Boolean);
-        const firstGid = selectedNodes[0]?.groupId || selectedNodes[0]?.data?.groupId;
-        const isAllSameGroup =
-          Boolean(firstGid) &&
-          selectedNodes.every((n) => (n.groupId || n.data?.groupId) === firstGid);
-        if (isAllSameGroup && firstGid) {
-          state.ungroupNodes(firstGid);
-        } else if (state.selectedNodeIds.length > 1) {
-          state.groupSelectedNodes();
-        }
-      }
-      return true;
-    }
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      if (state.selectedNodeIds.length > 0) {
-        e.preventDefault?.();
-        return nudgeSelectedNodes(e.key, Boolean(e.shiftKey));
-      }
-    }
-  }
+  // Shared interaction layer, Page scope (reference behavior)
+  const pageScope: InteractionScope = {
+    kind: 'page',
+    path: [],
+    nodes: Object.values(state.nodes),
+    edges: Object.values(state.edges),
+    selectedNodeIds: state.selectedNodeIds,
+    selectedEdgeIds: state.selectedEdgeIds,
+    toolMode: state.toolMode,
+    editable: true,
+  };
+  const cmd = resolveInteractionKey(pageScope, PAGE_INTERACTION_POLICY, e);
+  if (!cmd) return false;
 
-  // 3. Alt / Option + Arrow Keys -> Directional Connected Node Creation
-  if (e.altKey && !isMod) {
-    if (e.key === 'ArrowUp') {
-      e.preventDefault?.();
-      spawnDirectionalNode('top');
-      return true;
-    }
-    if (e.key === 'ArrowDown') {
-      e.preventDefault?.();
-      spawnDirectionalNode('bottom');
-      return true;
-    }
-    if (e.key === 'ArrowLeft') {
-      e.preventDefault?.();
-      spawnDirectionalNode('left');
-      return true;
-    }
-    if (e.key === 'ArrowRight') {
-      e.preventDefault?.();
-      spawnDirectionalNode('right');
-      return true;
-    }
-  }
-
-  // 3.5 OP-08: Directional Selection Jump with Plain Arrow Keys (when a node is selected)
-  if (!isMod && !e.altKey && !e.shiftKey) {
-    if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-      if (state.selectedNodeIds.length > 0) {
-        e.preventDefault?.();
-        navigateSelectionDirectionally(e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight');
-        return true;
-      }
-    }
-  }
-
-  // 4. Tab -> Create Child Node to the Right (per README.md)
-  if (e.key === 'Tab' && !isMod && !e.altKey && !e.shiftKey) {
-    if (state.selectedNodeIds.length > 0) {
-      if (
-        state.selectedNodeIds.length === 1 &&
-        state.nodes[state.selectedNodeIds[0]]?.type === 'mindmap'
-      ) {
-        return false;
-      }
-      e.preventDefault?.();
-      spawnChildNode();
-      return true;
-    }
-  }
-
-  // 5. Enter -> Double-Enter opens MindMap Focus Editing; Sibling Node for Shape / Inline Edit for Text & Frame
-  if (e.key === 'Enter' && !isMod && !e.altKey && !e.shiftKey) {
-    if (state.selectedNodeIds.length === 1) {
-      const singleNode = state.nodes[state.selectedNodeIds[0]];
-      if (singleNode?.type === 'mindmap') {
-        e.preventDefault?.();
-        const now = Date.now();
-        if (
-          lastMindMapFrameEnter &&
-          lastMindMapFrameEnter.nodeId === singleNode.id &&
-          now - lastMindMapFrameEnter.timestamp <= 600
-        ) {
-          lastMindMapFrameEnter = null;
-          state.setFocusedMindMapId(singleNode.id, [singleNode.id]);
-          return true;
-        }
-        lastMindMapFrameEnter = { nodeId: singleNode.id, timestamp: now };
-        return true;
-      }
-      if (singleNode?.type === 'text' || singleNode?.type === 'frame') {
-        e.preventDefault?.();
-        state.setEditingNodeId(singleNode.id, null);
-        return true;
-      }
-      e.preventDefault?.();
-      spawnSiblingNode();
-      return true;
-    } else if (state.selectedNodeIds.length > 1) {
-      e.preventDefault?.();
-      spawnSiblingNode();
-      return true;
-    }
-  }
-
-  // 5.5 F2 or Shift+Enter -> Explicitly Activate Inline Editing (shape/text/frame only)
-  if ((e.key === 'F2' || (e.key === 'Enter' && e.shiftKey)) && !isMod && !e.altKey) {
-    if (state.selectedNodeIds.length === 1) {
-      const targetNode = state.nodes[state.selectedNodeIds[0]];
-      if (
-        targetNode &&
-        targetNode.type !== 'diagram' &&
-        targetNode.type !== 'mindmap' &&
-        targetNode.type !== 'image' &&
-        targetNode.type !== 'line'
-      ) {
-        e.preventDefault?.();
-        state.setEditingNodeId(targetNode.id, null);
-        return true;
-      }
-    }
-  }
-
-  // 6. Delete / Backspace -> Delete Selected Nodes & Edges
-  if ((e.key === 'Delete' || e.key === 'Backspace') && !isMod && !e.altKey) {
-    if (state.selectedNodeIds.length > 0 || state.selectedEdgeIds.length > 0) {
-      e.preventDefault?.();
-      state.batchDelete([...state.selectedNodeIds], [...state.selectedEdgeIds]);
-      return true;
-    }
-  }
-
-  // 6.5 Direct Type-to-Edit: Typing on a single selected node enters inline edit mode
-  if (!isMod && !e.altKey && state.selectedNodeIds.length === 1) {
-    const targetNodeId = state.selectedNodeIds[0];
-    const targetNode = state.nodes[targetNodeId];
-
-    // Only shape, text, and frame nodes support Page-level inline text editing (exclude diagram, mindmap, image, and line)
-    if (
-      targetNode &&
-      targetNode.type !== 'diagram' &&
-      targetNode.type !== 'mindmap' &&
-      targetNode.type !== 'image' &&
-      targetNode.type !== 'line'
-    ) {
-      // Space key: Append from the last character of existing text
-      if (e.key === ' ') {
-        e.preventDefault?.();
-        state.setEditingNodeId(targetNodeId, ' ');
-        return true;
-      }
-
-      // Chinese / IME composition or Process key (keyCode 229, Process, isComposing, or non-ASCII)
-      const isIme =
-        e.key === 'Process' ||
-        Boolean(e.isComposing) ||
-        (e as KeyboardEvent).keyCode === 229 ||
-        /[^\x00-\x7F]/.test(e.key);
-
-      if (isIme) {
-        // DO NOT directly receive or display that key as committed text.
-        // Enter inline edit mode with clean replacement state so the OS IME stays in composition state
-        // and never loses the first character.
-        state.setEditingNodeId(targetNodeId, '');
-        return true;
-      }
-
-      // Printable single character (English letters, numbers, symbols): Directly replace content
-      if (e.key.length === 1) {
-        e.preventDefault?.();
-        state.setEditingNodeId(targetNodeId, e.key);
-        return true;
-      }
-    }
-  }
-
-  // 7. Single-Key Tool Mode Shortcuts (V, R, T, C, P, F, D)
-  if (!isMod && !e.altKey && !e.shiftKey) {
-    // When inside an editing MindMap with NO inner nodes selected (or only outer MindMap selected), V/R/T/C/I/D/M switches the MindMap's inner tool
+  // When inside an editing MindMap with NO inner nodes selected (or only the outer MindMap selected),
+  // V/R/T/C/I/D/M switches the MindMap's inner tool instead of the Page tool.
+  if (cmd.type === 'set-tool' || cmd.type === 'cycle-connector') {
     const mappedMindMapTool = resolveMindMapToolShortcut(e.key);
     if (mappedMindMapTool) {
       const innerSel = state.activeMindMapSelection;
@@ -1074,47 +708,104 @@ export function handleGlobalKeyDown(e: {
         return true;
       }
     }
-
-    const keyMap: Record<string, ToolMode> = {
-      v: 'select',
-      r: 'shape',
-      l: 'line',
-      t: 'text',
-      c: 'connect',
-      p: 'draw',
-      f: 'frame',
-      d: 'diagram',
-      m: 'mindmap',
-      i: 'image',
-    };
-    const mappedMode = keyMap[e.key.toLowerCase()];
-    if (mappedMode) {
-      e.preventDefault?.();
-      if (mappedMode === 'connect' && state.toolMode === 'connect') {
-        const cycleOrder: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
-        const labelMap: Record<EdgeRoutingType, string> = {
-          smoothstep: 'Step',
-          straight: 'Line',
-          bezier: 'Curve',
-        };
-        const current = state.defaultEdgeRoutingType || 'smoothstep';
-        const idx = cycleOrder.indexOf(current);
-        const nextRouting = cycleOrder[(idx + 1) % cycleOrder.length];
-        state.setDefaultEdgeRoutingType(nextRouting);
-        state.setToolFeedback({
-          message: `Connector: ${labelMap[nextRouting]}`,
-          routingType: nextRouting,
-          timestamp: Date.now(),
-          ...(lastPointerPos ? { x: lastPointerPos.x, y: lastPointerPos.y } : {}),
-        });
-      } else {
-        state.setToolMode(mappedMode);
-      }
-      return true;
-    }
   }
 
-  return false;
+  return executePageCommand(state, cmd, e);
+}
+
+function executePageCommand(
+  state: ReturnType<typeof useProjectStore.getState>,
+  cmd: InteractionCommand,
+  e: Parameters<typeof handleGlobalKeyDown>[0]
+): boolean {
+  switch (cmd.type) {
+    case 'consume':
+      e.preventDefault?.();
+      return true;
+    case 'nudge':
+      e.preventDefault?.();
+      return nudgeSelectedNodes(e.key, Boolean(e.shiftKey));
+    case 'group':
+      e.preventDefault?.();
+      state.groupSelectedNodes();
+      return true;
+    case 'ungroup':
+      e.preventDefault?.();
+      state.ungroupNodes(cmd.targetId);
+      return true;
+    case 'spawn-directional':
+      e.preventDefault?.();
+      spawnDirectionalNode(cmd.direction);
+      return true;
+    case 'navigate':
+      e.preventDefault?.();
+      navigateSelectionDirectionally(cmd.key);
+      return true;
+    case 'spawn-child':
+      e.preventDefault?.();
+      spawnChildNode();
+      return true;
+    case 'spawn-sibling':
+      e.preventDefault?.();
+      spawnSiblingNode();
+      return true;
+    case 'edit':
+      // IME composition keeps the native key event so the OS IME never loses the first character
+      if (cmd.initial !== '') e.preventDefault?.();
+      state.setEditingNodeId(cmd.nodeId, cmd.initial);
+      return true;
+    case 'enter-focus':
+      e.preventDefault?.();
+      // Same double-press rule as MindMap: Enter x2 enters Focus
+      if (registerDiagramFocusEnter([cmd.nodeId])) {
+        state.setFocusedDiagramId(cmd.nodeId);
+      }
+      return true;
+    case 'mindmap-enter': {
+      e.preventDefault?.();
+      const now = Date.now();
+      if (
+        lastMindMapFrameEnter &&
+        lastMindMapFrameEnter.nodeId === cmd.nodeId &&
+        now - lastMindMapFrameEnter.timestamp <= 600
+      ) {
+        lastMindMapFrameEnter = null;
+        state.setFocusedMindMapId(cmd.nodeId, [cmd.nodeId]);
+        return true;
+      }
+      lastMindMapFrameEnter = { nodeId: cmd.nodeId, timestamp: now };
+      return true;
+    }
+    case 'delete':
+      e.preventDefault?.();
+      state.batchDelete([...state.selectedNodeIds], [...state.selectedEdgeIds]);
+      return true;
+    case 'set-tool':
+      e.preventDefault?.();
+      state.setToolMode(cmd.tool);
+      return true;
+    case 'cycle-connector': {
+      e.preventDefault?.();
+      const cycleOrder: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
+      const labelMap: Record<EdgeRoutingType, string> = {
+        smoothstep: 'Step',
+        straight: 'Line',
+        bezier: 'Curve',
+      };
+      const current = state.defaultEdgeRoutingType || 'smoothstep';
+      const nextRouting = cycleOrder[(cycleOrder.indexOf(current) + 1) % cycleOrder.length];
+      state.setDefaultEdgeRoutingType(nextRouting);
+      state.setToolFeedback({
+        message: `Connector: ${labelMap[nextRouting]}`,
+        routingType: nextRouting,
+        timestamp: Date.now(),
+        ...(lastPointerPos ? { x: lastPointerPos.x, y: lastPointerPos.y } : {}),
+      });
+      return true;
+    }
+    default:
+      return false;
+  }
 }
 
 export const ShortcutsHandler: React.FC = () => {

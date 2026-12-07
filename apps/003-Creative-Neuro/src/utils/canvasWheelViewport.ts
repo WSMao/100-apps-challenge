@@ -1,3 +1,5 @@
+import { reportWheelConsumer } from './wheelDebug.ts';
+
 export interface CanvasWheelViewport {
   x: number;
   y: number;
@@ -176,6 +178,7 @@ export function handleReactFlowWheelEvent(
   setViewport: (vp: CanvasWheelViewport) => void,
   bounds: { minZoom: number; maxZoom: number }
 ): void {
+  if (isWheelRegionTarget(e.target)) return;
   const guardResult = guard.evaluate({
     buttons: e.buttons,
     deltaX: e.deltaX,
@@ -217,9 +220,34 @@ export function handleReactFlowWheelEvent(
   });
 
   if (!nextViewport) return;
+  reportWheelConsumer(e, 'canvas');
   e.preventDefault();
   e.stopPropagation();
   setViewport(nextViewport);
+}
+
+/**
+ * True when a wheel event targets a region that owns its own wheel handling (e.g. the Mermaid
+ * panel, `data-wheel-region`). Canvas wheel listeners must yield to it, whatever gesture owner
+ * lock a previous wheel left behind (ADR-0005).
+ */
+export function isWheelRegionTarget(target: EventTarget | null): boolean {
+  const el = target as Element | null;
+  return Boolean(el?.closest?.('[data-wheel-region="true"]'));
+}
+
+/**
+ * Cmd/Ctrl + wheel (and trackpad pinch) is a canvas zoom gesture, never a browser page zoom: the
+ * default action is cancelled for every such wheel event, in every guard state (pinch deadzone,
+ * cooldown, min/max zoom, outside the canvas), so Chrome can't scale the toolbars and header.
+ * Registered in capture phase so inner `stopPropagation` can't skip it.
+ */
+export function installBrowserZoomGuard(target: Window): () => void {
+  const guard = (e: WheelEvent) => {
+    if (e.ctrlKey || e.metaKey) e.preventDefault();
+  };
+  target.addEventListener('wheel', guard, { capture: true, passive: false });
+  return () => target.removeEventListener('wheel', guard, { capture: true });
 }
 
 export type WheelGestureOwner = 'page' | Element;

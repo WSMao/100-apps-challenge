@@ -53,6 +53,10 @@ import {
   isEdgeInSelectionRect,
   type BoundingRect,
 } from '../../engine/index.ts';
+import {
+  computeSelectionBounds,
+  resolveNodeAbsolutePosition,
+} from '../../engine/interaction/selectionBounds.ts';
 import { useCanvasGestures, type ContextMenuState } from './hooks/useCanvasGestures.ts';
 import {
   useDragCoordinator,
@@ -63,6 +67,7 @@ import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import {
   createWheelGestureGuard,
   handleReactFlowWheelEvent,
+  isWheelRegionTarget,
   sharedWheelGestureOwner,
 } from '../../utils/canvasWheelViewport.ts';
 
@@ -184,72 +189,7 @@ export function resolveConnectionLineType(
   return ConnectionLineType.SmoothStep;
 }
 
-export function resolveNodeAbsolutePosition(
-  node: NeuroNode,
-  nodeMap: Map<string, NeuroNode>
-): { x: number; y: number } {
-  let absX = node.position?.x ?? 0;
-  let absY = node.position?.y ?? 0;
-  let currParent = node.parentId;
-  const seen = new Set<string>();
-  while (currParent && !seen.has(currParent)) {
-    seen.add(currParent);
-    const parent = nodeMap.get(currParent);
-    if (!parent) break;
-    absX += parent.position?.x ?? 0;
-    absY += parent.position?.y ?? 0;
-    currParent = parent.parentId;
-  }
-  return { x: absX, y: absY };
-}
-
-export function computeSelectionBounds(
-  nodes: NeuroNode[],
-  selectedNodeIds: string[]
-) {
-  const selectedSet = new Set(selectedNodeIds);
-  const targetNodes = nodes.filter((n) => selectedSet.has(n.id));
-  if (targetNodes.length < 2) return null;
-
-  const nodeMap = new Map(nodes.map((n) => [n.id, n]));
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-
-  for (const n of targetNodes) {
-    if (!n.position || typeof n.position.x !== 'number' || typeof n.position.y !== 'number') {
-      continue;
-    }
-    const absPos = resolveNodeAbsolutePosition(n, nodeMap);
-    const w = n.width || 160;
-    const h = n.height || 60;
-    minX = Math.min(minX, absPos.x);
-    minY = Math.min(minY, absPos.y);
-    maxX = Math.max(maxX, absPos.x + w);
-    maxY = Math.max(maxY, absPos.y + h);
-  }
-
-  if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY)) {
-    return null;
-  }
-
-  const firstGid = targetNodes[0]?.groupId || targetNodes[0]?.data?.groupId;
-  const isCommonGroup =
-    Boolean(firstGid) &&
-    targetNodes.every((n) => (n.groupId || n.data?.groupId) === firstGid);
-
-  const pad = 12;
-  return {
-    x: minX - pad,
-    y: minY - pad,
-    width: maxX - minX + pad * 2,
-    height: maxY - minY + pad * 2,
-    count: targetNodes.length,
-    isGroup: isCommonGroup,
-    groupId: firstGid,
-  };
-}
+export { resolveNodeAbsolutePosition, computeSelectionBounds };
 
 export function CanvasContent() {
   const nodes = useActivePageNodes();
@@ -340,9 +280,12 @@ export function CanvasContent() {
     const guard = createWheelGestureGuard();
 
     const handleWheel = (e: WheelEvent) => {
+      // A gesture inside a Mermaid panel belongs to the editor, regardless of the owner lock.
+      if (isWheelRegionTarget(e.target)) return;
       const targetEl = e.target as HTMLElement | null;
-      const mindMapEl = targetEl?.closest?.('[data-mindmap-viewport="true"]') ?? null;
-      const owner = sharedWheelGestureOwner.resolve(e, mindMapEl, e.clientX, e.clientY);
+      const nestedViewportEl =
+        targetEl?.closest?.('[data-mindmap-viewport="true"], [data-diagram-viewport="true"], [data-wheel-region="true"]') ?? null;
+      const owner = sharedWheelGestureOwner.resolve(e, nestedViewportEl, e.clientX, e.clientY);
       if (owner !== 'page') {
         return;
       }
@@ -793,12 +736,23 @@ export function CanvasContent() {
             activeMmSel.boundaryIds.length > 0 ||
             Boolean(activeMmSel.editingItemId))
       );
+      const activeDiagSel = useProjectStore.getState().activeDiagramSelection;
+      const hasActiveDiagramInnerSel = Boolean(
+        activeDiagSel &&
+          (activeDiagSel.nodeIds.length > 0 ||
+            activeDiagSel.edgeIds.length > 0 ||
+            Boolean(activeDiagSel.editingItemId))
+      );
 
       // Only allow React Flow's onSelectionChange to overwrite node selection if:
       // - The user is actively marquee-selecting (isBoxSelecting), OR
-      // - The store currently has NO selected nodes AND no active MindMap inner selection is intentionally holding outer Page deselected
+      // - The store currently has NO selected nodes AND no active MindMap/Diagram inner selection is intentionally holding outer Page deselected
       if (nodesChanged) {
-        if (!hasActiveMindMapInnerSel && (isBoxSelecting || currNodeIds.length === 0)) {
+        if (
+          !hasActiveMindMapInnerSel &&
+          !hasActiveDiagramInnerSel &&
+          (isBoxSelecting || currNodeIds.length === 0)
+        ) {
           setSelectedNodes(targetNodeIds);
         }
       }
@@ -1058,6 +1012,8 @@ export function CanvasContent() {
               ? '.frame-drag-handle'
               : n.type === 'mindmap'
               ? '.mindmap-drag-handle'
+              : n.type === 'diagram'
+              ? '.diagram-drag-handle'
               : undefined,
           selected: selectedSet.has(n.id),
           selectable: isSelectable,

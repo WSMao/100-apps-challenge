@@ -521,6 +521,9 @@ export {
   type MindMapEdgePathGeometry,
 };
 
+/** Above every inner node (user z-indexes, selection lift) yet below menus / floating bars (999990). */
+const CONNECTOR_HANDLES_Z_INDEX = 900000;
+
 export interface MindMapEdgeSvgLayerProps {
   nodes: NeuroNode[];
   edges: NeuroEdge[];
@@ -541,6 +544,12 @@ export interface MindMapEdgeSvgLayerProps {
   onDoubleClickEdge?: (edge: NeuroEdge, e: React.MouseEvent) => void;
   onUpdateEdge?: (edgeId: string, patch: { data?: Partial<NeuroEdgeData> }) => void;
   worldScale?: number;
+  /**
+   * `paths` (default): connector paths, labels and hit areas, below the nodes.
+   * `handles`: ONLY the selected Connector's endpoint / control handles, rendered above every node so
+   * an endpoint sitting on a node border is a full circle and always wins the hit-test (ADR-0006).
+   */
+  layer?: 'paths' | 'handles';
 }
 
 export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
@@ -556,6 +565,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
   onDoubleClickEdge,
   onUpdateEdge,
   worldScale = 1,
+  layer = 'paths',
 }) => {
   const startWorldDrag = (
     e: React.MouseEvent,
@@ -618,9 +628,10 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
   return (
     <svg
       className="absolute top-0 left-0 overflow-visible pointer-events-none"
-      style={{ width: 1, height: 1, zIndex: 1 }}
-      data-testid="mindmap-edges-svg"
+      style={{ width: 1, height: 1, zIndex: layer === 'handles' ? CONNECTOR_HANDLES_Z_INDEX : 1 }}
+      data-testid={layer === 'handles' ? 'mindmap-edge-handles-svg' : 'mindmap-edges-svg'}
     >
+      {layer === 'paths' && (
       <defs>
         {markerColors.map((c) => (
           <marker
@@ -637,6 +648,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
           </marker>
         ))}
       </defs>
+      )}
 
       {edges.map((edge) => {
         const source = nodeMap.get(edge.source);
@@ -719,12 +731,16 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
         const hasArrowEnd = isConnector && edge.data?.arrowEnd !== false;
         const markerUrl = `url(#${markerIdForColor(stroke)})`;
 
+        if (layer === 'handles' && !(showConnectorHandles && effP1 && effP2 && onUpdateEdge)) return null;
+
         return (
           <g
             key={edge.id}
-            data-testid={`mindmap-edge-${edge.id}`}
+            data-testid={layer === 'handles' ? `mindmap-edge-handles-${edge.id}` : `mindmap-edge-${edge.id}`}
             data-edge-kind={kind}
           >
+            {layer === 'paths' && (
+            <>
             {/* Invisible wider hit path */}
             {!isReading && (
               <path
@@ -813,7 +829,9 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
                 </text>
               </g>
             )}
-            {showConnectorHandles && effP1 && effP2 && onUpdateEdge && (
+            </>
+            )}
+            {layer === 'handles' && showConnectorHandles && effP1 && effP2 && onUpdateEdge && (
               <g className="mindmap-connector-control-handles">
                 {controlHandles?.kind === 'bezier' && (
                   <>
@@ -1154,7 +1172,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
         );
       })}
 
-      {connectorPreview && (() => {
+      {layer === 'paths' && connectorPreview && (() => {
         const src = nodeMap.get(connectorPreview.sourceId);
         if (!src) return null;
         const snappedTarget = connectorPreview.targetId
