@@ -16,6 +16,9 @@ import {
   createStandaloneDiagramPayload,
 } from '../../engine/index.ts';
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
+import { spawnDiagramRelativeNode } from '../workspace/diagramInteractionScope.ts';
+import { buildDiagramNodeBarScope } from '../diagram/diagramBarScopes.ts';
+import { resolveDiagramByPath } from '../../engine/index.ts';
 import { SHAPE_OPTIONS, CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { saveAsset } from '../../db/index.ts';
 import {
@@ -34,7 +37,14 @@ interface ContextMenuProps {
   onClose: () => void;
   onReopen?: (clientX: number, clientY: number, targetNodeId: string | null) => void;
   toolModeOverride?: ToolMode;
+  /**
+   * Diagram inner-node scope: the same menu edits the Diagram document at this path instead of the
+   * Page (Editing and Focus). The caller hosts it in a portal above every layer.
+   */
+  diagramPath?: string[];
 }
+
+const EMPTY_IDS: string[] = [];
 
 export function applyContextShapeSelection(shape: ShapeType, onClose: () => void): void {
   const store = useProjectStore.getState();
@@ -65,6 +75,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   onClose,
   onReopen,
   toolModeOverride,
+  diagramPath,
 }) => {
   const addNode = useProjectStore((s) => s.addNode);
   const deleteNodes = useProjectStore((s) => s.deleteNodes);
@@ -79,7 +90,67 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   const storeToolMode = useProjectStore((s) => s.toolMode);
   const activeShapeType = useProjectStore((s) => s.lastCreatedShapeType || 'rounded');
   const activeConnectorType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
-  const targetNode = useProjectStore((s) => (targetNodeId ? s.nodes[targetNodeId] : null));
+  const diagramDoc = useProjectStore((s) =>
+    diagramPath ? resolveDiagramByPath(s.nodes, diagramPath)?.doc : undefined
+  );
+  const diagramSelectedIds = useProjectStore((s) => {
+    const sel = s.activeDiagramSelection;
+    return diagramPath && sel && sel.diagramPath.join('::') === diagramPath.join('::')
+      ? sel.nodeIds
+      : EMPTY_IDS;
+  });
+  const targetNode = useProjectStore((s) => {
+    if (!targetNodeId) return null;
+    if (diagramPath) {
+      return (
+        resolveDiagramByPath(s.nodes, diagramPath)?.doc.nodes.find((n) => n.id === targetNodeId) ??
+        null
+      );
+    }
+    return s.nodes[targetNodeId];
+  });
+  const selectionCount = diagramPath ? diagramSelectedIds.length : selectedNodeIds.length;
+  const barScope = () => buildDiagramNodeBarScope(diagramPath!, diagramDoc!, diagramSelectedIds, 1);
+
+  /** Page / Diagram-scoped node data patch. */
+  const patchTargetData = (id: string, patch: Record<string, unknown>) => {
+    if (diagramPath) {
+      useProjectStore.getState().updateDiagramInnerNode(diagramPath, id, { data: patch });
+    } else {
+      updateNodeData(id, patch);
+    }
+  };
+  const resizeTarget = (id: string, width: number, height: number) => {
+    if (diagramPath) {
+      useProjectStore.getState().updateDiagramInnerNode(diagramPath, id, { width, height });
+    } else {
+      useProjectStore.setState((s) => {
+        const n = s.nodes[id];
+        if (n) {
+          n.width = width;
+          n.height = height;
+        }
+      });
+    }
+  };
+  const deleteTargetWithContent = (frameId: string) => {
+    if (!diagramPath) {
+      deleteFrameWithContent(frameId);
+      return;
+    }
+    const toDelete = new Set<string>([frameId]);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const n of diagramDoc?.nodes ?? []) {
+        if (n.parentId && toDelete.has(n.parentId) && !toDelete.has(n.id)) {
+          toDelete.add(n.id);
+          added = true;
+        }
+      }
+    }
+    useProjectStore.getState().deleteDiagramSelection(diagramPath, { nodeIds: Array.from(toDelete) });
+  };
   const effectiveToolMode = toolModeOverride ?? storeToolMode;
   const viewportW = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const viewportH = typeof window !== 'undefined' ? window.innerHeight : 800;
@@ -109,7 +180,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
       cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
     }
-    updateNodeData(targetNode.id, {
+    patchTargetData(targetNode.id, {
       assetId,
       src: undefined,
       label: file.name || 'Image',
@@ -120,13 +191,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     if (dims.width > 0 && dims.height > 0) {
       const currentW = targetNode.width ?? 240;
       const nextH = Math.max(48, Math.round(currentW * (dims.height / dims.width)));
-      useProjectStore.setState((s) => {
-        const n = s.nodes[targetNode.id];
-        if (n) {
-          n.width = currentW;
-          n.height = nextH;
-        }
-      });
+      resizeTarget(targetNode.id, currentW, nextH);
     }
     onClose();
   };
@@ -143,7 +208,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     const labelFromUrl = trimmed.startsWith('data:')
       ? 'Image'
       : trimmed.split('/').pop()?.split('?')[0] || 'Image';
-    updateNodeData(targetNode.id, {
+    patchTargetData(targetNode.id, {
       src: trimmed,
       assetId: undefined,
       label: labelFromUrl,
@@ -154,6 +219,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 overflow-hidden"
+      data-testid={diagramPath ? 'diagram-node-context-menu' : 'canvas-context-menu'}
+      style={diagramPath ? { zIndex: 2147483000 } : undefined}
       onClick={onClose}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -165,9 +232,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               : [];
           let hitNodeId: string | null = null;
           for (const el of elements) {
-            const nodeEl = el instanceof HTMLElement ? el.closest('.react-flow__node') : null;
+            const nodeEl =
+              el instanceof HTMLElement
+                ? el.closest(diagramPath ? '[data-diagram-inner-id]' : '.react-flow__node')
+                : null;
             if (nodeEl) {
-              hitNodeId = nodeEl.getAttribute('data-id');
+              hitNodeId = nodeEl.getAttribute(diagramPath ? 'data-diagram-inner-id' : 'data-id');
               break;
             }
           }
@@ -197,7 +267,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    useProjectStore.getState().setFocusedMindMapId(targetNode.id, [targetNode.id]);
+                    useProjectStore
+                      .getState()
+                      .setFocusedMindMapId(
+                        targetNode.id,
+                        diagramPath ? [...diagramPath, targetNode.id] : [targetNode.id]
+                      );
                     onClose();
                   }}
                   data-testid="context-mindmap-focus"
@@ -215,7 +290,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     useProjectStore
                       .getState()
                       .setMindMapMode(
-                        [targetNode.id],
+                        diagramPath ? [...diagramPath, targetNode.id] : [targetNode.id],
                         currentMode === 'reading' ? 'editing' : 'reading'
                       );
                     onClose();
@@ -237,7 +312,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    spawnChildNode(targetNode.id);
+                    if (diagramPath) spawnDiagramRelativeNode(diagramPath, targetNode.id, 'child');
+                    else spawnChildNode(targetNode.id);
                     onClose();
                   }}
                   className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
@@ -252,7 +328,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    spawnSiblingNode(targetNode.id);
+                    if (diagramPath) spawnDiagramRelativeNode(diagramPath, targetNode.id, 'sibling');
+                    else spawnSiblingNode(targetNode.id);
                     onClose();
                   }}
                   className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
@@ -271,7 +348,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <button
               type="button"
               onClick={() => {
-                bringToFront(targetNode.id);
+                if (diagramPath) barScope().bringToFront([targetNode.id]);
+                else bringToFront(targetNode.id);
                 onClose();
               }}
               className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
@@ -285,7 +363,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <button
               type="button"
               onClick={() => {
-                sendToBack(targetNode.id);
+                if (diagramPath) barScope().sendToBack([targetNode.id]);
+                else sendToBack(targetNode.id);
                 onClose();
               }}
               className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
@@ -296,11 +375,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <span>Send to Back</span>
             </button>
 
-            {selectedNodeIds.length > 1 && (
+            {selectionCount > 1 && (
               <button
                 type="button"
                 onClick={() => {
-                  groupSelectedNodes('Group');
+                  if (diagramPath) barScope().groupSelectedNodes();
+                  else groupSelectedNodes('Group');
                   onClose();
                 }}
                 className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
@@ -389,7 +469,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <button
               type="button"
               onClick={() => {
-                deleteNodes([targetNode.id]);
+                if (diagramPath) barScope().deleteNodes([targetNode.id]);
+                else deleteNodes([targetNode.id]);
                 onClose();
               }}
               data-testid="context-delete-node"
@@ -404,7 +485,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <button
                 type="button"
                 onClick={() => {
-                  deleteFrameWithContent(targetNode.id);
+                  deleteTargetWithContent(targetNode.id);
                   onClose();
                 }}
                 data-testid="context-delete-frame-with-content"

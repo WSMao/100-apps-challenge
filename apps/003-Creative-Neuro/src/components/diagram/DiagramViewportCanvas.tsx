@@ -14,6 +14,8 @@
  */
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { ContextMenu } from '../canvas/ContextMenu.tsx';
 import { Lock } from 'lucide-react';
 import { getStroke } from 'perfect-freehand';
 import type {
@@ -156,6 +158,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
 
   const [localPanViewport, setLocalPanViewport] = useState<DiagramViewport | null>(null);
   const [connectorSourceId, setConnectorSourceId] = useState<string | null>(null);
+  const [innerMenu, setInnerMenu] = useState<{ x: number; y: number; nodeId: string } | null>(null);
   const [dragOverrides, setDragOverrides] = useState<Record<string, Point> | null>(null);
   const [boundsOverrides, setBoundsOverrides] = useState<Record<string, Bounds> | null>(null);
   const [innerGuides, setInnerGuides] = useState<AlignmentGuide[]>([]);
@@ -1321,6 +1324,23 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
               data-diagram-inner-id={innerNode.id}
               data-inner-type={type}
               onMouseDown={(e) => handleInnerNodeMouseDown(e, innerNode)}
+              onContextMenu={(e) => {
+                // Right-click on an inner object: the Page's node menu, scoped to this Diagram. It
+                // never reaches the outer Page node (React Flow) or the Page pane menu.
+                e.preventDefault();
+                e.stopPropagation();
+                if (!isEditingMode) return;
+                if (!selectedNodeIdSet.has(innerNode.id)) {
+                  setActiveDiagramSelection({
+                    diagramPath,
+                    nodeIds: [innerNode.id],
+                    edgeIds: [],
+                    editingItemId: null,
+                    editingInitialValue: null,
+                  });
+                }
+                setInnerMenu({ x: e.clientX, y: e.clientY, nodeId: innerNode.id });
+              }}
               onMouseEnter={() =>
                 setHoveredGroupId(innerNode.groupId || innerNode.data?.groupId || null)
               }
@@ -1539,6 +1559,22 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
             </div>
           </div>
         )}
+
+        {innerMenu &&
+          typeof document !== 'undefined' &&
+          createPortal(
+            <ContextMenu
+              x={innerMenu.x}
+              y={innerMenu.y}
+              flowX={0}
+              flowY={0}
+              targetNodeId={innerMenu.nodeId}
+              diagramPath={diagramPath}
+              onClose={() => setInnerMenu(null)}
+              onReopen={(x, y, id) => setInnerMenu(id ? { x, y, nodeId: id } : null)}
+            />,
+            document.body
+          )}
 
         {/* Selected Connector endpoint / control handles: above every inner node (full circle, wins hit-test) */}
         <MindMapEdgeSvgLayer

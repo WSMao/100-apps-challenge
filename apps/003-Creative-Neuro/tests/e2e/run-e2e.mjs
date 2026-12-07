@@ -55,6 +55,7 @@ import { runStep41FabClearance } from './steps/fabClearanceSteps.mjs';
 import { runStep42DiagramFollowups } from './steps/diagramFollowupsSteps.mjs';
 import { runStep43FrameLayoutDirection } from './steps/frameDirectionSteps.mjs';
 import { runDiagramFrameParitySuite } from './steps/diagramFrameParitySteps.mjs';
+import { runDiagramFrameCreateMenuSuite } from './steps/diagramFrameCreateMenuSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2420,6 +2421,7 @@ async function runE2EScenario() {
     await runStep42DiagramFollowups(pageSend);
     await runStep43FrameLayoutDirection(pageSend);
     await runDiagramFrameParitySuite(pageSend, screenshotsDir);
+    await runDiagramFrameCreateMenuSuite(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

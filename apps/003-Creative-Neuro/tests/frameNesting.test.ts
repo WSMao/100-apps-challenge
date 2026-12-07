@@ -172,14 +172,7 @@ describe('Issue #73: Frame Drag-In Containment, Nesting & Recursive Fold', () =>
 
     it('captureNodesInFrame captures Diagram and nested Frame with elevated Z-Order', () => {
       const store = useProjectStore.getState();
-      const outerId = store.addNode({
-        type: 'frame',
-        position: { x: 2000, y: 2000 },
-        width: 600,
-        height: 500,
-        zIndex: 4,
-        data: { title: 'Outer', layoutMode: 'manual' },
-      });
+      // Created last: objects created over an existing Frame already join it
       const diagramId = store.addNode({
         type: 'diagram',
         position: { x: 2040, y: 2040 },
@@ -195,6 +188,14 @@ describe('Issue #73: Frame Drag-In Containment, Nesting & Recursive Fold', () =>
         height: 200,
         zIndex: 0,
         data: { title: 'Inner', layoutMode: 'manual' },
+      });
+      const outerId = store.addNode({
+        type: 'frame',
+        position: { x: 2000, y: 2000 },
+        width: 600,
+        height: 500,
+        zIndex: 4,
+        data: { title: 'Outer', layoutMode: 'manual' },
       });
 
       const captured = useProjectStore.getState().captureNodesInFrame(outerId);
