@@ -2817,26 +2817,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(html).toContain('Auto');
     });
 
-    it('DG-04: FocusDiagramModal sub-canvas configures identical mouse and wheel interaction contracts (OP-01, OP-02, OP-03)', () => {
-      const focusModalPath = path.resolve(__dirname, '../src/components/editor/FocusDiagramModal.tsx');
-      const focusModalCode = fs.readFileSync(focusModalPath, 'utf8');
-
-      // OP-01: Right-click drag pans canvas
-      expect(focusModalCode).toContain('panOnDrag={PAN_ON_DRAG}');
-      expect(focusModalCode).toContain('PAN_ON_DRAG = [2]');
-      expect(focusModalCode).toContain('onPaneContextMenu');
-
-      // OP-02: Mouse wheel pan and Cmd+wheel zoom
-      expect(focusModalCode).toContain('panOnScroll={true}');
-      expect(focusModalCode).toContain('panOnScrollMode={PanOnScrollMode.Free}');
-      expect(focusModalCode).toContain('zoomOnScroll={false}');
-      expect(focusModalCode).toContain('zoomActivationKeyCode={ZOOM_ACTIVATION_KEY_CODE}');
-
-      // OP-03: Left-click drag creates selection box with full enclosure
-      expect(focusModalCode).toContain('selectionOnDrag={true}');
-      expect(focusModalCode).toContain('selectionMode={SelectionMode.Full}');
-      expect(focusModalCode).toContain('selectionKeyCode={null}');
-    });
+    // DG-04 (sub-canvas gesture contract) now lives in tests/diagramParity3LegacyFocusSubCanvas.test.ts as a behaviour test (#94).
 
     it('DG-05: Parses and layouts complex 6-layer architecture Mermaid with subgraphs, <br>/<b> tags, bidirectional arrows, and classDef in strict Top-to-Bottom (TB) order without overlap', () => {
       const userArchitectureMermaid = `flowchart TB
@@ -2951,36 +2932,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       }
     });
 
-    it('DG-06: FocusDiagramModal provides Edge Routing Selector (Jump/Step/Curve/Line), Spacing Preset Selector, and Sub-Canvas EdgeFloatingActionBar', () => {
-      const focusModalPath = path.resolve(
-        __dirname,
-        '../src/components/editor/FocusDiagramModal.tsx'
-      );
-      const focusModalCode = fs.readFileSync(focusModalPath, 'utf8');
-
-      // 1. Edge Routing Type Selector (smoothstep, bezier, straight) + Diagram Line Jump toggle
-      expect(focusModalCode).toContain('data-testid="focus-diagram-edge-routing"');
-      expect(focusModalCode).toContain('focus-routing-${opt.id}');
-      expect(focusModalCode).toContain('data-testid="focus-diagram-line-jump-toggle"');
-      expect(focusModalCode).toContain("id: 'smoothstep'");
-      expect(focusModalCode).toContain("id: 'bezier'");
-      expect(focusModalCode).toContain("id: 'straight'");
-
-      // 2. ELK Spacing Preset Selector (compact, normal, spacious)
-      expect(focusModalCode).toContain('data-testid="focus-diagram-spacing"');
-      expect(focusModalCode).toContain('compact: { nodeSpacing: 36, layerSpacing: 60');
-      expect(focusModalCode).toContain('normal: { nodeSpacing: 50, layerSpacing: 80');
-      expect(focusModalCode).toContain('spacious: { nodeSpacing: 80, layerSpacing: 130');
-
-      // 3. EdgeFloatingActionBar supports sub-canvas edges via useReactFlow().setEdges fallback
-      const edgeBarPath = path.resolve(
-        __dirname,
-        '../src/components/canvas/edges/EdgeFloatingActionBar.tsx'
-      );
-      const edgeBarCode = fs.readFileSync(edgeBarPath, 'utf8');
-      expect(edgeBarCode).toContain('useReactFlow');
-      expect(edgeBarCode).toContain('rfInstance.setEdges');
-    });
+    // DG-06 (routing / spacing selectors, sub-canvas Connector bar) now lives in tests/diagramParity3LegacyFocusSubCanvas.test.ts (#94).
 
     it('DG-07: Diagram container renders a header drag handle and 8-direction resize handles', () => {
       const store = useProjectStore.getState();

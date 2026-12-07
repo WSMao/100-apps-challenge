@@ -36,10 +36,12 @@ import {
   ArrowRight,
   ArrowLeftRight,
   GripVertical,
+  Workflow,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { useDraggableFloatingBar } from './hooks/useDraggableFloatingBar.ts';
 import type {
+  DiagramOrientation,
   ImageCaptionOverflow,
   ImageCaptionPosition,
   NeuroNode,
@@ -77,6 +79,8 @@ export interface NodeBarScope {
   groupSelectedNodes: () => void;
   ungroupNodes: (groupId: string) => void;
   alignSelectedNodes: (action: AlignmentActionType) => void;
+  /** Frame Layout direction (Diagram only, #95); `undefined` = inherit the Diagram's direction. */
+  setFrameLayoutDirection?: (frameId: string, direction: DiagramOrientation | undefined) => void;
   /** Logical Group border/background styling (Page and Diagram). */
   supportsGroupStyle: boolean;
   /** Group styles of this scope (the Page reads its own page when omitted). */
@@ -561,9 +565,10 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const alignSelectedNodes = scope?.alignSelectedNodes ?? store_alignSelectedNodes;
   const canvasZoom = scope?.zoom ?? storeCanvasZoom;
   const supportsGroupStyle = scope ? scope.supportsGroupStyle : true;
+  const setFrameLayoutDirection = scope?.setFrameLayoutDirection;
 
-  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | null>(null);
-  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption') =>
+  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | 'frameLayout' | null>(null);
+  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | 'frameLayout') =>
     setOpenMenu((prev) => (prev === menu ? null : menu));
 
   // Resolve target nodes (either from multi-selection nodeIds or single nodeId)
@@ -1369,6 +1374,56 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                   </div>
                 </>
               )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Frame Layout direction (#95, Diagram only): inherit / TB / LR / BT / RL */}
+      {!isMulti && primaryNode?.type === 'frame' && setFrameLayoutDirection && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('frameLayout')}
+            title="Frame Layout direction"
+            data-testid="action-frame-layout"
+            className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
+              isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <Workflow className="w-3.5 h-3.5" />
+            {primaryNode.data?.direction ?? 'Auto'}
+          </button>
+          {openMenu === 'frameLayout' && (
+            <div
+              className={`absolute top-full left-0 mt-1 p-1.5 w-32 rounded-lg shadow-xl border z-[100000] flex flex-col gap-0.5 ${
+                isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+              }`}
+              data-testid="frame-layout-menu"
+            >
+              {([undefined, 'TB', 'LR', 'BT', 'RL'] as const).map((dir) => {
+                const active = (primaryNode.data?.direction ?? undefined) === dir;
+                return (
+                  <button
+                    key={dir ?? 'inherit'}
+                    type="button"
+                    data-testid={`frame-layout-${dir ?? 'inherit'}`}
+                    onClick={() => {
+                      setFrameLayoutDirection(primaryNode.id, dir);
+                      setOpenMenu(null);
+                    }}
+                    className={`px-2 py-1 rounded text-[11px] text-left cursor-pointer transition ${
+                      active
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : isDark
+                        ? 'hover:bg-slate-800 text-slate-300'
+                        : 'hover:bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {dir ?? 'Inherit'}
+                  </button>
+                );
+              })}
             </div>
           )}
         </div>

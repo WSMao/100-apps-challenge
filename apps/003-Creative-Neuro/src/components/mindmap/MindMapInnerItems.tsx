@@ -544,6 +544,8 @@ export interface MindMapEdgeSvgLayerProps {
   onDoubleClickEdge?: (edge: NeuroEdge, e: React.MouseEvent) => void;
   onUpdateEdge?: (edgeId: string, patch: { data?: Partial<NeuroEdgeData> }) => void;
   worldScale?: number;
+  /** Optional hooks around each handle drag (Diagram uses them to merge the drag into one Undo entry). */
+  onHandleGestureStart?: () => (() => void) | void;
   /**
    * `paths` (default): connector paths, labels and hit areas, below the nodes.
    * `handles`: ONLY the selected Connector's endpoint / control handles, rendered above every node so
@@ -565,6 +567,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
   onDoubleClickEdge,
   onUpdateEdge,
   worldScale = 1,
+  onHandleGestureStart,
   layer = 'paths',
 }) => {
   const startWorldDrag = (
@@ -577,12 +580,14 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
     const startX = e.clientX;
     const startY = e.clientY;
     const scale = worldScale > 0.05 ? worldScale : 1;
+    const endGesture = onHandleGestureStart?.();
     const handleMove = (ev: MouseEvent) => {
       onDrag((ev.clientX - startX) / scale, (ev.clientY - startY) / scale);
     };
     const handleUp = () => {
       window.removeEventListener('mousemove', handleMove);
       window.removeEventListener('mouseup', handleUp);
+      if (typeof endGesture === 'function') endGesture();
     };
     window.addEventListener('mousemove', handleMove);
     window.addEventListener('mouseup', handleUp);
