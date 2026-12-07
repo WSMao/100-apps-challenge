@@ -4,6 +4,8 @@
  * and free perimeter anchor point dragging on the live canvas.
  */
 
+import { clickAt } from './cdpHelpers.mjs';
+
 export async function runStep31ConnectorGeometrySuite(pageSend) {
   console.log('\n[E2E Step 31] Verifying Issue #55 Connector Geometry & Perimeter Anchors...');
 
@@ -51,7 +53,13 @@ export async function runStep31ConnectorGeometrySuite(pageSend) {
       returnByValue: true,
     });
     if ((z.result?.result?.value ?? 1) <= 1.15) break;
-    await pageSend('Runtime.evaluate', { expression: `document.querySelector("[data-testid='canvas-zoom-out']")?.click()` });
+    const btn = await pageSend('Runtime.evaluate', {
+      expression: `(() => { const r = document.querySelector("[data-testid='canvas-zoom-out']")?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`,
+      returnByValue: true,
+    });
+    const pos = btn.result?.result?.value;
+    if (!pos) break;
+    await clickAt(pageSend, pos.x, pos.y);
     await new Promise((r) => setTimeout(r, 300));
   }
   await pageSend('Runtime.evaluate', {
