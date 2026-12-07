@@ -20,6 +20,11 @@ import {
 import type { DiagramDocument } from '../../types/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { MermaidEditor } from '../editor/MermaidEditor.tsx';
+import {
+  openMermaidFileWithHandle,
+  saveMermaidAsWithHandle,
+  saveMermaidToLinkedFile,
+} from './mermaidFileAccess.ts';
 import { clampMermaidPanelWidth, resolveMermaidPanelWidth } from './mermaidPanelWidth.ts';
 
 export interface DiagramMermaidPanelProps {
@@ -184,14 +189,8 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     }
   };
 
-  const handleOpenFileChange = async (
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    const text = await file.text();
-    setDiagramMermaidFileName(diagramId, file.name);
+  const applyOpenedMermaid = (name: string, text: string) => {
+    setDiagramMermaidFileName(diagramId, name);
     setDraft(text);
     const res = onSyncToCanvasOverride
       ? onSyncToCanvasOverride(text)
@@ -199,28 +198,77 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     setLocalError(res.ok ? null : res.error || 'Invalid Mermaid syntax');
   };
 
+  const handleOpenFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    applyOpenedMermaid(file.name, await file.text());
+  };
+
+  /** Open: the File System Access picker keeps a handle so Save can write back; else <input type=file>. */
+  const handleOpen = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const r = await openMermaidFileWithHandle(diagramId);
+      if (r.status === 'opened') applyOpenedMermaid(r.name, r.text);
+      if (r.status !== 'unsupported') return;
+    } catch {
+      // Picker blocked (e.g. embedded / insecure context): fall back to the plain file input
+    }
+    fileInputRef.current?.click();
+  };
+
   const defaultFilename =
     doc.mermaidFileName ||
     `${title.toLowerCase().replace(/[^a-z0-9-_]+/gi, '-') || 'diagram'}.mmd`;
 
-  const handleSave = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    setDiagramMermaidFileName(diagramId, defaultFilename);
-    triggerFileDownload(defaultFilename, draft);
+  const downloadFallback = (filename: string) => {
+    setDiagramMermaidFileName(diagramId, filename);
+    triggerFileDownload(filename, draft);
   };
 
-  const handleSaveAs = (e: React.MouseEvent) => {
-    e.stopPropagation();
+  const promptForName = (): string | null => {
     const prompted =
       typeof window !== 'undefined' && typeof window.prompt === 'function'
         ? window.prompt('Save Mermaid file as:', defaultFilename)
         : defaultFilename;
-    if (!prompted) return;
-    const finalName = /\.(?:mmd|md|txt)$/i.test(prompted)
-      ? prompted
-      : `${prompted}.mmd`;
-    setDiagramMermaidFileName(diagramId, finalName);
-    triggerFileDownload(finalName, draft);
+    if (!prompted) return null;
+    return /\.(?:mmd|md|txt)$/i.test(prompted) ? prompted : `${prompted}.mmd`;
+  };
+
+  const saveAs = async (promptOnFallback: boolean) => {
+    try {
+      const r = await saveMermaidAsWithHandle(diagramId, defaultFilename, draft);
+      if (r.status === 'saved') {
+        setDiagramMermaidFileName(diagramId, r.name);
+        return;
+      }
+      if (r.status === 'cancelled') return;
+    } catch {
+      // Picker blocked: fall through to the download flow
+    }
+    const name = promptOnFallback ? promptForName() : defaultFilename;
+    if (name) downloadFallback(name);
+  };
+
+  /** Save: write back to the opened / saved-as file when linked; otherwise behave like Save As. */
+  const handleSave = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    try {
+      const r = await saveMermaidToLinkedFile(diagramId, draft);
+      if (r.status === 'saved') return;
+      if (r.status === 'denied') return;
+    } catch {
+      // Handle went stale (file moved / deleted): fall back to the Save As flow
+    }
+    await saveAs(false);
+  };
+
+  const handleSaveAs = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    await saveAs(true);
   };
 
   const handleClose = (e: React.MouseEvent) => {
@@ -282,10 +330,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
           <button
             type="button"
             data-testid="diagram-mermaid-open"
-            onClick={(e) => {
-              e.stopPropagation();
-              fileInputRef.current?.click();
-            }}
+            onClick={handleOpen}
             title="Open Mermaid File (Import)"
             className={btnClass}
           >
