@@ -56,12 +56,16 @@ _Avoid_: Fixed, Pin
 _Avoid_: GroupNode, Cluster
 
 **Frame**:
-在 Page 上規劃獨立區域的視覺容器（預設具備與 Page 區隔的背景色），支援收納各類 Canvas Object（包含 Diagram 與巢狀 Frame，並禁止循環巢狀）；移動時內部物件相對位置不變隨同移動，拉大範圍可自動收納被包圍的 Canvas Object，並支援收合（Fold）成標題列（遞迴隱藏所有子孫物件並保留內層 Frame 各自的收合狀態）。
+在 Page 上規劃獨立區域的視覺容器（預設具備與 Page 區隔的背景色），支援收納各類 Canvas Object（包含 Diagram 與巢狀 Frame，並禁止循環巢狀）；移動時內部物件相對位置不變隨同移動，拉大範圍可自動收納被包圍的 Canvas Object，並支援收合（Fold）成標題列（遞迴隱藏所有子孫物件並保留內層 Frame 各自的收合狀態）。在 `Diagram` 內可有自己的 `Frame Layout`（排版方向）。Mermaid 文字中對應 `Subgraph`（Frame ↔ Subgraph），Mermaid ID 縮寫為 `sg`。
 _Avoid_: Group, BoxContainer
 
 **Subgraph**:
-Mermaid 語法中的分區用語（`subgraph`），在 Creative-Neuro 對應 `Frame`；僅在談及 Mermaid 文字時使用此詞，畫布上一律稱 `Frame`。
+Mermaid 語法中的分區用語（`subgraph`），在 Creative-Neuro 對應 `Frame`（Frame ↔ Subgraph）；僅在談及 Mermaid 文字時使用此詞，畫布上一律稱 `Frame`。新建 Frame 的 Mermaid ID 以 `sg_<n>` 命名（舊稱縮寫 `frm_<n>` 的既有 ID 維持不變）。
 _Avoid_: 將畫布上的容器稱為 Subgraph
+
+**Frame Layout**:
+`Diagram` 內單一 `Frame` 自己的排版方向選項（繼承 Inherit／TB／LR／BT／RL，存於 `Frame.data.direction`，未設定即繼承 `Diagram` 的方向）。`Auto Layout` 依此方向排列 `Frame` 內的子物件，外層則把整個 `Frame` 視為一個區塊；匯出 Mermaid 時寫成 `subgraph` 內的 `direction`。Mermaid 官方渲染器在 `subgraph` 內節點與外部有連線時會忽略該 `direction`，畫布不受此限。
+_Avoid_: Frame Orientation（Orientation 專指 `Diagram` 整體排版流向）
 
 **Embedded Diagram**:
 放置於 `Page` 或另一個 `Diagram` 內的 `Diagram`（原稱「巢狀 Diagram」），有自己的 `DiagramDocument`，可獨立進入 `Focus`；屬 Mermaid 範圍外物件。

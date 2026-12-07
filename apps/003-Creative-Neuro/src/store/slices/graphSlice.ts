@@ -39,6 +39,7 @@ import {
   isNodeDescendantOf,
   propagateDescendantZOrder,
   captureNodesInFrameBounds,
+  applyFrameDropContainment,
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
@@ -143,6 +144,21 @@ function stepZOrder(
   });
 }
 
+/**
+ * An object created over an expanded Frame joins it at once (same rules as a drag-in: innermost
+ * Frame by center, Frame-relative position, Z-Order above it). Skipped when the caller already
+ * chose a parent. Runs inside the creating `set`, so Undo removes the node in one step.
+ */
+function adoptIntoFrame(
+  state: { nodes: Record<string, NeuroNode>; pages: Record<string, { nodeIds: string[] }> },
+  nodeId: string,
+  explicitParentId: string | undefined,
+  pageId: string
+): void {
+  if (explicitParentId) return;
+  applyFrameDropContainment(state.nodes, [{ id: nodeId }], state.pages[pageId]?.nodeIds);
+}
+
 export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
   addNode: (
     nodeData: Omit<Partial<NeuroNode>, 'data'> & {
@@ -175,6 +191,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       };
 
       state.nodes[id] = newNode;
+      adoptIntoFrame(state, id, nodeData.parentId, activePageId);
 
       // Last-Used Tool: one session-only value shared with every Diagram scope
       const lastUsed = resolveLastUsedToolPatch(nodeData, resolved);
@@ -282,6 +299,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           page.nodeIds.push(nodeId);
         }
       }
+      adoptIntoFrame(state, nodeId, nodeData.parentId, activePageId);
 
       if (edgeData && edgeId) {
         const routing = (edgeData.type as EdgeRoutingType) || defaultRouting;

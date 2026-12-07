@@ -44,7 +44,7 @@ Status: accepted
 ## Mermaid ID alias（PR #88 review 第三輪）
 
 - 畫布物件 `id` 不變；Mermaid 文字使用獨立欄位 `data.mermaidId`（缺省時退回物件 `id`，因此既有 `Diagram` 與匯入的 Mermaid 完全不改寫）。序列化、解析對帳與連線端點一律經 `getMermaidId` 轉換。
-- 新建物件（`addDiagramInnerNode`／`addDiagramConnectedNode`）取「類型縮寫 + 流水號」：`rec`／`rnd`／`cir`／`dia`／`cyl`／`dbs`／`pil`／`std`／`sub`／`nte`／`hex`（依 `shapeType`）、`txt`（Text）、`frm`（Frame／subgraph）。計數器 `DiagramDocument.mermaidIdCounters` 依 `Diagram` 與縮寫各自計數、只增不減（刪除後不重用）、分配後不變（改名、排序、改形狀都不影響）；分配時略過與既有 Mermaid ID 撞名的流水號。
+- 新建物件（`addDiagramInnerNode`／`addDiagramConnectedNode`）取「類型縮寫 + 流水號」：`rec`／`rnd`／`cir`／`dia`／`cyl`／`dbs`／`pil`／`std`／`sub`／`nte`／`hex`（依 `shapeType`）、`txt`（Text）、`sg`（Frame／subgraph；#95 起，原為 `frm`，既有 `frm_N` 的 `data.mermaidId` 原樣保留不改寫，新舊並存無衝突，因為計數器依縮寫分開）。計數器 `DiagramDocument.mermaidIdCounters` 依 `Diagram` 與縮寫各自計數、只增不減（刪除後不重用）、分配後不變（改名、排序、改形狀都不影響）；分配時略過與既有 Mermaid ID 撞名的流水號。
 - 對帳以 Mermaid ID 比對既有物件，因此手改 Mermaid 文字仍保留座標、`Style` 與 `Lock`；文字中新出現的 ID 維持原樣建立（不自動改成短 ID）。
 - Mermaid 面板寬度存於 `DiagramDocument.mermaidPanelWidth`（240–720px，預設 280／Focus 440）。面板與其編輯器標記 `data-wheel-region`，`Canvas` 的滾輪仲裁（ADR-0005）視其為巢狀手勢區域而不攔截，編輯器不換行並以 `overscroll-behavior: contain` 讓側滾輪水平捲動。
 
@@ -70,3 +70,24 @@ Status: accepted
 
 - 選中 `Connector` 時，其兩端節點抑制 hover `+` 與隱形連接目標把手（`isConnectorEndpointNode`，`engine/interaction/connectorEndpoints.ts`，Page 與 `Diagram` 共用），且端點把手所在的 edge-label 圖層（`.react-flow__edgelabel-renderer`）層級高於被選取而抬升的節點，端點把手的命中優先於任何節點把手。
 - 選中 `Connector` 的端點圓圈畫在節點之上（`Diagram`／`MindMap` 內為高於所有內部節點的獨立 `handles` 圖層，`Diagram` 內同樣有可拖曳端點把手），且兩端節點的縮放把手一律停用（`isConnectorEndpointNode`，Page／MindMap／Diagram 共用）。
+
+## Frame Layout 方向（#95）
+
+- 每個 `Frame` 可有自己的排版方向：`Frame.data.direction`（`TB`／`LR`／`BT`／`RL`），未設定＝繼承 `Diagram` 方向（既有行為，不需資料遷移）。入口為 `Floating Action Bar` 選中單一 `Frame` 時的 `Frame Layout` 按鈕（`NodeBarScope.setFrameLayoutDirection`，僅 `Diagram` 範圍提供），動作 `setDiagramFrameDirection` 設定後即重新 Auto Layout。
+- 排版引擎（`calculateElkLayoutSync`）本來就由內而外、各容器分別排版：每個 `Frame` 以自己的方向排其直屬子物件（巢狀 `Frame` 亦各自獨立），算出外框尺寸後，外層 Auto Layout 把 `Frame` 當作一個區塊；跨 `Frame` 連線在外層以兩個區塊之間的連線處理，因此區塊內部與跨區連線的排版可能較鬆散。已用 `tests/engine/frameDirection.test.ts` 做原型驗證（LR 在 TB 圖內、TB 在 LR 圖內、BT／RL、巢狀、跨 Frame 連線）。
+- Mermaid 匯出寫成 `subgraph` 內的 `direction`，匯入讀回；繼承則不寫、匯入時清除。**注意：Mermaid 官方渲染器在 `subgraph` 內節點與 `subgraph` 外有連線時會忽略該 `direction`（沿用外層方向）；畫布不受此限，會照 Frame 自己的方向排版。** 因此同一份 Mermaid 文字在官方渲染器與 Creative-Neuro 畫布上的排列可能不同，屬已知且接受的差異。
+- 不做：標題旁的 `subgraph` 小標籤、`Embedded Diagram` 不同的標題列樣式。
+
+## Legacy 鏡像欄位 `data.mermaidCode`／`diagramKind`／`diagramMode`（#94 評估：保留）
+
+`createStandaloneDiagramPayload` 仍寫入 `data.mermaidCode`、`data.diagramKind`、`data.diagramMode`（`DiagramDocument` 才是唯一真實來源）。評估移除後**決定保留**，原因是仍有讀取端與已持久化資料依賴：
+
+- 讀取端：`MermaidEditor`（`getCurrentCode`）、`MindMapInnerDiagramContent`（MindMap 內嵌舊式 Diagram 預覽）、`FocusDiagramModal` 舊式子畫布（`diagramKind === 'mindmap'`）、`DiagramNode.runDiagramNodeAutoLayout`、`exportUtils`（內嵌 Diagram 卡片的類型文字）、`nodeDefaults` 的 `isLegacyMindMapDiagram`。
+- 寫入端：`diagramSlice.updateDiagramAtPath` 每次更新根層文件時把 `doc.mermaidCode` 鏡像回 `data.mermaidCode`；`graphSlice.addNode`、`buildDiagramInnerNode` 與 `nodeDefaults` 本來就會補上 `diagramKind`／`diagramMode` 預設值。因此單獨從 payload 移除只會讓 `mermaidCode` 在第一次同步前為 `undefined`（讀取端會回退成範例流程圖），並不能省下實質程式碼。
+- 已存檔專案（IndexedDB／`.neuro.json`）內仍帶有這些欄位，移除需要資料遷移與版本欄位。
+
+後續若要移除，順序是：先把上述讀取端改讀 `data.diagram`（或在舊式子畫布淘汰後刪除），再移除 `diagramSlice` 的鏡像寫入，最後才刪 payload 欄位並補遷移。這是跨多個子系統的獨立重構，不在 #94 範圍。
+
+## Mermaid Save 寫回匯入檔（#94）
+
+`Open` 優先使用 File System Access API（`showOpenFilePicker`）並在本次工作階段記住檔案 handle（`mermaidFileAccess.ts`，僅存記憶體，重新整理後需再 `Open`）；之後 `Save` 直接覆寫該檔（先查詢／請求 readwrite 權限，被拒絕則不寫入）。沒有 handle 時 `Save` 先嘗試 `showSaveFilePicker`（成為新的連結檔），瀏覽器不支援（Safari／Firefox）或選擇器被擋時退回原本的 `<input type=file>` 與下載行為；`Save As` 一律叫出存檔選擇器（不支援時以 `prompt` + 下載）。

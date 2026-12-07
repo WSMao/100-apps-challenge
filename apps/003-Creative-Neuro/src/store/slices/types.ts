@@ -525,6 +525,11 @@ export interface ProjectActions {
     diagramIdOrPath: string | string[],
     diagramOrientation: DiagramOrientation
   ) => void;
+  setDiagramFrameDirection: (
+    diagramIdOrPath: string | string[],
+    frameId: string,
+    direction: DiagramOrientation | undefined
+  ) => void;
   setDiagramLayoutSpacing: (
     diagramIdOrPath: string | string[],
     layoutSpacing: ElkSpacingPreset

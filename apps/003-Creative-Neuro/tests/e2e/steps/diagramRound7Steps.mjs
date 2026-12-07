@@ -72,13 +72,13 @@ async function ctrlWheelChecks(pageSend, scope, diagId, label) {
   assert(overflow, `${label}: long line must overflow horizontally`);
   const vp0 = { page: await pageVp(pageSend), diag: await diagVp(pageSend, diagId) };
   const l0 = await scrollLeft();
-  await ctrlWheel(pageSend, sc.cx, sc.cy, 40.1177);
-  await ctrlWheel(pageSend, sc.cx, sc.cy, 40.1177);
+  await ctrlWheel(pageSend, sc.cx, sc.cy, -40.1177);
+  await ctrlWheel(pageSend, sc.cx, sc.cy, -40.1177);
   const l1 = await scrollLeft();
-  assert(l1 >= l0 + 60, `${label}: ctrl + vertical wheel (deltaX 0, deltaY 40.1177) must scroll the editor right`, { l0, l1 });
-  await ctrlWheel(pageSend, sc.cx, sc.cy, -2.087);
+  assert(l1 >= l0 + 60, `${label}: ctrl + vertical wheel (deltaX 0, deltaY -40.1177) must scroll the editor right (direction matches the side wheel)`, { l0, l1 });
+  await ctrlWheel(pageSend, sc.cx, sc.cy, 2.087);
   const l2 = await scrollLeft();
-  assert(l2 < l1 && l2 >= l1 - 4, `${label}: ctrl + deltaY -2.087 must scroll the editor left by about 2px`, { l1, l2 });
+  assert(l2 < l1 && l2 >= l1 - 4, `${label}: ctrl + deltaY 2.087 must scroll the editor left by about 2px`, { l1, l2 });
   const vp1 = { page: await pageVp(pageSend), diag: await diagVp(pageSend, diagId) };
   assert(JSON.stringify(vp0) === JSON.stringify(vp1), `${label}: canvas viewport must be unchanged by the editor wheel`, { vp0, vp1 });
   console.log(`  ✓ ${label}: ctrl+vertical wheel scrolled the editor ${l0} -> ${l1} -> ${l2}, canvas viewport unchanged`);

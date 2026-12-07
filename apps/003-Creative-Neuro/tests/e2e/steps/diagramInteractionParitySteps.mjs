@@ -667,7 +667,8 @@ export async function runStep33DiagramInteractionParity(pageSend, screenshotsDir
   // The Frame carries its captured object
   const shBefore = await rectOf(pageSend, inner(moverId));
   const frNow = await rectOf(pageSend, inner(frameId));
-  await dragMouse(pageSend, { startX: frNow.left + 20, startY: frNow.bottom - 20, endX: frNow.left + 20 - 60, endY: frNow.bottom - 20, steps: 8 });
+  // Like the Page Frame, only the title bar moves it (the body is click-through, #97)
+  await dragMouse(pageSend, { startX: frNow.left + 60, startY: frNow.top + 28, endX: frNow.left + 60 - 60, endY: frNow.top + 28, steps: 8 });
   await sleep(250);
   const shAfter = await rectOf(pageSend, inner(moverId));
   assert(Math.abs(shAfter.left - (shBefore.left - 60)) <= 6, 'Moving the Frame must carry its captured Shape', { shBefore, shAfter });

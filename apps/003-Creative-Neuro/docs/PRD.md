@@ -131,6 +131,7 @@
 16. [x] As a 架構圖繪製者, I want 在 `Diagram` 內可將 `Frame` 收合（Fold）成標題列，遞迴隱藏所有子孫物件並保留內層 `Frame` 各自的收合狀態, so that 我能暫時收起細節專注於大局。
 17. [x] As a 架構圖繪製者, I want 對 `Diagram` 內的 `Diagram` 也能進入 `Focus`（連按兩次 `Enter`；Focus 標題列顯示麵包屑路徑，連按兩次 `Esc` 退一層）, so that 巢狀圖表可獨立專注編輯並能回到上一層。
 18. [x] As a 畫布編輯者, I want `Page` 與 `Diagram` 共用同一個「最後使用的工具」（僅本次工作階段有效、不寫入 `.neuro.json`），在任一處雙擊空白處都生成該物件, so that 無論在哪個畫布層級，雙擊的行為都一致。
+19. [x] As a 架構圖繪製者, I want 在 `Diagram` 內選中單一 `Frame` 時於 `Floating Action Bar` 設定該 `Frame` 自己的排版方向（繼承／TB／LR／BT／RL），讓 `Auto Layout` 依該方向排列 `Frame` 內的物件並把整個 `Frame` 視為外層的一個區塊，且 Mermaid 匯出／匯入以 `subgraph` 內的 `direction` 往返（新 `Frame` 的 Mermaid ID 縮寫為 `sg`）, so that 同一張圖裡不同分區可以橫向或縱向各自排列。注意：Mermaid 官方渲染器在 `subgraph` 內節點與外部有連線時會忽略 `subgraph` 的 `direction`，Creative-Neuro 畫布不受此限（見 ADR-0006）。
 
 ---
 

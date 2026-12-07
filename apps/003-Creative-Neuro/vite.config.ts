@@ -77,9 +77,12 @@ export default defineConfig({
       'tests/mermaidShortIds.test.ts',
       'tests/mermaidPanelResize.test.ts',
       'tests/diagramFrameContainment.test.ts',
+      'tests/frameCreationContainment.test.ts',
+      'tests/diagramNodeContextMenu.test.ts',
       'tests/diagramFloatingLayout.test.ts',
       'tests/diagramParity3*.test.ts',
       'tests/fabClearance.test.ts',
+      'tests/diagramFrameDirection.test.ts',
     ],
   },
 });

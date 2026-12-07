@@ -143,13 +143,7 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
 
     it('captureNodesInFrame automatically captures enclosed root objects and converts coordinates to relative', () => {
       const store = useProjectStore.getState();
-      const frameId = store.addNode({
-        type: 'frame',
-        position: { x: 1000, y: 1000 },
-        width: 400,
-        height: 300,
-        data: { title: 'Capture Frame', layoutMode: 'manual' },
-      });
+      // Objects first, Frame last: an object created over an existing Frame already joins it
       const insideId = store.addNode({
         type: 'shape',
         position: { x: 1080, y: 1060 },
@@ -163,6 +157,13 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
         width: 120,
         height: 60,
         data: { label: 'Outside', layoutMode: 'manual' },
+      });
+      const frameId = store.addNode({
+        type: 'frame',
+        position: { x: 1000, y: 1000 },
+        width: 400,
+        height: 300,
+        data: { title: 'Capture Frame', layoutMode: 'manual' },
       });
 
       const capturedIds = useProjectStore.getState().captureNodesInFrame(frameId);

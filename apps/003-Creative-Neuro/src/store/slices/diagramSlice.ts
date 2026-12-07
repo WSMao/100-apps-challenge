@@ -46,7 +46,7 @@ import {
 } from '../../engine/index.ts';
 import { clampMermaidPanelWidth } from '../../components/diagram/mermaidPanelWidth.ts';
 import {
-  applyFrameDropContainment,
+  applyFrameDropContainmentToList,
   captureNodesInFrameBounds,
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
@@ -177,6 +177,10 @@ export const createDiagramSlice = (
   get: StoreGet,
   getTemporal?: () => TemporalState<unknown> | undefined
 ) => {
+  /** An object created over an expanded Frame joins it at once (same rules as a drag-in). */
+  const adoptCreatedNode = (nodes: NeuroNode[], created: NeuroNode): NeuroNode[] =>
+    created.parentId ? nodes : applyFrameDropContainmentToList(nodes, [created.id]);
+
   const updateDiagramDocument = (
     diagramIdOrPath: string | string[],
     updater: (doc: DiagramDocument) => DiagramDocument,
@@ -220,6 +224,27 @@ export const createDiagramSlice = (
     return resolved.doc.mode === 'reading';
   };
 
+  /** Document-level setting that is view / UI state: never recorded in Undo, no Mermaid auto-sync. */
+  const patchDocQuietly = (
+    diagramIdOrPath: string | string[],
+    patch: Partial<DiagramDocument>,
+    skipAutoMermaidSync = true
+  ) =>
+    updateDiagramDocument(
+      diagramIdOrPath,
+      (doc) => ({ ...doc, ...patch }),
+      { recordHistory: false, skipAutoMermaidSync }
+    );
+
+  /** Layout setting: patches the document, then re-runs ELK Auto Layout (no-op in Reading mode). */
+  const patchDocAndRelayout = (
+    diagramIdOrPath: string | string[],
+    patch: Partial<DiagramDocument>
+  ) => {
+    if (isReadingMode(diagramIdOrPath)) return;
+    updateDiagramDocument(diagramIdOrPath, (doc) => applyDiagramElkLayout({ ...doc, ...patch }));
+  };
+
   return {
     updateDiagramDocument,
 
@@ -227,14 +252,7 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       viewport: DiagramViewport
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          viewport: { ...viewport },
-        }),
-        { recordHistory: false }
-      );
+      patchDocQuietly(diagramIdOrPath, { viewport: { ...viewport } }, false);
     },
 
     setDiagramMode: (
@@ -349,7 +367,7 @@ export const createDiagramSlice = (
         const withId = withShortMermaidId(doc, newNode);
         const nextDoc: DiagramDocument = {
           ...doc,
-          nodes: [...doc.nodes, withId.node],
+          nodes: adoptCreatedNode([...doc.nodes, withId.node], withId.node),
           mermaidIdCounters: withId.counters,
         };
         return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
@@ -412,7 +430,7 @@ export const createDiagramSlice = (
         const withId = withShortMermaidId(doc, newNode);
         const nextDoc: DiagramDocument = {
           ...doc,
-          nodes: [...doc.nodes, withId.node],
+          nodes: adoptCreatedNode([...doc.nodes, withId.node], withId.node),
           edges: [...doc.edges, newEdge],
           mermaidIdCounters: withId.counters,
         };
@@ -513,13 +531,7 @@ export const createDiagramSlice = (
         });
         // Frame capture / release on drop: same rules as the Page (deepest enclosing Frame by
         // center, Frame-relative position, Z-Order above the Frame, cycle prevention, auto-grow)
-        const nodesMap: Record<string, NeuroNode> = {};
-        for (const n of movedNodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
-        applyFrameDropContainment(
-          nodesMap,
-          moved.map((id) => ({ id }))
-        );
-        return { ...doc, nodes: movedNodes.map((n) => nodesMap[n.id]) };
+        return { ...doc, nodes: applyFrameDropContainmentToList(movedNodes, moved) };
       });
     },
 
@@ -831,25 +843,14 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       open: boolean
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidPanelOpen: open,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidPanelOpen: open });
     },
 
     setDiagramMermaidPanelWidth: (
       diagramIdOrPath: string | string[],
       width: number
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({ ...doc, mermaidPanelWidth: clampMermaidPanelWidth(width) }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidPanelWidth: clampMermaidPanelWidth(width) });
     },
 
     setDiagramMermaidType: (
@@ -996,42 +997,21 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       code: string
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidCode: code,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidCode: code });
     },
 
     setDiagramMermaidSyncEnabled: (
       diagramIdOrPath: string | string[],
       enabled: boolean
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidSyncEnabled: enabled,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidSyncEnabled: enabled });
     },
 
     setDiagramMermaidFileName: (
       diagramIdOrPath: string | string[],
       fileName: string | undefined
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidFileName: fileName,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidFileName: fileName });
     },
 
     syncDiagramMermaidToCanvas: (
@@ -1160,36 +1140,42 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       floatingLayout: DiagramFloatingLayout
     ) => {
-      if (isReadingMode(diagramIdOrPath)) return;
-      updateDiagramDocument(diagramIdOrPath, (doc) =>
-        applyDiagramElkLayout({ ...doc, floatingLayout })
-      );
+      patchDocAndRelayout(diagramIdOrPath, { floatingLayout });
     },
 
     setDiagramOrientation: (
       diagramIdOrPath: string | string[],
       diagramOrientation: DiagramOrientation
     ) => {
+      patchDocAndRelayout(diagramIdOrPath, { diagramOrientation });
+    },
+
+    /** #95: a Frame's own Layout direction (undefined = inherit the Diagram's); re-runs Auto Layout. */
+    setDiagramFrameDirection: (
+      diagramIdOrPath: string | string[],
+      frameId: string,
+      direction: DiagramOrientation | undefined
+    ) => {
       if (isReadingMode(diagramIdOrPath)) return;
-      updateDiagramDocument(diagramIdOrPath, (doc) =>
-        applyDiagramElkLayout({
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        if (!doc.nodes.some((n) => n.id === frameId && n.type === 'frame')) return doc;
+        return applyDiagramElkLayout({
           ...doc,
-          diagramOrientation,
-        })
-      );
+          nodes: doc.nodes.map((n) => {
+            if (n.id !== frameId) return n;
+            const { direction: _prev, ...rest } = n.data;
+            void _prev;
+            return { ...n, data: direction ? { ...rest, direction } : rest };
+          }),
+        });
+      });
     },
 
     setDiagramLayoutSpacing: (
       diagramIdOrPath: string | string[],
       layoutSpacing: ElkSpacingPreset
     ) => {
-      if (isReadingMode(diagramIdOrPath)) return;
-      updateDiagramDocument(diagramIdOrPath, (doc) =>
-        applyDiagramElkLayout({
-          ...doc,
-          layoutSpacing,
-        })
-      );
+      patchDocAndRelayout(diagramIdOrPath, { layoutSpacing });
     },
 
     setDiagramConnectorRouting: (

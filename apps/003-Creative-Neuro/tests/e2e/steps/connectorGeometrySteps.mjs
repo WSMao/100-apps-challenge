@@ -4,6 +4,8 @@
  * and free perimeter anchor point dragging on the live canvas.
  */
 
+import { clickAt } from './cdpHelpers.mjs';
+
 export async function runStep31ConnectorGeometrySuite(pageSend) {
   console.log('\n[E2E Step 31] Verifying Issue #55 Connector Geometry & Perimeter Anchors...');
 
@@ -41,6 +43,24 @@ export async function runStep31ConnectorGeometrySuite(pageSend) {
   const { n1, n2, edgeId } = setupRes.result?.result?.value ?? {};
   if (!edgeId) {
     throw new Error('Failed to create test nodes/edge for Step 31');
+  }
+  // Earlier steps leave an arbitrary React Flow zoom (store.setViewport does not drive the live viewport).
+  // The edge toolbar scales with it (at ~2x it is wider than the window and its grip is off-screen), so use the
+  // real zoom-out control until the live viewport is near 1x before the real-mouse drags below.
+  for (let i = 0; i < 8; i++) {
+    const z = await pageSend('Runtime.evaluate', {
+      expression: `(() => { const m = /scale\\(([\\d.]+)\\)/.exec(document.querySelector('.react-flow__viewport')?.style.transform ?? ''); return m ? parseFloat(m[1]) : 1; })()`,
+      returnByValue: true,
+    });
+    if ((z.result?.result?.value ?? 1) <= 1.15) break;
+    const btn = await pageSend('Runtime.evaluate', {
+      expression: `(() => { const r = document.querySelector("[data-testid='canvas-zoom-out']")?.getBoundingClientRect(); return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null; })()`,
+      returnByValue: true,
+    });
+    const pos = btn.result?.result?.value;
+    if (!pos) break;
+    await clickAt(pageSend, pos.x, pos.y);
+    await new Promise((r) => setTimeout(r, 300));
   }
   await pageSend('Runtime.evaluate', {
     expression: `
@@ -139,13 +159,34 @@ export async function runStep31ConnectorGeometrySuite(pageSend) {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().updateEdgeData('${edgeId}', { routingType: 'smoothstep' })`,
   });
   await new Promise((r) => setTimeout(r, 120));
-  await dragElementBy(`edge-step-handle-${edgeId}`, 40, 0);
+  // The step handle now commits explicit orthogonal `stepPoints` (and clears the legacy scalar
+  // `stepOffset`), so assert on the persisted stepPoints and on the handle really moving on screen.
+  // The first step handle sits on an orthogonal segment: a vertical segment (cursor-ew-resize) moves
+  // along x, a horizontal one (cursor-ns-resize) along y. Drag along the axis the handle exposes.
+  const stepHandlePos = async () => {
+    const r = await pageSend('Runtime.evaluate', {
+      expression: `(() => { const el = document.querySelector('[data-testid="edge-step-handle-${edgeId}"]'); if (!el) return null; const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, axis: el.classList.contains('cursor-ns-resize') ? 'y' : 'x' }; })()`,
+      returnByValue: true,
+    });
+    return r.result?.result?.value;
+  };
+  const stepBefore = await stepHandlePos();
+  if (!stepBefore) throw new Error('Smoothstep step handle missing');
+  // Drag toward the gap interior (negative): with the waypoint above, the default segment already sits at the
+  // target-stub clamp (target side - 20), so a positive drag is legitimately clamped and cannot move.
+  await dragElementBy(`edge-step-handle-${edgeId}`, stepBefore.axis === 'x' ? -40 : 0, stepBefore.axis === 'y' ? -40 : 0);
   const stepCheck = await pageSend('Runtime.evaluate', {
-    expression: `window.__CREATIVE_NEURO_STORE__.getState().edges['${edgeId}']?.data?.geometry?.stepOffset`,
+    expression: `(() => { const g = window.__CREATIVE_NEURO_STORE__.getState().edges['${edgeId}']?.data?.geometry; return { stepPoints: g?.stepPoints ?? null, stepOffset: g?.stepOffset ?? null }; })()`,
     returnByValue: true,
   });
-  if (typeof stepCheck.result?.result?.value !== 'number' || stepCheck.result.result.value === 0) {
-    throw new Error(`Smoothstep stepOffset drag failed: ${JSON.stringify(stepCheck.result?.result?.value)}`);
+  const stepVal = stepCheck.result?.result?.value;
+  const stepAfter = await stepHandlePos();
+  if (!Array.isArray(stepVal?.stepPoints) || stepVal.stepPoints.length === 0) {
+    throw new Error(`Smoothstep step handle drag failed: ${JSON.stringify(stepVal)}`);
+  }
+  const moved = stepAfter ? Math.abs(stepAfter[stepBefore.axis] - stepBefore[stepBefore.axis]) : 0;
+  if (moved < 10) {
+    throw new Error(`Smoothstep step handle did not follow the drag along ${stepBefore.axis}: ${JSON.stringify({ stepBefore, stepAfter })}`);
   }
 
   // 4. Bezier (Curve): switch to bezier & drag controlPoint1 handle
@@ -172,6 +213,9 @@ export async function runStep31ConnectorGeometrySuite(pageSend) {
   }
 
   // 5. Perimeter Anchor: drag source endpoint circle along source node perimeter
+  // The edge's Floating Action Bar (~740px wide, centred over the connector midpoint) can cover a short
+  // connector's endpoint handle. A user moves it out of the way with its grip, so do the same here.
+  await dragElementBy('floating-bar-drag-handle', 0, -120);
   await dragElementBy(`edge-endpoint-source-${edgeId}`, -40, -40);
   const anchorCheck = await pageSend('Runtime.evaluate', {
     expression: `window.__CREATIVE_NEURO_STORE__.getState().edges['${edgeId}']?.data?.sourceAnchor ?? null`,
@@ -194,5 +238,5 @@ export async function runStep31ConnectorGeometrySuite(pageSend) {
     `,
   });
 
-  console.log(`  ✓ Connector Geometry & Perimeter Anchors E2E verified (waypoints=${sc.waypoints.length}, stepOffset=${stepCheck.result.result.value}, cp1=${JSON.stringify(bc.cp1)}, sourceAnchor=${JSON.stringify(anc)})`);
+  console.log(`  ✓ Connector Geometry & Perimeter Anchors E2E verified (waypoints=${sc.waypoints.length}, stepPoints=${JSON.stringify(stepVal.stepPoints)}, cp1=${JSON.stringify(bc.cp1)}, sourceAnchor=${JSON.stringify(anc)})`);
 }

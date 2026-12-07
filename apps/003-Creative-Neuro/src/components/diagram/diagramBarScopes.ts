@@ -51,6 +51,8 @@ export function buildDiagramNodeBarScope(
     },
     ungroupNodes: (groupId) => store().ungroupDiagramInnerNodes(path, groupId),
     alignSelectedNodes: (action) => store().alignDiagramInnerNodes(path, selectedNodeIds, action),
+    setFrameLayoutDirection: (frameId, direction) =>
+      store().setDiagramFrameDirection(path, frameId, direction),
     supportsGroupStyle: true,
     groupStyles: doc.groupStyles ?? {},
     setGroupStyle: (groupId, style) => store().setDiagramGroupStyle(path, groupId, style),
