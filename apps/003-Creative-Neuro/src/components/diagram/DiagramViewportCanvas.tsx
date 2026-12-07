@@ -168,6 +168,8 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
   } | null>(null);
   const [drawPoints, setDrawPoints] = useState<Array<[number, number, number]>>([]);
   const [editingDraft, setEditingDraft] = useState('');
+  // Bumped each time the label editor is (re)seeded, so focus / select-all runs on the seeded text
+  const [editSeedTick, setEditSeedTick] = useState(0);
   const [edgeDraft, setEdgeDraft] = useState('');
   const editInputRef = useRef<HTMLInputElement>(null);
   const edgeInputRef = useRef<HTMLInputElement>(null);
@@ -228,7 +230,9 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     if (lastDraftSeedRef.current === seedKey) return;
     lastDraftSeedRef.current = seedKey;
     const target = doc.nodes.find((n) => n.id === editingInnerId);
-    const current = target?.data?.label ?? '';
+    // A Frame shows its title (title wins over label, as on the Page)
+    const current =
+      (target?.type === 'frame' ? target.data?.title ?? target.data?.label : target?.data?.label) ?? '';
     const raw = current.trim().toLowerCase();
     const isPlaceholder =
       !raw ||
@@ -248,6 +252,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     } else {
       setEditingDraft(current);
     }
+    setEditSeedTick((t) => t + 1);
   }, [editingInnerId, editingInitialValue, doc.nodes]);
 
   useEffect(() => {
@@ -260,7 +265,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
         editInputRef.current.select();
       }
     }
-  }, [editingInnerId, editingInitialValue]);
+  }, [editingInnerId, editingInitialValue, editSeedTick]);
 
   useEffect(() => {
     if (!editingEdgeId) return;
@@ -356,7 +361,13 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
   const commitInnerEdit = () => {
     if (!editingInnerId) return;
     if (isEditingMode) {
-      updateDiagramInnerNode(diagramPath, editingInnerId, { data: { label: editingDraft } });
+      const editedType = doc.nodes.find((n) => n.id === editingInnerId)?.type;
+      // A Frame keeps title and label together (Page FrameNode writes both; Mermaid reads the title)
+      updateDiagramInnerNode(
+        diagramPath,
+        editingInnerId,
+        { data: editedType === 'frame' ? { title: editingDraft, label: editingDraft } : { label: editingDraft } }
+      );
     }
     if (selectionBelongsHere && activeDiagramSelection) {
       setActiveDiagramSelection({
@@ -729,9 +740,11 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     };
     const isImage = node.type === 'image';
     const isContainer = node.type === 'diagram' || node.type === 'mindmap';
+    // A Frame has the same minimum outline as on the Page (FrameNode: 180 x 120)
+    const isFrame = node.type === 'frame';
     const constraints = {
-      minWidth: isContainer ? 240 : 60,
-      minHeight: isContainer ? 160 : 32,
+      minWidth: isContainer ? 240 : isFrame ? 180 : 60,
+      minHeight: isContainer ? 160 : isFrame ? 120 : 32,
       maxWidth: 2400,
       maxHeight: 1800,
     };
@@ -1139,6 +1152,11 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     isEditingMode &&
     !suspended &&
     ((primarySelectedId && !editingInnerId) || (primaryEdgeId && !editingEdgeId));
+  const primarySelectedNode = renderNodes.find((n) => n.id === primarySelectedId && !n.hidden);
+  const frameFabNode =
+    primarySelectedNode?.type === 'frame' && !primarySelectedNode.data?.collapsed
+      ? primarySelectedNode
+      : null;
   const edgeBarAnchor = hasFab && primaryEdgeId ? edgeLabelAnchor(primaryEdgeId) : null;
   const edgeInputAnchor = editingEdgeId ? edgeLabelAnchor(editingEdgeId) : null;
 
@@ -1236,6 +1254,9 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
 
         {(innerGuides.length > 0 || connectPreview) && (
           <svg
+            data-testid="diagram-overlay-guides"
+            // Above every inner object (a Frame body is opaque): guides / preview must stay visible
+            style={{ zIndex: 999980 }}
             className="absolute top-0 left-0 overflow-visible pointer-events-none"
             width={1}
             height={1}
@@ -1283,7 +1304,6 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
           const isContainer = type === 'diagram' || type === 'mindmap';
           const isLine = type === 'line';
           const isFreehand = type === 'freehand';
-          const isPrimary = primarySelectedId === innerNode.id;
           const labelEditor = {
             isEditing: isEditingThis,
             draft: editingDraft,
@@ -1333,11 +1353,16 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                 zIndex: innerNode.zIndex ?? (type === 'frame' ? 0 : 1),
               }}
               className={`group group/dgnode ${
-                isEditingMode ? 'pointer-events-auto' : 'pointer-events-none'
+                // An expanded Frame is click-through (Page parity): only its title bar, its resize /
+                // connector handles and its floating bar take pointer events, so a gesture on the
+                // Frame body reaches the canvas (marquee, double-click to add, tool placement).
+                isEditingMode && !(type === 'frame' && !innerNode.data?.collapsed)
+                  ? 'pointer-events-auto'
+                  : 'pointer-events-none'
               } ${
                 isOutOfScopeHighlighted
                   ? 'ring-2 ring-amber-400 shadow-lg shadow-amber-500/30 animate-pulse rounded-lg'
-                  : isSelected && !isContainer && !isLine
+                  : isSelected && !isContainer && !isLine && type !== 'frame'
                   ? 'ring-2 ring-cyan-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(6,182,212,0.6)] rounded-lg'
                   : ''
               } ${
@@ -1357,6 +1382,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                   height={h}
                   isDark={isDark}
                   {...labelEditor}
+                  isSelected={isSelected}
                   onToggleFold={
                     isEditingMode && !isLocked
                       ? () => toggleDiagramFrameFold(diagramPath, innerNode.id)
@@ -1470,8 +1496,9 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
               {isLocked && <Lock className="w-2.5 h-2.5 text-amber-500 absolute top-1 right-1 z-20" />}
 
               {/* Floating Action Bar directly above the selected inner object (below it when
-                  there is no room above), identical to the Page bar */}
-              {hasFab && isPrimary && (
+                  there is no room above), identical to the Page bar. An expanded Frame uses the
+                  top layer below instead (see `frameFabNode`). */}
+              {hasFab && primarySelectedId === innerNode.id && !frameFabNode && (
                 <div data-testid={`diagram-inner-floating-bar-${diagramId}`}>
                   <NodeFloatingActionBar
                     nodeId={innerNode.id}
@@ -1484,6 +1511,34 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
             </div>
           );
         })}
+
+        {/* Expanded Frame: its Floating Action Bar lives in its own top layer. A Frame is a stacking
+            context at z 0, so a bar inside it would be painted under the Frame's children, which the
+            bar's menus open over. */}
+        {hasFab && frameFabNode && (
+          <div
+            data-testid={`diagram-inner-floating-bar-layer-${diagramId}`}
+            style={{
+              position: 'absolute',
+              left: frameFabNode.position.x,
+              top: frameFabNode.position.y,
+              width: frameFabNode.width ?? 160,
+              height: frameFabNode.height ?? 60,
+              zIndex: 999995,
+              pointerEvents: 'none',
+            }}
+            onDoubleClick={(e) => e.stopPropagation()}
+          >
+            <div data-testid={`diagram-inner-floating-bar-${diagramId}`}>
+              <NodeFloatingActionBar
+                nodeId={frameFabNode.id}
+                nodeIds={selectedNodeIds}
+                scope={nodeBarScope}
+                placement={barBelow ? 'below' : 'above'}
+              />
+            </div>
+          </div>
+        )}
 
         {/* Selected Connector endpoint / control handles: above every inner node (full circle, wins hit-test) */}
         <MindMapEdgeSvgLayer
