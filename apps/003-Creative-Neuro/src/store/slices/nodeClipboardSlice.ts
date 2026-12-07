@@ -32,6 +32,7 @@ export const createNodeClipboardSlice = (set: StoreSet, get: StoreGet) => ({
     anchor: Point
   ): NodeClipPasteOutcome | null => {
     const state = get();
+    if (scope.kind === 'local') return null; // component-state scope: pasted by the controller through its adapter
 
     // ---- Page --------------------------------------------------------------------------------
     if (scope.kind === 'page') {

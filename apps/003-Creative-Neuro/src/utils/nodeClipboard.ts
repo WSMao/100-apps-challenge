@@ -23,7 +23,8 @@ import {
   layoutMindMapDocument,
   recomputeCollapseVisibility,
 } from '../engine/mindmap/mindmapDocumentEngine.ts';
-import { applyFrameDropContainmentToList, resolveAbsoluteNodePos } from './frameContainment.ts';
+import { getNodeDepth, resolveAbsoluteNodePos } from './frameContainment.ts';
+import { calculateFrameAutoGrowth } from '../engine/placement/smartPlacement.ts';
 
 export const NODE_CLIPBOARD_KIND = 'creative-neuro/nodes' as const;
 export const NODE_CLIPBOARD_VERSION = 1 as const;
@@ -63,6 +64,8 @@ export interface CanvasPastePlan {
 /** Which container a clipboard operation addresses. */
 export type NodeClipScope =
   | { kind: 'page' }
+  /** The legacy Diagram Focus modal, whose objects live in component state (see localClipboardScope.ts). */
+  | { kind: 'local' }
   | { kind: 'diagram'; path: string[] }
   | { kind: 'mindmap'; path: string[]; parentId?: string | null };
 
@@ -104,6 +107,9 @@ function cleanNode(node: NeuroNode): NeuroNode {
   const cloned: NeuroNode = structuredClone(node);
   delete cloned.selected;
   delete cloned.dragging;
+  // A rendered size is kept as the explicit size so the paste can be centred on the mouse exactly
+  if (cloned.width === undefined && cloned.measured?.width) cloned.width = cloned.measured.width;
+  if (cloned.height === undefined && cloned.measured?.height) cloned.height = cloned.measured.height;
   delete cloned.measured;
   return cloned;
 }
@@ -301,6 +307,83 @@ function mindMapClipToCanvas(clip: NodeClipboardPayload): { nodes: NeuroNode[]; 
   return { nodes, edges };
 }
 
+/** Frame padding used by drag-in auto growth (same value as `applyFrameDropContainment`). */
+const FRAME_GROWTH_PADDING = 40;
+
+/** The deepest (then top-most) expanded, visible Frame whose bounds contain `point`. */
+function findFrameAtPoint(point: Point, existing: NeuroNode[]): NeuroNode | null {
+  const byId: Record<string, NeuroNode> = {};
+  for (const n of existing) byId[n.id] = n;
+  let best: NeuroNode | null = null;
+  let bestDepth = -1;
+  let bestZ = -Infinity;
+  for (const f of existing) {
+    if (f.type !== 'frame' || f.data?.collapsed || f.hidden) continue;
+    const abs = resolveAbsoluteNodePos(f, byId);
+    const w = f.width ?? 360;
+    const h = f.height ?? 260;
+    if (point.x < abs.x || point.x > abs.x + w || point.y < abs.y || point.y > abs.y + h) continue;
+    const depth = getNodeDepth(f, byId);
+    const z = f.zIndex ?? 0;
+    if (depth > bestDepth || (depth === bestDepth && z > bestZ)) {
+      best = f;
+      bestDepth = depth;
+      bestZ = z;
+    }
+  }
+  return best;
+}
+
+function adoptRootsIntoFrameAt(
+  anchor: Point,
+  existing: NeuroNode[],
+  roots: NeuroNode[],
+  created: NeuroNode[]
+): { nodes: NeuroNode[]; updatedExisting: NeuroNode[] } {
+  const frame = findFrameAtPoint(anchor, existing);
+  if (!frame || roots.length === 0) return { nodes: created, updatedExisting: [] };
+
+  const byId: Record<string, NeuroNode> = {};
+  for (const n of existing) byId[n.id] = n;
+  const frameAbs = resolveAbsoluteNodePos(frame, byId);
+  const frameZ = frame.zIndex ?? 0;
+
+  const childrenOf = new Map<string, NeuroNode[]>();
+  for (const n of created) {
+    if (n.parentId) childrenOf.set(n.parentId, [...(childrenOf.get(n.parentId) ?? []), n]);
+  }
+  const lift = (parentId: string, by: number) => {
+    for (const kid of childrenOf.get(parentId) ?? []) {
+      kid.zIndex = (kid.zIndex ?? 1) + by;
+      lift(kid.id, by);
+    }
+  };
+
+  let growth = { width: frame.width ?? 360, height: frame.height ?? 260 };
+  const siblings = existing.filter((n) => n.parentId === frame.id);
+  for (const root of roots) {
+    root.parentId = frame.id;
+    root.position = { x: root.position.x - frameAbs.x, y: root.position.y - frameAbs.y };
+    const beforeZ = root.zIndex ?? 1;
+    root.zIndex = Math.max(beforeZ, frameZ + 1);
+    if (root.zIndex > beforeZ) lift(root.id, root.zIndex - beforeZ);
+    const size = { width: root.width ?? DEFAULT_W, height: root.height ?? DEFAULT_H };
+    growth = calculateFrameAutoGrowth(
+      { ...frame, width: growth.width, height: growth.height },
+      siblings,
+      root.position,
+      size,
+      FRAME_GROWTH_PADDING
+    );
+    siblings.push(root);
+  }
+  const grew = growth.width !== (frame.width ?? 360) || growth.height !== (frame.height ?? 260);
+  return {
+    nodes: created,
+    updatedExisting: grew ? [{ ...frame, width: growth.width, height: growth.height }] : [],
+  };
+}
+
 /**
  * Plans a paste into a Page / Diagram: skips unsupported types (reported), assigns fresh ids, centres
  * the bounding box on `anchor`, stacks above `existing`, and lets the roots join an expanded Frame
@@ -386,40 +469,17 @@ export function planCanvasPaste(
     edges.push(c);
   }
 
-  // Frame containment: each root alone against the existing objects, so pasted roots never adopt each other
+  // Frame parentage is decided by the paste point: the deepest expanded Frame under the anchor adopts
+  // EVERY pasted root; with no Frame under the anchor none is adopted (and roots never adopt each other).
   const rootIdSet = new Set(created.filter((n) => !n.parentId).map((n) => n.id));
-  const childrenOf = new Map<string, NeuroNode[]>();
-  for (const n of created) {
-    if (n.parentId) childrenOf.set(n.parentId, [...(childrenOf.get(n.parentId) ?? []), n]);
-  }
-  let context = existing;
-  const placedRoots: NeuroNode[] = [];
-  for (const root of created.filter((n) => rootIdSet.has(n.id))) {
-    const beforeZ = root.zIndex ?? 1;
-    const result = applyFrameDropContainmentToList([...context, root], [root.id]);
-    const placed = result.find((n) => n.id === root.id)!;
-    context = result.filter((n) => n.id !== root.id);
-    placedRoots.push(placed);
-    const raise = (placed.zIndex ?? 1) - beforeZ;
-    if (raise > 0) {
-      const lift = (parentId: string) => {
-        for (const kid of childrenOf.get(parentId) ?? []) {
-          kid.zIndex = (kid.zIndex ?? 1) + raise;
-          lift(kid.id);
-        }
-      };
-      lift(root.id);
-    }
-  }
-
-  const placedById = new Map(placedRoots.map((p) => [p.id, p]));
-  const finalNodes = created.map((n) => placedById.get(n.id) ?? n);
-
-  const originalById = new Map(existing.map((n) => [n.id, n]));
-  const updatedExisting = context.filter((n) => {
-    const o = originalById.get(n.id);
-    return Boolean(o) && (o!.width !== n.width || o!.height !== n.height);
-  });
+  const adoption = adoptRootsIntoFrameAt(
+    anchor,
+    existing,
+    created.filter((n) => rootIdSet.has(n.id)),
+    created
+  );
+  const finalNodes = adoption.nodes;
+  const updatedExisting = adoption.updatedExisting;
 
   return {
     nodes: finalNodes,
@@ -591,6 +651,21 @@ export function applyMindMapPaste(
   };
   next = recomputeCollapseVisibility(next);
   return next.autoLayout ? layoutMindMapDocument(next) : next;
+}
+
+/**
+ * Summary / Boundary decorations that a MindMap copy leaves behind (they live outside the node list and are
+ * not part of the payload), so the loss can be announced instead of being silent.
+ */
+export function mindMapCopyLoss(doc: MindMapDocument, clip: NodeClipboardPayload): SkippedType[] {
+  const ids = new Set(clip.nodes.map((n) => n.id));
+  const touches = (siblingIds: string[]) => siblingIds.some((id) => ids.has(id));
+  const summaries = doc.summaries.filter((sm) => touches(sm.siblingIds)).length;
+  const boundaries = doc.boundaries.filter((b) => touches(b.siblingIds)).length;
+  const out: SkippedType[] = [];
+  if (boundaries > 0) out.push({ type: 'boundary', count: boundaries });
+  if (summaries > 0) out.push({ type: 'summary', count: summaries });
+  return out;
 }
 
 /** Centre of the copied objects' bounding box (Duplicate pastes next to the original). */

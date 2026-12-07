@@ -102,13 +102,7 @@ import { useProjectStore } from '../../store/useProjectStore.ts';
 import { CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { subscribeMindMapTool } from '../workspace/ShortcutsHandler.tsx';
 import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
-import {
-  copySelection,
-  cutSelection,
-  duplicateSelection,
-  pasteClipboard,
-  resolveMenuClipboardScope,
-} from '../workspace/nodeClipboardController.ts';
+import { CLIPBOARD_ACTIONS, runClipboardAction } from '../workspace/nodeClipboardController.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import {
   ResizeHandles,
@@ -777,7 +771,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
           className="w-full px-3 py-1.5 text-left flex items-center justify-between border-t border-slate-500/20 hover:bg-cyan-500/15 cursor-pointer"
         >
           <span>Paste</span>
-          <kbd className="text-[10px] opacity-60">⌘V</kbd>
+          <kbd className="text-[10px] opacity-60">{CLIPBOARD_ACTIONS.find((a) => a.id === 'paste')?.shortcut}</kbd>
         </button>
       )}
     </div>
@@ -3827,37 +3821,24 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               <span>Add Sibling</span>
               <kbd className="text-[10px] opacity-60">Enter</kbd>
             </button>
-            {(['copy', 'cut', 'duplicate', 'paste'] as const).map((action) => (
+            {CLIPBOARD_ACTIONS.map((action) => (
               <button
-                key={action}
+                key={action.id}
                 type="button"
-                data-testid={`mindmap-ctx-${action}`}
+                data-testid={`mindmap-ctx-${action.id}`}
                 onClick={() => {
-                  const target = {
-                    mindmapPath,
-                    mindmapParentId: action === 'paste' ? ctxNode.id : null,
-                  };
-                  if (action === 'paste') {
-                    void pasteClipboard({
-                      pointer: lastMenuClientRef.current,
-                      scope: resolveMenuClipboardScope(target),
-                    });
-                  } else {
-                    // Act on the right-clicked node (it was selected when the menu opened)
-                    const scope = resolveMenuClipboardScope(target);
-                    if (!scope.selectedIds.includes(ctxNode.id)) scope.selectedIds = [ctxNode.id];
-                    if (action === 'copy') void copySelection(scope);
-                    else if (action === 'cut') void cutSelection(scope);
-                    else duplicateSelection(scope);
-                  }
+                  // Paste attaches under the right-clicked node; the others act on it (or the selection it is in)
+                  void runClipboardAction(action.id, {
+                    scope: { kind: 'mindmap', path: mindmapPath },
+                    nodeId: ctxNode.id,
+                    pointer: lastMenuClientRef.current,
+                  });
                   setNodeContextMenu(null);
                 }}
                 className="w-full px-3 py-1.5 text-left flex justify-between hover:bg-cyan-500/15 cursor-pointer"
               >
-                <span>{action === 'copy' ? 'Copy' : action === 'cut' ? 'Cut' : action === 'duplicate' ? 'Duplicate' : 'Paste as Child'}</span>
-                <kbd className="text-[10px] opacity-60">
-                  {action === 'copy' ? '⌘C' : action === 'cut' ? '⌘X' : action === 'duplicate' ? '⌘D' : '⌘V'}
-                </kbd>
+                <span>{action.label}</span>
+                <kbd className="text-[10px] opacity-60">{action.shortcut}</kbd>
               </button>
             ))}
             {hasChildren && (
@@ -4063,9 +4044,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             menuItems={menuItems}
             isDark={isDark}
             onPaste={() => {
-              void pasteClipboard({
+              void runClipboardAction('paste', {
+                scope: { kind: 'mindmap', path: mindmapPath },
                 pointer: lastMenuClientRef.current,
-                scope: resolveMenuClipboardScope({ mindmapPath, mindmapParentId: null }),
               });
               setViewportContextMenu(null);
             }}

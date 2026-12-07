@@ -19,7 +19,7 @@ export interface ClipboardSurface {
 const surfaces = new Map<string, ClipboardSurface[]>();
 
 export function clipboardSurfaceKey(scope: NodeClipScope): string {
-  if (scope.kind === 'page') return 'page';
+  if (scope.kind === 'page' || scope.kind === 'local') return scope.kind;
   return `${scope.kind}:${scope.path.join('::')}`;
 }
 

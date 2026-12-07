@@ -190,6 +190,30 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const framed = await readPayload(pageSend);
   assert(framed.nodes.length === 2 && framed.nodes.some((n) => n.type === 'frame'), 'Page: the Frame copy includes its descendants', framed.nodes.map((n) => n.type));
 
+  // --- a multi-root paste whose point lands on an expanded Frame: EVERY root joins it, one Undo removes all ---
+  const a4 = await pageNodeRect(pageSend, ids.a);
+  const b4 = await pageNodeRect(pageSend, ids.b);
+  await dragMouse(pageSend, { startX: a4.left - 40, startY: a4.top - 40, endX: b4.right + 40, endY: b4.bottom + 40, steps: 8 });
+  await sleep(250);
+  await press(pageSend, 'c');
+  const beforeMulti = await pageState(pageSend);
+  const frameRect2 = await pageNodeRect(pageSend, ids.fr);
+  await moveTo(pageSend, frameRect2.x, frameRect2.y + frameRect2.height * 0.2);
+  await sleep(100);
+  await press(pageSend, 'v');
+  st = await pageState(pageSend);
+  const multi = st.selected.map((id) => st.nodes.find((n) => n.id === id));
+  assert(multi.length === 2 && multi.every((n) => n && n.parentId === ids.fr), 'Page: every root of a multi-root paste becomes a child of the Frame under the paste point', multi);
+  await press(pageSend, 'z');
+  st = await pageState(pageSend);
+  assert(st.nodes.length === beforeMulti.nodes.length, 'Page: ONE ⌘Z removes the whole multi-root paste', st.nodes.length);
+  // the same two objects pasted onto empty canvas stay at the root
+  await moveTo(pageSend, P1.x, P1.y);
+  await press(pageSend, 'v');
+  st = await pageState(pageSend);
+  assert(st.selected.every((id) => st.nodes.find((n) => n.id === id)?.parentId === null), 'Page: a paste point outside every Frame adopts nothing', st.selected);
+  await press(pageSend, 'z');
+
   // --- foreign clipboard text is ignored ---
   await writeClip(pageSend, 'hello, this is not a node');
   const before = (await pageState(pageSend)).nodes.length;
@@ -383,6 +407,52 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   await evalExpr(pageSend, `${STORE}.getState().setFocusedDiagramId(null)`);
   await sleep(500);
   console.log('  ✓ Diagram (Editing + Focus): ⌘C / ⌘V at the mouse, fresh Mermaid ID, Frame child, ⌘X, single-step Undo, menu Copy, CodeMirror not intercepted, Page <-> Diagram with a visible skip notice');
+
+  // ===================================== Legacy / nested Diagram Focus =====================================
+  const nested = await evalExpr(
+    pageSend,
+    `(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const s = ${STORE}.getState();
+      s.resetToSeed(); s.setThemeMode('light');
+      const pid = s.addPage('Node clipboard nested Focus'); s.setActivePage(pid);
+      await sleep(250);
+      const mmId = ${STORE}.getState().addNode({ type: 'mindmap', position: { x: 120, y: 80 }, width: 700, height: 440, data: { label: 'MM', title: 'MM' } });
+      ${STORE}.getState().setMindMapMode([mmId], 'editing');
+      const dId = ${STORE}.getState().addMindMapInnerNode([mmId], { type: 'diagram', position: { x: 60, y: 200 } });
+      await sleep(300);
+      ${STORE}.getState().setFocusedNestedDiagramTarget({ mindmapPath: [mmId], nodeId: dId });
+      await sleep(1200);
+      return { mmId, dId };
+    })()`
+  );
+  assert(nested?.dId, 'Failed to open the nested Diagram Focus', nested);
+  const NESTED = "[data-testid='focus-diagram-modal']";
+  const countNested = () => evalExpr(pageSend, `document.querySelectorAll(${JSON.stringify(NESTED + ' .react-flow__node')}).length`);
+  const n0 = await countNested();
+  assert(n0 >= 2, 'Nested Diagram Focus renders its compiled objects', n0);
+  const firstNode = await rect(pageSend, `${NESTED} .react-flow__node`);
+  await clickAt(pageSend, firstNode.x, firstNode.y);
+  await sleep(300);
+  await press(pageSend, 'c');
+  assert((await readPayload(pageSend))?.nodes?.length === 1, 'Nested Diagram Focus: ⌘C copies the selected object');
+  const nestedView = await rect(pageSend, `${NESTED} .react-flow__pane`);
+  const np = { x: Math.round(nestedView.left + nestedView.width * 0.7), y: Math.round(nestedView.top + nestedView.height * 0.8) };
+  await moveTo(pageSend, np.x, np.y);
+  await sleep(100);
+  await press(pageSend, 'v');
+  assert((await countNested()) === n0 + 1, 'Nested Diagram Focus: ⌘V pastes one object', { before: n0, after: await countNested() });
+  const selectedNested = await rect(pageSend, `${NESTED} .react-flow__node.selected`);
+  assert(selectedNested && Math.abs(selectedNested.x - np.x) <= 14 && Math.abs(selectedNested.y - np.y) <= 14, 'Nested Diagram Focus: the paste is centred on the mouse position (within the modal snap grid)', { pointer: np, pasted: selectedNested && { x: selectedNested.x, y: selectedNested.y } });
+  await press(pageSend, 'd');
+  assert((await countNested()) === n0 + 2, 'Nested Diagram Focus: ⌘D duplicates the selected object', await countNested());
+  await press(pageSend, 'x');
+  assert((await countNested()) === n0 + 1, 'Nested Diagram Focus: ⌘X removes the selected object after copying it', await countNested());
+  assert((await readPayload(pageSend))?.nodes?.length === 1, 'Nested Diagram Focus: ⌘X put the object on the system clipboard');
+  await shot(pageSend, screenshotsDir, '54_nested_diagram_focus.png');
+  await dispatchKey(pageSend, { key: 'Escape', code: 'Escape', keyCode: 27 });
+  await sleep(600);
+  console.log('  ✓ Nested / legacy Diagram Focus: ⌘C / ⌘V at the mouse / ⌘D / ⌘X on the modal\'s own objects');
 
   // ===================================== MindMap =====================================
   const mm = await evalExpr(

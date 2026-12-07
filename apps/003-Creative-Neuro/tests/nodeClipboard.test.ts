@@ -14,6 +14,7 @@ import {
   buildCanvasClip,
   buildMindMapClip,
   describePasteNotice,
+  mindMapCopyLoss,
   parseNodeClip,
   planCanvasPaste,
   planMindMapPaste,
@@ -436,10 +437,81 @@ describe('MindMap clip', () => {
   });
 });
 
+describe('Frame parentage decided by the paste point (multi-root)', () => {
+  const twoFar = () =>
+    buildCanvasClip([shape('a', 0, 0), shape('b', 1000, 0)], [], ['a', 'b'])!;
+
+  it('every pasted root becomes a child of the expanded Frame under the anchor', () => {
+    const frame = shape('F', 4000, -200, { type: 'frame', width: 1600, height: 500, data: { label: 'F' } });
+    const plan = planCanvasPaste(twoFar(), PAGE, { x: 4800, y: 0 }, [frame]);
+    expect(plan.rootIds).toHaveLength(2);
+    expect(plan.nodes.every((n) => n.parentId === 'F')).toBe(true);
+    // positions are Frame-relative: bbox centre (550) lands on the anchor => a.x = 4800-550-4000
+    const a = plan.nodes.find((n) => n.data.label === 'a')!;
+    expect(a.position.x).toBeCloseTo(250);
+  });
+
+  it('a root whose own centre lands on a Frame is NOT adopted when the anchor is outside every Frame', () => {
+    const frame = shape('F', 5400, -100, { type: 'frame', width: 300, height: 400, data: { label: 'F' } });
+    const plan = planCanvasPaste(twoFar(), PAGE, { x: 5000, y: 0 }, [frame]);
+    const b = plan.nodes.find((n) => n.data.label === 'b')!;
+    expect(b.position.x + 50).toBeGreaterThan(5400); // its centre is over the Frame ...
+    expect(plan.nodes.every((n) => n.parentId === undefined)).toBe(true); // ... but the anchor is not
+  });
+
+  it('picks the deepest expanded Frame under the anchor', () => {
+    const outer = shape('O', 0, 0, { type: 'frame', width: 800, height: 600, data: { label: 'O' } });
+    const inner = shape('I', 100, 100, { type: 'frame', width: 300, height: 300, parentId: 'O', data: { label: 'I' } });
+    const solo = buildCanvasClip([shape('a', 0, 0)], [], ['a'])!;
+    const plan = planCanvasPaste(solo, PAGE, { x: 300, y: 300 }, [outer, inner]);
+    expect(plan.nodes[0].parentId).toBe('I');
+  });
+});
+
+describe('MindMap copy loss and non-tree Page clips', () => {
+  it('reports Summary / Boundary that the copy leaves behind', () => {
+    const doc = mindmapDoc();
+    doc.summaries = [{ id: 's1', parentId: null, siblingIds: ['c1', 'c2'] }];
+    doc.boundaries = [{ id: 'bd1', parentId: null, siblingIds: ['c1'] }];
+    const clip = buildMindMapClip(doc, ['c1'])!;
+    expect(mindMapCopyLoss(doc, clip)).toEqual([
+      { type: 'boundary', count: 1 },
+      { type: 'summary', count: 1 },
+    ]);
+    expect(mindMapCopyLoss(doc, buildMindMapClip(doc, ['other'])!)).toEqual([]);
+  });
+
+  it('a non-tree Page clip drops its connectors; the nodes become children of the selected node, or Floating when none', () => {
+    const doc = mindmapDoc();
+    const clip = buildCanvasClip(
+      [shape('a', 0, 0), shape('b', 200, 0), shape('c', 100, 100)],
+      [edge('e1', 'a', 'c'), edge('e2', 'b', 'c')],
+      ['a', 'b', 'c']
+    )!;
+    const plan = planMindMapPaste(clip);
+    const under = applyMindMapPaste(doc, plan, 'c2', { x: 0, y: 0 });
+    const pastedIds = plan.nodes.map((n) => n.id);
+    expect(under.edges.filter((e) => pastedIds.includes(e.target) && pastedIds.includes(e.source))).toHaveLength(0);
+    expect(under.edges.filter((e) => e.source === 'c2' && pastedIds.includes(e.target))).toHaveLength(3);
+    const floating = applyMindMapPaste(doc, plan, null, { x: 900, y: 900 });
+    expect(floating.edges.filter((e) => pastedIds.includes(e.target))).toHaveLength(0);
+    expect(floating.nodes.filter((n) => pastedIds.includes(n.id)).every((n) => n.data.isFloating)).toBe(true);
+  });
+});
+
 describe('describePasteNotice', () => {
   it('is empty when nothing was skipped and explains skipped types otherwise', () => {
     expect(describePasteNotice(3, [])).toBeNull();
     expect(describePasteNotice(2, [{ type: 'pageCard', count: 1 }])).toMatch(/Pasted 2/);
     expect(describePasteNotice(0, [{ type: 'frame', count: 2 }])).toMatch(/Nothing/i);
+  });
+});
+
+describe('rendered size', () => {
+  it('a node without an explicit size keeps its measured size, so the paste centres exactly on the anchor', () => {
+    const n: NeuroNode = { id: 'm', type: 'shape', position: { x: 0, y: 0 }, measured: { width: 142, height: 48 }, data: { label: 'M' } };
+    const plan = planCanvasPaste(buildCanvasClip([n], [], ['m'])!, PAGE, { x: 500, y: 500 }, []);
+    expect(plan.nodes[0].width).toBe(142);
+    expect(plan.nodes[0].position).toEqual({ x: 500 - 71, y: 500 - 24 });
   });
 });

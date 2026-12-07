@@ -2,327 +2,330 @@
  * Creative-Neuro Node Copy / Paste Controller (#99): ⌘C / ⌘V / ⌘X / ⌘D and the context-menu actions.
  * Path: src/components/workspace/nodeClipboardController.ts
  *
- * Resolves which scope owns the keyboard (MindMap > Diagram > Page, same order as the global key
- * handler), builds / applies the pure clipboard plans through the store, and talks to the system
- * clipboard (`navigator.clipboard`). Text editing is never intercepted: the caller
- * (`handleGlobalKeyDown`) only reaches this module after its editable-target guards.
+ * Resolves which scope owns the keyboard (local sub-canvas > MindMap > Diagram > Page, same order as the global
+ * key handler), then runs one action table (`CLIPBOARD_ACTIONS`) shared by the keyboard and every menu. Each scope
+ * kind is described once, in `scopeOps`. Text editing is never intercepted: the caller (`handleGlobalKeyDown`)
+ * only reaches this module after its editable-target guards.
  */
 
 import { useProjectStore } from '../../store/projectStore.ts';
-import {
-  resolveDiagramByPath,
-  resolveMindMapByPath,
-} from '../../engine/index.ts';
+import { resolveDiagramByPath, resolveMindMapByPath } from '../../engine/index.ts';
 import type { NeuroNode, Point } from '../../types/index.ts';
 import {
   buildCanvasClip,
   buildMindMapClip,
   clipCenter,
   describePasteNotice,
+  mindMapCopyLoss,
   parseNodeClip,
+  planCanvasPaste,
   serializeNodeClip,
   sharedMindMapParent,
   type NodeClipboardPayload,
   type NodeClipPasteOutcome,
   type NodeClipScope,
+  type SkippedType,
 } from '../../utils/nodeClipboard.ts';
-import {
-  clipboardSurfaceKey,
-  resolveClipboardAnchor,
-} from '../../utils/clipboardSurfaces.ts';
+import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboardSurfaces.ts';
+import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
+import {
+  readClipboardText,
+  trackClipboardOperation,
+  writeClipboardText,
+} from './systemClipboard.ts';
 
 type StoreState = ReturnType<typeof useProjectStore.getState>;
 
+/** Where a paste goes when its canvas has no registered surface (no DOM, e.g. unit tests). */
+export const DEFAULT_PASTE_ANCHOR: Point = { x: 400, y: 300 };
+/** Duplicate pastes the copy this far (px, both axes) from the original. */
+export const DUPLICATE_OFFSET = 24;
+
+/** A scope plus the ids currently selected in it. */
+export interface ClipTarget {
+  scope: NodeClipScope;
+  selectedIds: string[];
+}
+
+/** What a menu asks for: its own scope, and the right-clicked node (if any). */
+export interface ClipRequest {
+  scope: NodeClipScope;
+  /** The right-clicked node. Acts alone when it is not part of the selection; a MindMap paste attaches under it. */
+  nodeId?: string;
+  /** Screen position paste is anchored to (defaults to the last mouse position). */
+  pointer?: Point | null;
+}
+
 // ----------------------------------------------------------------------------------------------
-// System clipboard port (the only mockable boundary)
+// Per-scope operations: the single place that dispatches on scope kind
 // ----------------------------------------------------------------------------------------------
 
-export interface ClipboardPort {
-  readText(): Promise<string>;
-  writeText(text: string): Promise<void>;
+interface ScopeOps {
+  /** Ids selected in this scope right now. */
+  selection(state: StoreState): string[];
+  buildClip(state: StoreState, selectedIds: string[]): { clip: NodeClipboardPayload; loss: SkippedType[] } | null;
+  /** Deletes the copied objects; false when the scope refuses (e.g. a Reading document). */
+  remove(state: StoreState, nodeIds: string[]): boolean;
+  paste(state: StoreState, clip: NodeClipboardPayload, anchor: Point): NodeClipPasteOutcome | null;
 }
 
-const systemClipboard: ClipboardPort = {
-  readText: () => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) {
-      return Promise.reject(new Error('Clipboard read unavailable'));
+const samePath = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i]);
+
+function scopeOps(scope: NodeClipScope): ScopeOps {
+  switch (scope.kind) {
+    case 'page':
+      return {
+        selection: (state) => state.selectedNodeIds,
+        buildClip: (state, ids) => {
+          const page = state.pages[state.activePageId];
+          const nodeIds = page ? page.nodeIds : Object.keys(state.nodes);
+          const edgeIds = page ? page.edgeIds : Object.keys(state.edges);
+          const clip = buildCanvasClip(
+            nodeIds.map((id) => state.nodes[id]).filter((n): n is NeuroNode => Boolean(n)),
+            edgeIds.map((id) => state.edges[id]).filter(Boolean),
+            ids
+          );
+          return clip && { clip, loss: [] };
+        },
+        remove: (state, ids) => {
+          state.batchDelete(ids, []);
+          return true;
+        },
+        paste: (state, clip, anchor) => state.pasteNodeClip(scope, clip, anchor),
+      };
+    case 'diagram':
+      return {
+        selection: (state) => {
+          const sel = state.activeDiagramSelection;
+          return sel && samePath(sel.diagramPath, scope.path) ? sel.nodeIds : [];
+        },
+        buildClip: (state, ids) => {
+          const doc = resolveDiagramByPath(state.nodes, scope.path)?.doc;
+          const clip = doc ? buildCanvasClip(doc.nodes, doc.edges, ids) : null;
+          return clip && { clip, loss: [] };
+        },
+        remove: (state, ids) => {
+          if (resolveDiagramByPath(state.nodes, scope.path)?.doc.mode === 'reading') return false;
+          state.deleteDiagramSelection(scope.path, { nodeIds: ids });
+          return true;
+        },
+        paste: (state, clip, anchor) => state.pasteNodeClip(scope, clip, anchor),
+      };
+    case 'mindmap':
+      return {
+        selection: (state) => {
+          const sel = state.activeMindMapSelection;
+          return sel && samePath(sel.mindmapPath, scope.path) ? sel.nodeIds : [];
+        },
+        buildClip: (state, ids) => {
+          const doc = resolveMindMapByPath(state.nodes, scope.path)?.doc;
+          const clip = doc ? buildMindMapClip(doc, ids) : null;
+          return clip && doc ? { clip, loss: mindMapCopyLoss(doc, clip) } : null;
+        },
+        remove: (state, ids) => {
+          if (resolveMindMapByPath(state.nodes, scope.path)?.doc.mode !== 'editing') return false;
+          state.deleteMindMapSelection(scope.path, { nodeIds: ids, deleteSubtree: true });
+          return true;
+        },
+        paste: (state, clip, anchor) => state.pasteNodeClip(scope, clip, anchor),
+      };
+    case 'local': {
+      const local = () => getLocalClipboardScope();
+      return {
+        selection: () => local()?.read().selectedIds ?? [],
+        buildClip: (_state, ids) => {
+          const canvas = local()?.read();
+          const clip = canvas ? buildCanvasClip(canvas.nodes, canvas.edges, ids) : null;
+          return clip && { clip, loss: [] };
+        },
+        remove: (_state, ids) => {
+          const adapter = local();
+          adapter?.remove(ids);
+          return Boolean(adapter);
+        },
+        paste: (_state, clip, anchor) => {
+          const adapter = local();
+          if (!adapter) return null;
+          const plan = planCanvasPaste(clip, { kind: 'diagram' }, anchor, adapter.read().nodes);
+          const outcome = { nodeIds: plan.rootIds, pastedCount: plan.nodes.length, skipped: plan.skipped };
+          if (plan.nodes.length > 0) adapter.insert({ ...plan, selectIds: plan.rootIds });
+          return outcome;
+        },
+      };
     }
-    return navigator.clipboard.readText();
-  },
-  writeText: (text) => {
-    if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-      return Promise.reject(new Error('Clipboard write unavailable'));
-    }
-    return navigator.clipboard.writeText(text);
-  },
-};
-
-let port: ClipboardPort = systemClipboard;
-/** Test seam: replace the system clipboard; pass nothing to restore `navigator.clipboard`. */
-export function setClipboardPort(next?: ClipboardPort): void {
-  port = next ?? systemClipboard;
-}
-
-/** Last copied payload, used ONLY when the system clipboard cannot be read (permission denied). */
-let memoryFallback: string | null = null;
-
-let pending: Promise<unknown> = Promise.resolve();
-/** Resolves when every clipboard operation started so far has finished (tests / E2E sync). */
-export function whenClipboardIdle(): Promise<void> {
-  return pending.then(
-    () => undefined,
-    () => undefined
-  );
-}
-function track<T>(p: Promise<T>): Promise<T> {
-  pending = p;
-  return p;
-}
-
-let lastPointer: { x: number; y: number } | null = null;
-export function noteClipboardPointer(x: number, y: number): void {
-  lastPointer = { x, y };
+  }
 }
 
 // ----------------------------------------------------------------------------------------------
 // Scope resolution
 // ----------------------------------------------------------------------------------------------
 
-export interface ResolvedClipScope {
-  scope: NodeClipScope;
-  selectedIds: string[];
-}
-
-const samePath = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i]);
-
-/** Which container owns copy / paste right now; `null` when none (a legacy Focus overlay etc.). */
-export function resolveClipboardScope(state: StoreState): ResolvedClipScope | null {
+/** The scope that owns the keyboard right now; `null` when none. */
+function inferKeyboardScope(state: StoreState): NodeClipScope | null {
+  if (getLocalClipboardScope()) return { kind: 'local' };
   if (state.focusedNestedDiagramTarget) return null;
 
-  // MindMap: an inner selection (or the focused MindMap with nothing selected)
+  // MindMap: an inner selection, or the focused MindMap with nothing selected
   const focusPath = state.focusedMindMapId
     ? state.focusedMindMapPath.length > 0
       ? state.focusedMindMapPath
       : [state.focusedMindMapId]
     : null;
   const msel = state.activeMindMapSelection;
-  const mselMatches = Boolean(msel && (!focusPath || samePath(msel.mindmapPath, focusPath)));
-  if (msel && mselMatches && msel.mindmapPath.length > 0) {
+  if (msel && msel.mindmapPath.length > 0 && (!focusPath || samePath(msel.mindmapPath, focusPath))) {
     const hasInner =
-      msel.nodeIds.length > 0 ||
-      msel.edgeIds.length > 0 ||
-      msel.summaryIds.length > 0 ||
-      msel.boundaryIds.length > 0;
+      msel.nodeIds.length + msel.edgeIds.length + msel.summaryIds.length + msel.boundaryIds.length > 0;
     if (hasInner && resolveMindMapByPath(state.nodes, msel.mindmapPath)) {
-      return {
-        scope: { kind: 'mindmap', path: msel.mindmapPath, parentId: msel.nodeIds[0] ?? null },
-        selectedIds: msel.nodeIds,
-      };
+      return { kind: 'mindmap', path: msel.mindmapPath, parentId: msel.nodeIds[0] ?? null };
     }
   }
   if (focusPath && resolveMindMapByPath(state.nodes, focusPath)) {
-    return { scope: { kind: 'mindmap', path: focusPath, parentId: null }, selectedIds: [] };
+    return { kind: 'mindmap', path: focusPath, parentId: null };
   }
 
-  // Diagram: inner selection in Editing, or Focus
+  // Diagram: an inner selection in Editing, or Focus
   const diagramPath = resolveActiveDiagramScopePath(state);
   if (diagramPath && resolveDiagramByPath(state.nodes, diagramPath)) {
-    const sel = state.activeDiagramSelection;
-    const belongs = Boolean(sel && samePath(sel.diagramPath, diagramPath));
-    return {
-      scope: { kind: 'diagram', path: diagramPath },
-      selectedIds: belongs && sel ? sel.nodeIds : [],
-    };
+    return { kind: 'diagram', path: diagramPath };
   }
   if (state.focusedDiagramId) return null;
 
-  return { scope: { kind: 'page' }, selectedIds: state.selectedNodeIds };
+  return { kind: 'page' };
 }
 
 /**
- * The scope a context menu addresses explicitly (so a stale selection elsewhere can never be copied):
- * the Page (`diagramPath` omitted), a Diagram, or a MindMap (`mindmapParentId` = the node pastes attach to).
+ * The scope and selection an action works on: the keyboard's scope, or the menu's own `request.scope`
+ * (never a stale selection elsewhere). A right-clicked node outside the selection is acted on alone.
  */
-export function resolveMenuClipboardScope(
-  target: { diagramPath?: string[]; mindmapPath?: string[]; mindmapParentId?: string | null }
-): ResolvedClipScope {
-  const state = useProjectStore.getState();
-  if (target.mindmapPath) {
-    const sel = state.activeMindMapSelection;
-    const belongs = Boolean(sel && samePath(sel.mindmapPath, target.mindmapPath));
-    return {
-      scope: { kind: 'mindmap', path: target.mindmapPath, parentId: target.mindmapParentId ?? null },
-      selectedIds: belongs && sel ? sel.nodeIds : [],
-    };
-  }
-  if (target.diagramPath) {
-    const sel = state.activeDiagramSelection;
-    const belongs = Boolean(sel && samePath(sel.diagramPath, target.diagramPath));
-    return {
-      scope: { kind: 'diagram', path: target.diagramPath },
-      selectedIds: belongs && sel ? sel.nodeIds : [],
-    };
-  }
-  return { scope: { kind: 'page' }, selectedIds: state.selectedNodeIds };
+export function resolveClipTarget(state: StoreState, request?: ClipRequest): ClipTarget | null {
+  let scope = request?.scope ?? inferKeyboardScope(state);
+  if (!scope) return null;
+  if (scope.kind === 'mindmap' && request) scope = { ...scope, parentId: request.nodeId ?? null };
+  let selectedIds = scopeOps(scope).selection(state);
+  if (request?.nodeId && !selectedIds.includes(request.nodeId)) selectedIds = [request.nodeId];
+  return { scope, selectedIds };
 }
 
-function buildClip(state: StoreState, resolved: ResolvedClipScope): NodeClipboardPayload | null {
-  const { scope, selectedIds } = resolved;
-  if (selectedIds.length === 0) return null;
-  if (scope.kind === 'page') {
-    const page = state.pages[state.activePageId];
-    const ids = page ? page.nodeIds : Object.keys(state.nodes);
-    const edgeIds = page ? page.edgeIds : Object.keys(state.edges);
-    return buildCanvasClip(
-      ids.map((id) => state.nodes[id]).filter((n): n is NeuroNode => Boolean(n)),
-      edgeIds.map((id) => state.edges[id]).filter(Boolean),
-      selectedIds
-    );
-  }
-  if (scope.kind === 'diagram') {
-    const doc = resolveDiagramByPath(state.nodes, scope.path)?.doc;
-    return doc ? buildCanvasClip(doc.nodes, doc.edges, selectedIds) : null;
-  }
-  const doc = resolveMindMapByPath(state.nodes, scope.path)?.doc;
-  return doc ? buildMindMapClip(doc, selectedIds) : null;
-}
+// ----------------------------------------------------------------------------------------------
+// Actions
+// ----------------------------------------------------------------------------------------------
 
-/** True when ⌘C / ⌘X / ⌘D have something to act on in the scope that owns the keyboard. */
-export function hasCopyableSelection(state: StoreState): boolean {
-  const resolved = resolveClipboardScope(state);
-  return Boolean(resolved && buildClip(state, resolved));
+let lastPointer: Point | null = null;
+export function recordPointerPosition(x: number, y: number): void {
+  lastPointer = { x, y };
 }
 
 function notify(message: string | null): void {
-  if (!message) return;
-  useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
+  if (message) useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
 }
 
-function anchorFor(scope: NodeClipScope, pointer: { x: number; y: number } | null): Point {
-  return resolveClipboardAnchor(clipboardSurfaceKey(scope), pointer) ?? { x: 400, y: 300 };
+function countLabel(count: number): string {
+  return `${count} object${count === 1 ? '' : 's'}`;
 }
 
-// ----------------------------------------------------------------------------------------------
-// Copy / Cut
-// ----------------------------------------------------------------------------------------------
+/** The target's clip, or null when there is nothing copyable. */
+function prepareClip(state: StoreState, target: ClipTarget) {
+  if (target.selectedIds.length === 0) return null;
+  const built = scopeOps(target.scope).buildClip(state, target.selectedIds);
+  return built && { ...built, text: serializeNodeClip(built.clip) };
+}
 
-async function writeClip(clip: NodeClipboardPayload): Promise<void> {
-  const text = serializeNodeClip(clip);
-  memoryFallback = text;
-  try {
-    await port.writeText(text);
-  } catch {
-    // The in-memory copy still serves Paste inside this App
+function transferNotice(verb: 'Copied' | 'Cut', count: number, loss: SkippedType[], inAppOnly = false): string {
+  const lost = loss.length > 0 ? `; not included: ${loss.map((l) => `${l.type} x${l.count}`).join(', ')}` : '';
+  const scopeNote = inAppOnly ? ' (system clipboard unavailable, usable inside this App only)' : '';
+  return `${verb} ${countLabel(count)}${lost}${scopeNote}`;
+}
+
+async function copy(target: ClipTarget): Promise<boolean> {
+  const prepared = prepareClip(useProjectStore.getState(), target);
+  if (!prepared) return false;
+  const systemOk = await writeClipboardText(prepared.text, { rememberInApp: true });
+  notify(transferNotice('Copied', prepared.clip.nodes.length, prepared.loss, !systemOk));
+  return true;
+}
+
+/** Cut removes the objects only after the system clipboard confirmed the write, as ONE Undo step. */
+async function cut(target: ClipTarget): Promise<boolean> {
+  const prepared = prepareClip(useProjectStore.getState(), target);
+  if (!prepared) return false;
+  const written = await writeClipboardText(prepared.text, { rememberInApp: false });
+  if (!written) {
+    notify('Cut failed: the system clipboard refused the copy, nothing was removed');
+    return false;
   }
-}
-
-/** ⌘C: copies the selection (Frame descendants included, Connectors with both ends only). */
-export function copySelection(override?: ResolvedClipScope): Promise<boolean> {
-  const state = useProjectStore.getState();
-  const resolved = override ?? resolveClipboardScope(state);
-  const clip = resolved ? buildClip(state, resolved) : null;
-  if (!clip) return Promise.resolve(false);
-  return track(
-    writeClip(clip).then(() => {
-      notify(`Copied ${clip.nodes.length} object${clip.nodes.length === 1 ? '' : 's'}`);
-      return true;
-    })
+  const removed = scopeOps(target.scope).remove(
+    useProjectStore.getState(),
+    prepared.clip.nodes.map((n) => n.id)
   );
+  if (removed) notify(transferNotice('Cut', prepared.clip.nodes.length, prepared.loss));
+  return removed;
 }
 
-/** ⌘X: copies, then deletes the selection (and Frame descendants) as ONE Undo step. */
-export function cutSelection(override?: ResolvedClipScope): Promise<boolean> {
-  const state = useProjectStore.getState();
-  const resolved = override ?? resolveClipboardScope(state);
-  const clip = resolved ? buildClip(state, resolved) : null;
-  if (!resolved || !clip) return Promise.resolve(false);
-
-  const nodeIds = clip.nodes.map((n) => n.id);
-  const { scope } = resolved;
-  if (scope.kind === 'page') {
-    state.batchDelete(nodeIds, []);
-  } else if (scope.kind === 'diagram') {
-    state.deleteDiagramSelection(scope.path, { nodeIds });
-  } else {
-    const resolvedMm = resolveMindMapByPath(state.nodes, scope.path);
-    if (!resolvedMm || resolvedMm.doc.mode === 'reading') return Promise.resolve(false);
-    state.deleteMindMapSelection(scope.path, { nodeIds, deleteSubtree: true });
-  }
-  return track(
-    writeClip(clip).then(() => {
-      notify(`Cut ${clip.nodes.length} object${clip.nodes.length === 1 ? '' : 's'}`);
-      return true;
-    })
-  );
-}
-
-// ----------------------------------------------------------------------------------------------
-// Paste / Duplicate
-// ----------------------------------------------------------------------------------------------
-
-function applyPaste(
-  resolved: ResolvedClipScope,
-  clip: NodeClipboardPayload,
-  anchor: Point
-): NodeClipPasteOutcome | null {
-  const outcome = useProjectStore.getState().pasteNodeClip(resolved.scope, clip, anchor);
+function pasteAt(target: ClipTarget, clip: NodeClipboardPayload, anchor: Point): boolean {
+  const outcome = scopeOps(target.scope).paste(useProjectStore.getState(), clip, anchor);
   if (outcome) notify(describePasteNotice(outcome.pastedCount, outcome.skipped));
-  return outcome;
+  return Boolean(outcome);
 }
 
-export type PasteResult = 'pasted' | 'foreign' | 'unavailable';
-
-/**
- * ⌘V / menu Paste. Reads the system clipboard (falling back to the in-App copy ONLY when the read
- * itself is refused), ignores anything that is not this App's versioned payload, and pastes at the
- * pointer (the scope's visible centre when the pointer is not over its canvas).
- */
-export function pasteClipboard(options?: {
-  pointer?: { x: number; y: number } | null;
-  scope?: ResolvedClipScope;
-}): Promise<PasteResult> {
-  const resolved = options?.scope ?? resolveClipboardScope(useProjectStore.getState());
-  if (!resolved) return Promise.resolve('unavailable');
-  const pointer = options && 'pointer' in options ? options.pointer ?? null : lastPointer;
-  return track(
-    (async (): Promise<PasteResult> => {
-      let text: string | null;
-      try {
-        text = await port.readText();
-      } catch {
-        text = memoryFallback;
-      }
-      const clip = parseNodeClip(text);
-      if (!clip) return 'foreign';
-      const outcome = applyPaste(resolved, clip, anchorFor(resolved.scope, pointer));
-      return outcome ? 'pasted' : 'unavailable';
-    })()
-  );
+/** Reads the system clipboard and pastes this App's payload at the pointer; anything else is ignored. */
+async function paste(target: ClipTarget, pointer: Point | null): Promise<boolean> {
+  const clip = parseNodeClip(await readClipboardText());
+  if (!clip) return false;
+  const anchor = resolveClipboardAnchor(clipboardSurfaceKey(target.scope), pointer) ?? DEFAULT_PASTE_ANCHOR;
+  return pasteAt(target, clip, anchor);
 }
 
-const DUPLICATE_OFFSET = 24;
-
-/** ⌘D: duplicates the selection next to the original (MindMap: as a sibling) without touching the clipboard. */
-export function duplicateSelection(override?: ResolvedClipScope): boolean {
+/** Duplicate: paste the copy next to the original (a MindMap node becomes its own sibling), clipboard untouched. */
+async function duplicate(target: ClipTarget): Promise<boolean> {
   const state = useProjectStore.getState();
-  const resolved = override ?? resolveClipboardScope(state);
-  const clip = resolved ? buildClip(state, resolved) : null;
-  if (!resolved || !clip) return false;
-
-  let scope = resolved.scope;
+  const prepared = prepareClip(state, target);
+  if (!prepared) return false;
+  let scope = target.scope;
   if (scope.kind === 'mindmap') {
     const mm = resolveMindMapByPath(state.nodes, scope.path);
-    const parentId = mm ? sharedMindMapParent(mm.doc, clip) : null;
-    scope = { ...scope, parentId: mm?.doc.autoLayout ? parentId : null };
+    scope = { ...scope, parentId: mm?.doc.autoLayout ? sharedMindMapParent(mm.doc, prepared.clip) : null };
   }
-  const center = clipCenter(clip);
-  const outcome = applyPaste(
-    { scope, selectedIds: resolved.selectedIds },
-    clip,
+  const center = clipCenter(prepared.clip);
+  return pasteAt(
+    { scope, selectedIds: target.selectedIds },
+    prepared.clip,
     { x: center.x + DUPLICATE_OFFSET, y: center.y + DUPLICATE_OFFSET }
   );
-  return Boolean(outcome);
+}
+
+export type ClipboardActionId = 'copy' | 'cut' | 'duplicate' | 'paste';
+
+export interface ClipboardAction {
+  id: ClipboardActionId;
+  label: string;
+  /** Display text of the shortcut. */
+  shortcut: string;
+  /** Letter key pressed together with ⌘ / Ctrl. */
+  key: string;
+  /** False for Paste, which also works with nothing selected. */
+  needsSelection: boolean;
+  run(target: ClipTarget, pointer: Point | null): Promise<boolean>;
+}
+
+/** The one definition of the clipboard actions: keyboard shortcuts and every context menu read this table. */
+export const CLIPBOARD_ACTIONS: ReadonlyArray<ClipboardAction> = [
+  { id: 'copy', label: 'Copy', shortcut: '⌘C', key: 'c', needsSelection: true, run: (t) => copy(t) },
+  { id: 'cut', label: 'Cut', shortcut: '⌘X', key: 'x', needsSelection: true, run: (t) => cut(t) },
+  { id: 'duplicate', label: 'Duplicate', shortcut: '⌘D', key: 'd', needsSelection: true, run: (t) => duplicate(t) },
+  { id: 'paste', label: 'Paste', shortcut: '⌘V', key: 'v', needsSelection: false, run: (t, p) => paste(t, p) },
+];
+
+function findAction(id: ClipboardActionId): ClipboardAction {
+  return CLIPBOARD_ACTIONS.find((a) => a.id === id)!;
+}
+
+/** Menu entry point: runs one action against the menu's own scope. */
+export function runClipboardAction(id: ClipboardActionId, request: ClipRequest): Promise<boolean> {
+  const target = resolveClipTarget(useProjectStore.getState(), request);
+  if (!target) return Promise.resolve(false);
+  const pointer = request.pointer === undefined ? lastPointer : request.pointer;
+  return trackClipboardOperation(findAction(id).run(target, pointer));
 }
 
 // ----------------------------------------------------------------------------------------------
@@ -341,32 +344,16 @@ export interface ClipboardKeyEvent {
 /** Returns true when the key was consumed. Plain ⌘/Ctrl + C / X / V / D only; never while editing text. */
 export function handleClipboardKey(state: StoreState, e: ClipboardKeyEvent): boolean {
   if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey) return false;
-  const key = e.key.toLowerCase();
-  if (key !== 'c' && key !== 'x' && key !== 'v' && key !== 'd') return false;
+  const action = CLIPBOARD_ACTIONS.find((a) => a.key === e.key.toLowerCase());
+  if (!action) return false;
   // Inline editing of a MindMap node owns the keyboard
-  if (state.activeMindMapSelection?.editingItemId) return false;
-  if (state.editingNodeId) return false;
+  if (state.activeMindMapSelection?.editingItemId || state.editingNodeId) return false;
 
-  switch (key) {
-    case 'c':
-      if (!hasCopyableSelection(state)) return false;
-      e.preventDefault?.();
-      void copySelection();
-      return true;
-    case 'x':
-      if (!hasCopyableSelection(state)) return false;
-      e.preventDefault?.();
-      void cutSelection();
-      return true;
-    case 'd':
-      if (!hasCopyableSelection(state)) return false;
-      e.preventDefault?.();
-      duplicateSelection();
-      return true;
-    default: {
-      if (!resolveClipboardScope(state)) return false;
-      void pasteClipboard();
-      return true;
-    }
-  }
+  const target = resolveClipTarget(state);
+  if (!target) return false;
+  if (action.needsSelection && !prepareClip(state, target)) return false;
+  // Paste keeps the browser's own paste event; the others replace the native copy / cut / bookmark behaviour
+  if (action.id !== 'paste') e.preventDefault?.();
+  void trackClipboardOperation(action.run(target, lastPointer));
+  return true;
 }

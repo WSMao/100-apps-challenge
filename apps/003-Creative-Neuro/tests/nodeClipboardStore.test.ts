@@ -5,12 +5,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/useProjectStore.ts';
 import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
+import { recordPointerPosition } from '../src/components/workspace/nodeClipboardController.ts';
 import {
-  noteClipboardPointer,
-  setClipboardPort,
+  setClipboardPortForTests,
   whenClipboardIdle,
   type ClipboardPort,
-} from '../src/components/workspace/nodeClipboardController.ts';
+} from '../src/components/workspace/systemClipboard.ts';
+import { registerLocalClipboardScope, type LocalClipboardScope } from '../src/utils/localClipboardScope.ts';
+import type { NeuroEdge, NeuroNode } from '../src/types/index.ts';
 import { registerClipboardSurface } from '../src/utils/clipboardSurfaces.ts';
 import { createStandaloneDiagramPayload, createStandaloneMindMapPayload } from '../src/engine/index.ts';
 import { resolveDiagramByPath, resolveMindMapByPath } from '../src/engine/index.ts';
@@ -21,17 +23,20 @@ interface FakeClipboard extends ClipboardPort {
   text: string;
   writes: number;
   failRead: boolean;
+  failWrite: boolean;
 }
 function fakeClipboard(initial = ''): FakeClipboard {
   const c: FakeClipboard = {
     text: initial,
     writes: 0,
     failRead: false,
+    failWrite: false,
     readText: async () => {
       if (c.failRead) throw new Error('NotAllowedError');
       return c.text;
     },
     writeText: async (t: string) => {
+      if (c.failWrite) throw new Error('NotAllowedError');
       c.text = t;
       c.writes += 1;
     },
@@ -67,10 +72,10 @@ beforeEach(() => {
   useProjectStore.getState().resetToSeed();
   useProjectStore.temporal.getState().clear();
   clip = fakeClipboard();
-  setClipboardPort(clip);
+  setClipboardPortForTests(clip);
 });
 afterEach(() => {
-  setClipboardPort();
+  setClipboardPortForTests();
   unregister.forEach((fn) => fn());
   unregister = [];
 });
@@ -117,7 +122,7 @@ describe('Page: copy / paste / cut / duplicate', () => {
     store().setSelectedNodes([]);
     const before = { nodes: pageNodes().length, edges: pageEdges().length };
 
-    noteClipboardPointer(500, 400); // world (490, 380)
+    recordPointerPosition(500, 400); // world (490, 380)
     expect(press('v')).toBe(true);
     await whenClipboardIdle();
 
@@ -145,7 +150,7 @@ describe('Page: copy / paste / cut / duplicate', () => {
     store().setSelectedNodes([a]);
     press('c');
     await whenClipboardIdle();
-    noteClipboardPointer(5000, 5000); // far outside the 1000x800 surface
+    recordPointerPosition(5000, 5000); // far outside the 1000x800 surface
     press('v');
     await whenClipboardIdle();
     const n = store().nodes[store().selectedNodeIds[0]];
@@ -170,7 +175,7 @@ describe('Page: copy / paste / cut / duplicate', () => {
     press('c');
     await whenClipboardIdle();
     store().setSelectedNodes([]);
-    noteClipboardPointer(300, 250); // inside the Frame (100..500 x 100..400)
+    recordPointerPosition(300, 250); // inside the Frame (100..500 x 100..400)
     press('v');
     await whenClipboardIdle();
     const pasted = store().nodes[store().selectedNodeIds[0]];
@@ -211,6 +216,76 @@ describe('Page: copy / paste / cut / duplicate', () => {
     expect(pageNodes().length).toBe(before);
   });
 
+  it('cut keeps the objects and says so when the system clipboard refuses the write', async () => {
+    const { a } = seedPageObjects();
+    store().setSelectedNodes([a]);
+    clip.failWrite = true;
+    expect(press('x')).toBe(true);
+    await whenClipboardIdle();
+    expect(store().nodes[a]).toBeDefined();
+    expect(store().toolFeedback?.message).toMatch(/Cut failed/);
+    // no stale in-App copy was left behind by the failed cut
+    clip.failWrite = false;
+    clip.failRead = true;
+    const before = pageNodes().length;
+    press('v');
+    await whenClipboardIdle();
+    expect(pageNodes().length).toBe(before);
+  });
+
+  it('cut only removes the objects after the clipboard write was confirmed', async () => {
+    const { a } = seedPageObjects();
+    store().setSelectedNodes([a]);
+    let release: () => void = () => {};
+    const gate = new Promise<void>((r) => (release = r));
+    clip.writeText = async (t: string) => {
+      await gate;
+      clip.text = t;
+    };
+    press('x');
+    await Promise.resolve();
+    expect(store().nodes[a]).toBeDefined(); // write still pending: nothing deleted yet
+    release();
+    await whenClipboardIdle();
+    expect(store().nodes[a]).toBeUndefined();
+    store().undo();
+    expect(store().nodes[a]).toBeDefined();
+  });
+
+  it('a multi-root paste whose point lands on an expanded Frame makes every root its child; one Undo removes all', async () => {
+    const s = store();
+    const frame = s.addNode({ type: 'frame', position: { x: 100, y: 100 }, width: 900, height: 500, data: { title: 'F', label: 'F' } });
+    const a = store().addNode({ type: 'shape', position: { x: 3000, y: 3000 }, width: 100, height: 50, data: { label: 'A' } });
+    const b = store().addNode({ type: 'shape', position: { x: 3600, y: 3000 }, width: 100, height: 50, data: { label: 'B' } });
+    useProjectStore.temporal.getState().clear();
+    fakeSurface('page', { x: 0, y: 0 });
+    store().setSelectedNodes([a, b]);
+    press('c');
+    await whenClipboardIdle();
+    store().setSelectedNodes([]);
+    recordPointerPosition(500, 300);
+    press('v');
+    await whenClipboardIdle();
+    const pasted = store().selectedNodeIds.map((id) => store().nodes[id]);
+    expect(pasted).toHaveLength(2);
+    expect(pasted.every((n) => n.parentId === frame)).toBe(true);
+    store().undo();
+    expect(pageNodes().filter((n) => n.parentId === frame)).toHaveLength(0);
+  });
+
+  it('copying a MindMap node announces the Summary / Boundary it leaves behind', async () => {
+    const mmId = store().addNode(createStandaloneMindMapPayload({ x: 0, y: 0 }));
+    const path = [mmId];
+    const root = resolveMindMapByPath(store().nodes, path)!.doc.mainRootId!;
+    const c1 = store().addMindMapChild(path, root, 'C1')!;
+    const c2 = store().addMindMapChild(path, root, 'C2')!;
+    store().addMindMapBoundary(path, [c1, c2], 'Bd');
+    store().setActiveMindMapSelection({ mindmapPath: path, nodeIds: [c1], edgeIds: [], summaryIds: [], boundaryIds: [], editingItemId: null, editingInitialValue: null });
+    press('c');
+    await whenClipboardIdle();
+    expect(store().toolFeedback?.message).toMatch(/not included: boundary x1/);
+  });
+
   it('ignores foreign clipboard text and the Page clipboard payload', async () => {
     seedPageObjects();
     const before = pageNodes().length;
@@ -234,12 +309,14 @@ describe('Page: copy / paste / cut / duplicate', () => {
     await whenClipboardIdle();
     expect(pageNodes().length).toBe(before + 1);
 
-    // Readable but foreign: the stale in-App copy must NOT be pasted
+    // Readable but foreign or empty: the stale in-App copy must NOT be pasted
     clip.failRead = false;
-    clip.text = 'something else';
-    press('v');
-    await whenClipboardIdle();
-    expect(pageNodes().length).toBe(before + 1);
+    for (const text of ['something else', '']) {
+      clip.text = text;
+      press('v');
+      await whenClipboardIdle();
+      expect(pageNodes().length).toBe(before + 1);
+    }
   });
 
   it('never intercepts while typing: inline editing, a text input, or nothing selected', async () => {
@@ -305,7 +382,7 @@ describe('Diagram scope and Page <-> Diagram', () => {
     press('c');
     await whenClipboardIdle();
     const before = doc(diagramId);
-    noteClipboardPointer(600, 400);
+    recordPointerPosition(600, 400);
     press('v');
     await whenClipboardIdle();
     const after = doc(diagramId);
@@ -373,7 +450,7 @@ describe('Diagram scope and Page <-> Diagram', () => {
     await whenClipboardIdle();
     expect(JSON.parse(clip.text).nodes[0].data.label).toBe('DA');
     const before = doc(diagramId).nodes.length;
-    noteClipboardPointer(500, 300);
+    recordPointerPosition(500, 300);
     expect(press('v')).toBe(true);
     await whenClipboardIdle();
     expect(doc(diagramId).nodes.length).toBe(before + 1);
@@ -447,7 +524,7 @@ describe('MindMap scope and cross-paste', () => {
     store().setActiveMindMapSelection(null);
     store().setFocusedMindMapId(mmId, mmPath);
     fakeSurface('mindmap:' + mmId, { x: 0, y: 0 });
-    noteClipboardPointer(700, 500);
+    recordPointerPosition(700, 500);
     press('v');
     await whenClipboardIdle();
     const sel = store().activeMindMapSelection!;
@@ -492,5 +569,86 @@ describe('MindMap scope and cross-paste', () => {
     const { mmPath, c1 } = seedMindMap();
     store().setActiveMindMapSelection({ mindmapPath: mmPath, nodeIds: [c1], edgeIds: [], summaryIds: [], boundaryIds: [], editingItemId: c1, editingInitialValue: null });
     for (const k of ['c', 'x', 'v', 'd']) expect(press(k)).toBe(false);
+  });
+});
+
+describe('Legacy Diagram Focus (focusedNestedDiagramTarget / no resolved document path)', () => {
+  function fakeLocal() {
+    let nodes: NeuroNode[] = [
+      { id: 'l1', type: 'shape', position: { x: 10, y: 10 }, width: 100, height: 50, data: { label: 'L1' } },
+      { id: 'l2', type: 'shape', position: { x: 300, y: 10 }, width: 100, height: 50, data: { label: 'L2' } },
+    ];
+    let edges: NeuroEdge[] = [{ id: 'le', source: 'l1', target: 'l2' }];
+    let selected = ['l1'];
+    const adapter: LocalClipboardScope = {
+      read: () => ({ nodes, edges, selectedIds: selected }),
+      insert: (plan) => {
+        nodes = [...nodes, ...plan.nodes];
+        edges = [...edges, ...plan.edges];
+        selected = plan.selectIds;
+      },
+      remove: (ids) => {
+        nodes = nodes.filter((n) => !ids.includes(n.id));
+        edges = edges.filter((e) => !ids.includes(e.source) && !ids.includes(e.target));
+        selected = [];
+      },
+    };
+    return { adapter, get: () => ({ nodes, edges, selected }), select: (ids: string[]) => (selected = ids) };
+  }
+
+  it('copy / paste / cut / duplicate work through the registered adapter, also with a focused nested target', async () => {
+    const mmId = store().addNode(createStandaloneMindMapPayload({ x: 0, y: 0 }));
+    const innerDiagram = store().addMindMapInnerNode([mmId], { type: 'diagram', position: { x: 50, y: 50 } })!;
+    store().setFocusedNestedDiagramTarget({ mindmapPath: [mmId], nodeId: innerDiagram });
+    const local = fakeLocal();
+    unregister.push(registerLocalClipboardScope(local.adapter));
+    fakeSurface('local', { x: 0, y: 0 });
+
+    expect(press('c')).toBe(true);
+    await whenClipboardIdle();
+    expect(JSON.parse(clip.text).nodes[0].data.label).toBe('L1');
+
+    recordPointerPosition(600, 400);
+    expect(press('v')).toBe(true);
+    await whenClipboardIdle();
+    expect(local.get().nodes).toHaveLength(3);
+    const pasted = local.get().nodes[2];
+    expect(local.get().selected).toEqual([pasted.id]);
+    expect(pasted.position.x + 50).toBeCloseTo(600);
+
+    expect(press('d')).toBe(true);
+    expect(local.get().nodes).toHaveLength(4);
+
+    local.select(['l2']);
+    expect(press('x')).toBe(true);
+    await whenClipboardIdle();
+    expect(local.get().nodes.find((n) => n.id === 'l2')).toBeUndefined();
+    expect(local.get().edges).toHaveLength(0);
+  });
+
+  it('never intercepts text editing in the legacy modal (inline edit target)', () => {
+    const local = fakeLocal();
+    unregister.push(registerLocalClipboardScope(local.adapter));
+    const prev = (globalThis as { HTMLElement?: unknown }).HTMLElement;
+    class FakeEl {
+      tagName = 'INPUT';
+      isContentEditable = false;
+      getAttribute() {
+        return null;
+      }
+      closest() {
+        return null;
+      }
+    }
+    (globalThis as { HTMLElement?: unknown }).HTMLElement = FakeEl;
+    const mmId = store().addNode(createStandaloneMindMapPayload({ x: 0, y: 0 }));
+    const inner = store().addMindMapInnerNode([mmId], { type: 'diagram', position: { x: 50, y: 50 } })!;
+    store().setFocusedNestedDiagramTarget({ mindmapPath: [mmId], nodeId: inner });
+    try {
+      for (const k of ['c', 'x', 'v', 'd']) expect(press(k, {}, new FakeEl())).toBe(false);
+    } finally {
+      (globalThis as { HTMLElement?: unknown }).HTMLElement = prev;
+    }
+    expect(clip.writes).toBe(0);
   });
 });

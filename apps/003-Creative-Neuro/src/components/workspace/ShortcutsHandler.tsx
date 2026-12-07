@@ -39,7 +39,7 @@ import {
   handleDiagramScopeKeyDown,
   resolveActiveDiagramScopePath,
 } from './diagramInteractionScope.ts';
-import { handleClipboardKey, noteClipboardPointer } from './nodeClipboardController.ts';
+import { handleClipboardKey, recordPointerPosition } from './nodeClipboardController.ts';
 import {
   breakDiagramFocusEnterSequence,
   pressEscapeInDiagramFocus,
@@ -309,6 +309,18 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
+/**
+ * The legacy Diagram Focus modal keeps every Page-level shortcut suppressed, but its objects can still be
+ * copied / cut / pasted / duplicated (#99). Never while typing.
+ */
+function handleLegacyFocusClipboard(
+  state: ReturnType<typeof useProjectStore.getState>,
+  e: Parameters<typeof handleClipboardKey>[1] & { target?: EventTarget | null }
+): boolean {
+  if (isEditableTarget(e.target ?? null)) return false;
+  return handleClipboardKey(state, e);
+}
+
 function buildPageSpawnContext(): SpawnContext {
   const state = useProjectStore.getState();
   const activePage = state.pages[state.activePageId];
@@ -548,9 +560,9 @@ export function handleGlobalKeyDown(e: {
     }
   }
 
-  // Guard: nested MindMap Focus targets keep Page-level shortcuts suppressed
+  // Guard: nested MindMap Focus targets keep Page-level shortcuts suppressed (node copy / paste still works there)
   if (state.focusedNestedDiagramTarget) {
-    return false;
+    return handleLegacyFocusClipboard(state, e);
   }
 
   // The Diagram scope (inner selection in Editing, or Focus Mode) owns keyboard input
@@ -559,7 +571,7 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: legacy (non-document) focused Diagram: do not fire Page-level shortcuts behind it
   if (state.focusedDiagramId && !diagramScopePath) {
-    return false;
+    return handleLegacyFocusClipboard(state, e);
   }
 
   // Guard: Do not intercept keys when user is typing in an input, textarea, or CodeMirror editor
@@ -857,7 +869,7 @@ export const ShortcutsHandler: React.FC = () => {
 
     const handlePointerMove = (e: PointerEvent | MouseEvent) => {
       lastPointerPos = { x: e.clientX, y: e.clientY };
-      noteClipboardPointer(e.clientX, e.clientY);
+      recordPointerPosition(e.clientX, e.clientY);
     };
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('mousemove', handlePointerMove, { passive: true });
