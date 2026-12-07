@@ -55,6 +55,7 @@ import {
   FONT_SIZE_MAX,
   resolveImageCaptionConfig,
 } from './nodes/nodeStyleUtils.ts';
+import { computeFabClearance, resolveFabPlacement } from './fabClearance.ts';
 
 /**
  * Container-agnostic bindings for the Floating Action Bar. The Page uses the global store;
@@ -639,19 +640,35 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const isUniformShape = shapeNodes.every((n) => (n.data?.shapeType || 'rounded') === firstShape);
   const currentShape = isUniformShape ? firstShape : 'shapes';
 
+  // Shared placement (#96): flip / offset the bar so it never covers the object's own handles or caption.
+  const fabPlacement = resolveFabPlacement(
+    computeFabClearance({
+      type: primaryNode?.type,
+      width: primaryNode?.width ?? primaryNode?.measured?.width,
+      height: primaryNode?.height ?? primaryNode?.measured?.height,
+      data: primaryNode?.data as Record<string, any> | undefined,
+    }),
+    placement === 'below' ? 'below' : undefined
+  );
+
   const positionClasses = isStacked
     ? 'flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto'
-    : `absolute ${
-        placement === 'below' ? 'top-full mt-3' : '-top-12'
-      } left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto`;
+    : 'absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto';
+
+  const sideStyle: React.CSSProperties = isStacked
+    ? {}
+    : fabPlacement.side === 'below'
+    ? { top: `calc(100% + ${12 + fabPlacement.offset}px)` }
+    : { top: -(48 + fabPlacement.offset) };
 
   const singleBarStyle: React.CSSProperties =
     !isStacked && isSingleBarLocked
       ? {
+          ...sideStyle,
           zIndex: 999999,
           transform: `translate(${singleBarOffset.x}px, ${singleBarOffset.y}px)`,
         }
-      : { zIndex: 999999 };
+      : { ...sideStyle, zIndex: 999999 };
 
   return (
     <div
