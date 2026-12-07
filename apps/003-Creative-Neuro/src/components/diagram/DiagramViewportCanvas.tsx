@@ -49,6 +49,7 @@ import {
   type PlacementDirection,
 } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
+import { beginHistoryGesture } from '../../store/historyGesture.ts';
 import { useIsConnectorEndpointNode } from '../canvas/nodes/ConnectorHandles.tsx';
 import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
 import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
@@ -1530,6 +1531,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
           isDark={isDark}
           isReading={!isEditingMode}
           worldScale={vp.zoom || 1}
+          onHandleGestureStart={beginHistoryGesture}
           onSelectEdge={() => {}}
           onUpdateEdge={(edgeId, patch) => {
             if (!isEditingMode) return;
