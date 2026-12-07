@@ -1347,15 +1347,36 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
           const dEl = designNode && modal?.querySelector("[data-testid='mindmap-inner-node-" + designNode.id + "']");
           const rr = rEl?.getBoundingClientRect();
           const dr = dEl?.getBoundingClientRect();
-          return rr && dr ? {
+          if (!rr || !dr) return null;
+          // A free-floating topic may legitimately overlap the re-laid-out tree (its resize handles stay
+          // hit-testable), so grab Design at a point that real hit-testing confirms belongs to Design,
+          // preferring the point nearest its center.
+          const dcx = dr.left + dr.width / 2;
+          const dcy = dr.top + dr.height / 2;
+          let grab = null;
+          for (let ring = 0; ring <= 12 && !grab; ring++) {
+            for (let a = 0; a < (ring === 0 ? 1 : 16) && !grab; a++) {
+              const gx = Math.round(dcx + Math.cos((a / 16) * Math.PI * 2) * ring * (dr.width / 26));
+              const gy = Math.round(dcy + Math.sin((a / 16) * Math.PI * 2) * ring * (dr.height / 26));
+              const hit = document.elementFromPoint(gx, gy);
+              const hitNode = hit?.closest("[data-testid^='mindmap-inner-node-']");
+              const inRect = gx > dr.left && gx < dr.right && gy > dr.top && gy < dr.bottom;
+              if (inRect && hitNode === dEl && !hit.closest("[data-testid*='-resize-']") && !hit.closest('button')) {
+                grab = { x: gx, y: gy };
+              }
+            }
+          }
+          if (!grab) return null;
+          // Drop so that Design's center lands at Research's left edge + 12px (same offset as a center grab).
+          return {
             childLabelsBefore,
             researchId: researchNode.id,
             researchLeftBefore: rr.left,
-            dx: Math.round(dr.left + dr.width / 2),
-            dy: Math.round(dr.top + dr.height / 2),
-            tx: Math.round(rr.left + 12),
-            ty: Math.round(rr.top + rr.height / 2),
-          } : null;
+            dx: grab.x,
+            dy: grab.y,
+            tx: Math.round(grab.x + (rr.left + 12 - dcx)),
+            ty: Math.round(grab.y + (rr.top + rr.height / 2 - dcy)),
+          };
         })()
       `,
       returnByValue: true,
@@ -3182,7 +3203,16 @@ export async function runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appR
         const el = modal?.querySelector("[data-testid='mindmap-boundary-${createdBndId}']");
         if (!el) return null;
         const r = el.getBoundingClientRect();
-        return { x: r.left + 16, y: r.top + 6, top: r.top, height: r.height };
+        // Selected-node action bars may float over part of the boundary border, so pick a point on its
+        // top edge that real hit-testing confirms lands on the boundary itself.
+        for (let f = 0.04; f < 0.97; f += 0.03) {
+          const x = r.left + r.width * f;
+          const y = r.top + 6;
+          if (document.elementFromPoint(x, y)?.closest("[data-testid='mindmap-boundary-${createdBndId}']")) {
+            return { x, y, top: r.top, height: r.height };
+          }
+        }
+        return null;
       })()`,
       returnByValue: true,
     })

@@ -60,6 +60,12 @@ export async function runStep30PageTabContextAndDndSuite(pageSend) {
 
   // Helper to right-click a selector
   const rightClick = async (selector) => {
+    // The tab strip scrolls horizontally and a tab can sit clipped behind the Pages-manager button;
+    // a user would scroll it into view first, so do the same before aiming the real right-click.
+    await pageSend('Runtime.evaluate', {
+      expression: `document.querySelector(${JSON.stringify(selector)})?.scrollIntoView({ inline: 'center', block: 'nearest' })`,
+    });
+    await new Promise((r) => setTimeout(r, 80));
     const pt = await getCenter(selector);
     if (!pt) throw new Error(`Missing element for right-click: ${selector}`);
     await pageSend('Input.dispatchMouseEvent', {
