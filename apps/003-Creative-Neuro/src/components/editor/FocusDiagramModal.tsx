@@ -1104,7 +1104,7 @@ export function FocusDiagramModal() {
   );
 
   useEffect(() => {
-    if (!focusedDiagramId || !isMindMapMode) return;
+    if (!activeFocusKey || !isMindMapMode) return;
     const onMindMapKeyDown = (e: KeyboardEvent) => {
       if (e.isComposing) return;
       const target = e.target as HTMLElement | null;
@@ -1158,7 +1158,7 @@ export function FocusDiagramModal() {
     };
     window.addEventListener('keydown', onMindMapKeyDown);
     return () => window.removeEventListener('keydown', onMindMapKeyDown);
-  }, [focusedDiagramId, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
+  }, [activeFocusKey, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
 
   if (!activeFocusKey || !parentNode) return null;
 

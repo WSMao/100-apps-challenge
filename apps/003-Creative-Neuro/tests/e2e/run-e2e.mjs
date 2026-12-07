@@ -2428,11 +2428,7 @@ async function runE2EScenario() {
       }
       console.log(`  ✓ Export PNG downloaded to the temp dir, not ~/Downloads: ${pngs.map((f) => `${f} (${fs.statSync(path.join(downloadDir, f)).size} bytes)`).join(', ')}`);
     }
-    await runKnownFailureStep(
-      'Step 28 (Spec #61 MindMap suite, MindMap drag preview)',
-      '#90',
-      () => runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot)
-    );
+    await runStep28Spec61MindMapSuite(pageSend, screenshotsDir, appRoot);
     await runStep29Issue73FrameNesting(pageSend);
     await runStep29TextNodeHandlesParity(pageSend);
     await runStep29UnifiedTextStyleSuite(pageSend);
