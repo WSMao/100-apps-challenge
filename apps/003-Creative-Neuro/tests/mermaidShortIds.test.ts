@@ -25,7 +25,7 @@ describe('#85 Mermaid ID alias (short id = type abbreviation + running number)',
     expect(mermaidIdPrefixFor('shape', 'hexagon')).toBe('hex');
     expect(mermaidIdPrefixFor('shape', undefined)).toBe('rec');
     expect(mermaidIdPrefixFor('text')).toBe('txt');
-    expect(mermaidIdPrefixFor('frame')).toBe('frm');
+    expect(mermaidIdPrefixFor('frame')).toBe('sg');
   });
 
   it('allocation skips numbers colliding with existing Mermaid IDs and only increases', () => {
