@@ -162,9 +162,11 @@ export interface InnerFrameBodyProps extends InnerBodyBaseProps {
   onToggleFold?: () => void;
   /** Number of objects folded inside (shown on the folded pill). */
   childrenCount?: number;
+  /** Selected: the Frame draws its own cyan outline (as the Page Frame does). */
+  isSelected?: boolean;
 }
 
-/** Frame: dashed rounded container with a header title and Fold toggle, as on the Page. */
+/** Frame: dashed rounded container with a header title and Fold toggle, as on the Page FrameNode. */
 export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
   const data = p.node.data;
   const isCollapsed = Boolean(data?.collapsed);
@@ -173,26 +175,22 @@ export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
     textAlign: 'left',
     verticalAlign: 'middle',
   });
-  const bg =
-    data?.backgroundColor && data.backgroundColor !== 'transparent'
-      ? data.backgroundColor
-      : p.isDark
-      ? 'rgba(15, 23, 42, 0.55)'
-      : '#ffffff';
-  const border =
-    data?.borderColor && data.borderColor !== 'transparent'
-      ? data.borderColor
-      : p.isDark
-      ? '#475569'
-      : '#94a3b8';
+  // Same fallbacks as the Page FrameNode: only an unset colour falls back ('transparent' is honoured)
+  const bg = data?.backgroundColor || (p.isDark ? 'rgba(15, 23, 42, 0.55)' : '#ffffff');
+  const border = data?.borderColor || (p.isDark ? '#475569' : '#94a3b8');
+  const borderWidth = data?.borderWidth ?? 1.5;
+  const textColor = data?.color || (p.isDark ? '#e2e8f0' : '#0f172a');
+  const titleText = data?.title || data?.label;
   if (isCollapsed) {
     return (
       <div
-        className="absolute inset-0 rounded-xl px-3 flex items-center justify-between shadow-xl pointer-events-auto cursor-grab"
+        className={`absolute inset-0 rounded-xl px-3 flex items-center justify-between shadow-xl backdrop-blur-sm pointer-events-auto cursor-grab ${
+          p.isSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.6)]' : ''
+        }`}
         style={{
           backgroundColor: bg,
           borderColor: border,
-          borderWidth: data?.borderWidth ?? 2,
+          borderWidth,
           borderStyle: 'solid',
           opacity: resolved.opacity,
         }}
@@ -203,13 +201,16 @@ export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
           p.onToggleFold?.();
         }}
       >
-        <div className="flex gap-2 overflow-hidden flex-1 min-w-0 items-center">
+        <div
+          className="flex gap-2 overflow-hidden flex-1 min-w-0 h-full"
+          style={{ alignItems: verticalAlignToFlex(resolved.verticalAlign) }}
+        >
           <FrameIcon className="w-4 h-4 text-indigo-400 shrink-0" />
           <span
             className="text-xs font-semibold truncate flex-1 min-w-0"
-            style={{ color: data?.color || (p.isDark ? '#e2e8f0' : '#0f172a'), fontSize: resolved.fontSize }}
+            style={{ color: textColor, fontSize: resolved.fontSize, textAlign: resolved.textAlign }}
           >
-            {data?.title || data?.label}
+            {titleText}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
@@ -235,40 +236,54 @@ export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
   }
   return (
     <div
-      className="absolute inset-0 border-dashed rounded-2xl p-3 flex flex-col pointer-events-none"
+      className={`absolute inset-0 border-dashed rounded-2xl p-3 flex flex-col pointer-events-none transition-shadow ${
+        p.isSelected ? 'shadow-2xl shadow-cyan-500/10 ring-2 ring-cyan-400' : ''
+      }`}
       style={{
         backgroundColor: bg,
-        borderColor: border,
-        borderWidth: data?.borderWidth ?? 2,
+        borderColor: p.isSelected ? '#06b6d4' : border,
+        borderWidth,
         opacity: resolved.opacity,
       }}
       data-testid={`diagram-inner-frame-${p.node.id}`}
       data-collapsed="false"
     >
       <div
-        className={`pointer-events-auto cursor-grab min-h-8 flex items-center pb-2 border-b gap-2 ${
+        className={`pointer-events-auto cursor-grab min-h-8 flex items-center justify-between pb-2 border-b gap-2 ${
           p.isDark ? 'border-slate-700/80' : 'border-slate-300/80'
         }`}
       >
-        {p.isEditing ? (
-          <LabelInput
-            {...p}
-            color={data?.color || (p.isDark ? '#e2e8f0' : '#0f172a')}
-            fontSize={resolved.fontSize}
-            textAlign="left"
-          />
-        ) : (
-          <span
-            className="text-xs font-semibold truncate select-none"
-            style={{
-              color: data?.color || (p.isDark ? '#e2e8f0' : '#0f172a'),
-              fontSize: resolved.fontSize,
-              textAlign: resolved.textAlign,
-            }}
-          >
-            {data?.title || data?.label}
-          </span>
-        )}
+        <div
+          className="flex gap-2 min-w-0 flex-1 self-stretch"
+          style={{ alignItems: verticalAlignToFlex(resolved.verticalAlign) }}
+        >
+          <FrameIcon className="w-4 h-4 text-indigo-400 shrink-0" />
+          {p.isEditing ? (
+            <LabelInput
+              {...p}
+              color={textColor}
+              fontSize={resolved.fontSize}
+              textAlign={resolved.textAlign as 'left' | 'center' | 'right'}
+            />
+          ) : (
+            <span
+              data-testid="diagram-frame-title-text"
+              className="flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 truncate select-none"
+              style={{
+                color: textColor,
+                fontSize: resolved.fontSize,
+                textAlign: resolved.textAlign,
+              }}
+            >
+              {titleText}
+            </span>
+          )}
+          {data?.direction && (
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 border border-slate-700 shrink-0">
+              {data.direction}
+            </span>
+          )}
+        </div>
         {p.onToggleFold && (
           <button
             type="button"
@@ -279,7 +294,7 @@ export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
               e.stopPropagation();
               p.onToggleFold?.();
             }}
-            className="nodrag nopan ml-auto p-1 hover:bg-slate-500/20 rounded text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
+            className="nodrag nopan p-1 hover:bg-slate-500/20 rounded text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
           >
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
