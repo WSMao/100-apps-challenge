@@ -70,3 +70,17 @@ Status: accepted
 
 - 選中 `Connector` 時，其兩端節點抑制 hover `+` 與隱形連接目標把手（`isConnectorEndpointNode`，`engine/interaction/connectorEndpoints.ts`，Page 與 `Diagram` 共用），且端點把手所在的 edge-label 圖層（`.react-flow__edgelabel-renderer`）層級高於被選取而抬升的節點，端點把手的命中優先於任何節點把手。
 - 選中 `Connector` 的端點圓圈畫在節點之上（`Diagram`／`MindMap` 內為高於所有內部節點的獨立 `handles` 圖層，`Diagram` 內同樣有可拖曳端點把手），且兩端節點的縮放把手一律停用（`isConnectorEndpointNode`，Page／MindMap／Diagram 共用）。
+
+## Legacy 鏡像欄位 `data.mermaidCode`／`diagramKind`／`diagramMode`（#94 評估：保留）
+
+`createStandaloneDiagramPayload` 仍寫入 `data.mermaidCode`、`data.diagramKind`、`data.diagramMode`（`DiagramDocument` 才是唯一真實來源）。評估移除後**決定保留**，原因是仍有讀取端與已持久化資料依賴：
+
+- 讀取端：`MermaidEditor`（`getCurrentCode`）、`MindMapInnerDiagramContent`（MindMap 內嵌舊式 Diagram 預覽）、`FocusDiagramModal` 舊式子畫布（`diagramKind === 'mindmap'`）、`DiagramNode.runDiagramNodeAutoLayout`、`exportUtils`（內嵌 Diagram 卡片的類型文字）、`nodeDefaults` 的 `isLegacyMindMapDiagram`。
+- 寫入端：`diagramSlice.updateDiagramAtPath` 每次更新根層文件時把 `doc.mermaidCode` 鏡像回 `data.mermaidCode`；`graphSlice.addNode`、`buildDiagramInnerNode` 與 `nodeDefaults` 本來就會補上 `diagramKind`／`diagramMode` 預設值。因此單獨從 payload 移除只會讓 `mermaidCode` 在第一次同步前為 `undefined`（讀取端會回退成範例流程圖），並不能省下實質程式碼。
+- 已存檔專案（IndexedDB／`.neuro.json`）內仍帶有這些欄位，移除需要資料遷移與版本欄位。
+
+後續若要移除，順序是：先把上述讀取端改讀 `data.diagram`（或在舊式子畫布淘汰後刪除），再移除 `diagramSlice` 的鏡像寫入，最後才刪 payload 欄位並補遷移。這是跨多個子系統的獨立重構，不在 #94 範圍。
+
+## Mermaid Save 寫回匯入檔（#94）
+
+`Open` 優先使用 File System Access API（`showOpenFilePicker`）並在本次工作階段記住檔案 handle（`mermaidFileAccess.ts`，僅存記憶體，重新整理後需再 `Open`）；之後 `Save` 直接覆寫該檔（先查詢／請求 readwrite 權限，被拒絕則不寫入）。沒有 handle 時 `Save` 先嘗試 `showSaveFilePicker`（成為新的連結檔），瀏覽器不支援（Safari／Firefox）或選擇器被擋時退回原本的 `<input type=file>` 與下載行為；`Save As` 一律叫出存檔選擇器（不支援時以 `prompt` + 下載）。
