@@ -79,6 +79,7 @@ export default defineConfig({
       'tests/diagramFrameContainment.test.ts',
       'tests/diagramFloatingLayout.test.ts',
       'tests/diagramParity3*.test.ts',
+      'tests/fabClearance.test.ts',
     ],
   },
 });
