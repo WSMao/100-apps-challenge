@@ -25,7 +25,7 @@ const SHAPE_PREFIX: Record<ShapeType, string> = {
 
 export function mermaidIdPrefixFor(type?: NeuroNodeType | string, shapeType?: ShapeType): string {
   if (type === 'text') return 'txt';
-  if (type === 'frame') return 'frm';
+  if (type === 'frame') return 'sg'; // Subgraph (was 'frm'; existing frm_N IDs are kept as stored)
   if (!type || type === 'shape') return SHAPE_PREFIX[shapeType ?? 'rectangle'] ?? 'rec';
   return 'obj';
 }

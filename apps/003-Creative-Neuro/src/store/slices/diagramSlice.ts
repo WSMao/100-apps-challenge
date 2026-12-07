@@ -1179,6 +1179,27 @@ export const createDiagramSlice = (
       );
     },
 
+    /** #95: a Frame's own Layout direction (undefined = inherit the Diagram's); re-runs Auto Layout. */
+    setDiagramFrameDirection: (
+      diagramIdOrPath: string | string[],
+      frameId: string,
+      direction: DiagramOrientation | undefined
+    ) => {
+      if (isReadingMode(diagramIdOrPath)) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        if (!doc.nodes.some((n) => n.id === frameId && n.type === 'frame')) return doc;
+        return applyDiagramElkLayout({
+          ...doc,
+          nodes: doc.nodes.map((n) => {
+            if (n.id !== frameId) return n;
+            const { direction: _prev, ...rest } = n.data;
+            void _prev;
+            return { ...n, data: direction ? { ...rest, direction } : rest };
+          }),
+        });
+      });
+    },
+
     setDiagramLayoutSpacing: (
       diagramIdOrPath: string | string[],
       layoutSpacing: ElkSpacingPreset

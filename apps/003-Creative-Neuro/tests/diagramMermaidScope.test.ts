@@ -359,7 +359,7 @@ describe('Ticket #85: Strict Mermaid Scope, Non-Destructive Reconciliation & Rig
 
       // Canvas -> Mermaid (←)
       const serialized = useProjectStore.getState().syncDiagramCanvasToMermaid(diagramId);
-      expect(serialized).toContain('subgraph frm_1 ["Core"]');
+      expect(serialized).toContain('subgraph sg_1 ["Core"]');
       expect(serialized).toContain('rnd_1("Start")');
       expect(serialized).toContain('txt_1["Summary Note"]');
       expect(serialized).toContain('rnd_1 -->|next| txt_1');
@@ -379,7 +379,7 @@ describe('Ticket #85: Strict Mermaid Scope, Non-Destructive Reconciliation & Rig
       // Valid Mermaid -> Canvas (→) preserves coords/style of s1 and preserves img1
       const validResult = useProjectStore.getState().syncDiagramMermaidToCanvas(
         diagramId,
-        'flowchart LR\n  subgraph frm_1 ["Core"]\n    rnd_1("Start Updated")\n  end\n  txt_1["Summary Note"]\n  s2["Added Node"]\n  rnd_1 --> s2'
+        'flowchart LR\n  subgraph sg_1 ["Core"]\n    rnd_1("Start Updated")\n  end\n  txt_1["Summary Note"]\n  s2["Added Node"]\n  rnd_1 --> s2'
       );
       expect(validResult.ok).toBe(true);
 
