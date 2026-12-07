@@ -52,6 +52,7 @@ import { useProjectStore } from '../../store/useProjectStore.ts';
 import { beginHistoryGesture } from '../../store/historyGesture.ts';
 import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
 import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
+import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import { ImageCaption } from '../canvas/nodes/ImageCaption.tsx';
 import { getSvgPathFromStroke } from '../canvas/freehand/FreehandOverlay.tsx';
@@ -349,6 +350,18 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
     const scale = getWorldScale() || 1;
     return { x: (clientX - rect.left) / scale, y: (clientY - rect.top) / scale };
   };
+
+  // Node copy / paste (#99): lets paste turn the mouse position into this Diagram's world coordinates
+  const toWorldRef = useRef(toWorldPoint);
+  toWorldRef.current = toWorldPoint;
+  useEffect(
+    () =>
+      registerClipboardSurface(`diagram:${myPathKey}`, {
+        element: () => viewportRef.current,
+        toWorld: (x, y) => toWorldRef.current(x, y),
+      }),
+    [myPathKey]
+  );
 
   const select = (nodeIds: string[], edgeIds: string[] = []) => {
     setActiveDiagramSelection({

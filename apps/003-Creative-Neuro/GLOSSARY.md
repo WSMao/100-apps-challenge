@@ -29,6 +29,10 @@ Canvas Object、Logical Group 或 Connector 的視覺外觀屬性，包含背景
 連接兩個 Canvas Object 的關係線段，支援 Straight（直線）、Smoothstep（直角折線）與 Bezier（貝茲曲線）三種幾何路徑。
 _Avoid_: Link, Wire, Arrow
 
+**Node Clipboard**:
+`⌘C` / `⌘X` / `⌘V` / `⌘D` 與右鍵選單 Copy / Cut / Paste / Duplicate 所使用的節點複製貼上機制，經系統剪貼簿（`navigator.clipboard`）傳遞帶有版本標記（`creative-neuro/nodes`）的 JSON，並以此標記辨識是否為本 App 的資料（其他文字一律忽略）。複製 `Frame` 時其後代一併帶上，`Connector` 只在兩端都被複製時才帶上；貼在滑鼠位置（滑鼠不在畫布上則貼在目前視窗中心），落在展開 `Frame` 內即成為其子物件；`Page` 與 `Diagram`（`Editing` 與 `Focus`）可互貼，僅貼雙方都支援的類型並提示被略過者；`MindMap` 複製一律含所有子孫，貼上時有選中節點則成為其子節點，否則為 `Floating Node`。一次貼上或剪下為單一 Undo 步驟，文字編輯中不攔截。
+_Avoid_: Page Clipboard（整頁複製貼上走另一個標記 `creative-neuro/page`，與本機制互不辨識）
+
 **Floating Action Bar**:
 選取單一或多個 Canvas Object 或 Connector 時，浮現於選取目標上方的情境式快捷工具列（依選取對象分為節點用與連線用，同時多選時會堆疊顯示），提供樣式 `Style`、形狀／路徑幾何、箭頭方向、`Lock`、群組、`Z-Order`、對齊與刪除等即時操作。
 

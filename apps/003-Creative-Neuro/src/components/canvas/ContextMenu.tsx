@@ -18,6 +18,13 @@ import {
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
 import { spawnDiagramRelativeNode } from '../workspace/diagramInteractionScope.ts';
 import { buildDiagramNodeBarScope } from '../diagram/diagramBarScopes.ts';
+import {
+  copySelection,
+  cutSelection,
+  duplicateSelection,
+  pasteClipboard,
+  resolveMenuClipboardScope,
+} from '../workspace/nodeClipboardController.ts';
 import { resolveDiagramByPath } from '../../engine/index.ts';
 import { SHAPE_OPTIONS, CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { saveAsset } from '../../db/index.ts';
@@ -111,6 +118,35 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   });
   const selectionCount = diagramPath ? diagramSelectedIds.length : selectedNodeIds.length;
   const barScope = () => buildDiagramNodeBarScope(diagramPath!, diagramDoc!, diagramSelectedIds, 1);
+
+  /** Node copy / paste (#99): the menu addresses its own scope (Page or this Diagram), never a stale selection elsewhere. */
+  const runClipboardAction = (action: 'copy' | 'cut' | 'duplicate' | 'paste') => {
+    const store = useProjectStore.getState();
+    if (targetNode && action !== 'paste') {
+      if (diagramPath) {
+        if (!diagramSelectedIds.includes(targetNode.id)) {
+          store.setActiveDiagramSelection({
+            diagramPath,
+            nodeIds: [targetNode.id],
+            edgeIds: [],
+            editingItemId: null,
+            editingInitialValue: null,
+          });
+        }
+      } else if (!selectedNodeIds.includes(targetNode.id)) {
+        store.setSelectedNodes([targetNode.id]);
+      }
+    }
+    const scope = resolveMenuClipboardScope({ diagramPath });
+    if (action === 'copy') void copySelection(scope);
+    else if (action === 'cut') void cutSelection(scope);
+    else if (action === 'duplicate') duplicateSelection(scope);
+    else void pasteClipboard({ pointer: { x, y }, scope });
+    onClose();
+  };
+  const menuItemClass = `w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+    themeMode === 'dark' ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+  }`;
 
   /** Page / Diagram-scoped node data patch. */
   const patchTargetData = (id: string, patch: Record<string, unknown>) => {
@@ -253,7 +289,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             ? 'bg-slate-900 border-slate-700 text-slate-100'
             : 'bg-white border-slate-200 text-slate-800 shadow-slate-300/40'
         }`}
-        style={{ left: Math.min(x, viewportW - 210), top: Math.min(y, viewportH - 320) }}
+        style={{ left: Math.min(x, viewportW - 210), top: Math.min(y, viewportH - 460) }}
         onClick={(e) => e.stopPropagation()}
       >
         {targetNode ? (
@@ -342,6 +378,23 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 </button>
               </>
             )}
+
+            <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+
+            {(['copy', 'cut', 'duplicate', 'paste'] as const).map((action) => (
+              <button
+                key={action}
+                type="button"
+                onClick={() => runClipboardAction(action)}
+                data-testid={`context-${action}`}
+                className={menuItemClass}
+              >
+                <span>{action === 'copy' ? 'Copy' : action === 'cut' ? 'Cut' : action === 'duplicate' ? 'Duplicate' : 'Paste'}</span>
+                <kbd className="ml-auto text-[10px] opacity-60">
+                  {action === 'copy' ? '⌘C' : action === 'cut' ? '⌘X' : action === 'duplicate' ? '⌘D' : '⌘V'}
+                </kbd>
+              </button>
+            ))}
 
             <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
 
@@ -571,6 +624,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
               Canvas Actions
             </div>
+
+            <button
+              type="button"
+              onClick={() => runClipboardAction('paste')}
+              data-testid="context-paste"
+              className={menuItemClass}
+            >
+              <span>Paste</span>
+              <kbd className="ml-auto text-[10px] opacity-60">⌘V</kbd>
+            </button>
 
             <button
               type="button"

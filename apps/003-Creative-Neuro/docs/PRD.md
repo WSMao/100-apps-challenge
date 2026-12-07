@@ -37,6 +37,7 @@
 7. [x] As a 畫布使用者, I want 在一般 `Page` 畫布上選取節點後，使用 `Tab`（子節點）、`Enter`（兄弟節點）與 `⌥ + 方向鍵` 進行避障衍生並記憶最後建立方向，且支援方向鍵（`↑` / `↓` / `←` / `→`）跳轉選取鄰近物件（若超出畫面自動平移視窗確保可見）、`⌘ + 方向鍵`（1px）與 `⌘ + ⇧ + 方向鍵`（10px）微調位置，以及 `⌥ + 拖動` 複製物件（加按 `⇧` 鎖定水平／垂直方向）, so that 我能高效率在白板上進行鍵盤與滑鼠混合操作。
 8. [x] As a 畫布使用者, I want 左鍵矩形框選時，只有當 `Connector` 的 Source 與 Target 兩端物件皆完整落在選取框內才將該連線選中, so that 框選局部區域時不會誤選連往框外的線段。
 9. [x] As a 畫布編輯者, I want 雙擊文字或形狀物件進行行內文字編輯，並可按 `Backspace` / `Delete` 刪除選取物件及其附屬連線, so that 我能快速修正文字與清理畫布。
+10. [x] As a 畫布編輯者, I want 選取節點後使用 `⌘C`（複製）、`⌘X`（剪下，Undo 一步還原）、`⌘V`（貼上於滑鼠位置，滑鼠不在畫布上則貼在視窗中心；貼上點落在展開的 `Frame` 內即成為其子物件）與 `⌘D`（就地複製），並可在右鍵選單使用 Copy / Cut / Duplicate / Paste，資料透過系統剪貼簿以版本標記辨識（其他文字忽略）、複製 `Frame` 時一併帶上後代、`Connector` 只複製兩端皆在範圍內者，且 `Page` 與 `Diagram`（`Editing` 與 `Focus`）可互貼（只貼雙方都支援的類型，其餘略過並顯示提示）、`MindMap` 可貼到 `MindMap`（複製一律含所有子孫；有選中節點則成為其子節點，否則為 `Floating Node`）並可與 `Page`／`Diagram` 互貼（MindMap → Page／Diagram 時父子關係轉為有方向的 `Connector`；Page／Diagram → MindMap 只貼 `Text`／`Shape`，`Connector` 僅在構成樹狀時轉為父子關係），輸入框、`CodeMirror` 與行內文字編輯中不攔截 `⌘C` / `⌘V`, so that 我能像一般編輯器一樣快速複製與重組畫布內容。
 
 #### 二、專案與 Page 管理 (Project & Page Management)
 1. [x] As a 思考工作者, I want 系統開啟時自動載入內建三頁互動式展示專案（Mindmap Brainstorming、System Architecture、Mermaid Flow & Sub-Diagram），並支援點擊「Reset Demo」一鍵還原預設範例, so that 我能立即體驗核心功能並在測試後快速重置。

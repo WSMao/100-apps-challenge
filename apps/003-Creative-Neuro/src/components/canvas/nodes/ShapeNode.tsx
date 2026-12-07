@@ -31,6 +31,7 @@ import {
   navigateSelectionDirectionally,
   nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
+import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
 
 export type NormalizedShape =
   | 'rectangle'
@@ -580,6 +581,9 @@ export function ShapeNode({
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.nativeEvent.isComposing) return;
+
+              // Node copy / paste (#99): this focused input stops propagation, so route ⌘C/X/V/D here (never while typing)
+              if (!isEditing && handleClipboardKey(useProjectStore.getState(), e)) return;
 
               if (subCanvas) {
                 if (e.key === 'Enter') {

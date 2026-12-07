@@ -56,6 +56,7 @@ import { runStep42DiagramFollowups } from './steps/diagramFollowupsSteps.mjs';
 import { runStep43FrameLayoutDirection } from './steps/frameDirectionSteps.mjs';
 import { runDiagramFrameParitySuite } from './steps/diagramFrameParitySteps.mjs';
 import { runDiagramFrameCreateMenuSuite } from './steps/diagramFrameCreateMenuSteps.mjs';
+import { runStep54NodeCopyPaste } from './steps/nodeClipboardSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -204,6 +205,9 @@ async function runE2EScenario() {
     // Downloads (e.g. the Export modal's PNG) go to a throwaway directory instead of ~/Downloads.
     const downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-neuro-e2e-downloads-'));
     await sendCdp('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: downloadDir });
+
+    // Step 54 (#99) reads / writes the real system clipboard through navigator.clipboard
+    await sendCdp('Browser.grantPermissions', { permissions: ['clipboardReadWrite', 'clipboardSanitizedWrite'] });
 
     await pageSend('Page.enable');
     await pageSend('DOM.enable');
@@ -2422,6 +2426,7 @@ async function runE2EScenario() {
     await runStep43FrameLayoutDirection(pageSend);
     await runDiagramFrameParitySuite(pageSend, screenshotsDir);
     await runDiagramFrameCreateMenuSuite(pageSend, screenshotsDir);
+    await runStep54NodeCopyPaste(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

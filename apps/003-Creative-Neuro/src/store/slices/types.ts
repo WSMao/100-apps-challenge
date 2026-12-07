@@ -46,6 +46,11 @@ import type {
   MindMapDragPreview,
 } from '../../engine/index.ts';
 import type { MindMapLayoutDirection, MindMapThemeConfig } from '../../types/index.ts';
+import type {
+  NodeClipboardPayload,
+  NodeClipPasteOutcome,
+  NodeClipScope,
+} from '../../utils/nodeClipboard.ts';
 
 export interface ActiveMindMapSelection {
   mindmapPath: string[];
@@ -387,6 +392,13 @@ export interface ProjectActions {
   resetSelectionFilter: () => void;
   clearSelectionFilter: () => void;
   spawnNodeForLastCreatedType: (centerPos: Point) => string;
+
+  /** Pastes a node clipboard payload into a Page / Diagram / MindMap as one Undo step (#99). */
+  pasteNodeClip: (
+    scope: NodeClipScope,
+    clip: NodeClipboardPayload,
+    anchor: Point
+  ) => NodeClipPasteOutcome | null;
 
   // Diagram Container Actions (#82)
   updateDiagramDocument: (

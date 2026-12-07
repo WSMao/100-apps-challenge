@@ -101,6 +101,14 @@ import {
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { subscribeMindMapTool } from '../workspace/ShortcutsHandler.tsx';
+import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import {
+  copySelection,
+  cutSelection,
+  duplicateSelection,
+  pasteClipboard,
+  resolveMenuClipboardScope,
+} from '../workspace/nodeClipboardController.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import {
   ResizeHandles,
@@ -387,6 +395,8 @@ export interface MindMapViewportContextMenuProps {
   onSelectShape: (shape: ShapeType) => void;
   onSelectConnector: (routingType: EdgeRoutingType) => void;
   onAction: (actionId: 'fit' | 'back-to-main' | 'switch-editing' | 'enter-focus') => void;
+  /** Editing mode only: paste the node clipboard at the menu position as a Floating node (#99). */
+  onPaste?: () => void;
 }
 
 export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProps> = ({
@@ -403,6 +413,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
   onSelectShape,
   onSelectConnector,
   onAction,
+  onPaste,
 }) => {
   const [hoveredSubMenuState, setHoveredSubMenuState] = useState<'shape' | 'connector' | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -754,6 +765,21 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
           </button>
         );
       })}
+      {mode === 'editing' && onPaste && (
+        <button
+          type="button"
+          data-testid="mindmap-vp-ctx-paste"
+          onMouseEnter={() => {
+            cancelCloseTimer();
+            setHoveredSubMenuState(null);
+          }}
+          onClick={onPaste}
+          className="w-full px-3 py-1.5 text-left flex items-center justify-between border-t border-slate-500/20 hover:bg-cyan-500/15 cursor-pointer"
+        >
+          <span>Paste</span>
+          <kbd className="text-[10px] opacity-60">⌘V</kbd>
+        </button>
+      )}
     </div>
   );
 };
@@ -984,6 +1010,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     preview: MindMapDragPreview;
     proposedPosition: Point;
   } | null>(null);
+  /** Screen position of the last right-click (a MindMap menu pastes at the point it was opened). */
+  const lastMenuClientRef = useRef<{ x: number; y: number } | null>(null);
   const [nodeContextMenu, setNodeContextMenu] = useState<{
     nodeId: string;
     x: number;
@@ -1146,6 +1174,21 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     innerTool,
     selectedInnerShape,
   };
+
+  // Node copy / paste (#99): lets paste turn the mouse position into this MindMap's world coordinates
+  useEffect(
+    () =>
+      registerClipboardSurface(`mindmap:${pathKey}`, {
+        element: () => viewportRef.current,
+        toWorld: (x, y) => {
+          const rect = viewportRef.current?.getBoundingClientRect();
+          if (!rect) return null;
+          const cur = latestRef.current;
+          return clientPointToMindMapWorld(x, y, rect, cur.frameWidth, cur.frameHeight, cur.doc.viewport);
+        },
+      }),
+    [pathKey]
+  );
 
   // Dismiss transient MindMap popovers/menus on Focus Modal Escape or external dismissal event
   useEffect(() => {
@@ -2589,6 +2632,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   };
 
   const applyRightClickAction = (action: MindMapRightClickAction) => {
+    if (action.type === 'open-node' || action.type === 'open-viewport') {
+      lastMenuClientRef.current = { x: action.clientX, y: action.clientY };
+    }
     if (action.type === 'open-node') {
       selectInnerNode(action.nodeId);
       const pos = computeClampedMenuPos(action.clientX, action.clientY, 212, 260);
@@ -3781,6 +3827,39 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               <span>Add Sibling</span>
               <kbd className="text-[10px] opacity-60">Enter</kbd>
             </button>
+            {(['copy', 'cut', 'duplicate', 'paste'] as const).map((action) => (
+              <button
+                key={action}
+                type="button"
+                data-testid={`mindmap-ctx-${action}`}
+                onClick={() => {
+                  const target = {
+                    mindmapPath,
+                    mindmapParentId: action === 'paste' ? ctxNode.id : null,
+                  };
+                  if (action === 'paste') {
+                    void pasteClipboard({
+                      pointer: lastMenuClientRef.current,
+                      scope: resolveMenuClipboardScope(target),
+                    });
+                  } else {
+                    // Act on the right-clicked node (it was selected when the menu opened)
+                    const scope = resolveMenuClipboardScope(target);
+                    if (!scope.selectedIds.includes(ctxNode.id)) scope.selectedIds = [ctxNode.id];
+                    if (action === 'copy') void copySelection(scope);
+                    else if (action === 'cut') void cutSelection(scope);
+                    else duplicateSelection(scope);
+                  }
+                  setNodeContextMenu(null);
+                }}
+                className="w-full px-3 py-1.5 text-left flex justify-between hover:bg-cyan-500/15 cursor-pointer"
+              >
+                <span>{action === 'copy' ? 'Copy' : action === 'cut' ? 'Cut' : action === 'duplicate' ? 'Duplicate' : 'Paste as Child'}</span>
+                <kbd className="text-[10px] opacity-60">
+                  {action === 'copy' ? '⌘C' : action === 'cut' ? '⌘X' : action === 'duplicate' ? '⌘D' : '⌘V'}
+                </kbd>
+              </button>
+            ))}
             {hasChildren && (
               <button
                 type="button"
@@ -3983,6 +4062,13 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             selectedConnectorType={selectedConnectorType}
             menuItems={menuItems}
             isDark={isDark}
+            onPaste={() => {
+              void pasteClipboard({
+                pointer: lastMenuClientRef.current,
+                scope: resolveMenuClipboardScope({ mindmapPath, mindmapParentId: null }),
+              });
+              setViewportContextMenu(null);
+            }}
             onSelectTool={activateTool}
             onSelectShape={(shape) => {
               setSelectedInnerShape(shape);
