@@ -23,8 +23,8 @@ async function realClickSel(pageSend, selector) {
   await sleep(300);
 }
 
-export async function runStep42FrameLayoutDirection(pageSend) {
-  console.log('\n[E2E Step 42] Verifying a Frame\'s own Layout direction in a Diagram (#95)...');
+export async function runStep43FrameLayoutDirection(pageSend) {
+  console.log('\n[E2E Step 43] Verifying a Frame\'s own Layout direction in a Diagram (#95)...');
   const ids = await evalExpr(
     pageSend,
     `(async () => {

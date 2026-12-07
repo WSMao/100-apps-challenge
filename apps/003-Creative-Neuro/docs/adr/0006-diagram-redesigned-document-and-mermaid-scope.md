@@ -77,3 +77,17 @@ Status: accepted
 - 排版引擎（`calculateElkLayoutSync`）本來就由內而外、各容器分別排版：每個 `Frame` 以自己的方向排其直屬子物件（巢狀 `Frame` 亦各自獨立），算出外框尺寸後，外層 Auto Layout 把 `Frame` 當作一個區塊；跨 `Frame` 連線在外層以兩個區塊之間的連線處理，因此區塊內部與跨區連線的排版可能較鬆散。已用 `tests/engine/frameDirection.test.ts` 做原型驗證（LR 在 TB 圖內、TB 在 LR 圖內、BT／RL、巢狀、跨 Frame 連線）。
 - Mermaid 匯出寫成 `subgraph` 內的 `direction`，匯入讀回；繼承則不寫、匯入時清除。**注意：Mermaid 官方渲染器在 `subgraph` 內節點與 `subgraph` 外有連線時會忽略該 `direction`（沿用外層方向）；畫布不受此限，會照 Frame 自己的方向排版。** 因此同一份 Mermaid 文字在官方渲染器與 Creative-Neuro 畫布上的排列可能不同，屬已知且接受的差異。
 - 不做：標題旁的 `subgraph` 小標籤、`Embedded Diagram` 不同的標題列樣式。
+
+## Legacy 鏡像欄位 `data.mermaidCode`／`diagramKind`／`diagramMode`（#94 評估：保留）
+
+`createStandaloneDiagramPayload` 仍寫入 `data.mermaidCode`、`data.diagramKind`、`data.diagramMode`（`DiagramDocument` 才是唯一真實來源）。評估移除後**決定保留**，原因是仍有讀取端與已持久化資料依賴：
+
+- 讀取端：`MermaidEditor`（`getCurrentCode`）、`MindMapInnerDiagramContent`（MindMap 內嵌舊式 Diagram 預覽）、`FocusDiagramModal` 舊式子畫布（`diagramKind === 'mindmap'`）、`DiagramNode.runDiagramNodeAutoLayout`、`exportUtils`（內嵌 Diagram 卡片的類型文字）、`nodeDefaults` 的 `isLegacyMindMapDiagram`。
+- 寫入端：`diagramSlice.updateDiagramAtPath` 每次更新根層文件時把 `doc.mermaidCode` 鏡像回 `data.mermaidCode`；`graphSlice.addNode`、`buildDiagramInnerNode` 與 `nodeDefaults` 本來就會補上 `diagramKind`／`diagramMode` 預設值。因此單獨從 payload 移除只會讓 `mermaidCode` 在第一次同步前為 `undefined`（讀取端會回退成範例流程圖），並不能省下實質程式碼。
+- 已存檔專案（IndexedDB／`.neuro.json`）內仍帶有這些欄位，移除需要資料遷移與版本欄位。
+
+後續若要移除，順序是：先把上述讀取端改讀 `data.diagram`（或在舊式子畫布淘汰後刪除），再移除 `diagramSlice` 的鏡像寫入，最後才刪 payload 欄位並補遷移。這是跨多個子系統的獨立重構，不在 #94 範圍。
+
+## Mermaid Save 寫回匯入檔（#94）
+
+`Open` 優先使用 File System Access API（`showOpenFilePicker`）並在本次工作階段記住檔案 handle（`mermaidFileAccess.ts`，僅存記憶體，重新整理後需再 `Open`）；之後 `Save` 直接覆寫該檔（先查詢／請求 readwrite 權限，被拒絕則不寫入）。沒有 handle 時 `Save` 先嘗試 `showSaveFilePicker`（成為新的連結檔），瀏覽器不支援（Safari／Firefox）或選擇器被擋時退回原本的 `<input type=file>` 與下載行為；`Save As` 一律叫出存檔選擇器（不支援時以 `prompt` + 下載）。
