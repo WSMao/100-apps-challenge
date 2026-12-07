@@ -261,6 +261,22 @@ export function applyFrameDropContainment(
 }
 
 /**
+ * List form of `applyFrameDropContainment` for a flat node array (a Diagram document): returns a
+ * new array in which every node in `ids` was captured by / released from a Frame with the drag-in
+ * rules. Used by Diagram drops and by creation (an object created over a Frame joins it at once).
+ */
+export function applyFrameDropContainmentToList(nodes: NeuroNode[], ids: string[]): NeuroNode[] {
+  if (ids.length === 0) return nodes;
+  const nodesMap: Record<string, NeuroNode> = {};
+  for (const n of nodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
+  applyFrameDropContainment(
+    nodesMap,
+    ids.map((id) => ({ id }))
+  );
+  return nodes.map((n) => nodesMap[n.id]);
+}
+
+/**
  * Frame outline capture / release (Page `captureNodesInFrame`, shared with every Diagram scope).
  * After the Frame outline changed: children whose center left the Frame are released (to the nearest
  * enclosing ancestor Frame, else the root with absolute coordinates) and enclosed objects become

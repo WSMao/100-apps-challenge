@@ -96,6 +96,29 @@ function executeSpawn(state: StoreState, scope: InteractionScope, plan: SpawnPla
   return true;
 }
 
+/** Child / Sibling spawn for one Diagram inner node (context menu), same plan as Tab / Enter. */
+export function spawnDiagramRelativeNode(
+  path: string[],
+  nodeId: string,
+  kind: 'child' | 'sibling'
+): boolean {
+  const state = useProjectStore.getState();
+  const scope = buildDiagramScope(state, path);
+  const primary = scope?.nodes.find((n) => n.id === nodeId);
+  if (!scope || !primary) return false;
+  const ctx = {
+    nodes: scope.nodes,
+    edges: scope.edges,
+    lastDirection: state.lastDirection || 'right',
+    defaultRouting: (state.defaultEdgeRoutingType || 'smoothstep') as EdgeRoutingType,
+  };
+  return executeSpawn(
+    state,
+    scope,
+    kind === 'child' ? planChildSpawn(primary, ctx) : planSiblingSpawn(primary, ctx)
+  );
+}
+
 export function executeDiagramCommand(
   state: StoreState,
   scope: InteractionScope,

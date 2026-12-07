@@ -10,7 +10,7 @@ import { decodePng, isCyan } from './pngPixels.mjs';
 
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
 
-function assert(cond, message, detail) {
+export function assert(cond, message, detail) {
   if (!cond) throw new Error(`${message}${detail === undefined ? '' : ` -> ${JSON.stringify(detail)}`}`);
 }
 
@@ -38,7 +38,7 @@ async function paintedCyanRatio(pageSend, points) {
 }
 
 /** Fresh Page holding one Diagram (900x600 at 100,80) whose Frame 'fF' (420x300 at 40,40) holds shapes a / b. */
-async function seedDiagramWithFrame(pageSend, title, extra = '') {
+export async function seedDiagramWithFrame(pageSend, title, extra = '') {
   const ids = await evalExpr(
     pageSend,
     `(async () => {
@@ -65,7 +65,7 @@ async function seedDiagramWithFrame(pageSend, title, extra = '') {
 }
 
 /** Screen point of an absolute Diagram world coordinate. */
-const worldToClient = (pageSend, x, y) =>
+export const worldToClient = (pageSend, x, y) =>
   evalExpr(
     pageSend,
     `(() => { const el = document.querySelector('[data-diagram-world]'); const r = el.getBoundingClientRect();
@@ -73,13 +73,13 @@ const worldToClient = (pageSend, x, y) =>
       return { x: Math.round(r.left + ${x} * sc), y: Math.round(r.top + ${y} * sc) }; })()`
   );
 
-const readDiagram = (pageSend, diagId) =>
+export const readDiagram = (pageSend, diagId) =>
   evalExpr(pageSend, `(() => { const d = ${STORE}.getState().nodes[${JSON.stringify(diagId)}].data.diagram;
     return { nodes: d.nodes.map((n) => ({ id: n.id, type: n.type, parentId: n.parentId ?? null, x: n.position.x, y: n.position.y,
       w: n.width, h: n.height, locked: Boolean(n.locked), z: n.zIndex ?? null, data: n.data })), edges: d.edges.map((e) => ({ id: e.id, source: e.source, target: e.target })) }; })()`);
 
 /** Page reference: a Frame (360x260) on the Page; returns its screen rect. */
-async function seedPageFrame(pageSend, title) {
+export async function seedPageFrame(pageSend, title) {
   const info = await evalExpr(
     pageSend,
     `(async () => {
