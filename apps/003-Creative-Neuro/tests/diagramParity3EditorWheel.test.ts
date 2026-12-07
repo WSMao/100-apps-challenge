@@ -28,15 +28,15 @@ describe('routeEditorWheel', () => {
 
   // Round 7 (#85): real-device events. Logitech Options+ maps the thumb wheel to "zoom", i.e. ctrl + vertical wheel.
   it('real device event: ctrl + fractional deltaY -2.087 (deltaX 0) scrolls the editor horizontally', () => {
-    expect(routeEditorWheel({ ...base, ctrlKey: true, deltaX: 0, deltaY: -2.087 })).toEqual({ scrollLeftBy: -2.087, consume: true });
+    expect(routeEditorWheel({ ...base, ctrlKey: true, deltaX: 0, deltaY: -2.087 })).toEqual({ scrollLeftBy: 2.087, consume: true });
   });
 
   it('real device event: ctrl + fractional deltaY 40.1177 (deltaX 0) scrolls the editor horizontally', () => {
-    expect(routeEditorWheel({ ...base, ctrlKey: true, deltaX: 0, deltaY: 40.1177 })).toEqual({ scrollLeftBy: 40.1177, consume: true });
+    expect(routeEditorWheel({ ...base, ctrlKey: true, deltaX: 0, deltaY: 40.1177 })).toEqual({ scrollLeftBy: -40.1177, consume: true });
   });
 
   it('ctrl + vertical wheel respects deltaMode, and ctrl + cmd stays untouched', () => {
-    expect(routeEditorWheel({ ...base, ctrlKey: true, deltaY: 3, deltaMode: 1 })).toEqual({ scrollLeftBy: 48, consume: true });
+    expect(routeEditorWheel({ ...base, ctrlKey: true, deltaY: 3, deltaMode: 1 })).toEqual({ scrollLeftBy: -48, consume: true });
     expect(routeEditorWheel({ ...base, ctrlKey: true, metaKey: true, deltaY: 40 })).toEqual({ scrollLeftBy: 0, consume: false });
   });
 
