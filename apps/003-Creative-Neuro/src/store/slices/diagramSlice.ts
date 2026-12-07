@@ -220,6 +220,27 @@ export const createDiagramSlice = (
     return resolved.doc.mode === 'reading';
   };
 
+  /** Document-level setting that is view / UI state: never recorded in Undo, no Mermaid auto-sync. */
+  const patchDocQuietly = (
+    diagramIdOrPath: string | string[],
+    patch: Partial<DiagramDocument>,
+    skipAutoMermaidSync = true
+  ) =>
+    updateDiagramDocument(
+      diagramIdOrPath,
+      (doc) => ({ ...doc, ...patch }),
+      { recordHistory: false, skipAutoMermaidSync }
+    );
+
+  /** Layout setting: patches the document, then re-runs ELK Auto Layout (no-op in Reading mode). */
+  const patchDocAndRelayout = (
+    diagramIdOrPath: string | string[],
+    patch: Partial<DiagramDocument>
+  ) => {
+    if (isReadingMode(diagramIdOrPath)) return;
+    updateDiagramDocument(diagramIdOrPath, (doc) => applyDiagramElkLayout({ ...doc, ...patch }));
+  };
+
   return {
     updateDiagramDocument,
 
@@ -227,14 +248,7 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       viewport: DiagramViewport
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          viewport: { ...viewport },
-        }),
-        { recordHistory: false }
-      );
+      patchDocQuietly(diagramIdOrPath, { viewport: { ...viewport } }, false);
     },
 
     setDiagramMode: (
@@ -831,25 +845,14 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       open: boolean
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidPanelOpen: open,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidPanelOpen: open });
     },
 
     setDiagramMermaidPanelWidth: (
       diagramIdOrPath: string | string[],
       width: number
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({ ...doc, mermaidPanelWidth: clampMermaidPanelWidth(width) }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidPanelWidth: clampMermaidPanelWidth(width) });
     },
 
     setDiagramMermaidType: (
@@ -996,42 +999,21 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       code: string
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidCode: code,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidCode: code });
     },
 
     setDiagramMermaidSyncEnabled: (
       diagramIdOrPath: string | string[],
       enabled: boolean
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidSyncEnabled: enabled,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidSyncEnabled: enabled });
     },
 
     setDiagramMermaidFileName: (
       diagramIdOrPath: string | string[],
       fileName: string | undefined
     ) => {
-      updateDiagramDocument(
-        diagramIdOrPath,
-        (doc) => ({
-          ...doc,
-          mermaidFileName: fileName,
-        }),
-        { recordHistory: false, skipAutoMermaidSync: true }
-      );
+      patchDocQuietly(diagramIdOrPath, { mermaidFileName: fileName });
     },
 
     syncDiagramMermaidToCanvas: (
@@ -1160,36 +1142,21 @@ export const createDiagramSlice = (
       diagramIdOrPath: string | string[],
       floatingLayout: DiagramFloatingLayout
     ) => {
-      if (isReadingMode(diagramIdOrPath)) return;
-      updateDiagramDocument(diagramIdOrPath, (doc) =>
-        applyDiagramElkLayout({ ...doc, floatingLayout })
-      );
+      patchDocAndRelayout(diagramIdOrPath, { floatingLayout });
     },
 
     setDiagramOrientation: (
       diagramIdOrPath: string | string[],
       diagramOrientation: DiagramOrientation
     ) => {
-      if (isReadingMode(diagramIdOrPath)) return;
-      updateDiagramDocument(diagramIdOrPath, (doc) =>
-        applyDiagramElkLayout({
-          ...doc,
-          diagramOrientation,
-        })
-      );
+      patchDocAndRelayout(diagramIdOrPath, { diagramOrientation });
     },
 
     setDiagramLayoutSpacing: (
       diagramIdOrPath: string | string[],
       layoutSpacing: ElkSpacingPreset
     ) => {
-      if (isReadingMode(diagramIdOrPath)) return;
-      updateDiagramDocument(diagramIdOrPath, (doc) =>
-        applyDiagramElkLayout({
-          ...doc,
-          layoutSpacing,
-        })
-      );
+      patchDocAndRelayout(diagramIdOrPath, { layoutSpacing });
     },
 
     setDiagramConnectorRouting: (
