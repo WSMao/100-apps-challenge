@@ -167,6 +167,24 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   st = await pageState(pageSend);
   assert(st.nodes.length === base.nodes.length, 'Page: ONE ⌘Z removes the duplicate', st.nodes.length);
 
+  // --- ⌘D on a Frame: a sibling copy 24px away, never a child of its own original ---
+  const dupHeader = await rect(pageSend, `[data-testid='frame-node-${ids.fr}'] [data-testid='frame-header-bar']`);
+  await clickAt(pageSend, dupHeader.left + 12, dupHeader.y);
+  await sleep(250);
+  st = await pageState(pageSend);
+  assert(st.selected.join() === ids.fr, 'Page: clicking the Frame header selects the Frame before ⌘D', st.selected);
+  const frameBefore = await evalExpr(pageSend, `${STORE}.getState().nodes[${JSON.stringify(ids.fr)}].position`);
+  await press(pageSend, 'd');
+  st = await pageState(pageSend);
+  const frameCopy = st.nodes.find((n) => n.id === st.selected[0]);
+  assert(st.selected.length === 1 && frameCopy?.type === 'frame' && frameCopy.id !== ids.fr, 'Page: ⌘D on a Frame selects a new Frame', st.selected);
+  assert(frameCopy.parentId === null, 'Page: the duplicated Frame is NOT a child of its own original', frameCopy);
+  const copyPos = await evalExpr(pageSend, `${STORE}.getState().nodes[${JSON.stringify(frameCopy.id)}].position`);
+  assert(copyPos.x === frameBefore.x + 24 && copyPos.y === frameBefore.y + 24, 'Page: the duplicated Frame sits 24px away from the original', { frameBefore, copyPos });
+  await press(pageSend, 'z');
+  st = await pageState(pageSend);
+  assert(!st.nodes.some((n) => n.id === frameCopy.id), 'Page: ONE ⌘Z removes the duplicated Frame', st.nodes.length);
+
   // --- paste onto an expanded Frame => child of the Frame ---
   await clickAt(pageSend, gamma2.x, gamma2.y);
   await sleep(200);
@@ -179,6 +197,13 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const inFrame = st.nodes.find((n) => n.id === st.selected[0]);
   assert(inFrame && inFrame.parentId === ids.fr && inFrame.label === 'Gamma', 'Page: a paste whose point lands on an expanded Frame becomes its child', inFrame);
   await shot(pageSend, screenshotsDir, '54_page_paste_into_frame.png');
+  // ⌘D on an object inside a Frame keeps the copy in that Frame
+  await press(pageSend, 'd');
+  st = await pageState(pageSend);
+  const kidCopy = st.nodes.find((n) => n.id === st.selected[0]);
+  assert(kidCopy && kidCopy.id !== inFrame.id && kidCopy.parentId === ids.fr, 'Page: ⌘D on an object inside a Frame keeps the copy in the same Frame', kidCopy);
+  await press(pageSend, 'z');
+
 
   // --- copying the Frame includes its descendants ---
   const frameHeader = await rect(pageSend, `[data-testid='frame-node-${ids.fr}'] [data-testid='frame-header-bar']`);

@@ -47,6 +47,7 @@ import type {
 } from '../../engine/index.ts';
 import type { MindMapLayoutDirection, MindMapThemeConfig } from '../../types/index.ts';
 import type {
+  CanvasPasteOptions,
   NodeClipboardPayload,
   NodeClipPasteOutcome,
   NodeClipScope,
@@ -397,7 +398,8 @@ export interface ProjectActions {
   pasteNodeClip: (
     scope: NodeClipScope,
     clip: NodeClipboardPayload,
-    anchor: Point
+    anchor: Point,
+    options?: CanvasPasteOptions
   ) => NodeClipPasteOutcome | null;
 
   // Diagram Container Actions (#82)

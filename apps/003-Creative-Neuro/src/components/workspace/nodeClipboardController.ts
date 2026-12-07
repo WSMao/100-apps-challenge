@@ -17,10 +17,12 @@ import {
   clipCenter,
   describePasteNotice,
   mindMapCopyLoss,
+  outcomeOf,
   parseNodeClip,
   planCanvasPaste,
   serializeNodeClip,
   sharedMindMapParent,
+  type CanvasPasteOptions,
   type NodeClipboardPayload,
   type NodeClipPasteOutcome,
   type NodeClipScope,
@@ -65,9 +67,15 @@ interface ScopeOps {
   /** Ids selected in this scope right now. */
   selection(state: StoreState): string[];
   buildClip(state: StoreState, selectedIds: string[]): { clip: NodeClipboardPayload; loss: SkippedType[] } | null;
-  /** Deletes the copied objects; false when the scope refuses (e.g. a Reading document). */
-  remove(state: StoreState, nodeIds: string[]): boolean;
-  paste(state: StoreState, clip: NodeClipboardPayload, anchor: Point): NodeClipPasteOutcome | null;
+  /** False when objects cannot be removed here (a Reading document): Cut then never touches the clipboard. */
+  canRemove(state: StoreState): boolean;
+  remove(state: StoreState, nodeIds: string[]): void;
+  paste(
+    state: StoreState,
+    clip: NodeClipboardPayload,
+    anchor: Point,
+    options?: CanvasPasteOptions
+  ): NodeClipPasteOutcome | null;
 }
 
 const samePath = (a: string[], b: string[]) => a.length === b.length && a.every((s, i) => s === b[i]);
@@ -88,11 +96,9 @@ function scopeOps(scope: NodeClipScope): ScopeOps {
           );
           return clip && { clip, loss: [] };
         },
-        remove: (state, ids) => {
-          state.batchDelete(ids, []);
-          return true;
-        },
-        paste: (state, clip, anchor) => state.pasteNodeClip(scope, clip, anchor),
+        canRemove: () => true,
+        remove: (state, ids) => state.batchDelete(ids, []),
+        paste: (state, clip, anchor, options) => state.pasteNodeClip(scope, clip, anchor, options),
       };
     case 'diagram':
       return {
@@ -105,12 +111,9 @@ function scopeOps(scope: NodeClipScope): ScopeOps {
           const clip = doc ? buildCanvasClip(doc.nodes, doc.edges, ids) : null;
           return clip && { clip, loss: [] };
         },
-        remove: (state, ids) => {
-          if (resolveDiagramByPath(state.nodes, scope.path)?.doc.mode === 'reading') return false;
-          state.deleteDiagramSelection(scope.path, { nodeIds: ids });
-          return true;
-        },
-        paste: (state, clip, anchor) => state.pasteNodeClip(scope, clip, anchor),
+        canRemove: (state) => resolveDiagramByPath(state.nodes, scope.path)?.doc.mode !== 'reading',
+        remove: (state, ids) => state.deleteDiagramSelection(scope.path, { nodeIds: ids }),
+        paste: (state, clip, anchor, options) => state.pasteNodeClip(scope, clip, anchor, options),
       };
     case 'mindmap':
       return {
@@ -123,11 +126,9 @@ function scopeOps(scope: NodeClipScope): ScopeOps {
           const clip = doc ? buildMindMapClip(doc, ids) : null;
           return clip && doc ? { clip, loss: mindMapCopyLoss(doc, clip) } : null;
         },
-        remove: (state, ids) => {
-          if (resolveMindMapByPath(state.nodes, scope.path)?.doc.mode !== 'editing') return false;
-          state.deleteMindMapSelection(scope.path, { nodeIds: ids, deleteSubtree: true });
-          return true;
-        },
+        canRemove: (state) => resolveMindMapByPath(state.nodes, scope.path)?.doc.mode === 'editing',
+        remove: (state, ids) =>
+          state.deleteMindMapSelection(scope.path, { nodeIds: ids, deleteSubtree: true }),
         paste: (state, clip, anchor) => state.pasteNodeClip(scope, clip, anchor),
       };
     case 'local': {
@@ -139,18 +140,14 @@ function scopeOps(scope: NodeClipScope): ScopeOps {
           const clip = canvas ? buildCanvasClip(canvas.nodes, canvas.edges, ids) : null;
           return clip && { clip, loss: [] };
         },
-        remove: (_state, ids) => {
-          const adapter = local();
-          adapter?.remove(ids);
-          return Boolean(adapter);
-        },
-        paste: (_state, clip, anchor) => {
+        canRemove: () => Boolean(local()),
+        remove: (_state, ids) => local()?.remove(ids),
+        paste: (_state, clip, anchor, options) => {
           const adapter = local();
           if (!adapter) return null;
-          const plan = planCanvasPaste(clip, { kind: 'diagram' }, anchor, adapter.read().nodes);
-          const outcome = { nodeIds: plan.rootIds, pastedCount: plan.nodes.length, skipped: plan.skipped };
+          const plan = planCanvasPaste(clip, { kind: 'diagram' }, anchor, adapter.read().nodes, options);
           if (plan.nodes.length > 0) adapter.insert({ ...plan, selectIds: plan.rootIds });
-          return outcome;
+          return outcomeOf(plan);
         },
       };
     }
@@ -247,23 +244,34 @@ async function copy(target: ClipTarget): Promise<boolean> {
 
 /** Cut removes the objects only after the system clipboard confirmed the write, as ONE Undo step. */
 async function cut(target: ClipTarget): Promise<boolean> {
-  const prepared = prepareClip(useProjectStore.getState(), target);
+  const state = useProjectStore.getState();
+  const prepared = prepareClip(state, target);
   if (!prepared) return false;
+  const ops = scopeOps(target.scope);
+  if (!ops.canRemove(state)) {
+    notify('Cut unavailable: this document is read-only (the clipboard was left untouched)');
+    return false;
+  }
   const written = await writeClipboardText(prepared.text, { rememberInApp: false });
   if (!written) {
     notify('Cut failed: the system clipboard refused the copy, nothing was removed');
     return false;
   }
-  const removed = scopeOps(target.scope).remove(
-    useProjectStore.getState(),
-    prepared.clip.nodes.map((n) => n.id)
-  );
-  if (removed) notify(transferNotice('Cut', prepared.clip.nodes.length, prepared.loss));
-  return removed;
+  // Re-check after the asynchronous write: the document may have switched to Reading meanwhile
+  const latest = useProjectStore.getState();
+  if (!ops.canRemove(latest)) return false;
+  ops.remove(latest, prepared.clip.nodes.map((n) => n.id));
+  notify(transferNotice('Cut', prepared.clip.nodes.length, prepared.loss));
+  return true;
 }
 
-function pasteAt(target: ClipTarget, clip: NodeClipboardPayload, anchor: Point): boolean {
-  const outcome = scopeOps(target.scope).paste(useProjectStore.getState(), clip, anchor);
+function pasteAt(
+  target: ClipTarget,
+  clip: NodeClipboardPayload,
+  anchor: Point,
+  options?: CanvasPasteOptions
+): boolean {
+  const outcome = scopeOps(target.scope).paste(useProjectStore.getState(), clip, anchor, options);
   if (outcome) notify(describePasteNotice(outcome.pastedCount, outcome.skipped));
   return Boolean(outcome);
 }
@@ -290,7 +298,9 @@ async function duplicate(target: ClipTarget): Promise<boolean> {
   return pasteAt(
     { scope, selectedIds: target.selectedIds },
     prepared.clip,
-    { x: center.x + DUPLICATE_OFFSET, y: center.y + DUPLICATE_OFFSET }
+    { x: center.x + DUPLICATE_OFFSET, y: center.y + DUPLICATE_OFFSET },
+    // The copy sits 24px from its original, i.e. still over it: a Frame must not adopt its own copy
+    { ignoreFrameIds: prepared.clip.nodes.map((n) => n.id) }
   );
 }
 
@@ -316,7 +326,8 @@ export const CLIPBOARD_ACTIONS: ReadonlyArray<ClipboardAction> = [
   { id: 'paste', label: 'Paste', shortcut: '⌘V', key: 'v', needsSelection: false, run: (t, p) => paste(t, p) },
 ];
 
-function findAction(id: ClipboardActionId): ClipboardAction {
+/** The table entry for `id` (menus read its label and shortcut). */
+export function getClipboardAction(id: ClipboardActionId): ClipboardAction {
   return CLIPBOARD_ACTIONS.find((a) => a.id === id)!;
 }
 
@@ -325,7 +336,7 @@ export function runClipboardAction(id: ClipboardActionId, request: ClipRequest):
   const target = resolveClipTarget(useProjectStore.getState(), request);
   if (!target) return Promise.resolve(false);
   const pointer = request.pointer === undefined ? lastPointer : request.pointer;
-  return trackClipboardOperation(findAction(id).run(target, pointer));
+  return trackClipboardOperation(getClipboardAction(id).run(target, pointer));
 }
 
 // ----------------------------------------------------------------------------------------------

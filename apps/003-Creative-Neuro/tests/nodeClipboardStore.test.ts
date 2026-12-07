@@ -286,6 +286,71 @@ describe('Page: copy / paste / cut / duplicate', () => {
     expect(store().toolFeedback?.message).toMatch(/not included: boundary x1/);
   });
 
+  it('duplicating a Frame makes a sibling copy 24px away, never a child of its own original', async () => {
+    const s = store();
+    const frame = s.addNode({ type: 'frame', position: { x: 100, y: 100 }, width: 400, height: 300, data: { title: 'F', label: 'F' } });
+    const kid = store().addNode({ type: 'shape', parentId: frame, position: { x: 30, y: 60 }, width: 100, height: 50, data: { label: 'Kid' } });
+    useProjectStore.temporal.getState().clear();
+    store().setSelectedNodes([frame]);
+    expect(press('d')).toBe(true);
+    const copy = store().nodes[store().selectedNodeIds[0]];
+    expect(copy.type).toBe('frame');
+    expect(copy.parentId).toBeUndefined();
+    expect(copy.position).toEqual({ x: 124, y: 124 });
+    const copyKid = pageNodes().find((n) => n.parentId === copy.id);
+    expect(copyKid?.data.label).toBe('Kid');
+    expect(store().nodes[kid].parentId).toBe(frame); // the original is untouched
+    store().undo();
+    expect(pageNodes().filter((n) => n.type === 'frame')).toHaveLength(1);
+  });
+
+  it('duplicating a node inside a Frame keeps the copy in the same Frame', () => {
+    const s = store();
+    const frame = s.addNode({ type: 'frame', position: { x: 100, y: 100 }, width: 400, height: 300, data: { title: 'F', label: 'F' } });
+    const kid = store().addNode({ type: 'shape', parentId: frame, position: { x: 30, y: 60 }, width: 100, height: 50, data: { label: 'Kid' } });
+    store().setSelectedNodes([kid]);
+    press('d');
+    const copy = store().nodes[store().selectedNodeIds[0]];
+    expect(copy.id).not.toBe(kid);
+    expect(copy.parentId).toBe(frame);
+    expect(copy.position).toEqual({ x: 54, y: 84 });
+  });
+
+  it('duplicating a Frame nested in another Frame stays a sibling inside the outer Frame', () => {
+    const s = store();
+    const outer = s.addNode({ type: 'frame', position: { x: 0, y: 0 }, width: 900, height: 700, data: { title: 'O', label: 'O' } });
+    const inner = store().addNode({ type: 'frame', parentId: outer, position: { x: 50, y: 50 }, width: 300, height: 200, data: { title: 'I', label: 'I' } });
+    store().setSelectedNodes([inner]);
+    press('d');
+    const copy = store().nodes[store().selectedNodeIds[0]];
+    expect(copy.parentId).toBe(outer);
+  });
+
+  it('cut in a Reading Diagram / MindMap leaves the system clipboard untouched and says why', async () => {
+    const dId = store().addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+    const a = store().addDiagramInnerNode(dId, { type: 'shape', position: { x: 10, y: 10 }, width: 100, height: 50, data: { label: 'R' } }) as string;
+    store().setActiveDiagramSelection({ diagramPath: [dId], nodeIds: [a], edgeIds: [], editingItemId: null, editingInitialValue: null });
+    store().setDiagramMode(dId, 'reading');
+    store().setActiveDiagramSelection({ diagramPath: [dId], nodeIds: [a], edgeIds: [], editingItemId: null, editingInitialValue: null });
+    clip.text = 'untouched';
+    // a Reading Diagram has no inner keyboard scope; drive the menu entry point with its own scope
+    const { runClipboardAction } = await import('../src/components/workspace/nodeClipboardController.ts');
+    await runClipboardAction('cut', { scope: { kind: 'diagram', path: [dId] }, nodeId: a });
+    expect(clip.text).toBe('untouched');
+    expect(clip.writes).toBe(0);
+    expect(store().toolFeedback?.message).toMatch(/read-only/i);
+    expect(resolveDiagramByPath(store().nodes, [dId])!.doc.nodes).toHaveLength(1);
+
+    const mmId = store().addNode(createStandaloneMindMapPayload({ x: 0, y: 0 }));
+    const root = resolveMindMapByPath(store().nodes, [mmId])!.doc.mainRootId!;
+    const c = store().addMindMapChild([mmId], root, 'C')!;
+    store().setMindMapMode([mmId], 'reading');
+    store().setToolFeedback(null);
+    await runClipboardAction('cut', { scope: { kind: 'mindmap', path: [mmId] }, nodeId: c });
+    expect(clip.writes).toBe(0);
+    expect(store().toolFeedback?.message).toMatch(/read-only/i);
+  });
+
   it('ignores foreign clipboard text and the Page clipboard payload', async () => {
     seedPageObjects();
     const before = pageNodes().length;

@@ -51,6 +51,14 @@ export type CanvasPasteTarget =
   | { kind: 'page' }
   | { kind: 'diagram'; pureMermaidType?: MermaidDiagramType | null };
 
+export interface CanvasPasteOptions {
+  /**
+   * Frames that never adopt the paste. Duplicate passes the copied objects' own ids, so a duplicated Frame is a
+   * sibling of its original (or joins the Frame the original lives in) instead of becoming its child.
+   */
+  ignoreFrameIds?: string[];
+}
+
 export interface CanvasPastePlan {
   /** New objects (fresh ids). Roots first-level are in `rootIds`; descendants keep Frame-relative positions. */
   nodes: NeuroNode[];
@@ -77,6 +85,15 @@ export interface NodeClipPasteOutcome {
   skipped: SkippedType[];
 }
 
+/** The paste outcome of either plan kind. */
+export function outcomeOf(plan: {
+  rootIds: string[];
+  nodes: unknown[];
+  skipped: SkippedType[];
+}): NodeClipPasteOutcome {
+  return { nodeIds: plan.rootIds, pastedCount: plan.nodes.length, skipped: plan.skipped };
+}
+
 export interface MindMapPastePlan {
   nodes: NeuroNode[];
   edges: NeuroEdge[];
@@ -85,6 +102,9 @@ export interface MindMapPastePlan {
   skipped: SkippedType[];
 }
 
+/** Fallback Frame size when a Frame carries none (same defaults as the Frame node). */
+const DEFAULT_FRAME_W = 360;
+const DEFAULT_FRAME_H = 260;
 const DEFAULT_W = 160;
 const DEFAULT_H = 60;
 /** Gap between a parent and a pasted child when Auto Layout is off (matches addMindMapChildNode). */
@@ -311,17 +331,21 @@ function mindMapClipToCanvas(clip: NodeClipboardPayload): { nodes: NeuroNode[]; 
 const FRAME_GROWTH_PADDING = 40;
 
 /** The deepest (then top-most) expanded, visible Frame whose bounds contain `point`. */
-function findFrameAtPoint(point: Point, existing: NeuroNode[]): NeuroNode | null {
+function findFrameAtPoint(
+  point: Point,
+  existing: NeuroNode[],
+  excludeFrameIds: ReadonlySet<string>
+): NeuroNode | null {
   const byId: Record<string, NeuroNode> = {};
   for (const n of existing) byId[n.id] = n;
   let best: NeuroNode | null = null;
   let bestDepth = -1;
   let bestZ = -Infinity;
   for (const f of existing) {
-    if (f.type !== 'frame' || f.data?.collapsed || f.hidden) continue;
+    if (f.type !== 'frame' || f.data?.collapsed || f.hidden || excludeFrameIds.has(f.id)) continue;
     const abs = resolveAbsoluteNodePos(f, byId);
-    const w = f.width ?? 360;
-    const h = f.height ?? 260;
+    const w = f.width ?? DEFAULT_FRAME_W;
+    const h = f.height ?? DEFAULT_FRAME_H;
     if (point.x < abs.x || point.x > abs.x + w || point.y < abs.y || point.y > abs.y + h) continue;
     const depth = getNodeDepth(f, byId);
     const z = f.zIndex ?? 0;
@@ -338,9 +362,10 @@ function adoptRootsIntoFrameAt(
   anchor: Point,
   existing: NeuroNode[],
   roots: NeuroNode[],
-  created: NeuroNode[]
+  created: NeuroNode[],
+  excludeFrameIds: ReadonlySet<string>
 ): { nodes: NeuroNode[]; updatedExisting: NeuroNode[] } {
-  const frame = findFrameAtPoint(anchor, existing);
+  const frame = findFrameAtPoint(anchor, existing, excludeFrameIds);
   if (!frame || roots.length === 0) return { nodes: created, updatedExisting: [] };
 
   const byId: Record<string, NeuroNode> = {};
@@ -359,7 +384,7 @@ function adoptRootsIntoFrameAt(
     }
   };
 
-  let growth = { width: frame.width ?? 360, height: frame.height ?? 260 };
+  let growth = { width: frame.width ?? DEFAULT_FRAME_W, height: frame.height ?? DEFAULT_FRAME_H };
   const siblings = existing.filter((n) => n.parentId === frame.id);
   for (const root of roots) {
     root.parentId = frame.id;
@@ -377,7 +402,7 @@ function adoptRootsIntoFrameAt(
     );
     siblings.push(root);
   }
-  const grew = growth.width !== (frame.width ?? 360) || growth.height !== (frame.height ?? 260);
+  const grew = growth.width !== (frame.width ?? DEFAULT_FRAME_W) || growth.height !== (frame.height ?? DEFAULT_FRAME_H);
   return {
     nodes: created,
     updatedExisting: grew ? [{ ...frame, width: growth.width, height: growth.height }] : [],
@@ -393,7 +418,8 @@ export function planCanvasPaste(
   clip: NodeClipboardPayload,
   target: CanvasPasteTarget,
   anchor: Point,
-  existing: NeuroNode[]
+  existing: NeuroNode[],
+  options: CanvasPasteOptions = {}
 ): CanvasPastePlan {
   const source =
     clip.origin === 'mindmap'
@@ -476,7 +502,8 @@ export function planCanvasPaste(
     anchor,
     existing,
     created.filter((n) => rootIdSet.has(n.id)),
-    created
+    created,
+    new Set(options.ignoreFrameIds ?? [])
   );
   const finalNodes = adoption.nodes;
   const updatedExisting = adoption.updatedExisting;

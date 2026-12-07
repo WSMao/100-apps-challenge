@@ -52,7 +52,7 @@ import { useProjectStore } from '../../store/useProjectStore.ts';
 import { beginHistoryGesture } from '../../store/historyGesture.ts';
 import { sharedWheelGestureOwner } from '../../utils/canvasWheelViewport.ts';
 import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
-import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import { clipboardSurfaceKey, registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import { ImageCaption } from '../canvas/nodes/ImageCaption.tsx';
 import { getSvgPathFromStroke } from '../canvas/freehand/FreehandOverlay.tsx';
@@ -356,7 +356,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
   toWorldRef.current = toWorldPoint;
   useEffect(
     () =>
-      registerClipboardSurface(`diagram:${myPathKey}`, {
+      registerClipboardSurface(clipboardSurfaceKey({ kind: 'diagram', path: diagramPath }), {
         element: () => viewportRef.current,
         toWorld: (x, y) => toWorldRef.current(x, y),
       }),

@@ -310,10 +310,11 @@ function isEditableTarget(target: EventTarget | null): boolean {
 }
 
 /**
- * The legacy Diagram Focus modal keeps every Page-level shortcut suppressed, but its objects can still be
- * copied / cut / pasted / duplicated (#99). Never while typing.
+ * Node copy / paste entry of the global key handler (#99), the one place that calls `handleClipboardKey`. It is
+ * also reached from the guards that keep Page-level shortcuts suppressed behind the legacy Diagram Focus modal,
+ * whose objects can still be copied / cut / pasted / duplicated. Never while typing.
  */
-function handleLegacyFocusClipboard(
+function handleClipboardShortcut(
   state: ReturnType<typeof useProjectStore.getState>,
   e: Parameters<typeof handleClipboardKey>[1] & { target?: EventTarget | null }
 ): boolean {
@@ -562,7 +563,7 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: nested MindMap Focus targets keep Page-level shortcuts suppressed (node copy / paste still works there)
   if (state.focusedNestedDiagramTarget) {
-    return handleLegacyFocusClipboard(state, e);
+    return handleClipboardShortcut(state, e);
   }
 
   // The Diagram scope (inner selection in Editing, or Focus Mode) owns keyboard input
@@ -571,7 +572,7 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: legacy (non-document) focused Diagram: do not fire Page-level shortcuts behind it
   if (state.focusedDiagramId && !diagramScopePath) {
-    return handleLegacyFocusClipboard(state, e);
+    return handleClipboardShortcut(state, e);
   }
 
   // Guard: Do not intercept keys when user is typing in an input, textarea, or CodeMirror editor
@@ -615,7 +616,7 @@ export function handleGlobalKeyDown(e: {
 
   // Node copy / paste (#99): ⌘C / ⌘X / ⌘V / ⌘D in the scope that owns the keyboard (Page, Diagram, MindMap).
   // Reached only after the text-editing guards above, so typing in inputs / CodeMirror is never intercepted.
-  if (handleClipboardKey(state, e)) return true;
+  if (handleClipboardShortcut(state, e)) return true;
 
   // Handle active MindMap inner shortcuts (Cmd+Arrow nudge, Tab, Enter, Space, Type-to-Edit, Arrow, Delete) before Page fallbacks (#64)
   const focusPath = state.focusedMindMapId

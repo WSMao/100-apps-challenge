@@ -101,8 +101,12 @@ import {
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { subscribeMindMapTool } from '../workspace/ShortcutsHandler.tsx';
-import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
-import { CLIPBOARD_ACTIONS, runClipboardAction } from '../workspace/nodeClipboardController.ts';
+import { clipboardSurfaceKey, registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import {
+  CLIPBOARD_ACTIONS,
+  getClipboardAction,
+  runClipboardAction,
+} from '../workspace/nodeClipboardController.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
 import {
   ResizeHandles,
@@ -770,8 +774,8 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
           onClick={onPaste}
           className="w-full px-3 py-1.5 text-left flex items-center justify-between border-t border-slate-500/20 hover:bg-cyan-500/15 cursor-pointer"
         >
-          <span>Paste</span>
-          <kbd className="text-[10px] opacity-60">{CLIPBOARD_ACTIONS.find((a) => a.id === 'paste')?.shortcut}</kbd>
+          <span>{getClipboardAction('paste').label}</span>
+          <kbd className="text-[10px] opacity-60">{getClipboardAction('paste').shortcut}</kbd>
         </button>
       )}
     </div>
@@ -1172,7 +1176,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   // Node copy / paste (#99): lets paste turn the mouse position into this MindMap's world coordinates
   useEffect(
     () =>
-      registerClipboardSurface(`mindmap:${pathKey}`, {
+      registerClipboardSurface(clipboardSurfaceKey({ kind: 'mindmap', path: mindmapPath }), {
         element: () => viewportRef.current,
         toWorld: (x, y) => {
           const rect = viewportRef.current?.getBoundingClientRect();

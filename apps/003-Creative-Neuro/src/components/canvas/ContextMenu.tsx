@@ -20,6 +20,7 @@ import { spawnDiagramRelativeNode } from '../workspace/diagramInteractionScope.t
 import { buildDiagramNodeBarScope } from '../diagram/diagramBarScopes.ts';
 import {
   CLIPBOARD_ACTIONS,
+  getClipboardAction,
   runClipboardAction,
   type ClipboardActionId,
 } from '../workspace/nodeClipboardController.ts';
@@ -53,7 +54,7 @@ const EMPTY_IDS: string[] = [];
 
 /** Height (px) kept free below the menu's top edge so its last item stays inside the viewport. */
 const MENU_RESERVED_HEIGHT = 460;
-const PASTE_ACTION = CLIPBOARD_ACTIONS.find((a) => a.id === 'paste')!;
+const PASTE_ACTION = getClipboardAction('paste');
 
 export function applyContextShapeSelection(shape: ShapeType, onClose: () => void): void {
   const store = useProjectStore.getState();
