@@ -1392,7 +1392,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             }`}
           >
             <Workflow className="w-3.5 h-3.5" />
-            {primaryNode.data?.direction ?? 'Auto'}
+            {primaryNode.data?.direction ?? 'Inherit'}
           </button>
           {openMenu === 'frameLayout' && (
             <div
