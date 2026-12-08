@@ -25,6 +25,8 @@ final class ShortcutListModel: ObservableObject {
     }
     @Published var workingItem: ShortcutItem?
     @Published private(set) var pendingItem: ShortcutItem?
+    /// Row the pending item is inserted below; nil appends at the end.
+    private var pendingAnchorID: String?
     @Published private(set) var recordingPreview: String?
     @Published private(set) var scrollTarget: ScrollRequest?
     @Published private(set) var suggestionIndex: Int?
@@ -106,7 +108,7 @@ final class ShortcutListModel: ObservableObject {
 
     private var allRows: [ShortcutItem] {
         var items = savedShortcuts
-        if let pendingItem { items.append(pendingItem) }
+        if let pendingItem { items.insert(pendingItem) { $0.id == pendingAnchorID } }
         if let editingID, let workingItem, let index = items.firstIndex(where: { $0.id == editingID }) {
             items[index] = workingItem
         }
@@ -148,6 +150,7 @@ final class ShortcutListModel: ObservableObject {
     func addNew() {
         finishEditing()
         let item = ShortcutItem(title: "", keys: [], tags: [])
+        pendingAnchorID = InsertionPoint.anchorID(selected: selection, orderedIDs: allRows.map(\.id))
         pendingItem = item
         isListActive = true
         onEnterTable?()
@@ -231,7 +234,8 @@ final class ShortcutListModel: ObservableObject {
         fieldOriginal = nil
         recordingPreview = nil
         tagDraft = ""
-        if wasPending { pendingItem = nil }
+        let anchorID = wasPending ? pendingAnchorID : nil
+        if wasPending { pendingItem = nil; pendingAnchorID = nil }
         resignTextFocus()
 
         do {
@@ -242,7 +246,7 @@ final class ShortcutListModel: ObservableObject {
                 selection.remove(id)
                 if cursorID == id { cursorID = nil }
             } else if wasPending || savedShortcuts.first(where: { $0.id == id }) != item {
-                try store.saveShortcut(item, applicationID: applicationID, sheetID: sheetID)
+                try store.saveShortcut(item, applicationID: applicationID, sheetID: sheetID, insertingAfter: anchorID)
             }
         } catch {
             onError(error.localizedDescription)
@@ -598,6 +602,14 @@ final class ShortcutListModel: ObservableObject {
                 onFocusSearch()
                 return true
             }
+        }
+
+        // Cmd-N: add a row below the selection (not in the empty state, search box or while editing).
+        if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
+            guard editingField == nil, !searchFocused, !isRecordingSearchKeys, !rows.isEmpty,
+                  !(window is NSPanel), window?.attachedSheet == nil, window?.sheetParent == nil else { return false }
+            addNew()
+            return true
         }
 
         if isRecordingSearchKeys { return recordSearchKey(event) }

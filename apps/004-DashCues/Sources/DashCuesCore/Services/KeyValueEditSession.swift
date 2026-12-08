@@ -12,6 +12,8 @@ final class KeyValueEditSession: ObservableObject {
     @Published private(set) var focusColumn: Column = .key
     @Published private(set) var focusRequestToken = 0
     @Published private(set) var isNewEntry = false
+    /// For a new entry: the row it will be inserted below (nil appends at the end).
+    @Published private(set) var insertionAnchorID: String?
     @Published private(set) var validationMessage: String?
     @Published private(set) var isPromptingToLeave = false
     @Published var draftKey = "" {
@@ -77,15 +79,16 @@ final class KeyValueEditSession: ObservableObject {
     }
 
     @discardableResult
-    func beginNew(cheatsheetID: String, applicationID: String) -> String? {
+    func beginNew(cheatsheetID: String, applicationID: String, insertingAfter anchorID: String? = nil) -> String? {
         let entry = KeyValueEntry(key: "", value: "")
         guard !hasUnsavedChanges else {
             promptToLeave { [weak self] in
-                _ = self?.beginNew(cheatsheetID: cheatsheetID, applicationID: applicationID)
+                _ = self?.beginNew(cheatsheetID: cheatsheetID, applicationID: applicationID, insertingAfter: anchorID)
             }
             return nil
         }
         start(entry: entry, column: .key, isNew: true, cheatsheetID: cheatsheetID, applicationID: applicationID)
+        insertionAnchorID = anchorID
         return entry.id
     }
 
@@ -105,7 +108,12 @@ final class KeyValueEditSession: ObservableObject {
             return true
         }
         do {
-            try store.saveKeyValueEntry(entry, cheatsheetID: cheatsheetID, applicationID: applicationID)
+            try store.saveKeyValueEntry(
+                entry,
+                cheatsheetID: cheatsheetID,
+                applicationID: applicationID,
+                insertingAfter: isNewEntry ? insertionAnchorID : nil
+            )
         } catch {
             validationMessage = error.localizedDescription
             return false
@@ -169,6 +177,7 @@ final class KeyValueEditSession: ObservableObject {
     private func finish() {
         editingEntryID = nil
         isNewEntry = false
+        insertionAnchorID = nil
         validationMessage = nil
         draftKey = ""
         draftValue = ""

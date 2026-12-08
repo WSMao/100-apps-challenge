@@ -87,8 +87,14 @@ struct KeyValueTableView: View {
                                 ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                                     row(entry, widths: widths, index: index)
                                     Divider()
+                                    if showsNewRow, session.insertionAnchorID == entry.id,
+                                       let id = session.editingEntryID {
+                                        editingRow(id: id, widths: widths)
+                                        Divider()
+                                    }
                                 }
-                                if showsNewRow, let id = session.editingEntryID {
+                                if showsNewRow, let id = session.editingEntryID,
+                                   !entries.contains(where: { $0.id == session.insertionAnchorID }) {
                                     editingRow(id: id, widths: widths)
                                     Divider()
                                 }
