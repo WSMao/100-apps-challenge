@@ -365,7 +365,8 @@ final class ShortcutStore: ObservableObject {
         keyWidth: Double? = nil,
         valueWidth: Double? = nil,
         labelWidth: Double? = nil,
-        showsLabelColumn: Bool? = nil
+        showsLabelColumn: Bool? = nil,
+        sort: KeyValueSort? = nil
     ) throws {
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let columnOrder {
@@ -382,6 +383,9 @@ final class ShortcutStore: ObservableObject {
             }
             if let showsLabelColumn {
                 cheatsheet.showsLabelColumn = showsLabelColumn
+            }
+            if let sort {
+                cheatsheet.sort = sort
             }
         }
     }

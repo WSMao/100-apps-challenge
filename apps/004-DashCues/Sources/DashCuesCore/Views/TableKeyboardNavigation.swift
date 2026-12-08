@@ -188,8 +188,9 @@ final class TableKeyboardNavigation: ObservableObject {
         return nil
     }
 
+    /// The current sheet's entries in the order they are shown (grouped when Sort is 標籤).
     var entries: [KeyValueEntry] {
-        currentKeyValueCheatsheet?.entries ?? []
+        currentKeyValueCheatsheet?.displayEntries(library: application?.tags ?? []) ?? []
     }
 
     /// The columns currently shown in the table, in display order.
