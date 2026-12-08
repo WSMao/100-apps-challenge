@@ -38,6 +38,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { whenClipboardIdle } from '../workspace/systemClipboard.ts';
 import { ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 
 import {
@@ -227,6 +228,8 @@ export function CanvasContent() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       (window as any).__CREATIVE_NEURO_STORE__ = useProjectStore;
+      // Test seam (E2E): resolves once the latest async system-clipboard operation (⌘C / ⌘X / ⌘V / ⌘D) has settled
+      (window as any).__CREATIVE_NEURO_CLIPBOARD_IDLE__ = whenClipboardIdle;
     }
   }, []);
   const {
