@@ -308,19 +308,12 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             }
         )
 
-        let hostingController = NSHostingController(rootView: dashboard)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 640, height: 520),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentViewController = hostingController
-        window.makeKeyAndOrderFront(nil)
-        window.setFrame(NSRect(x: 0, y: 0, width: 640, height: 520), display: true)
-        defer { window.orderOut(nil) }
-
-        pumpRunLoop(seconds: 0.15)
+        let hosted = HostedWindow(rootView: dashboard, size: NSSize(width: 640, height: 520))
+        defer { hosted.teardown() }
+        let window = hosted.window
+        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
+        XCTAssertTrue(HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-overflow-menu") },
+                      "Dashboard must finish its first layout.")
 
         // 1. In a narrow 640pt window, 4 sheets ("快捷鍵", "Database Config", "Deployment Environments", "Prompt Templates")
         // cannot all fit in the header tab bar: overflow menu must be present and fewer than 4 tab pills visible.
@@ -350,7 +343,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         // pressing unmodified digit '4' in navigation mode must select the 4th sheet (kv3) and make its tab visible!
         window.makeFirstResponder(nil)
         sendKeyDown(to: window, keyCode: 21, characters: "4")
-        pumpRunLoop(seconds: 0.12)
+        XCTAssertTrue(HostedWindow.waitUntil { contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id == kv3 })
 
         XCTAssertEqual(
             contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id,
@@ -364,15 +357,13 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
 
         // 3. Right arrow from sidebar focuses selected tab; Down arrow enters table row 0 col 0; Tab cycles col; Cmd-C copies
         sendKeyDown(to: window, keyCode: 124, characters: "") // Right arrow: sidebar -> tabs
-        pumpRunLoop(seconds: 0.08)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
             "Right arrow from sidebar must focus the selected sheet tab"
         )
         sendKeyDown(to: window, keyCode: 125, characters: "") // Down arrow: tabs -> table (row 0, key)
-        pumpRunLoop(seconds: 0.08)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused") },
             "Down arrow from tab must select and outline the first cell in the table"
         )
 
@@ -381,35 +372,33 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         sendKeyDown(to: window, keyCode: 124, characters: "") // Right arrow -> moves to Value cell
         pumpRunLoop(seconds: 0.05)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused") },
             "Right arrow in table must switch focus to Value cell and remain in table"
         )
         sendKeyDown(to: window, keyCode: 123, characters: "") // Left arrow -> moves to Key cell
         pumpRunLoop(seconds: 0.05)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused") },
             "Left arrow in table must switch focus to Key cell and remain in table"
         )
         sendKeyDown(to: window, keyCode: 123, characters: "") // Left arrow on Key cell remains in table (Esc returns to tabs)
         pumpRunLoop(seconds: 0.05)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "key-value.cell-focused") },
             "Left arrow on Key cell must remain in table"
         )
         sendKeyDown(to: window, keyCode: 53, characters: "") // Esc -> returns to tabs
-        pumpRunLoop(seconds: 0.05)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
             "Esc in table must return focus to tab bar"
         )
         sendKeyDown(to: window, keyCode: 53, characters: "") // Esc on tabs -> returns to sidebar
-        pumpRunLoop(seconds: 0.05)
-        XCTAssertFalse(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+        XCTAssertTrue(
+            HostedWindow.waitUntil { !hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
             "Esc on tab bar must return focus to sidebar"
         )
         XCTAssertTrue(
-            window.firstResponder is NSTableView,
+            HostedWindow.waitUntil { window.firstResponder is NSTableView },
             "Esc on tab bar must focus sidebar NSTableView (active blue highlight)"
         )
 
@@ -429,20 +418,19 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
 
         // Ctrl-Tab leaves table back to tabs; Left arrow in tabs selects previous hidden sheet (kv2) and makes it visible
         sendKeyDown(to: window, keyCode: 48, characters: "\t", modifiers: .control)
-        pumpRunLoop(seconds: 0.05)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
             "Ctrl-Tab must leave table and return focus to tab bar"
         )
         sendKeyDown(to: window, keyCode: 123, characters: "") // Left arrow in tabs -> kv2
-        pumpRunLoop(seconds: 0.08)
+        XCTAssertTrue(HostedWindow.waitUntil { contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id == kv2 })
         XCTAssertEqual(contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id, kv2)
         XCTAssertTrue(
             hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.sheet-tab.key-value.\(kv2)"),
             "Selecting hidden sheet kv2 via Left arrow in tabs must make its tab visible"
         )
         sendKeyDown(to: window, keyCode: 124, characters: "") // Right arrow in tabs -> back to kv3
-        pumpRunLoop(seconds: 0.08)
+        XCTAssertTrue(HostedWindow.waitUntil { contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id == kv3 })
         XCTAssertEqual(contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id, kv3)
         sendKeyDown(to: window, keyCode: 125, characters: "") // Down arrow -> table row 0
         pumpRunLoop(seconds: 0.05)
@@ -453,7 +441,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         sendKeyDown(to: window, keyCode: 125, characters: "") // Down arrow -> row 1
         pumpRunLoop(seconds: 0.08)
         sendKeyDown(to: window, keyCode: 36, characters: "\r") // Enter -> inline edit on row 1 Value
-        pumpRunLoop(seconds: 0.12)
+        XCTAssertTrue(HostedWindow.waitUntil { editSession.isEditing })
 
         XCTAssertTrue(editSession.isEditing)
         XCTAssertEqual(editSession.editingEntryID, "e-short")
@@ -466,7 +454,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
 
         // Esc cancels inline editing and returns to table navigation mode
         sendKeyDown(to: window, keyCode: 53, characters: "\u{1b}")
-        pumpRunLoop(seconds: 0.08)
+        XCTAssertTrue(HostedWindow.waitUntil { !editSession.isEditing })
         XCTAssertFalse(editSession.isEditing)
 
         // 5. Esc from table returns to tab bar, second Esc returns to sidebar, then Down arrow in sidebar selects next app
@@ -484,7 +472,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
 
         // Press Cmd-F to open/focus sheet search bar into editing state (US 55)
         sendKeyDown(to: window, keyCode: 3, characters: "f", modifiers: .command)
-        pumpRunLoop(seconds: 0.1)
+        HostedWindow.waitUntil { findTextField(in: window.contentView, identifier: "sheet.search-input") != nil }
 
         let searchInput = try XCTUnwrap(
             findTextField(in: window.contentView, identifier: "sheet.search-input"),
@@ -498,7 +486,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         searchEditor.string = "PROMPT"
         searchInput.stringValue = "PROMPT"
         searchInput.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: searchInput))
-        pumpRunLoop(seconds: 0.1)
+        XCTAssertTrue(HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "sheet.search-jump.key-value.e-trunc") })
 
         // Verify search results grouped by section (US 57)
         XCTAssertTrue(
@@ -598,23 +586,15 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             onHotKeyChanged: { _ in }
         )
 
-        let hostingController = NSHostingController(rootView: dashboard)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 700, height: 520),
-            styleMask: [.titled, .closable, .resizable],
-            backing: .buffered,
-            defer: false
-        )
-        window.contentViewController = hostingController
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
-
-        pumpRunLoop(seconds: 0.15)
+        let hosted = HostedWindow(rootView: dashboard, size: NSSize(width: 700, height: 520))
+        defer { hosted.teardown() }
+        let window = hosted.window
+        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
 
         // 1. Press Cmd-F to focus search bar into editing state
         window.makeFirstResponder(nil)
         sendKeyDown(to: window, keyCode: 3, characters: "f", modifiers: .command)
-        pumpRunLoop(seconds: 0.1)
+        HostedWindow.waitUntil { findTextField(in: window.contentView, identifier: "sheet.search-input") != nil }
 
         let searchInput = try XCTUnwrap(findTextField(in: window.contentView, identifier: "sheet.search-input"))
 
@@ -629,7 +609,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         // 2. Type "prod" into search bar
         editor.string = "prod"
         searchInput.delegate?.controlTextDidChange?(Notification(name: NSControl.textDidChangeNotification, object: searchInput))
-        pumpRunLoop(seconds: 0.1)
+        HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "sheet.search-results") }
 
         // Verify search results appear
         XCTAssertTrue(hasAccessibilityIdentifier(in: window.contentView, identifier: "sheet.search-results"))

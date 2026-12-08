@@ -9,13 +9,13 @@ A named page of reference content belonging to one application, either a shortcu
 _Avoid_: Tab, cheatsheet, page, table
 
 **Entry**:
-A single row in a key-value Sheet, made of a key, a value, and zero or more labels.
+A single row in a key-value Sheet, made of a key, a value, and zero or more tags.
 _Avoid_: Item, row, record, pair
 
-**標籤 (label)**:
-A user-defined name attached to an Entry (or shortcut) to classify it; labels are drawn from one pool shared across the whole application. The UI always says 「標籤」, and "label" is a synonym for it.
-_Avoid_: Tag in user-facing text, category, group
+**標籤 (tag)**:
+A user-defined name attached to an Entry (or shortcut) to classify it; tags are drawn from one pool shared across the whole application. User-facing text always says 「標籤」; in code the term is `tag` (`tags`, `showsTagColumn`, `tagWidth`, ...).
+_Avoid_: Label (in code or prose), category, group
 
-**Sort**:
-Arranging a Sheet's Entries for viewing, including grouping them by 標籤, without changing the stored data.
+**Sort (排序)**:
+Arranging a Sheet's Entries for viewing, including grouping them by 標籤, without changing the stored data. The UI says 「排序」 (never the English word "Sort").
 _Avoid_: Order, filter, group by

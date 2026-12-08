@@ -75,7 +75,7 @@ struct KeyValueTableView: View {
             switch column {
             case .key: result.keyWidth = width
             case .value: result.valueWidth = width
-            case .label: result.labelWidth = width
+            case .tag: result.tagWidth = width
             }
         }
         return result
@@ -152,7 +152,7 @@ struct KeyValueTableView: View {
                     }
                 }
 
-                if layout.sort == .label && !isReadOnly {
+                if layout.sort == .tag && !isReadOnly {
                     Divider()
                     Text(KeyValueSort.reorderDisabledHint)
                         .font(.caption)
@@ -238,8 +238,8 @@ struct KeyValueTableView: View {
     /// The groups to draw; an unanchored new entry needs a 未分類 group at the end to sit in.
     private func displayGroups(_ groups: [KeyValueGroup]?) -> [KeyValueGroup]? {
         guard var groups else { return nil }
-        if showsUnanchoredNewRow, groups.last?.label != nil || groups.isEmpty {
-            groups.append(KeyValueGroup(label: nil, entries: []))
+        if showsUnanchoredNewRow, groups.last?.tag != nil || groups.isEmpty {
+            groups.append(KeyValueGroup(tag: nil, entries: []))
         }
         return groups
     }
@@ -266,7 +266,7 @@ struct KeyValueTableView: View {
                 .accessibilityIdentifier("key-value.group-title.\(group.title)")
             Divider()
             entryRows(group.entries, widths: widths)
-            if group.label == nil, showsUnanchoredNewRow, let id = session.editingEntryID {
+            if group.tag == nil, showsUnanchoredNewRow, let id = session.editingEntryID {
                 editingRow(id: id, widths: widths)
                 Divider()
             }
@@ -449,7 +449,7 @@ struct KeyValueTableView: View {
         switch column {
         case .key: entry.key
         case .value: entry.value
-        case .label: entry.labels.joined(separator: ", ")
+        case .tag: entry.tags.joined(separator: ", ")
         }
     }
 
@@ -470,11 +470,11 @@ struct KeyValueTableView: View {
         return HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 0) {
                 Group {
-                    if tableColumn == .label {
-                        if entry.labels.isEmpty {
+                    if tableColumn == .tag {
+                        if entry.tags.isEmpty {
                             Text("（無標籤）").foregroundStyle(.secondary)
                         } else {
-                            LabelChips(labels: entry.labels)
+                            TagChips(tags: entry.tags)
                                 .frame(maxHeight: isExpanded ? nil : 22, alignment: .topLeading)
                                 .clipped()
                         }
@@ -755,11 +755,11 @@ struct KeyValueTableView: View {
             )
             .padding(10)
             .frame(width: width, alignment: .leading)
-        case .label:
-            LabelEditorCell(
+        case .tag:
+            TagEditorCell(
                 session: session,
-                onFocusAcquired: { navigation?.selectedColumn = .label },
-                onTab: { backwards in moveEditFocus(from: .label, backwards: backwards) },
+                onFocusAcquired: { navigation?.selectedColumn = .tag },
+                onTab: { backwards in moveEditFocus(from: .tag, backwards: backwards) },
                 onSubmit: {
                     if session.save() {
                         NSApp.keyWindow?.makeFirstResponder(nil)
@@ -784,14 +784,14 @@ struct KeyValueTableView: View {
     }
 }
 
-/// Read-only label capsules.
-struct LabelChips: View {
-    let labels: [String]
+/// Read-only tag capsules.
+struct TagChips: View {
+    let tags: [String]
 
     var body: some View {
         FlowLayout {
-            ForEach(labels, id: \.self) { label in
-                Text(label)
+            ForEach(tags, id: \.self) { tag in
+                Text(tag)
                     .font(.caption)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 2)
@@ -801,8 +801,8 @@ struct LabelChips: View {
     }
 }
 
-/// Edits the draft labels of the row being edited: chips with remove buttons plus a picker over the app's tag library.
-private struct LabelEditorCell: View {
+/// Edits the draft tags of the row being edited: chips with remove buttons plus a picker over the app's tag library.
+private struct TagEditorCell: View {
     @ObservedObject var session: KeyValueEditSession
     let onFocusAcquired: () -> Void
     let onTab: (Bool) -> Void
@@ -813,25 +813,25 @@ private struct LabelEditorCell: View {
 
     var body: some View {
         FlowLayout(spacing: 6) {
-            ForEach(session.draftLabels, id: \.self) { label in
+            ForEach(session.draftTags, id: \.self) { tag in
                 HStack(spacing: 3) {
-                    Text(label).font(.caption)
+                    Text(tag).font(.caption)
                     Button {
-                        session.removeLabel(label)
-                        session.syncFocusColumnFromUserInteraction(.label)
+                        session.removeTag(tag)
+                        session.syncFocusColumnFromUserInteraction(.tag)
                     } label: {
                         Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
                     }
                     .buttonStyle(.borderless)
-                    .accessibilityLabel("移除標籤 \(label)")
-                    .accessibilityIdentifier("key-value.remove-label.\(label)")
+                    .accessibilityLabel("移除標籤 \(tag)")
+                    .accessibilityIdentifier("key-value.remove-tag.\(tag)")
                 }
                 .padding(.horizontal, 7)
                 .padding(.vertical, 2)
                 .background(Color.accentColor.opacity(0.14), in: Capsule())
             }
             Button {
-                session.syncFocusColumnFromUserInteraction(.label)
+                session.syncFocusColumnFromUserInteraction(.tag)
                 showsPicker = true
             } label: {
                 Image(systemName: "plus")
@@ -839,7 +839,7 @@ private struct LabelEditorCell: View {
             .buttonStyle(.borderless)
             .help("新增標籤")
             .accessibilityLabel("新增標籤")
-            .accessibilityIdentifier("key-value.add-label")
+            .accessibilityIdentifier("key-value.add-tag")
             .popover(isPresented: $showsPicker, arrowEdge: .bottom) {
                 picker
             }
@@ -847,8 +847,8 @@ private struct LabelEditorCell: View {
         .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
         .padding(4)
         .background(
-            LabelKeyCatcher(
-                wantsFocus: session.focusColumn == .label,
+            TagKeyCatcher(
+                wantsFocus: session.focusColumn == .tag,
                 focusRequestToken: session.focusRequestToken,
                 onFocusAcquired: onFocusAcquired,
                 onTab: onTab,
@@ -856,36 +856,36 @@ private struct LabelEditorCell: View {
                 onCancel: onCancel,
                 onOpenPicker: { showsPicker = true },
                 onDeleteLast: {
-                    if let last = session.draftLabels.last { session.removeLabel(last) }
+                    if let last = session.draftTags.last { session.removeTag(last) }
                 }
             )
         )
         .overlay {
             RoundedRectangle(cornerRadius: 5)
-                .stroke(session.focusColumn == .label ? Color.accentColor : Color(nsColor: .separatorColor),
-                        lineWidth: session.focusColumn == .label ? 2 : 1)
+                .stroke(session.focusColumn == .tag ? Color.accentColor : Color(nsColor: .separatorColor),
+                        lineWidth: session.focusColumn == .tag ? 2 : 1)
                 .allowsHitTesting(false)
         }
-        .accessibilityIdentifier("key-value.entry-labels")
+        .accessibilityIdentifier("key-value.entry-tags")
     }
 
     private var picker: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if session.availableLabels.isEmpty {
-                Text(session.draftLabels.isEmpty ? "App 標籤庫是空的。請先在 App 設定中新增標籤。" : "沒有其他可用的標籤。")
+            if session.availableTags.isEmpty {
+                Text(session.draftTags.isEmpty ? "App 標籤庫是空的。請先在 App 設定中新增標籤。" : "沒有其他可用的標籤。")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(8)
             } else {
-                ForEach(session.availableLabels, id: \.self) { label in
-                    Button(label) {
-                        session.addLabel(label)
-                        if session.availableLabels.isEmpty { showsPicker = false }
+                ForEach(session.availableTags, id: \.self) { tag in
+                    Button(tag) {
+                        session.addTag(tag)
+                        if session.availableTags.isEmpty { showsPicker = false }
                     }
                     .buttonStyle(.borderless)
                     .padding(.horizontal, 8)
                     .padding(.vertical, 3)
-                    .accessibilityIdentifier("key-value.pick-label.\(label)")
+                    .accessibilityIdentifier("key-value.pick-tag.\(tag)")
                 }
             }
         }
@@ -894,8 +894,8 @@ private struct LabelEditorCell: View {
     }
 }
 
-/// Invisible first responder that lets the label cell take Tab, Enter, Esc and Delete like the text fields do.
-private struct LabelKeyCatcher: NSViewRepresentable {
+/// Invisible first responder that lets the tag cell take Tab, Enter, Esc and Delete like the text fields do.
+private struct TagKeyCatcher: NSViewRepresentable {
     let wantsFocus: Bool
     let focusRequestToken: Int
     let onFocusAcquired: () -> Void
@@ -906,7 +906,7 @@ private struct LabelKeyCatcher: NSViewRepresentable {
     let onDeleteLast: () -> Void
 
     final class CatcherView: NSView {
-        var parent: LabelKeyCatcher?
+        var parent: TagKeyCatcher?
         var lastToken = -1
 
         override var acceptsFirstResponder: Bool { true }

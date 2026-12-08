@@ -5,8 +5,8 @@ import XCTest
 
 /// Sort 依標籤分組 (#108): a derived view over a Key-Value sheet; storage order never changes.
 final class KeyValueSortTests: XCTestCase {
-    private func entry(_ id: String, _ labels: [String] = []) -> KeyValueEntry {
-        KeyValueEntry(id: id, key: id, value: id, labels: labels)
+    private func entry(_ id: String, _ tags: [String] = []) -> KeyValueEntry {
+        KeyValueEntry(id: id, key: id, value: id, tags: tags)
     }
 
     @MainActor
@@ -19,7 +19,7 @@ final class KeyValueSortTests: XCTestCase {
 
     // MARK: Grouping
 
-    func testGroupsFollowLibraryOrderUseFirstLabelAndPutUnlabeledLast() {
+    func testGroupsFollowLibraryOrderUseFirstTagAndPutUntaggedLast() {
         let entries = [
             entry("a", ["Docker", "Git"]),
             entry("b"),
@@ -39,21 +39,21 @@ final class KeyValueSortTests: XCTestCase {
         XCTAssertTrue(KeyValueGrouping.groups(entries: [], library: ["A"]).isEmpty)
     }
 
-    func testLabelMatchingIgnoresCase() {
+    func testTagMatchingIgnoresCase() {
         let groups = KeyValueGrouping.groups(entries: [entry("a", ["git"])], library: ["Git"])
         XCTAssertEqual(groups.map(\.title), ["Git"])
     }
 
-    func testNewEntryLabelsInheritAnchorsFirstLabel() {
+    func testNewEntryTagsInheritAnchorsFirstTag() {
         let entries = [entry("a", ["Docker", "Git"]), entry("b")]
-        XCTAssertEqual(KeyValueGrouping.labelsForNewEntry(after: "a", in: entries), ["Docker"])
-        XCTAssertEqual(KeyValueGrouping.labelsForNewEntry(after: "b", in: entries), [])
-        XCTAssertEqual(KeyValueGrouping.labelsForNewEntry(after: nil, in: entries), [])
+        XCTAssertEqual(KeyValueGrouping.tagsForNewEntry(after: "a", in: entries), ["Docker"])
+        XCTAssertEqual(KeyValueGrouping.tagsForNewEntry(after: "b", in: entries), [])
+        XCTAssertEqual(KeyValueGrouping.tagsForNewEntry(after: nil, in: entries), [])
     }
 
     func testReorderingIsOnlyAllowedWithoutSort() {
         XCTAssertTrue(KeyValueSort.none.allowsReordering)
-        XCTAssertFalse(KeyValueSort.label.allowsReordering)
+        XCTAssertFalse(KeyValueSort.tag.allowsReordering)
         XCTAssertEqual(KeyValueSort.reorderDisabledHint, "切換為無才能排序")
     }
 
@@ -90,20 +90,20 @@ final class KeyValueSortTests: XCTestCase {
         }
         XCTAssertEqual(sort(store, one), KeyValueSort.none)
 
-        try store.updateKeyValueLayout(cheatsheetID: one, applicationID: appID, sort: .label)
-        XCTAssertEqual(sort(store, one), .label)
+        try store.updateKeyValueLayout(cheatsheetID: one, applicationID: appID, sort: .tag)
+        XCTAssertEqual(sort(store, one), .tag)
         XCTAssertEqual(sort(store, two), KeyValueSort.none)
 
-        try store.updateKeyValueLayout(cheatsheetID: one, applicationID: appID, showsLabelColumn: true)
-        XCTAssertEqual(sort(store, one), .label)
+        try store.updateKeyValueLayout(cheatsheetID: one, applicationID: appID, showsTagColumn: true)
+        XCTAssertEqual(sort(store, one), .tag)
 
-        XCTAssertEqual(sort(try ShortcutStore(storageURL: url), one), .label)
+        XCTAssertEqual(sort(try ShortcutStore(storageURL: url), one), .tag)
 
         let backup = dir.appendingPathComponent("backup.json")
         try store.exportBackup(to: backup)
         try store.updateKeyValueLayout(cheatsheetID: one, applicationID: appID, sort: KeyValueSort.none)
         try store.restoreBackup(from: backup)
-        XCTAssertEqual(sort(store, one), .label)
+        XCTAssertEqual(sort(store, one), .tag)
     }
 
     @MainActor
@@ -113,10 +113,10 @@ final class KeyValueSortTests: XCTestCase {
         let appID = try store.addApplication(name: "A", bundleIdentifier: "com.example.sort2", symbolName: "app")
         let sheetID = try store.createKeyValueCheatsheet(name: "S", applicationID: appID)
         try store.saveShortcut(ShortcutItem(title: "T", keys: ["A"], tags: ["Zed", "Alpha"]), applicationID: appID)
-        for (id, labels) in [("a", ["Alpha"]), ("b", []), ("c", ["Zed"])] {
-            try store.saveKeyValueEntry(entry(id, labels), cheatsheetID: sheetID, applicationID: appID)
+        for (id, tags) in [("a", ["Alpha"]), ("b", []), ("c", ["Zed"])] {
+            try store.saveKeyValueEntry(entry(id, tags), cheatsheetID: sheetID, applicationID: appID)
         }
-        try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, sort: .label)
+        try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, sort: .tag)
         let sheet = try XCTUnwrap(store.application(id: appID)?.keyValueCheatsheets.first)
         XCTAssertEqual(sheet.entries.map(\.id), ["a", "b", "c"])
         let library = try XCTUnwrap(store.application(id: appID)?.tags)
@@ -136,22 +136,22 @@ final class KeyValueSortTests: XCTestCase {
         let appID = try store.addApplication(name: "A", bundleIdentifier: "com.example.sort3", symbolName: "app")
         let sheetID = try store.createKeyValueCheatsheet(name: "S", applicationID: appID)
         try store.saveShortcut(ShortcutItem(title: "T", keys: ["A"], tags: ["Git", "Docker"]), applicationID: appID)
-        for (id, labels) in [("a", ["Docker"]), ("b", ["Git"]), ("c", ["Docker"])] {
-            try store.saveKeyValueEntry(entry(id, labels), cheatsheetID: sheetID, applicationID: appID)
+        for (id, tags) in [("a", ["Docker"]), ("b", ["Git"]), ("c", ["Docker"])] {
+            try store.saveKeyValueEntry(entry(id, tags), cheatsheetID: sheetID, applicationID: appID)
         }
         let session = KeyValueEditSession(store: store)
         let existing = store.application(id: appID)?.keyValueCheatsheets.first?.entries ?? []
         let newID = try XCTUnwrap(session.beginNew(
             cheatsheetID: sheetID, applicationID: appID, insertingAfter: "a",
-            initialLabels: KeyValueGrouping.labelsForNewEntry(after: "a", in: existing)
+            initialTags: KeyValueGrouping.tagsForNewEntry(after: "a", in: existing)
         ))
         session.draftKey = "new"
         XCTAssertTrue(session.save())
         let sheet = try XCTUnwrap(store.application(id: appID)?.keyValueCheatsheets.first)
-        XCTAssertEqual(sheet.entries.first { $0.id == newID }?.labels, ["Docker"])
+        XCTAssertEqual(sheet.entries.first { $0.id == newID }?.tags, ["Docker"])
         let library = try XCTUnwrap(store.application(id: appID)?.tags)
         var sorted = sheet
-        sorted.sort = .label
+        sorted.sort = .tag
         XCTAssertEqual(sorted.displayEntries(library: library).map(\.id), ["b", "a", newID, "c"])
     }
 
@@ -162,15 +162,15 @@ final class KeyValueSortTests: XCTestCase {
         let appID = try store.addApplication(name: "A", bundleIdentifier: "com.example.sort4", symbolName: "app")
         let sheetID = try store.createKeyValueCheatsheet(name: "S", applicationID: appID)
         try store.saveShortcut(ShortcutItem(title: "T", keys: ["A"], tags: ["Git", "Docker"]), applicationID: appID)
-        for (id, labels) in [("a", ["Docker"]), ("b", ["Git"]), ("c", [])] {
-            try store.saveKeyValueEntry(entry(id, labels), cheatsheetID: sheetID, applicationID: appID)
+        for (id, tags) in [("a", ["Docker"]), ("b", ["Git"]), ("c", [])] {
+            try store.saveKeyValueEntry(entry(id, tags), cheatsheetID: sheetID, applicationID: appID)
         }
         let main = TableKeyboardNavigation(store: store, applicationID: appID, editSession: nil, clipboardWriter: { _ in true })
         let pinned = TableKeyboardNavigation(store: store, applicationID: appID, editSession: nil, clipboardWriter: { _ in true })
         main.selectSheet(id: sheetID)
         pinned.selectSheet(id: sheetID)
         XCTAssertEqual(pinned.entries.map(\.id), ["a", "b", "c"])
-        try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, sort: .label)
+        try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, sort: .tag)
         XCTAssertEqual(main.entries.map(\.id), ["b", "a", "c"])
         XCTAssertEqual(pinned.entries.map(\.id), ["b", "a", "c"])
     }
@@ -190,53 +190,106 @@ final class KeyValueSortTests: XCTestCase {
         try store.setPinned(true, applicationID: appID)
         let kv = try store.createSheet(kind: .keyValue, name: "Cmds", applicationID: appID)
         try store.saveShortcut(ShortcutItem(title: "T", keys: ["A"], tags: ["Git", "Docker"]), applicationID: appID)
-        for (id, labels) in [("e1", ["Docker"]), ("e2", ["Git"]), ("e3", ["Docker"])] {
-            try store.saveKeyValueEntry(entry(id, labels), cheatsheetID: kv, applicationID: appID)
+        for (id, tags) in [("e1", ["Docker"]), ("e2", ["Git"]), ("e3", ["Docker"])] {
+            try store.saveKeyValueEntry(entry(id, tags), cheatsheetID: kv, applicationID: appID)
         }
-        try store.updateKeyValueLayout(cheatsheetID: kv, applicationID: appID, sort: .label)
+        try store.updateKeyValueLayout(cheatsheetID: kv, applicationID: appID, sort: .tag)
         contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
 
         let dashboard = DashboardView(
             store: store, contentNavigation: contentNav, editSession: editSession,
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.contentViewController = NSHostingController(rootView: dashboard)
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
-        pump(0.2)
-        sendKeyDown(to: window, keyCode: 124) // sidebar -> tabs
-        pump(0.08)
-        sendKeyDown(to: window, keyCode: 125) // tabs -> first displayed row (e2, the Git group)
-        pump(0.1)
-        sendKeyDown(to: window, keyCode: 45, characters: "n", modifiers: .command)
-        pump(0.15)
+        let hosted = HostedWindow(rootView: dashboard)
+        defer { hosted.teardown() }
+        let window = hosted.window
+        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
+        hosted.sendKeyDown(keyCode: 124) // sidebar -> tabs
+        XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("dashboard.tab-focused", in: window.contentView) })
+        hosted.sendKeyDown(keyCode: 125) // tabs -> first displayed row (e2, the Git group)
+        XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("key-value.cell-focused", in: window.contentView) })
+        hosted.sendKeyDown(keyCode: 45, characters: "n", modifiers: .command)
+        XCTAssertTrue(HostedWindow.waitUntil { editSession.isEditing })
         XCTAssertTrue(editSession.isNewEntry)
         XCTAssertEqual(editSession.insertionAnchorID, "e2")
-        XCTAssertEqual(editSession.draftLabels, ["Git"])
+        XCTAssertEqual(editSession.draftTags, ["Git"])
         editSession.draftKey = "fresh"
         XCTAssertTrue(editSession.save())
         let sheet = try XCTUnwrap(store.application(id: appID)?.keyValueCheatsheets.first { $0.id == kv })
         XCTAssertEqual(sheet.entries.map(\.key), ["e1", "e2", "fresh", "e3"])
-        XCTAssertEqual(sheet.entries.first { $0.key == "fresh" }?.labels, ["Git"])
+        XCTAssertEqual(sheet.entries.first { $0.key == "fresh" }?.tags, ["Git"])
     }
 
-    @MainActor
-    private func pump(_ seconds: TimeInterval) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    // MARK: Tag naming in stored data
+
+    func testEntryAndSheetEncodeTagKeysAndLegacyDataStillDecodes() throws {
+        let sheet = KeyValueCheatsheet(name: "S", entries: [entry("a", ["Docker"])], tagWidth: 120, showsTagColumn: true, sort: .tag)
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(sheet)) as? [String: Any])
+        XCTAssertEqual(object["tagWidth"] as? Double, 120)
+        XCTAssertEqual(object["showsTagColumn"] as? Bool, true)
+        XCTAssertNil(object["labelWidth"])
+        XCTAssertNil(object["showsLabelColumn"])
+        let entries = try XCTUnwrap(object["entries"] as? [[String: Any]])
+        XCTAssertEqual(entries.first?["tags"] as? [String], ["Docker"])
+        XCTAssertNil(entries.first?["labels"])
+
+        let legacy = Data(#"{"id":"s","name":"Old","entries":[{"id":"e","key":"k","value":"v"}]}"#.utf8)
+        let decoded = try JSONDecoder().decode(KeyValueCheatsheet.self, from: legacy)
+        XCTAssertEqual(decoded.entries.first?.tags, [])
+        XCTAssertFalse(decoded.showsTagColumn)
+        XCTAssertNil(decoded.tagWidth)
+        XCTAssertEqual(decoded.sort, .none)
     }
 
+    // MARK: One Sort menu per window
+
     @MainActor
-    private func sendKeyDown(to window: NSWindow, keyCode: UInt16, characters: String = "", modifiers: NSEvent.ModifierFlags = []) {
-        guard let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers,
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
-        ) else { return }
-        NSApp.postEvent(event, atStart: false)
-        while let queued = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true) {
-            NSApp.sendEvent(queued)
+    func testEachWindowShowsExactlyOneSortMenu() throws {
+        let (store, _, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "DashCues.SortMenu.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let contentNav = SharedContentNavigation(defaults: defaults)
+        let appID = try store.addApplication(name: "Menu", bundleIdentifier: "com.example.sortmenu", symbolName: "terminal")
+        try store.setPinned(true, applicationID: appID)
+        let kv = try store.createSheet(kind: .keyValue, name: "Cmds", applicationID: appID)
+        try store.saveKeyValueEntry(entry("e1", ["Docker"]), cheatsheetID: kv, applicationID: appID)
+        contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
+
+        // Main window.
+        let dashboard = DashboardView(
+            store: store, contentNavigation: contentNav, editSession: KeyValueEditSession(store: store),
+            onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
+        )
+        let main = HostedWindow(rootView: dashboard)
+        defer { main.teardown() }
+        XCTAssertTrue(main.waitUntilDashboardReady())
+        XCTAssertTrue(HostedWindow.waitUntil { sortMenuCount(in: main.window.contentView) >= 1 })
+        HostedWindow.drain(0.2)
+        XCTAssertEqual(sortMenuCount(in: main.window.contentView), 1,
+                       "Main window must show exactly one Sort menu.")
+
+        // Popover and pinned windows host the read-only Key-Value view.
+        let readOnly = KeyValueCheatsheetView(
+            store: store, contentNavigation: contentNav, applicationID: appID, sheetID: kv,
+            onError: { _ in }, onCopySuccess: { _ in }, clipboardWriter: { _ in true }, isReadOnly: true
+        )
+        let compact = HostedWindow(rootView: readOnly, size: NSSize(width: 520, height: 400))
+        defer { compact.teardown() }
+        XCTAssertTrue(HostedWindow.waitUntil { sortMenuCount(in: compact.window.contentView) >= 1 })
+        HostedWindow.drain(0.2)
+        XCTAssertEqual(sortMenuCount(in: compact.window.contentView), 1,
+                       "Popover / pinned window must show exactly one Sort menu.")
+    }
+
+    /// The Sort menu is a pop-up button whose selected item reads 「排序：…」.
+    @MainActor
+    private func sortMenuCount(in root: NSView?) -> Int {
+        func count(_ view: NSView) -> Int {
+            let own = (view as? NSPopUpButton)?.titleOfSelectedItem?.hasPrefix("排序") == true ? 1 : 0
+            return own + view.subviews.reduce(0) { $0 + count($1) }
         }
+        return root.map(count) ?? 0
     }
 }

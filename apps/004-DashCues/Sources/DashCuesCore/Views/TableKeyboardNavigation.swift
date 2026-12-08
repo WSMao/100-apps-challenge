@@ -455,7 +455,7 @@ final class TableKeyboardNavigation: ObservableObject {
         switch selectedColumn {
         case .key: text = entry.key
         case .value: text = entry.value
-        case .label: text = entry.labels.joined(separator: ", ")
+        case .tag: text = entry.tags.joined(separator: ", ")
         }
         let fieldName = selectedColumn.title
         let success = clipboardWriter(text)
@@ -515,9 +515,9 @@ final class TableKeyboardNavigation: ObservableObject {
             }
         }
 
-        // Cmd-N (main window only; the empty state and pinned windows do not respond)
+        // Cmd-N (main window only; an existing but empty sheet responds, "no sheet" and pinned windows do not)
         if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
-            guard !isPinnedWindow, currentKeyValueCheatsheet != nil, !entries.isEmpty,
+            guard !isPinnedWindow, currentKeyValueCheatsheet != nil,
                   !(window is NSPanel), editSession?.isEditing != true else { return false }
             return onAddRequested?() ?? false
         }

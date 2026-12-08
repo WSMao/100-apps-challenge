@@ -275,7 +275,7 @@ struct KeyValueCheatsheetView: View {
             }
 
             if showsSearchBar {
-                TextField("搜尋 Key 或 Value", text: $searchText)
+                TextField("搜尋 Key、Value 或標籤", text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .focused($searchFocused)
                     .onSubmit {
@@ -300,15 +300,15 @@ struct KeyValueCheatsheetView: View {
             Spacer()
             if !isReadOnly {
                 if let cheatsheet = selectedCheatsheet {
-                    Button { toggleLabelColumn(in: cheatsheet) } label: {
-                        Image(systemName: cheatsheet.showsLabelColumn ? "tag.fill" : "tag")
-                            .foregroundStyle(cheatsheet.showsLabelColumn ? Color.accentColor : Color.secondary)
+                    Button { toggleTagColumn(in: cheatsheet) } label: {
+                        Image(systemName: cheatsheet.showsTagColumn ? "tag.fill" : "tag")
+                            .foregroundStyle(cheatsheet.showsTagColumn ? Color.accentColor : Color.secondary)
                     }
                     .modifier(NotKeyboardFocusable())
-                    .help(cheatsheet.showsLabelColumn ? "隱藏標籤欄" : "顯示標籤欄")
+                    .help(cheatsheet.showsTagColumn ? "隱藏標籤欄" : "顯示標籤欄")
                     .accessibilityLabel("標籤欄")
-                    .accessibilityValue(cheatsheet.showsLabelColumn ? "顯示中" : "已隱藏")
-                    .accessibilityIdentifier("key-value.toggle-label-column")
+                    .accessibilityValue(cheatsheet.showsTagColumn ? "顯示中" : "已隱藏")
+                    .accessibilityIdentifier("key-value.toggle-tag-column")
                 }
                 Button { addEntry() } label: {
                     Label("新增項目", systemImage: "plus")
@@ -374,7 +374,7 @@ struct KeyValueCheatsheetView: View {
                         cheatsheetID: cheatsheet.id,
                         applicationID: applicationID,
                         entries: cheatsheet.displayEntries(library: tagLibrary),
-                        groups: cheatsheet.sort == .label
+                        groups: cheatsheet.sort == .tag
                             ? KeyValueGrouping.groups(entries: cheatsheet.entries, library: tagLibrary)
                             : nil,
                         layout: cheatsheet.layout,
@@ -421,7 +421,7 @@ struct KeyValueCheatsheetView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 8) {
-                            if cheatsheet.sort == .label {
+                            if cheatsheet.sort == .tag {
                                 ForEach(KeyValueGrouping.groups(entries: cheatsheet.entries, library: tagLibrary)) { group in
                                     VStack(alignment: .leading, spacing: 8) {
                                         Text(group.title)
@@ -461,7 +461,7 @@ struct KeyValueCheatsheetView: View {
             entry: entry,
             isReadOnly: isReadOnly,
             allowsReorder: cheatsheet.sort.allowsReordering,
-            showsLabels: cheatsheet.showsLabelColumn,
+            showsTags: cheatsheet.showsTagColumn,
             isFocused: navigation?.focusArea == .table && navigation?.selectedRowIndex == index,
             isExpanded: Binding(
                 get: { expandedEntryIDs.contains(entry.id) },
@@ -549,15 +549,15 @@ struct KeyValueCheatsheetView: View {
             selected: navigation?.selectedEntryIDs ?? [],
             orderedIDs: displayed.map(\.id)
         )
-        // Sorted by 標籤, the new entry takes the anchor's first label so it lands in that group.
-        let initialLabels = selectedCheatsheet?.sort == .label
-            ? KeyValueGrouping.labelsForNewEntry(after: anchorID, in: displayed)
+        // Sorted by 標籤, the new entry takes the anchor's first tag so it lands in that group.
+        let initialTags = selectedCheatsheet?.sort == .tag
+            ? KeyValueGrouping.tagsForNewEntry(after: anchorID, in: displayed)
             : []
         guard let newID = editSession?.beginNew(
             cheatsheetID: selectedCheatsheetID,
             applicationID: applicationID,
             insertingAfter: anchorID,
-            initialLabels: initialLabels
+            initialTags: initialTags
         ) else { return false }
         navigation?.focusArea = .table
         pendingScrollEntryID = newID
@@ -625,20 +625,20 @@ struct KeyValueCheatsheetView: View {
                 columnOrder: layout.columnOrder,
                 keyWidth: layout.keyWidth,
                 valueWidth: layout.valueWidth,
-                labelWidth: layout.labelWidth,
-                showsLabelColumn: layout.showsLabelColumn
+                tagWidth: layout.tagWidth,
+                showsTagColumn: layout.showsTagColumn
             )
         }
     }
 
-    private func toggleLabelColumn(in cheatsheet: KeyValueCheatsheet) {
-        let turningOff = cheatsheet.showsLabelColumn
-        if turningOff, navigation?.selectedColumn == .label { navigation?.selectedColumn = .key }
+    private func toggleTagColumn(in cheatsheet: KeyValueCheatsheet) {
+        let turningOff = cheatsheet.showsTagColumn
+        if turningOff, navigation?.selectedColumn == .tag { navigation?.selectedColumn = .key }
         performStoreAction {
             try store.updateKeyValueLayout(
                 cheatsheetID: cheatsheet.id,
                 applicationID: applicationID,
-                showsLabelColumn: !turningOff
+                showsTagColumn: !turningOff
             )
         }
     }
@@ -686,7 +686,7 @@ private struct KeyValueEntryRow: View {
     let entry: KeyValueEntry
     let isReadOnly: Bool
     var allowsReorder = true
-    var showsLabels = false
+    var showsTags = false
     var isFocused = false
     @Binding var isExpanded: Bool
     let onEdit: () -> Void
@@ -733,11 +733,11 @@ private struct KeyValueEntryRow: View {
                 }
             }
 
-            if showsLabels, !entry.labels.isEmpty {
-                LabelChips(labels: entry.labels)
+            if showsTags, !entry.tags.isEmpty {
+                TagChips(tags: entry.tags)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(entry.labels.joined(separator: ", "))
-                    .accessibilityIdentifier("key-value.entry-labels-text.\(entry.id)")
+                    .accessibilityLabel(entry.tags.joined(separator: ", "))
+                    .accessibilityIdentifier("key-value.entry-tags-text.\(entry.id)")
             }
 
             if isExpanded {

@@ -41,15 +41,15 @@ enum CrossSheetSearchSelfTest {
         try check(shortcutModel.sheetName(for: shortcutModel.rows[0].id) != nil, "Shortcut search must provide source sheet name.")
         try check(Set(shortcutModel.rows.compactMap { shortcutModel.sheetName(for: $0.id) }) == ["快捷鍵", "Shortcuts 2"], "Shortcut search results must identify source sheet names.")
 
-        // 2b. Label names are searchable across all KV sheets (case-insensitive), and results stay isolated per app
-        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-1", value: "x", labels: ["Zebra"]), cheatsheetID: aKV1, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-2", value: "y", labels: ["zebra-crossing"]), cheatsheetID: aKV2, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-b", value: "z", labels: ["Zebra"]), cheatsheetID: bKV, applicationID: appBID)
-        let labelResults = store.searchKeyValueEntries("ZEBRA", applicationID: appAID)
-        try check(Set(labelResults.map(\.entry.key)) == ["plain-1", "plain-2"], "KV search must match label names across sheets within the app.")
+        // 2b. Tag names are searchable across all KV sheets (case-insensitive), and results stay isolated per app
+        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-1", value: "x", tags: ["Zebra"]), cheatsheetID: aKV1, applicationID: appAID)
+        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-2", value: "y", tags: ["zebra-crossing"]), cheatsheetID: aKV2, applicationID: appAID)
+        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-b", value: "z", tags: ["Zebra"]), cheatsheetID: bKV, applicationID: appBID)
+        let tagResults = store.searchKeyValueEntries("ZEBRA", applicationID: appAID)
+        try check(Set(tagResults.map(\.entry.key)) == ["plain-1", "plain-2"], "KV search must match tag names across sheets within the app.")
         let appA = try unwrap(store.application(id: appAID))
         let sections = store.searchAllSheets(query: "zebra", in: appA)
-        try check(Set(sections.flatMap { $0.keyValueEntries.map(\.1.key) }) == ["plain-1", "plain-2"], "Cross-sheet search must match label names.")
+        try check(Set(sections.flatMap { $0.keyValueEntries.map(\.1.key) }) == ["plain-1", "plain-2"], "Cross-sheet search must match tag names.")
 
         // 3. Jumping without forcing expansion
         let jumpTarget = kvResults[0]
