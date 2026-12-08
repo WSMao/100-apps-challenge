@@ -228,7 +228,7 @@ describe('selected Shape + paste', () => {
     expect(store().nodes[store().selectedNodeIds[0]].data.label).toBe('Alpha');
   });
 
-  it('external plain text with a Shape selected does not touch the node-clipboard handler or the Shape', async () => {
+  it('external plain text with a Shape selected replaces that Shape text (no new node)', async () => {
     const a = store().addNode({ type: 'shape', position: { x: 10, y: 10 }, width: 100, height: 50, data: { label: 'Alpha' } });
     store().setSelectedNodes([a]);
     clip.text = 'from another app';
@@ -236,7 +236,7 @@ describe('selected Shape + paste', () => {
     press('v');
     await whenClipboardIdle();
     expect(pageNodes().length).toBe(before);
-    expect(store().nodes[a].data.label).toBe('Alpha');
+    expect(store().nodes[a].data.label).toBe('from another app');
   });
 });
 

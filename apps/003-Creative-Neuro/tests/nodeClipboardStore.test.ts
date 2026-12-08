@@ -366,14 +366,12 @@ describe('Page: copy / paste / cut / duplicate', () => {
     expect(store().toolFeedback?.message).toMatch(/read-only/i);
   });
 
-  it('ignores foreign clipboard text and the Page clipboard payload', async () => {
+  it('ignores the Page clipboard payload (foreign plain text is pasted as a Text node since #100)', async () => {
     seedPageObjects();
     const before = pageNodes().length;
-    for (const text of ['just some text', JSON.stringify({ kind: 'creative-neuro/page', version: 1, page: {}, nodes: {}, edges: {} })]) {
-      clip.text = text;
-      press('v');
-      await whenClipboardIdle();
-    }
+    clip.text = JSON.stringify({ kind: 'creative-neuro/page', version: 1, page: {}, nodes: {}, edges: {} });
+    press('v');
+    await whenClipboardIdle();
     expect(pageNodes().length).toBe(before);
   });
 
