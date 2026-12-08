@@ -518,13 +518,13 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
         }
     }
 
-    mutating func saveShortcut(_ shortcut: ShortcutItem, sheetID: String? = nil) {
+    mutating func saveShortcut(_ shortcut: ShortcutItem, sheetID: String? = nil, insertingAfter anchorID: String? = nil) {
         if let sheetID, let index = sheets.firstIndex(where: { $0.id == sheetID && $0.kind == .shortcuts }) {
             guard case .shortcuts(var sheet) = sheets[index] else { return }
             if let itemIndex = sheet.shortcuts.firstIndex(where: { $0.id == shortcut.id }) {
                 sheet.shortcuts[itemIndex] = shortcut
             } else {
-                sheet.shortcuts.append(shortcut)
+                sheet.shortcuts.insert(shortcut) { $0.id == anchorID }
             }
             sheets[index] = .shortcuts(sheet)
             return
@@ -544,7 +544,7 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
 
         if let index = sheets.firstIndex(where: { $0.kind == .shortcuts }) {
             guard case .shortcuts(var sheet) = sheets[index] else { return }
-            sheet.shortcuts.append(shortcut)
+            sheet.shortcuts.insert(shortcut) { $0.id == anchorID }
             sheets[index] = .shortcuts(sheet)
             return
         }
@@ -669,6 +669,25 @@ enum ShortcutStoreError: LocalizedError {
             "找不到指定的工作表。"
         case .invalidKeyValueEntry:
             "Key 與 Value 不可同時空白。"
+        }
+    }
+}
+
+/// Where a newly added row goes: below the lowest selected row, or at the end when nothing is selected.
+enum InsertionPoint {
+    /// The ID of the row to insert after, or nil to append at the end.
+    static func anchorID(selected: Set<String>, orderedIDs: [String]) -> String? {
+        orderedIDs.last { selected.contains($0) }
+    }
+}
+
+extension Array {
+    /// Inserts `element` right after the first element matching `isAnchor`, or appends it when none matches.
+    mutating func insert(_ element: Element, after isAnchor: (Element) -> Bool) {
+        if let index = firstIndex(where: isAnchor) {
+            insert(element, at: index + 1)
+        } else {
+            append(element)
         }
     }
 }

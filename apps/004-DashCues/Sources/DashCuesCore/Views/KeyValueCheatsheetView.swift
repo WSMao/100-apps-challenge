@@ -100,6 +100,7 @@ struct KeyValueCheatsheetView: View {
             Color.clear.accessibilityIdentifier(isReadOnly ? "key-value.read-only" : "key-value.management")
         }
         .onAppear {
+            installAddShortcut()
             historySession = SearchHistorySession(applicationID: applicationID, recentStore: activeRecentSearchStore)
             selectFirstCheatsheetIfNeeded()
             followPendingJump()
@@ -166,6 +167,7 @@ struct KeyValueCheatsheetView: View {
             onSearchFocusChanged(focused)
         }
         .onDisappear {
+            if !isReadOnly { navigation?.onAddRequested = nil }
             if let searchKeyMonitor {
                 NSEvent.removeMonitor(searchKeyMonitor)
                 self.searchKeyMonitor = nil
@@ -285,7 +287,7 @@ struct KeyValueCheatsheetView: View {
 
             Spacer()
             if !isReadOnly {
-                Button(action: addEntry) {
+                Button { addEntry() } label: {
                     Label("新增項目", systemImage: "plus")
                 }
                 .disabled(selectedCheatsheet == nil)
@@ -384,7 +386,7 @@ struct KeyValueCheatsheetView: View {
                     Text(isReadOnly ? "此清單尚無參考項目。" : "新增 Key 與 Value 來建立第一個參考項目。")
                         .foregroundStyle(.secondary)
                     if !isReadOnly {
-                        Button("新增項目", action: addEntry)
+                        Button("新增項目") { addEntry() }
                             .accessibilityIdentifier("key-value.add-first-entry")
                     }
                 }
@@ -483,12 +485,27 @@ struct KeyValueCheatsheetView: View {
         }
     }
 
-    private func addEntry() {
-        guard let selectedCheatsheetID else { return }
-        if let newID = editSession?.beginNew(cheatsheetID: selectedCheatsheetID, applicationID: applicationID) {
-            navigation?.focusArea = .table
-            pendingScrollEntryID = newID
-        }
+    /// Routes Cmd-N from the main window's table navigation to the same add action as the toolbar button.
+    private func installAddShortcut() {
+        guard !isReadOnly, let navigation else { return }
+        navigation.onAddRequested = { addEntry() }
+    }
+
+    @discardableResult
+    private func addEntry() -> Bool {
+        guard let selectedCheatsheetID else { return false }
+        let anchorID = InsertionPoint.anchorID(
+            selected: navigation?.selectedEntryIDs ?? [],
+            orderedIDs: selectedCheatsheet?.entries.map(\.id) ?? []
+        )
+        guard let newID = editSession?.beginNew(
+            cheatsheetID: selectedCheatsheetID,
+            applicationID: applicationID,
+            insertingAfter: anchorID
+        ) else { return false }
+        navigation?.focusArea = .table
+        pendingScrollEntryID = newID
+        return true
     }
 
     private func leaveEditing(_ proceed: @escaping () -> Void) {

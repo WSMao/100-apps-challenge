@@ -244,7 +244,7 @@ final class ShortcutStore: ObservableObject {
         return result
     }
 
-    func saveShortcut(_ shortcut: ShortcutItem, applicationID: String, sheetID: String? = nil) throws {
+    func saveShortcut(_ shortcut: ShortcutItem, applicationID: String, sheetID: String? = nil, insertingAfter anchorID: String? = nil) throws {
         guard !shortcut.isBlank,
               shortcut.keys.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw ShortcutStoreError.invalidShortcut
@@ -252,7 +252,7 @@ final class ShortcutStore: ObservableObject {
         try updateApplication(applicationID) { app in
             var shortcut = shortcut
             shortcut.tags = app.canonicalTags(shortcut.tags)
-            app.saveShortcut(shortcut, sheetID: sheetID)
+            app.saveShortcut(shortcut, sheetID: sheetID, insertingAfter: anchorID)
             app.syncTags()
         }
     }
@@ -319,14 +319,15 @@ final class ShortcutStore: ObservableObject {
     func saveKeyValueEntry(
         _ entry: KeyValueEntry,
         cheatsheetID: String,
-        applicationID: String
+        applicationID: String,
+        insertingAfter anchorID: String? = nil
     ) throws {
         guard !entry.isBlank else { throw ShortcutStoreError.invalidKeyValueEntry }
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let index = cheatsheet.entries.firstIndex(where: { $0.id == entry.id }) {
                 cheatsheet.entries[index] = entry
             } else {
-                cheatsheet.entries.append(entry)
+                cheatsheet.entries.insert(entry) { $0.id == anchorID }
             }
         }
     }

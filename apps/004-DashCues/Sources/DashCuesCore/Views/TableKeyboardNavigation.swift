@@ -138,6 +138,8 @@ final class TableKeyboardNavigation: ObservableObject {
     @Published var selectedEntryIDs = Set<String>()
     @Published var anchorRowIndex: Int?
     var onDeleteRequested: (() -> Void)?
+    /// Cmd-N: returns true when a new row was started.
+    var onAddRequested: (() -> Bool)?
     var onMoveFocusToShortcuts: (() -> Bool)?
     var onLeaveShortcuts: (() -> Void)?
     var onFocusSearch: (() -> Void)?
@@ -503,6 +505,13 @@ final class TableKeyboardNavigation: ObservableObject {
                 onFocusSearch()
                 return true
             }
+        }
+
+        // Cmd-N (main window only; the empty state and pinned windows do not respond)
+        if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
+            guard !isPinnedWindow, currentKeyValueCheatsheet != nil, !entries.isEmpty,
+                  !(window is NSPanel), editSession?.isEditing != true else { return false }
+            return onAddRequested?() ?? false
         }
 
         // Cmd-C
