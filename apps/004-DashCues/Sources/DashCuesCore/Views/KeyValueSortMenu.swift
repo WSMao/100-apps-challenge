@@ -14,7 +14,7 @@ struct KeyValueSortMenu: View {
     }
 
     var body: some View {
-        Picker("Sort", selection: Binding(
+        Picker("排序", selection: Binding(
             get: { sort },
             set: { newSort in
                 do {
@@ -25,14 +25,14 @@ struct KeyValueSortMenu: View {
             }
         )) {
             ForEach(KeyValueSort.allCases, id: \.self) { option in
-                Text("Sort：\(option.title)").tag(option)
+                Text("排序：\(option.title)").tag(option)
             }
         }
         .labelsHidden()
         .pickerStyle(.menu)
         .fixedSize()
         .help("排序方式")
-        .accessibilityLabel("Sort")
+        .accessibilityLabel("排序")
         .accessibilityValue(sort.title)
         .accessibilityIdentifier("key-value.sort")
     }

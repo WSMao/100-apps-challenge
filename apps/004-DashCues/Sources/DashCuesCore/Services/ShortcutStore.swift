@@ -69,7 +69,7 @@ final class ShortcutStore: ObservableObject {
             cheatsheet.entries.compactMap { entry in
                 guard entry.key.localizedCaseInsensitiveContains(query)
                         || entry.value.localizedCaseInsensitiveContains(query)
-                        || entry.labels.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+                        || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(query) })
                 else {
                     return nil
                 }
@@ -94,7 +94,7 @@ final class ShortcutStore: ObservableObject {
                 let matches = cheatsheet.entries.filter { entry in
                     entry.key.localizedCaseInsensitiveContains(trimmed)
                         || entry.value.localizedCaseInsensitiveContains(trimmed)
-                        || entry.labels.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
+                        || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
                 }
                 if !matches.isEmpty {
                     sections.append(
@@ -327,7 +327,7 @@ final class ShortcutStore: ObservableObject {
         guard !entry.isBlank else { throw ShortcutStoreError.invalidKeyValueEntry }
         guard let app = application(id: applicationID) else { throw ShortcutStoreError.applicationNotFound }
         var entry = entry
-        entry.labels = app.canonicalTags(entry.labels)
+        entry.tags = app.canonicalTags(entry.tags)
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let index = cheatsheet.entries.firstIndex(where: { $0.id == entry.id }) {
                 cheatsheet.entries[index] = entry
@@ -366,8 +366,8 @@ final class ShortcutStore: ObservableObject {
         columnOrder: [KeyValueColumn]? = nil,
         keyWidth: Double? = nil,
         valueWidth: Double? = nil,
-        labelWidth: Double? = nil,
-        showsLabelColumn: Bool? = nil,
+        tagWidth: Double? = nil,
+        showsTagColumn: Bool? = nil,
         sort: KeyValueSort? = nil
     ) throws {
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
@@ -380,11 +380,11 @@ final class ShortcutStore: ObservableObject {
             if let valueWidth {
                 cheatsheet.valueWidth = valueWidth
             }
-            if let labelWidth {
-                cheatsheet.labelWidth = labelWidth
+            if let tagWidth {
+                cheatsheet.tagWidth = tagWidth
             }
-            if let showsLabelColumn {
-                cheatsheet.showsLabelColumn = showsLabelColumn
+            if let showsTagColumn {
+                cheatsheet.showsTagColumn = showsTagColumn
             }
             if let sort {
                 cheatsheet.sort = sort

@@ -604,9 +604,9 @@ final class ShortcutListModel: ObservableObject {
             }
         }
 
-        // Cmd-N: add a row below the selection (not in the empty state, search box or while editing).
+        // Cmd-N: add a row below the selection (works on an empty sheet; not without an application, in the search box or while editing).
         if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
-            guard editingField == nil, !searchFocused, !isRecordingSearchKeys, !rows.isEmpty,
+            guard editingField == nil, !searchFocused, !isRecordingSearchKeys, store.application(id: applicationID) != nil,
                   !(window is NSPanel), window?.attachedSheet == nil, window?.sheetParent == nil else { return false }
             addNew()
             return true

@@ -102,8 +102,15 @@ final class CmdNInsertTests: XCTestCase {
         let sheetID = try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.kind == .shortcuts }?.id)
         let model = ShortcutListModel(store: store, applicationID: appID, sheetID: sheetID)
 
-        XCTAssertFalse(model.consumes(keyDown: cmdN()), "Empty state does not respond to Cmd+N.")
+        XCTAssertTrue(model.consumes(keyDown: cmdN()), "An existing but empty sheet accepts Cmd+N.")
+        let emptyPendingID = try XCTUnwrap(model.pendingItem?.id)
+        XCTAssertEqual(model.rows.map(\.id), [emptyPendingID])
+        model.finishEditing()
         XCTAssertNil(model.pendingItem)
+
+        let missing = ShortcutListModel(store: store, applicationID: "no-such-app", sheetID: nil)
+        XCTAssertFalse(missing.consumes(keyDown: cmdN()), "No application/sheet at all ignores Cmd+N.")
+        XCTAssertNil(missing.pendingItem)
 
         try store.saveShortcut(ShortcutItem(id: "s1", title: "one", keys: ["⌘", "K"], tags: []), applicationID: appID, sheetID: sheetID)
         model.click("s1", field: nil, modifiers: [])
@@ -119,7 +126,7 @@ final class CmdNInsertTests: XCTestCase {
     // MARK: Table navigation (Key-Value)
 
     @MainActor
-    func testTableNavCmdNTriggersAddOnlyForMainWindowWithEntries() throws {
+    func testTableNavCmdNTriggersAddForMainWindowIncludingEmptySheet() throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
         let appID = try store.addApplication(name: "K", bundleIdentifier: "com.example.k", symbolName: "app")
@@ -130,8 +137,15 @@ final class CmdNInsertTests: XCTestCase {
         var calls = 0
         nav.onAddRequested = { calls += 1; return true }
 
-        XCTAssertFalse(nav.consumes(keyDown: cmdN()), "Empty state ignores Cmd+N.")
-        XCTAssertEqual(calls, 0)
+        XCTAssertTrue(nav.consumes(keyDown: cmdN()), "An existing but empty sheet accepts Cmd+N.")
+        XCTAssertEqual(calls, 1)
+
+        let noSheetNav = TableKeyboardNavigation(store: store, applicationID: "no-such-app", editSession: session, clipboardWriter: { _ in true })
+        var noSheetCalls = 0
+        noSheetNav.onAddRequested = { noSheetCalls += 1; return true }
+        XCTAssertFalse(noSheetNav.consumes(keyDown: cmdN()), "No sheet at all ignores Cmd+N.")
+        XCTAssertEqual(noSheetCalls, 0)
+        calls = 0
 
         try store.saveKeyValueEntry(KeyValueEntry(id: "a", key: "a", value: "a"), cheatsheetID: sheetID, applicationID: appID)
         XCTAssertTrue(nav.consumes(keyDown: cmdN()))
@@ -171,20 +185,19 @@ final class CmdNInsertTests: XCTestCase {
             store: store, contentNavigation: contentNav, editSession: editSession,
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
-                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
-        window.contentViewController = NSHostingController(rootView: dashboard)
-        window.makeKeyAndOrderFront(nil)
-        defer { window.orderOut(nil) }
-        pump(0.2)
+        let hosted = HostedWindow(rootView: dashboard)
+        defer { hosted.teardown() }
+        let window = hosted.window
+        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
 
         // Populated sheet: select first row via keyboard, then Cmd+N inserts below it.
-        sendKeyDown(to: window, keyCode: 124, characters: "") // sidebar -> tabs
-        pump(0.08)
-        sendKeyDown(to: window, keyCode: 125, characters: "") // tabs -> first row
-        pump(0.1)
-        sendKeyDown(to: window, keyCode: 45, characters: "n", modifiers: .command)
-        pump(0.15)
+        // Each step waits for the UI state it produces instead of sleeping a fixed time.
+        hosted.sendKeyDown(keyCode: 124) // sidebar -> tabs
+        XCTAssertTrue(HostedWindow.waitUntil { Self.hasIdentifier("dashboard.tab-focused", in: window.contentView) })
+        hosted.sendKeyDown(keyCode: 125) // tabs -> first row
+        XCTAssertTrue(HostedWindow.waitUntil { Self.hasIdentifier("key-value.cell-focused", in: window.contentView) })
+        hosted.sendKeyDown(keyCode: 45, characters: "n", modifiers: .command)
+        XCTAssertTrue(HostedWindow.waitUntil { editSession.isEditing })
         XCTAssertTrue(editSession.isEditing)
         XCTAssertTrue(editSession.isNewEntry)
         XCTAssertEqual(editSession.insertionAnchorID, "e1")
@@ -196,20 +209,9 @@ final class CmdNInsertTests: XCTestCase {
     }
 
     @MainActor
-    private func pump(_ seconds: TimeInterval) {
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-    }
-
-    @MainActor
-    private func sendKeyDown(to window: NSWindow, keyCode: UInt16, characters: String, modifiers: NSEvent.ModifierFlags = []) {
-        guard let event = NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: modifiers,
-            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
-        ) else { return }
-        NSApp.postEvent(event, atStart: false)
-        while let queued = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true) {
-            NSApp.sendEvent(queued)
-        }
+    static func hasIdentifier(_ identifier: String, in root: NSView?) -> Bool {
+        guard let root else { return false }
+        if root.accessibilityIdentifier() == identifier { return true }
+        return root.subviews.contains { hasIdentifier(identifier, in: $0) }
     }
 }

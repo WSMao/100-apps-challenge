@@ -31,17 +31,17 @@ struct KeyValueEntry: Codable, Identifiable, Equatable {
     var key: String
     var value: String
     /// 標籤 drawn from the app's tag library; the first one is used later for sorting.
-    var labels: [String]
+    var tags: [String]
 
-    init(id: String = UUID().uuidString, key: String, value: String, labels: [String] = []) {
+    init(id: String = UUID().uuidString, key: String, value: String, tags: [String] = []) {
         self.id = id
         self.key = key
         self.value = value
-        self.labels = TagList.normalized(labels)
+        self.tags = TagList.normalized(tags)
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, key, value, labels
+        case id, key, value, tags
     }
 
     init(from decoder: Decoder) throws {
@@ -49,7 +49,7 @@ struct KeyValueEntry: Codable, Identifiable, Equatable {
         id = try container.decode(String.self, forKey: .id)
         key = try container.decode(String.self, forKey: .key)
         value = try container.decode(String.self, forKey: .value)
-        labels = TagList.normalized(try container.decodeIfPresent([String].self, forKey: .labels) ?? [])
+        tags = TagList.normalized(try container.decodeIfPresent([String].self, forKey: .tags) ?? [])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -57,7 +57,7 @@ struct KeyValueEntry: Codable, Identifiable, Equatable {
         try container.encode(id, forKey: .id)
         try container.encode(key, forKey: .key)
         try container.encode(value, forKey: .value)
-        try container.encode(labels, forKey: .labels)
+        try container.encode(tags, forKey: .tags)
     }
 
     var isBlank: Bool {
@@ -69,13 +69,13 @@ struct KeyValueEntry: Codable, Identifiable, Equatable {
 enum KeyValueColumn: String, Codable, Equatable, CaseIterable {
     case key
     case value
-    case label
+    case tag
 
     var title: String {
         switch self {
         case .key: "Key"
         case .value: "Value"
-        case .label: "標籤"
+        case .tag: "標籤"
         }
     }
 }
@@ -83,12 +83,12 @@ enum KeyValueColumn: String, Codable, Equatable, CaseIterable {
 /// How a Key-Value sheet's entries are arranged for viewing; never changes the stored order.
 enum KeyValueSort: String, Codable, Equatable, CaseIterable {
     case none
-    case label
+    case tag
 
     var title: String {
         switch self {
         case .none: "無"
-        case .label: "標籤"
+        case .tag: "標籤"
         }
     }
 
@@ -98,26 +98,26 @@ enum KeyValueSort: String, Codable, Equatable, CaseIterable {
     static let reorderDisabledHint = "切換為無才能排序"
 }
 
-/// One 標籤 group of a sorted Key-Value sheet; `label` is nil for entries without any label.
+/// One 標籤 group of a sorted Key-Value sheet; `tag` is nil for entries without any tag.
 struct KeyValueGroup: Identifiable, Equatable {
     static let unclassifiedTitle = "未分類"
 
-    let label: String?
+    let tag: String?
     var entries: [KeyValueEntry]
 
-    var id: String { label.map { "label:\($0)" } ?? "unclassified" }
-    var title: String { label ?? Self.unclassifiedTitle }
+    var id: String { tag.map { "tag:\($0)" } ?? "unclassified" }
+    var title: String { tag ?? Self.unclassifiedTitle }
 }
 
 enum KeyValueGrouping {
-    /// Groups entries by their first label in the order of the app's tag library; entries without
-    /// a label go to a final 「未分類」 group. Empty groups are omitted.
+    /// Groups entries by their first tag in the order of the app's tag library; entries without
+    /// a tag go to a final 「未分類」 group. Empty groups are omitted.
     static func groups(entries: [KeyValueEntry], library: [String]) -> [KeyValueGroup] {
         var order = library
         var buckets: [String: [KeyValueEntry]] = [:]
         var unclassified: [KeyValueEntry] = []
         for entry in entries {
-            guard let first = entry.labels.first else {
+            guard let first = entry.tags.first else {
                 unclassified.append(entry)
                 continue
             }
@@ -127,15 +127,15 @@ enum KeyValueGrouping {
         }
         var result = order.compactMap { name -> KeyValueGroup? in
             guard let bucket = buckets[TagList.key(name)] else { return nil }
-            return KeyValueGroup(label: name, entries: bucket)
+            return KeyValueGroup(tag: name, entries: bucket)
         }
-        if !unclassified.isEmpty { result.append(KeyValueGroup(label: nil, entries: unclassified)) }
+        if !unclassified.isEmpty { result.append(KeyValueGroup(tag: nil, entries: unclassified)) }
         return result
     }
 
-    /// The label a new entry inserted below `anchorID` takes so it lands in the anchor's group.
-    static func labelsForNewEntry(after anchorID: String?, in entries: [KeyValueEntry]) -> [String] {
-        guard let anchorID, let first = entries.first(where: { $0.id == anchorID })?.labels.first else { return [] }
+    /// The tag a new entry inserted below `anchorID` takes so it lands in the anchor's group.
+    static func tagsForNewEntry(after anchorID: String?, in entries: [KeyValueEntry]) -> [String] {
+        guard let anchorID, let first = entries.first(where: { $0.id == anchorID })?.tags.first else { return [] }
         return [first]
     }
 }
@@ -147,9 +147,9 @@ struct KeyValueTableLayout: Codable, Equatable {
     var columnOrder: [KeyValueColumn]
     var keyWidth: Double?
     var valueWidth: Double?
-    var labelWidth: Double?
+    var tagWidth: Double?
     /// Whether the 標籤 column is shown; stored per Key-Value sheet, off by default.
-    var showsLabelColumn: Bool
+    var showsTagColumn: Bool
     /// How entries are arranged for viewing; stored per Key-Value sheet, 無 by default.
     var sort: KeyValueSort
 
@@ -157,16 +157,16 @@ struct KeyValueTableLayout: Codable, Equatable {
         columnOrder: [KeyValueColumn] = defaultOrder,
         keyWidth: Double? = nil,
         valueWidth: Double? = nil,
-        showsLabelColumn: Bool = false,
-        labelWidth: Double? = nil,
+        showsTagColumn: Bool = false,
+        tagWidth: Double? = nil,
         sort: KeyValueSort = .none
     ) {
         self.sort = sort
         self.columnOrder = Self.normalized(columnOrder)
         self.keyWidth = keyWidth
         self.valueWidth = valueWidth
-        self.labelWidth = labelWidth
-        self.showsLabelColumn = showsLabelColumn
+        self.tagWidth = tagWidth
+        self.showsTagColumn = showsTagColumn
     }
 
     /// Key and Value are always present; 標籤 stays wherever it was placed and is otherwise left out.
@@ -183,19 +183,19 @@ struct KeyValueTableLayout: Codable, Equatable {
 
     /// Every column in display order; 標籤 follows the others until it has been placed.
     var displayOrder: [KeyValueColumn] {
-        columnOrder.contains(.label) ? columnOrder : columnOrder + [.label]
+        columnOrder.contains(.tag) ? columnOrder : columnOrder + [.tag]
     }
 
     /// The columns currently shown, in display order.
     var visibleColumns: [KeyValueColumn] {
-        displayOrder.filter { $0 != .label || showsLabelColumn }
+        displayOrder.filter { $0 != .tag || showsTagColumn }
     }
 
     func width(of column: KeyValueColumn) -> Double? {
         switch column {
         case .key: keyWidth
         case .value: valueWidth
-        case .label: labelWidth
+        case .tag: tagWidth
         }
     }
 
@@ -207,7 +207,7 @@ struct KeyValueTableLayout: Codable, Equatable {
         }
         order.remove(at: from)
         order.insert(column, at: to)
-        return columnOrder.contains(.label) || showsLabelColumn ? order : order.filter { $0 != .label }
+        return columnOrder.contains(.tag) || showsTagColumn ? order : order.filter { $0 != .tag }
     }
 
     /// Resolved width of every visible column. Columns without a stored width share what the
@@ -231,7 +231,7 @@ struct KeyValueTableLayout: Codable, Equatable {
     /// Computes resolved widths for (key, value) given available container width.
     func resolvedWidths(containerWidth: Double) -> (key: Double, value: Double) {
         var twoColumn = self
-        twoColumn.showsLabelColumn = false
+        twoColumn.showsTagColumn = false
         let widths = twoColumn.resolvedColumnWidths(containerWidth: containerWidth)
         return (widths[.key] ?? Self.minColumnWidth, widths[.value] ?? Self.minColumnWidth)
     }
@@ -244,8 +244,8 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
     var columnOrder: [KeyValueColumn]
     var keyWidth: Double?
     var valueWidth: Double?
-    var labelWidth: Double?
-    var showsLabelColumn: Bool
+    var tagWidth: Double?
+    var showsTagColumn: Bool
     var sort: KeyValueSort
 
     init(
@@ -255,8 +255,8 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         columnOrder: [KeyValueColumn] = KeyValueTableLayout.defaultOrder,
         keyWidth: Double? = nil,
         valueWidth: Double? = nil,
-        labelWidth: Double? = nil,
-        showsLabelColumn: Bool = false,
+        tagWidth: Double? = nil,
+        showsTagColumn: Bool = false,
         sort: KeyValueSort = .none
     ) {
         self.sort = sort
@@ -266,12 +266,12 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         self.columnOrder = KeyValueTableLayout.normalized(columnOrder)
         self.keyWidth = keyWidth
         self.valueWidth = valueWidth
-        self.labelWidth = labelWidth
-        self.showsLabelColumn = showsLabelColumn
+        self.tagWidth = tagWidth
+        self.showsTagColumn = showsTagColumn
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, name, entries, columnOrder, keyWidth, valueWidth, labelWidth, showsLabelColumn, sort
+        case id, name, entries, columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
     }
 
     init(from decoder: Decoder) throws {
@@ -283,8 +283,8 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         columnOrder = KeyValueTableLayout.normalized(rawOrder ?? KeyValueTableLayout.defaultOrder)
         keyWidth = try? container.decode(Double.self, forKey: .keyWidth)
         valueWidth = try? container.decode(Double.self, forKey: .valueWidth)
-        labelWidth = try? container.decode(Double.self, forKey: .labelWidth)
-        showsLabelColumn = (try? container.decode(Bool.self, forKey: .showsLabelColumn)) ?? false
+        tagWidth = try? container.decode(Double.self, forKey: .tagWidth)
+        showsTagColumn = (try? container.decode(Bool.self, forKey: .showsTagColumn)) ?? false
         sort = (try? container.decode(KeyValueSort.self, forKey: .sort)) ?? .none
     }
 
@@ -296,8 +296,8 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         try container.encode(columnOrder, forKey: .columnOrder)
         try container.encodeIfPresent(keyWidth, forKey: .keyWidth)
         try container.encodeIfPresent(valueWidth, forKey: .valueWidth)
-        try container.encodeIfPresent(labelWidth, forKey: .labelWidth)
-        try container.encode(showsLabelColumn, forKey: .showsLabelColumn)
+        try container.encodeIfPresent(tagWidth, forKey: .tagWidth)
+        try container.encode(showsTagColumn, forKey: .showsTagColumn)
         try container.encode(sort, forKey: .sort)
     }
 
@@ -305,7 +305,7 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
     func displayEntries(library: [String]) -> [KeyValueEntry] {
         switch sort {
         case .none: entries
-        case .label: KeyValueGrouping.groups(entries: entries, library: library).flatMap(\.entries)
+        case .tag: KeyValueGrouping.groups(entries: entries, library: library).flatMap(\.entries)
         }
     }
 
@@ -315,8 +315,8 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
                 columnOrder: columnOrder,
                 keyWidth: keyWidth,
                 valueWidth: valueWidth,
-                showsLabelColumn: showsLabelColumn,
-                labelWidth: labelWidth,
+                showsTagColumn: showsTagColumn,
+                tagWidth: tagWidth,
                 sort: sort
             )
         }
@@ -324,8 +324,8 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
             columnOrder = newValue.columnOrder
             keyWidth = newValue.keyWidth
             valueWidth = newValue.valueWidth
-            labelWidth = newValue.labelWidth
-            showsLabelColumn = newValue.showsLabelColumn
+            tagWidth = newValue.tagWidth
+            showsTagColumn = newValue.showsTagColumn
             sort = newValue.sort
         }
     }
@@ -377,7 +377,7 @@ enum AppSheet: Codable, Identifiable, Equatable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, id, name, shortcuts, entries, columnOrder, keyWidth, valueWidth, labelWidth, showsLabelColumn, sort
+        case type, id, name, shortcuts, entries, columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
     }
 
     init(from decoder: Decoder) throws {
@@ -394,8 +394,8 @@ enum AppSheet: Codable, Identifiable, Equatable {
             let columnOrder = KeyValueTableLayout.normalized(rawOrder ?? KeyValueTableLayout.defaultOrder)
             let keyWidth = try? container.decode(Double.self, forKey: .keyWidth)
             let valueWidth = try? container.decode(Double.self, forKey: .valueWidth)
-            let labelWidth = try? container.decode(Double.self, forKey: .labelWidth)
-            let showsLabelColumn = (try? container.decode(Bool.self, forKey: .showsLabelColumn)) ?? false
+            let tagWidth = try? container.decode(Double.self, forKey: .tagWidth)
+            let showsTagColumn = (try? container.decode(Bool.self, forKey: .showsTagColumn)) ?? false
             let sort = (try? container.decode(KeyValueSort.self, forKey: .sort)) ?? .none
             self = .keyValue(KeyValueCheatsheet(
                 id: id,
@@ -404,8 +404,8 @@ enum AppSheet: Codable, Identifiable, Equatable {
                 columnOrder: columnOrder,
                 keyWidth: keyWidth,
                 valueWidth: valueWidth,
-                labelWidth: labelWidth,
-                showsLabelColumn: showsLabelColumn,
+                tagWidth: tagWidth,
+                showsTagColumn: showsTagColumn,
                 sort: sort
             ))
         }
@@ -424,8 +424,8 @@ enum AppSheet: Codable, Identifiable, Equatable {
             try container.encode(sheet.columnOrder, forKey: .columnOrder)
             try container.encodeIfPresent(sheet.keyWidth, forKey: .keyWidth)
             try container.encodeIfPresent(sheet.valueWidth, forKey: .valueWidth)
-            try container.encodeIfPresent(sheet.labelWidth, forKey: .labelWidth)
-            try container.encode(sheet.showsLabelColumn, forKey: .showsLabelColumn)
+            try container.encodeIfPresent(sheet.tagWidth, forKey: .tagWidth)
+            try container.encode(sheet.showsTagColumn, forKey: .showsTagColumn)
             try container.encode(sheet.sort, forKey: .sort)
         }
     }
@@ -577,7 +577,7 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
     var isBuiltIn: Bool
     var isPinned: Bool
     var sheets: [AppSheet]
-    /// The app's own tag list. Always contains every tag used by its shortcuts and Key-Value labels.
+    /// The app's own tag list. Always contains every tag used by its shortcuts and Key-Value tags.
     var tags: [String]
 
     init(
@@ -673,8 +673,8 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
         return []
     }
 
-    var allKeyValueLabels: [String] {
-        keyValueCheatsheets.flatMap { $0.entries.flatMap(\.labels) }
+    var allKeyValueTags: [String] {
+        keyValueCheatsheets.flatMap { $0.entries.flatMap(\.tags) }
     }
 
     var allShortcuts: [ShortcutItem] {
@@ -753,7 +753,7 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
 
     /// Keeps the app tag list a superset of the tags used by its shortcuts.
     mutating func syncTags() {
-        tags = TagList.normalized(tags + allShortcuts.flatMap(\.tags) + allKeyValueLabels)
+        tags = TagList.normalized(tags + allShortcuts.flatMap(\.tags) + allKeyValueTags)
     }
 
     /// Maps tags to the spelling already used in this app's tag list.
@@ -775,7 +775,7 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
                 sheets[index] = .shortcuts(sheet)
             case .keyValue(var sheet):
                 for item in sheet.entries.indices {
-                    sheet.entries[item].labels = TagList.normalized(sheet.entries[item].labels.compactMap { mapping[TagList.key($0)] })
+                    sheet.entries[item].tags = TagList.normalized(sheet.entries[item].tags.compactMap { mapping[TagList.key($0)] })
                 }
                 sheets[index] = .keyValue(sheet)
             }
