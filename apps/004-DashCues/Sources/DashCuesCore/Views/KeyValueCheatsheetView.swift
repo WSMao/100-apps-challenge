@@ -21,6 +21,7 @@ struct KeyValueCheatsheetView: View {
     @FocusState private var searchFocused: Bool
     @State private var historySession: SearchHistorySession?
     @State private var searchKeyMonitor: Any?
+    @State private var addRequestToken = UUID()
     @State private var nameEditor: CheatsheetNameRequest?
 
     private var activeRecentSearchStore: RecentSearchStore {
@@ -171,7 +172,10 @@ struct KeyValueCheatsheetView: View {
             onSearchFocusChanged(focused)
         }
         .onDisappear {
-            if !isReadOnly { navigation?.onAddRequested = nil }
+            if !isReadOnly, navigation?.addRequestOwner == addRequestToken {
+                navigation?.onAddRequested = nil
+                navigation?.addRequestOwner = nil
+            }
             if let searchKeyMonitor {
                 NSEvent.removeMonitor(searchKeyMonitor)
                 self.searchKeyMonitor = nil
@@ -538,6 +542,7 @@ struct KeyValueCheatsheetView: View {
     /// Routes Cmd-N from the main window's table navigation to the same add action as the toolbar button.
     private func installAddShortcut() {
         guard !isReadOnly, let navigation else { return }
+        navigation.addRequestOwner = addRequestToken
         navigation.onAddRequested = { addEntry() }
     }
 

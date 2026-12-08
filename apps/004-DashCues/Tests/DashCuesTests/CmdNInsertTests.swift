@@ -208,6 +208,46 @@ final class CmdNInsertTests: XCTestCase {
         XCTAssertEqual(keys, ["e1", "fresh", "e2", "e3"])
     }
 
+    /// Regression: switching directly from one Key-Value sheet to another rebuilds the view (`.id(sheetID)`);
+    /// the old view's `onDisappear` used to clear the Cmd+N callback the new view had just installed.
+    @MainActor
+    func testHostedDashboardCmdNWorksAfterSwitchingBetweenKeyValueSheets() throws {
+        let (store, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "DashCues.CmdN.Switch.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let contentNav = SharedContentNavigation(defaults: defaults)
+        let editSession = KeyValueEditSession(store: store)
+
+        let appID = try store.addApplication(name: "Switch", bundleIdentifier: "com.example.switch", symbolName: "terminal")
+        try store.setPinned(true, applicationID: appID)
+        let first = try store.createSheet(kind: .keyValue, name: "First", applicationID: appID)
+        let second = try store.createSheet(kind: .keyValue, name: "Second", applicationID: appID)
+        func sheet(_ id: String) throws -> AppSheet {
+            try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == id })
+        }
+        contentNav.selectSheet(try sheet(first), for: appID)
+
+        let dashboard = DashboardView(
+            store: store, contentNavigation: contentNav, editSession: editSession,
+            onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
+        )
+        let hosted = HostedWindow(rootView: dashboard)
+        defer { hosted.teardown() }
+        XCTAssertTrue(hosted.waitUntilDashboardReady())
+
+        for target in [second, first, second] {
+            contentNav.selectSheet(try sheet(target), for: appID)
+            HostedWindow.drain(0.3)
+            hosted.sendKeyDown(keyCode: 45, characters: "n", modifiers: .command)
+            XCTAssertTrue(HostedWindow.waitUntil(timeout: 2) { editSession.isEditing },
+                          "Cmd+N must start an add after switching to a Key-Value sheet.")
+            editSession.cancel()
+            HostedWindow.drain(0.2)
+        }
+    }
+
     @MainActor
     static func hasIdentifier(_ identifier: String, in root: NSView?) -> Bool {
         guard let root else { return false }

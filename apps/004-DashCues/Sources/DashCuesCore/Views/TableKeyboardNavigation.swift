@@ -140,6 +140,9 @@ final class TableKeyboardNavigation: ObservableObject {
     var onDeleteRequested: (() -> Void)?
     /// Cmd-N: returns true when a new row was started.
     var onAddRequested: (() -> Bool)?
+    /// Identifies the view that installed `onAddRequested`, so a view that is being replaced
+    /// (e.g. switching between two Key-Value sheets) cannot clear its successor's callback.
+    var addRequestOwner: UUID?
     var onMoveFocusToShortcuts: (() -> Bool)?
     var onLeaveShortcuts: (() -> Void)?
     var onFocusSearch: (() -> Void)?
