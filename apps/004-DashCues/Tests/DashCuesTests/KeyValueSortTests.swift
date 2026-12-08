@@ -1,3 +1,5 @@
+import AppKit
+import SwiftUI
 import XCTest
 @testable import DashCuesCore
 
@@ -171,5 +173,70 @@ final class KeyValueSortTests: XCTestCase {
         try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, sort: .label)
         XCTAssertEqual(main.entries.map(\.id), ["b", "a", "c"])
         XCTAssertEqual(pinned.entries.map(\.id), ["b", "a", "c"])
+    }
+
+    // MARK: Hosted window
+
+    @MainActor
+    func testHostedDashboardCmdNInsertsBelowSelectedRowWithinItsGroup() throws {
+        let (store, _, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let suite = "DashCues.Sort.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let contentNav = SharedContentNavigation(defaults: defaults)
+        let editSession = KeyValueEditSession(store: store)
+        let appID = try store.addApplication(name: "Sort", bundleIdentifier: "com.example.sorthost", symbolName: "terminal")
+        try store.setPinned(true, applicationID: appID)
+        let kv = try store.createSheet(kind: .keyValue, name: "Cmds", applicationID: appID)
+        try store.saveShortcut(ShortcutItem(title: "T", keys: ["A"], tags: ["Git", "Docker"]), applicationID: appID)
+        for (id, labels) in [("e1", ["Docker"]), ("e2", ["Git"]), ("e3", ["Docker"])] {
+            try store.saveKeyValueEntry(entry(id, labels), cheatsheetID: kv, applicationID: appID)
+        }
+        try store.updateKeyValueLayout(cheatsheetID: kv, applicationID: appID, sort: .label)
+        contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
+
+        let dashboard = DashboardView(
+            store: store, contentNavigation: contentNav, editSession: editSession,
+            onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
+        )
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+                              styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+        window.contentViewController = NSHostingController(rootView: dashboard)
+        window.makeKeyAndOrderFront(nil)
+        defer { window.orderOut(nil) }
+        pump(0.2)
+        sendKeyDown(to: window, keyCode: 124) // sidebar -> tabs
+        pump(0.08)
+        sendKeyDown(to: window, keyCode: 125) // tabs -> first displayed row (e2, the Git group)
+        pump(0.1)
+        sendKeyDown(to: window, keyCode: 45, characters: "n", modifiers: .command)
+        pump(0.15)
+        XCTAssertTrue(editSession.isNewEntry)
+        XCTAssertEqual(editSession.insertionAnchorID, "e2")
+        XCTAssertEqual(editSession.draftLabels, ["Git"])
+        editSession.draftKey = "fresh"
+        XCTAssertTrue(editSession.save())
+        let sheet = try XCTUnwrap(store.application(id: appID)?.keyValueCheatsheets.first { $0.id == kv })
+        XCTAssertEqual(sheet.entries.map(\.key), ["e1", "e2", "fresh", "e3"])
+        XCTAssertEqual(sheet.entries.first { $0.key == "fresh" }?.labels, ["Git"])
+    }
+
+    @MainActor
+    private func pump(_ seconds: TimeInterval) {
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    @MainActor
+    private func sendKeyDown(to window: NSWindow, keyCode: UInt16, characters: String = "", modifiers: NSEvent.ModifierFlags = []) {
+        guard let event = NSEvent.keyEvent(
+            with: .keyDown, location: .zero, modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+            characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode
+        ) else { return }
+        NSApp.postEvent(event, atStart: false)
+        while let queued = NSApp.nextEvent(matching: .any, until: Date().addingTimeInterval(0.02), inMode: .default, dequeue: true) {
+            NSApp.sendEvent(queued)
+        }
     }
 }

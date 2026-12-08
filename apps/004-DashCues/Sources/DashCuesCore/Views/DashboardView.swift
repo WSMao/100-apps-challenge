@@ -512,6 +512,18 @@ struct DashboardView: View {
                     )
                     .frame(maxWidth: 320)
 
+                    if let currentSheet, currentSheet.kind == .keyValue {
+                        KeyValueSortMenu(
+                            store: store,
+                            applicationID: application.id,
+                            cheatsheetID: currentSheet.id,
+                            onError: {
+                                errorMessage = $0
+                                successMessage = nil
+                            }
+                        )
+                    }
+
                     Spacer()
                 }
                 .zIndex(10)
