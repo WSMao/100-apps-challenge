@@ -41,6 +41,7 @@ struct KeyValueTableView: View {
     @State private var dragValueWidth: Double?
     @State private var initialDragWidths: (key: Double, value: Double)?
     @State private var navigationChangeToken = 0
+    @State private var revealKeyCellEntryID: String?
 
     private struct CopiedCell: Equatable {
         let entryID: String
@@ -96,6 +97,14 @@ struct KeyValueTableView: View {
                         }
                         .frame(width: max(totalTableWidth, geometry.size.width), alignment: .leading)
                         .coordinateSpace(name: "key-value-table")
+                    }
+                    .onChange(of: revealKeyCellEntryID) { id in
+                        guard let id else { return }
+                        DispatchQueue.main.async {
+                            // nil anchor scrolls the minimum distance, so a fully visible key cell stays put.
+                            proxy.scrollTo("key-cell-\(id)", anchor: nil)
+                            revealKeyCellEntryID = nil
+                        }
                     }
                     .onChange(of: scrollToEntryID) { id in
                         if let id {
@@ -380,7 +389,7 @@ struct KeyValueTableView: View {
                     if text.isEmpty {
                         Text("（空白）").foregroundStyle(.secondary)
                     } else {
-                        Text(text)
+                        Text(isExpanded ? text : KeyValuePreview.singleLine(text))
                     }
                 }
                 .lineLimit(isExpanded ? nil : 1)
@@ -434,6 +443,7 @@ struct KeyValueTableView: View {
             .padding(.trailing, 10)
         }
         .frame(width: width, alignment: .topLeading)
+        .id(column == .key ? "key-cell-\(entry.id)" : "value-cell-\(entry.id)")
         .overlay {
             if isFieldFocused {
                 RoundedRectangle(cornerRadius: 4)
@@ -489,6 +499,7 @@ struct KeyValueTableView: View {
         NSApp.keyWindow?.makeFirstResponder(nil)
         navigation?.focusArea = .table
         navigation?.selectedColumn = (column == .key ? .key : .value)
+        if column == .key { revealKeyCellEntryID = entry.id }
 
         if flags.contains(.shift) {
             let anchor = navigation?.anchorRowIndex ?? anchorIndex ?? navigation?.selectedRowIndex ?? index
