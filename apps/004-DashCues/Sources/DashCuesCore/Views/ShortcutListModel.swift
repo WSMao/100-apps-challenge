@@ -25,6 +25,8 @@ final class ShortcutListModel: ObservableObject {
     }
     @Published var workingItem: ShortcutItem?
     @Published private(set) var pendingItem: ShortcutItem?
+    /// Row the pending item is inserted below; nil appends at the end.
+    private var pendingAnchorID: String?
     @Published private(set) var recordingPreview: String?
     @Published private(set) var scrollTarget: ScrollRequest?
     @Published private(set) var suggestionIndex: Int?
@@ -106,11 +108,29 @@ final class ShortcutListModel: ObservableObject {
 
     private var allRows: [ShortcutItem] {
         var items = savedShortcuts
-        if let pendingItem { items.append(pendingItem) }
+        if let pendingItem { items.insert(pendingItem) { $0.id == pendingAnchorID } }
         if let editingID, let workingItem, let index = items.firstIndex(where: { $0.id == editingID }) {
             items[index] = workingItem
         }
-        return items
+        guard sortsByTag else { return items }
+        return ShortcutGrouping.groups(items: items, library: tagLibrary).flatMap(\.items)
+    }
+
+    /// The sheet's sort choice; cross-sheet search results are never grouped.
+    var sort: KeyValueSort {
+        guard !isSearching, let sheetID, let app = store.application(id: applicationID) else { return .none }
+        for case .shortcuts(let sheet) in app.sheets where sheet.id == sheetID { return sheet.sort }
+        return .none
+    }
+
+    var sortsByTag: Bool { sort == .tag }
+
+    private var tagLibrary: [String] { store.application(id: applicationID)?.tags ?? [] }
+
+    /// Rows in display order, split into 標籤 groups when the sheet is sorted by tag; nil otherwise.
+    var groups: [ShortcutGroup]? {
+        guard sortsByTag else { return nil }
+        return ShortcutGrouping.groups(items: rows, library: tagLibrary)
     }
 
     private var savedShortcuts: [ShortcutItem] {
@@ -147,7 +167,11 @@ final class ShortcutListModel: ObservableObject {
 
     func addNew() {
         finishEditing()
-        let item = ShortcutItem(title: "", keys: [], tags: [])
+        let insertionAnchor = InsertionPoint.anchorID(selected: selection, orderedIDs: allRows.map(\.id))
+        // Sorted by tag, a new shortcut takes the anchor's first tag so it lands in the anchor's group.
+        let inheritedTags = sortsByTag ? ShortcutGrouping.tagsForNewItem(after: insertionAnchor, in: allRows) : []
+        let item = ShortcutItem(title: "", keys: [], tags: inheritedTags)
+        pendingAnchorID = insertionAnchor
         pendingItem = item
         isListActive = true
         onEnterTable?()
@@ -231,7 +255,8 @@ final class ShortcutListModel: ObservableObject {
         fieldOriginal = nil
         recordingPreview = nil
         tagDraft = ""
-        if wasPending { pendingItem = nil }
+        let anchorID = wasPending ? pendingAnchorID : nil
+        if wasPending { pendingItem = nil; pendingAnchorID = nil }
         resignTextFocus()
 
         do {
@@ -242,7 +267,7 @@ final class ShortcutListModel: ObservableObject {
                 selection.remove(id)
                 if cursorID == id { cursorID = nil }
             } else if wasPending || savedShortcuts.first(where: { $0.id == id }) != item {
-                try store.saveShortcut(item, applicationID: applicationID, sheetID: sheetID)
+                try store.saveShortcut(item, applicationID: applicationID, sheetID: sheetID, insertingAfter: anchorID)
             }
         } catch {
             onError(error.localizedDescription)
@@ -598,6 +623,14 @@ final class ShortcutListModel: ObservableObject {
                 onFocusSearch()
                 return true
             }
+        }
+
+        // Cmd-N: add a row below the selection (works on an empty sheet; not without an application, in the search box or while editing).
+        if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
+            guard editingField == nil, !searchFocused, !isRecordingSearchKeys, store.application(id: applicationID) != nil,
+                  !(window is NSPanel), window?.attachedSheet == nil, window?.sheetParent == nil else { return false }
+            addNew()
+            return true
         }
 
         if isRecordingSearchKeys { return recordSearchKey(event) }

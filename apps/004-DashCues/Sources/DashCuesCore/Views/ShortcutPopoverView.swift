@@ -82,7 +82,12 @@ struct ShortcutPopoverView: View {
                                 isPinned: pinnedWindowManager.isPinned(applicationID: selectedApplication.id),
                                 onTogglePin: { pinnedWindowManager.toggle(application: selectedApplication) },
                                 sheetID: currentSheet?.id,
-                                highlightedShortcutID: navigation.focusArea == .shortcuts ? navigation.selectedShortcutID : nil
+                                highlightedShortcutID: navigation.focusArea == .shortcuts ? navigation.selectedShortcutID : nil,
+                                store: store,
+                                onError: {
+                                    errorMessage = $0
+                                    successMessage = nil
+                                }
                             )
                         case .keyValue:
                             KeyValueCheatsheetView(

@@ -21,6 +21,7 @@ struct KeyValueCheatsheetView: View {
     @FocusState private var searchFocused: Bool
     @State private var historySession: SearchHistorySession?
     @State private var searchKeyMonitor: Any?
+    @State private var addRequestToken = UUID()
     @State private var nameEditor: CheatsheetNameRequest?
 
     private var activeRecentSearchStore: RecentSearchStore {
@@ -57,6 +58,10 @@ struct KeyValueCheatsheetView: View {
         cheatsheets.first { $0.id == selectedCheatsheetID }
     }
 
+    private var tagLibrary: [String] {
+        application?.tags ?? []
+    }
+
     private var sessionPublisher: AnyPublisher<Void, Never> {
         if let editSession {
             return editSession.objectWillChange.map { _ in () }.eraseToAnyPublisher()
@@ -88,7 +93,7 @@ struct KeyValueCheatsheetView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                cheatsheetToolbar
+                if showsSearchBar || isReadOnly { cheatsheetToolbar }
                 if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     searchResults
                 } else if let selectedCheatsheet {
@@ -100,6 +105,7 @@ struct KeyValueCheatsheetView: View {
             Color.clear.accessibilityIdentifier(isReadOnly ? "key-value.read-only" : "key-value.management")
         }
         .onAppear {
+            installAddShortcut()
             historySession = SearchHistorySession(applicationID: applicationID, recentStore: activeRecentSearchStore)
             selectFirstCheatsheetIfNeeded()
             followPendingJump()
@@ -166,6 +172,10 @@ struct KeyValueCheatsheetView: View {
             onSearchFocusChanged(focused)
         }
         .onDisappear {
+            if !isReadOnly, navigation?.addRequestOwner == addRequestToken {
+                navigation?.onAddRequested = nil
+                navigation?.addRequestOwner = nil
+            }
             if let searchKeyMonitor {
                 NSEvent.removeMonitor(searchKeyMonitor)
                 self.searchKeyMonitor = nil
@@ -269,7 +279,7 @@ struct KeyValueCheatsheetView: View {
             }
 
             if showsSearchBar {
-                TextField("搜尋 Key 或 Value", text: $searchText)
+                TextField("搜尋 Key、Value 或標籤", text: $searchText)
                     .textFieldStyle(.roundedBorder)
                     .focused($searchFocused)
                     .onSubmit {
@@ -281,11 +291,30 @@ struct KeyValueCheatsheetView: View {
                     }
                     .accessibilityIdentifier("key-value.search")
                     .frame(maxWidth: isReadOnly ? 180 : 240)
+                if let cheatsheet = selectedCheatsheet {
+                    KeyValueSortMenu(
+                        store: store,
+                        applicationID: applicationID,
+                        cheatsheetID: cheatsheet.id,
+                        onError: onError
+                    )
+                }
             }
 
             Spacer()
-            if !isReadOnly {
-                Button(action: addEntry) {
+            if !isReadOnly, showsSearchBar {
+                if let cheatsheet = selectedCheatsheet {
+                    Button { toggleTagColumn(in: cheatsheet) } label: {
+                        Image(systemName: cheatsheet.showsTagColumn ? "tag.fill" : "tag")
+                            .foregroundStyle(cheatsheet.showsTagColumn ? Color.accentColor : Color.secondary)
+                    }
+                    .modifier(NotKeyboardFocusable())
+                    .help(cheatsheet.showsTagColumn ? "隱藏標籤欄" : "顯示標籤欄")
+                    .accessibilityLabel("標籤欄")
+                    .accessibilityValue(cheatsheet.showsTagColumn ? "顯示中" : "已隱藏")
+                    .accessibilityIdentifier("key-value.toggle-tag-column")
+                }
+                Button { addEntry() } label: {
                     Label("新增項目", systemImage: "plus")
                 }
                 .disabled(selectedCheatsheet == nil)
@@ -348,7 +377,10 @@ struct KeyValueCheatsheetView: View {
                     KeyValueTableView(
                         cheatsheetID: cheatsheet.id,
                         applicationID: applicationID,
-                        entries: cheatsheet.entries,
+                        entries: cheatsheet.displayEntries(library: tagLibrary),
+                        groups: cheatsheet.sort == .tag
+                            ? KeyValueGrouping.groups(entries: cheatsheet.entries, library: tagLibrary)
+                            : nil,
                         layout: cheatsheet.layout,
                         session: editSession,
                         expandedEntryIDs: $expandedEntryIDs,
@@ -366,8 +398,8 @@ struct KeyValueCheatsheetView: View {
                         onMove: { dragged, target, edge in
                             moveEntry(dragged, to: target, edge: edge, in: cheatsheet)
                         },
-                        onUpdateLayout: { newOrder, keyWidth, valueWidth in
-                            updateLayout(newOrder: newOrder, keyWidth: keyWidth, valueWidth: valueWidth, in: cheatsheet)
+                        onUpdateLayout: { newLayout in
+                            updateLayout(newLayout, in: cheatsheet)
                         },
                         navigation: navigation,
                         isReadOnly: isReadOnly,
@@ -384,7 +416,7 @@ struct KeyValueCheatsheetView: View {
                     Text(isReadOnly ? "此清單尚無參考項目。" : "新增 Key 與 Value 來建立第一個參考項目。")
                         .foregroundStyle(.secondary)
                     if !isReadOnly {
-                        Button("新增項目", action: addEntry)
+                        Button("新增項目") { addEntry() }
                             .accessibilityIdentifier("key-value.add-first-entry")
                     }
                 }
@@ -393,39 +425,25 @@ struct KeyValueCheatsheetView: View {
                 ScrollViewReader { proxy in
                     ScrollView {
                         LazyVStack(spacing: 8) {
-                            ForEach(Array(cheatsheet.entries.enumerated()), id: \.element.id) { index, entry in
-                                KeyValueEntryRow(
-                                    entry: entry,
-                                    isReadOnly: isReadOnly,
-                                    isFocused: navigation?.focusArea == .table && navigation?.selectedRowIndex == index,
-                                    isExpanded: Binding(
-                                        get: { expandedEntryIDs.contains(entry.id) },
-                                        set: { expanded in
-                                            if expanded {
-                                                expandedEntryIDs.insert(entry.id)
-                                                navigation?.expandedRowIDs.insert(entry.id)
-                                            } else {
-                                                expandedEntryIDs.remove(entry.id)
-                                                navigation?.expandedRowIDs.remove(entry.id)
-                                            }
+                            if cheatsheet.sort == .tag {
+                                ForEach(KeyValueGrouping.groups(entries: cheatsheet.entries, library: tagLibrary)) { group in
+                                    VStack(alignment: .leading, spacing: 8) {
+                                        Text(group.title)
+                                            .font(.subheadline.weight(.semibold))
+                                            .accessibilityIdentifier("key-value.group-title.\(group.title)")
+                                        ForEach(group.entries) { entry in
+                                            entryRow(entry, in: cheatsheet)
                                         }
-                                    ),
-                                    onEdit: {},
-                                    onDelete: {
-                                        performStoreAction {
-                                            try store.deleteKeyValueEntry(
-                                                id: entry.id,
-                                                cheatsheetID: cheatsheet.id,
-                                                applicationID: applicationID
-                                            )
-                                        }
-                                    },
-                                    onCopy: { _ = copy($0, field: $1) },
-                                    onMove: { draggedEntryID in
-                                        moveEntry(draggedEntryID, to: entry.id, in: cheatsheet)
                                     }
-                                )
-                                .id(entry.id)
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
+                                    .accessibilityIdentifier("key-value.group.\(group.title)")
+                                }
+                            } else {
+                                ForEach(cheatsheet.entries) { entry in
+                                    entryRow(entry, in: cheatsheet)
+                                }
                             }
                         }
                         .padding(8)
@@ -439,6 +457,44 @@ struct KeyValueCheatsheetView: View {
             }
         }
         .frame(maxHeight: .infinity)
+    }
+
+    private func entryRow(_ entry: KeyValueEntry, in cheatsheet: KeyValueCheatsheet) -> some View {
+        let index = cheatsheet.displayEntries(library: tagLibrary).firstIndex { $0.id == entry.id } ?? 0
+        return KeyValueEntryRow(
+            entry: entry,
+            isReadOnly: isReadOnly,
+            allowsReorder: cheatsheet.sort.allowsReordering,
+            showsTags: cheatsheet.showsTagColumn,
+            isFocused: navigation?.focusArea == .table && navigation?.selectedRowIndex == index,
+            isExpanded: Binding(
+                get: { expandedEntryIDs.contains(entry.id) },
+                set: { expanded in
+                    if expanded {
+                        expandedEntryIDs.insert(entry.id)
+                        navigation?.expandedRowIDs.insert(entry.id)
+                    } else {
+                        expandedEntryIDs.remove(entry.id)
+                        navigation?.expandedRowIDs.remove(entry.id)
+                    }
+                }
+            ),
+            onEdit: {},
+            onDelete: {
+                performStoreAction {
+                    try store.deleteKeyValueEntry(
+                        id: entry.id,
+                        cheatsheetID: cheatsheet.id,
+                        applicationID: applicationID
+                    )
+                }
+            },
+            onCopy: { _ = copy($0, field: $1) },
+            onMove: { draggedEntryID in
+                moveEntry(draggedEntryID, to: entry.id, in: cheatsheet)
+            }
+        )
+        .id(entry.id)
     }
 
     private func jump(to result: KeyValueSearchResult) {
@@ -483,12 +539,34 @@ struct KeyValueCheatsheetView: View {
         }
     }
 
-    private func addEntry() {
-        guard let selectedCheatsheetID else { return }
-        if let newID = editSession?.beginNew(cheatsheetID: selectedCheatsheetID, applicationID: applicationID) {
-            navigation?.focusArea = .table
-            pendingScrollEntryID = newID
-        }
+    /// Routes Cmd-N from the main window's table navigation to the same add action as the toolbar button.
+    private func installAddShortcut() {
+        guard !isReadOnly, let navigation else { return }
+        navigation.addRequestOwner = addRequestToken
+        navigation.onAddRequested = { addEntry() }
+    }
+
+    @discardableResult
+    private func addEntry() -> Bool {
+        guard let selectedCheatsheetID else { return false }
+        let displayed = selectedCheatsheet?.displayEntries(library: tagLibrary) ?? []
+        let anchorID = InsertionPoint.anchorID(
+            selected: navigation?.selectedEntryIDs ?? [],
+            orderedIDs: displayed.map(\.id)
+        )
+        // Sorted by 標籤, the new entry takes the anchor's first tag so it lands in that group.
+        let initialTags = selectedCheatsheet?.sort == .tag
+            ? KeyValueGrouping.tagsForNewEntry(after: anchorID, in: displayed)
+            : []
+        guard let newID = editSession?.beginNew(
+            cheatsheetID: selectedCheatsheetID,
+            applicationID: applicationID,
+            insertingAfter: anchorID,
+            initialTags: initialTags
+        ) else { return false }
+        navigation?.focusArea = .table
+        pendingScrollEntryID = newID
+        return true
     }
 
     private func leaveEditing(_ proceed: @escaping () -> Void) {
@@ -515,6 +593,7 @@ struct KeyValueCheatsheetView: View {
         edge: DropInsertionEdge = .bottom,
         in cheatsheet: KeyValueCheatsheet
     ) {
+        guard cheatsheet.sort.allowsReordering else { return }
         guard let source = cheatsheet.entries.firstIndex(where: { $0.id == draggedEntryID }),
               let target = cheatsheet.entries.firstIndex(where: { $0.id == targetEntryID })
         else {
@@ -543,19 +622,28 @@ struct KeyValueCheatsheetView: View {
         }
     }
 
-    private func updateLayout(
-        newOrder: [KeyValueColumn]?,
-        keyWidth: Double?,
-        valueWidth: Double?,
-        in cheatsheet: KeyValueCheatsheet
-    ) {
+    private func updateLayout(_ layout: KeyValueTableLayout, in cheatsheet: KeyValueCheatsheet) {
         performStoreAction {
             try store.updateKeyValueLayout(
                 cheatsheetID: cheatsheet.id,
                 applicationID: applicationID,
-                columnOrder: newOrder,
-                keyWidth: keyWidth,
-                valueWidth: valueWidth
+                columnOrder: layout.columnOrder,
+                keyWidth: layout.keyWidth,
+                valueWidth: layout.valueWidth,
+                tagWidth: layout.tagWidth,
+                showsTagColumn: layout.showsTagColumn
+            )
+        }
+    }
+
+    private func toggleTagColumn(in cheatsheet: KeyValueCheatsheet) {
+        let turningOff = cheatsheet.showsTagColumn
+        if turningOff, navigation?.selectedColumn == .tag { navigation?.selectedColumn = .key }
+        performStoreAction {
+            try store.updateKeyValueLayout(
+                cheatsheetID: cheatsheet.id,
+                applicationID: applicationID,
+                showsTagColumn: !turningOff
             )
         }
     }
@@ -602,6 +690,8 @@ struct KeyValueCheatsheetView: View {
 private struct KeyValueEntryRow: View {
     let entry: KeyValueEntry
     let isReadOnly: Bool
+    var allowsReorder = true
+    var showsTags = false
     var isFocused = false
     @Binding var isExpanded: Bool
     let onEdit: () -> Void
@@ -648,6 +738,13 @@ private struct KeyValueEntryRow: View {
                 }
             }
 
+            if showsTags, !entry.tags.isEmpty {
+                TagChips(tags: entry.tags)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(entry.tags.joined(separator: ", "))
+                    .accessibilityIdentifier("key-value.entry-tags-text.\(entry.id)")
+            }
+
             if isExpanded {
                 VStack(alignment: .leading, spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
@@ -686,7 +783,7 @@ private struct KeyValueEntryRow: View {
 
     var body: some View {
         Group {
-            if isReadOnly {
+            if isReadOnly || !allowsReorder {
                 rowContent
             } else {
                 rowContent
@@ -698,7 +795,7 @@ private struct KeyValueEntryRow: View {
                     }
             }
         }
-        .help(isReadOnly ? "" : "拖曳以重新排序")
+        .help(isReadOnly ? "" : (allowsReorder ? "拖曳以重新排序" : KeyValueSort.reorderDisabledHint))
     }
 }
 
@@ -840,5 +937,16 @@ private struct CheatsheetNameEditor: View {
         }
         .padding(20)
         .frame(width: 360)
+    }
+}
+
+/// Keeps a toolbar button out of the keyboard focus loop so it never takes arrow and Tab keys from table navigation.
+struct NotKeyboardFocusable: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.focusable(false)
+        } else {
+            content
+        }
     }
 }

@@ -69,6 +69,7 @@ final class ShortcutStore: ObservableObject {
             cheatsheet.entries.compactMap { entry in
                 guard entry.key.localizedCaseInsensitiveContains(query)
                         || entry.value.localizedCaseInsensitiveContains(query)
+                        || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(query) })
                 else {
                     return nil
                 }
@@ -93,6 +94,7 @@ final class ShortcutStore: ObservableObject {
                 let matches = cheatsheet.entries.filter { entry in
                     entry.key.localizedCaseInsensitiveContains(trimmed)
                         || entry.value.localizedCaseInsensitiveContains(trimmed)
+                        || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
                 }
                 if !matches.isEmpty {
                     sections.append(
@@ -244,7 +246,7 @@ final class ShortcutStore: ObservableObject {
         return result
     }
 
-    func saveShortcut(_ shortcut: ShortcutItem, applicationID: String, sheetID: String? = nil) throws {
+    func saveShortcut(_ shortcut: ShortcutItem, applicationID: String, sheetID: String? = nil, insertingAfter anchorID: String? = nil) throws {
         guard !shortcut.isBlank,
               shortcut.keys.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) else {
             throw ShortcutStoreError.invalidShortcut
@@ -252,7 +254,7 @@ final class ShortcutStore: ObservableObject {
         try updateApplication(applicationID) { app in
             var shortcut = shortcut
             shortcut.tags = app.canonicalTags(shortcut.tags)
-            app.saveShortcut(shortcut, sheetID: sheetID)
+            app.saveShortcut(shortcut, sheetID: sheetID, insertingAfter: anchorID)
             app.syncTags()
         }
     }
@@ -319,16 +321,21 @@ final class ShortcutStore: ObservableObject {
     func saveKeyValueEntry(
         _ entry: KeyValueEntry,
         cheatsheetID: String,
-        applicationID: String
+        applicationID: String,
+        insertingAfter anchorID: String? = nil
     ) throws {
         guard !entry.isBlank else { throw ShortcutStoreError.invalidKeyValueEntry }
+        guard let app = application(id: applicationID) else { throw ShortcutStoreError.applicationNotFound }
+        var entry = entry
+        entry.tags = app.canonicalTags(entry.tags)
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let index = cheatsheet.entries.firstIndex(where: { $0.id == entry.id }) {
                 cheatsheet.entries[index] = entry
             } else {
-                cheatsheet.entries.append(entry)
+                cheatsheet.entries.insert(entry) { $0.id == anchorID }
             }
         }
+        try updateApplication(applicationID) { $0.syncTags() }
     }
 
     func deleteKeyValueEntry(id: String, cheatsheetID: String, applicationID: String) throws {
@@ -358,7 +365,10 @@ final class ShortcutStore: ObservableObject {
         applicationID: String,
         columnOrder: [KeyValueColumn]? = nil,
         keyWidth: Double? = nil,
-        valueWidth: Double? = nil
+        valueWidth: Double? = nil,
+        tagWidth: Double? = nil,
+        showsTagColumn: Bool? = nil,
+        sort: KeyValueSort? = nil
     ) throws {
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let columnOrder {
@@ -370,6 +380,27 @@ final class ShortcutStore: ObservableObject {
             if let valueWidth {
                 cheatsheet.valueWidth = valueWidth
             }
+            if let tagWidth {
+                cheatsheet.tagWidth = tagWidth
+            }
+            if let showsTagColumn {
+                cheatsheet.showsTagColumn = showsTagColumn
+            }
+            if let sort {
+                cheatsheet.sort = sort
+            }
+        }
+    }
+
+    func updateShortcutSheetSort(_ sort: KeyValueSort, sheetID: String, applicationID: String) throws {
+        guard let app = application(id: applicationID) else { throw ShortcutStoreError.applicationNotFound }
+        guard let index = app.sheets.firstIndex(where: { $0.id == sheetID && $0.kind == .shortcuts }) else {
+            throw ShortcutStoreError.cheatsheetNotFound
+        }
+        try updateApplication(applicationID) { app in
+            guard case .shortcuts(var sheet) = app.sheets[index] else { return }
+            sheet.sort = sort
+            app.sheets[index] = .shortcuts(sheet)
         }
     }
 
