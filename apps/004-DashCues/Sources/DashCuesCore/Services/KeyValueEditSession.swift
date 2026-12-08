@@ -5,7 +5,7 @@ import Foundation
 /// validation, and the save/discard/continue prompt shown before navigating away.
 @MainActor
 final class KeyValueEditSession: ObservableObject {
-    enum Column { case key, value }
+    enum Column { case key, value, label }
     enum LeaveResolution { case save, discard, continueEditing }
 
     @Published private(set) var editingEntryID: String?
@@ -16,6 +16,8 @@ final class KeyValueEditSession: ObservableObject {
     @Published private(set) var insertionAnchorID: String?
     @Published private(set) var validationMessage: String?
     @Published private(set) var isPromptingToLeave = false
+    /// Labels being edited; only changeable while the label column is shown.
+    @Published private(set) var draftLabels: [String] = []
     @Published var draftKey = "" {
         didSet {
             if validationMessage != nil { validationMessage = nil }
@@ -40,7 +42,7 @@ final class KeyValueEditSession: ObservableObject {
     var isEditing: Bool { editingEntryID != nil }
 
     var hasUnsavedChanges: Bool {
-        isEditing && (draftKey != original.key || draftValue != original.value)
+        isEditing && (draftKey != original.key || draftValue != original.value || draftLabels != original.labels)
     }
 
     var hasDuplicateKeyWarning: Bool {
@@ -51,6 +53,35 @@ final class KeyValueEditSession: ObservableObject {
             applicationID: applicationID,
             excludingEntryID: original.id
         )
+    }
+
+    /// Labels are editable only while the sheet's label column is shown.
+    var canEditLabels: Bool {
+        guard isEditing else { return false }
+        return store.application(id: applicationID)?
+            .keyValueCheatsheets.first { $0.id == cheatsheetID }?.showsLabelColumn == true
+    }
+
+    /// Labels of the app library that the draft does not use yet.
+    var availableLabels: [String] {
+        let used = Set(draftLabels.map(TagList.key))
+        return (store.application(id: applicationID)?.tags ?? []).filter { !used.contains(TagList.key($0)) }
+    }
+
+    /// Adds a label from the app library; returns false when it is unknown, already used, or labels are not editable.
+    @discardableResult
+    func addLabel(_ label: String) -> Bool {
+        guard canEditLabels,
+              let app = store.application(id: applicationID),
+              let known = app.tags.first(where: { TagList.key($0) == TagList.key(label) }),
+              !draftLabels.contains(where: { TagList.key($0) == TagList.key(known) }) else { return false }
+        draftLabels.append(known)
+        return true
+    }
+
+    func removeLabel(_ label: String) {
+        guard canEditLabels else { return }
+        draftLabels.removeAll { TagList.key($0) == TagList.key(label) }
     }
 
     func focus(_ column: Column) {
@@ -99,6 +130,7 @@ final class KeyValueEditSession: ObservableObject {
         var entry = original
         entry.key = draftKey
         entry.value = draftValue
+        entry.labels = canEditLabels ? draftLabels : original.labels
         guard !entry.isBlank else {
             validationMessage = ShortcutStoreError.invalidKeyValueEntry.localizedDescription
             return false
@@ -168,6 +200,7 @@ final class KeyValueEditSession: ObservableObject {
         isNewEntry = isNew
         draftKey = entry.key
         draftValue = entry.value
+        draftLabels = entry.labels
         focusColumn = column
         focusRequestToken &+= 1
         editingEntryID = entry.id
@@ -181,5 +214,24 @@ final class KeyValueEditSession: ObservableObject {
         validationMessage = nil
         draftKey = ""
         draftValue = ""
+        draftLabels = []
+    }
+}
+
+extension KeyValueEditSession.Column {
+    init(_ column: KeyValueColumn) {
+        switch column {
+        case .key: self = .key
+        case .value: self = .value
+        case .label: self = .label
+        }
+    }
+
+    var tableColumn: KeyValueColumn {
+        switch self {
+        case .key: .key
+        case .value: .value
+        case .label: .label
+        }
     }
 }

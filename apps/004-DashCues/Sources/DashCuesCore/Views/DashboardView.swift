@@ -676,7 +676,7 @@ struct DashboardView: View {
                 tableNav?.focusArea = .table
                 tableNav?.selectedRowIndex = 0
                 tableNav?.anchorRowIndex = 0
-                tableNav?.selectedColumn = tableNav?.columnOrder.first ?? .key
+                tableNav?.selectedColumn = tableNav?.visibleColumns.first ?? .key
                 if let first = tableNav?.entries.first {
                     tableNav?.selectedEntryIDs = [first.id]
                 }

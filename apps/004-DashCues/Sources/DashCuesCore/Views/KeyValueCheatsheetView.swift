@@ -287,6 +287,18 @@ struct KeyValueCheatsheetView: View {
 
             Spacer()
             if !isReadOnly {
+                if let cheatsheet = selectedCheatsheet {
+                    Toggle(isOn: Binding(
+                        get: { cheatsheet.showsLabelColumn },
+                        set: { _ in toggleLabelColumn(in: cheatsheet) }
+                    )) {
+                        Image(systemName: "tag")
+                    }
+                    .toggleStyle(.button)
+                    .help(cheatsheet.showsLabelColumn ? "隱藏標籤欄" : "顯示標籤欄")
+                    .accessibilityLabel("標籤欄")
+                    .accessibilityIdentifier("key-value.toggle-label-column")
+                }
                 Button { addEntry() } label: {
                     Label("新增項目", systemImage: "plus")
                 }
@@ -368,8 +380,8 @@ struct KeyValueCheatsheetView: View {
                         onMove: { dragged, target, edge in
                             moveEntry(dragged, to: target, edge: edge, in: cheatsheet)
                         },
-                        onUpdateLayout: { newOrder, keyWidth, valueWidth in
-                            updateLayout(newOrder: newOrder, keyWidth: keyWidth, valueWidth: valueWidth, in: cheatsheet)
+                        onUpdateLayout: { newLayout in
+                            updateLayout(newLayout, in: cheatsheet)
                         },
                         navigation: navigation,
                         isReadOnly: isReadOnly,
@@ -399,6 +411,7 @@ struct KeyValueCheatsheetView: View {
                                 KeyValueEntryRow(
                                     entry: entry,
                                     isReadOnly: isReadOnly,
+                                    showsLabels: cheatsheet.showsLabelColumn,
                                     isFocused: navigation?.focusArea == .table && navigation?.selectedRowIndex == index,
                                     isExpanded: Binding(
                                         get: { expandedEntryIDs.contains(entry.id) },
@@ -560,19 +573,28 @@ struct KeyValueCheatsheetView: View {
         }
     }
 
-    private func updateLayout(
-        newOrder: [KeyValueColumn]?,
-        keyWidth: Double?,
-        valueWidth: Double?,
-        in cheatsheet: KeyValueCheatsheet
-    ) {
+    private func updateLayout(_ layout: KeyValueTableLayout, in cheatsheet: KeyValueCheatsheet) {
         performStoreAction {
             try store.updateKeyValueLayout(
                 cheatsheetID: cheatsheet.id,
                 applicationID: applicationID,
-                columnOrder: newOrder,
-                keyWidth: keyWidth,
-                valueWidth: valueWidth
+                columnOrder: layout.columnOrder,
+                keyWidth: layout.keyWidth,
+                valueWidth: layout.valueWidth,
+                labelWidth: layout.labelWidth,
+                showsLabelColumn: layout.showsLabelColumn
+            )
+        }
+    }
+
+    private func toggleLabelColumn(in cheatsheet: KeyValueCheatsheet) {
+        let turningOff = cheatsheet.showsLabelColumn
+        if turningOff, navigation?.selectedColumn == .label { navigation?.selectedColumn = .key }
+        performStoreAction {
+            try store.updateKeyValueLayout(
+                cheatsheetID: cheatsheet.id,
+                applicationID: applicationID,
+                showsLabelColumn: !turningOff
             )
         }
     }
@@ -619,6 +641,7 @@ struct KeyValueCheatsheetView: View {
 private struct KeyValueEntryRow: View {
     let entry: KeyValueEntry
     let isReadOnly: Bool
+    var showsLabels = false
     var isFocused = false
     @Binding var isExpanded: Bool
     let onEdit: () -> Void
@@ -663,6 +686,13 @@ private struct KeyValueEntryRow: View {
                     .accessibilityLabel("刪除項目")
                     .accessibilityIdentifier("key-value.delete-entry.\(entry.id)")
                 }
+            }
+
+            if showsLabels, !entry.labels.isEmpty {
+                LabelChips(labels: entry.labels)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(entry.labels.joined(separator: ", "))
+                    .accessibilityIdentifier("key-value.entry-labels-text.\(entry.id)")
             }
 
             if isExpanded {

@@ -323,6 +323,9 @@ final class ShortcutStore: ObservableObject {
         insertingAfter anchorID: String? = nil
     ) throws {
         guard !entry.isBlank else { throw ShortcutStoreError.invalidKeyValueEntry }
+        guard let app = application(id: applicationID) else { throw ShortcutStoreError.applicationNotFound }
+        var entry = entry
+        entry.labels = app.canonicalTags(entry.labels)
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let index = cheatsheet.entries.firstIndex(where: { $0.id == entry.id }) {
                 cheatsheet.entries[index] = entry
@@ -330,6 +333,7 @@ final class ShortcutStore: ObservableObject {
                 cheatsheet.entries.insert(entry) { $0.id == anchorID }
             }
         }
+        try updateApplication(applicationID) { $0.syncTags() }
     }
 
     func deleteKeyValueEntry(id: String, cheatsheetID: String, applicationID: String) throws {
@@ -359,7 +363,9 @@ final class ShortcutStore: ObservableObject {
         applicationID: String,
         columnOrder: [KeyValueColumn]? = nil,
         keyWidth: Double? = nil,
-        valueWidth: Double? = nil
+        valueWidth: Double? = nil,
+        labelWidth: Double? = nil,
+        showsLabelColumn: Bool? = nil
     ) throws {
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
             if let columnOrder {
@@ -370,6 +376,12 @@ final class ShortcutStore: ObservableObject {
             }
             if let valueWidth {
                 cheatsheet.valueWidth = valueWidth
+            }
+            if let labelWidth {
+                cheatsheet.labelWidth = labelWidth
+            }
+            if let showsLabelColumn {
+                cheatsheet.showsLabelColumn = showsLabelColumn
             }
         }
     }
