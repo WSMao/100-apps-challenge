@@ -640,3 +640,33 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         app.descendants(matching: .any).matching(identifier: identifier).firstMatch
     }
 }
+
+/// Optional smoke check, kept in its own class so a failure never blocks the other UI suites.
+final class FilePickerUITests: XCTestCase {
+    func testFilePickersOpenFromEditAppSheet() throws {
+        let app = XCUIApplication()
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashcues-uitest-\(UUID().uuidString)")
+        app.launchEnvironment["DASHCUES_UI_TESTING"] = "1"
+        app.launchEnvironment["DASHCUES_UI_TEST_RESET_DEFAULTS"] = "1"
+        app.launchEnvironment["DASHCUES_UI_TEST_STORAGE_PATH"] = dir.appendingPathComponent("shortcuts.json").path
+        app.launch()
+        defer { app.terminate(); try? FileManager.default.removeItem(at: dir) }
+        XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
+
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'dashboard.application.'")).firstMatch
+        try XCTSkipUnless(row.waitForExistence(timeout: 5), "No application available to edit.")
+        row.click()
+        app.descendants(matching: .any).matching(identifier: "dashboard.add-sheet").firstMatch.click()
+        app.descendants(matching: .any).matching(identifier: "dashboard.edit-app").firstMatch.click()
+
+        for id in ["app-editor.custom-icon", "app-editor.choose-app"] {
+            for _ in 0..<2 { // reopen to cover repeated presentation
+                let button = app.descendants(matching: .any).matching(identifier: id).firstMatch
+                XCTAssertTrue(button.waitForExistence(timeout: 5))
+                button.click()
+                XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5), "Open panel did not appear for \(id).")
+                app.typeKey(.escape, modifierFlags: [])
+            }
+        }
+    }
+}
