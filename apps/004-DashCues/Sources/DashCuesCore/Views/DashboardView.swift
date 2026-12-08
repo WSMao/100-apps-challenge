@@ -466,12 +466,14 @@ struct DashboardView: View {
                     Text(application.name)
                         .font(.title.weight(.semibold))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text(application.bundleIdentifier.isEmpty ? "自訂 App" : application.bundleIdentifier)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                .frame(minWidth: 70, maxWidth: 140, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
 
                 contentTabs(for: application)
                     .padding(.leading, 4)
@@ -776,7 +778,7 @@ struct DashboardView: View {
             let overflow = TabOverflowLayout(
                 sheets: application.sheets,
                 availableWidth: geometry.size.width > 0 ? geometry.size.width : nil,
-                maxVisible: 4,
+                maxVisible: Int.max,
                 selectedID: selectedID
             )
             HStack(spacing: 6) {
