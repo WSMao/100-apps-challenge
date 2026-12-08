@@ -206,6 +206,8 @@ export {
   toggleNodeCollapseInMindMapDocument,
   nudgeInnerNodesInMindMapDocument,
   translateMindMapSubtree,
+  translateMindMapNodeGroup,
+  getMindMapGroupDragRoots,
   computeMindMapDragPreview,
   commitMindMapDragDrop,
   computeMindMapLiveDragDocument,

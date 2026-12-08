@@ -57,6 +57,7 @@ import { runStep43FrameLayoutDirection } from './steps/frameDirectionSteps.mjs';
 import { runDiagramFrameParitySuite } from './steps/diagramFrameParitySteps.mjs';
 import { runDiagramFrameCreateMenuSuite } from './steps/diagramFrameCreateMenuSteps.mjs';
 import { runStep54NodeCopyPaste } from './steps/nodeClipboardSteps.mjs';
+import { runStep56MindMapMultiDrag } from './steps/mindmapMultiDragSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2427,6 +2428,7 @@ async function runE2EScenario() {
     await runDiagramFrameParitySuite(pageSend, screenshotsDir);
     await runDiagramFrameCreateMenuSuite(pageSend, screenshotsDir);
     await runStep54NodeCopyPaste(pageSend, screenshotsDir);
+    await runStep56MindMapMultiDrag(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

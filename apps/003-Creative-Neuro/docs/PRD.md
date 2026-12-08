@@ -90,6 +90,7 @@
 19. [ ] As a 畫布使用者, I want 在 `Page` 工具列上將滑鼠 Hover 到 `Shape` 按鈕時即自動展開 `Shape` 子選單、移除每個子項目右側的 `+` 新增按鈕（點擊子項目即切換預設形狀並保持在 `Shape` 模式），且在按下 `R` 切換至 `Shape` 工具後右鍵點擊 `Page` 畫布空白處時於 Context Menu 最上方主區塊顯示 `Shape` 子選單（點擊僅切換形狀並關閉選單）, so that 我能不中斷繪圖視線地快速選用各種形狀。
 20. [ ] As a 心智圖發想者, I want 在 `MindMap` 編輯模式下（未選取內部節點或僅選取 `MindMap` 外框時）支援與 `Page` 一致的完整工具快捷鍵（`V` / `R` / `T` / `C` / `I` / `D` / `M`，單選內部節點時維持既有直接打字編輯），於 `MindMap` `Connector` 模式下按 `C` 輪詢切換 `Step → Line → Curve`，且於 `MindMap` 右鍵 Context Menu 中 Hover 至具備子選單的工具（`Shape` / `Connector`）時自動展開其子選單, so that `MindMap` 內部與 `Page` 具備一致的高效率鍵鼠操作體驗。
 21. [x] As a 畫布與心智圖使用者, I want 在 `Page` 上的 `MindMap` 容器四個邊中心使用與 `Shape` 相同的雙層「+」連接點（支援拖曳連線與點擊快速生成標準 `160×60` `Shape` 節點），並將 `MindMap` 容器標題左側的圓點替換為專屬 `MindMap` 圖示（靛藍色系）, so that `MindMap` 在 `Page` 上的連線互動與視覺辨識度與其他畫布物件一致。
+22. [x] As a 心智圖編輯者, I want 在 `MindMap` 內以 `⇧`／`⌘` 點選或框選多個節點後，按住其中任一個已選節點拖曳即整組一起移動並保持多選（`Auto Layout: OFF` 時每個被選節點連同其子樹一起移動；`Auto Layout: ON` 時僅 `Floating Node`／中心節點連同子樹移動，被選中的 `Branch` 節點仍由樹狀排版決定位置，群組拖曳不會更換 Parent、交換位置或脫離成 `Floating Node`；已上鎖節點不動；單純點擊（未移動）已選節點則收斂為單選），且一次拖曳為單一 Undo 步驟, so that 我能整批搬移自由節點與手動排版，而不破壞樹狀結構。
 
 #### 六、佈局、群組與容器 (Layout, Logical Group & Frame)
 1. [x] As a 畫布編輯者, I want 每個物件只保留一個 `Lock` 屬性（取代原本的 `auto-elk` / `manual` / `fixed` 三態標籤）；當 `Lock = true` 時，物件完全鎖定不可被滑鼠移動且不受 `Auto Layout` 影響，並可透過快速選單上的鎖頭圖示一鍵切換鎖定／解鎖, so that 我不用費心理解三態模式就能精準保護固定位置的元素。

@@ -33,6 +33,7 @@ import {
   deleteSelectionFromMindMapDocument,
   layoutMindMapDocument,
   nudgeInnerNodesInMindMapDocument,
+  translateMindMapNodeGroup,
   resolveMindMapByPath,
   setMainRootInMindMapDocument,
   setNodeLayoutInMindMapDocument,
@@ -393,6 +394,17 @@ export const createMindMapSlice = (
     ) => {
       updateMindMapDocument(mindmapPath, (doc) =>
         nudgeInnerNodesInMindMapDocument(doc, nodeIds, dx, dy)
+      );
+    },
+
+    moveMindMapNodeGroup: (
+      mindmapPath: string[],
+      nodeIds: string[],
+      dx: number,
+      dy: number
+    ) => {
+      updateMindMapDocument(mindmapPath, (doc) =>
+        translateMindMapNodeGroup(doc, nodeIds, dx, dy)
       );
     },
 

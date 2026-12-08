@@ -75,6 +75,7 @@ import {
   computeMindMapBoundaryBounds,
   computeMindMapDragPreview,
   computeMindMapLiveDragDocument,
+  translateMindMapNodeGroup,
   computeMindMapMarqueeSelection,
   computeMindMapSummaryBounds,
   computeMindMapViewportForFit,
@@ -949,6 +950,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const setMindMapNodeLayout = useProjectStore((s) => s.setMindMapNodeLayout);
   const toggleMindMapNodeCollapse = useProjectStore((s) => s.toggleMindMapNodeCollapse);
   const commitMindMapNodeDragDrop = useProjectStore((s) => s.commitMindMapNodeDragDrop);
+  const moveMindMapNodeGroup = useProjectStore((s) => s.moveMindMapNodeGroup);
   const setMindMapMainRoot = useProjectStore((s) => s.setMindMapMainRoot);
   const addMindMapSummary = useProjectStore((s) => s.addMindMapSummary);
   const assignNodeToMindMapSummary = useProjectStore((s) => s.assignNodeToMindMapSummary);
@@ -1005,6 +1007,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     offsets: Map<string, Point>;
     preview: MindMapDragPreview;
     proposedPosition: Point;
+    /** #110: a multi-selection dragged as a group (no structural preview). */
+    groupDelta?: { ids: string[]; dx: number; dy: number };
   } | null>(null);
   /** Screen position of the last right-click (a MindMap menu pastes at the point it was opened). */
   const lastMenuClientRef = useRef<{ x: number; y: number } | null>(null);
@@ -2102,7 +2106,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       selectInnerNode(node.id, true);
       return;
     }
-    if (!startedWithCmd) {
+    // #110: pressing an already-selected node of a multi-selection keeps the selection and drags the group
+    const groupIds =
+      selectionBelongsHere && activeMindMapSelection ? [...activeMindMapSelection.nodeIds] : [];
+    const isGroupDrag =
+      groupIds.length > 1 &&
+      groupIds.includes(node.id) &&
+      !(node.locked || node.data.locked) &&
+      node.type !== 'mindmap';
+    if (!startedWithCmd && !isGroupDrag) {
       selectInnerNode(node.id, false);
     }
 
@@ -2135,8 +2147,21 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     let latestFinalPos: Point = { x: origX, y: origY };
     let latestOffsets = new Map<string, Point>();
 
+    let groupDx = 0;
+    let groupDy = 0;
+
     const updateDragState = () => {
       if (!moved || cancelled) return;
+      if (isGroupDrag) {
+        setDragVisualState({
+          draggedNodeId: node.id,
+          offsets: latestOffsets,
+          preview: { kind: 'none', draggedNodeId: node.id },
+          proposedPosition: latestFinalPos,
+          groupDelta: { ids: groupIds, dx: groupDx, dy: groupDy },
+        });
+        return;
+      }
       if (isTreeBranchCapable && !cmdSuppressed) {
         latestPreview = computeMindMapDragPreview(doc, node.id, latestFinalPos);
       } else {
@@ -2199,6 +2224,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       cmdSuppressed = Boolean(ev.metaKey || ev.ctrlKey);
       const dxWorld = dxScreen / worldScale;
       const dyWorld = dyScreen / worldScale;
+      groupDx = Math.round(dxWorld);
+      groupDy = Math.round(dyWorld);
       latestFinalPos = {
         x: Math.round(origX + dxWorld),
         y: Math.round(origY + dyWorld),
@@ -2219,7 +2246,16 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       if (!moved) {
         if (startedWithCmd) {
           selectInnerNode(node.id, true);
+        } else if (isGroupDrag) {
+          // a plain click (no movement) on one of several selected nodes narrows the selection to it
+          selectInnerNode(node.id, false);
         }
+        return;
+      }
+
+      if (isGroupDrag) {
+        // One drag = one Undo step: a single store write on drop (the live preview never touches the store)
+        moveMindMapNodeGroup(mindmapPath, groupIds, groupDx, groupDy);
         return;
       }
 
@@ -2551,6 +2587,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
   const liveDragDoc = useMemo(() => {
     if (!dragVisualState) return doc;
+    if (dragVisualState.groupDelta) {
+      const g = dragVisualState.groupDelta;
+      return translateMindMapNodeGroup(doc, g.ids, g.dx, g.dy);
+    }
     return computeMindMapLiveDragDocument(
       doc,
       dragVisualState.draggedNodeId,
@@ -3443,7 +3483,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               style={{
                 transform: `translate(${n.position.x}px, ${n.position.y}px)`,
                 transition:
-                  dragVisualState && dragVisualState.draggedNodeId !== n.id
+                  dragVisualState &&
+                  !dragVisualState.groupDelta &&
+                  dragVisualState.draggedNodeId !== n.id
                     ? 'transform 140ms ease-out'
                     : undefined,
                 width: `${w}px`,

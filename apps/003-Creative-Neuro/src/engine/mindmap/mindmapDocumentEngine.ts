@@ -1544,6 +1544,68 @@ export function translateMindMapSubtree(
   };
 }
 
+/**
+ * The nodes that actually move when a multi-selection is dragged as a group (#110): selected, unlocked
+ * nodes that do not already travel inside a selected ancestor's subtree. With Auto Layout ON the tree owns
+ * every Branch node, so only parent-less nodes (Floating / root) are movers; with Auto Layout OFF any node is.
+ */
+export function getMindMapGroupDragRoots(doc: MindMapDocument, nodeIds: string[]): string[] {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const movable = new Set(
+    nodeIds.filter((id) => {
+      const n = byId.get(id);
+      return Boolean(n) && !isInnerNodeLocked(n!);
+    })
+  );
+  const roots: string[] = [];
+  for (const id of movable) {
+    let ancestor = getMindMapParentId(doc, id);
+    let covered = false;
+    const seen = new Set<string>();
+    while (ancestor && !seen.has(ancestor)) {
+      if (movable.has(ancestor)) {
+        covered = true;
+        break;
+      }
+      seen.add(ancestor);
+      ancestor = getMindMapParentId(doc, ancestor);
+    }
+    if (covered) continue;
+    if (doc.autoLayout && getMindMapParentId(doc, id) !== null) continue;
+    roots.push(id);
+  }
+  return roots;
+}
+
+/** Translate a multi-selection as one group, each mover with its subtree. Never re-parents. */
+export function translateMindMapNodeGroup(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  dx: number,
+  dy: number
+): MindMapDocument {
+  if (dx === 0 && dy === 0) return doc;
+  const roots = getMindMapGroupDragRoots(doc, nodeIds);
+  if (roots.length === 0) return doc;
+  const moving = new Set<string>();
+  for (const id of roots) for (const sid of getMindMapSubtreeIds(doc, id, true)) moving.add(sid);
+  const moved = syncMindMapSummaryNodes({
+    ...doc,
+    nodes: doc.nodes.map((n) =>
+      moving.has(n.id)
+        ? {
+            ...n,
+            position: {
+              x: Math.round(n.position.x + dx),
+              y: Math.round(n.position.y + dy),
+            },
+          }
+        : n
+    ),
+  });
+  return doc.autoLayout ? layoutMindMapDocument(moved) : moved;
+}
+
 export type MindMapDragPreviewKind = 'none' | 'swap' | 'attach' | 'detach';
 
 export interface MindMapDragPreview {
