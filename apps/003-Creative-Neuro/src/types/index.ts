@@ -437,6 +437,15 @@ export interface Page {
   hidden?: boolean;
   viewport: Viewport;
   lineJump?: boolean;
+  /**
+   * #115 Page Auto Layout settings (parity with `DiagramDocument`). All optional so legacy Pages and
+   * `.neuro.json` files load unchanged; read them through `resolvePageLayoutSettings`.
+   */
+  layoutDirection?: DiagramOrientation;
+  continuousLayout?: boolean;
+  floatingLayout?: DiagramFloatingLayout;
+  connectorRouting?: EdgeRoutingType;
+  layoutSpacing?: ElkSpacingPreset;
   nodeIds: string[];
   edgeIds: string[];
   nodes?: Record<string, NeuroNode>;

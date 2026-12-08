@@ -91,6 +91,7 @@ export default defineConfig({
       'tests/mindmapMultiDrag.test.ts',
       'tests/mindmapGroupStructure.test.ts',
       'tests/mindmapAutoLayoutOffDrop.test.ts',
+      'tests/pageAutoLayout.test.ts',
     ],
   },
 });

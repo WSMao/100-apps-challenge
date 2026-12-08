@@ -207,6 +207,12 @@ export interface ProjectActions {
   ) => Promise<boolean>;
   setPageLineJump: (enabled: boolean, pageId?: string) => void;
   togglePageLineJump: (pageId?: string) => void;
+  /** #115 Page Auto Layout settings. Direction / Spacing / Floating re-run the layout while Continuous is on. */
+  setPageLayoutDirection: (direction: DiagramOrientation, pageId?: string) => void;
+  setPageContinuousLayout: (enabled: boolean, pageId?: string) => void;
+  setPageFloatingLayout: (floating: DiagramFloatingLayout, pageId?: string) => void;
+  setPageConnectorRouting: (routing: EdgeRoutingType, pageId?: string) => void;
+  setPageLayoutSpacing: (spacing: ElkSpacingPreset, pageId?: string) => void;
   setViewport: (pageId: string, viewport: Viewport) => void;
   setToolMode: (mode: ToolMode) => void;
   setToolFeedback: (

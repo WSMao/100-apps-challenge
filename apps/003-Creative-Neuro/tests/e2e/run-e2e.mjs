@@ -61,6 +61,7 @@ import { runStep55ExternalPaste, runStep57ExternalPasteReplace } from './steps/e
 import { runStep56MindMapMultiDrag } from './steps/mindmapMultiDragSteps.mjs';
 import { runStep58MindMapGroupStructure } from './steps/mindmapGroupStructureSteps.mjs';
 import { runStep59MindMapAutoLayoutOffDrop } from './steps/mindmapAutoLayoutOffDropSteps.mjs';
+import { runStep60PageAutoLayout, realClickSelector } from './steps/pageAutoLayoutSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -1276,12 +1277,11 @@ async function runE2EScenario() {
     }
 
     // Trigger Page Auto Layout and verify locked fc-api stays put and Diagram subNodes are untouched
+    // #115: the Header's integrated "Auto Layout" button, pressed with a real CDP mouse click
+    await realClickSelector(pageSend, "[data-testid='auto-layout-btn']");
     const pageAutoLayoutRes = await pageSend('Runtime.evaluate', {
       expression: `
         (() => {
-          const pageBtn = document.querySelector("[data-testid='auto-elk-layout-btn']");
-          if (!pageBtn) return { success: false, reason: 'auto-elk-layout-btn not found' };
-          pageBtn.click();
           const store = window.__CREATIVE_NEURO_STORE__.getState();
           const targetId = window.__E2E_LOCK_TARGET_ID__;
           return {
@@ -1347,31 +1347,22 @@ async function runE2EScenario() {
 
     // Step 10.5: Issue #41 - Canvas-level Line Jump Toggle & Connector Mode Edge Selection + Unified Action Bar
     console.log('\n[E2E Step 10.5] Testing Page-level Line Jump toggle and Connector mode edge selection/styling:');
-    const lineJumpToggleCheck = await pageSend('Runtime.evaluate', {
-      expression: `
-        (() => {
-          const toggle = document.querySelector("[data-testid='page-line-jump-toggle']");
-          if (!toggle) return { found: false };
-          const before = toggle.getAttribute('aria-pressed');
-          toggle.click();
-          return { found: true, before };
-        })()
-      `,
-      returnByValue: true,
-    });
-    await new Promise((r) => setTimeout(r, 150));
-    const lineJumpAfter = await pageSend('Runtime.evaluate', {
-      expression: `
-        (() => {
-          const toggle = document.querySelector("[data-testid='page-line-jump-toggle']");
-          const afterOff = toggle?.getAttribute('aria-pressed');
-          toggle?.click();
-          return { afterOff };
-        })()
-      `,
-      returnByValue: true,
-    });
-    await new Promise((r) => setTimeout(r, 150));
+    // #115: Line Jump now lives in the Auto Layout Pop-out Menu; drive it with real CDP mouse clicks
+    const readLineJump = async () => {
+      const r = await pageSend('Runtime.evaluate', {
+        expression: `(() => { const t = document.querySelector("[data-testid='focus-diagram-line-jump-toggle']"); return { found: Boolean(t), pressed: t?.getAttribute('aria-pressed') }; })()`,
+        returnByValue: true,
+      });
+      return r.result?.result?.value;
+    };
+    await realClickSelector(pageSend, "[data-testid='auto-layout-menu-btn']");
+    const ljBefore = await readLineJump();
+    const lineJumpToggleCheck = { result: { result: { value: { found: ljBefore.found, before: ljBefore.pressed } } } };
+    await realClickSelector(pageSend, "[data-testid='focus-diagram-line-jump-toggle']");
+    const ljMid = await readLineJump();
+    const lineJumpAfter = { result: { result: { value: { afterOff: ljMid.pressed } } } };
+    await realClickSelector(pageSend, "[data-testid='focus-diagram-line-jump-toggle']");
+    await realClickSelector(pageSend, "[data-testid='auto-layout-menu-btn']");
     const ljInit = lineJumpToggleCheck.result?.result?.value;
     const ljOff = lineJumpAfter.result?.result?.value;
     if (!ljInit?.found || ljInit.before !== 'true' || ljOff?.afterOff !== 'false') {
@@ -2436,6 +2427,7 @@ async function runE2EScenario() {
     await runStep57ExternalPasteReplace(pageSend, screenshotsDir);
     await runStep58MindMapGroupStructure(pageSend);
     await runStep59MindMapAutoLayoutOffDrop(pageSend);
+    await runStep60PageAutoLayout(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

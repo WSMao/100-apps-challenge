@@ -79,7 +79,14 @@ _Avoid_: Frame Orientation（Orientation 專指 `Diagram` 整體排版流向）
 _Avoid_: Nested Diagram, Sub-Diagram
 
 **Auto Layout**:
-作用於容器層級的自動排版機制，自動調整未鎖定 Canvas Object 的位置與 Connector 走線；Page 提供單次觸發（One-shot），Diagram 則同時支援 One-shot 與 `Continuous` 持續自動平衡模式。
+作用於容器層級的自動排版機制，自動調整未鎖定 Canvas Object 的位置與 Connector 走線；`Page` 與 `Diagram` 皆同時支援 One-shot 與 `Continuous` 持續自動平衡模式，並共用同一個 `Auto Layout` 控制（按鈕 + Pop-out Menu）與同一組設定。`Page` 上舊稱 `Auto-ELK` 一律改稱 `Auto Layout`。
+_Avoid_: Auto-ELK
+
+**Page Auto Layout**:
+`Page` 自己的 `Auto Layout` 設定與行為，與 `Diagram` 的 `DiagramDocument` 欄位對等且持久保存於 `Page`：`layoutDirection`（`TB` / `LR` / `BT` / `RL`）、`continuousLayout`、`floatingLayout`（`leave` / `gather`）、`connectorRouting`（Step / Curve / Line）、`layoutSpacing`（compact / normal / spacious）與 `lineJump`；缺欄位的舊資料視為預設（`TB`、關、`leave`、`smoothstep`、`normal`、開）。作用範圍只含 `Page` 自己的物件，不影響 `Diagram` 內部。
+
+**Continuous**:
+`Auto Layout` 的持續模式旗標（`Page.continuousLayout` / `DiagramDocument.continuousLayout`）。開啟時，容器內新增／刪除物件、新增／刪除／重接 `Connector` 與貼上後自動重新排版，且與觸發它的操作合併為單一 Undo 步驟；`MindMap` 內容貼到 `Continuous` 為開啟的 `Page` 時以 `Page` 的方向與 `Auto Layout` 為準，否則復刻 `MindMap` 的原排版。
 
 ### 圖表與心智圖 (Diagrams & MindMap)
 

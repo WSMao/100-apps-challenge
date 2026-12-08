@@ -5,7 +5,7 @@
  * Features:
  * - Project & Active Board title display with inline project rename
  * - Undo / Redo controls (`Cmd+Z` / `Cmd+Shift+Z`) powered by Zundo temporal store
- * - Auto-ELK Layered Layout trigger (with direction selector TB / LR)
+ * - Integrated Page Auto Layout control (button + Pop-out Menu, shared with Diagram; #115)
  * - Reset to Seed Demo button (restores rich 3-page seed dataset)
  * - Direct File Import button (`.neuro.json`, `.neuro.svg`, `.neuro.png`)
  * - Export Modal trigger button
@@ -15,23 +15,21 @@ import React, { useState } from 'react';
 import {
   Undo2,
   Redo2,
-  Workflow,
   RotateCcw,
   Download,
   Settings,
-  GitCommit,
 } from 'lucide-react';
 import {
   useProjectStore,
   useTemporal,
 } from '../../store/projectStore.ts';
-import { calculateElkLayout } from '../../engine/index.ts';
 import { resetDatabaseToSeed } from '../../db/index.ts';
 import { registerExportStore } from '../../utils/exportUtils.ts';
 import { ExportModal } from './ExportModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
 import { PageTabs } from './PageTabs.tsx';
 import { AppLogoMenu } from './AppLogoMenu.tsx';
+import { PageAutoLayoutControls } from './PageAutoLayoutControls.tsx';
 
 registerExportStore(useProjectStore);
 
@@ -59,31 +57,15 @@ export const Header: React.FC<HeaderProps> = ({
   const undoAction = useProjectStore((s) => s.undo);
   const redoAction = useProjectStore((s) => s.redo);
   const resetToSeed = useProjectStore((s) => s.resetToSeed);
-  const togglePageLineJump = useProjectStore((s) => s.togglePageLineJump);
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
 
   const { canUndo, canRedo } = useTemporal();
 
-  const [layoutDirection, setLayoutDirection] = useState<'DOWN' | 'RIGHT'>('DOWN');
-  const [isLayoutRunning, setIsLayoutRunning] = useState(false);
   const [isInternalExportOpen, setIsInternalExportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const activeBoard = boards[project.activeBoardId];
-  const activePage = pages[activePageId];
-  const pageLineJump = activePage?.lineJump ?? true;
-
-  const handleAutoElkLayout = async () => {
-    if (!activePage || isLayoutRunning) return;
-    setIsLayoutRunning(true);
-
-    try {
-      useProjectStore.getState().autoLayoutPage(layoutDirection);
-    } finally {
-      setIsLayoutRunning(false);
-    }
-  };
 
   const handleResetDemo = async () => {
     try {
@@ -135,7 +117,7 @@ export const Header: React.FC<HeaderProps> = ({
           <PageTabs />
         ) : null}
 
-        {/* Right: Undo/Redo, Auto-ELK Layout, Reset Seed, Import & Export */}
+        {/* Right: Undo/Redo, Auto Layout, Reset Seed, Import & Export */}
         <div className="flex items-center gap-2 shrink-0">
           {/* Zundo Undo / Redo */}
           <div className="flex items-center gap-0.5 border border-slate-800 rounded-lg p-0.5 bg-slate-950">
@@ -163,54 +145,9 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* Auto-ELK Layout Group */}
-          <div className="flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-            <select
-              value={layoutDirection}
-              onChange={(e) => setLayoutDirection(e.target.value as 'DOWN' | 'RIGHT')}
-              title="Auto-ELK Layout Direction"
-              aria-label="Auto-ELK Layout Direction"
-              className="bg-transparent text-[11px] font-medium text-slate-300 px-1.5 py-1 focus:outline-none cursor-pointer"
-              data-testid="elk-direction-select"
-            >
-              <option value="DOWN" className="bg-slate-900">
-                TB
-              </option>
-              <option value="RIGHT" className="bg-slate-900">
-                LR
-              </option>
-            </select>
-            <button
-              type="button"
-              onClick={handleAutoElkLayout}
-              disabled={isLayoutRunning}
-              title="Run Hybrid Auto-ELK Layout (preserves Fixed nodes)"
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition"
-              data-testid="auto-elk-layout-btn"
-            >
-              <Workflow className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">
-                {isLayoutRunning ? 'Layout...' : 'Auto-ELK'}
-              </span>
-            </button>
-          </div>
-
-          {/* Page-level Line Jump Toggle */}
-          <button
-            type="button"
-            onClick={() => togglePageLineJump(activePageId)}
-            aria-pressed={pageLineJump}
-            title="Toggle Line Jump arcs for intersecting connectors on this Page"
-            className={`flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg border transition cursor-pointer ${
-              pageLineJump
-                ? 'bg-cyan-500/15 text-cyan-400 border-cyan-500/40 hover:bg-cyan-500/25'
-                : 'bg-slate-800/80 text-slate-400 border-slate-700/80 hover:text-slate-200'
-            }`}
-            data-testid="page-line-jump-toggle"
-          >
-            <GitCommit className="w-3.5 h-3.5" />
-            <span className="hidden lg:inline">Line Jump</span>
-          </button>
+          {/* #115: one integrated Auto Layout control (button + Pop-out Menu: Line Jump / Connector / Spacing /
+              Floating / Continuous / Layout Direction), shared with the Diagram */}
+          <PageAutoLayoutControls isDark={isDark} />
 
           {/* Reset to Seed Demo */}
           <button

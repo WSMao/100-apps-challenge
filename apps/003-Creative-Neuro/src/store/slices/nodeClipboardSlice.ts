@@ -27,6 +27,7 @@ import {
   type NodeClipScope,
 } from '../../utils/nodeClipboard.ts';
 import type { StoreGet, StoreSet } from './types.ts';
+import { relayoutActivePageIfContinuous } from './pageLayout.ts';
 
 /** Selection literal shared by the Diagram and MindMap paste (no inline editing, nothing else selected). */
 const noEditing = () => ({ edgeIds: [] as string[], editingItemId: null, editingInitialValue: null });
@@ -62,6 +63,9 @@ export const createNodeClipboardSlice = (set: StoreSet, get: StoreGet) => {
           target.height = u.height;
         }
       }
+      // #115: Continuous Page => the Page's direction / Auto Layout decides the pasted objects' placement
+      // (this also covers MindMap -> Page); otherwise the plan's own positions (MindMap layout replica) stay.
+      relayoutActivePageIfContinuous(s);
       p.updatedAt = Date.now();
       s.project.updatedAt = Date.now();
       s.selectedNodeIds = plan.rootIds;
