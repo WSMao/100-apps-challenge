@@ -12,9 +12,34 @@ import { assert, seedDiagramWithFrame, worldToClient, readDiagram } from './diag
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
 const KEY = { c: 67, v: 86, x: 88, d: 68, z: 90 };
 
+/**
+ * Polls `probe` (evaluated in Node) until it returns a truthy value; throws with `what` on timeout. Replaces
+ * fixed sleeps: the clipboard read behind ⌘V is async and its latency varies with machine load (#114).
+ */
+const waitFor = async (probe, what, timeoutMs = 8000) => {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const v = await probe();
+    if (v) return v;
+    if (Date.now() > deadline) throw new Error(`Timed out after ${timeoutMs}ms waiting for: ${what}`);
+    await sleep(25);
+  }
+};
+
+/**
+ * Presses ⌘+key, then waits for the app's own signal that the async clipboard operation has settled (the
+ * store update of a paste lands only after navigator.clipboard.read() resolves) and for two animation frames,
+ * so React has committed the resulting DOM before the caller measures it.
+ */
+const settle = (pageSend) =>
+  evalExpr(
+    pageSend,
+    `(async () => { await window.__CREATIVE_NEURO_CLIPBOARD_IDLE__();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))); return true; })()`
+  );
 const press = async (pageSend, k) => {
   await pressModKey(pageSend, k, KEY[k]);
-  await sleep(k === 'v' || k === 'c' || k === 'x' ? 350 : 250);
+  await settle(pageSend);
 };
 const moveTo = (pageSend, x, y) =>
   pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(x), y: Math.round(y), button: 'none', buttons: 0 });
@@ -39,7 +64,7 @@ const readPayload = async (pageSend) => {
 const clipTypes = (pageSend) =>
   evalExpr(pageSend, `navigator.clipboard.read().then((items) => items.flatMap((i) => i.types))`);
 
-const rect = (pageSend, selector) =>
+const rectNow = (pageSend, selector) =>
   evalExpr(
     pageSend,
     `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
@@ -47,6 +72,8 @@ const rect = (pageSend, selector) =>
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height,
         x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`
   );
+/** Rect of the element, waiting for it to be rendered (a fixed sleep after a store write is machine-speed dependent). */
+const rect = (pageSend, selector) => waitFor(() => rectNow(pageSend, selector), `${selector} to be rendered`);
 const pageNodeRect = (pageSend, id) => rect(pageSend, `.react-flow__node[data-id="${id}"]`);
 
 const pageState = (pageSend) =>
@@ -318,7 +345,7 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const copyItem = await rect(pageSend, "[data-testid='context-copy']");
   assert(copyItem, 'Page: the node context menu offers Copy');
   await clickAt(pageSend, copyItem.x, copyItem.y);
-  await sleep(350);
+  await settle(pageSend);
   assert((await readPayload(pageSend))?.nodes?.[0]?.data?.label === 'Beta', 'Page: menu Copy writes the right-clicked object');
   const P2 = { x: P1.x + 160, y: P1.y - 40 };
   const nMenu = (await pageState(pageSend)).nodes.length;
@@ -327,7 +354,7 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const pasteItem = await rect(pageSend, "[data-testid='context-paste']");
   assert(pasteItem, 'Page: the canvas context menu offers Paste');
   await clickAt(pageSend, pasteItem.x, pasteItem.y);
-  await sleep(400);
+  await settle(pageSend);
   st = await pageState(pageSend);
   assert(st.nodes.length === nMenu + 1, 'Page: menu Paste adds the object', { before: nMenu, after: st.nodes.length });
   const menuPasted = await pageNodeRect(pageSend, st.selected[0]);
@@ -393,7 +420,7 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const dCopy = await rect(pageSend, "[data-testid='context-copy']");
   assert(dCopy, 'Diagram: the inner-object context menu offers Copy');
   await clickAt(pageSend, dCopy.x, dCopy.y);
-  await sleep(350);
+  await settle(pageSend);
   assert((await readPayload(pageSend))?.nodes?.[0]?.data?.label === 'B', 'Diagram: menu Copy writes the right-clicked inner object');
 
   // Typing inside the Mermaid CodeMirror editor is never intercepted
@@ -602,7 +629,7 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const vpPaste = await rect(pageSend, "[data-testid='mindmap-vp-ctx-paste']");
   assert(vpPaste, 'MindMap: the viewport context menu offers Paste');
   await clickAt(pageSend, vpPaste.x, vpPaste.y);
-  await sleep(400);
+  await settle(pageSend);
   md = await mmDoc();
   assert(md.nodes.length === mmBase.nodes.length + 2, 'MindMap: menu Paste adds the subtree', md.nodes.length);
   const floatRoot = md.nodes.find((n) => n.floating);
