@@ -288,15 +288,14 @@ struct KeyValueCheatsheetView: View {
             Spacer()
             if !isReadOnly {
                 if let cheatsheet = selectedCheatsheet {
-                    Toggle(isOn: Binding(
-                        get: { cheatsheet.showsLabelColumn },
-                        set: { _ in toggleLabelColumn(in: cheatsheet) }
-                    )) {
-                        Image(systemName: "tag")
+                    Button { toggleLabelColumn(in: cheatsheet) } label: {
+                        Image(systemName: cheatsheet.showsLabelColumn ? "tag.fill" : "tag")
+                            .foregroundStyle(cheatsheet.showsLabelColumn ? Color.accentColor : Color.secondary)
                     }
-                    .toggleStyle(.button)
+                    .modifier(NotKeyboardFocusable())
                     .help(cheatsheet.showsLabelColumn ? "隱藏標籤欄" : "顯示標籤欄")
                     .accessibilityLabel("標籤欄")
+                    .accessibilityValue(cheatsheet.showsLabelColumn ? "顯示中" : "已隱藏")
                     .accessibilityIdentifier("key-value.toggle-label-column")
                 }
                 Button { addEntry() } label: {
@@ -887,5 +886,16 @@ private struct CheatsheetNameEditor: View {
         }
         .padding(20)
         .frame(width: 360)
+    }
+}
+
+/// Keeps a toolbar button out of the keyboard focus loop so it never takes arrow and Tab keys from table navigation.
+private struct NotKeyboardFocusable: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 14.0, *) {
+            content.focusable(false)
+        } else {
+            content
+        }
     }
 }
