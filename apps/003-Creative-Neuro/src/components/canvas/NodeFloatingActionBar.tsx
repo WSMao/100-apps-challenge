@@ -10,21 +10,401 @@ import {
   Columns3,
   ArrowUp,
   ArrowDown,
+  ArrowUpToLine,
+  ArrowDownToLine,
   Trash2,
   Ungroup,
   Group,
-  Workflow,
-  Hand,
+  Lock,
+  Unlock,
   Shapes,
+  Palette,
+  Type,
+  PenTool,
+  BoxSelect,
+  AlignLeft,
+  AlignCenter,
+  AlignCenterHorizontal,
+  AlignRight,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  Minus,
+  RotateCw,
+  ArrowRight,
+  ArrowLeftRight,
+  GripVertical,
+  Workflow,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/useProjectStore.ts';
-import type { NeuroNode, ShapeType } from '../../types/index.ts';
+import { useDraggableFloatingBar } from './hooks/useDraggableFloatingBar.ts';
+import type {
+  DiagramOrientation,
+  ImageCaptionOverflow,
+  ImageCaptionPosition,
+  NeuroNode,
+  NeuroNodeData,
+  ShapeType,
+  NodeStyle,
+  VerticalAlign,
+} from '../../types/index.ts';
+import type { AlignmentActionType } from '../../engine/index.ts';
+import {
+  clampFontSize,
+  FONT_SIZE_MIN,
+  FONT_SIZE_MAX,
+  resolveImageCaptionConfig,
+} from './nodes/nodeStyleUtils.ts';
+import { computeFabClearance, resolveFabPlacement } from './fabClearance.ts';
+
+/**
+ * Container-agnostic bindings for the Floating Action Bar. The Page uses the global store;
+ * a Diagram (Editing / Focus) supplies bindings that mutate only its own DiagramDocument, so the
+ * very same bar renders and behaves identically in both scopes (#89).
+ */
+export interface NodeBarScope {
+  nodes: Record<string, NeuroNode>;
+  zoom: number;
+  updateNodeData: (id: string, patch: Partial<NodeStyle> & Record<string, unknown>) => void;
+  batchUpdateNodeData: (ids: string[], patch: Partial<NodeStyle> & Record<string, unknown>) => void;
+  bringToFront: (ids: string[]) => void;
+  sendToBack: (ids: string[]) => void;
+  bringForward: (ids: string[]) => void;
+  sendBackward: (ids: string[]) => void;
+  deleteNodes: (ids: string[]) => void;
+  setNodeLocked: (id: string, locked: boolean) => void;
+  batchSetNodeLocked: (ids: string[], locked: boolean) => void;
+  groupSelectedNodes: () => void;
+  ungroupNodes: (groupId: string) => void;
+  alignSelectedNodes: (action: AlignmentActionType) => void;
+  /** Frame Layout direction (Diagram only, #95); `undefined` = inherit the Diagram's direction. */
+  setFrameLayoutDirection?: (frameId: string, direction: DiagramOrientation | undefined) => void;
+  /** Logical Group border/background styling (Page and Diagram). */
+  supportsGroupStyle: boolean;
+  /** Group styles of this scope (the Page reads its own page when omitted). */
+  groupStyles?: Record<string, NodeStyle>;
+  setGroupStyle?: (groupId: string, style: Partial<NodeStyle> | null) => void;
+}
 
 export interface NodeFloatingActionBarProps {
   nodeId?: string;
   nodeIds?: string[];
   isStacked?: boolean;
+  onDragHandleMouseDown?: (e: React.MouseEvent) => void;
+  /** When provided, the bar operates on this scope instead of the Page store. */
+  scope?: NodeBarScope;
+  /** `below` flips the bar under the object when there is no room above it. */
+  placement?: 'above' | 'below';
 }
+
+const COLOR_SWATCHES = [
+  { label: 'Transparent', value: 'transparent' },
+  { label: 'White', value: '#ffffff' },
+  { label: 'Slate', value: '#e2e8f0' },
+  { label: 'Dark Slate', value: '#1e293b' },
+  { label: 'Cyan', value: '#06b6d4' },
+  { label: 'Indigo', value: '#6366f1' },
+  { label: 'Blue', value: '#3b82f6' },
+  { label: 'Emerald', value: '#10b981' },
+  { label: 'Amber', value: '#f59e0b' },
+  { label: 'Rose', value: '#f43f5e' },
+];
+
+const TEXT_COLOR_SWATCHES = [
+  { label: 'Dark', value: '#0f172a' },
+  { label: 'Light', value: '#f8fafc' },
+  { label: 'Slate', value: '#475569' },
+  { label: 'Cyan', value: '#06b6d4' },
+  { label: 'Indigo', value: '#6366f1' },
+  { label: 'Emerald', value: '#10b981' },
+  { label: 'Amber', value: '#f59e0b' },
+  { label: 'Rose', value: '#f43f5e' },
+];
+
+const STROKE_WIDTH_OPTIONS = [0, 1, 1.5, 2, 3, 4];
+
+const FONT_SIZE_OPTIONS: { label: string; value: number }[] = [
+  { label: 'S', value: 12 },
+  { label: 'M', value: 14 },
+  { label: 'L', value: 18 },
+  { label: 'XL', value: 24 },
+];
+
+const TEXT_ALIGN_OPTIONS: { value: 'left' | 'center' | 'right'; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: 'left', label: 'Align Left', icon: AlignLeft },
+  { value: 'center', label: 'Align Center', icon: AlignCenter },
+  { value: 'right', label: 'Align Right', icon: AlignRight },
+];
+
+const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+  { value: 'top', label: 'Align Top', icon: AlignStartHorizontal },
+  { value: 'middle', label: 'Align Middle', icon: AlignCenterHorizontal },
+  { value: 'bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+];
+
+function normalizeHexColor(value: string): string {
+  if (/^#[0-9a-fA-F]{6}$/.test(value)) return value;
+  const short = /^#([0-9a-fA-F])([0-9a-fA-F])([0-9a-fA-F])$/.exec(value);
+  if (short) {
+    return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  }
+  return '#0f172a';
+}
+
+export interface TextStylePaletteProps {
+  color: string;
+  fontSize: number;
+  textAlign: 'left' | 'center' | 'right';
+  verticalAlign: VerticalAlign;
+  isDark: boolean;
+  onApplyStyle: (patch: Partial<NodeStyle>) => void;
+  onClose: () => void;
+  embedded?: boolean;
+}
+
+export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
+  color,
+  fontSize,
+  textAlign,
+  verticalAlign,
+  isDark,
+  onApplyStyle,
+  onClose,
+  embedded = false,
+}) => {
+  const [fontSizeDraft, setFontSizeDraft] = useState(String(fontSize));
+
+  React.useEffect(() => {
+    setFontSizeDraft(String(fontSize));
+  }, [fontSize]);
+
+  const commitFontSize = (raw: string) => {
+    const parsed = Number(raw);
+    if (!Number.isFinite(parsed) || raw.trim() === '') {
+      setFontSizeDraft(String(fontSize));
+      return;
+    }
+    const clamped = clampFontSize(parsed, fontSize);
+    setFontSizeDraft(String(clamped));
+    onApplyStyle({ fontSize: clamped });
+  };
+
+  return (
+    <div
+      className={
+        embedded
+          ? 'flex flex-col gap-2'
+          : `absolute top-full left-0 mt-1 p-2 w-52 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+            }`
+      }
+      data-testid="style-text-palette"
+    >
+      {/* Preset Text Color Swatches + Custom Color Picker */}
+      <div className="grid grid-cols-4 gap-1.5">
+        {TEXT_COLOR_SWATCHES.map((sw) => (
+          <button
+            key={sw.value}
+            type="button"
+            title={sw.label}
+            data-testid={`text-color-${sw.label.toLowerCase()}`}
+            onClick={() => {
+              onApplyStyle({ color: sw.value });
+              onClose();
+            }}
+            className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
+              color === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
+            }`}
+            style={{ backgroundColor: sw.value }}
+          />
+        ))}
+      </div>
+      <label
+        className={`flex items-center justify-between gap-2 pt-1 border-t border-slate-700/30 text-[10px] cursor-pointer ${
+          isDark ? 'text-slate-300' : 'text-slate-600'
+        }`}
+      >
+        <span>Custom Color</span>
+        <input
+          type="color"
+          aria-label="Custom Text Color"
+          data-testid="text-color-custom"
+          value={normalizeHexColor(color)}
+          onChange={(e) => onApplyStyle({ color: e.target.value })}
+          className="w-7 h-5 p-0 border border-slate-400/50 rounded bg-transparent cursor-pointer"
+        />
+      </label>
+
+      {/* Font Size: S/M/L/XL Presets + -/+ Stepper & Numeric Input (10~72px) */}
+      <div className="flex flex-col gap-1.5 pt-1 border-t border-slate-700/30">
+        <div className="flex items-center gap-1">
+          {FONT_SIZE_OPTIONS.map((opt) => (
+            <button
+              key={opt.value}
+              type="button"
+              title={`Font Size: ${opt.label} (${opt.value}px)`}
+              data-testid={`font-size-${opt.value}`}
+              onClick={() => onApplyStyle({ fontSize: opt.value })}
+              className={`flex-1 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
+                fontSize === opt.value
+                  ? 'bg-cyan-500 text-slate-950 font-bold'
+                  : isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            title="Decrease font size"
+            data-testid="font-size-decrease"
+            onClick={() => onApplyStyle({ fontSize: clampFontSize(fontSize - 1, fontSize) })}
+            disabled={fontSize <= FONT_SIZE_MIN}
+            className={`w-6 h-6 rounded text-xs font-bold flex items-center justify-center cursor-pointer transition disabled:opacity-40 ${
+              isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            -
+          </button>
+          <input
+            type="number"
+            min={FONT_SIZE_MIN}
+            max={FONT_SIZE_MAX}
+            aria-label="Font Size (px)"
+            data-testid="font-size-input"
+            value={fontSizeDraft}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setFontSizeDraft(raw);
+              const parsed = Number(raw);
+              if (Number.isFinite(parsed) && parsed >= FONT_SIZE_MIN && parsed <= FONT_SIZE_MAX) {
+                onApplyStyle({ fontSize: Math.round(parsed) });
+              }
+            }}
+            onBlur={() => commitFontSize(fontSizeDraft)}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') {
+                commitFontSize(fontSizeDraft);
+              }
+            }}
+            className={`flex-1 min-w-0 h-6 px-1.5 rounded border text-center text-[11px] font-mono outline-none ${
+              isDark
+                ? 'bg-slate-950 border-slate-700 text-slate-100 focus:border-cyan-400'
+                : 'bg-white border-slate-300 text-slate-800 focus:border-cyan-500'
+            }`}
+          />
+          <button
+            type="button"
+            title="Increase font size"
+            data-testid="font-size-increase"
+            onClick={() => onApplyStyle({ fontSize: clampFontSize(fontSize + 1, fontSize) })}
+            disabled={fontSize >= FONT_SIZE_MAX}
+            className={`w-6 h-6 rounded text-xs font-bold flex items-center justify-center cursor-pointer transition disabled:opacity-40 ${
+              isDark
+                ? 'bg-slate-800 hover:bg-slate-700 text-slate-200'
+                : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+            }`}
+          >
+            +
+          </button>
+        </div>
+      </div>
+
+      {/* 6-Way Alignment: Horizontal (Left/Center/Right) x Vertical (Top/Middle/Bottom) */}
+      <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
+        <div className="flex items-center gap-1">
+          {TEXT_ALIGN_OPTIONS.map((opt) => {
+            const AlignIcon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                title={opt.label}
+                data-testid={`text-align-${opt.value}`}
+                onClick={() => onApplyStyle({ textAlign: opt.value })}
+                className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                  textAlign === opt.value
+                    ? 'bg-cyan-500 text-slate-950'
+                    : isDark
+                    ? 'hover:bg-slate-800 text-slate-300'
+                    : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <AlignIcon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex items-center gap-1">
+          {VERTICAL_ALIGN_OPTIONS.map((opt) => {
+            const VAlignIcon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                title={opt.label}
+                data-testid={`vertical-align-${opt.value}`}
+                onClick={() => onApplyStyle({ verticalAlign: opt.value })}
+                className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                  verticalAlign === opt.value
+                    ? 'bg-cyan-500 text-slate-950'
+                    : isDark
+                    ? 'hover:bg-slate-800 text-slate-300'
+                    : 'hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                <VAlignIcon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+export const DistributeHorizontalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <line x1="5" y1="4" x2="5" y2="20" />
+    <line x1="12" y1="4" x2="12" y2="20" />
+    <line x1="19" y1="4" x2="19" y2="20" />
+  </svg>
+);
+
+export const DistributeVerticalIcon: React.FC<{ className?: string }> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={2}
+    strokeLinecap="round"
+    className={className}
+    aria-hidden="true"
+  >
+    <line x1="4" y1="5" x2="20" y2="5" />
+    <line x1="4" y1="12" x2="20" y2="12" />
+    <line x1="4" y1="19" x2="20" y2="19" />
+  </svg>
+);
+
+const OPACITY_PRESETS = [0.25, 0.5, 0.75, 1];
 
 const SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { type: 'rectangle', label: 'Rectangle', icon: Square },
@@ -37,24 +417,159 @@ const SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{
   { type: 'subroutine', label: 'Subroutine', icon: Columns3 },
 ];
 
+const LINE_STYLE_OPTIONS: { value: 'solid' | 'dashed' | 'dotted'; label: string }[] = [
+  { value: 'solid', label: 'Solid' },
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'dotted', label: 'Dotted' },
+];
+
+const ARROW_SIZE_OPTIONS: { label: string; value: number }[] = [
+  { label: 'S', value: 6 },
+  { label: 'M', value: 10 },
+  { label: 'L', value: 14 },
+  { label: 'XL', value: 18 },
+];
+
+export interface ImageCaptionPaletteProps {
+  captionPosition: ImageCaptionPosition;
+  textAlign: 'left' | 'center' | 'right';
+  captionOverflow: ImageCaptionOverflow;
+  isDark: boolean;
+  onApply: (patch: Partial<NeuroNodeData>) => void;
+}
+
+export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
+  captionPosition,
+  textAlign,
+  captionOverflow,
+  isDark,
+  onApply,
+}) => {
+  const activeBtn = 'bg-cyan-500 text-slate-950 font-semibold';
+  const idleBtn = isDark
+    ? 'hover:bg-slate-800 text-slate-300 bg-slate-800/50'
+    : 'hover:bg-slate-100 text-slate-700 bg-slate-100/70';
+
+  return (
+    <div
+      className={`absolute top-full left-0 mt-1 p-2.5 w-56 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+        isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+      }`}
+      data-testid="image-caption-menu"
+    >
+      <div className="flex flex-col gap-1">
+        <span className="text-[10px] font-medium opacity-70">Position</span>
+        <div className="flex items-center gap-1">
+          {(['top', 'bottom'] as ImageCaptionPosition[]).map((pos) => (
+            <button
+              key={pos}
+              type="button"
+              data-testid={`caption-position-${pos}`}
+              onClick={() => onApply({ captionPosition: pos })}
+              className={`flex-1 py-1 rounded text-[10px] capitalize cursor-pointer transition ${
+                captionPosition === pos ? activeBtn : idleBtn
+              }`}
+            >
+              {pos}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
+        <span className="text-[10px] font-medium opacity-70">Alignment</span>
+        <div className="flex items-center gap-1">
+          {TEXT_ALIGN_OPTIONS.map((opt) => {
+            const Icon = opt.icon;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                title={opt.label}
+                data-testid={`caption-align-${opt.value}`}
+                onClick={() => onApply({ textAlign: opt.value })}
+                className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                  textAlign === opt.value ? activeBtn : idleBtn
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
+        <span className="text-[10px] font-medium opacity-70">Overflow</span>
+        <div className="flex items-center gap-1">
+          {(['truncate', 'wrap', 'visible'] as ImageCaptionOverflow[]).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              data-testid={`caption-overflow-${mode}`}
+              onClick={() => onApply({ captionOverflow: mode })}
+              className={`flex-1 py-1 rounded text-[10px] capitalize cursor-pointer transition ${
+                captionOverflow === mode ? activeBtn : idleBtn
+              }`}
+            >
+              {mode}
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const ROTATION_PRESET_ANGLES = [0, 30, 45, 60, 90];
+
 export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   nodeId,
   nodeIds,
   isStacked = false,
+  onDragHandleMouseDown: externalDragHandleMouseDown,
+  scope,
+  placement = 'above',
 }) => {
-  const nodes = useProjectStore((s) => s.nodes);
-  const updateNodeData = useProjectStore((s) => s.updateNodeData);
-  const batchUpdateNodeData = useProjectStore((s) => s.batchUpdateNodeData);
-  const bringToFront = useProjectStore((s) => s.bringToFront);
-  const sendToBack = useProjectStore((s) => s.sendToBack);
-  const deleteNodes = useProjectStore((s) => s.deleteNodes);
-  const setNodeLayoutMode = useProjectStore((s) => s.setNodeLayoutMode);
-  const batchSetNodeLayoutMode = useProjectStore((s) => s.batchSetNodeLayoutMode);
-  const groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
-  const ungroupNodes = useProjectStore((s) => s.ungroupNodes);
+  const store_nodes = useProjectStore((s) => s.nodes);
+  const pages = useProjectStore((s) => s.pages);
+  const activePageId = useProjectStore((s) => s.activePageId);
+  const store_updateNodeData = useProjectStore((s) => s.updateNodeData);
+  const store_batchUpdateNodeData = useProjectStore((s) => s.batchUpdateNodeData);
+  const store_bringToFront = useProjectStore((s) => s.bringToFront);
+  const store_sendToBack = useProjectStore((s) => s.sendToBack);
+  const store_bringForward = useProjectStore((s) => s.bringForward);
+  const store_sendBackward = useProjectStore((s) => s.sendBackward);
+  const store_deleteNodes = useProjectStore((s) => s.deleteNodes);
+  const store_setNodeLocked = useProjectStore((s) => s.setNodeLocked);
+  const store_batchSetNodeLocked = useProjectStore((s) => s.batchSetNodeLocked);
+  const store_groupSelectedNodes = useProjectStore((s) => s.groupSelectedNodes);
+  const store_ungroupNodes = useProjectStore((s) => s.ungroupNodes);
+  const store_setGroupStyle = useProjectStore((s) => s.setGroupStyle);
+  const setGroupStyle = scope?.setGroupStyle ?? store_setGroupStyle;
+  const store_alignSelectedNodes = useProjectStore((s) => s.alignSelectedNodes);
   const themeMode = useProjectStore((s) => s.themeMode);
+  const storeCanvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
+  const nodes = scope?.nodes ?? store_nodes;
+  const updateNodeData = scope?.updateNodeData ?? store_updateNodeData;
+  const batchUpdateNodeData = scope?.batchUpdateNodeData ?? store_batchUpdateNodeData;
+  const bringToFront = scope?.bringToFront ?? store_bringToFront;
+  const sendToBack = scope?.sendToBack ?? store_sendToBack;
+  const bringForward = scope?.bringForward ?? store_bringForward;
+  const sendBackward = scope?.sendBackward ?? store_sendBackward;
+  const deleteNodes = scope?.deleteNodes ?? store_deleteNodes;
+  const setNodeLocked = scope?.setNodeLocked ?? store_setNodeLocked;
+  const batchSetNodeLocked = scope?.batchSetNodeLocked ?? store_batchSetNodeLocked;
+  const groupSelectedNodes = scope?.groupSelectedNodes ?? store_groupSelectedNodes;
+  const ungroupNodes = scope?.ungroupNodes ?? store_ungroupNodes;
+  const alignSelectedNodes = scope?.alignSelectedNodes ?? store_alignSelectedNodes;
+  const canvasZoom = scope?.zoom ?? storeCanvasZoom;
+  const supportsGroupStyle = scope ? scope.supportsGroupStyle : true;
+  const setFrameLayoutDirection = scope?.setFrameLayoutDirection;
 
-  const [showShapeMenu, setShowShapeMenu] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | 'frameLayout' | null>(null);
+  const toggleMenu = (menu: 'shape' | 'bg' | 'text' | 'stroke' | 'arrows' | 'rotation' | 'opacity' | 'groupStyle' | 'align' | 'caption' | 'frameLayout') =>
+    setOpenMenu((prev) => (prev === menu ? null : menu));
 
   // Resolve target nodes (either from multi-selection nodeIds or single nodeId)
   const targetIds = useMemo(() => {
@@ -64,74 +579,158 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   }, [nodeId, nodeIds]);
 
   const targetNodes = useMemo(() => {
-    return targetIds.map((id) => nodes[id]).filter((n): n is NeuroNode => Boolean(n));
+    const liveNodes = useProjectStore.getState().nodes;
+    return targetIds
+      .map((id) => nodes[id] ?? liveNodes[id])
+      .filter((n): n is NeuroNode => Boolean(n));
   }, [targetIds, nodes]);
+
+  const primaryNode = targetNodes[0];
+  const primaryNodePos = primaryNode?.position ?? { x: 0, y: 0 };
+  const {
+    isLocked: isSingleBarLocked,
+    offsetFromAnchor: singleBarOffset,
+    onDragHandleMouseDown: singleDragHandleMouseDown,
+  } = useDraggableFloatingBar({
+    anchor: primaryNodePos,
+    zoom: canvasZoom,
+  });
 
   if (targetNodes.length === 0) return null;
 
   const isMulti = targetNodes.length > 1;
+  const activeDragHandleMouseDown = isStacked
+    ? externalDragHandleMouseDown
+    : singleDragHandleMouseDown;
   const isDark = themeMode === 'dark';
 
-  // Layout mode resolution
-  const isAllAuto = targetNodes.every((n) => n.layoutMode === 'auto-elk');
-  const nextLayoutMode = isAllAuto ? 'manual' : 'auto-elk';
+  const applyStylePatch = (patch: Partial<NodeStyle>) => {
+    if (isMulti) {
+      batchUpdateNodeData(targetIds, patch);
+    } else {
+      updateNodeData(targetIds[0], patch);
+    }
+  };
+
+  const currentBg = primaryNode?.data?.backgroundColor || '#ffffff';
+  const currentTextColor = primaryNode?.data?.color || '#0f172a';
+  const currentStrokeColor = primaryNode?.data?.borderColor ?? primaryNode?.data?.style?.borderColor ?? '#94a3b8';
+  const currentStrokeWidth = primaryNode?.data?.borderWidth ?? primaryNode?.data?.style?.borderWidth ?? 1.5;
+  const currentBorderStyle = primaryNode?.data?.borderStyle ?? primaryNode?.data?.style?.borderStyle ?? 'solid';
+  const currentArrowStart = Boolean(primaryNode?.data?.arrowStart ?? primaryNode?.data?.style?.arrowStart);
+  const currentArrowEnd = Boolean(primaryNode?.data?.arrowEnd ?? primaryNode?.data?.style?.arrowEnd);
+  const currentArrowSize = primaryNode?.data?.arrowSize ?? primaryNode?.data?.style?.arrowSize ?? 10;
+  const currentRotation = primaryNode?.data?.rotation ?? primaryNode?.data?.style?.rotation ?? 0;
+  const currentFontSize = primaryNode?.data?.fontSize ?? primaryNode?.data?.style?.fontSize ?? 14;
+  const currentTextAlign = primaryNode?.data?.textAlign ?? primaryNode?.data?.style?.textAlign ?? 'center';
+  const currentVerticalAlign = primaryNode?.data?.verticalAlign ?? primaryNode?.data?.style?.verticalAlign ?? 'middle';
+  const currentOpacity = primaryNode?.data?.opacity ?? primaryNode?.data?.style?.opacity ?? 1;
+
+  // Lock status resolution
+  const isAllLocked = targetNodes.every((n) => Boolean(n.locked || n.data?.locked));
+  const nextLocked = !isAllLocked;
 
   // Group status resolution
   const firstGid = targetNodes[0]?.groupId || targetNodes[0]?.data?.groupId;
   const isAllGrouped = Boolean(firstGid) && targetNodes.every((n) => (n.groupId || n.data?.groupId) === firstGid);
 
-  // Shape resolution
+  // Shape & Line resolution
   const shapeNodes = targetNodes.filter((n) => n.type === 'shape' || !n.type);
   const hasShapeNodes = shapeNodes.length > 0;
+  const hasLineNodes = targetNodes.some((n) => n.type === 'line');
+  const isOnlyLineNodes = hasLineNodes && targetNodes.every((n) => n.type === 'line');
+  const hasImageNodes = targetNodes.some((n) => n.type === 'image');
+  const primaryCaptionConfig = resolveImageCaptionConfig(primaryNode?.data);
   const firstShape = shapeNodes[0]?.data?.shapeType || 'rounded';
   const isUniformShape = shapeNodes.every((n) => (n.data?.shapeType || 'rounded') === firstShape);
   const currentShape = isUniformShape ? firstShape : 'shapes';
 
+  // Shared placement (#96): flip / offset the bar so it never covers the object's own handles or caption.
+  const fabPlacement = resolveFabPlacement(
+    computeFabClearance({
+      type: primaryNode?.type,
+      width: primaryNode?.width ?? primaryNode?.measured?.width,
+      height: primaryNode?.height ?? primaryNode?.measured?.height,
+      data: primaryNode?.data as Record<string, any> | undefined,
+    }),
+    placement === 'below' ? 'below' : undefined
+  );
+
   const positionClasses = isStacked
-    ? 'flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-all select-none pointer-events-auto'
-    : 'absolute -top-12 left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-all select-none pointer-events-auto';
+    ? 'flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto'
+    : 'absolute left-1/2 -translate-x-1/2 flex items-center gap-1 px-2 py-1 rounded-xl shadow-2xl border transition-colors select-none pointer-events-auto';
+
+  const sideStyle: React.CSSProperties = isStacked
+    ? {}
+    : fabPlacement.side === 'below'
+    ? { top: `calc(100% + ${12 + fabPlacement.offset}px)` }
+    : { top: -(48 + fabPlacement.offset) };
+
+  const singleBarStyle: React.CSSProperties =
+    !isStacked && isSingleBarLocked
+      ? {
+          ...sideStyle,
+          zIndex: 999999,
+          transform: `translate(${singleBarOffset.x}px, ${singleBarOffset.y}px)`,
+        }
+      : { ...sideStyle, zIndex: 999999 };
 
   return (
     <div
-      className={`${positionClasses} z-[999999] ${
+      className={`nodrag nopan ${positionClasses} z-[999999] ${
         isDark
           ? 'bg-slate-900 border-slate-700 text-slate-100'
           : 'bg-white border-slate-200 text-slate-800 shadow-slate-200/50'
       }`}
-      style={{ zIndex: 999999 }}
+      style={singleBarStyle}
       onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      onPointerDown={(e) => e.stopPropagation()}
       data-testid="node-floating-action-bar"
       data-is-multi={isMulti ? 'true' : 'false'}
     >
-      {/* 0. Layout Mode Toggle (FN-01) - Single or Batch */}
+      {activeDragHandleMouseDown && (
+        <button
+          type="button"
+          onPointerDown={(e) => e.stopPropagation()}
+          onMouseDown={activeDragHandleMouseDown}
+          title="Drag toolbar"
+          aria-label="Drag toolbar"
+          className="nodrag nopan cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 text-slate-400 hover:text-cyan-400 transition shrink-0"
+          data-testid="floating-bar-drag-handle"
+        >
+          <GripVertical className="w-3.5 h-3.5" />
+        </button>
+      )}
+      {/* 0. Lock Toggle - Single or Batch */}
       <button
         type="button"
         onClick={() => {
           if (isMulti) {
-            batchSetNodeLayoutMode(targetIds, nextLayoutMode);
+            batchSetNodeLocked(targetIds, nextLocked);
           } else {
-            setNodeLayoutMode(targetIds[0], nextLayoutMode);
+            setNodeLocked(targetIds[0], nextLocked);
           }
         }}
-        title={`Layout Mode: ${isAllAuto ? 'Auto-ELK' : 'Manual'} (點擊全部切換為 ${nextLayoutMode})`}
+        title={isAllLocked ? 'Locked (點擊解鎖)' : 'Unlocked (點擊鎖定)'}
         className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition ${
-          isAllAuto
-            ? 'bg-cyan-500/15 text-cyan-400 hover:bg-cyan-500/25 border border-cyan-500/30'
+          isAllLocked
+            ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 border border-amber-500/40'
             : isDark
-            ? 'bg-slate-800 text-amber-400 hover:bg-slate-700 border border-amber-500/30'
-            : 'bg-amber-50 text-amber-600 hover:bg-amber-100 border border-amber-300'
+            ? 'bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700'
+            : 'bg-slate-100 text-slate-700 hover:bg-slate-200 border border-slate-200'
         }`}
-        data-testid="toggle-node-layout-mode"
+        data-testid="toggle-node-lock"
       >
-        {isAllAuto ? (
+        {isAllLocked ? (
           <>
-            <Workflow className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Auto</span>
+            <Lock className="w-3.5 h-3.5 text-amber-400" />
+            <span>Locked</span>
           </>
         ) : (
           <>
-            <Hand className="w-3.5 h-3.5 text-amber-500" />
-            <span>Manual</span>
+            <Unlock className="w-3.5 h-3.5 text-slate-400" />
+            <span>Lock</span>
           </>
         )}
       </button>
@@ -143,7 +742,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setShowShapeMenu((p) => !p)}
+            onClick={() => toggleMenu('shape')}
             title={isMulti ? `Switch Shape (${targetNodes.length} items)` : 'Switch Shape'}
             className={`p-1.5 rounded-lg flex items-center gap-1 text-xs font-medium cursor-pointer transition ${
               isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
@@ -158,7 +757,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             <span className="capitalize text-[11px]">{currentShape}</span>
           </button>
 
-          {showShapeMenu && (
+          {openMenu === 'shape' && (
             <div
               className={`absolute top-full left-0 mt-1 py-1 w-36 rounded-lg shadow-xl border z-[100000] grid grid-cols-1 gap-0.5 ${
                 isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
@@ -176,7 +775,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                       } else {
                         updateNodeData(targetIds[0], { shapeType: item.type });
                       }
-                      setShowShapeMenu(false);
+                      setOpenMenu(null);
                     }}
                     className={`flex items-center gap-2 px-2.5 py-1 text-xs text-left cursor-pointer transition ${
                       currentShape === item.type
@@ -197,9 +796,419 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         </div>
       )}
 
+      {/* 1.5 Style Controls: Background Color, Text Color, Stroke/Line Color & Width */}
+      {!isOnlyLineNodes && (
+        <>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('bg')}
+              title="Background Color"
+              data-testid="action-style-bg"
+              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <Palette className="w-3.5 h-3.5" />
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-slate-400"
+                style={{ backgroundColor: currentBg === 'transparent' ? 'transparent' : currentBg }}
+              />
+            </button>
+            {openMenu === 'bg' && (
+              <div
+                className={`absolute top-full left-0 mt-1 p-2 w-44 rounded-lg shadow-xl border z-[100000] grid grid-cols-5 gap-1.5 ${
+                  isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+                data-testid="style-bg-palette"
+              >
+                {COLOR_SWATCHES.map((sw) => (
+                  <button
+                    key={sw.value}
+                    type="button"
+                    title={sw.label}
+                    data-testid={`bg-color-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
+                    onClick={() => {
+                      applyStylePatch({ backgroundColor: sw.value });
+                      setOpenMenu(null);
+                    }}
+                    className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
+                      currentBg === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
+                    }`}
+                    style={{
+                      backgroundColor: sw.value === 'transparent' ? 'transparent' : sw.value,
+                    }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('text')}
+              title="Text Color"
+              data-testid="action-style-text"
+              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <Type className="w-3.5 h-3.5" />
+              <span
+                className="w-2.5 h-1 rounded-full"
+                style={{ backgroundColor: currentTextColor }}
+              />
+            </button>
+            {openMenu === 'text' && (
+              <TextStylePalette
+                color={currentTextColor}
+                fontSize={currentFontSize}
+                textAlign={currentTextAlign}
+                verticalAlign={currentVerticalAlign}
+                isDark={isDark}
+                onApplyStyle={applyStylePatch}
+                onClose={() => setOpenMenu(null)}
+              />
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => toggleMenu('stroke')}
+          title={isOnlyLineNodes ? 'Line Color & Width' : 'Stroke Color & Width'}
+          data-testid="action-style-stroke"
+          className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+          }`}
+        >
+          <PenTool className="w-3.5 h-3.5" />
+          <span className="text-[10px] font-mono">{currentStrokeWidth}px</span>
+        </button>
+        {openMenu === 'stroke' && (
+          <div
+            className={`absolute top-full left-0 mt-1 p-2 w-48 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+            }`}
+            data-testid="style-stroke-menu"
+          >
+            <div className="grid grid-cols-5 gap-1.5">
+              {COLOR_SWATCHES.map((sw) => (
+                <button
+                  key={sw.value}
+                  type="button"
+                  title={`Stroke: ${sw.label}`}
+                  data-testid={`stroke-color-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
+                  onClick={() => {
+                    applyStylePatch({ borderColor: sw.value });
+                    setOpenMenu(null);
+                  }}
+                  className={`w-6 h-6 rounded-md border cursor-pointer transition hover:scale-110 ${
+                    currentStrokeColor === sw.value ? 'ring-2 ring-cyan-400' : 'border-slate-400/50'
+                  }`}
+                  style={{
+                    backgroundColor: sw.value === 'transparent' ? 'transparent' : sw.value,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
+              {STROKE_WIDTH_OPTIONS.map((w) => (
+                <button
+                  key={w}
+                  type="button"
+                  data-testid={`stroke-width-${w}`}
+                  onClick={() => {
+                    applyStylePatch({ borderWidth: w });
+                    setOpenMenu(null);
+                  }}
+                  className={`flex-1 py-0.5 rounded text-[10px] font-mono cursor-pointer transition ${
+                    currentStrokeWidth === w
+                      ? 'bg-cyan-500 text-slate-950 font-bold'
+                      : isDark
+                      ? 'hover:bg-slate-800 text-slate-300'
+                      : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {w}
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
+              {LINE_STYLE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  data-testid={`stroke-style-${opt.value}`}
+                  onClick={() => {
+                    applyStylePatch({ borderStyle: opt.value });
+                    setOpenMenu(null);
+                  }}
+                  className={`flex-1 py-0.5 rounded text-[10px] font-medium cursor-pointer transition ${
+                    currentBorderStyle === opt.value
+                      ? 'bg-cyan-500 text-slate-950 font-bold'
+                      : isDark
+                      ? 'hover:bg-slate-800 text-slate-300'
+                      : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {hasImageNodes && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('caption')}
+            title="Image Caption"
+            data-testid="action-image-caption"
+            className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition ${
+              openMenu === 'caption'
+                ? 'bg-cyan-500/20 text-cyan-400'
+                : isDark
+                ? 'hover:bg-slate-800 text-slate-300'
+                : 'hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <span>Caption</span>
+          </button>
+          {openMenu === 'caption' && (
+            <ImageCaptionPalette
+              captionPosition={primaryCaptionConfig.captionPosition}
+              textAlign={primaryCaptionConfig.textAlign}
+              captionOverflow={primaryCaptionConfig.captionOverflow}
+              isDark={isDark}
+              onApply={(patch) => {
+                if (isMulti) {
+                  batchUpdateNodeData(targetIds, patch);
+                } else {
+                  updateNodeData(targetIds[0], patch);
+                }
+              }}
+            />
+          )}
+        </div>
+      )}
+
+      {hasLineNodes && (
+        <>
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('arrows')}
+              title="Line Arrows & Arrow Size"
+              data-testid="action-line-arrows"
+              className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+                currentArrowStart || currentArrowEnd
+                  ? 'bg-cyan-500/20 text-cyan-400'
+                  : isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              {currentArrowStart && currentArrowEnd ? (
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+              ) : (
+                <ArrowRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {openMenu === 'arrows' && (
+              <div
+                className={`absolute top-full left-0 mt-1 p-2 w-48 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+                  isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+                data-testid="line-arrows-menu"
+              >
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    data-testid="line-arrow-start"
+                    onClick={() => applyStylePatch({ arrowStart: !currentArrowStart })}
+                    className={`flex-1 py-1 rounded text-[10px] font-medium cursor-pointer transition ${
+                      currentArrowStart
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    Start Arrow
+                  </button>
+                  <button
+                    type="button"
+                    data-testid="line-arrow-end"
+                    onClick={() => applyStylePatch({ arrowEnd: !currentArrowEnd })}
+                    className={`flex-1 py-1 rounded text-[10px] font-medium cursor-pointer transition ${
+                      currentArrowEnd
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : isDark
+                        ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
+                        : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    End Arrow
+                  </button>
+                </div>
+                <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
+                  <span className="text-[10px] opacity-70 mr-1">Size</span>
+                  {ARROW_SIZE_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      data-testid={`line-arrow-size-${opt.value}`}
+                      onClick={() => applyStylePatch({ arrowSize: opt.value })}
+                      className={`flex-1 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
+                        currentArrowSize === opt.value
+                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          : isDark
+                          ? 'hover:bg-slate-800 text-slate-300'
+                          : 'hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="relative">
+            <button
+              type="button"
+              onClick={() => toggleMenu('rotation')}
+              title="Rotation Angle"
+              data-testid="action-line-rotation"
+              className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
+                isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+              <span>{currentRotation}°</span>
+            </button>
+            {openMenu === 'rotation' && (
+              <div
+                className={`absolute top-full left-0 mt-1 p-2 w-52 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+                  isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+                }`}
+                data-testid="line-rotation-menu"
+              >
+                <div className="flex items-center gap-1">
+                  {ROTATION_PRESET_ANGLES.map((deg) => (
+                    <button
+                      key={deg}
+                      type="button"
+                      data-testid={`line-rotation-${deg}`}
+                      onClick={() => {
+                        applyStylePatch({ rotation: deg });
+                        setOpenMenu(null);
+                      }}
+                      className={`flex-1 py-0.5 rounded text-[10px] font-mono cursor-pointer transition ${
+                        currentRotation === deg
+                          ? 'bg-cyan-500 text-slate-950 font-bold'
+                          : isDark
+                          ? 'hover:bg-slate-800 text-slate-300'
+                          : 'hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      {deg}°
+                    </button>
+                  ))}
+                </div>
+                <div className="flex items-center gap-1.5 pt-1 border-t border-slate-700/30">
+                  <span className="text-[10px] opacity-70">Angle</span>
+                  <input
+                    type="number"
+                    min={-180}
+                    max={180}
+                    value={currentRotation}
+                    data-testid="line-rotation-input"
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      if (!Number.isNaN(val)) {
+                        applyStylePatch({ rotation: Math.max(-180, Math.min(180, Math.round(val))) });
+                      }
+                    }}
+                    className={`w-16 px-1.5 py-0.5 rounded text-[11px] font-mono border outline-none ${
+                      isDark
+                        ? 'bg-slate-800 border-slate-700 text-slate-100'
+                        : 'bg-slate-50 border-slate-300 text-slate-800'
+                    }`}
+                  />
+                  <span className="text-[10px] opacity-70">°</span>
+                </div>
+              </div>
+            )}
+          </div>
+        </>
+      )}
+
+      <div className="relative">
+        <button
+          type="button"
+          onClick={() => toggleMenu('opacity')}
+          title="Opacity"
+          data-testid="action-style-opacity"
+          className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
+            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+          }`}
+        >
+          {Math.round(currentOpacity * 100)}%
+        </button>
+        {openMenu === 'opacity' && (
+          <div
+            className={`absolute top-full left-0 mt-1 p-2 w-40 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+              isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+            }`}
+            data-testid="style-opacity-menu"
+          >
+            <div className="flex items-center gap-1">
+              {OPACITY_PRESETS.map((op) => (
+                <button
+                  key={op}
+                  type="button"
+                  data-testid={`opacity-preset-${Math.round(op * 100)}`}
+                  onClick={() => {
+                    applyStylePatch({ opacity: op });
+                    setOpenMenu(null);
+                  }}
+                  className={`flex-1 py-0.5 rounded text-[10px] font-mono cursor-pointer transition ${
+                    Math.abs(currentOpacity - op) < 0.01
+                      ? 'bg-cyan-500 text-slate-950 font-bold'
+                      : isDark
+                      ? 'hover:bg-slate-800 text-slate-300'
+                      : 'hover:bg-slate-100 text-slate-700'
+                  }`}
+                >
+                  {Math.round(op * 100)}%
+                </button>
+              ))}
+            </div>
+            <input
+              type="range"
+              min={0.1}
+              max={1}
+              step={0.05}
+              value={currentOpacity}
+              data-testid="opacity-slider"
+              onChange={(e) => applyStylePatch({ opacity: Number(e.target.value) })}
+              className="w-full accent-cyan-400 cursor-pointer"
+            />
+          </div>
+        )}
+      </div>
+
       <div className={`w-[1px] h-4 ${isDark ? 'bg-slate-700' : 'bg-slate-200'}`} />
 
-      {/* 2. Layer Controls (zIndex) - Batch applies to all selected nodes */}
+      {/* 2. Complete Z-Order Controls (Front, Up, Down, Back) */}
       <button
         type="button"
         onClick={() => bringToFront(targetIds)}
@@ -209,7 +1218,31 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         }`}
         data-testid="action-bring-to-front"
       >
+        <ArrowUpToLine className="w-3.5 h-3.5" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => bringForward(targetIds)}
+        title="Bring Forward (Up)"
+        className={`p-1.5 rounded-lg cursor-pointer transition ${
+          isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+        }`}
+        data-testid="action-bring-forward"
+      >
         <ArrowUp className="w-3.5 h-3.5" />
+      </button>
+
+      <button
+        type="button"
+        onClick={() => sendBackward(targetIds)}
+        title="Send Backward (Down)"
+        className={`p-1.5 rounded-lg cursor-pointer transition ${
+          isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+        }`}
+        data-testid="action-send-backward"
+      >
+        <ArrowDown className="w-3.5 h-3.5" />
       </button>
 
       <button
@@ -221,10 +1254,181 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         }`}
         data-testid="action-send-to-back"
       >
-        <ArrowDown className="w-3.5 h-3.5" />
+        <ArrowDownToLine className="w-3.5 h-3.5" />
       </button>
 
-      {/* 3. Group / Ungroup (FN-04) */}
+      {/* 3. Group / Ungroup & Group Style (FN-04) */}
+      {isMulti && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('align')}
+            title="Align & Distribute Selected Objects"
+            className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
+              isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+            }`}
+            data-testid="action-align-menu"
+          >
+            <AlignStartVertical className="w-3.5 h-3.5 text-cyan-500" />
+            <span className="text-[11px] font-medium">Align</span>
+          </button>
+          {openMenu === 'align' && (
+            <div
+              className={`absolute top-full left-0 mt-1 p-2 w-48 rounded-lg shadow-xl border z-[100000] flex flex-col gap-1.5 ${
+                isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+              }`}
+              data-testid="align-menu"
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Align Horizontal
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { action: 'align-left', label: 'Align Left', icon: AlignStartVertical },
+                    { action: 'align-center-h', label: 'Align Center H', icon: AlignCenterVertical },
+                    { action: 'align-right', label: 'Align Right', icon: AlignEndVertical },
+                  ] as const
+                ).map(({ action, label, icon: Icon }) => (
+                  <button
+                    key={action}
+                    type="button"
+                    title={label}
+                    data-testid={action}
+                    onClick={() => {
+                      alignSelectedNodes(action as AlignmentActionType);
+                      setOpenMenu(null);
+                    }}
+                    className={`p-1.5 rounded-md flex items-center justify-center cursor-pointer transition ${
+                      isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+              </div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Align Vertical
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { action: 'align-top', label: 'Align Top', icon: AlignStartHorizontal },
+                    { action: 'align-center-v', label: 'Align Center V', icon: AlignCenterHorizontal },
+                    { action: 'align-bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+                  ] as const
+                ).map(({ action, label, icon: Icon }) => (
+                  <button
+                    key={action}
+                    type="button"
+                    title={label}
+                    data-testid={action}
+                    onClick={() => {
+                      alignSelectedNodes(action as AlignmentActionType);
+                      setOpenMenu(null);
+                    }}
+                    className={`p-1.5 rounded-md flex items-center justify-center cursor-pointer transition ${
+                      isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5" />
+                  </button>
+                ))}
+              </div>
+              {targetNodes.length >= 3 && (
+                <>
+                  <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Distribute
+                  </div>
+                  <div className="grid grid-cols-2 gap-1">
+                    <button
+                      type="button"
+                      title="Distribute Horizontally"
+                      data-testid="distribute-h"
+                      onClick={() => {
+                        alignSelectedNodes('distribute-h');
+                        setOpenMenu(null);
+                      }}
+                      className={`p-1.5 rounded-md flex items-center justify-center gap-1 text-[11px] cursor-pointer transition ${
+                        isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      <DistributeHorizontalIcon className="w-3.5 h-3.5" />
+                      <span>Horiz</span>
+                    </button>
+                    <button
+                      type="button"
+                      title="Distribute Vertically"
+                      data-testid="distribute-v"
+                      onClick={() => {
+                        alignSelectedNodes('distribute-v');
+                        setOpenMenu(null);
+                      }}
+                      className={`p-1.5 rounded-md flex items-center justify-center gap-1 text-[11px] cursor-pointer transition ${
+                        isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                      }`}
+                    >
+                      <DistributeVerticalIcon className="w-3.5 h-3.5" />
+                      <span>Vert</span>
+                    </button>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Frame Layout direction (#95, Diagram only): inherit / TB / LR / BT / RL */}
+      {!isMulti && primaryNode?.type === 'frame' && setFrameLayoutDirection && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('frameLayout')}
+            title="Frame Layout direction"
+            data-testid="action-frame-layout"
+            className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
+              isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+            }`}
+          >
+            <Workflow className="w-3.5 h-3.5" />
+            {primaryNode.data?.direction ?? 'Inherit'}
+          </button>
+          {openMenu === 'frameLayout' && (
+            <div
+              className={`absolute top-full left-0 mt-1 p-1.5 w-32 rounded-lg shadow-xl border z-[100000] flex flex-col gap-0.5 ${
+                isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+              }`}
+              data-testid="frame-layout-menu"
+            >
+              {([undefined, 'TB', 'LR', 'BT', 'RL'] as const).map((dir) => {
+                const active = (primaryNode.data?.direction ?? undefined) === dir;
+                return (
+                  <button
+                    key={dir ?? 'inherit'}
+                    type="button"
+                    data-testid={`frame-layout-${dir ?? 'inherit'}`}
+                    onClick={() => {
+                      setFrameLayoutDirection(primaryNode.id, dir);
+                      setOpenMenu(null);
+                    }}
+                    className={`px-2 py-1 rounded text-[11px] text-left cursor-pointer transition ${
+                      active
+                        ? 'bg-cyan-500 text-slate-950 font-bold'
+                        : isDark
+                        ? 'hover:bg-slate-800 text-slate-300'
+                        : 'hover:bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {dir ?? 'Inherit'}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {isMulti && !isAllGrouped && (
         <button
           type="button"
@@ -239,7 +1443,90 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         </button>
       )}
 
-      {(isAllGrouped || (!isMulti && (firstGid || targetNodes[0]?.type === 'frame'))) && (
+      {isAllGrouped && firstGid && supportsGroupStyle && (
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => toggleMenu('groupStyle')}
+            title="Logical Group Border & Background Style"
+            className={`p-1.5 rounded-lg cursor-pointer transition ${
+              isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
+            }`}
+            data-testid="action-group-style"
+          >
+            <BoxSelect className="w-3.5 h-3.5 text-indigo-400" />
+          </button>
+          {openMenu === 'groupStyle' && (
+            <div
+              className={`absolute top-full right-0 mt-1 p-2.5 w-48 rounded-lg shadow-xl border z-[100000] flex flex-col gap-2 ${
+                isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
+              }`}
+              data-testid="group-style-menu"
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Group Background
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {COLOR_SWATCHES.slice(0, 5).map((sw) => (
+                  <button
+                    key={sw.value}
+                    type="button"
+                    title={sw.label}
+                    data-testid={`group-bg-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
+                    onClick={() => {
+                      const currentGroupStyle = (scope ? scope.groupStyles : pages[activePageId]?.groupStyles)?.[firstGid];
+                      setGroupStyle(firstGid, {
+                        ...currentGroupStyle,
+                        backgroundColor: sw.value === 'transparent' ? 'transparent' : `${sw.value}26`,
+                      });
+                      setOpenMenu(null);
+                    }}
+                    className="w-6 h-6 rounded-md border border-slate-400/50 cursor-pointer hover:scale-110 transition"
+                    style={{ backgroundColor: sw.value === 'transparent' ? 'transparent' : sw.value }}
+                  />
+                ))}
+              </div>
+              <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Group Border
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {COLOR_SWATCHES.slice(4, 9).map((sw) => (
+                  <button
+                    key={sw.value}
+                    type="button"
+                    title={sw.label}
+                    data-testid={`group-border-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
+                    onClick={() => {
+                      const currentGroupStyle = (scope ? scope.groupStyles : pages[activePageId]?.groupStyles)?.[firstGid];
+                      setGroupStyle(firstGid, {
+                        ...currentGroupStyle,
+                        borderColor: sw.value,
+                        borderWidth: currentGroupStyle?.borderWidth ?? 2,
+                      });
+                      setOpenMenu(null);
+                    }}
+                    className="w-6 h-6 rounded-md border border-slate-400/50 cursor-pointer hover:scale-110 transition"
+                    style={{ backgroundColor: sw.value }}
+                  />
+                ))}
+              </div>
+              <button
+                type="button"
+                data-testid="group-style-reset"
+                onClick={() => {
+                  setGroupStyle(firstGid, null);
+                  setOpenMenu(null);
+                }}
+                className="text-[10px] py-1 rounded bg-slate-500/15 hover:bg-slate-500/25 text-slate-400 cursor-pointer"
+              >
+                Reset Transparent
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {(isAllGrouped || (!isMulti && Boolean(firstGid))) && (
         <button
           type="button"
           onClick={() => {

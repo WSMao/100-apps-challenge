@@ -42,14 +42,8 @@ export interface Viewport {
 // 2. Enums & Literal Unions
 // ============================================================================
 
-/**
- * Tri-state layout mode:
- * - 'auto-elk': Node position is automatically recalculated by ELKjs.
- * - 'manual': Node was repositioned by user gesture; coordinates are preserved during AST sync.
- * - 'fixed': Node is permanently anchored as an obstacle; ELK routes other nodes around it.
- */
-export type LayoutMode = 'auto-elk' | 'manual' | 'fixed';
-export type NodeLayoutMode = LayoutMode; // Alias for backward compatibility
+// Layout state is a single boolean `locked` on Canvas Objects (`NeuroNode.locked`),
+// while Auto Layout controls live at the container level (Page & Diagram).
 
 /**
  * Supported geometric shapes for flowchart and mindmap nodes.
@@ -72,11 +66,14 @@ export type ShapeType =
  */
 export type NeuroNodeType =
   | 'shape'
+  | 'line'
   | 'text'
   | 'frame'
   | 'diagram'
+  | 'mindmap'
   | 'freehand'
-  | 'pageCard';
+  | 'pageCard'
+  | 'image';
 
 /**
  * Workspace toolbar interaction modes.
@@ -84,18 +81,21 @@ export type NeuroNodeType =
 export type ToolMode =
   | 'select'
   | 'shape'
+  | 'line'
   | 'text'
   | 'connect'
   | 'draw'
   | 'frame'
-  | 'diagram';
+  | 'diagram'
+  | 'mindmap'
+  | 'image';
 
 /**
  * Connector line rendering types.
  */
-export type EdgeType = 'jump' | 'smoothstep' | 'bezier' | 'straight' | 'default';
+export type EdgeType = 'smoothstep' | 'bezier' | 'straight' | 'default';
 
-export type EdgeRoutingType = 'jump' | 'smoothstep' | 'bezier' | 'straight';
+export type EdgeRoutingType = 'smoothstep' | 'bezier' | 'straight';
 
 /**
  * Diagram object interaction modes:
@@ -103,12 +103,120 @@ export type EdgeRoutingType = 'jump' | 'smoothstep' | 'bezier' | 'straight';
  * - 'focused': Full split-screen with CodeMirror 6 editor on left, camera focused on diagram.
  */
 export type DiagramMode = 'embedded' | 'focused';
+export type DiagramInteractionMode = 'reading' | 'editing';
+export type MermaidDiagramType = 'flowchart' | 'sequence' | 'state' | 'class';
+
+/** How Auto Layout treats Floating objects (no Connector attached): keep in place or gather into a free grid block. */
+export type DiagramFloatingLayout = 'leave' | 'gather';
+
+export interface DiagramViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface DiagramDocument {
+  nodes: NeuroNode[];
+  edges: NeuroEdge[];
+  viewport: DiagramViewport;
+  mode: DiagramInteractionMode;
+  diagramOrientation: DiagramOrientation;
+  continuousLayout: boolean;
+  /** Floating handling for Auto Layout; missing on legacy documents (treated as 'leave'). */
+  floatingLayout: DiagramFloatingLayout;
+  lineJumpsEnabled: boolean;
+  connectorRouting: EdgeRoutingType;
+  layoutSpacing: ElkSpacingPreset;
+  mermaidPanelOpen: boolean;
+  pureMermaidMode: boolean;
+  mermaidType: MermaidDiagramType;
+  mermaidCode?: string;
+  mermaidSyncEnabled?: boolean;
+  mermaidFileName?: string;
+  /** Logical Group border / background styles inside this Diagram (same shape as `Page.groupStyles`). */
+  groupStyles?: Record<string, NodeStyle>;
+  /** Per-Diagram running number per Mermaid ID prefix (only increases; see engine/mermaid/mermaidId.ts). */
+  mermaidIdCounters?: Record<string, number>;
+  /** Mermaid panel width in px (drag its left edge). */
+  mermaidPanelWidth?: number;
+}
 
 /**
  * Directional flow directive for Mermaid subgraphs and ELK layouts.
  */
 export type DiagramOrientation = 'TB' | 'LR' | 'BT' | 'RL' | 'TD';
 export type FlowDirection = DiagramOrientation;
+export type MindMapLayoutDirection =
+  | 'left-to-right'
+  | 'right-to-left'
+  | 'top-to-bottom'
+  | 'bottom-to-top'
+  | 'radial';
+export type MindMapDirection = 'radial' | 'right' | 'down' | MindMapLayoutDirection;
+export type MindMapInteractionMode = 'reading' | 'editing';
+export type MindMapEdgeKind = 'branch' | 'connector';
+
+export interface MindMapThemeLevelStyle {
+  backgroundColor: string;
+  borderColor: string;
+  color: string;
+  borderWidth?: number;
+}
+
+export interface MindMapThemeConfig {
+  level1: MindMapThemeLevelStyle;
+  level2: MindMapThemeLevelStyle;
+  level3Plus: MindMapThemeLevelStyle;
+}
+
+export interface MindMapSummary {
+  id: string;
+  parentId: string | null;
+  siblingIds: string[];
+  summaryNodeId?: string;
+  label?: string;
+  style?: NodeStyle;
+}
+
+export interface MindMapBoundaryTitleStyle {
+  backgroundColor?: string;
+  color?: string;
+  fontSize?: number;
+  textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
+}
+
+export interface MindMapBoundary {
+  id: string;
+  parentId: string | null;
+  siblingIds: string[];
+  title?: string;
+  titleStyle?: MindMapBoundaryTitleStyle;
+  style?: NodeStyle;
+}
+
+export interface MindMapViewport {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface MindMapDocument {
+  nodes: NeuroNode[];
+  edges: NeuroEdge[];
+  summaries: MindMapSummary[];
+  boundaries: MindMapBoundary[];
+  mainRootId: string | null;
+  autoLayout: boolean;
+  defaultLayout: MindMapLayoutDirection;
+  mode: MindMapInteractionMode;
+  viewport: MindMapViewport;
+  theme: MindMapThemeConfig;
+  themeCustomized?: boolean;
+  mermaidCode?: string;
+  mermaidSyncEnabled?: boolean;
+  mermaidRawMode?: boolean;
+}
 
 export type ThemeMode = 'light' | 'dark';
 export type SpawnDirection = 'top' | 'right' | 'bottom' | 'left';
@@ -124,6 +232,10 @@ export interface ProjectSummary {
 // 3. Styling & Presentation Types
 // ============================================================================
 
+export type VerticalAlign = 'top' | 'middle' | 'bottom';
+export type ImageCaptionPosition = 'top' | 'bottom';
+export type ImageCaptionOverflow = 'truncate' | 'wrap' | 'visible';
+
 export interface NodeStyle {
   backgroundColor?: string;
   borderColor?: string;
@@ -133,8 +245,13 @@ export interface NodeStyle {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
   opacity?: number;
   strokeDasharray?: string;
+  rotation?: number;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  arrowSize?: number;
 }
 
 export interface EdgeStyle {
@@ -150,8 +267,10 @@ export interface EdgeStyle {
 
 export interface NeuroNodeData {
   label: string;
+  /** Short stable Mermaid ID alias (e.g. rec_1); absent => the canvas object id is used. */
+  mermaidId?: string;
   shapeType?: ShapeType;
-  layoutMode: LayoutMode;
+  locked?: boolean;
 
   // Visual & Presentation Styling
   style?: NodeStyle;
@@ -163,12 +282,32 @@ export interface NeuroNodeData {
   fontSize?: number;
   fontWeight?: 'normal' | 'bold';
   textAlign?: 'left' | 'center' | 'right';
+  verticalAlign?: VerticalAlign;
+  opacity?: number;
+  rotation?: number;
+  arrowStart?: boolean;
+  arrowEnd?: boolean;
+  arrowSize?: number;
 
-  // Diagram Node specific properties (Mermaid DSL)
+  // Diagram Node & Standalone MindMap properties (Mermaid DSL & MindMap Object)
   mermaidCode?: string;
   diagramMode?: DiagramMode;
+  diagramKind?: 'flowchart' | 'mindmap';
   diagramOrientation?: DiagramOrientation;
+  mindMapDirection?: MindMapDirection;
+  isMindMapRoot?: boolean;
+  isMainRoot?: boolean;
+  isFloating?: boolean;
+  isSummaryNode?: boolean;
+  summaryId?: string;
+  mindMapLayout?: MindMapLayoutDirection;
+  mindMapCollapsed?: boolean;
+  mindMapStyleOverrides?: string[];
+  mindmap?: MindMapDocument;
+  diagram?: DiagramDocument;
+  continuousLayout?: boolean;
   isFocused?: boolean;
+  lineJump?: boolean;
 
   // Freehand Doodle specific properties (perfect-freehand)
   freehandPoints?: FreehandPoint[];
@@ -189,14 +328,50 @@ export interface NeuroNodeData {
   // Page Card specific properties (inter-page navigation)
   targetPageId?: string;
 
+  // Image Node specific properties (IndexedDB Asset or external URL)
+  assetId?: string;
+  src?: string;
+  alt?: string;
+  fileName?: string;
+  naturalWidth?: number;
+  naturalHeight?: number;
+  objectFit?: 'contain' | 'cover' | 'fill';
+  caption?: string;
+  captionPosition?: ImageCaptionPosition;
+  captionOverflow?: ImageCaptionOverflow;
+
   // Algorithmic flags
   isUnplaced?: boolean;
   customData?: Record<string, unknown>;
   [key: string]: unknown;
 }
 
+export interface PerimeterAnchor {
+  side: 'top' | 'right' | 'bottom' | 'left';
+  /** Normalized position along the side in [0, 1] (0.5 = center). */
+  offset: number;
+}
+
+export interface ConnectorGeometry {
+  /** Intermediate waypoints in flow coordinates for 'straight' (Line) connectors. */
+  waypoints?: Point[];
+  /** Pixel offset for the middle segment of 'smoothstep' (Step) connectors. */
+  stepOffset?: number;
+  /** Custom intermediate orthogonal corner points for multi-segment 'smoothstep' connectors. */
+  stepPoints?: Point[];
+  /** Custom cubic bezier control points in flow coordinates for 'bezier' (Curve) connectors. */
+  controlPoint1?: Point;
+  controlPoint2?: Point;
+}
+
+export type ConnectorLabelPlacement = 'on-line' | 'above' | 'below';
+
 export interface NeuroEdgeData {
   label?: string;
+  labelT?: number;
+  labelPlacement?: ConnectorLabelPlacement;
+  labelStyle?: NodeStyle;
+  edgeKind?: MindMapEdgeKind;
   lineStyle?: 'solid' | 'dashed' | 'dotted';
   routingType?: EdgeRoutingType;
   arrowStart?: boolean;
@@ -206,6 +381,9 @@ export interface NeuroEdgeData {
   animated?: boolean;
   jumpArc?: boolean;
   jumpPoints?: Point[];
+  sourceAnchor?: PerimeterAnchor;
+  targetAnchor?: PerimeterAnchor;
+  geometry?: ConnectorGeometry;
   [key: string]: unknown;
 }
 
@@ -223,7 +401,7 @@ export interface NeuroNode {
   parentId?: string; // Container grouping (FrameNode / DiagramNode)
   extent?: 'parent';
   groupId?: string; // Logical Grouping (FN-04)
-  layoutMode: LayoutMode;
+  locked?: boolean;
   data: NeuroNodeData;
   selected?: boolean;
   dragging?: boolean;
@@ -256,11 +434,23 @@ export interface Page {
   title: string;
   name?: string; // Alias for title
   order: number;
+  hidden?: boolean;
   viewport: Viewport;
+  lineJump?: boolean;
+  /**
+   * #115 Page Auto Layout settings (parity with `DiagramDocument`). All optional so legacy Pages and
+   * `.neuro.json` files load unchanged; read them through `resolvePageLayoutSettings`.
+   */
+  layoutDirection?: DiagramOrientation;
+  continuousLayout?: boolean;
+  floatingLayout?: DiagramFloatingLayout;
+  connectorRouting?: EdgeRoutingType;
+  layoutSpacing?: ElkSpacingPreset;
   nodeIds: string[];
   edgeIds: string[];
   nodes?: Record<string, NeuroNode>;
   edges?: Record<string, NeuroEdge>;
+  groupStyles?: Record<string, NodeStyle>;
   createdAt: number;
   updatedAt: number;
 }
@@ -295,6 +485,17 @@ export interface Project {
 // 7. Aggregate & Serialized Schemas (Dexie & Export)
 // ============================================================================
 
+export interface SerializedAsset {
+  id: string;
+  projectId: string;
+  mimeType: string;
+  dataUrl: string;
+  fileName?: string;
+  width?: number;
+  height?: number;
+  createdAt: number;
+}
+
 export interface SerializedProjectPayload {
   version: string;
   project: Project;
@@ -302,6 +503,7 @@ export interface SerializedProjectPayload {
   pages: Record<string, Page>;
   nodes: Record<string, NeuroNode>;
   edges: Record<string, NeuroEdge>;
+  assets?: Record<string, SerializedAsset>;
   exportedAt: number;
 }
 
@@ -359,4 +561,5 @@ export interface SelectionFilter {
   edge: boolean;
   frame: boolean;
   diagram: boolean;
+  image: boolean;
 }

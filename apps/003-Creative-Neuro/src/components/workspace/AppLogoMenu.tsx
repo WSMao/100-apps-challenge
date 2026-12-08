@@ -4,6 +4,7 @@ import {
   FolderPlus,
   FolderKanban,
   FilePlus,
+  FileInput,
   Plus,
   Trash2,
   X,
@@ -15,9 +16,15 @@ import {
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
 import {
-  importFromPngOrSvgMetadata,
+  importProjectFromJson,
   applyImportedProjectToStore,
+  importPagesFromPayloadToStore,
+  registerExportStore,
+  type UnifiedExportPayload,
 } from '../../utils/exportUtils.ts';
+import { ImportPageModal } from './ImportPageModal.tsx';
+
+registerExportStore(useProjectStore);
 
 /**
  * Resolves a new project name:
@@ -62,12 +69,16 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
   const [isWorkspaceModalOpen, setIsWorkspaceModalOpen] = useState(false);
+  const [importPagePayload, setImportPagePayload] = useState<UnifiedExportPayload | null>(null);
+  const [selectedImportPageIds, setSelectedImportPageIds] = useState<string[]>([]);
+  const [isImportingPages, setIsImportingPages] = useState(false);
 
   const [projectNameInput, setProjectNameInput] = useState('untitled');
   const [inputError, setInputError] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const importPageInputRef = useRef<HTMLInputElement | null>(null);
 
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
@@ -131,6 +142,61 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     addPage();
   };
 
+  const handleTriggerImportPage = () => {
+    setIsMenuOpen(false);
+    if (importPageInputRef.current) {
+      importPageInputRef.current.value = '';
+      importPageInputRef.current.click();
+    }
+  };
+
+  const handleImportPageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      const fileName = file.name.toLowerCase();
+      if (!fileName.endsWith('.neuro.json') && !fileName.endsWith('.json')) {
+        alert('Unsupported file format. Please upload a .neuro.json file.');
+        return;
+      }
+      const text = await file.text();
+      const parsed = importProjectFromJson(text);
+      setSelectedImportPageIds([]);
+      setImportPagePayload(parsed);
+    } catch (err) {
+      console.error('[AppLogoMenu] Failed to parse file for Import Page:', err);
+      alert('Failed to parse project file. Ensure it is a valid Creative-Neuro export.');
+    }
+  };
+
+  const handleToggleImportPage = (pageId: string) => {
+    setSelectedImportPageIds((prev) =>
+      prev.includes(pageId) ? prev.filter((id) => id !== pageId) : [...prev, pageId]
+    );
+  };
+
+  const handleToggleAllImportPages = () => {
+    if (!importPagePayload) return;
+    const allIds = Object.keys(importPagePayload.pages || {});
+    setSelectedImportPageIds((prev) => (prev.length === allIds.length ? [] : allIds));
+  };
+
+  const handleConfirmImportPages = async () => {
+    if (!importPagePayload || selectedImportPageIds.length === 0 || isImportingPages) return;
+    setIsImportingPages(true);
+    try {
+      await importPagesFromPayloadToStore(importPagePayload, selectedImportPageIds);
+      setImportPagePayload(null);
+      setSelectedImportPageIds([]);
+    } catch (err) {
+      console.error('[AppLogoMenu] Failed to import selected pages:', err);
+      alert('Failed to import selected pages.');
+    } finally {
+      setIsImportingPages(false);
+    }
+  };
+
   const handleTriggerImport = () => {
     setIsMenuOpen(false);
     if (onOpenImport) {
@@ -153,21 +219,11 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
 
       if (fileName.endsWith('.neuro.json') || fileName.endsWith('.json')) {
         const text = await file.text();
-        importedProject = JSON.parse(text);
-      } else if (
-        fileName.endsWith('.neuro.svg') ||
-        fileName.endsWith('.svg') ||
-        fileName.endsWith('.neuro.png') ||
-        fileName.endsWith('.png')
-      ) {
-        importedProject = await importFromPngOrSvgMetadata(file);
-      } else {
-        alert('Unsupported file format. Please upload .neuro.json, .neuro.svg, or .neuro.png');
-        return;
-      }
-
-      if (importedProject) {
+        const importedProject = importProjectFromJson(text);
         applyImportedProjectToStore(importedProject);
+      } else {
+        alert('Unsupported file format. Please upload a .neuro.json file.');
+        return;
       }
     } catch (err) {
       console.error('[AppLogoMenu] Failed to import project file:', err);
@@ -221,10 +277,20 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".json,.neuro.json,.svg,.neuro.svg,.png,.neuro.png"
+        accept=".json,.neuro.json"
         onChange={handleFileImport}
         className="hidden"
         data-testid="header-import-input"
+      />
+
+      {/* Hidden Import Page File Input */}
+      <input
+        ref={importPageInputRef}
+        type="file"
+        accept=".json,.neuro.json"
+        onChange={handleImportPageFileChange}
+        className="hidden"
+        data-testid="import-page-file-input"
       />
 
       {/* Dropdown Menu */}
@@ -288,7 +354,22 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             <span>New Page</span>
           </button>
 
-          {/* 4. Import Project */}
+          {/* 4. Import Page */}
+          <button
+            type="button"
+            onClick={handleTriggerImportPage}
+            className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium cursor-pointer transition text-left ${
+              isDark
+                ? 'hover:bg-slate-800 text-slate-200 hover:text-white'
+                : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900'
+            }`}
+            data-testid="menu-import-page-btn"
+          >
+            <FileInput className="w-4 h-4 text-teal-400 shrink-0" />
+            <span>Import Page</span>
+          </button>
+
+          {/* 5. Open Project */}
           <button
             type="button"
             onClick={handleTriggerImport}
@@ -300,7 +381,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-import-project-btn"
           >
             <Upload className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>Import Project</span>
+            <span>Open Project</span>
           </button>
         </div>
       )}
@@ -545,6 +626,21 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
           </div>,
           document.body
         )}
+
+      <ImportPageModal
+        isOpen={Boolean(importPagePayload)}
+        isDark={isDark}
+        payload={importPagePayload}
+        selectedPageIds={selectedImportPageIds}
+        isImporting={isImportingPages}
+        onTogglePage={handleToggleImportPage}
+        onToggleAll={handleToggleAllImportPages}
+        onConfirm={handleConfirmImportPages}
+        onClose={() => {
+          setImportPagePayload(null);
+          setSelectedImportPageIds([]);
+        }}
+      />
     </div>
   );
 };

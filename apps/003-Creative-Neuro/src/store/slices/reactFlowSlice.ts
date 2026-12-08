@@ -3,6 +3,7 @@
  * Path: src/store/slices/reactFlowSlice.ts
  */
 
+import { pageDefaultRouting, relayoutActivePageIfContinuous } from './pageLayout.ts';
 import type {
   Node,
   Edge,
@@ -94,21 +95,19 @@ export const createReactFlowSlice = (
               }
             }
           } else if (change.type === 'position') {
+            const existing = state.nodes[change.id];
+            if (existing && (existing.locked || existing.data?.locked)) {
+              // Locked objects cannot be dragged or repositioned by user gesture
+              continue;
+            }
             if (change.dragging) {
               isCurrentlyDragging = true;
             }
-            const existing = state.nodes[change.id];
             if (existing) {
               if (change.dragging === false) {
                 delete existing.dragging;
               } else if (change.dragging === true) {
                 existing.dragging = true;
-                if (existing.layoutMode === 'auto-elk') {
-                  existing.layoutMode = 'manual';
-                }
-                if (existing.data && existing.data.layoutMode === 'auto-elk') {
-                  existing.data.layoutMode = 'manual';
-                }
               }
             }
             if (change.position) {
@@ -148,11 +147,12 @@ export const createReactFlowSlice = (
             if (change.selected) {
               const node = state.nodes[change.id];
               const gid = node?.groupId || node?.data?.groupId;
-              const toAdd = gid
-                ? Object.values(state.nodes)
-                    .filter((n) => n.groupId === gid || n.data?.groupId === gid)
-                    .map((n) => n.id)
-                : [change.id];
+              const toAdd =
+                gid && gid !== state.editingGroupId
+                  ? Object.values(state.nodes)
+                      .filter((n) => n.groupId === gid || n.data?.groupId === gid)
+                      .map((n) => n.id)
+                  : [change.id];
               for (const aid of toAdd) {
                 nextSelected.add(aid);
               }
@@ -169,6 +169,13 @@ export const createReactFlowSlice = (
             if (state.editingNodeId && !nextSelected.has(state.editingNodeId)) {
               state.editingNodeId = null;
               state.editingInitialValue = null;
+            }
+            if (
+              state.activeMindMapSelection &&
+              (nextSelected.size !== 1 ||
+                !nextSelected.has(state.activeMindMapSelection.mindmapPath[0]))
+            ) {
+              state.activeMindMapSelection = null;
             }
           }
         }
@@ -191,26 +198,44 @@ export const createReactFlowSlice = (
             if (change.type === 'position' && change.position) {
               const node = state.nodes[change.id];
               if (node) {
-                if (node.layoutMode === 'auto-elk') {
-                  node.layoutMode = 'manual';
-                }
-                if (node.data && node.data.layoutMode === 'auto-elk') {
-                  node.data.layoutMode = 'manual';
-                }
                 if (change.dragging === false) {
                   delete node.dragging;
                 }
               }
             } else if (change.type === 'remove') {
               hasRemoval = true;
-              delete state.nodes[change.id];
+              const removedParent = state.nodes[change.id];
 
-              // Unparent child nodes if removed node was a container / frame
+              // Unparent child nodes if removed node was a container / frame (convert to absolute coords)
               for (const node of Object.values(state.nodes)) {
                 if (node.parentId === change.id) {
+                  if (removedParent) {
+                    node.position = {
+                      x: removedParent.position.x + node.position.x,
+                      y: removedParent.position.y + node.position.y,
+                    };
+                  }
+                  if (node.hidden) {
+                    node.hidden = false;
+                  }
                   delete node.parentId;
                   delete node.extent;
                 }
+              }
+
+              delete state.nodes[change.id];
+              if (
+                state.focusedMindMapId === change.id ||
+                state.focusedMindMapPath[0] === change.id
+              ) {
+                state.focusedMindMapId = null;
+                state.focusedMindMapPath = [];
+              }
+              if (state.activeMindMapSelection?.mindmapPath[0] === change.id) {
+                state.activeMindMapSelection = null;
+              }
+              if (state.focusedNestedDiagramTarget?.mindmapPath[0] === change.id) {
+                state.focusedNestedDiagramTarget = null;
               }
 
               for (const page of Object.values(state.pages)) {
@@ -248,6 +273,7 @@ export const createReactFlowSlice = (
           }
         }
 
+        if (hasRemoval) relayoutActivePageIfContinuous(state); // #115: Delete key => same Undo step
         if (hasPositionOrDimensionChange || hasRemoval) {
           activePage.updatedAt = Date.now();
           state.project.updatedAt = Date.now();
@@ -325,6 +351,7 @@ export const createReactFlowSlice = (
         }
 
         if (hasRemoval) {
+          relayoutActivePageIfContinuous(state); // #115
           activePage.updatedAt = Date.now();
           state.project.updatedAt = Date.now();
         }
@@ -334,7 +361,7 @@ export const createReactFlowSlice = (
 
   onConnect: (connection: Connection) => {
     if (!connection.source || !connection.target) return;
-    const routing = get().defaultEdgeRoutingType || 'jump';
+    const routing = pageDefaultRouting(get());
     get().addEdge({
       source: connection.source,
       target: connection.target,
@@ -343,7 +370,6 @@ export const createReactFlowSlice = (
       type: routing,
       data: {
         routingType: routing,
-        jumpArc: routing === 'jump',
       },
     });
   },

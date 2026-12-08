@@ -15,6 +15,7 @@ import { create, useStore, type UseBoundStore, type StoreApi } from 'zustand';
 import { immer } from 'zustand/middleware/immer';
 import { temporal, type TemporalState } from 'zundo';
 import type { NeuroNode, NeuroEdge, Page } from '../types/index.ts';
+import { sortNodesTopologically } from '../utils/frameContainment.ts';
 
 import {
   initialState,
@@ -24,6 +25,9 @@ import {
   createGraphSlice,
   createReactFlowSlice,
   createProjectStorageSlice,
+  createMindMapSlice,
+  createDiagramSlice,
+  createNodeClipboardSlice,
   findOptimalHandlePair,
 } from './slices/index.ts';
 import type {
@@ -67,6 +71,9 @@ export const useProjectStore: BoundProjectStore = create<ProjectStore>()(
       ...createGraphSlice(set as unknown as StoreSet, get as unknown as StoreGet),
       ...createReactFlowSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
       ...createProjectStorageSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
+      ...createMindMapSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
+      ...createDiagramSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
+      ...createNodeClipboardSlice(set as unknown as StoreSet, get as unknown as StoreGet),
     })),
     createHistoryConfig(() => (useProjectStore as any)?.getState?.())
   )
@@ -84,17 +91,19 @@ export const useActivePageNodes = (): NeuroNode[] => {
     return useMemo(() => {
       const activePage = pages[activePageId];
       if (!activePage || !Array.isArray(activePage.nodeIds)) return [];
-      return activePage.nodeIds
+      const pageNodes = activePage.nodeIds
         .map((id) => nodes[id])
         .filter((n): n is NeuroNode => Boolean(n));
+      return sortNodesTopologically(pageNodes);
     }, [activePageId, pages, nodes]);
   } catch {
     const state = useProjectStore.getState();
     const activePage = state.pages?.[state.activePageId];
     if (!activePage || !Array.isArray(activePage.nodeIds)) return [];
-    return activePage.nodeIds
+    const pageNodes = activePage.nodeIds
       .map((id) => state.nodes?.[id])
       .filter((n): n is NeuroNode => Boolean(n));
+    return sortNodesTopologically(pageNodes);
   }
 };
 

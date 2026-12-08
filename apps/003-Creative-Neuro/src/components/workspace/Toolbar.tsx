@@ -20,7 +20,6 @@ import {
   Spline,
   PenTool,
   Frame,
-  FileCode2,
   Circle,
   Diamond,
   Database,
@@ -34,13 +33,25 @@ import {
   Minus,
   Check,
   X,
+  Image as ImageIcon,
+  Workflow,
 } from 'lucide-react';
+import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../../types/index.ts';
+import {
+  createStandaloneMindMapPayload,
+  createStandaloneDiagramPayload,
+  isToolAllowedInPureMermaidMode,
+  resolveActiveEditingDiagramPath,
+  resolveDiagramByPath,
+} from '../../engine/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
 
 export interface ToolbarProps {
   activeShapeType?: ShapeType;
   onShapeTypeChange?: (shape: ShapeType) => void;
+  initialOpenMenu?: 'shape' | 'connect' | 'select';
   className?: string;
 }
 
@@ -51,14 +62,17 @@ interface ToolItemConfig {
   icon: React.ComponentType<{ className?: string }>;
 }
 
-const TOOL_ITEMS: ToolItemConfig[] = [
+export const TOOL_ITEMS: ToolItemConfig[] = [
   { mode: 'select', label: 'Select & Move', shortcut: 'V', icon: MousePointer2 },
   { mode: 'shape', label: 'Shape Node', shortcut: 'R', icon: Square },
+  { mode: 'line', label: 'Line', shortcut: 'L', icon: Minus },
   { mode: 'text', label: 'Text Block', shortcut: 'T', icon: Type },
   { mode: 'connect', label: 'Connector Line', shortcut: 'C', icon: Spline },
   { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
   { mode: 'frame', label: 'Container Frame', shortcut: 'F', icon: Frame },
-  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: FileCode2 },
+  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: Workflow },
+  { mode: 'mindmap', label: 'MindMap', shortcut: 'M', icon: RadialMindMapIcon },
+  { mode: 'image', label: 'Image Asset', shortcut: 'I', icon: ImageIcon },
 ];
 
 interface ShapeOptionConfig {
@@ -82,43 +96,31 @@ export interface ConnectorOptionConfig {
   type: EdgeRoutingType;
   label: string;
   tag: string;
-  description: string;
   icon: React.ComponentType<{ className?: string }>;
 }
 
 export const CONNECTOR_OPTIONS: ConnectorOptionConfig[] = [
   {
-    type: 'jump',
-    label: 'Jump Arc (避障跳線)',
-    tag: 'Jump',
-    description: '自動跳過相交連線 (推薦)',
-    icon: GitCommit,
-  },
-  {
     type: 'smoothstep',
-    label: 'Smoothstep (直角折線)',
+    label: 'Step',
     tag: 'Step',
-    description: '標準正交折線幾何',
     icon: CornerDownRight,
   },
   {
     type: 'bezier',
-    label: 'Bezier (平滑曲線)',
-    tag: 'Bezier',
-    description: '優雅貝茲平滑曲度',
+    label: 'Curve',
+    tag: 'Curve',
     icon: Spline,
   },
   {
     type: 'straight',
-    label: 'Straight (直接直線)',
-    tag: 'Straight',
-    description: '兩端點間直線連接',
+    label: 'Line',
+    tag: 'Line',
     icon: Minus,
   },
 ];
 
 const CONNECTOR_ICON_MAP: Record<EdgeRoutingType, React.ComponentType<{ className?: string }>> = {
-  jump: GitCommit,
   smoothstep: CornerDownRight,
   bezier: Spline,
   straight: Minus,
@@ -129,33 +131,122 @@ const FILTER_ITEMS: { key: keyof SelectionFilter; label: string; icon: React.Com
   { key: 'edge', label: '連接線段 (Lines / Edges)', icon: Spline },
   { key: 'text', label: '文字區塊 (Text Blocks)', icon: Type },
   { key: 'frame', label: '容器外框 (Frames)', icon: Frame },
-  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: FileCode2 },
+  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: Workflow },
+  { key: 'image', label: '圖片物件 (Images)', icon: ImageIcon },
 ];
 
 export const Toolbar: React.FC<ToolbarProps> = ({
   activeShapeType: controlledShape,
   onShapeTypeChange,
+  initialOpenMenu,
   className = '',
 }) => {
   const toolMode = useProjectStore((s) => s.toolMode);
   const setToolMode = useProjectStore((s) => s.setToolMode);
   const addNode = useProjectStore((s) => s.addNode);
+  const addDiagramInnerNode = useProjectStore((s) => s.addDiagramInnerNode);
   const setSelectedNodes = useProjectStore((s) => s.setSelectedNodes);
+  const storeNodes = useProjectStore((s) => s.nodes);
+  const storeSelectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
+  const storeFocusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
+  const storeFocusedDiagramPath = useProjectStore((s) => s.focusedDiagramPath);
+  const storeActiveDiagramSelection = useProjectStore((s) => s.activeDiagramSelection);
+  const ssrState = typeof window === 'undefined' ? useProjectStore.getState() : null;
+  const activeDiagramPath = resolveActiveEditingDiagramPath({
+    nodes: ssrState ? ssrState.nodes : storeNodes,
+    selectedNodeIds: ssrState ? ssrState.selectedNodeIds : storeSelectedNodeIds,
+    focusedDiagramId: ssrState ? ssrState.focusedDiagramId : storeFocusedDiagramId,
+    focusedDiagramPath: ssrState ? ssrState.focusedDiagramPath : storeFocusedDiagramPath,
+    activeDiagramSelection: ssrState
+      ? ssrState.activeDiagramSelection
+      : storeActiveDiagramSelection,
+  });
+  const activeDiagramTargetId = activeDiagramPath
+    ? activeDiagramPath[activeDiagramPath.length - 1]
+    : '';
+  const activeDiagramDoc = activeDiagramPath
+    ? resolveDiagramByPath(
+        ssrState ? ssrState.nodes : storeNodes,
+        activeDiagramPath
+      )?.doc ?? null
+    : null;
+  const isPureMermaidActive = Boolean(activeDiagramDoc?.pureMermaidMode);
+  const activeMermaidType = activeDiagramDoc?.mermaidType || 'flowchart';
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
-  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'jump');
+  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType || 'smoothstep');
   const setDefaultEdgeRoutingType = useProjectStore((s) => s.setDefaultEdgeRoutingType);
+  const lastCreatedShapeType = useProjectStore((s) => s.lastCreatedShapeType || 'rounded');
   const selectionFilter = useProjectStore((s) => s.selectionFilter);
   const toggleSelectionFilterItem = useProjectStore((s) => s.toggleSelectionFilterItem);
   const resetSelectionFilter = useProjectStore((s) => s.resetSelectionFilter);
   const clearSelectionFilter = useProjectStore((s) => s.clearSelectionFilter);
 
   const toolbarRef = useRef<HTMLElement | null>(null);
+  const imageFileInputRef = useRef<HTMLInputElement | null>(null);
+  const shapeCloseTimerRef = useRef<number | null>(null);
+  const connectorCloseTimerRef = useRef<number | null>(null);
 
-  const [internalShape, setInternalShape] = useState<ShapeType>('rounded');
-  const [showShapeMenu, setShowShapeMenu] = useState<boolean>(false);
-  const [showConnectorMenu, setShowConnectorMenu] = useState<boolean>(false);
-  const [showSelectFilterMenu, setShowSelectFilterMenu] = useState<boolean>(false);
+  const [showShapeMenu, setShowShapeMenu] = useState<boolean>(initialOpenMenu === 'shape');
+  const [showConnectorMenu, setShowConnectorMenu] = useState<boolean>(initialOpenMenu === 'connect');
+  const [showSelectFilterMenu, setShowSelectFilterMenu] = useState<boolean>(initialOpenMenu === 'select');
+
+  useEffect(() => {
+    return () => {
+      if (shapeCloseTimerRef.current !== null) {
+        window.clearTimeout(shapeCloseTimerRef.current);
+      }
+      if (connectorCloseTimerRef.current !== null) {
+        window.clearTimeout(connectorCloseTimerRef.current);
+      }
+    };
+  }, []);
+
+  const clearShapeCloseTimer = () => {
+    if (shapeCloseTimerRef.current !== null) {
+      window.clearTimeout(shapeCloseTimerRef.current);
+      shapeCloseTimerRef.current = null;
+    }
+  };
+
+  const clearConnectorCloseTimer = () => {
+    if (connectorCloseTimerRef.current !== null) {
+      window.clearTimeout(connectorCloseTimerRef.current);
+      connectorCloseTimerRef.current = null;
+    }
+  };
+
+  const openShapeMenuOnHover = () => {
+    clearShapeCloseTimer();
+    clearConnectorCloseTimer();
+    setShowShapeMenu(true);
+    setShowConnectorMenu(false);
+    setShowSelectFilterMenu(false);
+  };
+
+  const scheduleCloseShapeMenu = () => {
+    clearShapeCloseTimer();
+    shapeCloseTimerRef.current = window.setTimeout(() => {
+      setShowShapeMenu(false);
+      shapeCloseTimerRef.current = null;
+    }, 180);
+  };
+
+  const openConnectorMenuOnHover = () => {
+    clearConnectorCloseTimer();
+    clearShapeCloseTimer();
+    setShowConnectorMenu(true);
+    setShowShapeMenu(false);
+    setShowSelectFilterMenu(false);
+  };
+
+  const scheduleCloseConnectorMenu = () => {
+    clearConnectorCloseTimer();
+    connectorCloseTimerRef.current = window.setTimeout(() => {
+      setShowConnectorMenu(false);
+      connectorCloseTimerRef.current = null;
+    }, 180);
+  };
 
   // Close all submenus when clicking outside of the toolbar
   useEffect(() => {
@@ -173,17 +264,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({
     return () => window.removeEventListener('mousedown', handleClickOutside);
   }, [showSelectFilterMenu, showShapeMenu, showConnectorMenu]);
 
-  const selectedShape = controlledShape ?? internalShape;
+  const selectedShape = controlledShape ?? lastCreatedShapeType;
   const isAnyFilterDisabled = Object.values(selectionFilter).some((v) => !v);
 
   const handleSelectTool = (mode: ToolMode) => {
+    if (isPureMermaidActive && !isToolAllowedInPureMermaidMode(mode, activeMermaidType)) {
+      return;
+    }
     setToolMode(mode);
     if (mode === 'select') {
       setShowSelectFilterMenu((prev) => !prev);
       setShowShapeMenu(false);
       setShowConnectorMenu(false);
     } else if (mode === 'shape') {
-      setShowShapeMenu((prev) => !prev);
+      clearShapeCloseTimer();
+      setShowShapeMenu(true);
       setShowConnectorMenu(false);
       setShowSelectFilterMenu(false);
     } else if (mode === 'connect') {
@@ -198,77 +293,116 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   };
 
   const handleSelectShape = (shape: ShapeType) => {
-    setInternalShape(shape);
     onShapeTypeChange?.(shape);
+    useProjectStore.setState({
+      lastCreatedNodeType: 'shape',
+      lastCreatedShapeType: shape,
+    });
     setToolMode('shape');
   };
 
   const handleQuickSpawnNode = (mode: ToolMode, shapeOverride?: ShapeType) => {
     const offset = Math.floor(Math.random() * 60);
+    const currentState = useProjectStore.getState();
+    const spawnTargetPath = resolveActiveEditingDiagramPath(currentState);
+    if (spawnTargetPath) {
+      const targetDoc = resolveDiagramByPath(currentState.nodes, spawnTargetPath)?.doc;
+      if (
+        targetDoc?.pureMermaidMode &&
+        !isToolAllowedInPureMermaidMode(mode, targetDoc.mermaidType || 'flowchart')
+      ) {
+        return;
+      }
+    }
+    const insertNode = (
+      payload: Parameters<typeof addNode>[0]
+    ) => {
+      if (spawnTargetPath) {
+        addDiagramInnerNode(spawnTargetPath, payload);
+      } else {
+        const newId = addNode(payload);
+        setSelectedNodes([newId]);
+      }
+    };
+
     if (mode === 'shape') {
       const targetShape = shapeOverride || selectedShape;
-      const newId = addNode({
+      insertNode({
         type: 'shape',
         position: { x: 260 + offset, y: 200 + offset },
         width: targetShape === 'diamond' ? 150 : 160,
         height: targetShape === 'diamond' ? 90 : 60,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: `${targetShape.charAt(0).toUpperCase() + targetShape.slice(1)} Node`,
           shapeType: targetShape,
-          layoutMode: 'manual',
+          locked: false,
         },
       });
-      setSelectedNodes([newId]);
+    } else if (mode === 'line') {
+      insertNode({
+        type: 'line',
+        position: { x: 260 + offset, y: 200 + offset },
+        width: 160,
+        height: 32,
+        locked: false,
+        data: {
+          label: '',
+          locked: false,
+          backgroundColor: 'transparent',
+          borderWidth: 2,
+          rotation: 0,
+          arrowStart: false,
+          arrowEnd: false,
+          arrowSize: 10,
+        },
+      });
     } else if (mode === 'text') {
-      const newId = addNode({
+      insertNode({
         type: 'text',
         position: { x: 280 + offset, y: 220 + offset },
         width: 200,
         height: 60,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: 'Double-click to edit note...',
-          layoutMode: 'manual',
+          locked: false,
           backgroundColor: 'transparent',
           borderColor: 'transparent',
           borderWidth: 0,
         },
       });
-      setSelectedNodes([newId]);
     } else if (mode === 'frame') {
-      const newId = addNode({
+      insertNode({
         type: 'frame',
         position: { x: 220 + offset, y: 160 + offset },
         width: 360,
         height: 260,
-        layoutMode: 'manual',
+        locked: false,
         data: {
           label: 'Container Group',
           title: 'Container Group',
           collapsed: false,
           direction: 'TB',
-          layoutMode: 'manual',
+          locked: false,
         },
       });
-      setSelectedNodes([newId]);
     } else if (mode === 'diagram') {
-      const newId = addNode({
-        type: 'diagram',
-        position: { x: 240 + offset, y: 180 + offset },
-        width: 340,
-        height: 260,
-        layoutMode: 'manual',
-        data: {
-          label: 'Mermaid Diagram',
-          title: 'Mermaid Diagram',
-          diagramMode: 'embedded',
-          diagramOrientation: 'TB',
-          mermaidCode: 'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])',
-          layoutMode: 'manual',
-        },
-      });
-      setSelectedNodes([newId]);
+      const isDarkMode = useProjectStore.getState().themeMode === 'dark';
+      insertNode(
+        createStandaloneDiagramPayload(
+          { x: 240 + offset, y: 180 + offset },
+          isDarkMode
+        )
+      );
+    } else if (mode === 'mindmap') {
+      const isDarkMode = useProjectStore.getState().themeMode === 'dark';
+      insertNode(
+        createStandaloneMindMapPayload(
+          { x: 200 + offset, y: 140 + offset },
+          isDarkMode
+        )
+      );
     }
   };
 
@@ -282,29 +416,55 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       } ${className}`}
       aria-label="Canvas Tool Sidebar"
       data-testid="workspace-toolbar"
+      data-active-diagram-target={activeDiagramTargetId}
       data-active-shape={selectedShape}
     >
       {TOOL_ITEMS.map(({ mode, label, shortcut, icon: Icon }) => {
         const isActive = toolMode === mode;
+        const isPureDisabled =
+          isPureMermaidActive &&
+          !isToolAllowedInPureMermaidMode(mode, activeMermaidType);
         const DynamicIcon =
           mode === 'connect'
             ? CONNECTOR_ICON_MAP[defaultEdgeRoutingType] || Icon
             : Icon;
-        const buttonTitle =
-          mode === 'connect'
-            ? `Connector Tool (${shortcut}) — Preset: ${defaultEdgeRoutingType} (Click to switch type)`
-            : `${label} (${shortcut}) — Double-click to quick-insert`;
+        const buttonTitle = isPureDisabled
+          ? `${label} (${shortcut}) — Disabled in Pure Mermaid (${activeMermaidType}) Mode`
+          : mode === 'connect'
+          ? `Connector Tool (${shortcut}) — Preset: ${defaultEdgeRoutingType} (Click to switch type)`
+          : `${label} (${shortcut}) — Double-click to quick-insert`;
 
         return (
           <button
             key={mode}
             type="button"
+            disabled={isPureDisabled}
+            aria-disabled={isPureDisabled}
+            data-pure-mermaid-disabled={isPureDisabled ? 'true' : 'false'}
             onClick={() => handleSelectTool(mode)}
             onDoubleClick={() => handleQuickSpawnNode(mode)}
+            onMouseEnter={
+              isPureDisabled
+                ? undefined
+                : mode === 'shape'
+                ? openShapeMenuOnHover
+                : mode === 'connect'
+                ? openConnectorMenuOnHover
+                : undefined
+            }
+            onMouseLeave={
+              isPureDisabled
+                ? undefined
+                : mode === 'shape'
+                ? scheduleCloseShapeMenu
+                : mode === 'connect'
+                ? scheduleCloseConnectorMenu
+                : undefined
+            }
             title={buttonTitle}
             aria-label={`${label} (${shortcut})`}
             aria-pressed={isActive}
-            className={`group relative w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer ${
+            className={`group relative w-10 h-10 rounded-xl flex items-center justify-center transition-all cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed ${
               isActive
                 ? 'bg-indigo-600 text-white shadow-lg shadow-indigo-500/25'
                 : isDark
@@ -341,14 +501,43 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Quick Spawn Active Shape Button */}
       <button
         type="button"
+        disabled={
+          isPureMermaidActive &&
+          !isToolAllowedInPureMermaidMode('shape', activeMermaidType)
+        }
         onClick={() => handleQuickSpawnNode('shape', selectedShape)}
         title={`Quick Insert ${selectedShape} node`}
         aria-label={`Quick Insert ${selectedShape} node`}
-        className="w-10 h-10 rounded-xl flex items-center justify-center text-emerald-500 hover:text-white bg-emerald-500/10 hover:bg-emerald-600 border border-emerald-500/25 transition cursor-pointer"
+        className="w-10 h-10 rounded-xl flex items-center justify-center text-emerald-500 hover:text-white bg-emerald-500/10 hover:bg-emerald-600 border border-emerald-500/25 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
         data-testid="quick-spawn-shape-btn"
       >
         <Plus className="w-4 h-4" />
       </button>
+
+      {/* Hidden File Picker for Image Asset Import */}
+      <input
+        ref={imageFileInputRef}
+        type="file"
+        accept="image/*"
+        multiple
+        className="hidden"
+        data-testid="toolbar-image-file-input"
+        onChange={async (e) => {
+          const files = Array.from(e.target.files || []).filter(isImageFile);
+          const store = useProjectStore.getState();
+          for (let i = 0; i < files.length; i++) {
+            await importImageFileAsNode(
+              files[i],
+              { x: 260 + i * 32, y: 200 + i * 32 },
+              store
+            );
+          }
+          if (files.length > 0) {
+            setToolMode('select');
+          }
+          e.target.value = '';
+        }}
+      />
 
       {/* Floating Selection Filter Popover (TL-06) */}
       {showSelectFilterMenu && (
@@ -428,6 +617,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Floating Shape Sub-Selector Popover */}
       {showShapeMenu && (
         <div
+          onMouseEnter={openShapeMenuOnHover}
+          onMouseLeave={scheduleCloseShapeMenu}
           className={`absolute left-16 top-12 w-48 p-2 rounded-2xl shadow-2xl backdrop-blur-md space-y-1 z-30 border transition-all ${
             isDark
               ? 'bg-slate-900/95 border-slate-800 text-slate-100'
@@ -441,18 +632,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Shape Type
             </span>
-            <span className="text-[10px] text-indigo-500 font-medium">
-              {selectedShape}
-            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-0.5">
             {SHAPE_OPTIONS.map(({ shape, label, icon: ShapeIcon }) => {
               const isSelected = selectedShape === shape;
               return (
-                <div
+                <button
                   key={shape}
-                  className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
+                  type="button"
+                  className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition ${
                     isSelected
                       ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 font-semibold'
                       : isDark
@@ -466,24 +655,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                     <ShapeIcon className="w-3.5 h-3.5 text-indigo-500" />
                     <span>{label}</span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleSelectShape(shape);
-                      handleQuickSpawnNode('shape', shape);
-                    }}
-                    title={`Insert ${label}`}
-                    className={`p-0.5 rounded cursor-pointer ${
-                      isDark
-                        ? 'hover:bg-indigo-500/30 text-slate-400 hover:text-white'
-                        : 'hover:bg-slate-200 text-slate-500 hover:text-slate-900'
-                    }`}
-                    data-testid={`insert-shape-${shape}`}
-                  >
-                    <Plus className="w-3 h-3" />
-                  </button>
-                </div>
+                  {isSelected && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
+                  )}
+                </button>
               );
             })}
           </div>
@@ -493,6 +668,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
       {/* Floating Connector Sub-Selector Popover (TL-05) */}
       {showConnectorMenu && (
         <div
+          onMouseEnter={openConnectorMenuOnHover}
+          onMouseLeave={scheduleCloseConnectorMenu}
           className={`absolute left-16 top-32 w-56 p-2 rounded-2xl shadow-2xl backdrop-blur-md space-y-1.5 z-30 border transition-all ${
             isDark
               ? 'bg-slate-900/95 border-slate-800 text-slate-100'
@@ -508,18 +685,15 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
               Connector Type
             </span>
-            <span className="text-[10px] text-indigo-500 font-medium font-mono uppercase px-1.5 py-0.5 rounded bg-indigo-500/10 border border-indigo-500/20">
-              {defaultEdgeRoutingType}
-            </span>
           </div>
 
           <div className="grid grid-cols-1 gap-1">
-            {CONNECTOR_OPTIONS.map(({ type, label, description, icon: ConnIcon }) => {
+            {CONNECTOR_OPTIONS.map(({ type, label, icon: ConnIcon }) => {
               const isSelected = defaultEdgeRoutingType === type;
               return (
                 <div
                   key={type}
-                  className={`flex items-start gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition select-none ${
+                  className={`flex items-center gap-2.5 px-2.5 py-2 rounded-xl text-xs cursor-pointer transition select-none ${
                     isSelected
                       ? 'bg-indigo-600/20 text-indigo-400 border border-indigo-500/30 font-semibold'
                       : isDark
@@ -533,7 +707,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                   data-testid={`connector-option-${type}`}
                 >
                   <div
-                    className={`p-1.5 rounded-lg shrink-0 mt-0.5 ${
+                    className={`p-1.5 rounded-lg shrink-0 ${
                       isSelected
                         ? 'bg-indigo-600 text-white shadow-sm'
                         : isDark
@@ -549,9 +723,6 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                       {isSelected && (
                         <span className="w-1.5 h-1.5 rounded-full bg-indigo-400 shrink-0" />
                       )}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5 font-normal">
-                      {description}
                     </div>
                   </div>
                 </div>

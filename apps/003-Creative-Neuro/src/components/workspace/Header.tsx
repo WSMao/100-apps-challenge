@@ -5,7 +5,7 @@
  * Features:
  * - Project & Active Board title display with inline project rename
  * - Undo / Redo controls (`Cmd+Z` / `Cmd+Shift+Z`) powered by Zundo temporal store
- * - Auto-ELK Layered Layout trigger (with direction selector TB / LR)
+ * - Integrated Page Auto Layout control (button + Pop-out Menu, shared with Diagram; #115)
  * - Reset to Seed Demo button (restores rich 3-page seed dataset)
  * - Direct File Import button (`.neuro.json`, `.neuro.svg`, `.neuro.png`)
  * - Export Modal trigger button
@@ -15,7 +15,6 @@ import React, { useState } from 'react';
 import {
   Undo2,
   Redo2,
-  Workflow,
   RotateCcw,
   Download,
   Settings,
@@ -24,13 +23,13 @@ import {
   useProjectStore,
   useTemporal,
 } from '../../store/projectStore.ts';
-import { calculateElkLayout } from '../../engine/index.ts';
 import { resetDatabaseToSeed } from '../../db/index.ts';
 import { registerExportStore } from '../../utils/exportUtils.ts';
 import { ExportModal } from './ExportModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
 import { PageTabs } from './PageTabs.tsx';
 import { AppLogoMenu } from './AppLogoMenu.tsx';
+import { PageAutoLayoutControls } from './PageAutoLayoutControls.tsx';
 
 registerExportStore(useProjectStore);
 
@@ -63,66 +62,10 @@ export const Header: React.FC<HeaderProps> = ({
 
   const { canUndo, canRedo } = useTemporal();
 
-  const [layoutDirection, setLayoutDirection] = useState<'DOWN' | 'RIGHT'>('DOWN');
-  const [isLayoutRunning, setIsLayoutRunning] = useState(false);
   const [isInternalExportOpen, setIsInternalExportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
   const activeBoard = boards[project.activeBoardId];
-  const activePage = pages[activePageId];
-
-  const handleAutoElkLayout = async () => {
-    if (!activePage || isLayoutRunning) return;
-    setIsLayoutRunning(true);
-
-    try {
-      const pageNodes = activePage.nodeIds
-        .map((id) => nodes[id])
-        .filter((n): n is NonNullable<typeof n> => Boolean(n));
-
-      const pageEdges = activePage.edgeIds
-        .map((id) => edges[id])
-        .filter((e): e is NonNullable<typeof e> => Boolean(e));
-
-      if (pageNodes.length === 0) return;
-
-      // If no nodes are in 'auto-elk' mode, promote non-fixed nodes to 'auto-elk' for this layout pass
-      const hasAutoElkNode = pageNodes.some((n) => n.layoutMode === 'auto-elk');
-      const inputNodes = hasAutoElkNode
-        ? pageNodes
-        : pageNodes.map((n) =>
-            n.layoutMode === 'fixed'
-              ? n
-              : {
-                  ...n,
-                  layoutMode: 'auto-elk' as const,
-                  data: { ...n.data, layoutMode: 'auto-elk' as const },
-                }
-          );
-
-      const result = await calculateElkLayout(inputNodes, pageEdges, {
-        direction: layoutDirection,
-      });
-
-      useProjectStore.setState((state) => {
-        for (const laidOutNode of result.nodes) {
-          const target = state.nodes[laidOutNode.id];
-          if (target) {
-            target.position = { ...laidOutNode.position };
-            if (laidOutNode.width) target.width = laidOutNode.width;
-            if (laidOutNode.height) target.height = laidOutNode.height;
-          }
-        }
-        const pg = state.pages[state.activePageId];
-        if (pg) {
-          pg.updatedAt = Date.now();
-        }
-        state.project.updatedAt = Date.now();
-      });
-    } finally {
-      setIsLayoutRunning(false);
-    }
-  };
 
   const handleResetDemo = async () => {
     try {
@@ -153,7 +96,7 @@ export const Header: React.FC<HeaderProps> = ({
         data-testid="workspace-header"
       >
         {/* Left: Brand Identity & Project Metadata */}
-        <div className="flex items-center gap-3.5 min-w-0 ml-11 sm:ml-12">
+        <div className="flex items-center gap-3.5 shrink-0 ml-11 sm:ml-12">
           <AppLogoMenu onOpenImport={onOpenImport} />
           <div className="min-w-0 flex items-center">
             <span
@@ -169,12 +112,12 @@ export const Header: React.FC<HeaderProps> = ({
 
         {/* Center: Optional Embedded PageTabs or Custom Children */}
         {children ? (
-          <div className="flex items-center min-w-0">{children}</div>
+          <div className="flex items-center flex-1 min-w-0 justify-center">{children}</div>
         ) : showPageTabs ? (
           <PageTabs />
         ) : null}
 
-        {/* Right: Undo/Redo, Auto-ELK Layout, Reset Seed, Import & Export */}
+        {/* Right: Undo/Redo, Auto Layout, Reset Seed, Import & Export */}
         <div className="flex items-center gap-2 shrink-0">
           {/* Zundo Undo / Redo */}
           <div className="flex items-center gap-0.5 border border-slate-800 rounded-lg p-0.5 bg-slate-950">
@@ -202,37 +145,9 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
           </div>
 
-          {/* Auto-ELK Layout Group */}
-          <div className="flex items-center rounded-lg border border-slate-800 bg-slate-950 p-0.5">
-            <select
-              value={layoutDirection}
-              onChange={(e) => setLayoutDirection(e.target.value as 'DOWN' | 'RIGHT')}
-              title="Auto-ELK Layout Direction"
-              aria-label="Auto-ELK Layout Direction"
-              className="bg-transparent text-[11px] font-medium text-slate-300 px-1.5 py-1 focus:outline-none cursor-pointer"
-              data-testid="elk-direction-select"
-            >
-              <option value="DOWN" className="bg-slate-900">
-                TB
-              </option>
-              <option value="RIGHT" className="bg-slate-900">
-                LR
-              </option>
-            </select>
-            <button
-              type="button"
-              onClick={handleAutoElkLayout}
-              disabled={isLayoutRunning}
-              title="Run Hybrid Auto-ELK Layout (preserves Fixed nodes)"
-              className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-md bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 border border-indigo-500/30 transition"
-              data-testid="auto-elk-layout-btn"
-            >
-              <Workflow className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">
-                {isLayoutRunning ? 'Layout...' : 'Auto-ELK'}
-              </span>
-            </button>
-          </div>
+          {/* #115: one integrated Auto Layout control (button + Pop-out Menu: Line Jump / Connector / Spacing /
+              Floating / Continuous / Layout Direction), shared with the Diagram */}
+          <PageAutoLayoutControls isDark={isDark} />
 
           {/* Reset to Seed Demo */}
           <button

@@ -2,9 +2,23 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
+import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
+
+// Zoom only ever affects canvas interiors: Cmd/Ctrl + wheel never page-zooms the app UI (ADR-0006).
+installBrowserZoomGuard(window);
+
+// Dev-only wheel event inspector: `?wheelDebug=1` (inert otherwise, ADR-0005).
+if (isWheelDebugEnabled(window.location.search)) installWheelDebug(window);
 
 // Global error telemetry to terminal
 window.addEventListener('error', (event) => {
+  if (
+    event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+    event.message === 'ResizeObserver loop limit exceeded'
+  ) {
+    return;
+  }
   const errObj = {
     message: event.message,
     filename: event.filename,
@@ -14,11 +28,11 @@ window.addEventListener('error', (event) => {
   };
   console.error('[UNCAUGHT ERROR]:', errObj);
   try {
-    fetch('/api/log-error', {
+    void fetch('/api/log-error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(errObj),
-    });
+    }).catch(() => {});
   } catch {}
 });
 
@@ -29,11 +43,11 @@ window.addEventListener('unhandledrejection', (event) => {
   };
   console.error('[UNHANDLED REJECTION]:', errObj);
   try {
-    fetch('/api/log-error', {
+    void fetch('/api/log-error', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(errObj),
-    });
+    }).catch(() => {});
   } catch {}
 });
 

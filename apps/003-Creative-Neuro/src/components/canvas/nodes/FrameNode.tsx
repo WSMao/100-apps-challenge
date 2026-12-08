@@ -10,16 +10,22 @@
 
 import React, { useCallback, useState, useRef, useEffect } from 'react';
 import { Handle, Position, useNodes, type NodeProps } from '@xyflow/react';
-import { ChevronDown, ChevronRight, Folder, Layers } from 'lucide-react';
+import { ChevronDown, ChevronRight, Frame, Plus } from 'lucide-react';
 
-import type { NeuroEdge, NeuroNode } from '../../../types/index.ts';
+import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
-import { calculateElkLayout } from '../../../engine/index.ts';
+import type { PlacementDirection } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
-import {
-  spawnChildNode,
-  navigateSelectionDirectionally,
-} from '../../workspace/ShortcutsHandler.tsx';
+import { useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
+import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
+import { quickAddDirectionalNode } from './ShapeNode.tsx';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
+import { spawnChildNode } from '../../workspace/ShortcutsHandler.tsx';
+
+const MIN_FRAME_WIDTH = 180;
+const MIN_FRAME_HEIGHT = 120;
+const MAX_FRAME_WIDTH = 2400;
+const MAX_FRAME_HEIGHT = 1800;
 
 export function FrameNode({
   id,
@@ -29,22 +35,28 @@ export function FrameNode({
   height = 260,
 }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
+  const themeMode = useProjectStore((s) => s.themeMode);
+  const isDark = themeMode === 'dark';
+  const storeWidth = useProjectStore((s) => s.nodes[id]?.width);
+  const storeHeight = useProjectStore((s) => s.nodes[id]?.height);
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
   const editingInitialValue = useProjectStore((s) => s.editingInitialValue);
   const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
 
   const [title, setTitle] = useState(data?.title || data?.label || 'Container Frame');
   const [isEditingLocal, setIsEditingLocal] = useState(false);
+  const isEditing = isEditingLocal || isEditingStore;
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!isEditingStore) {
+    if (!isEditing) {
       setTitle(data?.title || data?.label || 'Container Frame');
     }
-  }, [data?.title, data?.label, isEditingStore]);
+  }, [data?.title, data?.label, isEditing]);
 
   useEffect(() => {
     if (isEditingStore) {
+      setIsEditingLocal(true);
       const currentText = data?.title || data?.label || 'Container Frame';
       const raw = currentText.trim().toLowerCase();
       const isPlaceholder = !raw || raw === 'container frame' || raw === 'container';
@@ -69,32 +81,33 @@ export function FrameNode({
 
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
-  const isNodeSelected = selected || isStoreSelected;
-  const isSingleSelected = isNodeSelected && selectedNodeCount === 1;
+  const isNodeSelected = Boolean(selected || isStoreSelected);
+  const isConnectorEnd = useIsConnectorEndpointNode(id);
   const isCollapsed = Boolean(data?.collapsed);
 
   useEffect(() => {
-    if (isEditingStore && inputRef.current) {
+    if (isEditing && inputRef.current) {
       if (document.activeElement !== inputRef.current) {
         inputRef.current.focus({ preventScroll: true });
       }
       if (editingInitialValue !== null && editingInitialValue !== undefined) {
         const len = inputRef.current.value.length;
         inputRef.current.setSelectionRange(len, len);
-      } else if (!isEditingLocal) {
-        inputRef.current.select();
-      }
-    } else if (isSingleSelected && inputRef.current) {
-      if (document.activeElement !== inputRef.current) {
-        inputRef.current.focus({ preventScroll: true });
+      } else {
         inputRef.current.select();
       }
     }
-  }, [isEditingStore, isSingleSelected, editingInitialValue, title, isEditingLocal]);
+  }, [isEditing, editingInitialValue]);
 
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
 
+  const skipNextBlurCommitRef = useRef(false);
+
   const handleCommit = useCallback(() => {
+    if (skipNextBlurCommitRef.current) {
+      skipNextBlurCommitRef.current = false;
+      return;
+    }
     setIsEditingLocal(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -106,6 +119,7 @@ export function FrameNode({
   }, [id, title, data?.title, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
 
   const handleCancel = useCallback(() => {
+    skipNextBlurCommitRef.current = true;
     setIsEditingLocal(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -128,89 +142,92 @@ export function FrameNode({
   const handleToggleCollapse = useCallback(
     (e: React.MouseEvent) => {
       e.stopPropagation();
-      const nextCollapsed = !isCollapsed;
+      useProjectStore.getState().toggleFrameCollapse(id);
+    },
+    [id]
+  );
 
-      useProjectStore.setState((state) => {
-        const frameNode = state.nodes[id];
-        if (!frameNode) return;
+  const W = storeWidth || width || 360;
+  const H = storeHeight || height || 260;
 
-        if (nextCollapsed) {
-          // 1. Collapse to 180x44 summary bar
-          frameNode.data = {
-            ...frameNode.data,
-            collapsed: true,
-            minWidth: width || frameNode.width || 360,
-            minHeight: height || frameNode.height || 260,
-          };
-          frameNode.width = 180;
-          frameNode.height = 44;
-
-          // 2. Hide child nodes
-          for (const node of Object.values(state.nodes)) {
-            if (node.parentId === id) {
-              node.hidden = true;
-            }
-          }
-        } else {
-          // 1. Restore expanded bounds
-          const restoredW = frameNode.data.minWidth || 360;
-          const restoredH = frameNode.data.minHeight || 260;
-          frameNode.data = {
-            ...frameNode.data,
-            collapsed: false,
-          };
-          frameNode.width = restoredW;
-          frameNode.height = restoredH;
-
-          // 2. Unhide child nodes
-          for (const node of Object.values(state.nodes)) {
-            if (node.parentId === id) {
-              node.hidden = false;
-            }
+  const handleResizeMouseDown = useNodeResize({
+    id,
+    defaultWidth: W,
+    defaultHeight: H,
+    minWidth: MIN_FRAME_WIDTH,
+    minHeight: MIN_FRAME_HEIGHT,
+    maxWidth: MAX_FRAME_WIDTH,
+    maxHeight: MAX_FRAME_HEIGHT,
+    disabled: isCollapsed,
+    onResizeStep: ({ dx, dy }) => {
+      useProjectStore.setState((s) => {
+        for (const child of Object.values(s.nodes)) {
+          if (child.parentId === id) {
+            child.position = {
+              x: child.position.x - dx,
+              y: child.position.y - dy,
+            };
           }
         }
-
-        const page = state.pages[state.activePageId];
-        if (page) page.updatedAt = Date.now();
-        state.project.updatedAt = Date.now();
-      });
-
-      // 3. Recalculate global layout to adjust auto-elk root nodes around folded frame
-      const currentStore = useProjectStore.getState();
-      const activePage = currentStore.pages[currentStore.activePageId];
-      const activeNodes = activePage
-        ? activePage.nodeIds
-            .map((nid) => currentStore.nodes[nid])
-            .filter((n): n is NeuroNode => Boolean(n))
-        : Object.values(currentStore.nodes);
-      const activeEdges = activePage
-        ? activePage.edgeIds
-            .map((eid) => currentStore.edges[eid])
-            .filter((ed): ed is NeuroEdge => Boolean(ed))
-        : Object.values(currentStore.edges);
-
-      calculateElkLayout(activeNodes, activeEdges).then(({ nodes: updatedNodes }) => {
-        useProjectStore.setState((state) => {
-          for (const u of updatedNodes) {
-            const existing = state.nodes[u.id];
-            if (existing && existing.layoutMode === 'auto-elk') {
-              existing.position = u.position;
-            }
-          }
-        });
       });
     },
-    [id, isCollapsed, width, height]
+    onResizeEnd: () => {
+      useProjectStore.getState().captureNodesInFrame(id);
+    },
+  });
+
+  const handleQuickAdd = useCallback(
+    (direction: PlacementDirection) => {
+      quickAddDirectionalNode(id, direction);
+    },
+    [id]
   );
+
+  const handleTitleEditStart = useCallback(
+    (e: React.MouseEvent) => {
+      e.stopPropagation();
+      const store = useProjectStore.getState();
+      if (!store.selectedNodeIds.includes(id)) {
+        store.setSelectedNodes([id]);
+        store.setSelectedEdges([]);
+      }
+      setIsEditingLocal(true);
+      setEditingNodeId(id, null);
+    },
+    [id, setEditingNodeId]
+  );
+
+  const frameBg =
+    data?.backgroundColor ||
+    (isDark ? 'rgba(15, 23, 42, 0.55)' : '#ffffff');
+  const frameBorderColor =
+    data?.borderColor || (isDark ? '#475569' : '#94a3b8');
+  const frameBorderWidth = data?.borderWidth ?? 1.5;
+  const frameTextColor =
+    data?.color || (isDark ? '#e2e8f0' : '#0f172a');
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 12,
+    textAlign: 'left',
+    verticalAlign: 'middle',
+  });
 
   if (isCollapsed) {
     return (
       <div
-        style={{ width: 180, height: 44 }}
-        className={`group relative bg-slate-900/95 border border-indigo-500/60 rounded-xl px-3 flex items-center justify-between shadow-xl cursor-pointer ${
+        style={{
+          width: 180,
+          height: 44,
+          backgroundColor: frameBg,
+          borderColor: frameBorderColor,
+          borderWidth: frameBorderWidth,
+          opacity: resolvedStyle.opacity,
+        }}
+        data-testid={`frame-node-${id}`}
+        data-collapsed="true"
+        className={`frame-drag-handle pointer-events-auto group relative rounded-xl px-3 flex items-center justify-between shadow-xl backdrop-blur-sm cursor-grab active:cursor-grabbing ${
           isNodeSelected ? 'ring-2 ring-cyan-400 shadow-[0_0_15px_rgba(6,182,212,0.6)]' : ''
         }`}
-        onClick={handleToggleCollapse}
+        onDoubleClick={handleToggleCollapse}
       >
         {/* Horizontal Floating Quick-Action Menu directly above frame when single frame is selected */}
         {isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
@@ -244,235 +261,274 @@ export function FrameNode({
           className="!w-2 !h-2 !bg-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity"
         />
 
-        <div className="flex items-center gap-2 overflow-hidden">
-          <Folder className="w-4 h-4 text-indigo-400 shrink-0" />
-          <span className="text-xs font-semibold text-white truncate max-w-[95px]">
-            {data?.title || data?.label || 'Container'}
+        <div
+          className="flex gap-2 overflow-hidden flex-1 min-w-0 h-full"
+          style={{ alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign) }}
+        >
+          <Frame className="w-4 h-4 text-indigo-400 shrink-0" />
+          <span
+            className="text-xs font-semibold truncate flex-1 min-w-0"
+            style={{
+              color: frameTextColor,
+              fontSize: resolvedStyle.fontSize,
+              textAlign: resolvedStyle.textAlign,
+            }}
+          >
+            {data?.title || data?.label || 'Container Frame'}
           </span>
         </div>
         <div className="flex items-center gap-1 shrink-0">
-          <span className="text-[10px] bg-indigo-500/20 text-indigo-300 font-mono px-1.5 py-0.5 rounded-full border border-indigo-500/30">
+          <span className="text-[10px] bg-indigo-500/20 text-indigo-400 font-mono px-1.5 py-0.5 rounded-full border border-indigo-500/30">
             {childrenCount}
           </span>
-          <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          <button
+            type="button"
+            onClick={handleToggleCollapse}
+            title="Unfold Frame"
+            data-testid="frame-fold-toggle"
+            className="p-0.5 rounded hover:bg-indigo-500/20 cursor-pointer transition"
+          >
+            <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+          </button>
         </div>
       </div>
     );
   }
 
-  const W = width || 360;
-  const H = height || 260;
-
   return (
     <div
-      style={{ width: W, height: H }}
-      className={`group relative bg-slate-900/30 border-2 border-dashed rounded-2xl p-3 flex flex-col transition-all ${
-        isNodeSelected
-          ? 'border-indigo-500 shadow-2xl shadow-indigo-500/10 ring-2 ring-cyan-400'
-          : 'border-slate-700/80'
-      }`}
-      onDoubleClick={(e) => {
-        e.stopPropagation();
-        setEditingNodeId(id, null);
+      style={{
+        width: W,
+        height: H,
+        backgroundColor: frameBg,
+        borderColor: isNodeSelected ? '#06b6d4' : frameBorderColor,
+        borderWidth: frameBorderWidth,
+        opacity: resolvedStyle.opacity,
       }}
+      data-testid={`frame-node-${id}`}
+      data-collapsed="false"
+      className={`group relative border-dashed rounded-2xl p-3 flex flex-col transition-shadow pointer-events-none ${
+        isNodeSelected
+          ? 'shadow-2xl shadow-cyan-500/10 ring-2 ring-cyan-400'
+          : ''
+      }`}
     >
+      {/* 8-Direction Corner & Edge Resize Handles (aligned with ShapeNode) */}
+      <ResizeHandles
+        isSelected={isNodeSelected}
+        testIdPrefix="frame"
+        onResizeMouseDown={handleResizeMouseDown}
+        disabled={isCollapsed || isConnectorEnd}
+      />
+
       {/* Horizontal Floating Quick-Action Menu directly above frame when single frame is selected */}
       {isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
 
+      {/* 4-Way Inward Target Connection Handles */}
       <Handle
         type="target"
         position={Position.Top}
         id="top"
         style={{ left: '50%', top: 0, right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
-        className="!w-2.5 !h-2.5 !bg-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
       />
       <Handle
-        type="source"
+        type="target"
         position={Position.Right}
         id="right"
         style={{ left: '100%', top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
-        className="!w-2.5 !h-2.5 !bg-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
       />
       <Handle
-        type="source"
+        type="target"
         position={Position.Bottom}
         id="bottom"
         style={{ left: '50%', top: '100%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
-        className="!w-2.5 !h-2.5 !bg-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
       />
       <Handle
         type="target"
         position={Position.Left}
         id="left"
         style={{ left: 0, top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
-        className="!w-2.5 !h-2.5 !bg-slate-600 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10 !pointer-events-auto"
       />
 
-      {/* Frame Header Bar */}
-      <div className="h-8 flex items-center justify-between pb-2 border-b border-slate-800/80 pointer-events-auto gap-2">
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <Layers className="w-4 h-4 text-indigo-400 shrink-0" />
-          <input
-            ref={inputRef}
-            type="text"
-            value={title}
-            size={Math.max(20, Math.min(80, (title || '').length + 8))}
-            onChange={(e) => {
-              setIsEditingLocal(true);
-              if (!isEditingStore) {
-                setEditingNodeId(id, e.target.value);
-              }
-              setTitle(e.target.value);
-            }}
-            onCompositionStart={() => {
-              if (!isEditingStore) {
-                setEditingNodeId(id, '');
-              }
-            }}
-            onCompositionEnd={(e) => {
-              setTitle(e.currentTarget.value);
-            }}
-            onFocus={() => {
-              if (!isEditingStore) {
-                setEditingNodeId(id, null);
-              }
-            }}
-            onBlur={handleCommit}
-            onKeyDown={(e) => {
-              e.stopPropagation();
-              if (e.nativeEvent.isComposing) return;
+      {/* Unified 4-Direction (+) Connection Handles (aligned with ShapeNode) */}
+      <Handle
+        type="source"
+        position={Position.Top}
+        id="top"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('top');
+        }}
+        title="Click to add up, or drag to connect"
+        style={{ left: '50%', top: 0, right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
+      <Handle
+        type="source"
+        position={Position.Right}
+        id="right"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('right');
+        }}
+        title="Click to add right, or drag to connect"
+        style={{ left: '100%', top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        id="bottom"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('bottom');
+        }}
+        title="Click to add down, or drag to connect"
+        style={{ left: '50%', top: '100%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
+      <Handle
+        type="source"
+        position={Position.Left}
+        id="left"
+        onClick={(e) => {
+          e.stopPropagation();
+          handleQuickAdd('left');
+        }}
+        title="Click to add left, or drag to connect"
+        style={{ left: 0, top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
+        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
+      >
+        <Plus className="w-3.5 h-3.5 pointer-events-none" />
+      </Handle>
 
-              // Space key when single selected: append space
-              if (e.key === ' ' && !isEditingStore) {
-                e.preventDefault();
-                setEditingNodeId(id, ' ');
-                const newTitle = (title || '') + ' ';
-                setTitle(newTitle);
-                requestAnimationFrame(() => {
-                  if (inputRef.current) {
-                    inputRef.current.focus({ preventScroll: true });
-                    inputRef.current.setSelectionRange(newTitle.length, newTitle.length);
-                  }
-                });
-                return;
-              }
+      {/* Frame Header Bar (Only draggable & clickable region for selecting/moving Frame) */}
+      <div
+        data-testid="frame-header-bar"
+        className={`frame-drag-handle pointer-events-auto cursor-grab active:cursor-grabbing min-h-8 flex items-center justify-between pb-2 border-b gap-2 ${
+          isDark ? 'border-slate-700/80' : 'border-slate-300/80'
+        }`}
+      >
+        <div
+          className="flex gap-2 min-w-0 flex-1 self-stretch"
+          style={{ alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign) }}
+        >
+          <Frame className="w-4 h-4 text-indigo-400 shrink-0" />
+          {isEditing ? (
+            <input
+              ref={inputRef}
+              type="text"
+              value={title}
+              size={Math.max(12, Math.min(80, (title || '').length + 4))}
+              onChange={(e) => {
+                setIsEditingLocal(true);
+                if (!isEditingStore) {
+                  setEditingNodeId(id, e.target.value);
+                }
+                setTitle(e.target.value);
+              }}
+              onCompositionStart={() => {
+                if (!isEditingStore) {
+                  setEditingNodeId(id, '');
+                }
+              }}
+              onCompositionEnd={(e) => {
+                setTitle(e.currentTarget.value);
+              }}
+              onBlur={handleCommit}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.nativeEvent.isComposing) return;
 
-              // Printable single character when not editing: DIRECTLY REPLACE CONTENT!
-              if (e.key.length === 1 && !isEditingStore && !e.metaKey && !e.ctrlKey && !e.altKey) {
-                const isIme =
-                  e.key === 'Process' ||
-                  Boolean((e as any).isComposing) ||
-                  (e as any).keyCode === 229 ||
-                  e.nativeEvent.isComposing;
-                if (!isIme) {
+                // Tab: Spawn child node
+                if (e.key === 'Tab') {
                   e.preventDefault();
-                  setIsEditingLocal(true);
-                  setEditingNodeId(id, e.key);
-                  setTitle(e.key);
-                  requestAnimationFrame(() => {
-                    if (inputRef.current) {
-                      inputRef.current.focus({ preventScroll: true });
-                      inputRef.current.setSelectionRange(1, 1);
-                    }
-                  });
+                  handleCommit();
+                  spawnChildNode(id);
                   return;
                 }
-              }
 
-              // Tab: Spawn child node
-              if (e.key === 'Tab') {
-                e.preventDefault();
-                handleCommit();
-                spawnChildNode(id);
-                return;
-              }
-
-              // Enter key: commit if editing, activate if not
-              if (e.key === 'Enter') {
-                e.preventDefault();
-                if (isEditingStore) {
+                // Enter key: commit
+                if (e.key === 'Enter') {
+                  e.preventDefault();
                   handleCommit();
                   inputRef.current?.blur();
-                } else {
-                  setEditingNodeId(id, null);
+                  return;
                 }
-                return;
-              }
 
-              // Escape
-              if (e.key === 'Escape') {
-                e.preventDefault();
-                if (isEditingStore) {
+                // Escape
+                if (e.key === 'Escape') {
+                  e.preventDefault();
                   handleCancel();
-                } else {
-                  useProjectStore.getState().setSelectedNodes([]);
-                }
-                return;
-              }
-
-              // Delete / Backspace when not editing
-              if ((e.key === 'Delete' || e.key === 'Backspace') && !isEditingStore) {
-                e.preventDefault();
-                useProjectStore.getState().batchDelete([id], []);
-                return;
-              }
-
-              // Arrow navigation when not editing
-              if (!isEditingStore && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
-                if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
-                  e.preventDefault();
-                  navigateSelectionDirectionally(
-                    e.key as 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight'
-                  );
                   return;
                 }
-              }
 
-              // Undo / Redo
-              if ((e.metaKey || e.ctrlKey) && !e.altKey) {
-                const lowerKey = e.key.toLowerCase();
-                if (lowerKey === 'z') {
-                  e.preventDefault();
-                  if (e.shiftKey) {
-                    useProjectStore.getState().redo();
-                  } else {
-                    useProjectStore.getState().undo();
+                // Undo / Redo
+                if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                  const lowerKey = e.key.toLowerCase();
+                  if (lowerKey === 'z') {
+                    e.preventDefault();
+                    if (e.shiftKey) {
+                      useProjectStore.getState().redo();
+                    } else {
+                      useProjectStore.getState().undo();
+                    }
+                    return;
                   }
-                  return;
+                  if (lowerKey === 'y') {
+                    e.preventDefault();
+                    useProjectStore.getState().redo();
+                    return;
+                  }
                 }
-                if (lowerKey === 'y') {
-                  e.preventDefault();
-                  useProjectStore.getState().redo();
-                  return;
-                }
-              }
-            }}
-            onClick={(e) => e.stopPropagation()}
-            onDoubleClick={(e) => {
-              e.stopPropagation();
-              setEditingNodeId(id, null);
-            }}
-            className={`text-xs font-semibold text-slate-200 px-1.5 py-0.5 rounded outline-none border transition-colors truncate ${
-              isEditingStore
-                ? 'border-indigo-500 bg-transparent pointer-events-auto caret-cyan-400 selection:bg-indigo-500/30'
-                : 'border-transparent bg-transparent hover:bg-slate-800/50 focus:border-indigo-500 selection:bg-transparent selection:text-inherit'
-            }`}
-          />
+              }}
+              onClick={(e) => e.stopPropagation()}
+              onMouseDown={(e) => e.stopPropagation()}
+              style={{
+                color: frameTextColor,
+                fontSize: resolvedStyle.fontSize,
+                textAlign: resolvedStyle.textAlign,
+              }}
+              className="nodrag nopan pointer-events-auto flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded outline-none border border-indigo-500 bg-transparent caret-cyan-400 selection:bg-indigo-500/30 truncate max-w-full"
+            />
+          ) : (
+            <span
+              data-testid="frame-title-text"
+              onDoubleClick={handleTitleEditStart}
+              style={{
+                color: frameTextColor,
+                fontSize: resolvedStyle.fontSize,
+                textAlign: resolvedStyle.textAlign,
+              }}
+              className="flex-1 min-w-0 text-xs font-semibold px-1.5 py-0.5 rounded border border-transparent cursor-grab active:cursor-grabbing truncate max-w-full select-none"
+            >
+              {title || 'Container Frame'}
+            </span>
+          )}
           {data?.direction && (
-            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 border border-slate-700">
+            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-slate-800 text-indigo-300 border border-slate-700 shrink-0">
               {data.direction}
             </span>
           )}
-          <span className="text-[10px] text-slate-500 font-mono shrink-0">
-            ({childrenCount} items)
-          </span>
         </div>
 
         <button
           type="button"
           onClick={handleToggleCollapse}
+          onMouseDown={(e) => e.stopPropagation()}
           title="Fold Frame"
-          className="p-1 hover:bg-slate-800 rounded text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
+          data-testid="frame-fold-toggle"
+          className="nodrag nopan p-1 hover:bg-slate-500/20 rounded text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
         >
           <ChevronDown className="w-3.5 h-3.5" />
         </button>

@@ -8,7 +8,7 @@
  * - Custom edge types registration: JumpConnectorEdge
  * - FreehandOverlay portaled inside ReactFlow + FocusDiagramModal overlay
  * - Dragging lifecycle & Zundo history suppression (isDragging flag)
- * - Automatic layoutMode transition ('auto-elk' -> 'manual') on user drag
+ * - Lock state enforcement (`draggable: !locked`) on user drag
  * - Dynamic FrameNode parenting & auto-expansion via calculateFrameAutoGrowth
  * - Click-to-create toolbar node spawning (shape, text, frame, diagram)
  */
@@ -23,7 +23,9 @@ import {
   useStoreApi,
   ViewportPortal,
   PanOnScrollMode,
+  ConnectionLineType,
   SelectionMode,
+  ConnectionMode,
   MarkerType,
   type Node,
   type Edge,
@@ -36,6 +38,7 @@ import {
   type OnNodeDrag,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { whenClipboardIdle } from '../workspace/systemClipboard.ts';
 import { ZoomIn, ZoomOut, Maximize } from 'lucide-react';
 
 import {
@@ -43,26 +46,100 @@ import {
   useActivePageNodes,
   useActivePageEdges,
 } from '../../store/useProjectStore.ts';
+import { isNodeTypeSelectable } from '../../store/slices/selectionSlice.ts';
+export { isNodeTypeSelectable };
 import type { NeuroNode, NeuroEdge, Point } from '../../types/index.ts';
 import {
   calculateFrameAutoGrowth,
   isEdgeInSelectionRect,
   type BoundingRect,
 } from '../../engine/index.ts';
+import {
+  computeSelectionBounds,
+  resolveNodeAbsolutePosition,
+} from '../../engine/interaction/selectionBounds.ts';
 import { useCanvasGestures, type ContextMenuState } from './hooks/useCanvasGestures.ts';
-import { useDragCoordinator } from './hooks/useDragCoordinator.ts';
+import {
+  useDragCoordinator,
+  constrainDeltaToDominantAxis,
+} from './hooks/useDragCoordinator.ts';
 import { useSelectionSync } from './hooks/useSelectionSync.ts';
+import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import {
+  createWheelGestureGuard,
+  handleReactFlowWheelEvent,
+  isWheelRegionTarget,
+  sharedWheelGestureOwner,
+} from '../../utils/canvasWheelViewport.ts';
 
 import ShapeNode from './nodes/ShapeNode.tsx';
+import LineNode from './nodes/LineNode.tsx';
 import TextNode from './nodes/TextNode.tsx';
 import FrameNode from './nodes/FrameNode.tsx';
 import DiagramNode from './nodes/DiagramNode.tsx';
+import ImageNode from './nodes/ImageNode.tsx';
+import MindMapNode from '../mindmap/MindMapNode.tsx';
 import JumpConnectorEdge from './edges/JumpConnectorEdge.tsx';
+import {
+  importImageFileAsNode,
+  importImageUrlAsNode,
+  isImageFile,
+  isImageUrlCandidate,
+} from '../../utils/imageImport.ts';
 import FreehandOverlay from './freehand/FreehandOverlay.tsx';
 import FocusDiagramModal from '../editor/FocusDiagramModal.tsx';
+import MindMapFocusModal from '../mindmap/MindMapFocusModal.tsx';
 import { ContextMenu } from './ContextMenu.tsx';
 import { NodeFloatingActionBar } from './NodeFloatingActionBar.tsx';
 import { EdgeFloatingActionBar } from './edges/EdgeFloatingActionBar.tsx';
+import { useDraggableFloatingBar } from './hooks/useDraggableFloatingBar.ts';
+
+const DraggableMultiSelectionBars: React.FC<{
+  selectionBounds: { x: number; y: number; width: number; height: number };
+  selectedEdgeIds: string[];
+  selectedNodeIds: string[];
+}> = ({ selectionBounds, selectedEdgeIds, selectedNodeIds }) => {
+  const canvasZoom = useProjectStore((s) => s.pages[s.activePageId]?.viewport?.zoom ?? 1);
+  const { isLocked, offsetFromAnchor, onDragHandleMouseDown } = useDraggableFloatingBar({
+    anchor: {
+      x: selectionBounds.x + selectionBounds.width / 2,
+      y: selectionBounds.y,
+    },
+    zoom: canvasZoom,
+  });
+
+  return (
+    <div
+      className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"
+      style={
+        isLocked
+          ? {
+              zIndex: 999999,
+              transform: `translate(${offsetFromAnchor.x}px, ${offsetFromAnchor.y}px)`,
+            }
+          : { zIndex: 999999 }
+      }
+      onClick={(e) => e.stopPropagation()}
+      onMouseDown={(e) => e.stopPropagation()}
+      data-testid="multi-selection-action-bars"
+    >
+      {selectedEdgeIds.length > 0 && (
+        <EdgeFloatingActionBar
+          edgeIds={selectedEdgeIds}
+          onDragHandleMouseDown={onDragHandleMouseDown}
+        />
+      )}
+      <NodeFloatingActionBar
+        nodeIds={selectedNodeIds}
+        isStacked={true}
+        onDragHandleMouseDown={onDragHandleMouseDown}
+      />
+    </div>
+  );
+};
+import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
+import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
+import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
 
 // Stable top-level module constants to prevent React Flow StoreUpdater infinite re-renders
 const SNAP_GRID: [number, number] = [16, 16];
@@ -90,9 +167,12 @@ function getStableMeasured(id: string, width?: number, height?: number): { width
 // Custom Node & Edge Types Registration
 const nodeTypes: NodeTypes = {
   shape: ShapeNode,
+  line: LineNode,
   text: TextNode,
   frame: FrameNode,
   diagram: DiagramNode,
+  mindmap: MindMapNode,
+  image: ImageNode,
 };
 
 const edgeTypes: EdgeTypes = {
@@ -103,21 +183,37 @@ const edgeTypes: EdgeTypes = {
   straight: JumpConnectorEdge,
 };
 
+export function resolveConnectionLineType(
+  routingType?: string
+): ConnectionLineType {
+  if (routingType === 'bezier') return ConnectionLineType.Bezier;
+  if (routingType === 'straight') return ConnectionLineType.Straight;
+  return ConnectionLineType.SmoothStep;
+}
+
+export { resolveNodeAbsolutePosition, computeSelectionBounds };
+
 export function CanvasContent() {
   const nodes = useActivePageNodes();
   const edges = useActivePageEdges();
+  const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType);
 
   const {
     onNodesChange,
     onEdgesChange,
     onConnect,
     addNode,
+    spawnNodeForLastCreatedType,
     toolMode,
     setToolMode,
     setSelectedNodes,
     setSelectedEdges,
+    setHoveredGroupId,
+    setEditingGroupId,
     selectedNodeIds,
     selectedEdgeIds,
+    hoveredGroupId,
+    editingGroupId,
     handleConnectorNodeClick,
     reconnectEdge,
     removeEdge,
@@ -132,6 +228,8 @@ export function CanvasContent() {
   useEffect(() => {
     if (typeof window !== 'undefined') {
       (window as any).__CREATIVE_NEURO_STORE__ = useProjectStore;
+      // Test seam (E2E): resolves once the latest async system-clipboard operation (⌘C / ⌘X / ⌘V / ⌘D) has settled
+      (window as any).__CREATIVE_NEURO_CLIPBOARD_IDLE__ = whenClipboardIdle;
     }
   }, []);
   const {
@@ -139,9 +237,157 @@ export function CanvasContent() {
     zoomIn,
     zoomOut,
     fitView,
+    getViewport,
+    setViewport,
   } = useReactFlow();
 
   const lastDoubleClickSpawnRef = useRef<number>(0);
+
+  // Node copy / paste (#99): lets paste turn the mouse position into Page flow coordinates
+  useEffect(
+    () =>
+      registerClipboardSurface('page', {
+        element: () => canvasContainerRef.current,
+        toWorld: (x, y) => screenToFlowPosition({ x, y }),
+      }),
+    [screenToFlowPosition]
+  );
+  const canvasContainerRef = useRef<HTMLDivElement>(null);
+  const isMetaPressedRef = useRef(false);
+  const isShiftPressedRef = useRef(false);
+  const lastSnappedPosRef = useRef<Map<string, Point>>(new Map());
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Meta' || e.metaKey) isMetaPressedRef.current = true;
+      if (e.key === 'Shift' || e.shiftKey) isShiftPressedRef.current = true;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      isMetaPressedRef.current = Boolean(e.metaKey);
+      isShiftPressedRef.current = Boolean(e.shiftKey);
+    };
+    const onPointer = (e: PointerEvent) => {
+      isMetaPressedRef.current = Boolean(e.metaKey);
+      isShiftPressedRef.current = Boolean(e.shiftKey);
+    };
+    const onBlur = () => {
+      isMetaPressedRef.current = false;
+      isShiftPressedRef.current = false;
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('pointerdown', onPointer);
+    window.addEventListener('pointermove', onPointer);
+    window.addEventListener('blur', onBlur);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointerdown', onPointer);
+      window.removeEventListener('pointermove', onPointer);
+      window.removeEventListener('blur', onBlur);
+    };
+  }, []);
+
+  useEffect(() => {
+    const el = canvasContainerRef.current;
+    if (!el) return;
+    const guard = createWheelGestureGuard();
+
+    const handleWheel = (e: WheelEvent) => {
+      // A gesture inside a Mermaid panel belongs to the editor, regardless of the owner lock.
+      if (isWheelRegionTarget(e.target)) return;
+      const targetEl = e.target as HTMLElement | null;
+      const nestedViewportEl =
+        targetEl?.closest?.('[data-mindmap-viewport="true"], [data-diagram-viewport="true"], [data-wheel-region="true"]') ?? null;
+      const owner = sharedWheelGestureOwner.resolve(e, nestedViewportEl, e.clientX, e.clientY);
+      if (owner !== 'page') {
+        return;
+      }
+
+      handleReactFlowWheelEvent(e, el, guard, getViewport, setViewport, {
+        minZoom: 0.1,
+        maxZoom: 2.5,
+      });
+    };
+
+    el.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    return () => {
+      el.removeEventListener('wheel', handleWheel, { capture: true });
+    };
+  }, [getViewport, setViewport]);
+
+  useEffect(() => {
+    const handleEnsureVisible = (event: Event) => {
+      const customEvent = event as CustomEvent<{ nodeId?: string }>;
+      const nodeId = customEvent.detail?.nodeId;
+      if (!nodeId) return;
+      const container = canvasContainerRef.current;
+      if (!container) return;
+
+      const store = useProjectStore.getState();
+      const targetNode = store.nodes[nodeId];
+      if (!targetNode) return;
+
+      const activePage = store.pages[store.activePageId];
+      const pageNodes = activePage
+        ? activePage.nodeIds.map((id) => store.nodes[id]).filter((n): n is NeuroNode => Boolean(n))
+        : Object.values(store.nodes);
+      const nodeMap = new Map(pageNodes.map((n) => [n.id, n]));
+      const absPos = resolveNodeAbsolutePosition(targetNode, nodeMap);
+      const w = targetNode.width ?? targetNode.measured?.width ?? 160;
+      const h = targetNode.height ?? targetNode.measured?.height ?? 60;
+
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const vp = getViewport();
+      const margin = 60;
+      const screenLeft = absPos.x * vp.zoom + vp.x;
+      const screenRight = (absPos.x + w) * vp.zoom + vp.x;
+      const screenTop = absPos.y * vp.zoom + vp.y;
+      const screenBottom = (absPos.y + h) * vp.zoom + vp.y;
+
+      let nextX = vp.x;
+      let nextY = vp.y;
+
+      if (screenLeft < margin) {
+        nextX += margin - screenLeft;
+      } else if (screenRight > rect.width - margin) {
+        nextX -= screenRight - (rect.width - margin);
+      }
+
+      if (screenTop < margin) {
+        nextY += margin - screenTop;
+      } else if (screenBottom > rect.height - margin) {
+        nextY -= screenBottom - (rect.height - margin);
+      }
+
+      if (nextX !== vp.x || nextY !== vp.y) {
+        const startX = vp.x;
+        const startY = vp.y;
+        const duration = 180;
+        const startTime = performance.now();
+        const step = (now: number) => {
+          const t = Math.min(1, (now - startTime) / duration);
+          const eased = 1 - Math.pow(1 - t, 3);
+          setViewport({
+            x: startX + (nextX - startX) * eased,
+            y: startY + (nextY - startY) * eased,
+            zoom: vp.zoom,
+          });
+          if (t < 1) {
+            requestAnimationFrame(step);
+          }
+        };
+        requestAnimationFrame(step);
+      }
+    };
+
+    window.addEventListener('creative-neuro:ensure-node-visible', handleEnsureVisible);
+    return () => {
+      window.removeEventListener('creative-neuro:ensure-node-visible', handleEnsureVisible);
+    };
+  }, [getViewport, setViewport]);
 
   // Shared helper to spawn a floating node centered at client coordinates (OP-06)
   const spawnFloatingNodeAtClientPos = useCallback(
@@ -156,27 +402,9 @@ export function CanvasContent() {
         x: clientX,
         y: clientY,
       });
-      const newNodeId = addNode({
-        type: 'shape',
-        position: {
-          x: Math.round(flowPos.x - 80),
-          y: Math.round(flowPos.y - 30),
-        },
-        width: 160,
-        height: 60,
-        layoutMode: 'manual',
-        data: {
-          label: 'New Idea',
-          layoutMode: 'manual',
-          shapeType: 'rounded',
-          backgroundColor: isDark ? '#1e293b' : '#ffffff',
-          borderColor: isDark ? '#475569' : '#cbd5e1',
-          color: isDark ? '#f8fafc' : '#0f172a',
-        },
-      });
-      setSelectedNodes([newNodeId]);
+      spawnNodeForLastCreatedType(flowPos);
     },
-    [screenToFlowPosition, addNode, setSelectedNodes, isDark]
+    [screenToFlowPosition, spawnNodeForLastCreatedType]
   );
 
   // Interaction coordinator hooks (Candidate 3)
@@ -184,6 +412,7 @@ export function CanvasContent() {
     contextMenu,
     setContextMenu,
     isSpacePressed,
+    openContextMenu,
     handleMouseDown,
     handleMouseUp,
     handlePaneContextMenu,
@@ -200,7 +429,20 @@ export function CanvasContent() {
     isDark,
   });
 
-  const { handleNodeDragStart, handleNodeDragStop } = useDragCoordinator();
+  const {
+    handleNodeDragStart,
+    handleNodeDragStop: rawHandleNodeDragStop,
+    optDragMapRef,
+    dragStartPositionsRef,
+  } = useDragCoordinator();
+
+  const handleNodeDragStop: OnNodeDrag = useCallback(
+    (event, node, nodesList) => {
+      lastSnappedPosRef.current.clear();
+      rawHandleNodeDragStop(event, node, nodesList);
+    },
+    [rawHandleNodeDragStop]
+  );
 
   const {
     onReconnectStart,
@@ -223,6 +465,7 @@ export function CanvasContent() {
       // Ignore if double-clicking on an existing node, edge, handle, or overlay control
       if (
         target.closest('.react-flow__node') ||
+        target.closest('[data-mindmap-container="true"]') ||
         target.closest('.react-flow__edge') ||
         target.closest('.react-flow__handle') ||
         target.closest('.react-flow__panel') ||
@@ -241,6 +484,50 @@ export function CanvasContent() {
     [spawnFloatingNodeAtClientPos]
   );
 
+  // Drag-and-drop image files or image URLs onto the canvas
+  const handleCanvasDragOver = useCallback((event: React.DragEvent) => {
+    if (
+      event.dataTransfer?.types?.includes('Files') ||
+      event.dataTransfer?.types?.includes('text/uri-list') ||
+      event.dataTransfer?.types?.includes('text/plain')
+    ) {
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'copy';
+    }
+  }, []);
+
+  const handleCanvasDrop = useCallback(
+    async (event: React.DragEvent) => {
+      const files = Array.from(event.dataTransfer?.files || []).filter(isImageFile);
+      if (files.length > 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        const basePos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        const store = useProjectStore.getState();
+        for (let i = 0; i < files.length; i++) {
+          await importImageFileAsNode(
+            files[i],
+            { x: Math.round(basePos.x + i * 24), y: Math.round(basePos.y + i * 24) },
+            store
+          );
+        }
+        return;
+      }
+
+      const uri =
+        event.dataTransfer?.getData('text/uri-list') ||
+        event.dataTransfer?.getData('text/plain') ||
+        '';
+      if (isImageUrlCandidate(uri)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const pos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
+        importImageUrlAsNode(uri, pos, useProjectStore.getState());
+      }
+    },
+    [screenToFlowPosition]
+  );
+
   // Connector Tool Node Click Handler (TL-01) & Single/Group Node Selection Click (FN-04)
   const handleNodeClick = useCallback(
     (event: React.MouseEvent, node: Node) => {
@@ -251,8 +538,11 @@ export function CanvasContent() {
       if (toolMode === 'select') {
         const isMulti = event.metaKey || event.ctrlKey || event.shiftKey;
         const targetNode = nodes.find((n) => n.id === node.id);
+        if (!isNodeTypeSelectable(targetNode?.type, selectionFilter)) {
+          return;
+        }
         const gid = targetNode?.groupId || targetNode?.data?.groupId;
-        if (gid) {
+        if (gid && editingGroupId !== gid) {
           const groupMemberIds = nodes
             .filter((n) => n.groupId === gid || n.data?.groupId === gid)
             .map((n) => n.id);
@@ -276,15 +566,46 @@ export function CanvasContent() {
         }
       }
     },
-    [toolMode, handleConnectorNodeClick, nodes, selectedNodeIds, setSelectedNodes, setSelectedEdges]
+    [toolMode, handleConnectorNodeClick, nodes, selectionFilter, selectedNodeIds, editingGroupId, setSelectedNodes, setSelectedEdges]
   );
+
+  // Double-click a Logical Group member to enter in-group individual editing mode
+  const handleNodeDoubleClick = useCallback(
+    (_event: React.MouseEvent, node: Node) => {
+      if (toolMode !== 'select') return;
+      const targetNode = nodes.find((n) => n.id === node.id);
+      const gid = targetNode?.groupId || targetNode?.data?.groupId;
+      if (gid && editingGroupId !== gid) {
+        setEditingGroupId(gid);
+        setSelectedNodes([node.id]);
+      }
+    },
+    [toolMode, nodes, editingGroupId, setEditingGroupId, setSelectedNodes]
+  );
+
+  const handleNodeMouseEnter = useCallback(
+    (_event: React.MouseEvent, node: Node) => {
+      const storeNode = useProjectStore.getState().nodes[node.id];
+      const gid = storeNode?.groupId || storeNode?.data?.groupId || null;
+      setHoveredGroupId(gid);
+    },
+    [setHoveredGroupId]
+  );
+
+  const handleNodeMouseLeave = useCallback(() => {
+    setHoveredGroupId(null);
+  }, [setHoveredGroupId]);
 
   // Single/Multi Edge Selection Click Handler
   const handleEdgeClick = useCallback(
     (event: React.MouseEvent, edge: Edge) => {
-      if (toolMode === 'select') {
-        const isSelectable = selectionFilter.edge ?? true;
-        if (!isSelectable) return;
+      if (toolMode === 'select' || toolMode === 'connect') {
+        if (toolMode === 'select') {
+          const isSelectable = selectionFilter.edge ?? true;
+          if (!isSelectable) return;
+        } else {
+          useProjectStore.getState().resetConnector();
+        }
 
         const isMulti = event.metaKey || event.ctrlKey || event.shiftKey;
         if (isMulti) {
@@ -299,6 +620,22 @@ export function CanvasContent() {
       }
     },
     [toolMode, selectionFilter.edge, selectedEdgeIds, setSelectedEdges, setSelectedNodes]
+  );
+
+  // Double-Click Edge to create/edit attached Connector Label
+  const handleEdgeDoubleClick = useCallback(
+    (event: React.MouseEvent, edge: Edge) => {
+      event.stopPropagation();
+      if (toolMode === 'select' || toolMode === 'connect') {
+        if (toolMode === 'connect') {
+          useProjectStore.getState().resetConnector();
+        }
+        setSelectedEdges([edge.id]);
+        setSelectedNodes([]);
+        useProjectStore.getState().setEditingEdgeId(edge.id);
+      }
+    },
+    [toolMode, setSelectedEdges, setSelectedNodes]
   );
 
   const handleSelectionChange = useCallback(
@@ -322,10 +659,9 @@ export function CanvasContent() {
       }
 
       // 1. Filter nodes based on selectionFilter
-      const filteredSelNodes = selNodes.filter((n) => {
-        const typeKey = (n.type || 'shape') as keyof typeof selectionFilter;
-        return selectionFilter[typeKey] ?? true;
-      });
+      const filteredSelNodes = selNodes.filter((n) =>
+        isNodeTypeSelectable(n.type, selectionFilter)
+      );
 
       const targetNodeIds = filteredSelNodes.map((n) => n.id);
 
@@ -347,7 +683,8 @@ export function CanvasContent() {
           edgeIdSet.add(e.id);
         }
 
-        // If user is actively box selecting, check if userSelectionRect intersects any active page edges
+        // OP-08: Only select a Connector during box selection when BOTH source and target nodes
+        // are fully enclosed inside the selection rectangle.
         if (
           userSelectionActive &&
           userSelectionRect &&
@@ -367,8 +704,21 @@ export function CanvasContent() {
             nodeMap.set(n.id, n);
           }
 
+          const isNodeFullyInRect = (n: NeuroNode) => {
+            const w = n.width ?? n.measured?.width ?? 160;
+            const h = n.height ?? n.measured?.height ?? 60;
+            return (
+              n.position.x >= rect.minX &&
+              n.position.y >= rect.minY &&
+              n.position.x + w <= rect.maxX &&
+              n.position.y + h <= rect.maxY
+            );
+          };
+
           for (const e of edges) {
-            if (isEdgeInSelectionRect(e, nodeMap, rect)) {
+            const src = nodeMap.get(e.source);
+            const tgt = nodeMap.get(e.target);
+            if (src && tgt && isNodeFullyInRect(src) && isNodeFullyInRect(tgt)) {
               edgeIdSet.add(e.id);
             }
           }
@@ -391,12 +741,32 @@ export function CanvasContent() {
         targetNodeIds.some((id) => !currNodeSet.has(id));
 
       const isBoxSelecting = userSelectionActive || nodesSelectionActive;
+      const activeMmSel = useProjectStore.getState().activeMindMapSelection;
+      const hasActiveMindMapInnerSel = Boolean(
+        activeMmSel &&
+          (activeMmSel.nodeIds.length > 0 ||
+            activeMmSel.edgeIds.length > 0 ||
+            activeMmSel.summaryIds.length > 0 ||
+            activeMmSel.boundaryIds.length > 0 ||
+            Boolean(activeMmSel.editingItemId))
+      );
+      const activeDiagSel = useProjectStore.getState().activeDiagramSelection;
+      const hasActiveDiagramInnerSel = Boolean(
+        activeDiagSel &&
+          (activeDiagSel.nodeIds.length > 0 ||
+            activeDiagSel.edgeIds.length > 0 ||
+            Boolean(activeDiagSel.editingItemId))
+      );
 
       // Only allow React Flow's onSelectionChange to overwrite node selection if:
       // - The user is actively marquee-selecting (isBoxSelecting), OR
-      // - The store currently has NO selected nodes (e.g. initial empty selection sync)
+      // - The store currently has NO selected nodes AND no active MindMap/Diagram inner selection is intentionally holding outer Page deselected
       if (nodesChanged) {
-        if (isBoxSelecting || currNodeIds.length === 0) {
+        if (
+          !hasActiveMindMapInnerSel &&
+          !hasActiveDiagramInnerSel &&
+          (isBoxSelecting || currNodeIds.length === 0)
+        ) {
           setSelectedNodes(targetNodeIds);
         }
       }
@@ -419,11 +789,190 @@ export function CanvasContent() {
   const handleNodesChange = useCallback(
     (changes: NodeChange[]) => {
       const nonSelectChanges = changes.filter((c) => c.type !== 'select');
-      if (nonSelectChanges.length > 0) {
-        (onNodesChange as unknown as (changes: NodeChange[]) => void)(nonSelectChanges);
+      if (nonSelectChanges.length === 0) return;
+
+      const activeOptMap = optDragMapRef.current;
+      let finalChanges = nonSelectChanges.map((c) => {
+        if (c.type === 'position' && activeOptMap && activeOptMap[c.id]) {
+          return { ...c, id: activeOptMap[c.id] };
+        }
+        return c;
+      });
+
+      let lockedAxis: 'x' | 'y' | null = null;
+      if (isShiftPressedRef.current) {
+        finalChanges = finalChanges.map((c) => {
+          if (c.type === 'position' && c.dragging && c.position) {
+            const startPos = dragStartPositionsRef.current.get(c.id);
+            if (startPos) {
+              const rawDx = c.position.x - startPos.x;
+              const rawDy = c.position.y - startPos.y;
+              const constrained = constrainDeltaToDominantAxis(rawDx, rawDy);
+              if (!lockedAxis) {
+                lockedAxis = Math.abs(rawDx) >= Math.abs(rawDy) ? 'y' : 'x';
+              }
+              return {
+                ...c,
+                position: {
+                  x: startPos.x + constrained.dx,
+                  y: startPos.y + constrained.dy,
+                },
+              };
+            }
+          }
+          return c;
+        });
       }
+
+      const draggingPosChanges = finalChanges.filter(
+        (c): c is Extract<NodeChange, { type: 'position' }> =>
+          c.type === 'position' && Boolean(c.dragging) && Boolean(c.position)
+      );
+
+      if (draggingPosChanges.length > 0) {
+        const store = useProjectStore.getState();
+        const activePage = store.pages[store.activePageId];
+        const draggedIds = new Set(draggingPosChanges.map((c) => c.id));
+        const pageNodeIds = activePage?.nodeIds ?? Object.keys(store.nodes);
+
+        // Immediate group drag: if dragging a group member and React Flow only emitted a change for 1 node,
+        // synthesize delta position changes for all unlocked group siblings (unless in-group editing mode).
+        const extraGroupChanges: Extract<NodeChange, { type: 'position' }>[] = [];
+        for (const c of draggingPosChanges) {
+          const sn = store.nodes[c.id];
+          if (!sn || !c.position || sn.locked || sn.data?.locked) continue;
+          const gid = sn.groupId || sn.data?.groupId;
+          if (!gid || store.editingGroupId === gid) continue;
+          const dxGroup = c.position.x - sn.position.x;
+          const dyGroup = c.position.y - sn.position.y;
+          for (const nid of pageNodeIds) {
+            if (draggedIds.has(nid)) continue;
+            const sibling = store.nodes[nid];
+            if (!sibling || sibling.locked || sibling.data?.locked) continue;
+            const sgid = sibling.groupId || sibling.data?.groupId;
+            if (sgid === gid) {
+              draggedIds.add(nid);
+              extraGroupChanges.push({
+                id: nid,
+                type: 'position',
+                dragging: true,
+                position: {
+                  x: sibling.position.x + dxGroup,
+                  y: sibling.position.y + dyGroup,
+                },
+              });
+            }
+          }
+        }
+        if (extraGroupChanges.length > 0) {
+          finalChanges = [...finalChanges, ...extraGroupChanges];
+        }
+
+        const primaryChange = draggingPosChanges[0];
+        const primaryNode = store.nodes[primaryChange.id];
+
+        if (isMetaPressedRef.current) {
+          store.setAlignmentGuides([]);
+        } else if (
+          primaryNode &&
+          primaryChange.position &&
+          !(primaryNode.locked || primaryNode.data?.locked)
+        ) {
+          const primaryAbs = resolveAbsoluteNodePos(
+            { ...primaryNode, position: primaryChange.position },
+            store.nodes
+          );
+          const absX = primaryAbs.x;
+          const absY = primaryAbs.y;
+          const w = primaryNode.width ?? primaryNode.measured?.width ?? 160;
+          const h = primaryNode.height ?? primaryNode.measured?.height ?? 60;
+
+          const otherRects: SnapRect[] = [];
+          for (const nid of pageNodeIds) {
+            if (draggedIds.has(nid)) continue;
+            const n = store.nodes[nid];
+            if (!n || n.hidden || n.type === 'freehand') continue;
+            const nAbs = resolveAbsoluteNodePos(n, store.nodes);
+            otherRects.push({
+              id: n.id,
+              x: nAbs.x,
+              y: nAbs.y,
+              width: n.width ?? n.measured?.width ?? 160,
+              height: n.height ?? n.measured?.height ?? 60,
+            });
+          }
+
+          const containerRect = canvasContainerRef.current?.getBoundingClientRect();
+          const vp = getViewport();
+          const viewportRect: SnapRect | undefined =
+            containerRect && containerRect.width > 0 && containerRect.height > 0
+              ? {
+                  x: -vp.x / vp.zoom,
+                  y: -vp.y / vp.zoom,
+                  width: containerRect.width / vp.zoom,
+                  height: containerRect.height / vp.zoom,
+                }
+              : undefined;
+
+          const snap = computeDragSnap(
+            { id: primaryNode.id, x: absX, y: absY, width: w, height: h },
+            otherRects,
+            { snapThreshold: 6, gridSize: SNAP_GRID[0], snapToGrid: false, viewportRect }
+          );
+          let dx = snap.x - absX;
+          let dy = snap.y - absY;
+          let guides = snap.guides;
+          if (lockedAxis === 'x') {
+            dx = 0;
+            guides = guides.filter((g) => g.orientation !== 'vertical');
+          } else if (lockedAxis === 'y') {
+            dy = 0;
+            guides = guides.filter((g) => g.orientation !== 'horizontal');
+          }
+
+          if (dx !== 0 || dy !== 0) {
+            finalChanges = finalChanges.map((c) => {
+              if (c.type === 'position' && c.dragging && c.position) {
+                return {
+                  ...c,
+                  position: {
+                    x: c.position.x + dx,
+                    y: c.position.y + dy,
+                  },
+                };
+              }
+              return c;
+            });
+          }
+          store.setAlignmentGuides(guides);
+        }
+
+        // Record last snapped positions per node ID for WYSIWYG release
+        for (const c of finalChanges) {
+          if (c.type === 'position' && c.dragging && c.position) {
+            lastSnappedPosRef.current.set(c.id, { x: c.position.x, y: c.position.y });
+          }
+        }
+      } else {
+        // Handle release (dragging: false): apply last snapped position so mouseup never jumps
+        finalChanges = finalChanges.map((c) => {
+          if (c.type === 'position' && c.dragging === false) {
+            const lastPos = lastSnappedPosRef.current.get(c.id);
+            if (lastPos) {
+              lastSnappedPosRef.current.delete(c.id);
+              return {
+                ...c,
+                position: { x: lastPos.x, y: lastPos.y },
+              };
+            }
+          }
+          return c;
+        });
+      }
+
+      (onNodesChange as unknown as (changes: NodeChange[]) => void)(finalChanges);
     },
-    [onNodesChange]
+    [onNodesChange, optDragMapRef, dragStartPositionsRef]
   );
 
   const handleEdgesChange = useCallback(
@@ -462,8 +1011,7 @@ export function CanvasContent() {
     return nodes
       .filter((n) => n.type !== 'freehand')
       .map((n) => {
-        const typeKey = (n.type || 'shape') as keyof typeof selectionFilter;
-        const isSelectable = selectionFilter[typeKey] ?? true;
+        const isSelectable = isNodeTypeSelectable(n.type, selectionFilter);
         const w = n.width ?? n.measured?.width ?? 160;
         const h = n.height ?? n.measured?.height ?? 60;
         const measured = getStableMeasured(n.id, w, h);
@@ -472,7 +1020,15 @@ export function CanvasContent() {
           ...n,
           width: w,
           height: h,
-          draggable: true,
+          draggable: !Boolean(n.locked || n.data?.locked),
+          dragHandle:
+            n.type === 'frame'
+              ? '.frame-drag-handle'
+              : n.type === 'mindmap'
+              ? '.mindmap-drag-handle'
+              : n.type === 'diagram'
+              ? '.diagram-drag-handle'
+              : undefined,
           selected: selectedSet.has(n.id),
           selectable: isSelectable,
           measured,
@@ -520,54 +1076,97 @@ export function CanvasContent() {
     }) as unknown as Edge[];
   }, [edges, selectionFilter.edge, selectedEdgeIds, themeMode]);
 
-  // FN-03 & FN-04: Multi-Selection & Group Bounding Box
-  const selectionBounds = useMemo(() => {
-    const selectedSet = new Set(selectedNodeIds);
-    const targetNodes = nodes.filter((n) => selectedSet.has(n.id));
-    if (targetNodes.length < 2) return null;
+  const activePageGroupStyles = useProjectStore(
+    (s) => s.pages[s.activePageId]?.groupStyles
+  );
 
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
+  const styledGroupBoxes = useMemo(() => {
+    if (!activePageGroupStyles) return [];
+    const byGroup = new Map<string, NeuroNode[]>();
+    for (const n of nodes) {
+      const gid = n.groupId || n.data?.groupId;
+      if (!gid || n.hidden) continue;
+      if (!byGroup.has(gid)) byGroup.set(gid, []);
+      byGroup.get(gid)!.push(n);
+    }
 
-    for (const n of targetNodes) {
-      if (!n.position || typeof n.position.x !== 'number' || typeof n.position.y !== 'number') {
-        continue;
+    const boxes: Array<{
+      groupId: string;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      backgroundColor?: string;
+      borderColor?: string;
+      borderWidth?: number;
+    }> = [];
+
+    for (const [gid, members] of byGroup.entries()) {
+      const gStyle = activePageGroupStyles[gid];
+      if (!gStyle) continue;
+      const hasBg = gStyle.backgroundColor && gStyle.backgroundColor !== 'transparent';
+      const hasBorder = gStyle.borderColor && gStyle.borderColor !== 'transparent';
+      if (!hasBg && !hasBorder) continue;
+
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
+      for (const m of members) {
+        const w = m.width || 160;
+        const h = m.height || 60;
+        minX = Math.min(minX, m.position.x);
+        minY = Math.min(minY, m.position.y);
+        maxX = Math.max(maxX, m.position.x + w);
+        maxY = Math.max(maxY, m.position.y + h);
       }
-      const w = n.width || 160;
-      const h = n.height || 60;
-      minX = Math.min(minX, n.position.x);
-      minY = Math.min(minY, n.position.y);
-      maxX = Math.max(maxX, n.position.x + w);
-      maxY = Math.max(maxY, n.position.y + h);
+      if (!isFinite(minX)) continue;
+      const pad = 12;
+      boxes.push({
+        groupId: gid,
+        x: minX - pad,
+        y: minY - pad,
+        width: maxX - minX + pad * 2,
+        height: maxY - minY + pad * 2,
+        backgroundColor: gStyle.backgroundColor,
+        borderColor: gStyle.borderColor,
+        borderWidth: gStyle.borderWidth ?? 2,
+      });
     }
+    return boxes;
+  }, [nodes, activePageGroupStyles]);
 
-    if (!isFinite(minX) || !isFinite(minY) || !isFinite(maxX) || !isFinite(maxY)) {
-      return null;
-    }
+  // FN-03 & FN-04: Multi-Selection & Group Bounding Box
+  const selectionBounds = useMemo(
+    () => computeSelectionBounds(nodes, selectedNodeIds),
+    [nodes, selectedNodeIds]
+  );
 
-    const firstGid = targetNodes[0]?.groupId || targetNodes[0]?.data?.groupId;
-    const isCommonGroup =
-      Boolean(firstGid) &&
-      targetNodes.every(
-        (n) => (n.groupId || n.data?.groupId) === firstGid
-      );
+  // Hover Group Preview Bounding Box
+  const hoveredGroupBounds = useMemo(() => {
+    if (!hoveredGroupId) return null;
+    if (selectionBounds?.isGroup && selectionBounds.groupId === hoveredGroupId) return null;
+    if (editingGroupId === hoveredGroupId) return null;
+    const memberIds = nodes
+      .filter((n) => !n.hidden && (n.groupId === hoveredGroupId || n.data?.groupId === hoveredGroupId))
+      .map((n) => n.id);
+    if (memberIds.length < 2) return null;
+    return computeSelectionBounds(nodes, memberIds);
+  }, [nodes, hoveredGroupId, selectionBounds, editingGroupId]);
 
-    const pad = 12;
-    return {
-      x: minX - pad,
-      y: minY - pad,
-      width: maxX - minX + pad * 2,
-      height: maxY - minY + pad * 2,
-      count: targetNodes.length,
-      isGroup: isCommonGroup,
-      groupId: firstGid,
-    };
-  }, [nodes, selectedNodeIds]);
+  // In-Group Individual Editing Mode Bounding Box (keeps group outline visible while editing a member)
+  const editingGroupBounds = useMemo(() => {
+    if (!editingGroupId) return null;
+    const memberIds = nodes
+      .filter((n) => !n.hidden && (n.groupId === editingGroupId || n.data?.groupId === editingGroupId))
+      .map((n) => n.id);
+    if (memberIds.length < 2) return null;
+    return computeSelectionBounds(nodes, memberIds);
+  }, [nodes, editingGroupId]);
 
   return (
     <div
+      ref={canvasContainerRef}
       className={`w-full h-full relative overflow-hidden select-none transition-colors duration-200 ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
@@ -580,6 +1179,8 @@ export function CanvasContent() {
         }
       }}
       onDoubleClick={handlePaneDoubleClick}
+      onDragOver={handleCanvasDragOver}
+      onDrop={handleCanvasDrop}
       onMouseDown={handleMouseDown}
       onMouseUp={handleMouseUp}
     >
@@ -591,20 +1192,26 @@ export function CanvasContent() {
         onNodesChange={handleNodesChange}
         onEdgesChange={handleEdgesChange}
         onConnect={onConnect}
+        connectionMode={ConnectionMode.Loose}
+        connectionLineType={resolveConnectionLineType(defaultEdgeRoutingType)}
         edgesReconnectable={true}
-        reconnectRadius={0}
+        reconnectRadius={12}
         onReconnect={handleReconnect}
         onNodeDragStart={handleNodeDragStart}
         onNodeDragStop={handleNodeDragStop}
         onPaneClick={handlePaneClick}
         onDoubleClick={handlePaneDoubleClick}
         onNodeClick={handleNodeClick}
+        onNodeDoubleClick={handleNodeDoubleClick}
+        onNodeMouseEnter={handleNodeMouseEnter}
+        onNodeMouseLeave={handleNodeMouseLeave}
         onEdgeClick={handleEdgeClick}
+        onEdgeDoubleClick={handleEdgeDoubleClick}
         onPaneContextMenu={handlePaneContextMenu}
         onNodeContextMenu={handleNodeContextMenu}
         onSelectionChange={handleSelectionChange}
         onSelectionEnd={handleSelectionEnd}
-        snapToGrid={true}
+        snapToGrid={false}
         snapGrid={SNAP_GRID}
         minZoom={0.1}
         maxZoom={2.5}
@@ -620,6 +1227,7 @@ export function CanvasContent() {
         // OP-02: Mouse wheel vertical scroll, Shift+wheel horizontal scroll
         panOnScroll={true}
         panOnScrollMode={PanOnScrollMode.Free}
+        panOnScrollSpeed={4}
         // OP-02: Cmd/Ctrl + wheel or side-wheel zooms in/out
         zoomOnScroll={false}
         zoomOnDoubleClick={false}
@@ -627,7 +1235,7 @@ export function CanvasContent() {
         fitViewOptions={FIT_VIEW_OPTIONS}
         proOptions={PRO_OPTIONS}
         colorMode={themeMode}
-        elevateNodesOnSelect={true}
+        elevateNodesOnSelect={false}
         elevateEdgesOnSelect={true}
         className={isDark ? 'text-slate-100' : 'text-slate-900'}
       >
@@ -639,6 +1247,62 @@ export function CanvasContent() {
         />
 
         <FreehandOverlay />
+        <AlignmentGuidesOverlay />
+
+        {/* Styled Logical Group Backgrounds/Borders (shown when styled; transparent by default when unselected) */}
+        {styledGroupBoxes.length > 0 && !useProjectStore.getState().focusedDiagramId && (
+          <ViewportPortal>
+            {styledGroupBoxes.map((box) => (
+              <div
+                key={box.groupId}
+                data-testid={`logical-group-box-${box.groupId}`}
+                style={{
+                  transform: `translate(${box.x}px, ${box.y}px)`,
+                  width: `${box.width}px`,
+                  height: `${box.height}px`,
+                  backgroundColor: box.backgroundColor || 'transparent',
+                  borderColor: box.borderColor || 'transparent',
+                  borderWidth: box.borderColor ? `${box.borderWidth ?? 2}px` : 0,
+                  borderStyle: 'solid',
+                  zIndex: 0,
+                }}
+                className="absolute top-0 left-0 pointer-events-none rounded-2xl transition-all duration-75"
+              />
+            ))}
+          </ViewportPortal>
+        )}
+
+        {/* Hover Group Preview Outline */}
+        {hoveredGroupBounds && !useProjectStore.getState().focusedDiagramId && (
+          <ViewportPortal>
+            <div
+              data-testid="group-hover-preview"
+              style={{
+                transform: `translate(${hoveredGroupBounds.x}px, ${hoveredGroupBounds.y}px)`,
+                width: `${hoveredGroupBounds.width}px`,
+                height: `${hoveredGroupBounds.height}px`,
+                zIndex: 999990,
+              }}
+              className="absolute top-0 left-0 pointer-events-none rounded-2xl border-2 border-dashed border-cyan-400/60 bg-cyan-400/5 transition-all duration-75"
+            />
+          </ViewportPortal>
+        )}
+
+        {/* In-Group Individual Editing Mode Outline */}
+        {editingGroupBounds && !useProjectStore.getState().focusedDiagramId && (
+          <ViewportPortal>
+            <div
+              data-testid="editing-group-bounding-box"
+              style={{
+                transform: `translate(${editingGroupBounds.x}px, ${editingGroupBounds.y}px)`,
+                width: `${editingGroupBounds.width}px`,
+                height: `${editingGroupBounds.height}px`,
+                zIndex: 999990,
+              }}
+              className="absolute top-0 left-0 pointer-events-none rounded-2xl border-2 border-dashed border-indigo-400/80 shadow-[0_0_16px_rgba(99,102,241,0.2)] transition-all duration-75"
+            />
+          </ViewportPortal>
+        )}
 
         {/* FN-03 & FN-04: Selection & Group Bounding Box Overlay */}
         {selectionBounds && !useProjectStore.getState().focusedDiagramId && (
@@ -654,30 +1318,12 @@ export function CanvasContent() {
               data-testid="selection-bounding-box"
               data-is-group={selectionBounds.isGroup ? 'true' : 'false'}
             >
-              <div className="absolute -top-7 left-0 flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-cyan-500 text-slate-950 shadow-md">
-                {selectionBounds.isGroup ? (
-                  <span>Group ({selectionBounds.count} items)</span>
-                ) : (
-                  <span>Selected ({selectionBounds.count} items)</span>
-                )}
-              </div>
-
               {/* Stacked Unified Floating Action Bars for Batch Multi-Selection */}
-              <div
-                className="absolute -top-9 left-1/2 -translate-x-1/2 -translate-y-full flex flex-col items-center gap-2 pointer-events-auto z-[999999]"
-                style={{ zIndex: 999999 }}
-                onClick={(e) => e.stopPropagation()}
-                onMouseDown={(e) => e.stopPropagation()}
-                data-testid="multi-selection-action-bars"
-              >
-                {/* 1. Top: Edge Floating Action Bar (連接線快速選單，由上而下排第一) */}
-                {selectedEdgeIds.length > 0 && (
-                  <EdgeFloatingActionBar edgeIds={selectedEdgeIds} />
-                )}
-
-                {/* 2. Below it: Node Floating Action Bar (節點快速選單，由上而下排第二) */}
-                <NodeFloatingActionBar nodeIds={selectedNodeIds} isStacked={true} />
-              </div>
+              <DraggableMultiSelectionBars
+                selectionBounds={selectionBounds}
+                selectedEdgeIds={selectedEdgeIds}
+                selectedNodeIds={selectedNodeIds}
+              />
             </div>
           </ViewportPortal>
         )}
@@ -739,11 +1385,15 @@ export function CanvasContent() {
           flowY={contextMenu.flowY}
           targetNodeId={contextMenu.targetNodeId}
           onClose={() => setContextMenu(null)}
+          onReopen={openContextMenu}
         />
       )}
 
       {/* Focused Sub-Diagram Modal Overlay (State B) */}
       <FocusDiagramModal />
+
+      {/* Standalone MindMap Focus Editing Overlay (#62-#67) */}
+      <MindMapFocusModal />
     </div>
   );
 }

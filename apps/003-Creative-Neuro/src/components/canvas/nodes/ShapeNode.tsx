@@ -12,8 +12,7 @@
  */
 
 import React, { useState, useCallback, useMemo, useRef, useEffect } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
-import { Plus } from 'lucide-react';
+import { useStoreApi, type NodeProps } from '@xyflow/react';
 
 import type { NeuroNode, ShapeType } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
@@ -22,12 +21,17 @@ import {
   type PlacementDirection,
 } from '../../../engine/index.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
+import { ResizeHandles, useNodeResize, useSubCanvasContext } from './ResizeHandles.tsx';
+import { ConnectorHandles, useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
+import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import {
   spawnChildNode,
   spawnSiblingNode,
   spawnDirectionalNode,
   navigateSelectionDirectionally,
+  nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
+import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
 
 export type NormalizedShape =
   | 'rectangle'
@@ -117,8 +121,38 @@ export function quickAddDirectionalNode(
   const targetNode = store.nodes[sourceNodeId];
   if (!targetNode) return null;
 
-  const W = targetNode.width || 160;
-  const H = targetNode.height || 60;
+  const W =
+    targetNode.type === 'frame' ||
+    targetNode.type === 'image' ||
+    targetNode.type === 'text' ||
+    targetNode.type === 'mindmap' ||
+    targetNode.type === 'diagram'
+      ? 160
+      : targetNode.width || 160;
+  const H =
+    targetNode.type === 'frame' ||
+    targetNode.type === 'image' ||
+    targetNode.type === 'text' ||
+    targetNode.type === 'mindmap' ||
+    targetNode.type === 'diagram'
+      ? 60
+      : targetNode.height || 60;
+
+  const isDark = store.themeMode === 'dark';
+  const resolvedBg =
+    targetNode.data?.backgroundColor && targetNode.data.backgroundColor !== 'transparent'
+      ? targetNode.data.backgroundColor
+      : isDark
+      ? '#1e293b'
+      : '#ffffff';
+  const resolvedBorder =
+    targetNode.data?.borderColor && targetNode.data.borderColor !== 'transparent'
+      ? targetNode.data.borderColor
+      : isDark
+      ? '#475569'
+      : '#cbd5e1';
+  const resolvedColor =
+    targetNode.data?.color || (isDark ? '#f8fafc' : '#0f172a');
 
   const candidatePos = findCollisionFreePosition(targetNode, direction, existingNodes, {
     defaultWidth: W,
@@ -134,7 +168,7 @@ export function quickAddDirectionalNode(
   };
 
   const { sourceHandle, targetHandle } = opposites[direction];
-  const defaultRouting = store.defaultEdgeRoutingType || 'jump';
+  const defaultRouting = store.defaultEdgeRoutingType || 'smoothstep';
 
   // Atomically create the connected node and edge
   const result = store.addConnectedNode(
@@ -145,14 +179,14 @@ export function quickAddDirectionalNode(
       height: H,
       parentId: targetNode.parentId,
       extent: targetNode.extent,
-      layoutMode: 'manual',
+      locked: false,
       data: {
         label: 'New Node',
-        layoutMode: 'manual',
+        locked: false,
         shapeType: targetNode.data?.shapeType || 'rounded',
-        backgroundColor: targetNode.data?.backgroundColor || '#1e293b',
-        borderColor: targetNode.data?.borderColor || '#475569',
-        color: targetNode.data?.color || '#f8fafc',
+        backgroundColor: resolvedBg,
+        borderColor: resolvedBorder,
+        color: resolvedColor,
       },
     },
     {
@@ -163,7 +197,6 @@ export function quickAddDirectionalNode(
       type: defaultRouting,
       data: {
         routingType: defaultRouting,
-        jumpArc: defaultRouting === 'jump',
       },
     }
   );
@@ -177,6 +210,150 @@ export function quickAddDirectionalNode(
   return result;
 }
 
+/**
+ * Pure SVG geometry of a Shape object. Shared by the Page `ShapeNode` and the Diagram
+ * (Editing / Focus) so a Shape looks identical in both scopes.
+ */
+export function buildShapeGeometry(
+  shapeType: NormalizedShape,
+  W: number,
+  H: number,
+  data: NeuroNode['data'] | undefined
+): React.ReactElement {
+  const strokeWidth = data?.borderWidth ?? 1.5;
+  const fill = data?.backgroundColor || '#1e293b';
+  const stroke = data?.borderColor || '#475569';
+  const strokeDasharray =
+    data?.borderStyle === 'dashed'
+      ? '6 4'
+      : data?.borderStyle === 'dotted'
+      ? '2 3'
+      : data?.style?.strokeDasharray;
+
+  const commonProps = {
+    fill,
+    stroke,
+    strokeWidth,
+    strokeDasharray,
+  };
+
+  switch (shapeType) {
+    case 'rounded':
+      return (
+        <rect
+          x={1}
+          y={1}
+          width={W - 2}
+          height={H - 2}
+          rx={16}
+          ry={16}
+          {...commonProps}
+        />
+      );
+    case 'stadium':
+      return (
+        <rect
+          x={1}
+          y={1}
+          width={W - 2}
+          height={H - 2}
+          rx={(H - 2) / 2}
+          ry={(H - 2) / 2}
+          {...commonProps}
+        />
+      );
+    case 'diamond':
+      return (
+        <polygon
+          points={`${W / 2},1 ${W - 1},${H / 2} ${W / 2},${H - 1} 1,${H / 2}`}
+          {...commonProps}
+        />
+      );
+    case 'circle':
+      return (
+        <ellipse
+          cx={W / 2}
+          cy={H / 2}
+          rx={(W - 2) / 2}
+          ry={(H - 2) / 2}
+          {...commonProps}
+        />
+      );
+    case 'cylinder': {
+      const ry = Math.min(10, H / 5);
+      return (
+        <g {...commonProps}>
+          <path
+            d={`M 1,${ry} L 1,${H - ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${H - ry} L ${W - 1},${ry}`}
+          />
+          <ellipse cx={W / 2} cy={ry} rx={(W - 2) / 2} ry={ry} />
+          <path
+            d={`M 1,${ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${ry}`}
+            fill="none"
+          />
+        </g>
+      );
+    }
+    case 'subroutine':
+      return (
+        <g {...commonProps}>
+          <rect x={1} y={1} width={W - 2} height={H - 2} rx={2} />
+          <line x1={12} y1={1} x2={12} y2={H - 1} />
+          <line x1={W - 12} y1={1} x2={W - 12} y2={H - 1} />
+        </g>
+      );
+    case 'asymmetry': {
+      const notch = 14;
+      return (
+        <polygon
+          points={`1,1 ${W - notch},1 ${W - 1},${H / 2} ${W - notch},${H - 1} 1,${H - 1} ${notch},${H / 2}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'inverted_trapezoid': {
+      const inset = 16;
+      return (
+        <polygon
+          points={`1,1 ${W - 1},1 ${W - inset},${H - 1} ${inset},${H - 1}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'parallelogram': {
+      const skew = 18;
+      return (
+        <polygon
+          points={`${skew},1 ${W - 1},1 ${W - skew},${H - 1} 1,${H - 1}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'hexagon': {
+      const off = 16;
+      return (
+        <polygon
+          points={`${off},1 ${W - off},1 ${W - 1},${H / 2} ${W - off},${H - 1} ${off},${H - 1} 1,${H / 2}`}
+          {...commonProps}
+        />
+      );
+    }
+    case 'rectangle':
+    default:
+      return (
+        <rect
+          x={1}
+          y={1}
+          width={W - 2}
+          height={H - 2}
+          rx={4}
+          ry={4}
+          {...commonProps}
+        />
+      );
+  }
+}
+
 export function ShapeNode({
   id,
   data: rawData,
@@ -185,23 +362,36 @@ export function ShapeNode({
   height = 60,
 }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
+  const subCanvas = useSubCanvasContext();
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
   const editingInitialValue = useProjectStore((s) => s.editingInitialValue);
   const setEditingNodeId = useProjectStore((s) => s.setEditingNodeId);
 
   const [isEditingLocal, setIsEditingLocal] = useState(false);
-  const isEditing = isEditingLocal || isEditingStore;
-  const [label, setLabel] = useState(data?.label || 'New Node');
+  const isEditing = isEditingLocal || (!subCanvas && isEditingStore);
+  const [label, setLabel] = useState(data?.label ?? 'New Node');
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const storeApi = useStoreApi();
   const updateNodeData = useProjectStore((s) => s.updateNodeData);
   const connectorSourceNodeId = useProjectStore((s) => s.connectorSourceNodeId);
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
   const isStoreSelected = useProjectStore((s) => s.selectedNodeIds.includes(id));
-  const isConnectorSource = connectorSourceNodeId === id;
-  const isNodeSelected = selected || isStoreSelected;
-  const isSingleSelected = isNodeSelected && selectedNodeCount === 1;
+  const isConnectorSource = !subCanvas && connectorSourceNodeId === id;
+  const isNodeSelected = Boolean(selected || (!subCanvas && isStoreSelected));
+  const isConnectorEnd = useIsConnectorEndpointNode(id);
+  const isSingleSelected = !subCanvas && isNodeSelected && selectedNodeCount === 1;
   const shouldRenderInput = isSingleSelected || isEditing;
+
+  const storeWidth = useProjectStore((s) => s.nodes[id]?.width);
+  const storeHeight = useProjectStore((s) => s.nodes[id]?.height);
+  const handleResizeMouseDown = useNodeResize({
+    id,
+    defaultWidth: storeWidth || width || 160,
+    defaultHeight: storeHeight || height || 60,
+    minWidth: 64,
+    minHeight: 36,
+  });
 
   useEffect(() => {
     if (!isEditing) {
@@ -271,140 +461,10 @@ export function ShapeNode({
   );
 
   // Pure SVG Geometry Generator
-  const shapeSvg = useMemo(() => {
-    const strokeWidth = data?.borderWidth ?? 1.5;
-    const fill = data?.backgroundColor || '#1e293b';
-    const stroke = data?.borderColor || '#475569';
-    const strokeDasharray =
-      data?.borderStyle === 'dashed'
-        ? '6 4'
-        : data?.borderStyle === 'dotted'
-        ? '2 3'
-        : data?.style?.strokeDasharray;
-
-    const commonProps = {
-      fill,
-      stroke,
-      strokeWidth,
-      strokeDasharray,
-    };
-
-    switch (shapeType) {
-      case 'rounded':
-        return (
-          <rect
-            x={1}
-            y={1}
-            width={W - 2}
-            height={H - 2}
-            rx={16}
-            ry={16}
-            {...commonProps}
-          />
-        );
-      case 'stadium':
-        return (
-          <rect
-            x={1}
-            y={1}
-            width={W - 2}
-            height={H - 2}
-            rx={(H - 2) / 2}
-            ry={(H - 2) / 2}
-            {...commonProps}
-          />
-        );
-      case 'diamond':
-        return (
-          <polygon
-            points={`${W / 2},1 ${W - 1},${H / 2} ${W / 2},${H - 1} 1,${H / 2}`}
-            {...commonProps}
-          />
-        );
-      case 'circle':
-        return (
-          <ellipse
-            cx={W / 2}
-            cy={H / 2}
-            rx={(W - 2) / 2}
-            ry={(H - 2) / 2}
-            {...commonProps}
-          />
-        );
-      case 'cylinder': {
-        const ry = Math.min(10, H / 5);
-        return (
-          <g {...commonProps}>
-            <path
-              d={`M 1,${ry} L 1,${H - ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${H - ry} L ${W - 1},${ry}`}
-            />
-            <ellipse cx={W / 2} cy={ry} rx={(W - 2) / 2} ry={ry} />
-            <path
-              d={`M 1,${ry} A ${(W - 2) / 2} ${ry} 0 0 0 ${W - 1},${ry}`}
-              fill="none"
-            />
-          </g>
-        );
-      }
-      case 'subroutine':
-        return (
-          <g {...commonProps}>
-            <rect x={1} y={1} width={W - 2} height={H - 2} rx={2} />
-            <line x1={12} y1={1} x2={12} y2={H - 1} />
-            <line x1={W - 12} y1={1} x2={W - 12} y2={H - 1} />
-          </g>
-        );
-      case 'asymmetry': {
-        const notch = 14;
-        return (
-          <polygon
-            points={`1,1 ${W - notch},1 ${W - 1},${H / 2} ${W - notch},${H - 1} 1,${H - 1} ${notch},${H / 2}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'inverted_trapezoid': {
-        const inset = 16;
-        return (
-          <polygon
-            points={`1,1 ${W - 1},1 ${W - inset},${H - 1} ${inset},${H - 1}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'parallelogram': {
-        const skew = 18;
-        return (
-          <polygon
-            points={`${skew},1 ${W - 1},1 ${W - skew},${H - 1} 1,${H - 1}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'hexagon': {
-        const off = 16;
-        return (
-          <polygon
-            points={`${off},1 ${W - off},1 ${W - 1},${H / 2} ${W - off},${H - 1} ${off},${H - 1} 1,${H / 2}`}
-            {...commonProps}
-          />
-        );
-      }
-      case 'rectangle':
-      default:
-        return (
-          <rect
-            x={1}
-            y={1}
-            width={W - 2}
-            height={H - 2}
-            rx={4}
-            ry={4}
-            {...commonProps}
-          />
-        );
-    }
-  }, [W, H, shapeType, data]);
+  const shapeSvg = useMemo(
+    () => buildShapeGeometry(shapeType, W, H, data),
+    [W, H, shapeType, data]
+  );
 
   // 4-Direction Quick-Add handler
   const handleQuickAdd = useCallback(
@@ -416,18 +476,33 @@ export function ShapeNode({
 
   const handleCommit = useCallback(() => {
     setIsEditingLocal(false);
-    if (isEditingStore) {
+    if (!subCanvas && isEditingStore) {
       setEditingNodeId(null);
     }
     if (label !== data?.label) {
-      updateNodeData(id, { label });
+      if (subCanvas) {
+        subCanvas.updateNodeLabel(id, label);
+      } else {
+        updateNodeData(id, { label });
+      }
     }
-  }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData]);
+  }, [id, label, data?.label, isEditingStore, setEditingNodeId, updateNodeData, subCanvas]);
+
+  const resolvedStyle = resolveNodeStyle(data, {
+    fontSize: 13,
+    textAlign: 'center',
+    verticalAlign: 'middle',
+  });
 
   return (
     <div
-      style={{ width: W, height: H }}
-      className={`relative group flex items-center justify-center cursor-pointer transition-shadow ${
+      style={{
+        width: W,
+        height: H,
+        opacity: resolvedStyle.opacity,
+        alignItems: verticalAlignToFlex(resolvedStyle.verticalAlign),
+      }}
+      className={`relative group flex justify-center cursor-pointer transition-shadow ${
         isConnectorSource
           ? 'ring-2 ring-emerald-400 ring-offset-2 ring-offset-slate-900 shadow-[0_0_15px_rgba(52,211,153,0.7)] animate-pulse rounded-lg'
           : isNodeSelected
@@ -436,12 +511,32 @@ export function ShapeNode({
       }`}
       onDoubleClick={(e) => {
         e.stopPropagation();
+        if (subCanvas) {
+          setIsEditingLocal(true);
+          return;
+        }
+        const store = useProjectStore.getState();
+        const storeNode = store.nodes[id];
+        const gid = storeNode?.groupId || storeNode?.data?.groupId;
+        if (gid && store.editingGroupId !== gid) {
+          store.setEditingGroupId(gid);
+          store.setSelectedNodes([id]);
+          return;
+        }
         setIsEditingLocal(true);
         setEditingNodeId(id, null);
       }}
     >
       {/* Horizontal Floating Quick-Action Menu directly above node when single node is selected */}
-      {isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
+      {!subCanvas && isNodeSelected && selectedNodeCount <= 1 && <NodeFloatingActionBar nodeId={id} />}
+
+      {/* 8-Direction Corner & Edge Resize Handles */}
+      <ResizeHandles
+        isSelected={isNodeSelected}
+        testIdPrefix="shape"
+        onResizeMouseDown={handleResizeMouseDown}
+        disabled={isConnectorEnd}
+      />
 
       {/* Connector Source Selection Badge */}
       {isConnectorSource && (
@@ -460,7 +555,7 @@ export function ShapeNode({
       </svg>
 
       {/* Label / Inline Input */}
-      <div className="relative z-10 px-3 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
+      <div className="relative z-10 px-3 py-1.5 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
         {shouldRenderInput ? (
           <input
             ref={inputRef}
@@ -468,14 +563,14 @@ export function ShapeNode({
             value={label}
             onChange={(e) => {
               setIsEditingLocal(true);
-              if (!isEditingStore) {
+              if (!subCanvas && !isEditingStore) {
                 setEditingNodeId(id, e.target.value);
               }
               setLabel(e.target.value);
             }}
             onCompositionStart={() => {
               setIsEditingLocal(true);
-              if (!isEditingStore) {
+              if (!subCanvas && !isEditingStore) {
                 setEditingNodeId(id, '');
               }
             }}
@@ -486,6 +581,22 @@ export function ShapeNode({
             onKeyDown={(e) => {
               e.stopPropagation();
               if (e.nativeEvent.isComposing) return;
+
+              // Node copy / paste (#99): this focused input stops propagation, so route ⌘C/X/V/D here (never while typing)
+              if (!isEditing && handleClipboardKey(useProjectStore.getState(), e)) return;
+
+              if (subCanvas) {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleCommit();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  e.nativeEvent.stopImmediatePropagation?.();
+                  setLabel(data?.label || '');
+                  setIsEditingLocal(false);
+                }
+                return;
+              }
 
               // Space key when single selected: append space to the end
               if (e.key === ' ' && !isEditing) {
@@ -545,7 +656,7 @@ export function ShapeNode({
                 return;
               }
 
-              // Escape: Cancel edit or deselect
+              // Escape: Cancel edit, exit in-group editing, or deselect
               if (e.key === 'Escape') {
                 e.preventDefault();
                 if (isEditing) {
@@ -553,7 +664,12 @@ export function ShapeNode({
                   setIsEditingLocal(false);
                   setEditingNodeId(null);
                 } else {
-                  useProjectStore.getState().setSelectedNodes([]);
+                  const store = useProjectStore.getState();
+                  if (store.editingGroupId) {
+                    store.setEditingGroupId(null);
+                  } else {
+                    store.setSelectedNodes([]);
+                  }
                 }
                 return;
               }
@@ -591,8 +707,13 @@ export function ShapeNode({
                 }
               }
 
-              // Undo / Redo
+              // Undo / Redo & Cmd+Arrow Nudge
               if ((e.metaKey || e.ctrlKey) && !e.altKey) {
+                if (!isEditing && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
+                  e.preventDefault();
+                  nudgeSelectedNodes(e.key, e.shiftKey);
+                  return;
+                }
                 const lowerKey = e.key.toLowerCase();
                 if (lowerKey === 'z') {
                   e.preventDefault();
@@ -610,177 +731,35 @@ export function ShapeNode({
                 }
               }
             }}
-            className={`w-full text-center outline-none transition-all ${
+            className={`w-full outline-none transition-all ${
               isEditing
                 ? 'bg-transparent text-white text-xs px-1.5 py-0.5 rounded border border-cyan-400 pointer-events-auto caret-cyan-400 shadow-sm selection:bg-cyan-500/30'
                 : 'bg-transparent border-none pointer-events-none caret-transparent leading-tight select-none shadow-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
             }`}
             style={{
               color: data?.color || '#f8fafc',
-              fontSize: data?.fontSize || 13,
+              fontSize: resolvedStyle.fontSize,
               fontWeight: data?.fontWeight || 'normal',
+              textAlign: resolvedStyle.textAlign,
             }}
           />
         ) : (
           <span
             style={{
               color: data?.color || '#f8fafc',
-              fontSize: data?.fontSize || 12,
+              fontSize: resolvedStyle.fontSize,
               fontWeight: data?.fontWeight || 'normal',
+              textAlign: resolvedStyle.textAlign,
             }}
-            className="select-none whitespace-pre-line leading-snug block break-words"
+            className="w-full select-none whitespace-pre-line leading-snug block break-words min-h-[1em]"
           >
-            {label || 'Empty Node'}
+            {label}
           </span>
         )}
       </div>
 
-      {/* 4-Way Inward Target Connection Handles (Centered on border intersections) */}
-      <Handle
-        type="target"
-        position={Position.Top}
-        id="top"
-        style={{
-          left: `${handlePositions.top.x}px`,
-          top: `${handlePositions.top.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-      <Handle
-        type="target"
-        position={Position.Right}
-        id="right"
-        style={{
-          left: `${handlePositions.right.x}px`,
-          top: `${handlePositions.right.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-      <Handle
-        type="target"
-        position={Position.Bottom}
-        id="bottom"
-        style={{
-          left: `${handlePositions.bottom.x}px`,
-          top: `${handlePositions.bottom.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-      <Handle
-        type="target"
-        position={Position.Left}
-        id="left"
-        style={{
-          left: `${handlePositions.left.x}px`,
-          top: `${handlePositions.left.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-6 !h-6 !bg-transparent !border-0 !opacity-0 !z-10"
-      />
-
-      {/* Unified 4-Direction Connection Handles — Centered precisely at horizontal/vertical centerline border intersections */}
-      <Handle
-        type="source"
-        position={Position.Top}
-        id="top"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('top');
-        }}
-        title="Click to add up, or drag to connect"
-        style={{
-          left: `${handlePositions.top.x}px`,
-          top: `${handlePositions.top.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
-
-      <Handle
-        type="source"
-        position={Position.Right}
-        id="right"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('right');
-        }}
-        title="Click to add right, or drag to connect"
-        style={{
-          left: `${handlePositions.right.x}px`,
-          top: `${handlePositions.right.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
-
-      <Handle
-        type="source"
-        position={Position.Bottom}
-        id="bottom"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('bottom');
-        }}
-        title="Click to add down, or drag to connect"
-        style={{
-          left: `${handlePositions.bottom.x}px`,
-          top: `${handlePositions.bottom.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
-
-      <Handle
-        type="source"
-        position={Position.Left}
-        id="left"
-        onClick={(e) => {
-          e.stopPropagation();
-          handleQuickAdd('left');
-        }}
-        title="Click to add left, or drag to connect"
-        style={{
-          left: `${handlePositions.left.x}px`,
-          top: `${handlePositions.left.y}px`,
-          right: 'auto',
-          bottom: 'auto',
-          transform: 'translate(-50%, -50%)',
-          translate: 'none',
-        }}
-        className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30"
-      >
-        <Plus className="w-3.5 h-3.5 pointer-events-none" />
-      </Handle>
+      {/* Unified Dual-Layer 4-Direction (+) Connection Handles — Centered precisely at border intersections */}
+      <ConnectorHandles positions={handlePositions} onQuickAdd={handleQuickAdd} />
     </div>
   );
 }

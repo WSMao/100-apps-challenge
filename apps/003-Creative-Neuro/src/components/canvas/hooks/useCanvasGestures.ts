@@ -12,6 +12,8 @@
 
 import React, { useState, useRef, useCallback, useEffect } from 'react';
 import type { ToolMode, Point } from '../../../types/index.ts';
+import { buildToolCreationPayload } from '../../../engine/index.ts';
+import { useProjectStore } from '../../../store/useProjectStore.ts';
 
 export interface ContextMenuState {
   x: number;
@@ -266,72 +268,13 @@ export function useCanvasGestures({
         y: event.clientY,
       });
 
-      if (toolMode === 'shape') {
-        addNode({
-          type: 'shape',
-          position,
-          width: 160,
-          height: 60,
-          layoutMode: 'manual',
-          data: {
-            label: 'New Node',
-            layoutMode: 'manual',
-            shapeType: 'rounded',
-            backgroundColor: isDark ? '#1e293b' : '#ffffff',
-            borderColor: isDark ? '#475569' : '#cbd5e1',
-            color: isDark ? '#f8fafc' : '#0f172a',
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'text') {
-        addNode({
-          type: 'text',
-          position,
-          width: 160,
-          height: 40,
-          layoutMode: 'manual',
-          data: {
-            label: 'Text Note',
-            layoutMode: 'manual',
-            backgroundColor: 'transparent',
-            borderColor: 'transparent',
-            color: isDark ? '#f8fafc' : '#0f172a',
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'frame') {
-        addNode({
-          type: 'frame',
-          position,
-          width: 400,
-          height: 300,
-          layoutMode: 'manual',
-          data: {
-            label: 'New Frame',
-            layoutMode: 'manual',
-            backgroundColor: isDark ? 'rgba(30, 41, 59, 0.5)' : 'rgba(241, 245, 249, 0.5)',
-            borderColor: isDark ? '#475569' : '#cbd5e1',
-          },
-        });
-        setToolMode('select');
-      } else if (toolMode === 'diagram') {
-        addNode({
-          type: 'diagram',
-          position,
-          width: 320,
-          height: 260,
-          layoutMode: 'manual',
-          data: {
-            label: 'Architecture Diagram',
-            title: 'Architecture Diagram',
-            layoutMode: 'manual',
-            mermaidCode:
-              'flowchart TD\n  Start([Start]) --> Process[Process]\n  Process --> End([End])',
-            diagramOrientation: 'TB',
-            diagramMode: 'embedded',
-            isFocused: false,
-          },
-        });
+      // Shared with every Diagram scope: the same payload builds the same object everywhere
+      const payload = buildToolCreationPayload(toolMode, position, {
+        isDark,
+        shapeType: useProjectStore.getState().lastCreatedShapeType || 'rounded',
+      });
+      if (payload) {
+        addNode(payload);
         setToolMode('select');
       }
     },

@@ -47,7 +47,12 @@ import {
   parseMermaid,
   reconcileMermaidAST,
   calculateElkLayoutSync,
+  createStandaloneDiagramPayload,
 } from '../src/engine/index.ts';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { ReactFlowProvider } from '@xyflow/react';
+import { DiagramContainerBox } from '../src/components/diagram/DiagramViewportCanvas.tsx';
 import type { NeuroNode, PlacementDirection, EdgeRoutingType } from '../src/types/index.ts';
 
 describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
@@ -539,27 +544,23 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
   // Section 5: Advanced Features (FN-01, FN-02, FN-03, FN-04)
   // ==========================================================================
   describe('Advanced Features: Manual, Layer, Multi-Select, Grouping', () => {
-    it('FN-01: should support explicitly toggling manual layout mode on page and nodes', () => {
+    it('FN-01: should support toggling Lock boolean on nodes', () => {
       const store = useProjectStore.getState();
       const node = store.addNode({
         position: { x: 100, y: 100 },
-        data: { label: 'Layout Node', layoutMode: 'auto-elk' },
+        data: { label: 'Layout Node' },
       });
 
-      expect(useProjectStore.getState().nodes[node].layoutMode).toBe('auto-elk');
+      expect(useProjectStore.getState().nodes[node].locked).toBe(false);
 
-      // Explicitly set node to manual
-      store.setNodeLayoutMode(node, 'manual');
-      expect(useProjectStore.getState().nodes[node].layoutMode).toBe('manual');
-      expect(useProjectStore.getState().nodes[node].data.layoutMode).toBe('manual');
+      // Explicitly lock node
+      store.setNodeLocked(node, true);
+      expect(useProjectStore.getState().nodes[node].locked).toBe(true);
+      expect(useProjectStore.getState().nodes[node].data.locked).toBe(true);
 
-      // Toggle back to auto-elk
-      store.setNodeLayoutMode(node, 'auto-elk');
-      expect(useProjectStore.getState().nodes[node].layoutMode).toBe('auto-elk');
-
-      // Page level layout mode setting
-      store.setPageLayoutMode('manual');
-      expect(useProjectStore.getState().pageLayoutMode).toBe('manual');
+      // Unlock node
+      store.setNodeLocked(node, false);
+      expect(useProjectStore.getState().nodes[node].locked).toBe(false);
     });
 
     it('FN-02: should support layer management (bringToFront, sendToBack, zIndex step)', () => {
@@ -874,11 +875,11 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(useProjectStore.getState().nodes[node2].data.shapeType).toBe('circle');
       expect(useProjectStore.getState().nodes[node3].data.shapeType).toBe('circle');
 
-      // 2. Batch switch layoutMode to manual
-      store.batchSetNodeLayoutMode([node1, node2, node3], 'manual');
-      expect(useProjectStore.getState().nodes[node1].layoutMode).toBe('manual');
-      expect(useProjectStore.getState().nodes[node2].layoutMode).toBe('manual');
-      expect(useProjectStore.getState().nodes[node3].layoutMode).toBe('manual');
+      // 2. Batch lock nodes
+      store.batchSetNodeLocked([node1, node2, node3], true);
+      expect(useProjectStore.getState().nodes[node1].locked).toBe(true);
+      expect(useProjectStore.getState().nodes[node2].locked).toBe(true);
+      expect(useProjectStore.getState().nodes[node3].locked).toBe(true);
 
       // 3. Batch bringToFront
       const initialZ = store.addNode({ position: { x: 0, y: 0 }, zIndex: 10 });
@@ -1141,7 +1142,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       // Must render multi-selection-action-bars with top-down ordering: EdgeFloatingActionBar then NodeFloatingActionBar
       expect(canvasCode).toContain('data-testid="multi-selection-action-bars"');
       const edgeBarIndex = canvasCode.indexOf('<EdgeFloatingActionBar');
-      const nodeBarIndex = canvasCode.indexOf('<NodeFloatingActionBar nodeIds={selectedNodeIds} isStacked={true} />');
+      const nodeBarIndex = canvasCode.indexOf('<NodeFloatingActionBar', edgeBarIndex);
       expect(edgeBarIndex).toBeGreaterThan(0);
       expect(nodeBarIndex).toBeGreaterThan(edgeBarIndex); // Edge bar comes first (top), Node bar comes second (below it)
       expect(canvasCode).toContain('zIndex: 999999');
@@ -1193,12 +1194,12 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
     it('TL-05: Connector tool provides connector type menu and uses active preset continuously', () => {
       const store = useProjectStore.getState();
 
-      // 1. Verify connector options metadata
+      // 1. Verify connector options metadata (simplified to 3 geometry types)
       const optionTypes = CONNECTOR_OPTIONS.map((o) => o.type);
-      expect(optionTypes).toEqual(['jump', 'smoothstep', 'bezier', 'straight']);
+      expect(optionTypes).toEqual(['smoothstep', 'bezier', 'straight']);
 
-      // 2. Default preset is jump
-      expect(useProjectStore.getState().defaultEdgeRoutingType).toBe('jump');
+      // 2. Default preset is smoothstep
+      expect(useProjectStore.getState().defaultEdgeRoutingType).toBe('smoothstep');
 
       // 3. User switches preset to smoothstep
       store.setDefaultEdgeRoutingType('smoothstep');
@@ -1214,7 +1215,6 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       const edgeStep = useProjectStore.getState().edges[edgeStepId!];
       expect(edgeStep.type).toBe('smoothstep');
       expect(edgeStep.data?.routingType).toBe('smoothstep');
-      expect(edgeStep.data?.jumpArc).toBe(false);
 
       // 5. User switches preset to bezier
       store.setDefaultEdgeRoutingType('bezier');
@@ -1652,6 +1652,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
         edge: true,
         frame: true,
         diagram: true,
+        image: true,
       });
 
       // Toggle edge off
@@ -1671,6 +1672,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
         edge: true,
         frame: true,
         diagram: true,
+        image: true,
       });
 
       // Clear (Deselect all)
@@ -1681,6 +1683,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
         edge: false,
         frame: false,
         diagram: false,
+        image: false,
       });
     });
 
@@ -1750,18 +1753,18 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
         position: { x: 100, y: 100 },
         width: 160,
         height: 60,
-        layoutMode: 'auto-elk',
-        data: { label: 'Node A', layoutMode: 'auto-elk' },
+        locked: false,
+        data: { label: 'Node A', locked: false },
       });
       const nodeB = store.addNode({
         position: { x: 800, y: 800 },
         width: 160,
         height: 60,
-        layoutMode: 'auto-elk',
-        data: { label: 'Node B', layoutMode: 'auto-elk' },
+        locked: false,
+        data: { label: 'Node B', locked: false },
       });
 
-      expect(useProjectStore.getState().nodes[nodeA].layoutMode).toBe('auto-elk');
+      expect(useProjectStore.getState().nodes[nodeA].locked).toBe(false);
 
       // 2. Simulate dragging Node A to a new position (250, 250)
       const temporal = useProjectStore.temporal;
@@ -1789,9 +1792,9 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
         { id: nodeA, type: 'position', position: { x: 250, y: 250 }, dragging: true },
       ]);
 
-      // Verify that while dragging, layoutMode transitioned to manual
-      expect(useProjectStore.getState().nodes[nodeA].layoutMode).toBe('manual');
-      expect(useProjectStore.getState().nodes[nodeA].data.layoutMode).toBe('manual');
+      // Verify that while dragging, unlocked node remains unlocked
+      expect(useProjectStore.getState().nodes[nodeA].locked).toBe(false);
+      expect(useProjectStore.getState().nodes[nodeA].data.locked).toBe(false);
 
       // Stop drag: handleNodeDragStop simulation
       useProjectStore.setState((state) => {
@@ -1819,7 +1822,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect((stateAfterDrag.nodes[nodeA] as any).dragging).toBeUndefined();
       expect((stateAfterDrag.nodes[nodeB] as any).dragging).toBeUndefined();
       expect(stateAfterDrag.nodes[nodeA].position).toEqual({ x: 250, y: 250 });
-      expect(stateAfterDrag.nodes[nodeA].layoutMode).toBe('manual');
+      expect(stateAfterDrag.nodes[nodeA].locked).toBe(false);
       // Redundant position change with dragging: false must NOT add an extra undo state
       expect(temporal.getState().pastStates.length).toBe(1);
 
@@ -2359,7 +2362,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
 
       for (const { dir, expectedSourceHandle, expectedTargetHandle } of directions) {
         const store = useProjectStore.getState();
-        store.setDefaultEdgeRoutingType('jump');
+        store.setDefaultEdgeRoutingType('smoothstep');
         const rootId = 'mm-root';
         const rootNode = store.nodes[rootId];
         expect(rootNode).toBeDefined();
@@ -2390,8 +2393,8 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
         expect(edge.target).toBe(newNodeId);
         expect(edge.sourceHandle).toBe(expectedSourceHandle);
         expect(edge.targetHandle).toBe(expectedTargetHandle);
-        expect(edge.type).toBe('jump');
-        expect(edge.data?.jumpArc).toBe(true);
+        expect(edge.type).toBe('smoothstep');
+        expect(edge.data?.routingType).toBe('smoothstep');
         expect(activePage.edgeIds).toContain(edgeId);
 
         // 3. Verify newly created node is exclusively selected, clearing previous selection
@@ -2755,17 +2758,17 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       expect(posBLR.x).toBeLessThan(posELR.x);
     });
 
-    it('DG-02: Preserves manual node positions while auto-laying out new auto-elk nodes with ELK', () => {
+    it('DG-02: Preserves locked node positions while auto-laying out unlocked nodes with ELK', () => {
       const mermaid1 = `flowchart TD
   A --> B`;
       const ast1 = parseMermaid(mermaid1);
       const rec1 = reconcileMermaidAST(ast1, []);
       const l1 = calculateElkLayoutSync(rec1.nodes, rec1.edges, { direction: 'TB' });
 
-      // User manually moves node B to custom coordinate (e.g. 500, 500)
-      const nodesWithManual = l1.nodes.map((n) =>
+      // User locks node B at custom coordinate (e.g. 500, 500)
+      const nodesWithLocked = l1.nodes.map((n) =>
         n.id === 'B'
-          ? { ...n, position: { x: 500, y: 500 }, layoutMode: 'manual' as const, data: { ...n.data, layoutMode: 'manual' as const } }
+          ? { ...n, position: { x: 500, y: 500 }, locked: true, data: { ...n.data, locked: true } }
           : n
       );
 
@@ -2774,54 +2777,47 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
   A --> B
   B --> C`;
       const ast2 = parseMermaid(mermaid2);
-      const rec2 = reconcileMermaidAST(ast2, nodesWithManual);
+      const rec2 = reconcileMermaidAST(ast2, nodesWithLocked);
       const l2 = calculateElkLayoutSync(rec2.nodes, rec2.edges, { direction: 'TB' });
 
       const nodeB = l2.nodes.find((n) => n.id === 'B')!;
       const nodeC = l2.nodes.find((n) => n.id === 'C')!;
 
-      // Manual coordinate of B is strictly preserved
+      // Locked coordinate of B is strictly preserved
       expect(nodeB.position).toEqual({ x: 500, y: 500 });
-      expect(nodeB.layoutMode).toBe('manual');
-      // Auto-elk node C is assigned an ELK position
+      expect(nodeB.locked).toBe(true);
+      // Unlocked node C is assigned an ELK position
       expect(nodeC.position).toBeDefined();
-      expect(nodeC.layoutMode).toBe('auto-elk');
+      expect(nodeC.locked).toBe(false);
     });
 
-    it('DG-03: FocusDiagramModal and DiagramNode static contracts include calculateElkLayoutSync and Auto Layout', () => {
-      const focusModalPath = path.resolve(__dirname, '../src/components/editor/FocusDiagramModal.tsx');
-      const diagramNodePath = path.resolve(__dirname, '../src/components/canvas/nodes/DiagramNode.tsx');
+    it('DG-03: Diagram Auto Layout lays out unlocked nodes through the store and the container exposes the Auto Layout control', () => {
+      const store = useProjectStore.getState();
+      const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+      const a = store.addDiagramInnerNode(diagramId, { id: 'dg3-a', type: 'shape', position: { x: 5, y: 5 }, data: { label: 'A' } })!;
+      const b = store.addDiagramInnerNode(diagramId, { id: 'dg3-b', type: 'shape', position: { x: 5, y: 5 }, data: { label: 'B' } })!;
+      store.addDiagramInnerEdge(diagramId, { source: a, target: b, type: 'smoothstep' });
+      useProjectStore.getState().runDiagramAutoLayout(diagramId);
 
-      const focusModalCode = fs.readFileSync(focusModalPath, 'utf8');
-      const diagramNodeCode = fs.readFileSync(diagramNodePath, 'utf8');
+      const doc = useProjectStore.getState().nodes[diagramId].data.diagram!;
+      const na = doc.nodes.find((n) => n.id === a)!;
+      const nb = doc.nodes.find((n) => n.id === b)!;
+      expect(nb.position.y).toBeGreaterThan(na.position.y);
 
-      expect(focusModalCode).toContain('calculateElkLayoutSync');
-      expect(focusModalCode).toContain('handleAutoLayout');
-      expect(focusModalCode).toContain('Auto Layout');
-      expect(diagramNodeCode).toContain('calculateElkLayoutSync');
-      expect(diagramNodeCode).toContain('previewElements');
+      const html = renderToStaticMarkup(
+        React.createElement(
+          ReactFlowProvider,
+          null,
+          React.createElement(DiagramContainerBox, {
+            node: useProjectStore.getState().nodes[diagramId],
+            selected: true,
+          })
+        )
+      );
+      expect(html).toContain('Auto');
     });
 
-    it('DG-04: FocusDiagramModal sub-canvas configures identical mouse and wheel interaction contracts (OP-01, OP-02, OP-03)', () => {
-      const focusModalPath = path.resolve(__dirname, '../src/components/editor/FocusDiagramModal.tsx');
-      const focusModalCode = fs.readFileSync(focusModalPath, 'utf8');
-
-      // OP-01: Right-click drag pans canvas
-      expect(focusModalCode).toContain('panOnDrag={PAN_ON_DRAG}');
-      expect(focusModalCode).toContain('PAN_ON_DRAG = [2]');
-      expect(focusModalCode).toContain('onPaneContextMenu');
-
-      // OP-02: Mouse wheel pan and Cmd+wheel zoom
-      expect(focusModalCode).toContain('panOnScroll={true}');
-      expect(focusModalCode).toContain('panOnScrollMode={PanOnScrollMode.Free}');
-      expect(focusModalCode).toContain('zoomOnScroll={false}');
-      expect(focusModalCode).toContain('zoomActivationKeyCode={ZOOM_ACTIVATION_KEY_CODE}');
-
-      // OP-03: Left-click drag creates selection box with full enclosure
-      expect(focusModalCode).toContain('selectionOnDrag={true}');
-      expect(focusModalCode).toContain('selectionMode={SelectionMode.Full}');
-      expect(focusModalCode).toContain('selectionKeyCode={null}');
-    });
+    // DG-04 (sub-canvas gesture contract) now lives in tests/diagramParity3LegacyFocusSubCanvas.test.ts as a behaviour test (#94).
 
     it('DG-05: Parses and layouts complex 6-layer architecture Mermaid with subgraphs, <br>/<b> tags, bidirectional arrows, and classDef in strict Top-to-Bottom (TB) order without overlap', () => {
       const userArchitectureMermaid = `flowchart TB
@@ -2936,54 +2932,26 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       }
     });
 
-    it('DG-06: FocusDiagramModal provides Edge Routing Selector (Jump/Step/Curve/Line), Spacing Preset Selector, and Sub-Canvas EdgeFloatingActionBar', () => {
-      const focusModalPath = path.resolve(
-        __dirname,
-        '../src/components/editor/FocusDiagramModal.tsx'
+    // DG-06 (routing / spacing selectors, sub-canvas Connector bar) now lives in tests/diagramParity3LegacyFocusSubCanvas.test.ts (#94).
+
+    it('DG-07: Diagram container renders a header drag handle and 8-direction resize handles', () => {
+      const store = useProjectStore.getState();
+      const diagramId = store.addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+      const html = renderToStaticMarkup(
+        React.createElement(
+          ReactFlowProvider,
+          null,
+          React.createElement(DiagramContainerBox, {
+            node: useProjectStore.getState().nodes[diagramId],
+            selected: true,
+          })
+        )
       );
-      const focusModalCode = fs.readFileSync(focusModalPath, 'utf8');
-
-      // 1. Edge Routing Type Selector (jump, smoothstep, bezier, straight)
-      expect(focusModalCode).toContain('data-testid="focus-diagram-edge-routing"');
-      expect(focusModalCode).toContain('focus-routing-${opt.id}');
-      expect(focusModalCode).toContain("id: 'jump'");
-      expect(focusModalCode).toContain("id: 'smoothstep'");
-      expect(focusModalCode).toContain("id: 'bezier'");
-      expect(focusModalCode).toContain("id: 'straight'");
-
-      // 2. ELK Spacing Preset Selector (compact, normal, spacious)
-      expect(focusModalCode).toContain('data-testid="focus-diagram-spacing"');
-      expect(focusModalCode).toContain('compact: { nodeSpacing: 36, layerSpacing: 60');
-      expect(focusModalCode).toContain('normal: { nodeSpacing: 50, layerSpacing: 80');
-      expect(focusModalCode).toContain('spacious: { nodeSpacing: 80, layerSpacing: 130');
-
-      // 3. EdgeFloatingActionBar supports sub-canvas edges via useReactFlow().setEdges fallback
-      const edgeBarPath = path.resolve(
-        __dirname,
-        '../src/components/canvas/edges/EdgeFloatingActionBar.tsx'
-      );
-      const edgeBarCode = fs.readFileSync(edgeBarPath, 'utf8');
-      expect(edgeBarCode).toContain('useReactFlow');
-      expect(edgeBarCode).toContain('rfInstance.setEdges');
-    });
-
-    it('DG-07: DiagramNode supports left-click position dragging on main canvas and 8-direction border/corner resizing', () => {
-      const diagramNodePath = path.resolve(
-        __dirname,
-        '../src/components/canvas/nodes/DiagramNode.tsx'
-      );
-      const diagramNodeCode = fs.readFileSync(diagramNodePath, 'utf8');
-
-      // 1. 4 border resize strips (n, s, e, w) and 4 corner resize handles (nw, ne, sw, se) with nodrag nopan
       for (const dir of ['n', 's', 'e', 'w', 'nw', 'ne', 'sw', 'se']) {
-        expect(diagramNodeCode).toContain(`data-testid="diagram-resize-${dir}"`);
+        expect(html).toContain(`data-testid="diagram-resize-${dir}"`);
       }
-      expect(diagramNodeCode).toContain('handleResizeMouseDown');
-      expect(diagramNodeCode).toContain('nodrag nopan');
-
-      // 2. Hover overlay is pointer-events-none so left-click and left-click drag on diagram body move the node instead of hijacking click to open modal
-      expect(diagramNodeCode).toContain('Double-click to expand');
-      expect(diagramNodeCode).toContain('cursor-grab active:cursor-grabbing');
+      const header = html.match(/<[^>]*data-testid="diagram-header-[^"]*"[^>]*>/)?.[0] ?? '';
+      expect(header).toContain('diagram-drag-handle');
     });
   });
 });

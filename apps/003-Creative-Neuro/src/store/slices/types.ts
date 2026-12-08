@@ -21,15 +21,70 @@ import type {
   NeuroEdgeData,
   NeuroNodeData,
   NeuroNodeType,
+  ShapeType,
   ToolMode,
   Point,
   ThemeMode,
   SpawnDirection,
   ProjectSummary,
-  LayoutMode,
+  FlowDirection,
   EdgeRoutingType,
+  DiagramFloatingLayout,
+  ElkSpacingPreset,
+  DiagramOrientation,
   SelectionFilter,
+  NodeStyle,
+  MindMapDocument,
+  MindMapInteractionMode,
+  MindMapViewport,
 } from '../../types/index.ts';
+import type {
+  AlignmentActionType,
+  AlignmentGuide,
+  AddMindMapInnerNodeOptions,
+  AddMindMapConnectorParams,
+  MindMapDragPreview,
+} from '../../engine/index.ts';
+import type { MindMapLayoutDirection, MindMapThemeConfig } from '../../types/index.ts';
+import type {
+  CanvasPasteOptions,
+  NodeClipboardPayload,
+  NodeClipPasteOutcome,
+  NodeClipScope,
+} from '../../utils/nodeClipboard.ts';
+
+export interface ActiveMindMapSelection {
+  mindmapPath: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  summaryIds: string[];
+  boundaryIds: string[];
+  editingItemId: string | null;
+  editingInitialValue?: string | null;
+}
+
+export interface ActiveDiagramSelection {
+  diagramPath: string[];
+  nodeIds: string[];
+  edgeIds: string[];
+  editingItemId: string | null;
+  editingInitialValue?: string | null;
+  /** Connector whose attached text label is being edited (double-click on a Connector, #54/#89). */
+  editingEdgeId?: string | null;
+  /** Logical Group entered for in-group individual editing (double-click a member, #89). */
+  editingGroupId?: string | null;
+}
+
+export interface PureMermaidPendingWarning {
+  diagramPath: string[];
+  diagramId: string;
+  outOfScopeNodeIds: string[];
+}
+
+export interface FocusedNestedDiagramTarget {
+  mindmapPath: string[];
+  nodeId: string;
+}
 
 export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
   boards: Record<string, Board>;
@@ -52,20 +107,35 @@ export interface ProjectState {
   selectedNodeIds: string[];
   selectedEdgeIds: string[];
   focusedDiagramId: string | null;
+  /** Full Focus path `[topLevelDiagramId, ...nestedDiagramIds]`; `[]` when no Diagram is focused. */
+  focusedDiagramPath: string[];
+  focusedMindMapId: string | null;
+  focusedMindMapPath: string[];
+  activeMindMapSelection: ActiveMindMapSelection | null;
+  activeDiagramSelection: ActiveDiagramSelection | null;
+  pureMermaidPendingWarning: PureMermaidPendingWarning | null;
+  focusedNestedDiagramTarget: FocusedNestedDiagramTarget | null;
   hoveredNodeId: string | null;
+  hoveredGroupId: string | null;
+  editingGroupId: string | null;
   editingNodeId: string | null;
+  editingEdgeId: string | null;
   editingInitialValue: string | null;
   isDragging: boolean;
   isResizing: boolean;
+  alignmentGuides: AlignmentGuide[];
 
   // --- Requirements State ---
   themeMode: ThemeMode;
   lastDirection: SpawnDirection;
-  pageLayoutMode: LayoutMode;
   connectorSourceNodeId: string | null;
   defaultEdgeRoutingType: EdgeRoutingType;
+  toolFeedback: { message: string; routingType?: EdgeRoutingType; timestamp: number; x?: number; y?: number } | null;
   availableProjects: ProjectSummary[];
   selectionFilter: SelectionFilter;
+  lastCreatedNodeType: NeuroNodeType;
+  lastCreatedShapeType: ShapeType;
+  lastCreatedDiagramKind: 'flowchart' | 'mindmap';
 }
 
 export interface ProjectActions {
@@ -78,6 +148,11 @@ export interface ProjectActions {
     boards?: Record<string, Board>
   ) => void;
   addPage: (name?: string) => string;
+  importPages: (
+    pagesToAdd: Page[],
+    nodesToAdd: Record<string, NeuroNode>,
+    edgesToAdd: Record<string, NeuroEdge>
+  ) => void;
   setActivePage: (pageId: string) => void;
   addNode: (
     node: Omit<Partial<NeuroNode>, 'data'> & {
@@ -110,32 +185,223 @@ export interface ProjectActions {
   onEdgesChange: (changes: EdgeChange<Edge>[]) => void;
   onConnect: (connection: Connection) => void;
   deleteNodes: (ids: string[]) => void;
+  deleteFrameWithContent: (frameId: string) => void;
   deleteEdges: (ids: string[]) => void;
   deletePage: (pageId: string) => void;
+  hidePage: (pageId: string) => void;
+  reopenPage: (pageId: string, activate?: boolean) => void;
   updatePageTitle: (pageId: string, title: string) => void;
+  reorderPageTabs: (sourcePageId: string, targetPageId: string) => void;
+  duplicatePage: (pageId: string) => string | null;
+  pastePagePayload: (
+    payload: import('../../utils/pageClipboard.ts').PageClipboardPayload,
+    options?: {
+      insertAfterPageId?: string;
+      database?: import('../../db/index.ts').CreativeNeuroDB;
+    }
+  ) => Promise<string | null>;
+  movePageToProject: (
+    pageId: string,
+    targetProjectId: string,
+    database?: import('../../db/index.ts').CreativeNeuroDB
+  ) => Promise<boolean>;
+  setPageLineJump: (enabled: boolean, pageId?: string) => void;
+  togglePageLineJump: (pageId?: string) => void;
+  /** #115 Page Auto Layout settings. Direction / Spacing / Floating re-run the layout while Continuous is on. */
+  setPageLayoutDirection: (direction: DiagramOrientation, pageId?: string) => void;
+  setPageContinuousLayout: (enabled: boolean, pageId?: string) => void;
+  setPageFloatingLayout: (floating: DiagramFloatingLayout, pageId?: string) => void;
+  setPageConnectorRouting: (routing: EdgeRoutingType, pageId?: string) => void;
+  setPageLayoutSpacing: (spacing: ElkSpacingPreset, pageId?: string) => void;
   setViewport: (pageId: string, viewport: Viewport) => void;
   setToolMode: (mode: ToolMode) => void;
+  setToolFeedback: (
+    feedback: { message: string; routingType?: EdgeRoutingType; timestamp: number } | null
+  ) => void;
   setSelectedNodes: (ids: string[]) => void;
   setSelectedEdges: (ids: string[]) => void;
   setEditingNodeId: (id: string | null, initialValue?: string | null) => void;
+  setEditingEdgeId: (id: string | null) => void;
   setFocusedDiagramId: (id: string | null) => void;
+  /** Enters (or moves) Diagram Focus at a possibly nested path; `null` / `[]` leaves Focus. */
+  setFocusedDiagramPath: (path: string[] | null) => void;
+  setFocusedMindMapId: (id: string | null, path?: string[]) => void;
+  setActiveMindMapSelection: (selection: ActiveMindMapSelection | null) => void;
+  setFocusedNestedDiagramTarget: (target: FocusedNestedDiagramTarget | null) => void;
+  updateMindMapDocument: (
+    mindmapPath: string[],
+    updater: (doc: MindMapDocument) => MindMapDocument,
+    options?: { recordHistory?: boolean }
+  ) => void;
+  setMindMapMode: (mindmapPath: string[], mode: MindMapInteractionMode) => void;
+  setMindMapViewport: (mindmapPath: string[], viewport: MindMapViewport) => void;
+  addMindMapInnerNode: (
+    mindmapPath: string[],
+    options: AddMindMapInnerNodeOptions
+  ) => string | null;
+  addMindMapConnector: (
+    mindmapPath: string[],
+    params: AddMindMapConnectorParams
+  ) => string | null;
+  updateMindMapInnerNode: (
+    mindmapPath: string[],
+    nodeId: string,
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
+    options?: { recordHistory?: boolean }
+  ) => void;
+  /**
+   * Renames the MindMap addressed by `mindmapPath`, wherever it lives: on the Page, in a Diagram
+   * document (`[diagramId, ..., mindmapId]`) or nested in another MindMap.
+   */
+  setMindMapTitle: (mindmapPath: string[], title: string) => void;
+  alignMindMapNodes: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    action: AlignmentActionType
+  ) => void;
+  updateMindMapInnerEdge: (
+    mindmapPath: string[],
+    edgeId: string,
+    patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+  ) => void;
+  deleteMindMapSelection: (
+    mindmapPath: string[],
+    selection: {
+      nodeIds?: string[];
+      edgeIds?: string[];
+      summaryIds?: string[];
+      boundaryIds?: string[];
+      deleteSubtree?: boolean;
+    }
+  ) => void;
+  addMindMapChild: (
+    mindmapPath: string[],
+    parentId: string,
+    labelOrOptions?:
+      | string
+      | {
+          label?: string;
+          type?: NeuroNodeType;
+          shapeType?: ShapeType;
+          width?: number;
+          height?: number;
+          data?: Partial<NeuroNodeData>;
+        }
+  ) => string | null;
+  addMindMapSibling: (mindmapPath: string[], nodeId: string, label?: string) => string | null;
+  setMindMapAutoLayout: (mindmapPath: string[], enabled: boolean) => void;
+  setMindMapNodeLayout: (
+    mindmapPath: string[],
+    nodeId: string,
+    layout: MindMapLayoutDirection
+  ) => void;
+  toggleMindMapNodeCollapse: (mindmapPath: string[], nodeId: string) => void;
+  nudgeMindMapInnerNodes: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
+  ) => void;
+  /** Group drag (#110): moves a multi-selection (each with its subtree) as ONE history step. */
+  moveMindMapNodeGroup: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
+  ) => void;
+  /** Group drop (#110): re-parent / re-order block / detach / plain move of a multi-selection as ONE history step. */
+  commitMindMapGroupDragDrop: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    anchorId: string,
+    preview: MindMapDragPreview,
+    dx: number,
+    dy: number
+  ) => void;
+  commitMindMapNodeDragDrop: (
+    mindmapPath: string[],
+    nodeId: string,
+    preview: MindMapDragPreview,
+    finalPosition?: Point
+  ) => void;
+  setMindMapMainRoot: (mindmapPath: string[], rootId: string) => void;
+  focusMainRootInMindMap: (
+    mindmapPath: string[],
+    frameWidth: number,
+    frameHeight: number
+  ) => void;
+  setMindMapTheme: (mindmapPath: string[], theme: MindMapThemeConfig) => void;
+  addMindMapSummary: (
+    mindmapPath: string[],
+    siblingIds: string[],
+    label?: string
+  ) => string | null;
+  assignNodeToMindMapSummary: (
+    mindmapPath: string[],
+    summaryId: string,
+    nodeId: string
+  ) => void;
+  updateMindMapSummarySpan: (
+    mindmapPath: string[],
+    summaryId: string,
+    previewRect: { x: number; y: number; width: number; height: number }
+  ) => void;
+  updateMindMapBoundarySpan: (
+    mindmapPath: string[],
+    boundaryId: string,
+    previewRect: { x: number; y: number; width: number; height: number }
+  ) => void;
+  addMindMapBoundary: (
+    mindmapPath: string[],
+    siblingIds: string[],
+    title?: string
+  ) => string | null;
+  updateMindMapBoundary: (
+    mindmapPath: string[],
+    boundaryId: string,
+    patch: {
+      title?: string;
+      titleStyle?: import('../../types/index.ts').MindMapBoundaryTitleStyle;
+      style?: Partial<NodeStyle>;
+    }
+  ) => void;
+  importMermaidIntoMindMap: (
+    mindmapPath: string[],
+    code: string
+  ) => { ok: boolean; error?: string };
+  setMindMapMermaidRawTextOnly: (mindmapPath: string[], rawCode: string) => void;
+  setMindMapMermaidSync: (mindmapPath: string[], enabled: boolean) => void;
+  syncMindMapMermaidCode: (
+    mindmapPath: string[],
+    code: string
+  ) => { ok: boolean; error?: string };
   setHoveredNodeId: (id: string | null) => void;
+  setHoveredGroupId: (groupId: string | null) => void;
+  setEditingGroupId: (groupId: string | null) => void;
+  setAlignmentGuides: (guides: AlignmentGuide[]) => void;
+  clearAlignmentGuides: () => void;
+  alignSelectedNodes: (action: AlignmentActionType) => void;
   resetToSeed: () => void;
 
   // Requirements: OP-07, PM, TL, UI-04, FN
   setLastDirection: (dir: SpawnDirection) => void;
   setThemeMode: (mode: ThemeMode) => void;
-  setPageLayoutMode: (mode: LayoutMode) => void;
-  setNodeLayoutMode: (nodeId: string, mode: LayoutMode) => void;
-  batchSetNodeLayoutMode: (nodeIds: string[], mode: LayoutMode) => void;
+  setNodeLocked: (nodeId: string, locked: boolean) => void;
+  batchSetNodeLocked: (nodeIds: string[], locked: boolean) => void;
+  autoLayoutPage: (direction?: string) => void;
   setDefaultEdgeRoutingType: (type: EdgeRoutingType) => void;
   handleConnectorNodeClick: (nodeId: string) => string | null;
   resetConnector: () => void;
   toggleNodeSelection: (nodeId: string) => void;
   bringToFront: (nodeIdOrIds: string | string[]) => void;
   sendToBack: (nodeIdOrIds: string | string[]) => void;
+  bringForward: (nodeIdOrIds: string | string[]) => void;
+  sendBackward: (nodeIdOrIds: string | string[]) => void;
   groupSelectedNodes: (title?: string) => string | null;
   ungroupNodes: (frameId: string) => void;
+  setGroupStyle: (groupId: string, style: Partial<NodeStyle> | null) => void;
+  captureNodesInFrame: (frameId: string) => string[];
+  toggleFrameCollapse: (frameId: string) => void;
 
   // Project Management Actions (PM-01, PM-02)
   createProject: (name?: string) => string;
@@ -148,6 +414,170 @@ export interface ProjectActions {
   toggleSelectionFilterItem: (key: keyof SelectionFilter) => void;
   resetSelectionFilter: () => void;
   clearSelectionFilter: () => void;
+  spawnNodeForLastCreatedType: (centerPos: Point) => string;
+
+  /** Pastes a node clipboard payload into a Page / Diagram / MindMap as one Undo step (#99). */
+  pasteNodeClip: (
+    scope: NodeClipScope,
+    clip: NodeClipboardPayload,
+    anchor: Point,
+    options?: CanvasPasteOptions
+  ) => NodeClipPasteOutcome | null;
+
+  // Diagram Container Actions (#82)
+  updateDiagramDocument: (
+    diagramIdOrPath: string | string[],
+    updater: (doc: import('../../types/index.ts').DiagramDocument) => import('../../types/index.ts').DiagramDocument,
+    options?: { recordHistory?: boolean; skipAutoMermaidSync?: boolean }
+  ) => void;
+  toggleDiagramMermaidPanel: (diagramIdOrPath: string | string[]) => void;
+  setDiagramMermaidPanelOpen: (diagramIdOrPath: string | string[], open: boolean) => void;
+  setDiagramMermaidPanelWidth: (diagramIdOrPath: string | string[], width: number) => void;
+  setDiagramMermaidType: (
+    diagramIdOrPath: string | string[],
+    mermaidType: import('../../types/index.ts').MermaidDiagramType
+  ) => void;
+  requestDiagramPureMermaidMode: (
+    diagramIdOrPath: string | string[],
+    enabled: boolean
+  ) => { ok: boolean; requiresConfirmation: boolean; outOfScopeNodeIds: string[] };
+  confirmDiagramPureMermaidMode: (diagramIdOrPath: string | string[]) => void;
+  cancelDiagramPureMermaidMode: () => void;
+  setDiagramMermaidCode: (diagramIdOrPath: string | string[], code: string) => void;
+  setDiagramMermaidSyncEnabled: (diagramIdOrPath: string | string[], enabled: boolean) => void;
+  setDiagramMermaidFileName: (diagramIdOrPath: string | string[], fileName: string | undefined) => void;
+  syncDiagramMermaidToCanvas: (
+    diagramIdOrPath: string | string[],
+    mermaidCode?: string
+  ) => { ok: boolean; error?: string };
+  syncDiagramCanvasToMermaid: (diagramIdOrPath: string | string[]) => string;
+  setDiagramViewport: (
+    diagramIdOrPath: string | string[],
+    viewport: import('../../types/index.ts').DiagramViewport
+  ) => void;
+  setDiagramMode: (
+    diagramIdOrPath: string | string[],
+    mode: import('../../types/index.ts').DiagramInteractionMode
+  ) => void;
+  fitDiagramViewport: (
+    diagramIdOrPath: string | string[],
+    frameWidth: number,
+    frameHeight: number
+  ) => void;
+  setActiveDiagramSelection: (selection: ActiveDiagramSelection | null) => void;
+  /** Starts attached-label editing for a Connector on Page (`path === null`) or inside a Diagram. */
+  beginConnectorLabelEdit: (path: string[] | null, edgeId: string) => void;
+  addDiagramInnerNode: (
+    diagramIdOrPath: string | string[],
+    node: Omit<Partial<NeuroNode>, 'data'> & {
+      type?: NeuroNodeType;
+      data?: Partial<NeuroNodeData>;
+    }
+  ) => string | null;
+  /** Atomically adds a node and its connecting Connector (single undo step), selecting the new node. */
+  addDiagramConnectedNode: (
+    diagramIdOrPath: string | string[],
+    node: Omit<Partial<NeuroNode>, 'data'> & {
+      type?: NeuroNodeType;
+      data?: Partial<NeuroNodeData>;
+    },
+    edge: Omit<NeuroEdge, 'id' | 'target'> & { id?: string; target?: string }
+  ) => { nodeId: string; edgeId: string } | null;
+  updateDiagramInnerNode: (
+    diagramIdOrPath: string | string[],
+    innerNodeId: string,
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> },
+    options?: { recordHistory?: boolean }
+  ) => void;
+  batchUpdateDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    ids: string[],
+    patch: Omit<Partial<NeuroNode>, 'data'> & { data?: Partial<NeuroNodeData> }
+  ) => void;
+  moveDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    updates: Array<{ id: string; position: Point }>
+  ) => void;
+  /** Resizes a Frame inside a Diagram and captures / releases objects like the Page (one undo step). */
+  resizeDiagramFrame: (
+    diagramIdOrPath: string | string[],
+    frameId: string,
+    bounds: { x: number; y: number; width: number; height: number }
+  ) => void;
+  /** Logical Group border / background style inside a Diagram; `null` resets it (Page `setGroupStyle`). */
+  setDiagramGroupStyle: (
+    diagramIdOrPath: string | string[],
+    groupId: string,
+    style: Partial<NodeStyle> | null
+  ) => void;
+  /** Frame Fold inside a Diagram (recursive hide, inner Frame fold state preserved). */
+  toggleDiagramFrameFold: (diagramIdOrPath: string | string[], frameId: string) => void;
+  addDiagramInnerEdge: (
+    diagramIdOrPath: string | string[],
+    edge: Omit<NeuroEdge, 'id'> & { id?: string }
+  ) => string | null;
+  updateDiagramInnerEdge: (
+    diagramIdOrPath: string | string[],
+    edgeId: string,
+    patch: Omit<Partial<NeuroEdge>, 'data'> & { data?: Partial<NeuroEdgeData> }
+  ) => void;
+  deleteDiagramSelection: (
+    diagramIdOrPath: string | string[],
+    selection?: { nodeIds?: string[]; edgeIds?: string[] }
+  ) => void;
+  toggleDiagramInnerLock: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[]
+  ) => void;
+  groupDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[]
+  ) => string | null;
+  ungroupDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    targetIdOrGroupId: string
+  ) => void;
+  alignDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[],
+    action: AlignmentActionType
+  ) => void;
+  nudgeDiagramInnerNodes: (
+    diagramIdOrPath: string | string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
+  ) => void;
+  runDiagramAutoLayout: (diagramIdOrPath: string | string[]) => void;
+  setDiagramContinuousLayout: (
+    diagramIdOrPath: string | string[],
+    continuousLayout: boolean
+  ) => void;
+  setDiagramFloatingLayout: (
+    diagramIdOrPath: string | string[],
+    floatingLayout: DiagramFloatingLayout
+  ) => void;
+  setDiagramOrientation: (
+    diagramIdOrPath: string | string[],
+    diagramOrientation: DiagramOrientation
+  ) => void;
+  setDiagramFrameDirection: (
+    diagramIdOrPath: string | string[],
+    frameId: string,
+    direction: DiagramOrientation | undefined
+  ) => void;
+  setDiagramLayoutSpacing: (
+    diagramIdOrPath: string | string[],
+    layoutSpacing: ElkSpacingPreset
+  ) => void;
+  setDiagramConnectorRouting: (
+    diagramIdOrPath: string | string[],
+    connectorRouting: EdgeRoutingType
+  ) => void;
+  setDiagramLineJumpsEnabled: (
+    diagramIdOrPath: string | string[],
+    lineJumpsEnabled: boolean
+  ) => void;
 }
 
 export type ProjectStore = ProjectState & ProjectActions;

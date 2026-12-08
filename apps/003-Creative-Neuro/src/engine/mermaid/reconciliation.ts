@@ -5,19 +5,22 @@
  * Conforms to specifications in algorithms.md §2.5.
  * Critical capability:
  * Solves the flaw of naive diagrams by preserving user-adjusted coordinates (x, y)
- * and layout mode states ('auto-elk' | 'manual' | 'fixed') during bi-directional Mermaid text sync.
+ * and Lock state (`locked: boolean`) during bi-directional Mermaid text sync.
  */
 
 import type {
-  LayoutMode,
   NeuroEdge,
   NeuroNode,
   Point,
 } from '../../types/index.ts';
 import type { ParsedMermaidAST } from './parser.ts';
+import { getMermaidId } from './mermaidId.ts';
+import { isMermaidFlowchartInScopeNodeType } from './serializer.ts';
 
 export interface ReconcileOptions {
-  defaultLayoutMode?: LayoutMode;
+  defaultLocked?: boolean;
+  existingEdges?: NeuroEdge[];
+  preserveOutOfScope?: boolean;
 }
 
 export interface ReconcileResult {
@@ -60,40 +63,55 @@ function estimateNodeDimensions(label: string): { width: number; height: number 
 export function reconcileMermaidAST(
   ast: ParsedMermaidAST,
   existingNodes: NeuroNode[],
-  defaultMode: LayoutMode = 'auto-elk',
+  defaultLocked = false,
   options: ReconcileOptions = {}
 ): ReconcileResult {
-  const effectiveDefaultMode = options.defaultLayoutMode ?? defaultMode;
+  const effectiveDefaultLocked = options.defaultLocked ?? defaultLocked;
+  const preserveOutOfScope = options.preserveOutOfScope ?? true;
 
   const existingNodeMap = new Map<string, NeuroNode>(
-    existingNodes.map((n) => [n.id, n])
+    existingNodes
+      .filter((n) => isMermaidFlowchartInScopeNodeType(n.type))
+      .map((n) => [getMermaidId(n), n])
   );
+  // Mermaid ID (as written in the text) -> canvas object id, for edges and parents
+  const canvasIdOf = new Map<string, string>();
 
   const nextNodes: NeuroNode[] = [];
   const addedNodeIds: string[] = [];
   const updatedNodeIds: string[] = [];
   const processedNodeIds = new Set<string>();
+  const preservedOutOfScopeIds = new Set<string>();
 
   // Incremental coordinate allocator for new unplaced nodes
   let autoX = 100;
   let autoY = 100;
+
+  for (const sub of ast.subgraphs || []) {
+    canvasIdOf.set(sub.id, existingNodeMap.get(sub.id)?.id ?? sub.id);
+  }
+  for (const astNode of ast.nodes) {
+    canvasIdOf.set(astNode.id, existingNodeMap.get(astNode.id)?.id ?? astNode.id);
+  }
 
   // 1. Process Subgraphs from AST -> create/update frame container nodes
   const astSubgraphs = ast.subgraphs || [];
   const astSubgraphIds = new Set<string>(astSubgraphs.map((s) => s.id));
 
   for (const sub of astSubgraphs) {
-    processedNodeIds.add(sub.id);
+    const subCanvasId = canvasIdOf.get(sub.id)!;
+    processedNodeIds.add(subCanvasId);
     const existing = existingNodeMap.get(sub.id);
 
     // Canonical parentId: only valid if parent container exists in AST
     const canonicalParentId =
       sub.parentSubgraphId && astSubgraphIds.has(sub.parentSubgraphId)
-        ? sub.parentSubgraphId
+        ? canvasIdOf.get(sub.parentSubgraphId)
         : undefined;
 
     if (existing) {
-      // Preserve coordinates and layoutMode, update semantic properties
+      // Preserve coordinates and lock state, update semantic properties
+      const preservedLocked = Boolean(existing.locked ?? existing.data?.locked);
       const updatedFrame: NeuroNode = {
         ...existing,
         type: 'frame',
@@ -103,31 +121,32 @@ export function reconcileMermaidAST(
           title: sub.title,
           label: sub.title,
           direction: sub.direction,
+          locked: preservedLocked,
         },
         position: { ...existing.position },
-        layoutMode: existing.layoutMode ?? effectiveDefaultMode,
+        locked: preservedLocked,
       };
       nextNodes.push(updatedFrame);
-      updatedNodeIds.push(sub.id);
+      updatedNodeIds.push(subCanvasId);
     } else {
       // New Subgraph Frame Node
       const newFrame: NeuroNode = {
-        id: sub.id,
+        id: subCanvasId,
         type: 'frame',
         position: { x: autoX, y: autoY },
         width: 320,
         height: 240,
         parentId: canonicalParentId,
-        layoutMode: effectiveDefaultMode,
+        locked: effectiveDefaultLocked,
         data: {
           title: sub.title,
           label: sub.title,
           direction: sub.direction,
-          layoutMode: effectiveDefaultMode,
+          locked: effectiveDefaultLocked,
         },
       };
       nextNodes.push(newFrame);
-      addedNodeIds.push(sub.id);
+      addedNodeIds.push(subCanvasId);
 
       autoX += 360;
       if (autoX > 1200) {
@@ -139,14 +158,15 @@ export function reconcileMermaidAST(
 
   // 2. Process Leaf Nodes from AST
   for (const astNode of ast.nodes) {
-    processedNodeIds.add(astNode.id);
+    const nodeCanvasId = canvasIdOf.get(astNode.id)!;
+    processedNodeIds.add(nodeCanvasId);
     const existing = existingNodeMap.get(astNode.id);
 
     // Canonical parentId: if astNode specifies a parent that exists in AST, use it;
     // otherwise it is at the root level (undefined).
     const canonicalParentId =
       astNode.parentId && astSubgraphIds.has(astNode.parentId)
-        ? astNode.parentId
+        ? canvasIdOf.get(astNode.parentId)
         : undefined;
 
     const estimatedDims = estimateNodeDimensions(astNode.label);
@@ -157,23 +177,25 @@ export function reconcileMermaidAST(
     if (astNode.style?.strokeWidth !== undefined) styleOverrides.borderWidth = astNode.style.strokeWidth;
 
     if (existing) {
-      // PRESERVE user coordinates (x, y) and layoutMode!
+      // PRESERVE user coordinates (x, y) and Lock state!
+      const preservedLocked = Boolean(existing.locked ?? existing.data?.locked);
       const updatedNode: NeuroNode = {
         ...existing,
         parentId: canonicalParentId,
         width: Math.max(existing.width ?? 160, estimatedDims.width),
         height: Math.max(existing.height ?? 60, estimatedDims.height),
         position: { ...existing.position }, // Coordinate strictly preserved
-        layoutMode: existing.layoutMode ?? effectiveDefaultMode, // Mode preserved
+        locked: preservedLocked,
         data: {
           ...existing.data,
           label: astNode.label,
-          shapeType: astNode.shapeType,
+          ...(existing.type === 'text' ? {} : { shapeType: astNode.shapeType }),
+          locked: preservedLocked,
           ...styleOverrides,
         },
       };
       nextNodes.push(updatedNode);
-      updatedNodeIds.push(astNode.id);
+      updatedNodeIds.push(nodeCanvasId);
     } else {
       // NEW Node created in Mermaid code
       const pos: Point = { x: autoX, y: autoY };
@@ -184,27 +206,37 @@ export function reconcileMermaidAST(
       }
 
       const newNode: NeuroNode = {
-        id: astNode.id,
+        id: nodeCanvasId,
         type: 'shape',
         position: pos,
         width: estimatedDims.width,
         height: estimatedDims.height,
         parentId: canonicalParentId,
-        layoutMode: effectiveDefaultMode,
+        locked: effectiveDefaultLocked,
         data: {
           label: astNode.label,
           shapeType: astNode.shapeType,
-          layoutMode: effectiveDefaultMode,
+          locked: effectiveDefaultLocked,
           isUnplaced: true,
           ...styleOverrides,
         },
       };
       nextNodes.push(newNode);
-      addedNodeIds.push(astNode.id);
+      addedNodeIds.push(nodeCanvasId);
     }
   }
 
-  // 3. Identify Removed Nodes
+  // 3. Preserve Out-of-Scope Nodes (image, freehand, line, nested diagram/mindmap) & Identify Removed Nodes
+  if (preserveOutOfScope) {
+    for (const existing of existingNodes) {
+      if (!processedNodeIds.has(existing.id) && !isMermaidFlowchartInScopeNodeType(existing.type)) {
+        processedNodeIds.add(existing.id);
+        preservedOutOfScopeIds.add(existing.id);
+        nextNodes.push(existing);
+      }
+    }
+  }
+
   const removedNodeIds = existingNodes
     .filter((n) => !processedNodeIds.has(n.id))
     .map((n) => n.id);
@@ -213,16 +245,18 @@ export function reconcileMermaidAST(
   const nextEdges: NeuroEdge[] = [];
   ast.edges.forEach((astEdge, idx) => {
     // Only link if both endpoints exist in nextNodes
-    if (!processedNodeIds.has(astEdge.source) || !processedNodeIds.has(astEdge.target)) {
+    const source = canvasIdOf.get(astEdge.source) ?? astEdge.source;
+    const target = canvasIdOf.get(astEdge.target) ?? astEdge.target;
+    if (!processedNodeIds.has(source) || !processedNodeIds.has(target)) {
       return;
     }
 
     const edge: NeuroEdge = {
       id: `e_${astEdge.source}_${astEdge.target}_${idx}`,
-      source: astEdge.source,
-      target: astEdge.target,
+      source,
+      target,
       label: astEdge.label,
-      type: 'jump',
+      type: 'smoothstep',
       data: {
         label: astEdge.label,
         lineStyle: astEdge.stroke === 'dotted' ? 'dotted' : 'solid',
@@ -233,6 +267,22 @@ export function reconcileMermaidAST(
     };
     nextEdges.push(edge);
   });
+
+  if (preserveOutOfScope && options.existingEdges) {
+    const existingEdgeIds = new Set(nextEdges.map((e) => e.id));
+    for (const existingEdge of options.existingEdges) {
+      if (existingEdgeIds.has(existingEdge.id)) continue;
+      if (
+        (preservedOutOfScopeIds.has(existingEdge.source) ||
+          preservedOutOfScopeIds.has(existingEdge.target)) &&
+        processedNodeIds.has(existingEdge.source) &&
+        processedNodeIds.has(existingEdge.target)
+      ) {
+        nextEdges.push(existingEdge);
+        existingEdgeIds.add(existingEdge.id);
+      }
+    }
+  }
 
   return {
     nodes: nextNodes,

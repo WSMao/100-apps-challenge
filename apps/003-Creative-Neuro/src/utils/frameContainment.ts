@@ -1,0 +1,457 @@
+/**
+ * Creative-Neuro Frame Containment & Topology Utilities
+ * Path: src/utils/frameContainment.ts
+ */
+
+import type { NeuroNode } from '../types/index.ts';
+import { calculateFrameAutoGrowth } from '../engine/index.ts';
+
+/**
+ * Topologically sorts nodes so that every parent/ancestor appears strictly
+ * before its descendants, preserving original relative order where possible.
+ * Safely breaks cycles if malformed data exists.
+ */
+export function sortNodesTopologically(nodes: NeuroNode[]): NeuroNode[] {
+  if (nodes.length <= 1) return nodes;
+
+  const byId = new Map<string, NeuroNode>();
+  for (const node of nodes) {
+    byId.set(node.id, node);
+  }
+
+  const visited = new Set<string>();
+  const visiting = new Set<string>();
+  const result: NeuroNode[] = [];
+
+  const visit = (node: NeuroNode) => {
+    if (visited.has(node.id) || visiting.has(node.id)) return;
+    visiting.add(node.id);
+
+    if (node.parentId && node.parentId !== node.id) {
+      const parent = byId.get(node.parentId);
+      if (parent) {
+        visit(parent);
+      }
+    }
+
+    visiting.delete(node.id);
+    if (!visited.has(node.id)) {
+      visited.add(node.id);
+      result.push(node);
+    }
+  };
+
+  for (const node of nodes) {
+    visit(node);
+  }
+
+  return result;
+}
+
+/**
+ * Resolves a node's absolute canvas position by walking its parentId chain.
+ * Cycle-safe.
+ */
+export function resolveAbsoluteNodePos(
+  node: NeuroNode,
+  nodesMap: Record<string, NeuroNode>
+): { x: number; y: number } {
+  let x = node.position?.x ?? 0;
+  let y = node.position?.y ?? 0;
+  let currParentId = node.parentId;
+  const seen = new Set<string>([node.id]);
+
+  while (currParentId && !seen.has(currParentId)) {
+    seen.add(currParentId);
+    const parent = nodesMap[currParentId];
+    if (!parent) break;
+    x += parent.position?.x ?? 0;
+    y += parent.position?.y ?? 0;
+    currParentId = parent.parentId;
+  }
+
+  return { x, y };
+}
+
+/**
+ * Returns the nesting depth of a node (0 for root nodes). Cycle-safe.
+ */
+export function getNodeDepth(
+  node: NeuroNode,
+  nodesMap: Record<string, NeuroNode>
+): number {
+  let depth = 0;
+  let currParentId = node.parentId;
+  const seen = new Set<string>([node.id]);
+
+  while (currParentId && !seen.has(currParentId)) {
+    seen.add(currParentId);
+    const parent = nodesMap[currParentId];
+    if (!parent) break;
+    depth += 1;
+    currParentId = parent.parentId;
+  }
+
+  return depth;
+}
+
+/**
+ * Returns true if `candidateId` is equal to `ancestorId` or is a descendant of `ancestorId`.
+ * Used to prevent cyclic Frame parenting.
+ */
+export function isNodeDescendantOf(
+  candidateId: string,
+  ancestorId: string,
+  nodesMap: Record<string, NeuroNode>
+): boolean {
+  if (candidateId === ancestorId) return true;
+  let currId: string | undefined = candidateId;
+  const seen = new Set<string>();
+
+  while (currId && !seen.has(currId)) {
+    seen.add(currId);
+    const node: NeuroNode | undefined = nodesMap[currId];
+    if (!node || !node.parentId) return false;
+    if (node.parentId === ancestorId) return true;
+    currId = node.parentId;
+  }
+
+  return false;
+}
+
+/**
+ * Ensures all descendants of `parentId` have `zIndex` strictly higher than
+ * their respective parent's `zIndex`.
+ */
+export function propagateDescendantZOrder(
+  parentId: string,
+  nodesMap: Record<string, NeuroNode>
+): void {
+  const queue: string[] = [parentId];
+  const seen = new Set<string>([parentId]);
+
+  while (queue.length > 0) {
+    const currId = queue.shift()!;
+    const curr = nodesMap[currId];
+    if (!curr) continue;
+    const minChildZ = (curr.zIndex ?? 0) + 1;
+
+    for (const node of Object.values(nodesMap)) {
+      if (node.parentId === currId && !seen.has(node.id)) {
+        seen.add(node.id);
+        node.zIndex = Math.max(node.zIndex ?? 1, minChildZ);
+        queue.push(node.id);
+      }
+    }
+  }
+}
+
+/**
+ * Applies Frame drop containment, coordinate conversion, Z-Order elevation,
+ * cycle prevention, and auto-growth for a list of dragged nodes.
+ * Mutates `nodesMap` in-place (designed for Immer draft or plain state).
+ */
+export function applyFrameDropContainment(
+  nodesMap: Record<string, NeuroNode>,
+  draggedNodesList: Array<{
+    id: string;
+    position?: { x: number; y: number };
+    width?: number;
+    height?: number;
+  }>,
+  pageNodeIds?: string[]
+): void {
+  const allNodes = pageNodeIds
+    ? pageNodeIds.map((id) => nodesMap[id]).filter((n): n is NeuroNode => Boolean(n))
+    : Object.values(nodesMap);
+
+  for (const dn of draggedNodesList) {
+    const storeNode = nodesMap[dn.id];
+    if (!storeNode) continue;
+
+    // Compute current absolute position before any re-parenting
+    const absPos = resolveAbsoluteNodePos(
+      {
+        ...storeNode,
+        position: storeNode.position ?? dn.position ?? { x: 0, y: 0 },
+      },
+      nodesMap
+    );
+
+    const nodeW = dn.width ?? storeNode.width ?? 160;
+    const nodeH = dn.height ?? storeNode.height ?? 60;
+    const nodeCenter = {
+      x: absPos.x + nodeW / 2,
+      y: absPos.y + nodeH / 2,
+    };
+
+    // Candidate frames: expanded, visible, not self, and not a descendant of dn.id (cycle prevention)
+    const candidateFrames = allNodes.filter(
+      (n) =>
+        n.type === 'frame' &&
+        n.id !== dn.id &&
+        !n.data?.collapsed &&
+        !n.hidden &&
+        !isNodeDescendantOf(n.id, dn.id, nodesMap)
+    );
+
+    // Find deepest enclosing frame (highest nesting depth, then highest zIndex)
+    let matchedFrame: NeuroNode | null = null;
+    let bestDepth = -1;
+    let bestZ = -Infinity;
+
+    for (const frame of candidateFrames) {
+      const fw = frame.width ?? 360;
+      const fh = frame.height ?? 260;
+      const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+
+      if (
+        nodeCenter.x >= frameAbs.x &&
+        nodeCenter.x <= frameAbs.x + fw &&
+        nodeCenter.y >= frameAbs.y &&
+        nodeCenter.y <= frameAbs.y + fh
+      ) {
+        const depth = getNodeDepth(frame, nodesMap);
+        const z = frame.zIndex ?? 0;
+        if (depth > bestDepth || (depth === bestDepth && z > bestZ)) {
+          matchedFrame = frame;
+          bestDepth = depth;
+          bestZ = z;
+        }
+      }
+    }
+
+    if (matchedFrame) {
+      if (storeNode.parentId !== matchedFrame.id) {
+        const matchedAbs = resolveAbsoluteNodePos(matchedFrame, nodesMap);
+        storeNode.parentId = matchedFrame.id;
+        storeNode.position = {
+          x: absPos.x - matchedAbs.x,
+          y: absPos.y - matchedAbs.y,
+        };
+      }
+
+      storeNode.zIndex = Math.max(
+        storeNode.zIndex ?? 1,
+        (matchedFrame.zIndex ?? 0) + 1
+      );
+      propagateDescendantZOrder(storeNode.id, nodesMap);
+
+      // Auto expand frame if near border
+      const children = allNodes.filter((n) => n.parentId === matchedFrame!.id);
+      const newDims = calculateFrameAutoGrowth(
+        matchedFrame,
+        children,
+        storeNode.position,
+        { width: nodeW, height: nodeH },
+        40
+      );
+      const targetFrame = nodesMap[matchedFrame.id];
+      if (targetFrame) {
+        targetFrame.width = newDims.width;
+        targetFrame.height = newDims.height;
+      }
+    } else if (storeNode.parentId) {
+      // Detached from frame: convert relative position back to absolute
+      storeNode.position = absPos;
+      delete storeNode.parentId;
+      delete storeNode.extent;
+    }
+  }
+}
+
+/**
+ * List form of `applyFrameDropContainment` for a flat node array (a Diagram document): returns a
+ * new array in which every node in `ids` was captured by / released from a Frame with the drag-in
+ * rules. Used by Diagram drops and by creation (an object created over a Frame joins it at once).
+ */
+export function applyFrameDropContainmentToList(nodes: NeuroNode[], ids: string[]): NeuroNode[] {
+  if (ids.length === 0) return nodes;
+  const nodesMap: Record<string, NeuroNode> = {};
+  for (const n of nodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
+  applyFrameDropContainment(
+    nodesMap,
+    ids.map((id) => ({ id }))
+  );
+  return nodes.map((n) => nodesMap[n.id]);
+}
+
+/**
+ * Frame outline capture / release (Page `captureNodesInFrame`, shared with every Diagram scope).
+ * After the Frame outline changed: children whose center left the Frame are released (to the nearest
+ * enclosing ancestor Frame, else the root with absolute coordinates) and enclosed objects become
+ * children (Frame-relative position, Z-Order above the Frame). Mutates `nodesMap` in place.
+ * `scopeNodeIds` limits the candidates (the Page passes the active page's ids).
+ */
+export function captureNodesInFrameBounds(
+  nodesMap: Record<string, NeuroNode>,
+  frameId: string,
+  scopeNodeIds?: string[]
+): { capturedIds: string[]; changed: boolean } {
+  const capturedIds: string[] = [];
+  let changed = false;
+  const frame = nodesMap[frameId];
+  if (!frame || frame.type !== 'frame' || frame.data?.collapsed) return { capturedIds, changed };
+
+  const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+  const fx = frameAbs.x;
+  const fy = frameAbs.y;
+  const fw = frame.width || 360;
+  const fh = frame.height || 260;
+  const pageNodeIds = scopeNodeIds ?? Object.keys(nodesMap);
+
+  // 1. Detach existing children whose center falls outside the shrunk Frame bounds
+  for (const nid of pageNodeIds) {
+    if (nid === frameId) continue;
+    const node = nodesMap[nid];
+    if (!node || node.parentId !== frameId || node.hidden) continue;
+
+    const nw = node.width || 160;
+    const nh = node.height || 60;
+    const absX = fx + node.position.x;
+    const absY = fy + node.position.y;
+    const cx = absX + nw / 2;
+    const cy = absY + nh / 2;
+
+    if (cx < fx || cx > fx + fw || cy < fy || cy > fy + fh) {
+      // Walk up ancestor Frames to find the nearest enclosing ancestor, or detach to root
+      let targetParent: { id: string; absX: number; absY: number } | null = null;
+      let ancId = frame.parentId;
+      const visited = new Set<string>([frameId]);
+      while (ancId && !visited.has(ancId)) {
+        visited.add(ancId);
+        const anc = nodesMap[ancId];
+        if (!anc) break;
+        if (anc.type === 'frame' && !anc.hidden && !anc.data?.collapsed) {
+          const ancAbs = resolveAbsoluteNodePos(anc, nodesMap);
+          const ancW = anc.width || 360;
+          const ancH = anc.height || 260;
+          if (cx >= ancAbs.x && cx <= ancAbs.x + ancW && cy >= ancAbs.y && cy <= ancAbs.y + ancH) {
+            targetParent = { id: anc.id, absX: ancAbs.x, absY: ancAbs.y };
+            break;
+          }
+        }
+        ancId = anc.parentId;
+      }
+
+      if (targetParent) {
+        node.parentId = targetParent.id;
+        node.position = { x: absX - targetParent.absX, y: absY - targetParent.absY };
+      } else {
+        node.position = { x: absX, y: absY };
+        delete node.parentId;
+      }
+      delete node.extent;
+      changed = true;
+    }
+  }
+
+  // 2. Capture enclosed objects (including Diagram and non-ancestor Frame) inside the Frame bounds
+  for (const nid of pageNodeIds) {
+    if (nid === frameId) continue;
+    const node = nodesMap[nid];
+    if (
+      !node ||
+      (node.parentId && node.parentId !== frame.parentId) ||
+      node.hidden ||
+      isNodeDescendantOf(frameId, nid, nodesMap)
+    ) {
+      continue;
+    }
+    const nw = node.width || 160;
+    const nh = node.height || 60;
+    const nodeAbs = resolveAbsoluteNodePos(node, nodesMap);
+    const cx = nodeAbs.x + nw / 2;
+    const cy = nodeAbs.y + nh / 2;
+
+    if (cx >= fx && cx <= fx + fw && cy >= fy && cy <= fy + fh) {
+      node.parentId = frameId;
+      node.position = { x: nodeAbs.x - fx, y: nodeAbs.y - fy };
+      node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+      propagateDescendantZOrder(nid, nodesMap);
+      capturedIds.push(nid);
+      changed = true;
+    }
+  }
+
+  return { capturedIds, changed };
+}
+
+/**
+ * Frame Fold (Page `toggleFrameCollapse`, shared with every Diagram scope): folding collapses the
+ * Frame to 180x44 and recursively hides all descendants; unfolding restores the size and only
+ * unhides descendants whose ancestors are all unfolded (an inner Frame keeps its own fold state).
+ * Connectors touching affected objects follow. Mutates `nodesMap` / `edgesMap` in place.
+ */
+export function toggleFrameFold(
+  nodesMap: Record<string, NeuroNode>,
+  edgesMap: Record<string, { source: string; target: string; hidden?: boolean }>,
+  frameId: string
+): boolean {
+  const frame = nodesMap[frameId];
+  if (!frame || frame.type !== 'frame') return false;
+
+  const nextCollapsed = !Boolean(frame.data?.collapsed);
+  const affectedIdSet = new Set<string>();
+  const allNodes = Object.values(nodesMap);
+
+  if (nextCollapsed) {
+    frame.data = {
+      ...frame.data,
+      collapsed: true,
+      minWidth: frame.width || frame.data?.minWidth || 360,
+      minHeight: frame.height || frame.data?.minHeight || 260,
+    };
+    frame.width = 180;
+    frame.height = 44;
+
+    // Recursively hide all descendants
+    const queue: string[] = [frameId];
+    const seen = new Set<string>([frameId]);
+    while (queue.length > 0) {
+      const currId = queue.shift()!;
+      for (const node of allNodes) {
+        if (node.parentId === currId && !seen.has(node.id)) {
+          seen.add(node.id);
+          node.hidden = true;
+          affectedIdSet.add(node.id);
+          queue.push(node.id);
+        }
+      }
+    }
+  } else {
+    const restoredW = frame.data?.minWidth || 360;
+    const restoredH = frame.data?.minHeight || 260;
+    frame.data = { ...frame.data, collapsed: false };
+    frame.width = restoredW;
+    frame.height = restoredH;
+
+    // Top-down restore: only unhide descendants whose ancestors are all unfolded
+    const queue: string[] = [frameId];
+    const seen = new Set<string>([frameId]);
+    while (queue.length > 0) {
+      const currId = queue.shift()!;
+      const currNode = nodesMap[currId];
+      if (!currNode || currNode.hidden || currNode.data?.collapsed) continue;
+      for (const node of allNodes) {
+        if (node.parentId === currId && !seen.has(node.id)) {
+          seen.add(node.id);
+          node.hidden = false;
+          affectedIdSet.add(node.id);
+          queue.push(node.id);
+        }
+      }
+    }
+  }
+
+  for (const edge of Object.values(edgesMap)) {
+    if (affectedIdSet.has(edge.source) || affectedIdSet.has(edge.target)) {
+      if (nextCollapsed) {
+        edge.hidden = true;
+      } else {
+        edge.hidden = Boolean(nodesMap[edge.source]?.hidden || nodesMap[edge.target]?.hidden);
+      }
+    }
+  }
+  return true;
+}
