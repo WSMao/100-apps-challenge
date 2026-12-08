@@ -59,6 +59,7 @@ import { runDiagramFrameCreateMenuSuite } from './steps/diagramFrameCreateMenuSt
 import { runStep54NodeCopyPaste } from './steps/nodeClipboardSteps.mjs';
 import { runStep56MindMapMultiDrag } from './steps/mindmapMultiDragSteps.mjs';
 import { runStep58MindMapGroupStructure } from './steps/mindmapGroupStructureSteps.mjs';
+import { runStep59MindMapAutoLayoutOffDrop } from './steps/mindmapAutoLayoutOffDropSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2431,6 +2432,7 @@ async function runE2EScenario() {
     await runStep54NodeCopyPaste(pageSend, screenshotsDir);
     await runStep56MindMapMultiDrag(pageSend);
     await runStep58MindMapGroupStructure(pageSend);
+    await runStep59MindMapAutoLayoutOffDrop(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

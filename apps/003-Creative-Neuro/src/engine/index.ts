@@ -213,6 +213,7 @@ export {
   commitMindMapGroupDragDrop,
   computeMindMapGroupLiveDragDocument,
   getMindMapGroupDragSlotNodes,
+  getMindMapDragSlotNodes,
   computeMindMapDragPreview,
   commitMindMapDragDrop,
   computeMindMapLiveDragDocument,

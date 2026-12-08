@@ -71,13 +71,13 @@ let lastMindMapPointerPos: { x: number; y: number } | null = null;
 import {
   buildMindMapEdgePath,
   clientPointToMindMapWorld,
-  commitMindMapDragDrop,
   computeMindMapBoundaryBounds,
   computeMindMapDragPreview,
   computeMindMapLiveDragDocument,
   computeMindMapGroupDragPreview,
   computeMindMapGroupLiveDragDocument,
   getMindMapGroupDragSlotNodes,
+  getMindMapDragSlotNodes,
   getMindMapGroupStructuralRoots,
   computeMindMapMarqueeSelection,
   computeMindMapSummaryBounds,
@@ -2642,14 +2642,12 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         g.dy
       );
     }
-    const committed = commitMindMapDragDrop(
+    return getMindMapDragSlotNodes(
       doc,
       dragVisualState.draggedNodeId,
       dragVisualState.preview,
       dragVisualState.proposedPosition
     );
-    const slot = committed.nodes.find((n) => n.id === dragVisualState.draggedNodeId);
-    return slot ? [slot] : [];
   }, [doc, dragVisualState]);
 
   /** Every node that travels with the pointer in a group drag (top-level selected nodes + their subtrees). */

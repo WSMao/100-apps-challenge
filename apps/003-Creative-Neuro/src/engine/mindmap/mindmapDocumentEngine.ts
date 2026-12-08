@@ -2018,19 +2018,33 @@ export function commitMindMapDragDrop(
     return doc.autoLayout ? layoutMindMapDocument(doc) : doc;
   }
 
+  // Auto Layout OFF: a structural drop only changes the branch. The dragged node (with its subtree) stays exactly
+  // where the pointer released it and nothing else is re-laid out.
+  const landFreely = (next: MindMapDocument): MindMapDocument =>
+    syncMindMapSummaryNodes(
+      finalPosition
+        ? translateMindMapSubtree(
+            next,
+            draggedNodeId,
+            finalPosition.x - origNode.position.x,
+            finalPosition.y - origNode.position.y
+          )
+        : next
+    );
+
   if (preview.kind === 'swap' && typeof preview.insertIndex === 'number') {
     const parentId = getMindMapParentId(doc, draggedNodeId);
     if (!parentId) return doc;
     const nextDoc = reorderSiblingBlock(doc, parentId, [draggedNodeId], preview.insertIndex);
     if (nextDoc === doc) return doc;
-    return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
+    return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : landFreely(nextDoc);
   }
 
   if (preview.kind === 'attach' && preview.targetNodeId) {
     const themed = attachSubtreeUnderParent(doc, draggedNodeId, preview.targetNodeId);
     if (themed === doc) return doc;
     const visibleDoc = recomputeCollapseVisibility(themed);
-    return visibleDoc.autoLayout ? layoutMindMapDocument(visibleDoc) : visibleDoc;
+    return visibleDoc.autoLayout ? layoutMindMapDocument(visibleDoc) : landFreely(visibleDoc);
   }
 
   if (preview.kind === 'detach') {
@@ -2043,7 +2057,7 @@ export function commitMindMapDragDrop(
         finalPosition.y - origNode.position.y
       );
     }
-    return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
+    return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : syncMindMapSummaryNodes(nextDoc);
   }
 
   return doc;
@@ -2134,12 +2148,33 @@ export function commitMindMapGroupDragDrop(
   if (preview.kind === 'none' || roots.length === 0) return plain();
   const finish = (next: MindMapDocument) =>
     syncMindMapSummaryNodes(next.autoLayout ? layoutMindMapDocument(next) : next);
+  // Auto Layout OFF: a structural drop only changes the branches. Every top-level selected node (with its subtree)
+  // stays exactly where the pointer released it, the group keeps its shape and nothing else is re-laid out.
+  const travellerIds = (): Set<string> => {
+    const ids = new Set<string>();
+    for (const id of getMindMapGroupSelectionRoots(doc, nodeIds)) {
+      for (const sid of getMindMapSubtreeIds(doc, id, true)) ids.add(sid);
+    }
+    return ids;
+  };
+  const shiftTravellers = (next: MindMapDocument): MindMapDocument => {
+    const moving = travellerIds();
+    return {
+      ...next,
+      nodes: next.nodes.map((n) =>
+        moving.has(n.id)
+          ? { ...n, position: { x: Math.round(n.position.x + dx), y: Math.round(n.position.y + dy) } }
+          : n
+      ),
+    };
+  };
+  const finishStructural = (next: MindMapDocument) => finish(next.autoLayout ? next : shiftTravellers(next));
 
   if (preview.kind === 'swap' && typeof preview.insertIndex === 'number') {
     const parentId = getMindMapParentId(doc, roots[0]);
     if (!parentId || roots.some((r) => getMindMapParentId(doc, r) !== parentId)) return doc;
     const next = reorderSiblingBlock(doc, parentId, roots, preview.insertIndex);
-    return next === doc ? doc : finish(next);
+    return next === doc ? doc : finishStructural(next);
   }
 
   if (preview.kind === 'attach' && preview.targetNodeId) {
@@ -2150,30 +2185,16 @@ export function commitMindMapGroupDragDrop(
     let next = doc;
     for (const r of roots) next = attachSubtreeUnderParent(next, r, targetId);
     if (next === doc) return doc;
-    return finish(recomputeCollapseVisibility(next));
+    return finishStructural(recomputeCollapseVisibility(next));
   }
 
   if (preview.kind === 'detach') {
     // every selection root travels, Floating ones and non-tree ones included (group shape stays the same)
-    const travellers = getMindMapGroupSelectionRoots(doc, nodeIds);
-    const moving = new Set<string>();
-    for (const id of travellers) for (const sid of getMindMapSubtreeIds(doc, id, true)) moving.add(sid);
     let next = doc;
     for (const r of roots) {
       if (getMindMapParentId(next, r) !== null) next = detachSubtreeToFloating(next, r);
     }
-    next = {
-      ...next,
-      nodes: next.nodes.map((n) =>
-        moving.has(n.id)
-          ? {
-              ...n,
-              position: { x: Math.round(n.position.x + dx), y: Math.round(n.position.y + dy) },
-            }
-          : n
-      ),
-    };
-    return finish(next);
+    return finish(shiftTravellers(next));
   }
 
   return plain();
@@ -2217,9 +2238,33 @@ export function getMindMapGroupDragSlotNodes(
   dy: number
 ): NeuroNode[] {
   if (preview.kind !== 'attach' && preview.kind !== 'swap') return [];
+  if (!doc.autoLayout) return dragTargetNode(doc, preview);
   const committed = commitMindMapGroupDragDrop(doc, nodeIds, anchorId, preview, dx, dy);
   const roots = new Set(getMindMapGroupStructuralRoots(doc, nodeIds));
   return committed.nodes.filter((n) => roots.has(n.id));
+}
+
+/**
+ * Auto Layout OFF: nothing is re-placed on a drop, so the only preview highlight is the node the drop targets
+ * (the new parent for an attach, the sibling it will sit next to for a re-order), exactly where it already is.
+ */
+function dragTargetNode(doc: MindMapDocument, preview: MindMapDragPreview): NeuroNode[] {
+  const target = preview.targetNodeId ? doc.nodes.find((n) => n.id === preview.targetNodeId) : undefined;
+  return target ? [target] : [];
+}
+
+/** The node(s) the canvas highlights as the preview "slot" of a single-node attach / swap drop. */
+export function getMindMapDragSlotNodes(
+  doc: MindMapDocument,
+  draggedNodeId: string,
+  preview: MindMapDragPreview,
+  finalPosition: Point
+): NeuroNode[] {
+  if (preview.kind !== 'attach' && preview.kind !== 'swap') return [];
+  if (!doc.autoLayout) return dragTargetNode(doc, preview);
+  const committed = commitMindMapDragDrop(doc, draggedNodeId, preview, finalPosition);
+  const slot = committed.nodes.find((n) => n.id === draggedNodeId);
+  return slot ? [slot] : [];
 }
 
 export function computeMindMapLiveDragDocument(
