@@ -7,7 +7,7 @@
  */
 
 import { current, isDraft } from 'immer';
-import type { DiagramOrientation, NeuroEdge, NeuroNode } from '../../types/index.ts';
+import type { DiagramOrientation, EdgeRoutingType, NeuroEdge, NeuroNode } from '../../types/index.ts';
 import { applyPageAutoLayout, resolvePageLayoutSettings } from '../../engine/diagram/pageLayoutEngine.ts';
 import type { ProjectStore } from './types.ts';
 
@@ -57,4 +57,17 @@ export function relayoutPageInDraft(
 export function relayoutActivePageIfContinuous(state: ProjectStore): void {
   const page = state.pages[state.activePageId];
   if (page?.continuousLayout === true) relayoutPageInDraft(state, state.activePageId);
+}
+
+/** New Connectors adopt the active Page's Connector routing once it has one; otherwise the toolbar default. */
+export function pageDefaultRouting(state: {
+  pages: Record<string, { connectorRouting?: EdgeRoutingType }>;
+  activePageId: string;
+  defaultEdgeRoutingType?: EdgeRoutingType;
+}): EdgeRoutingType {
+  return (
+    state.pages[state.activePageId]?.connectorRouting ||
+    state.defaultEdgeRoutingType ||
+    'smoothstep'
+  );
 }

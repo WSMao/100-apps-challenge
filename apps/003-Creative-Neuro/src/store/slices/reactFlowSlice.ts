@@ -3,6 +3,7 @@
  * Path: src/store/slices/reactFlowSlice.ts
  */
 
+import { pageDefaultRouting, relayoutActivePageIfContinuous } from './pageLayout.ts';
 import type {
   Node,
   Edge,
@@ -272,6 +273,7 @@ export const createReactFlowSlice = (
           }
         }
 
+        if (hasRemoval) relayoutActivePageIfContinuous(state); // #115: Delete key => same Undo step
         if (hasPositionOrDimensionChange || hasRemoval) {
           activePage.updatedAt = Date.now();
           state.project.updatedAt = Date.now();
@@ -349,6 +351,7 @@ export const createReactFlowSlice = (
         }
 
         if (hasRemoval) {
+          relayoutActivePageIfContinuous(state); // #115
           activePage.updatedAt = Date.now();
           state.project.updatedAt = Date.now();
         }
@@ -358,7 +361,7 @@ export const createReactFlowSlice = (
 
   onConnect: (connection: Connection) => {
     if (!connection.source || !connection.target) return;
-    const routing = get().defaultEdgeRoutingType || 'smoothstep';
+    const routing = pageDefaultRouting(get());
     get().addEdge({
       source: connection.source,
       target: connection.target,

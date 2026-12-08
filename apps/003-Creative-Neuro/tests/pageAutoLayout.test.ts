@@ -221,6 +221,39 @@ describe('Continuous: relayout in the same transaction as the edit', () => {
     expect(s().edges[edgeId]).toBeDefined();
   });
 
+  it('the React Flow Delete-key path (onNodesChange remove) relays out in one undo step', () => {
+    const { pageId, a, b } = chainPage();
+    const c = s().addNode({ type: 'shape', position: { x: 5, y: 5 }, data: { label: 'C' } });
+    s().addEdge({ source: b, target: c });
+    s().setPageContinuousLayout(true, pageId);
+    const before = { a: { ...pos(a) }, c: { ...pos(c) } };
+    s().onNodesChange([{ id: b, type: 'remove' }]);
+    expect(s().nodes[b]).toBeUndefined();
+    s().undo();
+    expect(s().nodes[b]).toBeDefined();
+    expect(pos(a)).toEqual(before.a);
+    expect(pos(c)).toEqual(before.c);
+  });
+
+  it('onEdgesChange remove and onConnect are Continuous-aware too', () => {
+    const { pageId, b } = chainPage();
+    s().setPageContinuousLayout(true, pageId);
+    const c = s().addNode({ type: 'shape', position: { x: 5, y: 5 }, data: { label: 'C' } });
+    s().onConnect({ source: b, target: c, sourceHandle: null, targetHandle: null });
+    expect(pos(c).y).toBeGreaterThan(pos(b).y);
+    const edgeId = pg().edgeIds[pg().edgeIds.length - 1];
+    s().onEdgesChange([{ id: edgeId, type: 'remove' }]);
+    expect(s().edges[edgeId]).toBeUndefined();
+  });
+
+  it('changing Connector routing under Continuous keeps the layout and the routing', () => {
+    const { pageId, a, b } = chainPage();
+    s().setPageContinuousLayout(true, pageId);
+    s().setPageConnectorRouting('bezier', pageId);
+    expect(pos(b).y).toBeGreaterThan(pos(a).y);
+    expect(s().edges[pg().edgeIds[0]].type).toBe('bezier');
+  });
+
   it('direction change under Continuous relayouts immediately', () => {
     const { pageId, a, b } = chainPage();
     s().setPageContinuousLayout(true, pageId);

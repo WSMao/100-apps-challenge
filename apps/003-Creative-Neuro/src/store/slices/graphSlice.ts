@@ -16,7 +16,7 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { normalizeDirection } from '../../engine/layout/elkEngine.ts';
-import { relayoutActivePageIfContinuous, relayoutPageInDraft } from './pageLayout.ts';
+import { pageDefaultRouting, relayoutActivePageIfContinuous, relayoutPageInDraft } from './pageLayout.ts';
 import {
   resolveLastUsedToolPatch,
   resolveNewNodeDefaults,
@@ -105,19 +105,6 @@ export function findOptimalHandlePair(
 }
 
 const ELK_TO_ORIENTATION = { DOWN: 'TB', RIGHT: 'LR', UP: 'BT', LEFT: 'RL' } as const;
-
-/** New Connectors adopt the active Page's Connector routing once it has one; otherwise the toolbar default. */
-function pageDefaultRouting(state: {
-  pages: Record<string, { connectorRouting?: EdgeRoutingType }>;
-  activePageId: string;
-  defaultEdgeRoutingType?: EdgeRoutingType;
-}): EdgeRoutingType {
-  return (
-    state.pages[state.activePageId]?.connectorRouting ||
-    state.defaultEdgeRoutingType ||
-    'smoothstep'
-  );
-}
 
 function stepZOrder(
   set: StoreSet,

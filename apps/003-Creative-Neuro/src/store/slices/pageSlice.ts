@@ -614,6 +614,7 @@ export const createPageSlice = (
     set((state) => {
       const page = state.pages[pageId || state.activePageId];
       if (!page) return;
+      const targetId = pageId || state.activePageId;
       page.connectorRouting = routing;
       for (const eid of page.edgeIds) {
         const edge = state.edges[eid];
@@ -621,6 +622,7 @@ export const createPageSlice = (
         edge.type = routing;
         edge.data = { ...edge.data, routingType: routing };
       }
+      if (page.continuousLayout === true) relayoutPageInDraft(state, targetId);
       page.updatedAt = Date.now();
       state.project.updatedAt = Date.now();
     });
