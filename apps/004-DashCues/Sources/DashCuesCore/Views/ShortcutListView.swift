@@ -489,14 +489,18 @@ extension View {
 struct TagChip: View {
     let name: String
     let onRemove: (() -> Void)?
+    /// Marks the chip as the reason a search found its row.
+    var isSearchMatch = false
 
     var body: some View {
         Text(name)
-            .font(.caption)
+            .font(isSearchMatch ? Font.caption.weight(.semibold) : .caption)
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .padding(.trailing, onRemove == nil ? 0 : 6)
-            .background(Color.secondary.opacity(0.2), in: Capsule())
+            .background(isSearchMatch ? Color.accentColor.opacity(0.35) : Color.secondary.opacity(0.2), in: Capsule())
+            .overlay { if isSearchMatch { Capsule().stroke(Color.accentColor, lineWidth: 1) } }
+            .accessibilityValue(isSearchMatch ? "符合搜尋" : "")
             .overlay(alignment: .topTrailing) {
                 if let onRemove {
                     Button(action: onRemove) {

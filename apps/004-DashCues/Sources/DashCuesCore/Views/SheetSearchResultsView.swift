@@ -295,9 +295,11 @@ struct SheetSearchResultsView: View {
         .background(identifiableView(identifier: "sheet.search-section.\(section.sheetID)"))
     }
 
-    @ViewBuilder
     private func keyValueSectionContent(_ section: SheetSearchResultSection) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Searching also matches tags, so the tag column appears whenever a result has tags, with the
+        // matching ones highlighted to show why the row was found.
+        let showsTags = section.keyValueEntries.contains { !$0.1.tags.isEmpty }
+        return VStack(alignment: .leading, spacing: 0) {
             // Table Header
             HStack(spacing: 0) {
                 Text("Key")
@@ -313,6 +315,15 @@ struct SheetSearchResultsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                if showsTags {
+                    Divider()
+                    Text("標籤")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: Self.tagColumnWidth, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
                 Divider()
                 Text("跳轉")
                     .font(.caption.weight(.semibold))
@@ -417,6 +428,20 @@ struct SheetSearchResultsView: View {
                         }
                     }
 
+                    if showsTags {
+                        Divider()
+                        FlowLayout(spacing: 4) {
+                            ForEach(entry.tags, id: \.self) { tag in
+                                TagChip(name: tag, onRemove: nil, isSearchMatch: tagMatchesQuery(tag))
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(width: Self.tagColumnWidth, alignment: .topLeading)
+                        .accessibilityIdentifier("sheet.search-tags.\(entry.id)")
+                        .background(identifiableView(identifier: "sheet.search-tags.\(entry.id)"))
+                    }
+
                     Divider()
 
                     // Jump Cell
@@ -469,7 +494,11 @@ struct SheetSearchResultsView: View {
                         if !item.tags.isEmpty {
                             FlowLayout(spacing: 4) {
                                 ForEach(item.tags, id: \.self) { tag in
-                                    TagChip(name: tag, onRemove: nil)
+                                    TagChip(
+                                        name: tag,
+                                        onRemove: nil,
+                                        isSearchMatch: tagMatchesQuery(tag)
+                                    )
                                 }
                             }
                         }
@@ -530,6 +559,13 @@ struct SheetSearchResultsView: View {
                 }
             }
         }
+    }
+
+    private static let tagColumnWidth: CGFloat = 160
+
+    private func tagMatchesQuery(_ tag: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && tag.localizedCaseInsensitiveContains(trimmed)
     }
 
     private func identifiableView(identifier: String, value: String? = nil) -> some View {
