@@ -79,6 +79,22 @@ final class KeyValueEditSession: ObservableObject {
         return true
     }
 
+    /// Applies typed text as a tag: the library's spelling when it already exists (ignoring case), otherwise
+    /// a new tag that joins the shared app library when the entry is saved. Returns false for blank or
+    /// duplicate input, or when tags are not editable.
+    @discardableResult
+    func addOrCreateTag(_ text: String) -> Bool {
+        guard canEditTags else { return false }
+        let name = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return false }
+        if let known = store.application(id: applicationID)?.tags.first(where: { TagList.key($0) == TagList.key(name) }) {
+            return addTag(known)
+        }
+        guard !draftTags.contains(where: { TagList.key($0) == TagList.key(name) }) else { return false }
+        draftTags.append(name)
+        return true
+    }
+
     func removeTag(_ tag: String) {
         guard canEditTags else { return }
         draftTags.removeAll { TagList.key($0) == TagList.key(tag) }

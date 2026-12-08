@@ -810,6 +810,7 @@ private struct TagEditorCell: View {
     let onCancel: () -> Void
 
     @State private var showsPicker = false
+    @State private var newTagText = ""
 
     var body: some View {
         FlowLayout(spacing: 6) {
@@ -869,17 +870,37 @@ private struct TagEditorCell: View {
         .accessibilityIdentifier("key-value.entry-tags")
     }
 
+    private var matchingTags: [String] {
+        let query = newTagText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return session.availableTags }
+        return session.availableTags.filter { $0.lowercased().contains(query) }
+    }
+
+    private func commitTypedTag() {
+        if session.addOrCreateTag(newTagText) {
+            newTagText = ""
+            showsPicker = false
+            session.focus(.tag)
+        }
+    }
+
     private var picker: some View {
         VStack(alignment: .leading, spacing: 2) {
-            if session.availableTags.isEmpty {
-                Text(session.draftTags.isEmpty ? "App 標籤庫是空的。請先在 App 設定中新增標籤。" : "沒有其他可用的標籤。")
+            TextField("輸入新標籤，按 Enter 新增", text: $newTagText)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(commitTypedTag)
+                .accessibilityIdentifier("key-value.new-tag-field")
+                .padding(.bottom, 4)
+            if matchingTags.isEmpty {
+                Text(newTagText.isEmpty ? "App 標籤庫目前沒有其他可用的標籤。" : "按 Enter 建立「\(newTagText.trimmingCharacters(in: .whitespacesAndNewlines))」")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(8)
+                    .padding(.horizontal, 4)
             } else {
-                ForEach(session.availableTags, id: \.self) { tag in
+                ForEach(matchingTags, id: \.self) { tag in
                     Button(tag) {
                         session.addTag(tag)
+                        newTagText = ""
                         if session.availableTags.isEmpty { showsPicker = false }
                     }
                     .buttonStyle(.borderless)
@@ -889,8 +910,8 @@ private struct TagEditorCell: View {
                 }
             }
         }
-        .padding(6)
-        .frame(minWidth: 140, alignment: .leading)
+        .padding(8)
+        .frame(minWidth: 200, alignment: .leading)
     }
 }
 
