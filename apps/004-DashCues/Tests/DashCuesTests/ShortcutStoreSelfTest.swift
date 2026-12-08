@@ -109,6 +109,7 @@ enum ShortcutStoreSelfTest {
         try RecentSearchSelfTest.run(store: reopenedStore)
         try SynchronizedSheetsSelfTest.run(store: reopenedStore)
         try IntegratedVerificationSelfTest.run(store: reopenedStore)
+        try KeyValueLabelsSelfTest.run(store: reopenedStore)
 
         print("DashCues self-test passed.")
     }

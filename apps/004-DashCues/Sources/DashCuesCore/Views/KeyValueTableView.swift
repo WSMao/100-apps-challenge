@@ -13,7 +13,8 @@ struct DropInsertionTarget: Equatable {
     let edge: DropInsertionEdge
 }
 
-/// Two-column Key-Value table with single-click expansion, per-cell copy, column reordering, resizing, and inline editing.
+/// Key-Value table (Key, Value and an optional 標籤 column) with single-click expansion, per-cell copy,
+/// column reordering, resizing, and inline editing.
 struct KeyValueTableView: View {
     let cheatsheetID: String
     let applicationID: String
@@ -25,7 +26,7 @@ struct KeyValueTableView: View {
     var onDelete: ((KeyValueEntry) -> Void)? = nil
     var onDeleteEntries: ((Set<String>) -> Void)? = nil
     let onMove: (String, String, DropInsertionEdge) -> Void
-    var onUpdateLayout: ([KeyValueColumn]?, Double?, Double?) -> Void = { _, _, _ in }
+    var onUpdateLayout: (KeyValueTableLayout) -> Void = { _ in }
     var navigation: TableKeyboardNavigation? = nil
     var isReadOnly: Bool = false
     var jumpHighlightID: String? = nil
@@ -37,11 +38,12 @@ struct KeyValueTableView: View {
     @State private var dropTarget: DropInsertionTarget?
     @State private var draggedEntryID: String?
     @State private var copiedCell: CopiedCell?
-    @State private var dragKeyWidth: Double?
-    @State private var dragValueWidth: Double?
-    @State private var initialDragWidths: (key: Double, value: Double)?
+    @State private var dragWidths: [KeyValueColumn: Double]?
+    @State private var initialDragWidths: [KeyValueColumn: Double]?
     @State private var navigationChangeToken = 0
     @State private var revealKeyCellEntryID: String?
+
+    private typealias Widths = [KeyValueColumn: Double]
 
     private struct CopiedCell: Equatable {
         let entryID: String
@@ -52,8 +54,8 @@ struct KeyValueTableView: View {
         session.isNewEntry && session.editingEntryID != nil
     }
 
-    private var columnOrder: [KeyValueColumn] {
-        layout.columnOrder
+    private var columns: [KeyValueColumn] {
+        layout.visibleColumns
     }
 
     private var navigationPublisher: AnyPublisher<Void, Never> {
@@ -63,19 +65,28 @@ struct KeyValueTableView: View {
         return Empty<Void, Never>().eraseToAnyPublisher()
     }
 
+    /// The stored layout with the given widths applied to its columns.
+    private func layout(applying widths: Widths) -> KeyValueTableLayout {
+        var result = layout
+        for (column, width) in widths {
+            switch column {
+            case .key: result.keyWidth = width
+            case .value: result.valueWidth = width
+            case .label: result.labelWidth = width
+            }
+        }
+        return result
+    }
+
     var body: some View {
         let _ = navigationChangeToken
         GeometryReader { geometry in
-            let availableWidth = max(geometry.size.width - 2, KeyValueTableLayout.minColumnWidth * 2)
-            let activeLayout = KeyValueTableLayout(
-                columnOrder: layout.columnOrder,
-                keyWidth: dragKeyWidth ?? layout.keyWidth,
-                valueWidth: dragValueWidth ?? layout.valueWidth
-            )
-            let widths = activeLayout.resolvedWidths(containerWidth: availableWidth)
+            let minW = KeyValueTableLayout.minColumnWidth
+            let availableWidth = max(geometry.size.width - 2, minW * Double(columns.count))
+            let widths = layout(applying: dragWidths ?? [:]).resolvedColumnWidths(containerWidth: availableWidth)
             let truncatableIDs = computeTruncatableEntryIDs(widths: widths)
             let _ = syncTruncatableIDs(truncatableIDs)
-            let totalTableWidth = widths.key + widths.value + 1
+            let totalTableWidth = widths.values.reduce(0, +) + 1
             let scrollAxes: Axis.Set = [.horizontal, .vertical]
 
             VStack(spacing: 0) {
@@ -208,16 +219,14 @@ struct KeyValueTableView: View {
         .accessibilityIdentifier("key-value.table")
     }
 
-    private func header(widths: (key: Double, value: Double)) -> some View {
-        let firstCol = columnOrder[0]
-        let secondCol = columnOrder[1]
-        let firstWidth = firstCol == .key ? widths.key : widths.value
-        let secondWidth = secondCol == .key ? widths.key : widths.value
-
-        return HStack(spacing: 0) {
-            headerCell(for: firstCol, width: firstWidth)
-            separatorView(widths: widths)
-            headerCell(for: secondCol, width: secondWidth)
+    private func header(widths: Widths) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(columns.enumerated()), id: \.element) { index, column in
+                if index > 0 {
+                    separatorView(leftIndex: index - 1, widths: widths)
+                }
+                headerCell(for: column, width: widths[column] ?? KeyValueTableLayout.minColumnWidth)
+            }
         }
         .font(.caption.weight(.semibold))
         .foregroundStyle(.secondary)
@@ -233,14 +242,16 @@ struct KeyValueTableView: View {
             .dropDestination(for: String.self) { draggedColumns, _ in
                 guard let draggedRaw = draggedColumns.first,
                       let draggedCol = KeyValueColumn(rawValue: draggedRaw),
-                      draggedCol != column else { return false }
-                let newOrder = columnOrder.reversed()
-                onUpdateLayout(Array(newOrder), layout.keyWidth, layout.valueWidth)
+                      draggedCol != column,
+                      columns.contains(draggedCol) else { return false }
+                var updated = layout
+                updated.columnOrder = layout.reorderedColumns(moving: draggedCol, onto: column)
+                onUpdateLayout(updated)
                 return true
             }
     }
 
-    private func separatorView(widths: (key: Double, value: Double)) -> some View {
+    private func separatorView(leftIndex: Int, widths: Widths) -> some View {
         Divider()
             .frame(width: 1)
             .overlay {
@@ -250,7 +261,7 @@ struct KeyValueTableView: View {
                     .gesture(
                         DragGesture(minimumDistance: 1, coordinateSpace: .named("key-value-table"))
                             .onChanged { value in
-                                handleSeparatorDrag(translation: value.translation.width, widths: widths)
+                                handleSeparatorDrag(leftIndex: leftIndex, translation: value.translation.width, widths: widths)
                             }
                             .onEnded { _ in
                                 commitSeparatorDrag()
@@ -267,37 +278,34 @@ struct KeyValueTableView: View {
             }
     }
 
-    private func handleSeparatorDrag(translation: Double, widths: (key: Double, value: Double)) {
+    /// Resizes the two columns around a separator, keeping their combined width.
+    private func handleSeparatorDrag(leftIndex: Int, translation: Double, widths: Widths) {
         let base = initialDragWidths ?? widths
         if initialDragWidths == nil {
             initialDragWidths = base
         }
         let minW = KeyValueTableLayout.minColumnWidth
-        let totalW = base.key + base.value
-        let firstCol = columnOrder[0]
-
-        if firstCol == .key {
-            let clampedKey = min(max(base.key + translation, minW), max(minW, totalW - minW))
-            dragKeyWidth = clampedKey
-            dragValueWidth = max(minW, totalW - clampedKey)
-        } else {
-            let clampedValue = min(max(base.value + translation, minW), max(minW, totalW - minW))
-            dragValueWidth = clampedValue
-            dragKeyWidth = max(minW, totalW - clampedValue)
-        }
+        guard columns.indices.contains(leftIndex + 1) else { return }
+        let left = columns[leftIndex]
+        let right = columns[leftIndex + 1]
+        let total = (base[left] ?? minW) + (base[right] ?? minW)
+        let newLeft = min(max((base[left] ?? minW) + translation, minW), max(minW, total - minW))
+        var updated = base
+        updated[left] = newLeft
+        updated[right] = max(minW, total - newLeft)
+        dragWidths = updated
     }
 
     private func commitSeparatorDrag() {
-        if let k = dragKeyWidth, let v = dragValueWidth {
-            onUpdateLayout(columnOrder, k, v)
+        if let dragWidths {
+            onUpdateLayout(layout(applying: dragWidths))
         }
-        dragKeyWidth = nil
-        dragValueWidth = nil
+        dragWidths = nil
         initialDragWidths = nil
     }
 
     @ViewBuilder
-    private func row(_ entry: KeyValueEntry, widths: (key: Double, value: Double), index: Int) -> some View {
+    private func row(_ entry: KeyValueEntry, widths: Widths, index: Int) -> some View {
         let isRowFocused = navigation?.focusArea == .table && navigation?.selectedRowIndex == index
         let isRowSelected = selection.contains(entry.id)
         let isJumpHighlighted = jumpHighlightID == entry.id
@@ -305,15 +313,19 @@ struct KeyValueTableView: View {
             editingRow(id: entry.id, widths: widths)
         } else {
             let isExpanded = expandedEntryIDs.contains(entry.id) || (isRowFocused && (navigation?.isRowTruncatable(entry) ?? false))
-            let firstCol = columnOrder[0]
-            let secondCol = columnOrder[1]
-            let firstWidth = firstCol == .key ? widths.key : widths.value
-            let secondWidth = secondCol == .key ? widths.key : widths.value
 
             HStack(alignment: .top, spacing: 0) {
-                cell(entry, column: firstCol == .key ? .key : .value, isExpanded: isExpanded, width: firstWidth, index: index, isRowFocused: isRowFocused)
-                Divider()
-                cell(entry, column: secondCol == .key ? .key : .value, isExpanded: isExpanded, width: secondWidth, index: index, isRowFocused: isRowFocused)
+                ForEach(Array(columns.enumerated()), id: \.element) { position, column in
+                    if position > 0 { Divider() }
+                    cell(
+                        entry,
+                        column: column,
+                        isExpanded: isExpanded,
+                        width: widths[column] ?? KeyValueTableLayout.minColumnWidth,
+                        index: index,
+                        isRowFocused: isRowFocused
+                    )
+                }
             }
             .background(
                 isJumpHighlighted
@@ -376,31 +388,48 @@ struct KeyValueTableView: View {
         }
     }
 
+    private func cellText(_ entry: KeyValueEntry, column: KeyValueColumn) -> String {
+        switch column {
+        case .key: entry.key
+        case .value: entry.value
+        case .label: entry.labels.joined(separator: ", ")
+        }
+    }
+
     private func cell(
         _ entry: KeyValueEntry,
-        column: KeyValueEditSession.Column,
+        column tableColumn: KeyValueColumn,
         isExpanded: Bool,
         width: Double,
         index: Int,
         isRowFocused: Bool
     ) -> some View {
-        let text = column == .key ? entry.key : entry.value
-        let name = column == .key ? "Key" : "Value"
-        let idName = column == .key ? "key" : "value"
+        let column = KeyValueEditSession.Column(tableColumn)
+        let text = cellText(entry, column: tableColumn)
+        let name = tableColumn.title
+        let idName = tableColumn.rawValue
         let isCopied = copiedCell == CopiedCell(entryID: entry.id, column: column)
-        let isFieldFocused = isRowFocused && navigation?.selectedColumn == (column == .key ? .key : .value)
+        let isFieldFocused = isRowFocused && navigation?.selectedColumn == tableColumn
         return HStack(alignment: .top, spacing: 6) {
             VStack(alignment: .leading, spacing: 0) {
                 Group {
-                    if text.isEmpty {
+                    if tableColumn == .label {
+                        if entry.labels.isEmpty {
+                            Text("（無標籤）").foregroundStyle(.secondary)
+                        } else {
+                            LabelChips(labels: entry.labels)
+                                .frame(maxHeight: isExpanded ? nil : 22, alignment: .topLeading)
+                                .clipped()
+                        }
+                    } else if text.isEmpty {
                         Text("（空白）").foregroundStyle(.secondary)
                     } else {
                         Text(isExpanded ? text : KeyValuePreview.singleLine(text))
+                            .lineLimit(isExpanded ? nil : 1)
+                            .truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: isExpanded)
                     }
                 }
-                .lineLimit(isExpanded ? nil : 1)
-                .truncationMode(.tail)
-                .fixedSize(horizontal: false, vertical: isExpanded)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement()
                 .accessibilityLabel(text)
@@ -414,7 +443,7 @@ struct KeyValueTableView: View {
                 NSApp.keyWindow?.makeFirstResponder(nil)
                 navigation?.focusArea = .table
                 navigation?.selectedRowIndex = index
-                navigation?.selectedColumn = (column == .key ? .key : .value)
+                navigation?.selectedColumn = tableColumn
                 session.begin(entry: entry, column: column, cheatsheetID: cheatsheetID, applicationID: applicationID)
             }
             .onTapGesture {
@@ -449,7 +478,7 @@ struct KeyValueTableView: View {
             .padding(.trailing, 10)
         }
         .frame(width: width, alignment: .topLeading)
-        .id(column == .key ? "key-cell-\(entry.id)" : "value-cell-\(entry.id)")
+        .id("\(idName)-cell-\(entry.id)")
         .overlay {
             if isFieldFocused {
                 RoundedRectangle(cornerRadius: 4)
@@ -471,20 +500,18 @@ struct KeyValueTableView: View {
         }
     }
 
-    private func computeTruncatableEntryIDs(widths: (key: Double, value: Double)) -> Set<String> {
+    private func computeTruncatableEntryIDs(widths: Widths) -> Set<String> {
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
-        let keyAvailable = max(20, widths.key - 44)
-        let valueAvailable = max(20, widths.value - 44)
         var result = Set<String>()
         for entry in entries {
-            if entry.key.contains(where: \.isNewline) || entry.value.contains(where: \.isNewline) {
-                result.insert(entry.id)
-                continue
-            }
-            let keyTextWidth = ceil((entry.key as NSString).size(withAttributes: [.font: font]).width)
-            let valueTextWidth = ceil((entry.value as NSString).size(withAttributes: [.font: font]).width)
-            if keyTextWidth > keyAvailable || valueTextWidth > valueAvailable {
-                result.insert(entry.id)
+            for column in columns {
+                let text = cellText(entry, column: column)
+                let available = max(20, (widths[column] ?? KeyValueTableLayout.minColumnWidth) - 44)
+                if text.contains(where: \.isNewline)
+                    || ceil((text as NSString).size(withAttributes: [.font: font]).width) > available {
+                    result.insert(entry.id)
+                    break
+                }
             }
         }
         return result
@@ -504,7 +531,7 @@ struct KeyValueTableView: View {
     ) {
         NSApp.keyWindow?.makeFirstResponder(nil)
         navigation?.focusArea = .table
-        navigation?.selectedColumn = (column == .key ? .key : .value)
+        navigation?.selectedColumn = column.tableColumn
         if column == .key { revealKeyCellEntryID = entry.id }
 
         if flags.contains(.shift) {
@@ -557,7 +584,7 @@ struct KeyValueTableView: View {
         NSApp.keyWindow?.makeFirstResponder(nil)
         navigation?.focusArea = .table
         navigation?.selectedRowIndex = index
-        navigation?.selectedColumn = (column == .key ? .key : .value)
+        navigation?.selectedColumn = column.tableColumn
         if expandedEntryIDs.contains(entry.id) {
             expandedEntryIDs.remove(entry.id)
             navigation?.expandedRowIDs.remove(entry.id)
@@ -567,17 +594,18 @@ struct KeyValueTableView: View {
         }
     }
 
-    private func editingRow(id: String, widths: (key: Double, value: Double)) -> some View {
-        let firstCol = columnOrder[0]
-        let secondCol = columnOrder[1]
-        let firstWidth = firstCol == .key ? widths.key : widths.value
-        let secondWidth = secondCol == .key ? widths.key : widths.value
-
-        return VStack(alignment: .leading, spacing: 4) {
+    private func editingRow(id: String, widths: Widths) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .top, spacing: 0) {
-                inlineEditor(for: firstCol, entryID: id, width: firstWidth, widths: widths)
-                Divider()
-                inlineEditor(for: secondCol, entryID: id, width: secondWidth, widths: widths)
+                ForEach(Array(columns.enumerated()), id: \.element) { position, column in
+                    if position > 0 { Divider() }
+                    inlineEditor(
+                        for: column,
+                        entryID: id,
+                        width: widths[column] ?? KeyValueTableLayout.minColumnWidth,
+                        widths: widths
+                    )
+                }
             }
             if let message = session.validationMessage {
                 Text(message)
@@ -612,7 +640,7 @@ struct KeyValueTableView: View {
         .id(id)
     }
 
-    private func adjustWidthForMultiline(text: String, column: KeyValueColumn, widths: (key: Double, value: Double)) {
+    private func adjustWidthForMultiline(text: String, column: KeyValueColumn, widths: Widths) {
         let font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
         let lines = text.components(separatedBy: "\n")
         let maxLineWidth = lines.reduce(0.0) { maxWidth, line in
@@ -620,41 +648,40 @@ struct KeyValueTableView: View {
             return max(maxWidth, lineW)
         }
         let neededWidth = max(KeyValueTableLayout.minColumnWidth, maxLineWidth + 48)
-        let currentKeyWidth = dragKeyWidth ?? widths.key
-        let currentValueWidth = dragValueWidth ?? widths.value
-        switch column {
-        case .key:
-            if neededWidth > currentKeyWidth {
-                dragKeyWidth = neededWidth
-                dragValueWidth = currentValueWidth
-                onUpdateLayout(columnOrder, neededWidth, currentValueWidth)
-            }
-        case .value:
-            if neededWidth > currentValueWidth {
-                dragValueWidth = neededWidth
-                dragKeyWidth = currentKeyWidth
-                onUpdateLayout(columnOrder, currentKeyWidth, neededWidth)
-            }
-        }
+        let current = dragWidths ?? widths
+        guard neededWidth > (current[column] ?? 0) else { return }
+        var updated = current
+        updated[column] = neededWidth
+        dragWidths = updated
+        onUpdateLayout(layout(applying: updated))
+    }
+
+    /// Tab / Shift-Tab while editing moves through the visible columns, wrapping around.
+    private func moveEditFocus(from column: KeyValueColumn, backwards: Bool) {
+        let order = columns
+        guard let index = order.firstIndex(of: column), order.count > 1 else { return }
+        let next = order[(index + (backwards ? -1 : 1) + order.count) % order.count]
+        session.focus(KeyValueEditSession.Column(next))
+        navigation?.selectedColumn = next
     }
 
     @ViewBuilder
-    private func inlineEditor(for column: KeyValueColumn, entryID: String, width: Double, widths: (key: Double, value: Double)) -> some View {
+    private func inlineEditor(for column: KeyValueColumn, entryID: String, width: Double, widths: Widths) -> some View {
         switch column {
-        case .key:
+        case .key, .value:
+            let isKey = column == .key
             InlineTextEditor(
-                text: $session.draftKey,
-                identifier: "key-value.entry-key",
-                wantsFocus: session.focusColumn == .key,
+                text: isKey ? $session.draftKey : $session.draftValue,
+                identifier: isKey ? "key-value.entry-key" : "key-value.entry-value",
+                wantsFocus: session.focusColumn == KeyValueEditSession.Column(column),
                 focusRequestToken: session.focusRequestToken,
                 isEditingThisEntry: { session.editingEntryID == entryID },
                 onFocusAcquired: {
-                    session.syncFocusColumnFromUserInteraction(.key)
-                    navigation?.selectedColumn = .key
+                    session.syncFocusColumnFromUserInteraction(KeyValueEditSession.Column(column))
+                    navigation?.selectedColumn = column
                 },
-                onTab: {
-                    session.focus(.value)
-                    navigation?.selectedColumn = .value
+                onTab: { backwards in
+                    moveEditFocus(from: column, backwards: backwards)
                 },
                 onSubmit: {
                     if session.save() {
@@ -666,26 +693,16 @@ struct KeyValueTableView: View {
                     NSApp.keyWindow?.makeFirstResponder(nil)
                 },
                 onShiftEnter: { newText in
-                    adjustWidthForMultiline(text: newText, column: .key, widths: widths)
+                    adjustWidthForMultiline(text: newText, column: column, widths: widths)
                 }
             )
             .padding(10)
             .frame(width: width, alignment: .leading)
-        case .value:
-            InlineTextEditor(
-                text: $session.draftValue,
-                identifier: "key-value.entry-value",
-                wantsFocus: session.focusColumn == .value,
-                focusRequestToken: session.focusRequestToken,
-                isEditingThisEntry: { session.editingEntryID == entryID },
-                onFocusAcquired: {
-                    session.syncFocusColumnFromUserInteraction(.value)
-                    navigation?.selectedColumn = .value
-                },
-                onTab: {
-                    session.focus(.key)
-                    navigation?.selectedColumn = .key
-                },
+        case .label:
+            LabelEditorCell(
+                session: session,
+                onFocusAcquired: { navigation?.selectedColumn = .label },
+                onTab: { backwards in moveEditFocus(from: .label, backwards: backwards) },
                 onSubmit: {
                     if session.save() {
                         NSApp.keyWindow?.makeFirstResponder(nil)
@@ -694,13 +711,10 @@ struct KeyValueTableView: View {
                 onCancel: {
                     session.cancel()
                     NSApp.keyWindow?.makeFirstResponder(nil)
-                },
-                onShiftEnter: { newText in
-                    adjustWidthForMultiline(text: newText, column: .value, widths: widths)
                 }
             )
             .padding(10)
-            .frame(width: width, alignment: .leading)
+            .frame(width: width, alignment: .topLeading)
         }
     }
 
@@ -709,6 +723,173 @@ struct KeyValueTableView: View {
         copiedCell = cell
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
             if copiedCell == cell { copiedCell = nil }
+        }
+    }
+}
+
+/// Read-only label capsules.
+struct LabelChips: View {
+    let labels: [String]
+
+    var body: some View {
+        FlowLayout {
+            ForEach(labels, id: \.self) { label in
+                Text(label)
+                    .font(.caption)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Color.accentColor.opacity(0.14), in: Capsule())
+            }
+        }
+    }
+}
+
+/// Edits the draft labels of the row being edited: chips with remove buttons plus a picker over the app's tag library.
+private struct LabelEditorCell: View {
+    @ObservedObject var session: KeyValueEditSession
+    let onFocusAcquired: () -> Void
+    let onTab: (Bool) -> Void
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
+
+    @State private var showsPicker = false
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(session.draftLabels, id: \.self) { label in
+                HStack(spacing: 3) {
+                    Text(label).font(.caption)
+                    Button {
+                        session.removeLabel(label)
+                        session.syncFocusColumnFromUserInteraction(.label)
+                    } label: {
+                        Image(systemName: "xmark").font(.system(size: 8, weight: .bold))
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("移除標籤 \(label)")
+                    .accessibilityIdentifier("key-value.remove-label.\(label)")
+                }
+                .padding(.horizontal, 7)
+                .padding(.vertical, 2)
+                .background(Color.accentColor.opacity(0.14), in: Capsule())
+            }
+            Button {
+                session.syncFocusColumnFromUserInteraction(.label)
+                showsPicker = true
+            } label: {
+                Image(systemName: "plus")
+            }
+            .buttonStyle(.borderless)
+            .help("新增標籤")
+            .accessibilityLabel("新增標籤")
+            .accessibilityIdentifier("key-value.add-label")
+            .popover(isPresented: $showsPicker, arrowEdge: .bottom) {
+                picker
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
+        .padding(4)
+        .background(
+            LabelKeyCatcher(
+                wantsFocus: session.focusColumn == .label,
+                focusRequestToken: session.focusRequestToken,
+                onFocusAcquired: onFocusAcquired,
+                onTab: onTab,
+                onSubmit: onSubmit,
+                onCancel: onCancel,
+                onOpenPicker: { showsPicker = true },
+                onDeleteLast: {
+                    if let last = session.draftLabels.last { session.removeLabel(last) }
+                }
+            )
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 5)
+                .stroke(session.focusColumn == .label ? Color.accentColor : Color(nsColor: .separatorColor),
+                        lineWidth: session.focusColumn == .label ? 2 : 1)
+                .allowsHitTesting(false)
+        }
+        .accessibilityIdentifier("key-value.entry-labels")
+    }
+
+    private var picker: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if session.availableLabels.isEmpty {
+                Text(session.draftLabels.isEmpty ? "App 標籤庫是空的。請先在 App 設定中新增標籤。" : "沒有其他可用的標籤。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(8)
+            } else {
+                ForEach(session.availableLabels, id: \.self) { label in
+                    Button(label) {
+                        session.addLabel(label)
+                        if session.availableLabels.isEmpty { showsPicker = false }
+                    }
+                    .buttonStyle(.borderless)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .accessibilityIdentifier("key-value.pick-label.\(label)")
+                }
+            }
+        }
+        .padding(6)
+        .frame(minWidth: 140, alignment: .leading)
+    }
+}
+
+/// Invisible first responder that lets the label cell take Tab, Enter, Esc and Delete like the text fields do.
+private struct LabelKeyCatcher: NSViewRepresentable {
+    let wantsFocus: Bool
+    let focusRequestToken: Int
+    let onFocusAcquired: () -> Void
+    let onTab: (Bool) -> Void
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
+    let onOpenPicker: () -> Void
+    let onDeleteLast: () -> Void
+
+    final class CatcherView: NSView {
+        var parent: LabelKeyCatcher?
+        var lastToken = -1
+
+        override var acceptsFirstResponder: Bool { true }
+
+        override func becomeFirstResponder() -> Bool {
+            parent?.onFocusAcquired()
+            return true
+        }
+
+        override func keyDown(with event: NSEvent) {
+            guard let parent else { return super.keyDown(with: event) }
+            switch event.keyCode {
+            case 48: parent.onTab(event.modifierFlags.contains(.shift))
+            case 36, 76: parent.onSubmit()
+            case 53: parent.onCancel()
+            case 51, 117: parent.onDeleteLast()
+            case 49, 125: parent.onOpenPicker()
+            default: super.keyDown(with: event)
+            }
+        }
+    }
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.parent = self
+        view.lastToken = focusRequestToken
+        if wantsFocus { focus(view) }
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.parent = self
+        if wantsFocus, view.lastToken != focusRequestToken { focus(view) }
+        view.lastToken = focusRequestToken
+    }
+
+    private func focus(_ view: CatcherView) {
+        DispatchQueue.main.async { [weak view] in
+            guard let view, let window = view.window, window.firstResponder !== view else { return }
+            window.makeFirstResponder(view)
         }
     }
 }
@@ -902,7 +1083,7 @@ private struct InlineTextEditor: NSViewRepresentable {
     let focusRequestToken: Int
     let isEditingThisEntry: () -> Bool
     let onFocusAcquired: () -> Void
-    let onTab: () -> Void
+    let onTab: (Bool) -> Void
     let onSubmit: () -> Void
     let onCancel: () -> Void
     var onShiftEnter: ((String) -> Void)? = nil
@@ -1067,7 +1248,7 @@ private struct InlineTextEditor: NSViewRepresentable {
             } else if selector == #selector(NSResponder.insertTab(_:)) ||
                       selector == #selector(NSResponder.insertBacktab(_:)) {
                 parent.text = textView.string
-                parent.onTab()
+                parent.onTab(selector == #selector(NSResponder.insertBacktab(_:)))
                 return true
             }
             return false
