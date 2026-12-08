@@ -30,6 +30,8 @@ import {
 } from '../../utils/nodeClipboard.ts';
 import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboardSurfaces.ts';
 import { scopesUnderPointer } from '../../utils/clipboardSurfaces.ts';
+import { buildExternalImageClip, buildExternalTextClip } from '../../utils/externalPaste.ts';
+import { importImageFile, type ImportedImageFile } from '../../utils/imageImport.ts';
 import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
 import {
@@ -306,10 +308,83 @@ function pasteAt(
   return Boolean(outcome);
 }
 
-/** Reads the system clipboard and pastes this App's payload at the pointer; anything else is ignored. */
+/**
+ * The ONE Shape / Text whose text a foreign paste replaces: exactly one object is selected on this Page /
+ * Diagram canvas, it is a Shape or Text, and it is not locked. With 0, 2+ or another type selected it is `null`
+ * and the text pastes as a new Text node instead. (Inline editing never gets here: the key handler skips it.)
+ */
+function replaceableTextHolder(state: StoreState, target: ClipTarget): NeuroNode | null {
+  const { scope, selectedIds } = target;
+  if (selectedIds.length !== 1) return null;
+  let node: NeuroNode | undefined;
+  if (scope.kind === 'page') {
+    node = state.nodes[selectedIds[0]];
+  } else if (scope.kind === 'diagram') {
+    const doc = resolveDiagramByPath(state.nodes, scope.path)?.doc;
+    if (!doc || doc.mode === 'reading') return null;
+    node = doc.nodes.find((n) => n.id === selectedIds[0]);
+  } else {
+    return null;
+  }
+  if (!node || node.locked || node.data?.locked) return null;
+  return node.type === 'text' || node.type === 'shape' ? node : null;
+}
+
+/** Puts `label` on the node as ONE Undo step (the selection and the node's geometry stay as they are). */
+function replaceNodeText(target: ClipTarget, nodeId: string, label: string): void {
+  const state = useProjectStore.getState();
+  if (target.scope.kind === 'diagram') {
+    state.updateDiagramInnerNode(target.scope.path, nodeId, { data: { label } });
+  } else {
+    state.updateNodeData(nodeId, { label });
+  }
+  notify('Replaced text');
+}
+
+/** What a paste carries: this App's nodes, an external image / text as a new node, or text that replaces a node's text. */
+type PasteContent =
+  | { kind: 'clip'; clip: NodeClipboardPayload }
+  | { kind: 'replace'; nodeId: string; label: string };
+
+/**
+ * Priority: this App's own payload, then an external image, then external plain text. Plain text replaces the
+ * text of the single selected Shape / Text; otherwise it becomes a new Text node.
+ */
+async function contentFromClipboard(target: ClipTarget): Promise<PasteContent | null> {
+  const bundle = await readClipboardBundle();
+  const own = parseNodeClipBundle(bundle);
+  if (own) return { kind: 'clip', clip: own };
+  if (bundle?.image) {
+    const imported = await importPastedImage(bundle.image);
+    if (imported) return { kind: 'clip', clip: buildExternalImageClip(imported) };
+  }
+  if (!bundle?.text) return null;
+  const textClip = buildExternalTextClip(bundle.text);
+  if (!textClip) return null;
+  const holder = replaceableTextHolder(useProjectStore.getState(), target);
+  if (holder) return { kind: 'replace', nodeId: holder.id, label: textClip.nodes[0].data.label as string };
+  return { kind: 'clip', clip: textClip };
+}
+
+async function importPastedImage(blob: Blob): Promise<ImportedImageFile | null> {
+  try {
+    const ext = (blob.type.split('/')[1] || 'png').split('+')[0];
+    const file = new File([blob], `Pasted image.${ext}`, { type: blob.type || 'image/png' });
+    return await importImageFile(file, useProjectStore.getState().project.id);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the system clipboard and pastes it at the pointer: own nodes, else an external image, else text. */
 async function paste(target: ClipTarget, pointer: Point | null): Promise<boolean> {
-  const clip = parseNodeClipBundle(await readClipboardBundle());
-  if (!clip) return false;
+  const content = await contentFromClipboard(target);
+  if (!content) return false;
+  if (content.kind === 'replace') {
+    replaceNodeText(target, content.nodeId, content.label);
+    return true;
+  }
+  const clip = content.clip;
   const anchor = resolveClipboardAnchor(clipboardSurfaceKey(target.scope), pointer) ?? DEFAULT_PASTE_ANCHOR;
   return pasteAt(target, clip, anchor);
 }

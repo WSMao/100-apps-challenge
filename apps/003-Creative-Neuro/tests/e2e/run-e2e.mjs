@@ -57,6 +57,7 @@ import { runStep43FrameLayoutDirection } from './steps/frameDirectionSteps.mjs';
 import { runDiagramFrameParitySuite } from './steps/diagramFrameParitySteps.mjs';
 import { runDiagramFrameCreateMenuSuite } from './steps/diagramFrameCreateMenuSteps.mjs';
 import { runStep54NodeCopyPaste } from './steps/nodeClipboardSteps.mjs';
+import { runStep55ExternalPaste, runStep57ExternalPasteReplace } from './steps/externalPasteSteps.mjs';
 import { runStep56MindMapMultiDrag } from './steps/mindmapMultiDragSteps.mjs';
 import { runStep58MindMapGroupStructure } from './steps/mindmapGroupStructureSteps.mjs';
 import { runStep59MindMapAutoLayoutOffDrop } from './steps/mindmapAutoLayoutOffDropSteps.mjs';
@@ -2430,7 +2431,9 @@ async function runE2EScenario() {
     await runDiagramFrameParitySuite(pageSend, screenshotsDir);
     await runDiagramFrameCreateMenuSuite(pageSend, screenshotsDir);
     await runStep54NodeCopyPaste(pageSend, screenshotsDir);
+    await runStep55ExternalPaste(pageSend, screenshotsDir);
     await runStep56MindMapMultiDrag(pageSend);
+    await runStep57ExternalPasteReplace(pageSend, screenshotsDir);
     await runStep58MindMapGroupStructure(pageSend);
     await runStep59MindMapAutoLayoutOffDrop(pageSend);
     {

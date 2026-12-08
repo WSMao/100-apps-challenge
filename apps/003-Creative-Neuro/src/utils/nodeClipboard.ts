@@ -269,6 +269,8 @@ export interface ClipboardBundle {
   custom?: string;
   /** text/html: readable text plus the payload in a data attribute (for browsers without custom formats). */
   html?: string;
+  /** Read only (#100): an image/* item put on the clipboard by another app; this App never writes one. */
+  image?: Blob;
 }
 
 function escapeHtml(value: string): string {

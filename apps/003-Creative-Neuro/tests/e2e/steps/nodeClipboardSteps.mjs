@@ -257,12 +257,15 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   assert(st.selected.every((id) => st.nodes.find((n) => n.id === id)?.parentId === null), 'Page: a paste point outside every Frame adopts nothing', st.selected);
   await press(pageSend, 'z');
 
-  // --- foreign clipboard text is ignored ---
+  // --- foreign clipboard text is no node payload: since #100 it becomes a Text node (Step 55 covers it in depth) ---
   await writeClip(pageSend, 'hello, this is not a node');
   const before = (await pageState(pageSend)).nodes.length;
   await moveTo(pageSend, P1.x, P1.y);
   await press(pageSend, 'v');
-  assert((await pageState(pageSend)).nodes.length === before, 'Page: foreign clipboard text is ignored by ⌘V');
+  st = await pageState(pageSend);
+  assert(st.nodes.length === before + 1 && st.nodes.find((n) => n.id === st.selected[0])?.type === 'text', 'Page: foreign clipboard text is pasted as a Text node by ⌘V (#100)');
+  await press(pageSend, 'z');
+  assert((await pageState(pageSend)).nodes.length === before, 'Page: ONE ⌘Z removes the foreign-text paste');
 
   // --- a selected Shape + ⌘V: node payload => a NEW node, the Shape's text untouched; external text leaves it alone ---
   const alphaSel = await pageNodeRect(pageSend, ids.a);
@@ -285,7 +288,9 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   await writeClip(pageSend, 'external plain text');
   await press(pageSend, 'v');
   st = await pageState(pageSend);
-  assert(st.nodes.length === preShape.nodes.length && labelOf(st, ids.b) === 'Beta', 'Page: external plain text with a Shape selected adds no node and does not alter the Shape', { n: st.nodes.length, label: labelOf(st, ids.b) });
+  assert(st.nodes.length === preShape.nodes.length && labelOf(st, ids.b) === 'external plain text', 'Page: external plain text with a Shape selected adds no node and replaces the Shape text (#100)', { n: st.nodes.length, label: labelOf(st, ids.b) });
+  await press(pageSend, 'z');
+  assert(labelOf(await pageState(pageSend), ids.b) === 'Beta', 'Page: ONE ⌘Z restores the replaced text');
 
   // --- typing is never intercepted ---
   await writeClip(pageSend, JSON.stringify(framed));
@@ -327,7 +332,7 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   assert(st.nodes.length === nMenu + 1, 'Page: menu Paste adds the object', { before: nMenu, after: st.nodes.length });
   const menuPasted = await pageNodeRect(pageSend, st.selected[0]);
   assert(Math.abs(menuPasted.x - P2.x) <= 4 && Math.abs(menuPasted.y - P2.y) <= 4, 'Page: menu Paste lands where the menu was opened', { menu: P2, pasted: { x: menuPasted.x, y: menuPasted.y } });
-  console.log('  ✓ Page: ⌘C / ⌘V at the mouse, Connector filtering, single-step Undo, ⌘X, ⌘D, Frame child / descendants, foreign text ignored, typing not intercepted, right-click Copy / Paste');
+  console.log('  ✓ Page: ⌘C / ⌘V at the mouse, Connector filtering, single-step Undo, ⌘X, ⌘D, Frame child / descendants, foreign text becomes a Text node, typing not intercepted, right-click Copy / Paste');
 
   // ===================================== Diagram (Editing) =====================================
   const { diagId } = await seedDiagramWithFrame(pageSend, 'Node clipboard Diagram');
