@@ -340,7 +340,7 @@ struct DashboardView: View {
             followPendingJump()
             syncSidebarFocus(for: tableNav?.focusArea)
             if keyMonitor == nil {
-                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                keyMonitor = DashboardKeyMonitor.install { event in
                     let window = event.window ?? NSApplication.shared.keyWindow
                     guard let window,
                           !(window is NSPanel),
@@ -418,7 +418,7 @@ struct DashboardView: View {
         }
         .onDisappear {
             if let keyMonitor {
-                NSEvent.removeMonitor(keyMonitor)
+                DashboardKeyMonitor.remove(keyMonitor)
                 self.keyMonitor = nil
             }
         }
@@ -466,12 +466,14 @@ struct DashboardView: View {
                     Text(application.name)
                         .font(.title.weight(.semibold))
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                     Text(application.bundleIdentifier.isEmpty ? "自訂 App" : application.bundleIdentifier)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
-                .frame(minWidth: 70, maxWidth: 140, alignment: .leading)
+                .fixedSize(horizontal: true, vertical: false)
+                .layoutPriority(2)
 
                 contentTabs(for: application)
                     .padding(.leading, 4)
@@ -510,7 +512,45 @@ struct DashboardView: View {
                     )
                     .frame(maxWidth: 320)
 
+                    if let currentSheet {
+                        switch currentSheet.kind {
+                        case .keyValue:
+                            KeyValueSortMenu(
+                                store: store,
+                                applicationID: application.id,
+                                cheatsheetID: currentSheet.id,
+                                onError: {
+                                    errorMessage = $0
+                                    successMessage = nil
+                                }
+                            )
+                        case .shortcuts:
+                            ShortcutSortMenu(
+                                store: store,
+                                applicationID: application.id,
+                                sheetID: currentSheet.id,
+                                onError: {
+                                    errorMessage = $0
+                                    successMessage = nil
+                                }
+                            )
+                        }
+                    }
+
                     Spacer()
+
+                    if let currentSheet, sheetSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        SheetRowActions(
+                            store: store,
+                            applicationID: application.id,
+                            sheet: currentSheet,
+                            navigation: tableNav,
+                            onError: {
+                                errorMessage = $0
+                                successMessage = nil
+                            }
+                        )
+                    }
                 }
                 .zIndex(10)
 
@@ -674,7 +714,7 @@ struct DashboardView: View {
                 tableNav?.focusArea = .table
                 tableNav?.selectedRowIndex = 0
                 tableNav?.anchorRowIndex = 0
-                tableNav?.selectedColumn = tableNav?.columnOrder.first ?? .key
+                tableNav?.selectedColumn = tableNav?.visibleColumns.first ?? .key
                 if let first = tableNav?.entries.first {
                     tableNav?.selectedEntryIDs = [first.id]
                 }
@@ -776,7 +816,7 @@ struct DashboardView: View {
             let overflow = TabOverflowLayout(
                 sheets: application.sheets,
                 availableWidth: geometry.size.width > 0 ? geometry.size.width : nil,
-                maxVisible: 4,
+                maxVisible: Int.max,
                 selectedID: selectedID
             )
             HStack(spacing: 6) {

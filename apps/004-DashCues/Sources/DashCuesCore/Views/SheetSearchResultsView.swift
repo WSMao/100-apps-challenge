@@ -295,9 +295,11 @@ struct SheetSearchResultsView: View {
         .background(identifiableView(identifier: "sheet.search-section.\(section.sheetID)"))
     }
 
-    @ViewBuilder
     private func keyValueSectionContent(_ section: SheetSearchResultSection) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
+        // Searching also matches tags, so the tag column appears whenever a result has tags, with the
+        // matching ones highlighted to show why the row was found.
+        let showsTags = section.keyValueEntries.contains { !$0.1.tags.isEmpty }
+        return VStack(alignment: .leading, spacing: 0) {
             // Table Header
             HStack(spacing: 0) {
                 Text("Key")
@@ -313,6 +315,15 @@ struct SheetSearchResultsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
+                if showsTags {
+                    Divider()
+                    Text("標籤")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: Self.tagColumnWidth, alignment: .leading)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                }
                 Divider()
                 Text("跳轉")
                     .font(.caption.weight(.semibold))
@@ -335,7 +346,7 @@ struct SheetSearchResultsView: View {
                 HStack(alignment: .top, spacing: 0) {
                     // Key Cell
                     HStack(alignment: .top, spacing: 8) {
-                        Text(entry.key.isEmpty ? "（空白 Key）" : entry.key)
+                        Text(highlighted(entry.key.isEmpty ? "（空白 Key）" : entry.key))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -378,7 +389,7 @@ struct SheetSearchResultsView: View {
 
                     // Value Cell
                     HStack(alignment: .top, spacing: 8) {
-                        Text(entry.value.isEmpty ? "（空白 Value）" : entry.value)
+                        Text(highlighted(entry.value.isEmpty ? "（空白 Value）" : entry.value))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -415,6 +426,20 @@ struct SheetSearchResultsView: View {
                             coordinator.selectedColumn = .value
                             isFocused.wrappedValue = true
                         }
+                    }
+
+                    if showsTags {
+                        Divider()
+                        FlowLayout(spacing: 4) {
+                            ForEach(entry.tags, id: \.self) { tag in
+                                TagChip(name: tag, onRemove: nil, isSearchMatch: tagMatchesQuery(tag))
+                            }
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .frame(width: Self.tagColumnWidth, alignment: .topLeading)
+                        .accessibilityIdentifier("sheet.search-tags.\(entry.id)")
+                        .background(identifiableView(identifier: "sheet.search-tags.\(entry.id)"))
                     }
 
                     Divider()
@@ -463,13 +488,17 @@ struct SheetSearchResultsView: View {
 
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
+                        Text(highlighted(item.title))
                             .font(.body.weight(.medium))
                             .lineLimit(1)
                         if !item.tags.isEmpty {
                             FlowLayout(spacing: 4) {
                                 ForEach(item.tags, id: \.self) { tag in
-                                    TagChip(name: tag, onRemove: nil)
+                                    TagChip(
+                                        name: tag,
+                                        onRemove: nil,
+                                        isSearchMatch: tagMatchesQuery(tag)
+                                    )
                                 }
                             }
                         }
@@ -530,6 +559,27 @@ struct SheetSearchResultsView: View {
                 }
             }
         }
+    }
+
+    /// `text` with every case-insensitive occurrence of the search query marked, so the match is easy to spot.
+    private func highlighted(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return result }
+        var searchStart = result.startIndex
+        while searchStart < result.endIndex,
+              let range = result[searchStart...].range(of: trimmed, options: .caseInsensitive) {
+            result[range].backgroundColor = Color.yellow.opacity(0.45)
+            searchStart = range.upperBound
+        }
+        return result
+    }
+
+    private static let tagColumnWidth: CGFloat = 160
+
+    private func tagMatchesQuery(_ tag: String) -> Bool {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !trimmed.isEmpty && tag.localizedCaseInsensitiveContains(trimmed)
     }
 
     private func identifiableView(identifier: String, value: String? = nil) -> some View {

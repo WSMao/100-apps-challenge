@@ -57,6 +57,28 @@ enum TableNavigationSelfTest {
             "Width-based overflow sheets must preserve original sheet order."
         )
 
+        // Test 1c: Tab bar visible count is decided by remaining width only (no fixed cap of 4)
+        let wideOverflow = TabOverflowLayout(
+            sheets: app.sheets, availableWidth: 700, maxVisible: Int.max, selectedID: sheetIDs[0]
+        )
+        try check(
+            wideOverflow.visibleSheets.count > 4 && !wideOverflow.overflowSheets.isEmpty,
+            "With a wide remaining width and no cap, more than 4 tabs are visible while the rest overflow."
+        )
+        let wideTotal = wideOverflow.visibleSheets.map(\.id) + wideOverflow.overflowSheets.map(\.id)
+        try check(wideTotal.count == app.sheets.count, "Width-driven layout must keep every sheet.")
+        let hugeOverflow = TabOverflowLayout(
+            sheets: app.sheets, availableWidth: 5000, maxVisible: Int.max, selectedID: sheetIDs[9]
+        )
+        try check(hugeOverflow.overflowSheets.isEmpty, "When everything fits, nothing overflows.")
+        let selectedFar = TabOverflowLayout(
+            sheets: app.sheets, availableWidth: 400, maxVisible: Int.max, selectedID: sheetIDs[9]
+        )
+        try check(
+            selectedFar.visibleSheets.contains { $0.id == sheetIDs[9] },
+            "Selected sheet stays visible even when it would fall in overflow."
+        )
+
         // Setup TableKeyboardNavigation controller
         let e1 = KeyValueEntry(id: "e1", key: "Short", value: "A very long text that can be truncated")
         let e2 = KeyValueEntry(id: "e2", key: "Key2", value: "Val2")

@@ -138,6 +138,11 @@ final class TableKeyboardNavigation: ObservableObject {
     @Published var selectedEntryIDs = Set<String>()
     @Published var anchorRowIndex: Int?
     var onDeleteRequested: (() -> Void)?
+    /// Cmd-N: returns true when a new row was started.
+    var onAddRequested: (() -> Bool)?
+    /// Identifies the view that installed `onAddRequested`, so a view that is being replaced
+    /// (e.g. switching between two Key-Value sheets) cannot clear its successor's callback.
+    var addRequestOwner: UUID?
     var onMoveFocusToShortcuts: (() -> Bool)?
     var onLeaveShortcuts: (() -> Void)?
     var onFocusSearch: (() -> Void)?
@@ -186,12 +191,30 @@ final class TableKeyboardNavigation: ObservableObject {
         return nil
     }
 
+    /// The current sheet's entries in the order they are shown (grouped when Sort is 標籤).
     var entries: [KeyValueEntry] {
-        currentKeyValueCheatsheet?.entries ?? []
+        currentKeyValueCheatsheet?.displayEntries(library: application?.tags ?? []) ?? []
     }
 
-    var columnOrder: [KeyValueColumn] {
-        currentKeyValueCheatsheet?.columnOrder ?? [.key, .value]
+    /// The columns currently shown in the table, in display order.
+    var visibleColumns: [KeyValueColumn] {
+        currentKeyValueCheatsheet?.layout.visibleColumns ?? KeyValueTableLayout.defaultOrder
+    }
+
+    /// Moves the selected column along the visible columns, wrapping around at either end.
+    private func stepColumn(by offset: Int, wrapping: Bool) {
+        let order = visibleColumns
+        guard !order.isEmpty else { return }
+        guard let index = order.firstIndex(of: selectedColumn) else {
+            selectedColumn = order[0]
+            return
+        }
+        let next = index + offset
+        if wrapping {
+            selectedColumn = order[(next + order.count) % order.count]
+        } else if order.indices.contains(next) {
+            selectedColumn = order[next]
+        }
     }
 
     var selectedTabIndex: Int {
@@ -202,7 +225,7 @@ final class TableKeyboardNavigation: ObservableObject {
         guard sheets.contains(where: { $0.id == id }) else { return }
         selectedSheetID = id
         selectedRowIndex = rowIndex ?? 0
-        selectedColumn = columnOrder.first ?? .key
+        selectedColumn = visibleColumns.first ?? .key
         if let entryID {
             selectedEntryIDs = [entryID]
             anchorRowIndex = rowIndex ?? 0
@@ -281,12 +304,7 @@ final class TableKeyboardNavigation: ObservableObject {
             if currentSheet?.kind == .shortcuts {
                 return true
             }
-            let order = columnOrder
-            guard order.count >= 2 else { return false }
-            if selectedColumn == order[0] {
-                selectedColumn = order[1]
-                return true
-            }
+            stepColumn(by: 1, wrapping: false)
             return true
         }
     }
@@ -308,12 +326,7 @@ final class TableKeyboardNavigation: ObservableObject {
             if currentSheet?.kind == .shortcuts {
                 return true
             }
-            let order = columnOrder
-            guard order.count >= 2 else { return false }
-            if selectedColumn == order[1] {
-                selectedColumn = order[0]
-                return true
-            }
+            stepColumn(by: -1, wrapping: false)
             return true
         }
     }
@@ -368,7 +381,7 @@ final class TableKeyboardNavigation: ObservableObject {
             focusArea = .table
             selectedRowIndex = 0
             anchorRowIndex = 0
-            selectedColumn = columnOrder.first ?? .key
+            selectedColumn = visibleColumns.first ?? .key
             selectedEntryIDs = entries.first.map { [$0.id] } ?? []
             return true
         case .table:
@@ -432,13 +445,8 @@ final class TableKeyboardNavigation: ObservableObject {
             focusArea = .tabs
             return true
         }
-        let order = columnOrder
-        guard order.count >= 2 else { return false }
-        if selectedColumn == order[0] {
-            selectedColumn = order[1]
-        } else {
-            selectedColumn = order[0]
-        }
+        guard visibleColumns.count >= 2 else { return false }
+        stepColumn(by: shift ? -1 : 1, wrapping: true)
         return true
     }
 
@@ -446,8 +454,13 @@ final class TableKeyboardNavigation: ObservableObject {
     func handleCopy() -> Bool {
         guard !isTextEditing, editSession?.isEditing != true, focusArea == .table, selectedRowIndex < entries.count else { return false }
         let entry = entries[selectedRowIndex]
-        let text = selectedColumn == .key ? entry.key : entry.value
-        let fieldName = selectedColumn == .key ? "Key" : "Value"
+        let text: String
+        switch selectedColumn {
+        case .key: text = entry.key
+        case .value: text = entry.value
+        case .tag: text = entry.tags.joined(separator: ", ")
+        }
+        let fieldName = selectedColumn.title
         let success = clipboardWriter(text)
         onCopyResult?(success, fieldName)
         return success
@@ -467,7 +480,7 @@ final class TableKeyboardNavigation: ObservableObject {
         }
         guard let sheet = currentKeyValueCheatsheet, let editSession else { return false }
         let entry = entries[selectedRowIndex]
-        let editCol: KeyValueEditSession.Column = selectedColumn == .key ? .key : .value
+        let editCol = KeyValueEditSession.Column(selectedColumn)
         editSession.begin(entry: entry, column: editCol, cheatsheetID: sheet.id, applicationID: applicationID)
         return true
     }
@@ -503,6 +516,13 @@ final class TableKeyboardNavigation: ObservableObject {
                 onFocusSearch()
                 return true
             }
+        }
+
+        // Cmd-N (main window only; an existing but empty sheet responds, "no sheet" and pinned windows do not)
+        if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
+            guard !isPinnedWindow, currentKeyValueCheatsheet != nil,
+                  !(window is NSPanel), editSession?.isEditing != true else { return false }
+            return onAddRequested?() ?? false
         }
 
         // Cmd-C
