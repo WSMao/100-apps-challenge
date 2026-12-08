@@ -18,7 +18,10 @@ struct DropInsertionTarget: Equatable {
 struct KeyValueTableView: View {
     let cheatsheetID: String
     let applicationID: String
+    /// Entries in display order (grouped order when `groups` is set).
     let entries: [KeyValueEntry]
+    /// The 標籤 groups to draw when Sort is 標籤; nil shows one flat list.
+    var groups: [KeyValueGroup]? = nil
     var layout: KeyValueTableLayout = KeyValueTableLayout()
     @ObservedObject var session: KeyValueEditSession
     @Binding var expandedEntryIDs: Set<String>
@@ -96,19 +99,16 @@ struct KeyValueTableView: View {
                             header(widths: widths)
                             Divider()
                             VStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
-                                    row(entry, widths: widths, index: index)
-                                    Divider()
-                                    if showsNewRow, session.insertionAnchorID == entry.id,
-                                       let id = session.editingEntryID {
+                                if let groups = displayGroups(groups) {
+                                    ForEach(groups) { group in
+                                        groupBox(group, widths: widths)
+                                    }
+                                } else {
+                                    entryRows(entries, widths: widths)
+                                    if showsUnanchoredNewRow, let id = session.editingEntryID {
                                         editingRow(id: id, widths: widths)
                                         Divider()
                                     }
-                                }
-                                if showsNewRow, let id = session.editingEntryID,
-                                   !entries.contains(where: { $0.id == session.insertionAnchorID }) {
-                                    editingRow(id: id, widths: widths)
-                                    Divider()
                                 }
                             }
                         }
@@ -150,6 +150,17 @@ struct KeyValueTableView: View {
                             }
                         }
                     }
+                }
+
+                if layout.sort == .label && !isReadOnly {
+                    Divider()
+                    Text(KeyValueSort.reorderDisabledHint)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .accessibilityIdentifier("key-value.reorder-disabled-hint")
                 }
 
                 if !selection.isEmpty && !isReadOnly {
@@ -217,6 +228,52 @@ struct KeyValueTableView: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
         .accessibilityIdentifier("key-value.table")
+    }
+
+    /// The new-row editor goes at the end when it has no anchor row to follow.
+    private var showsUnanchoredNewRow: Bool {
+        showsNewRow && !entries.contains(where: { $0.id == session.insertionAnchorID })
+    }
+
+    /// The groups to draw; an unanchored new entry needs a 未分類 group at the end to sit in.
+    private func displayGroups(_ groups: [KeyValueGroup]?) -> [KeyValueGroup]? {
+        guard var groups else { return nil }
+        if showsUnanchoredNewRow, groups.last?.label != nil || groups.isEmpty {
+            groups.append(KeyValueGroup(label: nil, entries: []))
+        }
+        return groups
+    }
+
+    @ViewBuilder
+    private func entryRows(_ list: [KeyValueEntry], widths: Widths) -> some View {
+        ForEach(list) { entry in
+            row(entry, widths: widths, index: entries.firstIndex(where: { $0.id == entry.id }) ?? 0)
+            Divider()
+            if showsNewRow, session.insertionAnchorID == entry.id, let id = session.editingEntryID {
+                editingRow(id: id, widths: widths)
+                Divider()
+            }
+        }
+    }
+
+    private func groupBox(_ group: KeyValueGroup, widths: Widths) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(group.title)
+                .font(.subheadline.weight(.semibold))
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityIdentifier("key-value.group-title.\(group.title)")
+            Divider()
+            entryRows(group.entries, widths: widths)
+            if group.label == nil, showsUnanchoredNewRow, let id = session.editingEntryID {
+                editingRow(id: id, widths: widths)
+                Divider()
+            }
+        }
+        .overlay(Rectangle().stroke(Color(nsColor: .separatorColor), lineWidth: 1))
+        .padding(.vertical, 6)
+        .accessibilityIdentifier("key-value.group.\(group.title)")
     }
 
     private func header(widths: Widths) -> some View {
@@ -370,12 +427,12 @@ struct KeyValueTableView: View {
                         .accessibilityIdentifier("key-value.drop-indicator-bottom")
                 }
             }
-            .onDrag {
-                self.draggedEntryID = entry.id
-                return NSItemProvider(object: entry.id as NSString)
-            }
-            .onDrop(
-                of: [.plainText, .utf8PlainText, .text],
+            .modifier(RowReorderModifier(
+                isEnabled: layout.sort.allowsReordering,
+                onDrag: {
+                    self.draggedEntryID = entry.id
+                    return NSItemProvider(object: entry.id as NSString)
+                },
                 delegate: KeyValueRowDropDelegate(
                     targetEntry: entry,
                     entries: entries,
@@ -383,7 +440,7 @@ struct KeyValueTableView: View {
                     dropTarget: $dropTarget,
                     onMove: onMove
                 )
-            )
+            ))
             .id(entry.id)
         }
     }
@@ -1252,6 +1309,24 @@ private struct InlineTextEditor: NSViewRepresentable {
                 return true
             }
             return false
+        }
+    }
+}
+
+/// Row drag-reordering; switched off while Sort groups the rows by 標籤.
+private struct RowReorderModifier: ViewModifier {
+    let isEnabled: Bool
+    let onDrag: () -> NSItemProvider
+    let delegate: KeyValueRowDropDelegate
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content
+                .onDrag(onDrag)
+                .onDrop(of: [.plainText, .utf8PlainText, .text], delegate: delegate)
+        } else {
+            content.help(KeyValueSort.reorderDisabledHint)
         }
     }
 }

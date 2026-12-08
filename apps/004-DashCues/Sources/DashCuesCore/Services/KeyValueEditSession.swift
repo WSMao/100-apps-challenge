@@ -110,11 +110,19 @@ final class KeyValueEditSession: ObservableObject {
     }
 
     @discardableResult
-    func beginNew(cheatsheetID: String, applicationID: String, insertingAfter anchorID: String? = nil) -> String? {
-        let entry = KeyValueEntry(key: "", value: "")
+    func beginNew(
+        cheatsheetID: String,
+        applicationID: String,
+        insertingAfter anchorID: String? = nil,
+        initialLabels: [String] = []
+    ) -> String? {
+        let entry = KeyValueEntry(key: "", value: "", labels: initialLabels)
         guard !hasUnsavedChanges else {
             promptToLeave { [weak self] in
-                _ = self?.beginNew(cheatsheetID: cheatsheetID, applicationID: applicationID, insertingAfter: anchorID)
+                _ = self?.beginNew(
+                    cheatsheetID: cheatsheetID, applicationID: applicationID,
+                    insertingAfter: anchorID, initialLabels: initialLabels
+                )
             }
             return nil
         }
