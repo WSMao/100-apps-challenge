@@ -69,6 +69,7 @@ final class ShortcutStore: ObservableObject {
             cheatsheet.entries.compactMap { entry in
                 guard entry.key.localizedCaseInsensitiveContains(query)
                         || entry.value.localizedCaseInsensitiveContains(query)
+                        || entry.labels.contains(where: { $0.localizedCaseInsensitiveContains(query) })
                 else {
                     return nil
                 }
@@ -93,6 +94,7 @@ final class ShortcutStore: ObservableObject {
                 let matches = cheatsheet.entries.filter { entry in
                     entry.key.localizedCaseInsensitiveContains(trimmed)
                         || entry.value.localizedCaseInsensitiveContains(trimmed)
+                        || entry.labels.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
                 }
                 if !matches.isEmpty {
                     sections.append(
