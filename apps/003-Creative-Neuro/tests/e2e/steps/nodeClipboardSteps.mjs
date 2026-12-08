@@ -21,14 +21,23 @@ const moveTo = (pageSend, x, y) =>
 
 const readClip = (pageSend) => evalExpr(pageSend, 'navigator.clipboard.readText()');
 const writeClip = (pageSend, text) => evalExpr(pageSend, `navigator.clipboard.writeText(${JSON.stringify(text)})`);
+const CUSTOM_MIME = 'web application/x-creative-neuro-nodes+json';
+/** The node payload of the system clipboard: its custom format (the readable text/plain is never JSON). */
 const readPayload = async (pageSend) => {
-  const text = await readClip(pageSend);
+  const text = await evalExpr(
+    pageSend,
+    `(async () => { const items = await navigator.clipboard.read();
+      for (const it of items) if (it.types.includes(${JSON.stringify(CUSTOM_MIME)})) return await (await it.getType(${JSON.stringify(CUSTOM_MIME)})).text();
+      return null; })()`
+  );
   try {
     return JSON.parse(text);
   } catch {
     return null;
   }
 };
+const clipTypes = (pageSend) =>
+  evalExpr(pageSend, `navigator.clipboard.read().then((items) => items.flatMap((i) => i.types))`);
 
 const rect = (pageSend, selector) =>
   evalExpr(
@@ -44,8 +53,8 @@ const pageState = (pageSend) =>
   evalExpr(
     pageSend,
     `(() => { const s = ${STORE}.getState(); const p = s.pages[s.activePageId];
-      return { nodes: p.nodeIds.map((id) => s.nodes[id]).filter(Boolean).map((n) => ({ id: n.id, type: n.type, label: n.data.label ?? n.data.title ?? '', parentId: n.parentId ?? null })),
-        edges: p.edgeIds.map((id) => s.edges[id]).filter(Boolean).map((e) => ({ id: e.id, source: e.source, target: e.target, arrowEnd: e.data?.arrowEnd ?? null, edgeKind: e.data?.edgeKind ?? null })),
+      return { nodes: p.nodeIds.map((id) => s.nodes[id]).filter(Boolean).map((n) => ({ id: n.id, type: n.type, label: n.data.label ?? n.data.title ?? '', parentId: n.parentId ?? null, x: n.position.x, y: n.position.y, src: n.data.src ?? null })),
+        edges: p.edgeIds.map((id) => s.edges[id]).filter(Boolean).map((e) => ({ id: e.id, source: e.source, target: e.target, arrowEnd: e.data?.arrowEnd ?? null, sourceHandle: e.sourceHandle ?? null, targetHandle: e.targetHandle ?? null, edgeKind: e.data?.edgeKind ?? null })),
         selected: s.selectedNodeIds, editing: s.editingNodeId }; })()`
   );
 
@@ -85,6 +94,13 @@ const emptyPoint = (pageSend) =>
   evalExpr(
     pageSend,
     `(() => { const r = document.querySelector('.react-flow').getBoundingClientRect();
+      const boxes = [...document.querySelectorAll('.react-flow__node')].map((n) => n.getBoundingClientRect());
+      const free = (x, y) => !boxes.some((b) => x >= b.left - 12 && x <= b.right + 12 && y >= b.top - 12 && y <= b.bottom + 12);
+      // Hover decides the paste target, so the point must clear every object, embedded MindMap and Diagram too
+      for (const fy of [0.82, 0.9, 0.72, 0.6]) for (const fx of [0.25, 0.4, 0.55, 0.7, 0.85, 0.1]) {
+        const x = Math.round(r.left + r.width * fx), y = Math.round(r.top + r.height * fy);
+        if (free(x, y)) return { x, y };
+      }
       return { x: Math.round(r.left + r.width * 0.25), y: Math.round(r.top + r.height * 0.82) }; })()`
   );
 
@@ -107,6 +123,8 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   const payload = await readPayload(pageSend);
   assert(payload?.kind === 'creative-neuro/nodes' && payload.version === 1, 'Page: ⌘C writes the versioned payload to the system clipboard', payload && { kind: payload.kind });
   assert(payload.nodes.length === 1 && payload.nodes[0].data.label === 'Alpha', 'Page: the payload carries the selected object', payload.nodes);
+  assert((await readClip(pageSend)) === 'Alpha', 'Page: text/plain of the real system clipboard is the readable node text, not JSON', await readClip(pageSend));
+  assert((await clipTypes(pageSend)).includes(CUSTOM_MIME), 'Page: the real Chrome clipboard carries the custom web format', await clipTypes(pageSend));
 
   const P1 = await emptyPoint(pageSend);
   await moveTo(pageSend, P1.x, P1.y);
@@ -246,6 +264,29 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   await press(pageSend, 'v');
   assert((await pageState(pageSend)).nodes.length === before, 'Page: foreign clipboard text is ignored by ⌘V');
 
+  // --- a selected Shape + ⌘V: node payload => a NEW node, the Shape's text untouched; external text leaves it alone ---
+  const alphaSel = await pageNodeRect(pageSend, ids.a);
+  await clickAt(pageSend, alphaSel.x, alphaSel.y);
+  await sleep(200);
+  await press(pageSend, 'c');
+  const betaSel = await pageNodeRect(pageSend, ids.b);
+  await clickAt(pageSend, betaSel.x, betaSel.y);
+  await sleep(200);
+  const labelOf = (state, id) => state.nodes.find((n) => n.id === id)?.label;
+  const preShape = await pageState(pageSend);
+  assert(preShape.selected.join() === ids.b && preShape.editing === null, 'Page: a real click selects Beta without editing it', preShape.selected);
+  await press(pageSend, 'v');
+  st = await pageState(pageSend);
+  assert(st.nodes.length === preShape.nodes.length + 1 && st.nodes.find((n) => n.id === st.selected[0])?.label === 'Alpha', 'Page: ⌘V with a Shape selected pastes the node payload as a NEW node', { before: preShape.nodes.length, after: st.nodes.length });
+  assert(labelOf(st, ids.b) === 'Beta', 'Page: the selected Shape keeps its own text', labelOf(st, ids.b));
+  await press(pageSend, 'z');
+  await clickAt(pageSend, betaSel.x, betaSel.y);
+  await sleep(200);
+  await writeClip(pageSend, 'external plain text');
+  await press(pageSend, 'v');
+  st = await pageState(pageSend);
+  assert(st.nodes.length === preShape.nodes.length && labelOf(st, ids.b) === 'Beta', 'Page: external plain text with a Shape selected adds no node and does not alter the Shape', { n: st.nodes.length, label: labelOf(st, ids.b) });
+
   // --- typing is never intercepted ---
   await writeClip(pageSend, JSON.stringify(framed));
   const alpha3 = await pageNodeRect(pageSend, ids.a);
@@ -378,6 +419,20 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   await press(pageSend, 'c'); // the Page owns the keyboard (no inner Diagram selection)
   const mixed = await readPayload(pageSend);
   assert(mixed?.nodes?.length === 2, 'Page: ⌘C copies a Shape and a Page card', mixed && mixed.nodes.map((n) => n.type));
+  // Hover first: nothing selected inside the embedded Diagram, the Page selection is elsewhere, but the mouse is over the Diagram
+  const dHoverBefore = await readDiagram(pageSend, diagId);
+  const pageHoverBefore = await pageState(pageSend);
+  const dph = await worldToClient(pageSend, 640, 480);
+  await moveTo(pageSend, dph.x, dph.y);
+  await sleep(100);
+  await press(pageSend, 'v');
+  d = await readDiagram(pageSend, diagId);
+  const pageHoverAfter = await pageState(pageSend);
+  assert(d.nodes.length === dHoverBefore.nodes.length + 1, 'Diagram (hover): ⌘V with the mouse over an embedded Diagram pastes INTO it', { before: dHoverBefore.nodes.length, after: d.nodes.length });
+  assert(pageHoverAfter.nodes.length === pageHoverBefore.nodes.length, 'Diagram (hover): the Page itself received nothing', { before: pageHoverBefore.nodes.length, after: pageHoverAfter.nodes.length });
+  await press(pageSend, 'z');
+  d = await readDiagram(pageSend, diagId);
+  assert(d.nodes.length === dHoverBefore.nodes.length, 'Diagram (hover): ONE ⌘Z removes the hover paste', d.nodes.length);
   const faRect3 = await rect(pageSend, "[data-testid='diagram-inner-node-fa']");
   await clickAt(pageSend, faRect3.x, faRect3.y);
   await sleep(250);
@@ -401,7 +456,8 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   await evalExpr(pageSend, `${STORE}.getState().setActiveDiagramSelection(null); ${STORE}.getState().setSelectedNodes([])`);
   await sleep(200);
   const pBefore = await pageState(pageSend);
-  await moveTo(pageSend, P1.x, P1.y);
+  const pDiagToPage = await emptyPoint(pageSend);
+  await moveTo(pageSend, pDiagToPage.x, pDiagToPage.y);
   await press(pageSend, 'v');
   st = await pageState(pageSend);
   assert(st.nodes.length === pBefore.nodes.length + 1 && st.nodes.find((n) => n.id === st.selected[0])?.label === 'FromPage', 'Diagram -> Page: the inner object is pasted onto the Page', st.nodes.length);
@@ -505,7 +561,7 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
     evalExpr(
       pageSend,
       `(() => { const d = ${STORE}.getState().nodes[${JSON.stringify(mm.mmId)}].data.mindmap;
-        return { nodes: d.nodes.map((n) => ({ id: n.id, label: n.data.label, floating: Boolean(n.data.isFloating), root: Boolean(n.data.isMindMapRoot), main: Boolean(n.data.isMainRoot) })),
+        return { nodes: d.nodes.map((n) => ({ id: n.id, type: n.type, src: n.data.src ?? null, x: n.position.x, y: n.position.y, label: n.data.label, floating: Boolean(n.data.isFloating), root: Boolean(n.data.isMindMapRoot), main: Boolean(n.data.isMainRoot) })),
           edges: d.edges.map((e) => ({ id: e.id, source: e.source, target: e.target, kind: e.data?.edgeKind ?? 'branch' })) }; })()`
     );
   const mmBase = await mmDoc();
@@ -559,7 +615,81 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   assert(mp2.nodes.length === mp.nodes.length + 2 && mp2.edges.length === mp.edges.length + 1, 'MindMap -> Page: the subtree is pasted as generic objects with one Connector', { nodes: mp2.nodes.length - mp.nodes.length, edges: mp2.edges.length - mp.edges.length });
   const newEdge = mp2.edges.find((e) => !mp.edges.some((o) => o.id === e.id));
   assert(newEdge.arrowEnd === true && newEdge.edgeKind === null, 'MindMap -> Page: the parent -> child Branch becomes a directed Connector', newEdge);
+  assert(newEdge.sourceHandle === 'right' && newEdge.targetHandle === 'left', 'MindMap -> Page: a Left-to-Right Branch leaves its parent on the right and enters the child on the left', { sourceHandle: newEdge.sourceHandle, targetHandle: newEdge.targetHandle });
+  const pastedPair = mp2.nodes.filter((n) => !mp.nodes.some((o) => o.id === n.id));
+  const pRoot = pastedPair.find((n) => n.id === newEdge.source);
+  const pKid = pastedPair.find((n) => n.id === newEdge.target);
+  const mmFinal = await evalExpr(pageSend, `${STORE}.getState().nodes[${JSON.stringify(mm.mmId)}].data.mindmap.nodes.map((n) => ({ id: n.id, x: n.position.x, y: n.position.y }))`);
+  const mmC1 = mmFinal.find((n) => n.id === mm.c1);
+  const mmG1 = mmFinal.find((n) => n.id === mm.g1);
+  assert(Math.abs((pKid.x - pRoot.x) - (mmG1.x - mmC1.x)) < 0.5 && Math.abs((pKid.y - pRoot.y) - (mmG1.y - mmC1.y)) < 0.5, 'MindMap -> Page: the pasted nodes keep the MindMap layout offsets', { page: { dx: pKid.x - pRoot.x, dy: pKid.y - pRoot.y }, mindmap: { dx: mmG1.x - mmC1.x, dy: mmG1.y - mmC1.y } });
   await shot(pageSend, screenshotsDir, '54_mindmap_to_page.png');
+  await press(pageSend, 'z');
+
+  // ---- hover first: Page Shape / Page Image -> the MindMap under the mouse (nothing selected inside it) ----
+  const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const extras = await evalExpr(
+    pageSend,
+    `(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const s = ${STORE}.getState();
+      const shape = s.addNode({ type: 'shape', position: { x: 960, y: 100 }, width: 140, height: 60, data: { label: 'PageShape' } });
+      const img = ${STORE}.getState().addNode({ type: 'image', position: { x: 960, y: 200 }, width: 200, height: 150, data: { label: 'pixel.png', src: ${JSON.stringify(PNG)}, objectFit: 'contain' } });
+      ${STORE}.getState().setActiveMindMapSelection(null); ${STORE}.getState().setSelectedNodes([]);
+      await sleep(500);
+      return { shape, img };
+    })()`
+  );
+  await sleep(300);
+  const shapeRect = await pageNodeRect(pageSend, extras.shape);
+  assert(shapeRect, 'Page Shape fixture renders next to the MindMap');
+  await clickAt(pageSend, shapeRect.x, shapeRect.y);
+  await sleep(250);
+  await press(pageSend, 'c');
+  const pageBeforeHover = await pageState(pageSend);
+  const mmBeforeHover = await mmDoc();
+  const mmArea = await rect(pageSend, `[data-testid='mindmap-container-${mm.mmId}'], [data-mindmap-viewport="true"]`);
+  const hoverPoint = { x: Math.round(mmArea.left + mmArea.width * 0.55), y: Math.round(mmArea.top + mmArea.height * 0.86) };
+  await moveTo(pageSend, hoverPoint.x, hoverPoint.y);
+  await sleep(100);
+  await press(pageSend, 'v');
+  md = await mmDoc();
+  const hoverPasted = md.nodes.find((n) => !mmBeforeHover.nodes.some((o) => o.id === n.id));
+  assert(md.nodes.length === mmBeforeHover.nodes.length + 1 && hoverPasted?.label === 'PageShape' && hoverPasted.floating, 'MindMap (hover): ⌘V with the mouse over an embedded MindMap (nothing selected inside) pastes a Floating node INTO it', md.nodes.length - mmBeforeHover.nodes.length);
+  assert((await pageState(pageSend)).nodes.length === pageBeforeHover.nodes.length, 'MindMap (hover): the Page itself received nothing', (await pageState(pageSend)).nodes.length);
+  await press(pageSend, 'z');
+
+  // Page Image -> MindMap
+  const imgRect = await pageNodeRect(pageSend, extras.img);
+  await clickAt(pageSend, imgRect.x, imgRect.y);
+  await sleep(250);
+  await press(pageSend, 'c');
+  await moveTo(pageSend, hoverPoint.x, hoverPoint.y);
+  await sleep(100);
+  await press(pageSend, 'v');
+  await sleep(300);
+  md = await mmDoc();
+  const mmImage = md.nodes.find((n) => n.type === 'image');
+  assert(mmImage && mmImage.src === PNG, 'Page Image -> MindMap: the Image is pasted into the MindMap with its source', mmImage);
+  const mmImageDom = await evalExpr(pageSend, `document.querySelector("[data-testid='mindmap-inner-node-${mmImage?.id}'] img")?.getAttribute('src') ?? null`);
+  assert(mmImageDom === PNG, 'Page Image -> MindMap: the pasted Image renders its <img> inside the MindMap', mmImageDom && mmImageDom.slice(0, 30));
+  await shot(pageSend, screenshotsDir, '54_page_image_to_mindmap.png');
+
+  // MindMap Image -> Page
+  const mmImageRect = await rect(pageSend, `[data-testid='mindmap-inner-node-${mmImage.id}']`);
+  await clickAt(pageSend, mmImageRect.x, mmImageRect.y);
+  await sleep(250);
+  await press(pageSend, 'c');
+  const freshImgRect = await pageNodeRect(pageSend, extras.img);
+  const pagePoint = { x: freshImgRect.x, y: freshImgRect.bottom + 90 };
+  const pageBeforeImg = await pageState(pageSend);
+  await evalExpr(pageSend, `${STORE}.getState().setActiveMindMapSelection(null); ${STORE}.getState().setSelectedNodes([])`);
+  await moveTo(pageSend, pagePoint.x, pagePoint.y);
+  await sleep(100);
+  await press(pageSend, 'v');
+  st = await pageState(pageSend);
+  const pastedImg = st.nodes.find((n) => !pageBeforeImg.nodes.some((o) => o.id === n.id));
+  assert(st.nodes.length === pageBeforeImg.nodes.length + 1 && pastedImg?.type === 'image' && pastedImg.src === PNG, 'MindMap Image -> Page: the Image is pasted onto the Page with its source', pastedImg);
   console.log('  ✓ MindMap: ⌘C includes descendants, ⌘V as child of the selected node / Floating via menu, single-step Undo, MindMap -> Page conversion');
   await pageSend('Emulation.setFocusEmulationEnabled', { enabled: false });
 }

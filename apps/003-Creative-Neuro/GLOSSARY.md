@@ -30,7 +30,7 @@ Canvas Object、Logical Group 或 Connector 的視覺外觀屬性，包含背景
 _Avoid_: Link, Wire, Arrow
 
 **Node Clipboard**:
-`⌘C` / `⌘X` / `⌘V` / `⌘D` 與右鍵選單 Copy / Cut / Paste / Duplicate 所使用的節點複製貼上機制，經系統剪貼簿（`navigator.clipboard`）傳遞帶有版本標記（`creative-neuro/nodes`）的 JSON，並以此標記辨識是否為本 App 的資料（其他文字一律忽略）。複製 `Frame` 時其後代一併帶上，`Connector` 只在兩端都被複製時才帶上；貼在滑鼠位置（滑鼠不在畫布上則貼在目前視窗中心），落在展開 `Frame` 內即成為其子物件；`Page` 與 `Diagram`（`Editing` 與 `Focus`）可互貼，僅貼雙方都支援的類型並提示被略過者；`MindMap` 複製一律含所有子孫，貼上時有選中節點則成為其子節點，否則為 `Floating Node`。一次貼上或剪下為單一 Undo 步驟，文字編輯中不攔截。
+`⌘C` / `⌘X` / `⌘V` / `⌘D` 與右鍵選單 Copy / Cut / Paste / Duplicate 所使用的節點複製貼上機制，經系統剪貼簿（`navigator.clipboard`）以多格式傳遞：`text/plain` 為人類可讀的節點文字（多個節點以換行分隔，貼到外部程式或輸入框不會出現 JSON）、節點資料為帶有版本標記（`creative-neuro/nodes`）的自訂格式 `web application/x-creative-neuro-nodes+json`（瀏覽器不支援自訂格式時改以 `text/html` 的 `data-creative-neuro-nodes` 屬性承載）；讀取時優先取自訂格式，其次 `text/html`，再其次相容舊版「JSON 放在 `text/plain`」，皆無則視為外部文字並忽略（系統剪貼簿拒絕讀取時才退回 App 內的最近一次複製）。選中 `Shape`／`Text` 時貼上節點資料會貼成新節點，不改動該 `Shape` 的文字。貼上目標以滑鼠所在的可編輯 `MindMap`／`Diagram` 區域優先（`MindMap` 內沒選節點時貼成 `Floating Node`），其次內部選取，最後才是 `Page`。`MindMap` 貼到 `Page` 時保留排版後的相對位置，`Branch` 轉成的 `Connector` 依父節點排列方向記錄出口邊；`Page` 的 `Image` 與 `MindMap` 的 `Image` 可互貼。複製 `Frame` 時其後代一併帶上，`Connector` 只在兩端都被複製時才帶上；貼在滑鼠位置（滑鼠不在畫布上則貼在目前視窗中心），落在展開 `Frame` 內即成為其子物件；`Page` 與 `Diagram`（`Editing` 與 `Focus`）可互貼，僅貼雙方都支援的類型並提示被略過者；`MindMap` 複製一律含所有子孫，貼上時有選中節點則成為其子節點，否則為 `Floating Node`。一次貼上或剪下為單一 Undo 步驟，文字編輯中不攔截。
 _Avoid_: Page Clipboard（整頁複製貼上走另一個標記 `creative-neuro/page`，與本機制互不辨識）
 
 **Floating Action Bar**:
