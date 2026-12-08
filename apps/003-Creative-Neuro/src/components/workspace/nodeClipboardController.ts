@@ -30,6 +30,8 @@ import {
 } from '../../utils/nodeClipboard.ts';
 import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboardSurfaces.ts';
 import { scopesUnderPointer } from '../../utils/clipboardSurfaces.ts';
+import { buildExternalImageClip, buildExternalTextClip } from '../../utils/externalPaste.ts';
+import { importImageFile, type ImportedImageFile } from '../../utils/imageImport.ts';
 import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
 import {
@@ -306,9 +308,48 @@ function pasteAt(
   return Boolean(outcome);
 }
 
-/** Reads the system clipboard and pastes this App's payload at the pointer; anything else is ignored. */
+/** True when a Text / Shape is selected on this Page / Diagram canvas (foreign text must not touch it). */
+function textHolderSelected(state: StoreState, target: ClipTarget): boolean {
+  const { scope, selectedIds } = target;
+  if (scope.kind !== 'page' && scope.kind !== 'diagram') return false;
+  const nodes =
+    scope.kind === 'page'
+      ? selectedIds.map((id) => state.nodes[id])
+      : (resolveDiagramByPath(state.nodes, scope.path)?.doc.nodes ?? []).filter((n) => selectedIds.includes(n.id));
+  return nodes.some((n) => n?.type === 'text' || n?.type === 'shape');
+}
+
+/**
+ * What a paste carries, in priority order: this App's own payload, then an external image, then external
+ * plain text (ignored while a Text / Shape is selected, so inline editing semantics stay as they were).
+ */
+async function clipFromClipboard(target: ClipTarget): Promise<NodeClipboardPayload | null> {
+  const bundle = await readClipboardBundle();
+  const own = parseNodeClipBundle(bundle);
+  if (own) return own;
+  if (bundle?.image) {
+    const imported = await importPastedImage(bundle.image);
+    if (imported) return buildExternalImageClip(imported);
+  }
+  if (bundle?.text && !textHolderSelected(useProjectStore.getState(), target)) {
+    return buildExternalTextClip(bundle.text);
+  }
+  return null;
+}
+
+async function importPastedImage(blob: Blob): Promise<ImportedImageFile | null> {
+  try {
+    const ext = (blob.type.split('/')[1] || 'png').split('+')[0];
+    const file = new File([blob], `Pasted image.${ext}`, { type: blob.type || 'image/png' });
+    return await importImageFile(file, useProjectStore.getState().project.id);
+  } catch {
+    return null;
+  }
+}
+
+/** Reads the system clipboard and pastes it at the pointer: own nodes, else an external image, else text. */
 async function paste(target: ClipTarget, pointer: Point | null): Promise<boolean> {
-  const clip = parseNodeClipBundle(await readClipboardBundle());
+  const clip = await clipFromClipboard(target);
   if (!clip) return false;
   const anchor = resolveClipboardAnchor(clipboardSurfaceKey(target.scope), pointer) ?? DEFAULT_PASTE_ANCHOR;
   return pasteAt(target, clip, anchor);

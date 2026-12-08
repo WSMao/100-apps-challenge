@@ -36,6 +36,8 @@ async function readBrowserClipboard(): Promise<Partial<ClipboardBundle>> {
     const has = (type: string) => item.types.includes(type);
     if (has(NODE_CLIPBOARD_CUSTOM_MIME)) out.custom = await (await item.getType(NODE_CLIPBOARD_CUSTOM_MIME)).text();
     if (has('text/html')) out.html = await (await item.getType('text/html')).text();
+    const imageType = item.types.find((t) => t.startsWith('image/'));
+    if (imageType && !out.image) out.image = await item.getType(imageType);
     if (has('text/plain')) out.text = await (await item.getType('text/plain')).text();
   }
   return out;

@@ -87,6 +87,7 @@ export default defineConfig({
       'tests/nodeClipboardStore.test.ts',
       'tests/nodeClipboardFormats.test.ts',
       'tests/nodeClipboardFollowups.test.ts',
+      'tests/externalPaste.test.ts',
     ],
   },
 });
