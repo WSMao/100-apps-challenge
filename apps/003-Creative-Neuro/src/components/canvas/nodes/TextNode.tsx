@@ -23,6 +23,7 @@ import {
   navigateSelectionDirectionally,
   nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
+import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
 
 export function TextNode({ id, data: rawData, selected, width, height }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
@@ -214,6 +215,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
           onKeyDown={(e) => {
             e.stopPropagation();
             if (e.nativeEvent.isComposing) return;
+
+            // Node copy / paste (#99): this focused input stops propagation, so route ⌘C/X/V/D here (never while typing)
+            if (!isEditing && handleClipboardKey(useProjectStore.getState(), e)) return;
 
             // Space key when single selected: append space
             if (e.key === ' ' && !isEditing) {

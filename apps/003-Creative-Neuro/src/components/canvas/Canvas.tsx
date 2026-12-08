@@ -138,6 +138,7 @@ const DraggableMultiSelectionBars: React.FC<{
 };
 import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
 import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
+import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
 
 // Stable top-level module constants to prevent React Flow StoreUpdater infinite re-renders
 const SNAP_GRID: [number, number] = [16, 16];
@@ -238,6 +239,16 @@ export function CanvasContent() {
   } = useReactFlow();
 
   const lastDoubleClickSpawnRef = useRef<number>(0);
+
+  // Node copy / paste (#99): lets paste turn the mouse position into Page flow coordinates
+  useEffect(
+    () =>
+      registerClipboardSurface('page', {
+        element: () => canvasContainerRef.current,
+        toWorld: (x, y) => screenToFlowPosition({ x, y }),
+      }),
+    [screenToFlowPosition]
+  );
   const canvasContainerRef = useRef<HTMLDivElement>(null);
   const isMetaPressedRef = useRef(false);
   const isShiftPressedRef = useRef(false);

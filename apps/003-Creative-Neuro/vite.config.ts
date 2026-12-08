@@ -83,6 +83,10 @@ export default defineConfig({
       'tests/diagramParity3*.test.ts',
       'tests/fabClearance.test.ts',
       'tests/diagramFrameDirection.test.ts',
+      'tests/nodeClipboard.test.ts',
+      'tests/nodeClipboardStore.test.ts',
+      'tests/nodeClipboardFormats.test.ts',
+      'tests/nodeClipboardFollowups.test.ts',
     ],
   },
 });

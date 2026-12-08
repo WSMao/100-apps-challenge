@@ -19,7 +19,7 @@ import {
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { computeResizedBounds, type ResizeDirection } from '../src/components/canvas/nodes/ResizeHandles.tsx';
 import { quickAddDirectionalNode } from '../src/components/canvas/nodes/ShapeNode.tsx';
-import { importImageFileAsNode, importImageUrlAsNode } from '../src/utils/imageImport.ts';
+import { importImageFile, importImageFileAsNode, importImageUrlAsNode, resolveImageSource } from '../src/utils/imageImport.ts';
 
 // 1x1 transparent PNG bytes
 const SAMPLE_PNG_BASE64 =
@@ -475,5 +475,35 @@ describe('Ticket #44 — Slice 3: Universal 8-Direction Resize & Image Import + 
     expect(edge.target).toBe(res!.nodeId);
     expect(edge.sourceHandle).toBe('right');
     expect(edge.targetHandle).toBe('left');
+  });
+});
+
+describe('#99 follow-up: one shared image source / file-import implementation', () => {
+  let testDb: CreativeNeuroDB;
+  beforeEach(() => {
+    testDb = new CreativeNeuroDB();
+  });
+
+  it('importImageFile stores the file as an asset and reports what a node needs', async () => {
+    const { blob } = dataUrlToBlob(SAMPLE_PNG_DATA_URL);
+    const file = new File([blob], 'shared.png', { type: 'image/png' });
+    const imported = await importImageFile(file, 'proj-1', testDb);
+    expect(imported.fileName).toBe('shared.png');
+    expect(imported.label).toBe('shared.png');
+    expect(imported.naturalWidth).toBeGreaterThan(0);
+    const stored = await getAsset(imported.assetId, testDb);
+    expect(stored?.projectId).toBe('proj-1');
+    expect(stored?.fileName).toBe('shared.png');
+  });
+
+  it('resolveImageSource resolves an asset id, falls back to src, and is null for nothing', async () => {
+    const { blob } = dataUrlToBlob(SAMPLE_PNG_DATA_URL);
+    const imported = await importImageFile(new File([blob], 'r.png', { type: 'image/png' }), 'proj-1', testDb);
+    expect(await resolveImageSource({ assetId: imported.assetId }, testDb)).toBeTruthy();
+    expect(await resolveImageSource({ assetId: 'missing-asset', src: 'https://example.com/x.png' }, testDb)).toBe(
+      'https://example.com/x.png'
+    );
+    expect(await resolveImageSource({ src: 'https://example.com/y.png' }, testDb)).toBe('https://example.com/y.png');
+    expect(await resolveImageSource({}, testDb)).toBeNull();
   });
 });

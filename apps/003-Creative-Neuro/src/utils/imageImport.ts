@@ -113,21 +113,51 @@ function fitWithinMaxDimension(
   };
 }
 
-export async function importImageFileAsNode(
-  file: File,
-  position: Point,
-  store: Pick<ProjectStore, 'project' | 'addNode' | 'setSelectedNodes'>,
+/**
+ * The displayable URL of an Image object's data, for Page and MindMap Images alike: the stored asset when
+ * `assetId` resolves, otherwise `src` (an external URL), otherwise `null`.
+ */
+export async function resolveImageSource(
+  data: { assetId?: string; src?: string },
   database: CreativeNeuroDB = db
-): Promise<{ nodeId: string; assetId: string }> {
-  const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const { width: naturalWidth, height: naturalHeight } =
-    await measureImageBlobDimensions(file);
-  const { width, height } = fitWithinMaxDimension(naturalWidth, naturalHeight);
+): Promise<string | null> {
+  if (data.assetId) {
+    try {
+      const url = await resolveAssetPreviewUrl(data.assetId, database);
+      if (url) return url;
+    } catch {
+      // an unreadable asset falls through to `src`
+    }
+  }
+  return data.src || null;
+}
 
+export interface ImportedImageFile {
+  assetId: string;
+  fileName: string;
+  /** The Image object's label: the file name, `Image` when the file has none. */
+  label: string;
+  naturalWidth: number;
+  naturalHeight: number;
+  /** Object URL already cached for the asset (null where object URLs do not exist). */
+  previewUrl: string | null;
+}
+
+/**
+ * Stores an image File as an asset of `projectId` and caches its preview URL. The one implementation behind
+ * every upload (Page Image, MindMap Image, drop / toolbar import); each caller decides how to size its object.
+ */
+export async function importImageFile(
+  file: File,
+  projectId: string,
+  database: CreativeNeuroDB = db
+): Promise<ImportedImageFile> {
+  const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const { width: naturalWidth, height: naturalHeight } = await measureImageBlobDimensions(file);
   await saveAsset(
     {
       id: assetId,
-      projectId: store.project.id,
+      projectId,
       mimeType: file.type || 'image/png',
       blob: file,
       fileName: file.name,
@@ -137,10 +167,22 @@ export async function importImageFileAsNode(
     },
     database
   );
-
+  let previewUrl: string | null = null;
   if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-    cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
+    previewUrl = URL.createObjectURL(file);
+    cacheAssetPreviewUrl(assetId, previewUrl);
   }
+  return { assetId, fileName: file.name, label: file.name || 'Image', naturalWidth, naturalHeight, previewUrl };
+}
+
+export async function importImageFileAsNode(
+  file: File,
+  position: Point,
+  store: Pick<ProjectStore, 'project' | 'addNode' | 'setSelectedNodes'>,
+  database: CreativeNeuroDB = db
+): Promise<{ nodeId: string; assetId: string }> {
+  const { assetId, label, naturalWidth, naturalHeight } = await importImageFile(file, store.project.id, database);
+  const { width, height } = fitWithinMaxDimension(naturalWidth, naturalHeight);
 
   const nodeId = store.addNode({
     type: 'image',
@@ -149,7 +191,7 @@ export async function importImageFileAsNode(
     height,
     locked: false,
     data: {
-      label: file.name || 'Image',
+      label,
       assetId,
       fileName: file.name,
       naturalWidth,

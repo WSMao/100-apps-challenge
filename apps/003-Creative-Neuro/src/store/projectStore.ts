@@ -27,6 +27,7 @@ import {
   createProjectStorageSlice,
   createMindMapSlice,
   createDiagramSlice,
+  createNodeClipboardSlice,
   findOptimalHandlePair,
 } from './slices/index.ts';
 import type {
@@ -72,6 +73,7 @@ export const useProjectStore: BoundProjectStore = create<ProjectStore>()(
       ...createProjectStorageSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
       ...createMindMapSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
       ...createDiagramSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
+      ...createNodeClipboardSlice(set as unknown as StoreSet, get as unknown as StoreGet),
     })),
     createHistoryConfig(() => (useProjectStore as any)?.getState?.())
   )

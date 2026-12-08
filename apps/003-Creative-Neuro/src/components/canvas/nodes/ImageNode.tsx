@@ -15,11 +15,9 @@ import { Image as ImageIcon, Upload, Link2, Plus } from 'lucide-react';
 import type { NeuroNode } from '../../../types/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
 import type { PlacementDirection } from '../../../engine/index.ts';
-import { saveAsset } from '../../../db/index.ts';
 import {
-  resolveAssetPreviewUrl,
-  cacheAssetPreviewUrl,
-  measureImageBlobDimensions,
+  resolveImageSource,
+  importImageFile,
   isImageFile,
   isImageUrlCandidate,
 } from '../../../utils/imageImport.ts';
@@ -59,13 +57,11 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
     setLoadError(false);
 
     if (data?.assetId) {
-      void resolveAssetPreviewUrl(data.assetId).then((url) => {
-        if (!cancelled) {
-          setResolvedUrl(url || data?.src || null);
-        }
+      void resolveImageSource(data).then((url) => {
+        if (!cancelled) setResolvedUrl(url);
       });
     } else {
-      setResolvedUrl(data?.src || null);
+      setResolvedUrl(data?.src || null); // no asset: synchronous, avoids an empty first paint
     }
 
     return () => {
@@ -83,30 +79,15 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
 
   const handleFileUpload = async (file: File) => {
     if (!isImageFile(file)) return;
-    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const dims = await measureImageBlobDimensions(file);
-    await saveAsset({
-      id: assetId,
-      projectId,
-      mimeType: file.type || 'image/png',
-      blob: file,
-      fileName: file.name,
-      width: dims.width,
-      height: dims.height,
-      createdAt: Date.now(),
-    });
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      const objUrl = URL.createObjectURL(file);
-      cacheAssetPreviewUrl(assetId, objUrl);
-      setResolvedUrl(objUrl);
-    }
+    const imported = await importImageFile(file, projectId);
+    if (imported.previewUrl) setResolvedUrl(imported.previewUrl);
     updateNodeData(id, {
-      assetId,
+      assetId: imported.assetId,
       src: undefined,
-      fileName: file.name,
-      label: file.name,
-      naturalWidth: dims.width,
-      naturalHeight: dims.height,
+      fileName: imported.fileName,
+      label: imported.label,
+      naturalWidth: imported.naturalWidth,
+      naturalHeight: imported.naturalHeight,
     });
   };
 

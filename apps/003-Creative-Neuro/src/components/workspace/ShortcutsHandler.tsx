@@ -8,6 +8,7 @@
  * - `Alt/Option + ArrowUp/Down/Left/Right`: Spawn connected node in the specified direction
  * - `Cmd/Ctrl + Z`: Undo via Zundo temporal store
  * - `Cmd/Ctrl + Shift + Z` or `Cmd/Ctrl + Y`: Redo via Zundo temporal store
+ * - `Cmd/Ctrl + C / X / V / D`: Copy / Cut / Paste / Duplicate nodes (#99, see nodeClipboardController.ts)
  * - `Delete` / `Backspace`: Delete selected nodes and edges (when not typing in inputs/CodeMirror)
  * - `Escape`: Exit focused diagram mode (`setFocusedDiagramId(null)`) or reset tool mode to `select`
  * - `V`, `R`, `T`, `C`, `P`, `F`, `D`: Quick tool mode switching
@@ -38,6 +39,7 @@ import {
   handleDiagramScopeKeyDown,
   resolveActiveDiagramScopePath,
 } from './diagramInteractionScope.ts';
+import { handleClipboardKey, recordPointerPosition } from './nodeClipboardController.ts';
 import {
   breakDiagramFocusEnterSequence,
   pressEscapeInDiagramFocus,
@@ -307,6 +309,19 @@ function isEditableTarget(target: EventTarget | null): boolean {
   return false;
 }
 
+/**
+ * Node copy / paste entry of the global key handler (#99), the one place that calls `handleClipboardKey`. It is
+ * also reached from the guards that keep Page-level shortcuts suppressed behind the legacy Diagram Focus modal,
+ * whose objects can still be copied / cut / pasted / duplicated. Never while typing.
+ */
+function handleClipboardShortcut(
+  state: ReturnType<typeof useProjectStore.getState>,
+  e: Parameters<typeof handleClipboardKey>[1] & { target?: EventTarget | null }
+): boolean {
+  if (isEditableTarget(e.target ?? null)) return false;
+  return handleClipboardKey(state, e);
+}
+
 function buildPageSpawnContext(): SpawnContext {
   const state = useProjectStore.getState();
   const activePage = state.pages[state.activePageId];
@@ -546,9 +561,9 @@ export function handleGlobalKeyDown(e: {
     }
   }
 
-  // Guard: nested MindMap Focus targets keep Page-level shortcuts suppressed
+  // Guard: nested MindMap Focus targets keep Page-level shortcuts suppressed (node copy / paste still works there)
   if (state.focusedNestedDiagramTarget) {
-    return false;
+    return handleClipboardShortcut(state, e);
   }
 
   // The Diagram scope (inner selection in Editing, or Focus Mode) owns keyboard input
@@ -557,7 +572,7 @@ export function handleGlobalKeyDown(e: {
 
   // Guard: legacy (non-document) focused Diagram: do not fire Page-level shortcuts behind it
   if (state.focusedDiagramId && !diagramScopePath) {
-    return false;
+    return handleClipboardShortcut(state, e);
   }
 
   // Guard: Do not intercept keys when user is typing in an input, textarea, or CodeMirror editor
@@ -598,6 +613,10 @@ export function handleGlobalKeyDown(e: {
       return true;
     }
   }
+
+  // Node copy / paste (#99): ⌘C / ⌘X / ⌘V / ⌘D in the scope that owns the keyboard (Page, Diagram, MindMap).
+  // Reached only after the text-editing guards above, so typing in inputs / CodeMirror is never intercepted.
+  if (handleClipboardShortcut(state, e)) return true;
 
   // Handle active MindMap inner shortcuts (Cmd+Arrow nudge, Tab, Enter, Space, Type-to-Edit, Arrow, Delete) before Page fallbacks (#64)
   const focusPath = state.focusedMindMapId
@@ -851,6 +870,7 @@ export const ShortcutsHandler: React.FC = () => {
 
     const handlePointerMove = (e: PointerEvent | MouseEvent) => {
       lastPointerPos = { x: e.clientX, y: e.clientY };
+      recordPointerPosition(e.clientX, e.clientY);
     };
     window.addEventListener('pointermove', handlePointerMove, { passive: true });
     window.addEventListener('mousemove', handlePointerMove, { passive: true });

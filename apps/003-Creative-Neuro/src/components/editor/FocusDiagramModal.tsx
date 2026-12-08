@@ -73,6 +73,8 @@ import type {
 } from '../../types/index.ts';
 import { MermaidEditor } from './MermaidEditor.tsx';
 import { DiagramDocumentFocusWorkspace } from '../diagram/DiagramDocumentFocusWorkspace.tsx';
+import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import { registerLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { DiagramMermaidPanel } from '../diagram/DiagramMermaidPanel.tsx';
 import ShapeNode from '../canvas/nodes/ShapeNode.tsx';
 import TextNode from '../canvas/nodes/TextNode.tsx';
@@ -898,6 +900,47 @@ export function FocusDiagramModal() {
     window.addEventListener('keydown', onMindMapKeyDown);
     return () => window.removeEventListener('keydown', onMindMapKeyDown);
   }, [activeFocusKey, isMindMapMode, addMindMapNode, ensureSubNodeVisible]);
+
+  // Node copy / paste (#99): this modal keeps its objects in component state, so it hands the controller an adapter
+  const isLocalCanvasFocus = Boolean(activeFocusKey && parentNode) && !isDocumentFocus && !isMindMapMode;
+  useEffect(() => {
+    if (!isLocalCanvasFocus) return;
+    const unregisterScope = registerLocalClipboardScope({
+      read: () => ({
+        // React Flow owns the rendered sizes; hand them over so a paste can be centred exactly
+        nodes: nodesRef.current.map((n) => ({
+          ...n,
+          measured: rfInstanceRef.current?.getNode(n.id)?.measured ?? n.measured,
+        })),
+        edges: edgesRef.current,
+        selectedIds: nodesRef.current.filter((n) => n.selected).map((n) => n.id),
+      }),
+      insert: (plan) => {
+        const grown = new Map(plan.updatedExisting.map((u) => [u.id, u]));
+        setNodes((nds) => [
+          ...nds.map((n) => {
+            const u = grown.get(n.id);
+            return { ...n, selected: false, ...(u ? { width: u.width, height: u.height } : {}) };
+          }),
+          ...plan.nodes.map((n) => ({ ...n, selected: plan.selectIds.includes(n.id) })),
+        ]);
+        setEdges((eds) => applyRoutingToEdges([...eds, ...plan.edges], edgeRouting, false, lineJump));
+      },
+      remove: (ids) => {
+        const gone = new Set(ids);
+        setNodes((nds) => nds.filter((n) => !gone.has(n.id)));
+        setEdges((eds) => eds.filter((e) => !gone.has(e.source) && !gone.has(e.target)));
+      },
+    });
+    const unregisterSurface = registerClipboardSurface('local', {
+      element: () => subCanvasContainerRef.current,
+      toWorld: (x, y) => rfInstanceRef.current?.screenToFlowPosition({ x, y }) ?? null,
+    });
+    return () => {
+      unregisterScope();
+      unregisterSurface();
+    };
+  }, [isLocalCanvasFocus, edgeRouting, lineJump]);
 
   if (!activeFocusKey || !parentNode) return null;
 

@@ -18,6 +18,12 @@ import {
 import { spawnChildNode, spawnSiblingNode } from '../workspace/ShortcutsHandler.tsx';
 import { spawnDiagramRelativeNode } from '../workspace/diagramInteractionScope.ts';
 import { buildDiagramNodeBarScope } from '../diagram/diagramBarScopes.ts';
+import {
+  CLIPBOARD_ACTIONS,
+  getClipboardAction,
+  runClipboardAction,
+  type ClipboardActionId,
+} from '../workspace/nodeClipboardController.ts';
 import { resolveDiagramByPath } from '../../engine/index.ts';
 import { SHAPE_OPTIONS, CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
 import { saveAsset } from '../../db/index.ts';
@@ -45,6 +51,10 @@ interface ContextMenuProps {
 }
 
 const EMPTY_IDS: string[] = [];
+
+/** Height (px) kept free below the menu's top edge so its last item stays inside the viewport. */
+const MENU_RESERVED_HEIGHT = 460;
+const PASTE_ACTION = getClipboardAction('paste');
 
 export function applyContextShapeSelection(shape: ShapeType, onClose: () => void): void {
   const store = useProjectStore.getState();
@@ -111,6 +121,19 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   });
   const selectionCount = diagramPath ? diagramSelectedIds.length : selectedNodeIds.length;
   const barScope = () => buildDiagramNodeBarScope(diagramPath!, diagramDoc!, diagramSelectedIds, 1);
+
+  /** Node copy / paste (#99): the menu addresses its own scope (Page or this Diagram) and the right-clicked node. */
+  const runMenuClipboardAction = (id: ClipboardActionId) => {
+    void runClipboardAction(id, {
+      scope: diagramPath ? { kind: 'diagram', path: diagramPath } : { kind: 'page' },
+      nodeId: targetNode?.id,
+      pointer: { x, y },
+    });
+    onClose();
+  };
+  const menuItemClass = `w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
+    themeMode === 'dark' ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+  }`;
 
   /** Page / Diagram-scoped node data patch. */
   const patchTargetData = (id: string, patch: Record<string, unknown>) => {
@@ -253,7 +276,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             ? 'bg-slate-900 border-slate-700 text-slate-100'
             : 'bg-white border-slate-200 text-slate-800 shadow-slate-300/40'
         }`}
-        style={{ left: Math.min(x, viewportW - 210), top: Math.min(y, viewportH - 320) }}
+        style={{ left: Math.min(x, viewportW - 210), top: Math.min(y, viewportH - MENU_RESERVED_HEIGHT) }}
         onClick={(e) => e.stopPropagation()}
       >
         {targetNode ? (
@@ -342,6 +365,21 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 </button>
               </>
             )}
+
+            <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+
+            {CLIPBOARD_ACTIONS.map((action) => (
+              <button
+                key={action.id}
+                type="button"
+                onClick={() => runMenuClipboardAction(action.id)}
+                data-testid={`context-${action.id}`}
+                className={menuItemClass}
+              >
+                <span>{action.label}</span>
+                <kbd className="ml-auto text-[10px] opacity-60">{action.shortcut}</kbd>
+              </button>
+            ))}
 
             <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
 
@@ -571,6 +609,16 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
               Canvas Actions
             </div>
+
+            <button
+              type="button"
+              onClick={() => runMenuClipboardAction('paste')}
+              data-testid="context-paste"
+              className={menuItemClass}
+            >
+              <span>{PASTE_ACTION.label}</span>
+              <kbd className="ml-auto text-[10px] opacity-60">{PASTE_ACTION.shortcut}</kbd>
+            </button>
 
             <button
               type="button"
