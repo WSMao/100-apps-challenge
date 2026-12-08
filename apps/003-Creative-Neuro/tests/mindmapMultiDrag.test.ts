@@ -5,7 +5,8 @@ import { createStandaloneMindMapPayload } from '../src/engine/index.ts';
 /**
  * #110: nodes selected together in a MindMap move together on drag.
  * Group semantics: Auto Layout OFF moves every unlocked selected node with its subtree; Auto Layout ON
- * only moves Floating / root nodes (the tree owns the Branch nodes); a group drag never re-parents.
+ * only moves Floating / root nodes (the tree owns the Branch nodes); a plain move never re-parents.
+ * Structural group drops (re-parent / re-order / detach) live in mindmapGroupStructure.test.ts.
  */
 function seed(autoLayout: boolean) {
   const s = useProjectStore.getState();
@@ -83,7 +84,7 @@ describe('#110 MindMap group drag', () => {
     expect(edgesOf(t.mmId)).toEqual(edges);
   });
 
-  it('Auto Layout ON: a Branch-only group is a no-op', () => {
+  it('Auto Layout ON: a plain move of only Branch nodes (no structural drop) leaves them in the tree', () => {
     const t = seed(true);
     const before = posOf(t.mmId);
     useProjectStore.getState().moveMindMapNodeGroup([t.mmId], [t.c1, t.c2], 90, 90);

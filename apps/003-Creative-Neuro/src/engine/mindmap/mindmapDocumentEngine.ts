@@ -1550,6 +1550,16 @@ export function translateMindMapSubtree(
  * every Branch node, so only parent-less nodes (Floating / root) are movers; with Auto Layout OFF any node is.
  */
 export function getMindMapGroupDragRoots(doc: MindMapDocument, nodeIds: string[]): string[] {
+  return getMindMapGroupSelectionRoots(doc, nodeIds).filter(
+    (id) => !doc.autoLayout || getMindMapParentId(doc, id) === null
+  );
+}
+
+/**
+ * Top-level selected nodes: selected, unlocked nodes with no selected (unlocked) ancestor. Each travels with its
+ * own subtree. Independent of Auto Layout (the structural group drop re-parents / detaches Branch nodes too).
+ */
+function getMindMapGroupSelectionRoots(doc: MindMapDocument, nodeIds: string[]): string[] {
   const byId = new Map(doc.nodes.map((n) => [n.id, n]));
   const movable = new Set(
     nodeIds.filter((id) => {
@@ -1571,7 +1581,6 @@ export function getMindMapGroupDragRoots(doc: MindMapDocument, nodeIds: string[]
       ancestor = getMindMapParentId(doc, ancestor);
     }
     if (covered) continue;
-    if (doc.autoLayout && getMindMapParentId(doc, id) !== null) continue;
     roots.push(id);
   }
   return roots;
@@ -1637,11 +1646,27 @@ function boxToNodeDistance(
   return Math.hypot(dx, dy);
 }
 
+/** Group context (#110): the top-level selected nodes dragged together, plus every selected id. */
+interface MindMapDragGroupContext {
+  roots: string[];
+  selectedIds: Set<string>;
+}
+
 export function computeMindMapDragPreview(
   doc: MindMapDocument,
   draggedNodeId: string,
   proposedPosition: Point
 ): MindMapDragPreview {
+  return computeMindMapDragPreviewCore(doc, draggedNodeId, proposedPosition);
+}
+
+function computeMindMapDragPreviewCore(
+  doc: MindMapDocument,
+  draggedNodeId: string,
+  proposedPosition: Point,
+  group?: MindMapDragGroupContext
+): MindMapDragPreview {
+  const moving = group ? group.roots : [draggedNodeId];
   const dragged = doc.nodes.find((n) => n.id === draggedNodeId);
   if (
     !dragged ||
@@ -1667,12 +1692,16 @@ export function computeMindMapDragPreview(
     return { kind: 'none', draggedNodeId };
   }
 
-  const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+  const subtreeIds = new Set<string>();
+  for (const id of moving) for (const sid of getMindMapSubtreeIds(doc, id, true)) subtreeIds.add(sid);
+  if (group) for (const id of group.selectedIds) subtreeIds.add(id);
   const parentId = getMindMapParentId(doc, draggedNodeId);
   const siblings = parentId ? getMindMapChildrenIds(doc, parentId) : [];
+  // A group can only be re-ordered as one block when every mover shares the same parent
+  const sameParent = moving.every((id) => getMindMapParentId(doc, id) === parentId);
 
   // 1. Sibling swap preview when dragging along sibling axis
-  if (parentId && siblings.length >= 2) {
+  if (parentId && sameParent && siblings.length >= 2) {
     const parent = doc.nodes.find((p) => p.id === parentId);
     const pLayout = parent?.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
     const horizontalSibs = pLayout === 'top-to-bottom' || pLayout === 'bottom-to-top';
@@ -1680,7 +1709,7 @@ export function computeMindMapDragPreview(
     let bestSib: { id: string; dist: number; idx: number; before: boolean } | null = null;
     for (let i = 0; i < siblings.length; i++) {
       const sid = siblings[i];
-      if (sid === draggedNodeId) continue;
+      if (moving.includes(sid)) continue;
       const sib = doc.nodes.find((n) => n.id === sid);
       if (!sib || sib.hidden) continue;
       const sw = sib.width ?? sib.measured?.width ?? 156;
@@ -1706,10 +1735,13 @@ export function computeMindMapDragPreview(
     }
 
     if (bestSib) {
-      const origIdx = siblings.indexOf(draggedNodeId);
+      // insertIndex is the slot among the siblings that are NOT moving (one node or a whole block)
       const rawInsert = bestSib.before ? bestSib.idx : bestSib.idx + 1;
-      const adjusted = origIdx < rawInsert ? rawInsert - 1 : rawInsert;
-      if (adjusted !== origIdx) {
+      const adjusted = siblings.slice(0, rawInsert).filter((sid) => !moving.includes(sid)).length;
+      const remaining = siblings.filter((sid) => !moving.includes(sid));
+      const block = siblings.filter((sid) => moving.includes(sid));
+      const nextOrder = [...remaining.slice(0, adjusted), ...block, ...remaining.slice(adjusted)];
+      if (nextOrder.some((sid, i) => sid !== siblings[i])) {
         return {
           kind: 'swap',
           draggedNodeId,
@@ -1726,7 +1758,7 @@ export function computeMindMapDragPreview(
     if (
       cand.hidden ||
       subtreeIds.has(cand.id) ||
-      cand.id === parentId ||
+      (sameParent && cand.id === parentId) ||
       cand.data.isSummaryNode ||
       cand.type === 'diagram' ||
       cand.type === 'mindmap'
@@ -1787,14 +1819,27 @@ export function computeMindMapDragPreview(
   }
 
   // 3. Detach to Floating Node when dragged far outside existing parent tree
-  if (parentId) {
-    const parent = doc.nodes.find((p) => p.id === parentId);
+  // (a group detaches when every mover that has a parent ended up far from that parent)
+  const moverParents = moving
+    .map((id) => ({ id, parentId: getMindMapParentId(doc, id) }))
+    .filter((m) => m.parentId !== null);
+  if (moverParents.length > 0) {
     const distFromOrig = Math.hypot(
       draggedCenter.x - origCenter.x,
       draggedCenter.y - origCenter.y
     );
-    const distFromParent = parent ? pointToNodeDistance(draggedCenter, parent) : 999;
-    if (distFromOrig >= 180 && distFromParent >= 150) {
+    const dxMove = proposedPosition.x - dragged.position.x;
+    const dyMove = proposedPosition.y - dragged.position.y;
+    const farFromParents = moverParents.every((m) => {
+      const mover = doc.nodes.find((n) => n.id === m.id);
+      const parent = doc.nodes.find((p) => p.id === m.parentId);
+      if (!mover || !parent) return false;
+      const mw = mover.width ?? mover.measured?.width ?? 156;
+      const mh = mover.height ?? mover.measured?.height ?? 48;
+      const c = { x: mover.position.x + dxMove + mw / 2, y: mover.position.y + dyMove + mh / 2 };
+      return pointToNodeDistance(c, parent) >= 150;
+    });
+    if (distFromOrig >= 180 && farFromParents) {
       return {
         kind: 'detach',
         draggedNodeId,
@@ -1803,6 +1848,151 @@ export function computeMindMapDragPreview(
   }
 
   return { kind: 'none', draggedNodeId };
+}
+
+/**
+ * Move `movingIds` (children of `parentId`) as ONE contiguous block to slot `insertIndex` among the
+ * parent's other children, keeping the block's own relative order. Shared by single-node and group drops.
+ */
+function reorderSiblingBlock(
+  doc: MindMapDocument,
+  parentId: string,
+  movingIds: string[],
+  insertIndex: number
+): MindMapDocument {
+  const parentBranches = doc.edges.filter(
+    (e) => (e.data?.edgeKind || 'branch') !== 'connector' && e.source === parentId
+  );
+  const blockEdges = parentBranches.filter((e) => movingIds.includes(e.target));
+  if (blockEdges.length === 0) return doc;
+  const rest = parentBranches.filter((e) => !movingIds.includes(e.target));
+  const clampedIdx = Math.max(0, Math.min(rest.length, insertIndex));
+  rest.splice(clampedIdx, 0, ...blockEdges);
+
+  let ptr = 0;
+  const nextEdges = doc.edges.map((e) => {
+    if ((e.data?.edgeKind || 'branch') !== 'connector' && e.source === parentId) {
+      return rest[ptr++];
+    }
+    return e;
+  });
+  return { ...doc, edges: nextEdges };
+}
+
+/**
+ * Re-parent `nodeId` (with its subtree) under `targetId`: swap the Branch edge, inherit the target's layout,
+ * re-theme by depth. Returns `doc` unchanged for an invalid drop (target inside the subtree). No layout pass.
+ */
+function attachSubtreeUnderParent(
+  doc: MindMapDocument,
+  draggedNodeId: string,
+  targetId: string
+): MindMapDocument {
+  const targetParent = doc.nodes.find((n) => n.id === targetId);
+  if (!targetParent) return doc;
+
+  // Cycle safety guard
+  const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+  if (subtreeIds.has(targetParent.id)) return doc;
+
+  const filteredEdges = doc.edges.filter(
+    (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === draggedNodeId)
+  );
+  const newBranch: NeuroEdge = {
+    id: `mm_e_${targetParent.id}_${draggedNodeId}_${Date.now()}`,
+    source: targetParent.id,
+    target: draggedNodeId,
+    type: 'bezier',
+    data: {
+      edgeKind: 'branch',
+      routingType: 'bezier',
+      arrowEnd: false,
+    },
+  };
+  const inheritedLayout = targetParent.data.mindMapLayout || doc.defaultLayout;
+  const withEdge: MindMapDocument = {
+    ...doc,
+    nodes: doc.nodes.map((n) => {
+      if (n.id === draggedNodeId) {
+        return {
+          ...n,
+          data: {
+            ...n.data,
+            isFloating: false,
+            isMindMapRoot: false,
+            isMainRoot: false,
+            mindMapLayout: inheritedLayout,
+          },
+        };
+      }
+      if (subtreeIds.has(n.id)) {
+        return {
+          ...n,
+          data: { ...n.data, mindMapLayout: inheritedLayout },
+        };
+      }
+      if (n.id === targetParent.id && n.data.mindMapCollapsed) {
+        return { ...n, data: { ...n.data, mindMapCollapsed: false } };
+      }
+      return n;
+    }),
+    edges: [...filteredEdges, newBranch],
+  };
+  // Update theme colors on re-attached subtree (preserving user overrides)
+  const parentDepth = getNodeDepthInMindMap(withEdge, targetParent.id);
+  const themed: MindMapDocument = {
+    ...withEdge,
+    nodes: withEdge.nodes.map((n) =>
+      subtreeIds.has(n.id)
+        ? applyThemeColorForDepth(
+            n,
+            withEdge.theme,
+            n.id === draggedNodeId ? parentDepth + 1 : getNodeDepthInMindMap(withEdge, n.id),
+            Boolean(withEdge.themeCustomized)
+          )
+        : n
+    ),
+  };
+  return themed;
+}
+
+/** Cut `nodeId` from its parent and make it (with its subtree) a Floating root; positions are untouched. */
+function detachSubtreeToFloating(doc: MindMapDocument, draggedNodeId: string): MindMapDocument {
+  const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
+  let nextDoc: MindMapDocument = {
+    ...doc,
+    edges: doc.edges.filter(
+      (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === draggedNodeId)
+    ),
+    nodes: doc.nodes.map((n) => {
+      if (n.id !== draggedNodeId) return n;
+      const base = {
+        ...n,
+        data: {
+          ...n.data,
+          isFloating: true,
+          isMindMapRoot: true,
+          isMainRoot: false,
+        },
+      };
+      return applyThemeColorForDepth(base, doc.theme, 0, Boolean(doc.themeCustomized));
+    }),
+  };
+  // Re-color descendants starting from depth 1 under newly detached root
+  nextDoc = {
+    ...nextDoc,
+    nodes: nextDoc.nodes.map((n) =>
+      subtreeIds.has(n.id) && n.id !== draggedNodeId
+        ? applyThemeColorForDepth(
+            n,
+            nextDoc.theme,
+            getNodeDepthInMindMap(nextDoc, n.id),
+            Boolean(nextDoc.themeCustomized)
+          )
+        : n
+    ),
+  };
+  return nextDoc;
 }
 
 export function commitMindMapDragDrop(
@@ -1831,118 +2021,20 @@ export function commitMindMapDragDrop(
   if (preview.kind === 'swap' && typeof preview.insertIndex === 'number') {
     const parentId = getMindMapParentId(doc, draggedNodeId);
     if (!parentId) return doc;
-    const parentBranches = doc.edges.filter(
-      (e) => (e.data?.edgeKind || 'branch') !== 'connector' && e.source === parentId
-    );
-    const draggedEdge = parentBranches.find((e) => e.target === draggedNodeId);
-    if (!draggedEdge) return doc;
-
-    const withoutDragged = parentBranches.filter((e) => e.target !== draggedNodeId);
-    const clampedIdx = Math.max(0, Math.min(withoutDragged.length, preview.insertIndex));
-    withoutDragged.splice(clampedIdx, 0, draggedEdge);
-
-    let ptr = 0;
-    const nextEdges = doc.edges.map((e) => {
-      if ((e.data?.edgeKind || 'branch') !== 'connector' && e.source === parentId) {
-        return withoutDragged[ptr++];
-      }
-      return e;
-    });
-    const nextDoc = { ...doc, edges: nextEdges };
+    const nextDoc = reorderSiblingBlock(doc, parentId, [draggedNodeId], preview.insertIndex);
+    if (nextDoc === doc) return doc;
     return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
   }
 
   if (preview.kind === 'attach' && preview.targetNodeId) {
-    const targetParent = doc.nodes.find((n) => n.id === preview.targetNodeId);
-    if (!targetParent) return doc;
-
-    // Cycle safety guard
-    const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
-    if (subtreeIds.has(targetParent.id)) return doc;
-
-    const filteredEdges = doc.edges.filter(
-      (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === draggedNodeId)
-    );
-    const newBranch: NeuroEdge = {
-      id: `mm_e_${targetParent.id}_${draggedNodeId}_${Date.now()}`,
-      source: targetParent.id,
-      target: draggedNodeId,
-      type: 'bezier',
-      data: {
-        edgeKind: 'branch',
-        routingType: 'bezier',
-        arrowEnd: false,
-      },
-    };
-    const inheritedLayout = targetParent.data.mindMapLayout || doc.defaultLayout;
-    const withEdge: MindMapDocument = {
-      ...doc,
-      nodes: doc.nodes.map((n) => {
-        if (n.id === draggedNodeId) {
-          return {
-            ...n,
-            data: {
-              ...n.data,
-              isFloating: false,
-              isMindMapRoot: false,
-              isMainRoot: false,
-              mindMapLayout: inheritedLayout,
-            },
-          };
-        }
-        if (subtreeIds.has(n.id)) {
-          return {
-            ...n,
-            data: { ...n.data, mindMapLayout: inheritedLayout },
-          };
-        }
-        if (n.id === targetParent.id && n.data.mindMapCollapsed) {
-          return { ...n, data: { ...n.data, mindMapCollapsed: false } };
-        }
-        return n;
-      }),
-      edges: [...filteredEdges, newBranch],
-    };
-    // Update theme colors on re-attached subtree (preserving user overrides)
-    const parentDepth = getNodeDepthInMindMap(withEdge, targetParent.id);
-    const themed: MindMapDocument = {
-      ...withEdge,
-      nodes: withEdge.nodes.map((n) =>
-        subtreeIds.has(n.id)
-          ? applyThemeColorForDepth(
-              n,
-              withEdge.theme,
-              n.id === draggedNodeId ? parentDepth + 1 : getNodeDepthInMindMap(withEdge, n.id),
-              Boolean(withEdge.themeCustomized)
-            )
-          : n
-      ),
-    };
+    const themed = attachSubtreeUnderParent(doc, draggedNodeId, preview.targetNodeId);
+    if (themed === doc) return doc;
     const visibleDoc = recomputeCollapseVisibility(themed);
     return visibleDoc.autoLayout ? layoutMindMapDocument(visibleDoc) : visibleDoc;
   }
 
   if (preview.kind === 'detach') {
-    const subtreeIds = new Set(getMindMapSubtreeIds(doc, draggedNodeId, true));
-    let nextDoc: MindMapDocument = {
-      ...doc,
-      edges: doc.edges.filter(
-        (e) => !((e.data?.edgeKind || 'branch') !== 'connector' && e.target === draggedNodeId)
-      ),
-      nodes: doc.nodes.map((n) => {
-        if (n.id !== draggedNodeId) return n;
-        const base = {
-          ...n,
-          data: {
-            ...n.data,
-            isFloating: true,
-            isMindMapRoot: true,
-            isMainRoot: false,
-          },
-        };
-        return applyThemeColorForDepth(base, doc.theme, 0, Boolean(doc.themeCustomized));
-      }),
-    };
+    let nextDoc = detachSubtreeToFloating(doc, draggedNodeId);
     if (finalPosition) {
       nextDoc = translateMindMapSubtree(
         nextDoc,
@@ -1951,24 +2043,183 @@ export function commitMindMapDragDrop(
         finalPosition.y - origNode.position.y
       );
     }
-    // Re-color descendants starting from depth 1 under newly detached root
-    nextDoc = {
-      ...nextDoc,
-      nodes: nextDoc.nodes.map((n) =>
-        subtreeIds.has(n.id) && n.id !== draggedNodeId
-          ? applyThemeColorForDepth(
-              n,
-              nextDoc.theme,
-              getNodeDepthInMindMap(nextDoc, n.id),
-              Boolean(nextDoc.themeCustomized)
-            )
-          : n
-      ),
-    };
     return nextDoc.autoLayout ? layoutMindMapDocument(nextDoc) : nextDoc;
   }
 
   return doc;
+}
+
+// ---------------------------------------------------------------------------------------------
+// #110 group drag: structural drop (re-parent / re-order block / detach), mirroring single-node drag
+// ---------------------------------------------------------------------------------------------
+
+/**
+ * The selection roots that take part in structural drops: ordinary tree nodes (shape / text / image), never the
+ * Main Root or a Summary node. Ordered the way they appear: siblings keep their sibling order, otherwise top-to-bottom.
+ */
+export function getMindMapGroupStructuralRoots(doc: MindMapDocument, nodeIds: string[]): string[] {
+  const byId = new Map(doc.nodes.map((n) => [n.id, n]));
+  const roots = getMindMapGroupSelectionRoots(doc, nodeIds).filter((id) => {
+    const n = byId.get(id)!;
+    return (
+      (n.type === 'shape' || n.type === 'text' || n.type === 'image') &&
+      !n.data.isSummaryNode &&
+      !n.data.isMainRoot &&
+      id !== doc.mainRootId
+    );
+  });
+  const visual = [...roots].sort((a, b) => {
+    const na = byId.get(a)!;
+    const nb = byId.get(b)!;
+    return na.position.y - nb.position.y || na.position.x - nb.position.x;
+  });
+  // within one parent, hand the occupied slots back in true sibling order
+  const byParent = new Map<string, string[]>();
+  for (const id of visual) {
+    const pid = getMindMapParentId(doc, id);
+    if (pid) byParent.set(pid, [...(byParent.get(pid) ?? []), id]);
+  }
+  const queues = new Map<string, string[]>();
+  for (const [pid, ids] of byParent) {
+    const order = getMindMapChildrenIds(doc, pid);
+    queues.set(
+      pid,
+      [...ids].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+    );
+  }
+  return visual.map((id) => {
+    const pid = getMindMapParentId(doc, id);
+    return pid ? queues.get(pid)!.shift()! : id;
+  });
+}
+
+function resolveGroupLead(doc: MindMapDocument, roots: string[], anchorId: string): string | null {
+  if (roots.length === 0) return null;
+  if (roots.includes(anchorId)) return anchorId;
+  const owner = roots.find((r) => getMindMapSubtreeIds(doc, r, true).includes(anchorId));
+  return owner ?? roots[0];
+}
+
+/** Same preview as a single-node drag, computed for the group's lead node (the one under the pointer). */
+export function computeMindMapGroupDragPreview(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  anchorId: string,
+  dx: number,
+  dy: number
+): MindMapDragPreview {
+  const roots = getMindMapGroupStructuralRoots(doc, nodeIds);
+  const leadId = resolveGroupLead(doc, roots, anchorId);
+  const lead = leadId ? doc.nodes.find((n) => n.id === leadId) : undefined;
+  if (!leadId || !lead) return { kind: 'none', draggedNodeId: anchorId };
+  return computeMindMapDragPreviewCore(
+    doc,
+    leadId,
+    { x: Math.round(lead.position.x + dx), y: Math.round(lead.position.y + dy) },
+    { roots, selectedIds: new Set(nodeIds) }
+  );
+}
+
+/** Drop a multi-selection: re-parent, re-order as one block, detach to Floating, or plain move. One doc, one history step. */
+export function commitMindMapGroupDragDrop(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  anchorId: string,
+  preview: MindMapDragPreview,
+  dx: number,
+  dy: number
+): MindMapDocument {
+  const plain = () => translateMindMapNodeGroup(doc, nodeIds, dx, dy);
+  const roots = getMindMapGroupStructuralRoots(doc, nodeIds);
+  if (preview.kind === 'none' || roots.length === 0) return plain();
+  const finish = (next: MindMapDocument) =>
+    syncMindMapSummaryNodes(next.autoLayout ? layoutMindMapDocument(next) : next);
+
+  if (preview.kind === 'swap' && typeof preview.insertIndex === 'number') {
+    const parentId = getMindMapParentId(doc, roots[0]);
+    if (!parentId || roots.some((r) => getMindMapParentId(doc, r) !== parentId)) return doc;
+    const next = reorderSiblingBlock(doc, parentId, roots, preview.insertIndex);
+    return next === doc ? doc : finish(next);
+  }
+
+  if (preview.kind === 'attach' && preview.targetNodeId) {
+    const targetId = preview.targetNodeId;
+    const blocked = new Set<string>(nodeIds);
+    for (const r of roots) for (const sid of getMindMapSubtreeIds(doc, r, true)) blocked.add(sid);
+    if (blocked.has(targetId)) return doc;
+    let next = doc;
+    for (const r of roots) next = attachSubtreeUnderParent(next, r, targetId);
+    if (next === doc) return doc;
+    return finish(recomputeCollapseVisibility(next));
+  }
+
+  if (preview.kind === 'detach') {
+    // every selection root travels, Floating ones and non-tree ones included (group shape stays the same)
+    const travellers = getMindMapGroupSelectionRoots(doc, nodeIds);
+    const moving = new Set<string>();
+    for (const id of travellers) for (const sid of getMindMapSubtreeIds(doc, id, true)) moving.add(sid);
+    let next = doc;
+    for (const r of roots) {
+      if (getMindMapParentId(next, r) !== null) next = detachSubtreeToFloating(next, r);
+    }
+    next = {
+      ...next,
+      nodes: next.nodes.map((n) =>
+        moving.has(n.id)
+          ? {
+              ...n,
+              position: { x: Math.round(n.position.x + dx), y: Math.round(n.position.y + dy) },
+            }
+          : n
+      ),
+    };
+    return finish(next);
+  }
+
+  return plain();
+}
+
+/** Live drag view of a group drop (never touches the store): the movers follow the pointer over the simulated drop. */
+export function computeMindMapGroupLiveDragDocument(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  anchorId: string,
+  preview: MindMapDragPreview,
+  dx: number,
+  dy: number
+): MindMapDocument {
+  const movers = new Set<string>();
+  for (const id of getMindMapGroupSelectionRoots(doc, nodeIds)) {
+    for (const sid of getMindMapSubtreeIds(doc, id, true)) movers.add(sid);
+  }
+  const origPos = new Map(doc.nodes.map((n) => [n.id, n.position]));
+  const base =
+    preview.kind === 'none'
+      ? doc
+      : commitMindMapGroupDragDrop(doc, nodeIds, anchorId, preview, dx, dy);
+  return syncMindMapSummaryNodes({
+    ...base,
+    nodes: base.nodes.map((n) => {
+      if (!movers.has(n.id)) return n;
+      const o = origPos.get(n.id) ?? n.position;
+      return { ...n, position: { x: Math.round(o.x + dx), y: Math.round(o.y + dy) } };
+    }),
+  });
+}
+
+/** The group's top-level nodes as they sit after a simulated attach / swap drop: the live "slot" highlights. */
+export function getMindMapGroupDragSlotNodes(
+  doc: MindMapDocument,
+  nodeIds: string[],
+  anchorId: string,
+  preview: MindMapDragPreview,
+  dx: number,
+  dy: number
+): NeuroNode[] {
+  if (preview.kind !== 'attach' && preview.kind !== 'swap') return [];
+  const committed = commitMindMapGroupDragDrop(doc, nodeIds, anchorId, preview, dx, dy);
+  const roots = new Set(getMindMapGroupStructuralRoots(doc, nodeIds));
+  return committed.nodes.filter((n) => roots.has(n.id));
 }
 
 export function computeMindMapLiveDragDocument(

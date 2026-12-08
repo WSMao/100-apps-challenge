@@ -34,6 +34,7 @@ import {
   layoutMindMapDocument,
   nudgeInnerNodesInMindMapDocument,
   translateMindMapNodeGroup,
+  commitMindMapGroupDragDrop,
   resolveMindMapByPath,
   setMainRootInMindMapDocument,
   setNodeLayoutInMindMapDocument,
@@ -405,6 +406,19 @@ export const createMindMapSlice = (
     ) => {
       updateMindMapDocument(mindmapPath, (doc) =>
         translateMindMapNodeGroup(doc, nodeIds, dx, dy)
+      );
+    },
+
+    commitMindMapGroupDragDrop: (
+      mindmapPath: string[],
+      nodeIds: string[],
+      anchorId: string,
+      preview: MindMapDragPreview,
+      dx: number,
+      dy: number
+    ) => {
+      updateMindMapDocument(mindmapPath, (doc) =>
+        commitMindMapGroupDragDrop(doc, nodeIds, anchorId, preview, dx, dy)
       );
     },
 

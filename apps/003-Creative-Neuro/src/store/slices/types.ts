@@ -303,6 +303,15 @@ export interface ProjectActions {
     dx: number,
     dy: number
   ) => void;
+  /** Group drop (#110): re-parent / re-order block / detach / plain move of a multi-selection as ONE history step. */
+  commitMindMapGroupDragDrop: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    anchorId: string,
+    preview: MindMapDragPreview,
+    dx: number,
+    dy: number
+  ) => void;
   commitMindMapNodeDragDrop: (
     mindmapPath: string[],
     nodeId: string,

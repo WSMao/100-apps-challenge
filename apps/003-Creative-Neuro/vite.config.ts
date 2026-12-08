@@ -88,6 +88,7 @@ export default defineConfig({
       'tests/nodeClipboardFormats.test.ts',
       'tests/nodeClipboardFollowups.test.ts',
       'tests/mindmapMultiDrag.test.ts',
+      'tests/mindmapGroupStructure.test.ts',
     ],
   },
 });

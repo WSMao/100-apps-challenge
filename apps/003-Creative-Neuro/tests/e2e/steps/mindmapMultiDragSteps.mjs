@@ -4,21 +4,21 @@
  *
  * Semantics under test (see docs/PRD.md MindMap story 22):
  *   - Auto Layout OFF: every selected, unlocked node moves, each with its subtree.
- *   - Auto Layout ON : only Floating / root nodes (with their subtrees) move; a selected Branch node
- *     stays in the tree (no re-parent / swap / detach for a group drag).
+ *   - Auto Layout ON : a short drag moves only Floating / root nodes (with their subtrees); a selected Branch
+ *     node stays where Auto Layout puts it. Structural drops (re-parent / re-order / detach) are Step 58.
  *   - One drag = one Undo step. A plain click (no movement) on one of several selected nodes narrows to it.
  */
 import { sleep, evalExpr, pressModKey } from './cdpHelpers.mjs';
 import { assert } from './diagramFrameParitySteps.mjs';
 
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
-const SHIFT = 8;
-const CMD = 4;
+export const SHIFT = 8;
+export const CMD = 4;
 
-const mouse = (pageSend, type, x, y, modifiers = 0) =>
+export const mouse = (pageSend, type, x, y, modifiers = 0) =>
   pageSend('Input.dispatchMouseEvent', { type, x: Math.round(x), y: Math.round(y), button: 'left', buttons: 1, modifiers, clickCount: 1 });
 
-async function clickMod(pageSend, x, y, modifiers = 0) {
+export async function clickMod(pageSend, x, y, modifiers = 0) {
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(x), y: Math.round(y), button: 'none', buttons: 0, modifiers });
   await mouse(pageSend, 'mousePressed', x, y, modifiers);
   await sleep(30);
@@ -26,7 +26,7 @@ async function clickMod(pageSend, x, y, modifiers = 0) {
   await sleep(120);
 }
 
-async function dragMod(pageSend, sx, sy, ex, ey, modifiers = 0, steps = 10) {
+export async function dragMod(pageSend, sx, sy, ex, ey, modifiers = 0, steps = 10) {
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseMoved', x: Math.round(sx), y: Math.round(sy), button: 'none', buttons: 0, modifiers });
   await mouse(pageSend, 'mousePressed', sx, sy, modifiers);
   await sleep(40);
@@ -45,7 +45,14 @@ const rect = (pageSend, selector) =>
       const r = el.getBoundingClientRect();
       return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) }; })()`
   );
-const nodeRect = (pageSend, id) => rect(pageSend, `[data-testid='mindmap-inner-node-${id}']`);
+/** Screen px per world px of the MindMap (the viewport zoom differs between the standalone and the full E2E run). */
+export const worldScale = (pageSend, id) =>
+  evalExpr(
+    pageSend,
+    `(() => { const el = document.querySelector("[data-testid='mindmap-inner-node-${id}']"); if (!el) return 1;
+      const w = parseFloat(el.style.width) || 156; return el.getBoundingClientRect().width / w; })()`
+  );
+export const nodeRect = (pageSend, id) => rect(pageSend, `[data-testid='mindmap-inner-node-${id}']`);
 
 async function seed(pageSend, { autoLayout }) {
   const ids = await evalExpr(
@@ -76,7 +83,7 @@ async function seed(pageSend, { autoLayout }) {
   return ids;
 }
 
-const pos = (pageSend, mmId) =>
+export const pos = (pageSend, mmId) =>
   evalExpr(
     pageSend,
     `(() => { const d = ${STORE}.getState().nodes[${JSON.stringify(mmId)}].data.mindmap;
@@ -84,15 +91,15 @@ const pos = (pageSend, mmId) =>
       return { pos: o, edges: d.edges.map((e) => e.source + '>' + e.target + ':' + (e.data?.edgeKind ?? 'branch')).sort(),
         floating: d.nodes.filter((n) => n.data.isFloating).map((n) => n.id).sort() }; })()`
   );
-const selection = (pageSend) =>
+export const selection = (pageSend) =>
   evalExpr(pageSend, `(${STORE}.getState().activeMindMapSelection?.nodeIds ?? []).slice().sort()`);
 
 const delta = (a, b, id) => ({ dx: b.pos[id].x - a.pos[id].x, dy: b.pos[id].y - a.pos[id].y });
 const moved = (a, b, id) => delta(a, b, id).dx !== 0 || delta(a, b, id).dy !== 0;
 const same = (d1, d2) => d1.dx === d2.dx && d1.dy === d2.dy;
-const sorted = (...a) => a.slice().sort();
+export const sorted = (...a) => a.slice().sort();
 
-async function undo(pageSend) {
+export async function undo(pageSend) {
   await pressModKey(pageSend, 'z', 90);
   await sleep(300);
 }
@@ -111,7 +118,8 @@ export async function runStep56MindMapMultiDrag(pageSend) {
 
   let before = await pos(pageSend, ids.mmId);
   r1 = await nodeRect(pageSend, ids.c1);
-  await dragMod(pageSend, r1.x, r1.y, r1.x + 90, r1.y + 70);
+  const S1 = await worldScale(pageSend, ids.c1);
+  await dragMod(pageSend, r1.x, r1.y, r1.x + 60 * S1, r1.y + 45 * S1);
   let after = await pos(pageSend, ids.mmId);
   const d1 = delta(before, after, ids.c1);
   assert(d1.dx > 10 && d1.dy > 10, 'OFF: the dragged node moved', d1);
@@ -137,7 +145,8 @@ export async function runStep56MindMapMultiDrag(pageSend) {
   assert(marquee.includes(ids.c1) && marquee.includes(ids.c2) && marquee.length >= 2, 'A real marquee drag multi-selects the intersected nodes', marquee);
   before = await pos(pageSend, ids.mmId);
   r2 = await nodeRect(pageSend, ids.c2);
-  await dragMod(pageSend, r2.x, r2.y, r2.x - 40, r2.y + 60);
+  const S2 = await worldScale(pageSend, ids.c2);
+  await dragMod(pageSend, r2.x, r2.y, r2.x - 30 * S2, r2.y + 40 * S2);
   after = await pos(pageSend, ids.mmId);
   const dm = delta(before, after, ids.c2);
   assert(dm.dy > 10, 'Marquee selection: the dragged node moved', dm);
@@ -168,7 +177,8 @@ export async function runStep56MindMapMultiDrag(pageSend) {
   assert((await selection(pageSend)).join() === sorted(ids.f1, ids.f2).join(), 'ON: Shift-click multi-selects two Floating nodes', await selection(pageSend));
   before = await pos(pageSend, ids.mmId);
   f2 = await nodeRect(pageSend, ids.f2);
-  await dragMod(pageSend, f2.x, f2.y, f2.x + 80, f2.y - 60);
+  const S3 = await worldScale(pageSend, ids.f2);
+  await dragMod(pageSend, f2.x, f2.y, f2.x + 60 * S3, f2.y - 45 * S3);
   after = await pos(pageSend, ids.mmId);
   const df = delta(before, after, ids.f2);
   assert(df.dx > 10 && df.dy < -10, 'ON: the dragged Floating node moved', df);
@@ -188,13 +198,14 @@ export async function runStep56MindMapMultiDrag(pageSend) {
   await clickMod(pageSend, f2.x, f2.y, SHIFT);
   before = await pos(pageSend, ids.mmId);
   f2 = await nodeRect(pageSend, ids.f2);
-  await dragMod(pageSend, f2.x, f2.y, f2.x + 60, f2.y + 20);
+  const S4 = await worldScale(pageSend, ids.f2);
+  await dragMod(pageSend, f2.x, f2.y, f2.x + 45 * S4, f2.y + 15 * S4);
   after = await pos(pageSend, ids.mmId);
   assert(moved(before, after, ids.f2), 'ON mixed: the selected Floating node moved', delta(before, after, ids.f2));
   assert(!moved(before, after, ids.c1) && !moved(before, after, ids.g1), 'ON mixed: the selected Branch node stays where Auto Layout puts it', after.pos);
   assert(after.edges.join() === before.edges.join(), 'ON mixed: no re-parenting happened', after.edges);
 
-  // Dragging only Branch nodes (group) never re-parents either, and nothing moves
+  // A short drag of only Branch nodes (no structural drop target) changes nothing
   ids = await seed(pageSend, { autoLayout: true });
   r1 = await nodeRect(pageSend, ids.c1);
   r2 = await nodeRect(pageSend, ids.c2);
@@ -202,10 +213,11 @@ export async function runStep56MindMapMultiDrag(pageSend) {
   await clickMod(pageSend, r2.x, r2.y, SHIFT);
   before = await pos(pageSend, ids.mmId);
   r1 = await nodeRect(pageSend, ids.c1);
-  await dragMod(pageSend, r1.x, r1.y, r1.x + 20, r1.y + 300);
+  const S5 = await worldScale(pageSend, ids.c1);
+  await dragMod(pageSend, r1.x, r1.y, r1.x + 8 * S5, r1.y + 6 * S5);
   after = await pos(pageSend, ids.mmId);
-  assert(after.edges.join() === before.edges.join() && after.floating.join() === before.floating.join(), 'ON: a Branch-only group drag keeps the tree (no re-parent / detach)', after.edges);
-  assert(JSON.stringify(after.pos) === JSON.stringify(before.pos), 'ON: a Branch-only group drag leaves the layout untouched', after.pos);
+  assert(after.edges.join() === before.edges.join() && after.floating.join() === before.floating.join(), 'ON: a short Branch-only group drag keeps the tree (no re-parent / detach)', after.edges);
+  assert(JSON.stringify(after.pos) === JSON.stringify(before.pos), 'ON: a short Branch-only group drag leaves the layout untouched', after.pos);
   assert((await selection(pageSend)).join() === sorted(ids.c1, ids.c2).join(), 'ON: the selection survives', await selection(pageSend));
 
   console.log('  ✓ Step 56 passed');
