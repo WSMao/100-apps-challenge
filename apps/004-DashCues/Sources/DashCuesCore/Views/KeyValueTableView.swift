@@ -45,6 +45,7 @@ struct KeyValueTableView: View {
     @State private var initialDragWidths: [KeyValueColumn: Double]?
     @State private var navigationChangeToken = 0
     @State private var revealKeyCellEntryID: String?
+    @State private var revealViews = RevealViewRegistry()
 
     private typealias Widths = [KeyValueColumn: Double]
 
@@ -118,8 +119,7 @@ struct KeyValueTableView: View {
                     .onChange(of: revealKeyCellEntryID) { id in
                         guard let id else { return }
                         DispatchQueue.main.async {
-                            // nil anchor scrolls the minimum distance, so a fully visible key cell stays put.
-                            proxy.scrollTo("key-cell-\(id)", anchor: nil)
+                            revealCell("key-cell-\(id)")
                             revealKeyCellEntryID = nil
                         }
                     }
@@ -132,14 +132,11 @@ struct KeyValueTableView: View {
                             }
                         }
                     }
-                    .onChange(of: navigation?.selectedRowIndex) { newIndex in
-                        if let newIndex, entries.indices.contains(newIndex) {
-                            DispatchQueue.main.async {
-                                withAnimation {
-                                    proxy.scrollTo(entries[newIndex].id, anchor: .center)
-                                }
-                            }
-                        }
+                    .onChange(of: navigation?.selectedRowIndex) { _ in
+                        revealFocusedCell()
+                    }
+                    .onChange(of: navigation?.selectedColumn) { _ in
+                        revealFocusedCell()
                     }
                     .onAppear {
                         if let id = scrollToEntryID {
@@ -453,6 +450,38 @@ struct KeyValueTableView: View {
         }
     }
 
+    /// Keyboard navigation: scroll the minimum distance (both axes) so the focused key, value or tag cell
+    /// is fully visible, like a mouse click does. Runs again shortly after, once a focused multi-line row
+    /// has expanded and the cell reached its final size.
+    /// Keyboard navigation: scroll the minimum distance (both axes) so the focused key, value or tag cell
+    /// is fully visible, like a mouse click does. Runs again shortly after, once a focused multi-line row
+    /// has expanded and the cell reached its final size.
+    private func revealFocusedCell() {
+        guard let navigation, navigation.focusArea == .table,
+              entries.indices.contains(navigation.selectedRowIndex) else { return }
+        let entryID = entries[navigation.selectedRowIndex].id
+        let name: String
+        switch navigation.selectedColumn {
+        case .key: name = "key"
+        case .value: name = "value"
+        case .tag: name = "tag"
+        }
+        for delay in [0.0, 0.12] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                revealCell("\(name)-cell-\(entryID)")
+            }
+        }
+    }
+
+    /// Scrolls the table's NSScrollView by the least distance that shows the whole cell. Using the clip view
+    /// (not SwiftUI's scrollTo) accounts for always-visible scrollers, which cover part of the scroll view.
+    private func revealCell(_ id: String) {
+        guard let view = revealViews.views[id]?.view,
+              let scroll = view.enclosingScrollView, let document = scroll.documentView else { return }
+        scroll.contentView.scrollToVisible(view.convert(view.bounds, to: document))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
     private func cell(
         _ entry: KeyValueEntry,
         column tableColumn: KeyValueColumn,
@@ -536,6 +565,7 @@ struct KeyValueTableView: View {
         }
         .frame(width: width, alignment: .topLeading)
         .id("\(idName)-cell-\(entry.id)")
+        .background(ViewAnchor { [revealViews] view in revealViews.views["\(idName)-cell-\(entry.id)"] = WeakView(view) })
         .overlay {
             if isFieldFocused {
                 RoundedRectangle(cornerRadius: 4)
@@ -1410,4 +1440,14 @@ private struct KeyValueRowDropDelegate: DropDelegate {
         }
         return true
     }
+}
+
+/// Weak references to the NSViews behind table cells, keyed by cell id, so scrolling can use real geometry.
+final class RevealViewRegistry {
+    var views: [String: WeakView] = [:]
+}
+
+struct WeakView {
+    weak var view: NSView?
+    init(_ view: NSView) { self.view = view }
 }
