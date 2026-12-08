@@ -91,12 +91,10 @@ import {
   type MindMapPortSide,
   type AlignmentActionType,
 } from '../../engine/index.ts';
-import { saveAsset } from '../../db/index.ts';
 import {
-  cacheAssetPreviewUrl,
+  importImageFile,
   isImageFile,
   isImageUrlCandidate,
-  measureImageBlobDimensions,
 } from '../../utils/imageImport.ts';
 import { useProjectStore } from '../../store/useProjectStore.ts';
 import { CONNECTOR_OPTIONS } from '../workspace/Toolbar.tsx';
@@ -2405,21 +2403,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     const file = Array.from(files).find(isImageFile);
     if (!file) return;
 
-    const dims = await measureImageBlobDimensions(file);
-    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    await saveAsset({
-      id: assetId,
-      projectId,
-      mimeType: file.type || 'image/png',
-      blob: file,
-      fileName: file.name,
-      width: dims.width,
-      height: dims.height,
-      createdAt: Date.now(),
-    });
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
-    }
+    const imported = await importImageFile(file, projectId);
+    const { assetId } = imported;
+    const dims = { width: imported.naturalWidth, height: imported.naturalHeight };
 
     const rect = viewportRef.current?.getBoundingClientRect();
     const worldPos =
@@ -2550,29 +2536,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     if (!files || files.length === 0) return;
     const file = Array.from(files).find(isImageFile);
     if (!file) return;
-    const dims = await measureImageBlobDimensions(file);
-    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    await saveAsset({
-      id: assetId,
-      projectId,
-      blob: file,
-      mimeType: file.type || 'image/png',
-      fileName: file.name,
-      width: dims.width,
-      height: dims.height,
-      createdAt: Date.now(),
-    });
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
-    }
+    const imported = await importImageFile(file, projectId);
     updateMindMapInnerNode(mindmapPath, targetNodeId, {
       data: {
-        label: file.name || 'Image',
-        assetId,
+        label: imported.label,
+        assetId: imported.assetId,
         src: undefined,
-        fileName: file.name,
-        naturalWidth: dims.width,
-        naturalHeight: dims.height,
+        fileName: imported.fileName,
+        naturalWidth: imported.naturalWidth,
+        naturalHeight: imported.naturalHeight,
       },
     });
   };

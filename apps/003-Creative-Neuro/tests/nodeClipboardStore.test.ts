@@ -20,24 +20,37 @@ import { resolveDiagramByPath, resolveMindMapByPath } from '../src/engine/index.
 const store = () => useProjectStore.getState();
 
 interface FakeClipboard extends ClipboardPort {
+  /** Setting plain text models an external app copying: it replaces every other format. */
   text: string;
+  custom?: string;
+  html?: string;
   writes: number;
   failRead: boolean;
   failWrite: boolean;
 }
 function fakeClipboard(initial = ''): FakeClipboard {
+  let text = initial;
   const c: FakeClipboard = {
-    text: initial,
+    get text() {
+      return text;
+    },
+    set text(v: string) {
+      text = v;
+      c.custom = undefined;
+      c.html = undefined;
+    },
     writes: 0,
     failRead: false,
     failWrite: false,
-    readText: async () => {
+    read: async () => {
       if (c.failRead) throw new Error('NotAllowedError');
-      return c.text;
+      return { text, custom: c.custom, html: c.html };
     },
-    writeText: async (t: string) => {
+    write: async (b) => {
       if (c.failWrite) throw new Error('NotAllowedError');
-      c.text = t;
+      text = b.text;
+      c.custom = b.custom;
+      c.html = b.html;
       c.writes += 1;
     },
   };
@@ -73,6 +86,7 @@ beforeEach(() => {
   useProjectStore.temporal.getState().clear();
   clip = fakeClipboard();
   setClipboardPortForTests(clip);
+  recordPointerPosition(-9999, -9999); // the pointer is module state: start every test away from every surface
 });
 afterEach(() => {
   setClipboardPortForTests();
@@ -106,7 +120,7 @@ describe('Page: copy / paste / cut / duplicate', () => {
     store().setSelectedNodes([a, b]);
     expect(press('c')).toBe(true);
     await whenClipboardIdle();
-    const payload = JSON.parse(clip.text);
+    const payload = JSON.parse(clip.custom!);
     expect(payload.kind).toBe('creative-neuro/nodes');
     expect(payload.version).toBe(1);
     expect(payload.nodes.map((n: { id: string }) => n.id).sort()).toEqual([a, b].sort());
@@ -168,7 +182,7 @@ describe('Page: copy / paste / cut / duplicate', () => {
     store().setSelectedNodes([frame]);
     press('c');
     await whenClipboardIdle();
-    expect(JSON.parse(clip.text).nodes.map((n: { id: string }) => n.id).sort()).toEqual([frame, kid].sort());
+    expect(JSON.parse(clip.custom!).nodes.map((n: { id: string }) => n.id).sort()).toEqual([frame, kid].sort());
 
     fakeSurface('page', { x: 0, y: 0 });
     store().setSelectedNodes([solo]);
@@ -194,7 +208,7 @@ describe('Page: copy / paste / cut / duplicate', () => {
     await whenClipboardIdle();
     expect(store().nodes[frame]).toBeUndefined();
     expect(store().nodes[kid]).toBeUndefined();
-    expect(JSON.parse(clip.text).nodes).toHaveLength(2);
+    expect(JSON.parse(clip.custom!).nodes).toHaveLength(2);
 
     store().undo();
     expect(store().nodes[frame]).toBeDefined();
@@ -238,9 +252,10 @@ describe('Page: copy / paste / cut / duplicate', () => {
     store().setSelectedNodes([a]);
     let release: () => void = () => {};
     const gate = new Promise<void>((r) => (release = r));
-    clip.writeText = async (t: string) => {
+    const realWrite = clip.write;
+    clip.write = async (b) => {
       await gate;
-      clip.text = t;
+      await realWrite(b);
     };
     press('x');
     await Promise.resolve();
@@ -513,7 +528,7 @@ describe('Diagram scope and Page <-> Diagram', () => {
     fakeSurface('diagram:' + diagramId, { x: 0, y: 0 });
     expect(press('c')).toBe(true);
     await whenClipboardIdle();
-    expect(JSON.parse(clip.text).nodes[0].data.label).toBe('DA');
+    expect(JSON.parse(clip.custom!).nodes[0].data.label).toBe('DA');
     const before = doc(diagramId).nodes.length;
     recordPointerPosition(500, 300);
     expect(press('v')).toBe(true);
@@ -564,7 +579,7 @@ describe('MindMap scope and cross-paste', () => {
     select(mmPath, [c1]);
     press('c');
     await whenClipboardIdle();
-    expect(JSON.parse(clip.text).nodes).toHaveLength(2); // C1 + G1
+    expect(JSON.parse(clip.custom!).nodes).toHaveLength(2); // C1 + G1
 
     select(mmPath, [c2]);
     const before = mm(mmPath);
@@ -671,7 +686,7 @@ describe('Legacy Diagram Focus (focusedNestedDiagramTarget / no resolved documen
 
     expect(press('c')).toBe(true);
     await whenClipboardIdle();
-    expect(JSON.parse(clip.text).nodes[0].data.label).toBe('L1');
+    expect(JSON.parse(clip.custom!).nodes[0].data.label).toBe('L1');
 
     recordPointerPosition(600, 400);
     expect(press('v')).toBe(true);

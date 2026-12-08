@@ -34,6 +34,29 @@ export function registerClipboardSurface(key: string, surface: ClipboardSurface)
 }
 
 /**
+ * Every MindMap / Diagram surface whose rectangle contains `pointer`, innermost (smallest) first. The Page and
+ * the legacy local Focus canvas are not listed: the Page is the fallback owner, never a hover target.
+ */
+export function scopesUnderPointer(pointer: { x: number; y: number } | null): NodeClipScope[] {
+  if (!pointer) return [];
+  const hits: Array<{ area: number; scope: NodeClipScope }> = [];
+  for (const [key, list] of surfaces) {
+    const sep = key.indexOf(':');
+    const kind = key.slice(0, sep);
+    if (kind !== 'mindmap' && kind !== 'diagram') continue;
+    const rect = list[list.length - 1]?.element()?.getBoundingClientRect();
+    if (!rect || rect.width <= 0 || rect.height <= 0) continue;
+    if (pointer.x < rect.left || pointer.x > rect.right || pointer.y < rect.top || pointer.y > rect.bottom) continue;
+    const path = key.slice(sep + 1).split('::');
+    hits.push({
+      area: rect.width * rect.height,
+      scope: kind === 'mindmap' ? { kind, path, parentId: null } : { kind, path },
+    });
+  }
+  return hits.sort((a, b) => a.area - b.area).map((h) => h.scope);
+}
+
+/**
  * Paste anchor for a scope: the pointer when it is over that canvas, otherwise the canvas's visible
  * centre; `null` when the canvas has no registered surface (callers then use their own fallback).
  */

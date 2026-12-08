@@ -40,13 +40,11 @@ import {
   updateSmoothstepSegment,
   type MindMapEdgePathGeometry,
 } from '../../engine/index.ts';
-import { saveAsset } from '../../db/index.ts';
 import {
-  cacheAssetPreviewUrl,
+  importImageFile,
   isImageFile,
   isImageUrlCandidate,
-  measureImageBlobDimensions,
-  resolveAssetPreviewUrl,
+  resolveImageSource,
 } from '../../utils/imageImport.ts';
 import {
   ResizeHandles,
@@ -177,21 +175,9 @@ export const MindMapInnerImageContent: React.FC<{
   useEffect(() => {
     let cancelled = false;
     setLoadError(false);
-    if (node.data.src) {
-      setResolvedUrl(node.data.src);
-      return;
-    }
-    if (node.data.assetId) {
-      resolveAssetPreviewUrl(node.data.assetId)
-        .then((url) => {
-          if (!cancelled) setResolvedUrl(url);
-        })
-        .catch(() => {
-          if (!cancelled) setResolvedUrl(null);
-        });
-    } else {
-      setResolvedUrl(null);
-    }
+    void resolveImageSource(node.data).then((url) => {
+      if (!cancelled) setResolvedUrl(url);
+    });
     return () => {
       cancelled = true;
     };
@@ -199,30 +185,17 @@ export const MindMapInnerImageContent: React.FC<{
 
   const handleFileUpload = async (file: File) => {
     if (!onUpdateImageData || !isImageFile(file)) return;
-    const dims = await measureImageBlobDimensions(file);
-    const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    await saveAsset({
-      id: assetId,
-      projectId,
-      mimeType: file.type || 'image/png',
-      blob: file,
-      fileName: file.name,
-      width: dims.width,
-      height: dims.height,
-      createdAt: Date.now(),
-    });
-    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
-      cacheAssetPreviewUrl(assetId, URL.createObjectURL(file));
-    }
+    const imported = await importImageFile(file, projectId);
+    const dims = { width: imported.naturalWidth, height: imported.naturalHeight };
     const targetW = Math.min(280, Math.max(140, dims.width));
     const targetH =
       dims.width > 0 ? Math.max(60, Math.round(targetW * (dims.height / dims.width))) : 160;
     onUpdateImageData(
       {
-        label: file.name || 'Image',
-        assetId,
+        label: imported.label,
+        assetId: imported.assetId,
         src: undefined,
-        fileName: file.name,
+        fileName: imported.fileName,
         naturalWidth: dims.width,
         naturalHeight: dims.height,
       },

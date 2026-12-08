@@ -85,6 +85,8 @@ export default defineConfig({
       'tests/diagramFrameDirection.test.ts',
       'tests/nodeClipboard.test.ts',
       'tests/nodeClipboardStore.test.ts',
+      'tests/nodeClipboardFormats.test.ts',
+      'tests/nodeClipboardFollowups.test.ts',
     ],
   },
 });

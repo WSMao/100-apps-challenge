@@ -18,9 +18,9 @@ import {
   describePasteNotice,
   mindMapCopyLoss,
   outcomeOf,
-  parseNodeClip,
+  parseNodeClipBundle,
   planCanvasPaste,
-  serializeNodeClip,
+  serializeNodeClipBundle,
   sharedMindMapParent,
   type CanvasPasteOptions,
   type NodeClipboardPayload,
@@ -29,12 +29,13 @@ import {
   type SkippedType,
 } from '../../utils/nodeClipboard.ts';
 import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboardSurfaces.ts';
+import { scopesUnderPointer } from '../../utils/clipboardSurfaces.ts';
 import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
 import {
-  readClipboardText,
+  readClipboardBundle,
   trackClipboardOperation,
-  writeClipboardText,
+  writeClipboardBundle,
 } from './systemClipboard.ts';
 
 type StoreState = ReturnType<typeof useProjectStore.getState>;
@@ -158,10 +159,35 @@ function scopeOps(scope: NodeClipScope): ScopeOps {
 // Scope resolution
 // ----------------------------------------------------------------------------------------------
 
+/**
+ * The editable MindMap / Diagram under the mouse (innermost first), or `null`. A Reading document cannot
+ * receive anything, so the pointer passes through it to the owner behind. Actions that need a selection
+ * (copy / cut / duplicate) only take a hovered scope that has one, so a selection elsewhere still works.
+ */
+function hoveredScope(state: StoreState, needsSelection: boolean): NodeClipScope | null {
+  for (const candidate of scopesUnderPointer(lastPointer)) {
+    if (candidate.kind === 'mindmap') {
+      const mmDoc = resolveMindMapByPath(state.nodes, candidate.path)?.doc;
+      if (!mmDoc || mmDoc.mode === 'reading') continue;
+      const selected = scopeOps(candidate).selection(state);
+      if (needsSelection && selected.length === 0) continue;
+      return { ...candidate, parentId: selected[0] ?? null };
+    }
+    if (candidate.kind !== 'diagram') continue;
+    const dgDoc = resolveDiagramByPath(state.nodes, candidate.path)?.doc;
+    if (!dgDoc || dgDoc.mode === 'reading') continue;
+    if (needsSelection && scopeOps(candidate).selection(state).length === 0) continue;
+    return candidate;
+  }
+  return null;
+}
+
 /** The scope that owns the keyboard right now; `null` when none. */
-function inferKeyboardScope(state: StoreState): NodeClipScope | null {
+function inferKeyboardScope(state: StoreState, needsSelection: boolean): NodeClipScope | null {
   if (getLocalClipboardScope()) return { kind: 'local' };
   if (state.focusedNestedDiagramTarget) return null;
+  const hovered = hoveredScope(state, needsSelection);
+  if (hovered) return hovered;
 
   // MindMap: an inner selection, or the focused MindMap with nothing selected
   const focusPath = state.focusedMindMapId
@@ -195,8 +221,12 @@ function inferKeyboardScope(state: StoreState): NodeClipScope | null {
  * The scope and selection an action works on: the keyboard's scope, or the menu's own `request.scope`
  * (never a stale selection elsewhere). A right-clicked node outside the selection is acted on alone.
  */
-export function resolveClipTarget(state: StoreState, request?: ClipRequest): ClipTarget | null {
-  let scope = request?.scope ?? inferKeyboardScope(state);
+export function resolveClipTarget(
+  state: StoreState,
+  request?: ClipRequest,
+  needsSelection = false
+): ClipTarget | null {
+  let scope = request?.scope ?? inferKeyboardScope(state, needsSelection);
   if (!scope) return null;
   if (scope.kind === 'mindmap' && request) scope = { ...scope, parentId: request.nodeId ?? null };
   let selectedIds = scopeOps(scope).selection(state);
@@ -225,7 +255,7 @@ function countLabel(count: number): string {
 function prepareClip(state: StoreState, target: ClipTarget) {
   if (target.selectedIds.length === 0) return null;
   const built = scopeOps(target.scope).buildClip(state, target.selectedIds);
-  return built && { ...built, text: serializeNodeClip(built.clip) };
+  return built && { ...built, bundle: serializeNodeClipBundle(built.clip) };
 }
 
 function transferNotice(verb: 'Copied' | 'Cut', count: number, loss: SkippedType[], inAppOnly = false): string {
@@ -237,7 +267,7 @@ function transferNotice(verb: 'Copied' | 'Cut', count: number, loss: SkippedType
 async function copy(target: ClipTarget): Promise<boolean> {
   const prepared = prepareClip(useProjectStore.getState(), target);
   if (!prepared) return false;
-  const systemOk = await writeClipboardText(prepared.text, { rememberInApp: true });
+  const systemOk = await writeClipboardBundle(prepared.bundle, { rememberInApp: true });
   notify(transferNotice('Copied', prepared.clip.nodes.length, prepared.loss, !systemOk));
   return true;
 }
@@ -252,7 +282,7 @@ async function cut(target: ClipTarget): Promise<boolean> {
     notify('Cut unavailable: this document is read-only (the clipboard was left untouched)');
     return false;
   }
-  const written = await writeClipboardText(prepared.text, { rememberInApp: false });
+  const written = await writeClipboardBundle(prepared.bundle, { rememberInApp: false });
   if (!written) {
     notify('Cut failed: the system clipboard refused the copy, nothing was removed');
     return false;
@@ -278,7 +308,7 @@ function pasteAt(
 
 /** Reads the system clipboard and pastes this App's payload at the pointer; anything else is ignored. */
 async function paste(target: ClipTarget, pointer: Point | null): Promise<boolean> {
-  const clip = parseNodeClip(await readClipboardText());
+  const clip = parseNodeClipBundle(await readClipboardBundle());
   if (!clip) return false;
   const anchor = resolveClipboardAnchor(clipboardSurfaceKey(target.scope), pointer) ?? DEFAULT_PASTE_ANCHOR;
   return pasteAt(target, clip, anchor);
@@ -360,7 +390,7 @@ export function handleClipboardKey(state: StoreState, e: ClipboardKeyEvent): boo
   // Inline editing of a MindMap node owns the keyboard
   if (state.activeMindMapSelection?.editingItemId || state.editingNodeId) return false;
 
-  const target = resolveClipTarget(state);
+  const target = resolveClipTarget(state, undefined, action.needsSelection);
   if (!target) return false;
   if (action.needsSelection && !prepareClip(state, target)) return false;
   // Paste keeps the browser's own paste event; the others replace the native copy / cut / bookmark behaviour

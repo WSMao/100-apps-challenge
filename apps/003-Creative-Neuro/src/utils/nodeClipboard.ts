@@ -11,6 +11,7 @@
 import type {
   MermaidDiagramType,
   MindMapDocument,
+  MindMapLayoutDirection,
   NeuroEdge,
   NeuroNode,
   NeuroNodeType,
@@ -18,6 +19,7 @@ import type {
 } from '../types/index.ts';
 import { isNodeTypeInMermaidScope } from '../engine/mermaid/scope.ts';
 import {
+  computeNodePortPoint,
   getBranchEdges,
   getMindMapSubtreeIds,
   layoutMindMapDocument,
@@ -39,6 +41,8 @@ export interface NodeClipboardPayload {
   /** Canvas origin: roots are absolute, descendants of a copied Frame stay Frame-relative. MindMap origin: all absolute. */
   nodes: NeuroNode[];
   edges: NeuroEdge[];
+  /** MindMap origin: the document's default layout (a node without its own `mindMapLayout` uses it). */
+  defaultLayout?: MindMapLayoutDirection;
   copiedAt: number;
 }
 
@@ -239,6 +243,7 @@ export function buildMindMapClip(
     origin: 'mindmap',
     nodes: clipNodes,
     edges: clipEdges,
+    defaultLayout: doc.defaultLayout,
     copiedAt: now,
   };
 }
@@ -247,8 +252,78 @@ export function buildMindMapClip(
 // Serialize / deserialize
 // ================================================================================================
 
+/** Raw payload JSON. The system clipboard carries it in the custom format; text/plain only for legacy reads. */
 export function serializeNodeClip(payload: NodeClipboardPayload): string {
   return JSON.stringify(payload);
+}
+
+/** Custom clipboard format ("web " prefix = Chrome 104+ async clipboard custom format). */
+export const NODE_CLIPBOARD_CUSTOM_MIME = 'web application/x-creative-neuro-nodes+json' as const;
+const HTML_ATTRIBUTE = 'data-creative-neuro-nodes';
+
+/** The formats one copy writes; every field but `text` is optional on read. */
+export interface ClipboardBundle {
+  /** text/plain: human-readable node text, never the payload JSON. */
+  text: string;
+  /** Custom format: the versioned payload JSON. */
+  custom?: string;
+  /** text/html: readable text plus the payload in a data attribute (for browsers without custom formats). */
+  html?: string;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function unescapeHtml(value: string): string {
+  return value
+    .replace(/&#39;/g, "'")
+    .replace(/&quot;/g, '"')
+    .replace(/&gt;/g, '>')
+    .replace(/&lt;/g, '<')
+    .replace(/&amp;/g, '&');
+}
+
+/** One line of text per node that has any (Images have none worth pasting into a text box). */
+function nodeClipPlainText(payload: NodeClipboardPayload): string {
+  return payload.nodes
+    .filter((n) => n.type !== 'image')
+    .map((n) => String(n.data?.label ?? n.data?.title ?? '').trim())
+    .filter((t) => t.length > 0)
+    .join('\n');
+}
+
+export function serializeNodeClipBundle(payload: NodeClipboardPayload): ClipboardBundle {
+  const json = serializeNodeClip(payload);
+  const text = nodeClipPlainText(payload);
+  const body = escapeHtml(text).replace(/\n/g, '<br>');
+  return {
+    text,
+    custom: json,
+    html: `<div ${HTML_ATTRIBUTE}="${escapeHtml(json)}">${body}</div>`,
+  };
+}
+
+function payloadFromHtml(html: string | undefined): string | null {
+  if (!html) return null;
+  const m = new RegExp(`${HTML_ATTRIBUTE}="([^"]*)"`).exec(html);
+  return m ? unescapeHtml(m[1]) : null;
+}
+
+/**
+ * The payload of a clipboard read: the custom format first, then the html data attribute, then the legacy
+ * "JSON in text/plain" form. Anything else is foreign text (`null`).
+ */
+export function parseNodeClipBundle(
+  bundle: Partial<ClipboardBundle> | null | undefined
+): NodeClipboardPayload | null {
+  if (!bundle) return null;
+  return parseNodeClip(bundle.custom) ?? parseNodeClip(payloadFromHtml(bundle.html)) ?? parseNodeClip(bundle.text);
 }
 
 /** Returns the payload only for this App's own, current-version marker; anything else is `null`. */
@@ -304,6 +379,25 @@ const MINDMAP_ONLY_DATA_KEYS = [
   'mindMapStyleOverrides',
 ] as const;
 
+/**
+ * A MindMap Branch stores no exit side: the renderer derives it from the parent's layout direction (and, for
+ * Radial, from which side of the parent the child sits). The pasted Connector gets that same side recorded,
+ * through the renderer's own port rule, so it leaves and enters where the Branch did.
+ */
+function branchHandles(
+  clip: NodeClipboardPayload,
+  edge: NeuroEdge
+): { sourceHandle: string; targetHandle: string } | null {
+  const source = clip.nodes.find((n) => n.id === edge.source);
+  const target = clip.nodes.find((n) => n.id === edge.target);
+  if (!source || !target) return null;
+  const ports = computeNodePortPoint(source, target, {
+    isBranch: true,
+    branchLayout: source.data.mindMapLayout || clip.defaultLayout || 'left-to-right',
+  });
+  return { sourceHandle: ports.sourceSide, targetHandle: ports.targetSide };
+}
+
 /** MindMap objects as generic canvas objects: absolute, parent -> child Branch becomes a directed Connector. */
 function mindMapClipToCanvas(clip: NodeClipboardPayload): { nodes: NeuroNode[]; edges: NeuroEdge[] } {
   const nodes = clip.nodes.map((n) => {
@@ -321,7 +415,10 @@ function mindMapClipToCanvas(clip: NodeClipboardPayload): { nodes: NeuroNode[]; 
     c.type = (routing ?? 'smoothstep') as NeuroEdge['type'];
     c.data = { ...c.data, routingType: routing };
     delete c.data!.edgeKind;
-    if (kind !== 'connector') c.data!.arrowEnd = true; // Branch has a clear direction: parent -> child
+    if (kind !== 'connector') {
+      c.data!.arrowEnd = true; // Branch has a clear direction: parent -> child
+      Object.assign(c, branchHandles(clip, e));
+    }
     return c;
   });
   return { nodes, edges };
@@ -521,7 +618,7 @@ export function planCanvasPaste(
 // Paste into a MindMap
 // ================================================================================================
 
-const MINDMAP_CARRIED_CANVAS_TYPES: ReadonlyArray<NeuroNodeType> = ['text', 'shape'];
+const MINDMAP_CARRIED_CANVAS_TYPES: ReadonlyArray<NeuroNodeType> = ['text', 'shape', 'image'];
 
 function newBranchEdge(source: string, target: string): NeuroEdge {
   return {
@@ -554,7 +651,7 @@ function formsForest(ids: Set<string>, edges: NeuroEdge[]): boolean {
 }
 
 /**
- * Plans a paste into a MindMap. MindMap clips keep their tree; Page / Diagram clips carry only Text
+ * Plans a paste into a MindMap. MindMap clips keep their tree; Page / Diagram clips carry only Text, Image
  * and Shape (others skipped and reported) and their Connectors only when they form a tree.
  */
 export function planMindMapPaste(clip: NodeClipboardPayload): MindMapPastePlan {
