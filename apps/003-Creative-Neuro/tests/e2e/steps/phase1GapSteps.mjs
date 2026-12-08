@@ -1030,7 +1030,15 @@ export async function runStep29Issue73FrameNesting(pageSend) {
     })()
   `);
   await sleep(300);
-  await evalExpr(pageSend, `document.querySelector("[data-testid='canvas-fit-view']")?.click()`);
+  // Real CDP click on Fit View (rules.md §9.1): read the rect only, then dispatch mouse events.
+  const fitPos = await evalExpr(pageSend, `
+    (() => {
+      const r = document.querySelector("[data-testid='canvas-fit-view']")?.getBoundingClientRect();
+      return r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null;
+    })()
+  `);
+  if (!fitPos) throw new Error('Step 29: canvas-fit-view button not found');
+  await clickAt(pageSend, fitPos.x, fitPos.y);
   await sleep(400);
 
   const getRect = async (nodeId) =>
