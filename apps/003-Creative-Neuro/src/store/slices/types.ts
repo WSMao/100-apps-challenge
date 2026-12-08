@@ -296,6 +296,22 @@ export interface ProjectActions {
     dx: number,
     dy: number
   ) => void;
+  /** Group drag (#110): moves a multi-selection (each with its subtree) as ONE history step. */
+  moveMindMapNodeGroup: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    dx: number,
+    dy: number
+  ) => void;
+  /** Group drop (#110): re-parent / re-order block / detach / plain move of a multi-selection as ONE history step. */
+  commitMindMapGroupDragDrop: (
+    mindmapPath: string[],
+    nodeIds: string[],
+    anchorId: string,
+    preview: MindMapDragPreview,
+    dx: number,
+    dy: number
+  ) => void;
   commitMindMapNodeDragDrop: (
     mindmapPath: string[],
     nodeId: string,

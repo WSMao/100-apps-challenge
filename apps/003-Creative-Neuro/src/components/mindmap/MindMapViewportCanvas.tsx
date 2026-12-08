@@ -71,10 +71,14 @@ let lastMindMapPointerPos: { x: number; y: number } | null = null;
 import {
   buildMindMapEdgePath,
   clientPointToMindMapWorld,
-  commitMindMapDragDrop,
   computeMindMapBoundaryBounds,
   computeMindMapDragPreview,
   computeMindMapLiveDragDocument,
+  computeMindMapGroupDragPreview,
+  computeMindMapGroupLiveDragDocument,
+  getMindMapGroupDragSlotNodes,
+  getMindMapDragSlotNodes,
+  getMindMapGroupStructuralRoots,
   computeMindMapMarqueeSelection,
   computeMindMapSummaryBounds,
   computeMindMapViewportForFit,
@@ -949,6 +953,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   const setMindMapNodeLayout = useProjectStore((s) => s.setMindMapNodeLayout);
   const toggleMindMapNodeCollapse = useProjectStore((s) => s.toggleMindMapNodeCollapse);
   const commitMindMapNodeDragDrop = useProjectStore((s) => s.commitMindMapNodeDragDrop);
+  const commitMindMapGroupDragDrop = useProjectStore((s) => s.commitMindMapGroupDragDrop);
   const setMindMapMainRoot = useProjectStore((s) => s.setMindMapMainRoot);
   const addMindMapSummary = useProjectStore((s) => s.addMindMapSummary);
   const assignNodeToMindMapSummary = useProjectStore((s) => s.assignNodeToMindMapSummary);
@@ -1005,6 +1010,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     offsets: Map<string, Point>;
     preview: MindMapDragPreview;
     proposedPosition: Point;
+    /** #110: a multi-selection dragged as a group; `preview` is the same structural preview as a single drag. */
+    groupDelta?: { ids: string[]; dx: number; dy: number };
   } | null>(null);
   /** Screen position of the last right-click (a MindMap menu pastes at the point it was opened). */
   const lastMenuClientRef = useRef<{ x: number; y: number } | null>(null);
@@ -2102,7 +2109,15 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       selectInnerNode(node.id, true);
       return;
     }
-    if (!startedWithCmd) {
+    // #110: pressing an already-selected node of a multi-selection keeps the selection and drags the group
+    const groupIds =
+      selectionBelongsHere && activeMindMapSelection ? [...activeMindMapSelection.nodeIds] : [];
+    const isGroupDrag =
+      groupIds.length > 1 &&
+      groupIds.includes(node.id) &&
+      !(node.locked || node.data.locked) &&
+      node.type !== 'mindmap';
+    if (!startedWithCmd && !isGroupDrag) {
       selectInnerNode(node.id, false);
     }
 
@@ -2135,8 +2150,25 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     let latestFinalPos: Point = { x: origX, y: origY };
     let latestOffsets = new Map<string, Point>();
 
+    let groupDx = 0;
+    let groupDy = 0;
+
     const updateDragState = () => {
       if (!moved || cancelled) return;
+      if (isGroupDrag) {
+        // same rule as a single node: ⌘ suppresses the structural preview
+        latestPreview = cmdSuppressed
+          ? { kind: 'none', draggedNodeId: node.id }
+          : computeMindMapGroupDragPreview(doc, groupIds, node.id, groupDx, groupDy);
+        setDragVisualState({
+          draggedNodeId: latestPreview.draggedNodeId,
+          offsets: latestOffsets,
+          preview: latestPreview,
+          proposedPosition: latestFinalPos,
+          groupDelta: { ids: groupIds, dx: groupDx, dy: groupDy },
+        });
+        return;
+      }
       if (isTreeBranchCapable && !cmdSuppressed) {
         latestPreview = computeMindMapDragPreview(doc, node.id, latestFinalPos);
       } else {
@@ -2199,6 +2231,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       cmdSuppressed = Boolean(ev.metaKey || ev.ctrlKey);
       const dxWorld = dxScreen / worldScale;
       const dyWorld = dyScreen / worldScale;
+      groupDx = Math.round(dxWorld);
+      groupDy = Math.round(dyWorld);
       latestFinalPos = {
         x: Math.round(origX + dxWorld),
         y: Math.round(origY + dyWorld),
@@ -2219,7 +2253,26 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       if (!moved) {
         if (startedWithCmd) {
           selectInnerNode(node.id, true);
+        } else if (isGroupDrag) {
+          // a plain click (no movement) on one of several selected nodes narrows the selection to it
+          selectInnerNode(node.id, false);
         }
+        return;
+      }
+
+      if (isGroupDrag) {
+        // One drag = one Undo step: a single store write on drop (the live preview never touches the store)
+        // ⌘ on drop mirrors a single node: detach every top-level node that has a parent, otherwise a plain move
+        const suppressedOnDropGroup = cmdSuppressed || Boolean(ev.metaKey || ev.ctrlKey);
+        const anyHasParent = getMindMapGroupStructuralRoots(doc, groupIds).some(
+          (id) => getMindMapParentId(doc, id) !== null
+        );
+        const groupPreview: MindMapDragPreview = suppressedOnDropGroup
+          ? anyHasParent
+            ? { kind: 'detach', draggedNodeId: node.id }
+            : { kind: 'none', draggedNodeId: node.id }
+          : latestPreview;
+        commitMindMapGroupDragDrop(mindmapPath, groupIds, node.id, groupPreview, groupDx, groupDy);
         return;
       }
 
@@ -2551,6 +2604,17 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
   const liveDragDoc = useMemo(() => {
     if (!dragVisualState) return doc;
+    if (dragVisualState.groupDelta) {
+      const g = dragVisualState.groupDelta;
+      return computeMindMapGroupLiveDragDocument(
+        doc,
+        g.ids,
+        dragVisualState.draggedNodeId,
+        dragVisualState.preview,
+        g.dx,
+        g.dy
+      );
+    }
     return computeMindMapLiveDragDocument(
       doc,
       dragVisualState.draggedNodeId,
@@ -2559,21 +2623,42 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     );
   }, [doc, dragVisualState]);
 
-  const liveDragSlotNode = useMemo(() => {
+  /** Nodes whose committed slot is highlighted during an attach / swap preview (one for a single drag, one per top-level node for a group). */
+  const liveDragSlotNodes = useMemo(() => {
     if (
       !dragVisualState ||
       (dragVisualState.preview.kind !== 'attach' && dragVisualState.preview.kind !== 'swap')
     ) {
-      return null;
+      return [];
     }
-    const committed = commitMindMapDragDrop(
+    if (dragVisualState.groupDelta) {
+      const g = dragVisualState.groupDelta;
+      return getMindMapGroupDragSlotNodes(
+        doc,
+        g.ids,
+        dragVisualState.draggedNodeId,
+        dragVisualState.preview,
+        g.dx,
+        g.dy
+      );
+    }
+    return getMindMapDragSlotNodes(
       doc,
       dragVisualState.draggedNodeId,
       dragVisualState.preview,
       dragVisualState.proposedPosition
     );
-    return committed.nodes.find((n) => n.id === dragVisualState.draggedNodeId) ?? null;
   }, [doc, dragVisualState]);
+
+  /** Every node that travels with the pointer in a group drag (top-level selected nodes + their subtrees). */
+  const groupMoverIds = useMemo(() => {
+    if (!dragVisualState?.groupDelta) return null;
+    const ids = new Set<string>();
+    for (const id of dragVisualState.groupDelta.ids) {
+      for (const sid of getMindMapSubtreeIds(doc, id, true)) ids.add(sid);
+    }
+    return ids;
+  }, [doc, dragVisualState?.groupDelta]);
 
   const renderedDocNodes = liveDragDoc.nodes;
 
@@ -3443,7 +3528,10 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               style={{
                 transform: `translate(${n.position.x}px, ${n.position.y}px)`,
                 transition:
-                  dragVisualState && dragVisualState.draggedNodeId !== n.id
+                  dragVisualState &&
+                  (groupMoverIds
+                    ? !groupMoverIds.has(n.id)
+                    : dragVisualState.draggedNodeId !== n.id)
                     ? 'transform 140ms ease-out'
                     : undefined,
                 width: `${w}px`,
@@ -3697,18 +3785,20 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
         {/* Live Drag-and-Drop XMind-Style Reflow Previews (#64) */}
         {dragVisualState && <div data-mindmap-transient="true" className="hidden" />}
-        {dragVisualState && dragVisualState.preview.kind === 'attach' && liveDragSlotNode && (
-          <div
-            data-testid="mindmap-drag-preview-attach"
-            style={{
-              transform: `translate(${liveDragSlotNode.position.x}px, ${liveDragSlotNode.position.y}px)`,
-              width: `${liveDragSlotNode.width ?? 156}px`,
-              height: `${liveDragSlotNode.height ?? 48}px`,
-              zIndex: 2,
-            }}
-            className="absolute top-0 left-0 pointer-events-none rounded-xl border-2 border-dashed border-emerald-400/90 bg-emerald-400/15 shadow-sm"
-          />
-        )}
+        {dragVisualState && dragVisualState.preview.kind === 'attach' &&
+          liveDragSlotNodes.map((slot) => (
+            <div
+              key={slot.id}
+              data-testid="mindmap-drag-preview-attach"
+              style={{
+                transform: `translate(${slot.position.x}px, ${slot.position.y}px)`,
+                width: `${slot.width ?? 156}px`,
+                height: `${slot.height ?? 48}px`,
+                zIndex: 2,
+              }}
+              className="absolute top-0 left-0 pointer-events-none rounded-xl border-2 border-dashed border-emerald-400/90 bg-emerald-400/15 shadow-sm"
+            />
+          ))}
 
         {dragVisualState && dragVisualState.preview.kind === 'detach' && (() => {
           const dn = renderedDocNodes.find((item) => item.id === dragVisualState.draggedNodeId);
@@ -3724,18 +3814,20 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           );
         })()}
 
-        {dragVisualState && dragVisualState.preview.kind === 'swap' && liveDragSlotNode && (
-          <div
-            data-testid="mindmap-drag-preview-swap"
-            style={{
-              transform: `translate(${liveDragSlotNode.position.x}px, ${liveDragSlotNode.position.y}px)`,
-              width: `${liveDragSlotNode.width ?? 156}px`,
-              height: `${liveDragSlotNode.height ?? 48}px`,
-              zIndex: 2,
-            }}
-            className="absolute top-0 left-0 pointer-events-none rounded-xl border-2 border-dashed border-cyan-400/90 bg-cyan-400/15 shadow-sm"
-          />
-        )}
+        {dragVisualState && dragVisualState.preview.kind === 'swap' &&
+          liveDragSlotNodes.map((slot) => (
+            <div
+              key={slot.id}
+              data-testid="mindmap-drag-preview-swap"
+              style={{
+                transform: `translate(${slot.position.x}px, ${slot.position.y}px)`,
+                width: `${slot.width ?? 156}px`,
+                height: `${slot.height ?? 48}px`,
+                zIndex: 2,
+              }}
+              className="absolute top-0 left-0 pointer-events-none rounded-xl border-2 border-dashed border-cyan-400/90 bg-cyan-400/15 shadow-sm"
+            />
+          ))}
 
         {children}
       </div>
