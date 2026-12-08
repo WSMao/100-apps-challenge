@@ -340,7 +340,7 @@ struct DashboardView: View {
             followPendingJump()
             syncSidebarFocus(for: tableNav?.focusArea)
             if keyMonitor == nil {
-                keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                keyMonitor = DashboardKeyMonitor.install { event in
                     let window = event.window ?? NSApplication.shared.keyWindow
                     guard let window,
                           !(window is NSPanel),
@@ -418,7 +418,7 @@ struct DashboardView: View {
         }
         .onDisappear {
             if let keyMonitor {
-                NSEvent.removeMonitor(keyMonitor)
+                DashboardKeyMonitor.remove(keyMonitor)
                 self.keyMonitor = nil
             }
         }
