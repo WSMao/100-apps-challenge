@@ -14,6 +14,7 @@ struct ShortcutListView: View {
 
     @StateObject private var model: ShortcutListModel
     @State private var jumpHighlightID: String? = nil
+    @State private var addRequestToken = UUID()
     @State private var manualInputItem: ShortcutItem? = nil
 
     init(
@@ -41,35 +42,33 @@ struct ShortcutListView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Text("快捷鍵")
-                    .font(.title2.weight(.semibold))
-                Spacer()
-                Button {
-                    model.addNew()
-                } label: {
-                    Label("新增快捷鍵", systemImage: "plus")
-                }
-            }
-
             if showsSearchBar {
-                ShortcutSearchBar(model: model)
+                HStack(alignment: .top, spacing: 8) {
+                    ShortcutSearchBar(model: model)
+                    if let sheetID {
+                        ShortcutSortMenu(store: store, applicationID: applicationID, sheetID: sheetID, onError: onError)
+                    }
+                    Button {
+                        model.addNew()
+                    } label: {
+                        Label("新增快捷鍵", systemImage: "plus")
+                    }
+                    .accessibilityIdentifier("shortcuts.add")
+                }
             }
 
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {
                         VStack(spacing: 2) {
-                            ForEach(model.rows) { item in
-                                ShortcutRowView(
-                                    item: item,
-                                    model: model,
-                                    isJumpHighlighted: jumpHighlightID == item.id,
-                                    onManualInput: { selected in
-                                        manualInputItem = selected
-                                    }
-                                )
-                                .id(item.id)
+                            if let groups = model.groups {
+                                ForEach(groups) { group in
+                                    groupBox(group)
+                                }
+                            } else {
+                                ForEach(model.rows) { item in
+                                    rowView(item)
+                                }
                             }
                         }
                         .padding(6)
@@ -128,6 +127,10 @@ struct ShortcutListView: View {
             setupNavigation()
         }
         .onDisappear {
+            if navigation?.addRequestOwner == addRequestToken {
+                navigation?.onAddRequested = nil
+                navigation?.addRequestOwner = nil
+            }
             model.finishEditing()
             model.stopMonitoring()
             onKeyboardCaptureChanged(false)
@@ -184,6 +187,38 @@ struct ShortcutListView: View {
                 }
             )
         }
+    }
+
+    private func rowView(_ item: ShortcutItem) -> some View {
+        ShortcutRowView(
+            item: item,
+            model: model,
+            isJumpHighlighted: jumpHighlightID == item.id,
+            onManualInput: { selected in
+                manualInputItem = selected
+            }
+        )
+        .id(item.id)
+    }
+
+    /// One 標籤 group of a sheet sorted by tag: an outlined box with the tag name as its title.
+    private func groupBox(_ group: ShortcutGroup) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(group.title)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 8)
+                .padding(.top, 6)
+                .accessibilityIdentifier("shortcuts.group-title.\(group.id)")
+            ForEach(group.items) { item in
+                rowView(item)
+            }
+        }
+        .padding(.bottom, 4)
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("shortcuts.group.\(group.id)")
     }
 
     private func setupNavigation() {

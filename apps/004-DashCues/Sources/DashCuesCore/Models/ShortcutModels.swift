@@ -140,6 +140,32 @@ enum KeyValueGrouping {
     }
 }
 
+/// One 標籤 group of a sorted shortcut sheet; `tag` is nil for shortcuts without any tag.
+struct ShortcutGroup: Identifiable, Equatable {
+    let tag: String?
+    var items: [ShortcutItem]
+
+    var id: String { tag.map { "tag:\($0)" } ?? "unclassified" }
+    var title: String { tag ?? KeyValueGroup.unclassifiedTitle }
+}
+
+enum ShortcutGrouping {
+    /// Same rules as Key-Value grouping: first tag, tag-library order, 「未分類」 last, empty groups omitted.
+    static func groups(items: [ShortcutItem], library: [String]) -> [ShortcutGroup] {
+        let entries = items.map { KeyValueEntry(id: $0.id, key: "", value: "", tags: $0.tags) }
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return KeyValueGrouping.groups(entries: entries, library: library).map { group in
+            ShortcutGroup(tag: group.tag, items: group.entries.compactMap { byID[$0.id] })
+        }
+    }
+
+    /// The tag a new shortcut inserted below `anchorID` takes so it lands in the anchor's group.
+    static func tagsForNewItem(after anchorID: String?, in items: [ShortcutItem]) -> [String] {
+        guard let anchorID, let first = items.first(where: { $0.id == anchorID })?.tags.first else { return [] }
+        return [first]
+    }
+}
+
 struct KeyValueTableLayout: Codable, Equatable {
     static let minColumnWidth: Double = 120
     static let defaultOrder: [KeyValueColumn] = [.key, .value]
@@ -337,11 +363,19 @@ struct ShortcutSheet: Codable, Identifiable, Equatable {
     var id: String
     var name: String
     var shortcuts: [ShortcutItem]
+    /// How shortcuts are arranged for viewing; stored per sheet, 無 by default. Never changes the stored order.
+    var sort: KeyValueSort
 
-    init(id: String = UUID().uuidString, name: String = ShortcutSheet.defaultName, shortcuts: [ShortcutItem] = []) {
+    init(
+        id: String = UUID().uuidString,
+        name: String = ShortcutSheet.defaultName,
+        shortcuts: [ShortcutItem] = [],
+        sort: KeyValueSort = .none
+    ) {
         self.id = id
         self.name = name
         self.shortcuts = shortcuts
+        self.sort = sort
     }
 }
 
@@ -386,8 +420,9 @@ enum AppSheet: Codable, Identifiable, Equatable {
         let name = try container.decode(String.self, forKey: .name)
         switch try container.decode(SheetKind.self, forKey: .type) {
         case .shortcuts:
+            let sort = (try? container.decode(KeyValueSort.self, forKey: .sort)) ?? .none
             self = .shortcuts(ShortcutSheet(
-                id: id, name: name, shortcuts: try container.decode([ShortcutItem].self, forKey: .shortcuts)
+                id: id, name: name, shortcuts: try container.decode([ShortcutItem].self, forKey: .shortcuts), sort: sort
             ))
         case .keyValue:
             let rawOrder = try? container.decode([KeyValueColumn].self, forKey: .columnOrder)
@@ -419,6 +454,7 @@ enum AppSheet: Codable, Identifiable, Equatable {
         switch self {
         case .shortcuts(let sheet):
             try container.encode(sheet.shortcuts, forKey: .shortcuts)
+            try container.encode(sheet.sort, forKey: .sort)
         case .keyValue(let sheet):
             try container.encode(sheet.entries, forKey: .entries)
             try container.encode(sheet.columnOrder, forKey: .columnOrder)
@@ -666,6 +702,26 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
                 sheets.insert(.shortcuts(ShortcutSheet(shortcuts: newValue)), at: 0)
             }
         }
+    }
+
+    /// The sheet's shortcuts in display order: grouped by tag when the sheet is sorted by 標籤.
+    func displayShortcuts(sheetID: String?) -> [ShortcutItem] {
+        guard let sheetID else { return shortcuts }
+        for case .shortcuts(let sheet) in sheets where sheet.id == sheetID {
+            return sheet.sort == .tag
+                ? ShortcutGrouping.groups(items: sheet.shortcuts, library: tags).flatMap(\.items)
+                : sheet.shortcuts
+        }
+        return []
+    }
+
+    /// Tag groups of a sheet sorted by 標籤, or nil when the sheet is not sorted that way.
+    func shortcutGroups(sheetID: String?) -> [ShortcutGroup]? {
+        guard let sheetID else { return nil }
+        for case .shortcuts(let sheet) in sheets where sheet.id == sheetID && sheet.sort == .tag {
+            return ShortcutGrouping.groups(items: sheet.shortcuts, library: tags)
+        }
+        return nil
     }
 
     func sheetShortcuts(id: String) -> [ShortcutItem] {

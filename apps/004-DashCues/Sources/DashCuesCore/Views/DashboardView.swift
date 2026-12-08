@@ -512,19 +512,45 @@ struct DashboardView: View {
                     )
                     .frame(maxWidth: 320)
 
-                    if let currentSheet, currentSheet.kind == .keyValue {
-                        KeyValueSortMenu(
+                    if let currentSheet {
+                        switch currentSheet.kind {
+                        case .keyValue:
+                            KeyValueSortMenu(
+                                store: store,
+                                applicationID: application.id,
+                                cheatsheetID: currentSheet.id,
+                                onError: {
+                                    errorMessage = $0
+                                    successMessage = nil
+                                }
+                            )
+                        case .shortcuts:
+                            ShortcutSortMenu(
+                                store: store,
+                                applicationID: application.id,
+                                sheetID: currentSheet.id,
+                                onError: {
+                                    errorMessage = $0
+                                    successMessage = nil
+                                }
+                            )
+                        }
+                    }
+
+                    Spacer()
+
+                    if let currentSheet, sheetSearchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        SheetRowActions(
                             store: store,
                             applicationID: application.id,
-                            cheatsheetID: currentSheet.id,
+                            sheet: currentSheet,
+                            navigation: tableNav,
                             onError: {
                                 errorMessage = $0
                                 successMessage = nil
                             }
                         )
                     }
-
-                    Spacer()
                 }
                 .zIndex(10)
 

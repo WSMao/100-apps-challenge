@@ -93,7 +93,7 @@ struct KeyValueCheatsheetView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                cheatsheetToolbar
+                if showsSearchBar || isReadOnly { cheatsheetToolbar }
                 if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     searchResults
                 } else if let selectedCheatsheet {
@@ -302,7 +302,7 @@ struct KeyValueCheatsheetView: View {
             }
 
             Spacer()
-            if !isReadOnly {
+            if !isReadOnly, showsSearchBar {
                 if let cheatsheet = selectedCheatsheet {
                     Button { toggleTagColumn(in: cheatsheet) } label: {
                         Image(systemName: cheatsheet.showsTagColumn ? "tag.fill" : "tag")
@@ -941,7 +941,7 @@ private struct CheatsheetNameEditor: View {
 }
 
 /// Keeps a toolbar button out of the keyboard focus loop so it never takes arrow and Tab keys from table navigation.
-private struct NotKeyboardFocusable: ViewModifier {
+struct NotKeyboardFocusable: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 14.0, *) {
             content.focusable(false)

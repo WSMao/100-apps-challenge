@@ -214,7 +214,9 @@ final class PopoverNavigation: ObservableObject {
 
     private var currentShortcutIDs: [String] {
         guard contentNavigation.selectedContentType == .shortcuts else { return [] }
-        return selectedApplicationID.flatMap { store.application(id: $0) }?.shortcuts.map(\.id) ?? []
+        guard let application = selectedApplicationID.flatMap({ store.application(id: $0) }) else { return [] }
+        let sheetID = contentNavigation.selectedSheet(for: application.id, in: application.sheets)?.id
+        return application.displayShortcuts(sheetID: sheetID).map(\.id)
     }
 
     /// Returns true when the key was handled.

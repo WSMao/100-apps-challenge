@@ -270,7 +270,9 @@ struct PinnedApplicationView: View {
                 application: application,
                 isPinned: true,
                 onTogglePin: onTogglePin,
-                sheetID: currentSheet?.id
+                sheetID: currentSheet?.id,
+                store: store,
+                onError: { errorMessage = $0 }
             )
         case .keyValue:
             KeyValueCheatsheetView(

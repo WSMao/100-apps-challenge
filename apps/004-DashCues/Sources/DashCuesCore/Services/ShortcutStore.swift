@@ -392,6 +392,18 @@ final class ShortcutStore: ObservableObject {
         }
     }
 
+    func updateShortcutSheetSort(_ sort: KeyValueSort, sheetID: String, applicationID: String) throws {
+        guard let app = application(id: applicationID) else { throw ShortcutStoreError.applicationNotFound }
+        guard let index = app.sheets.firstIndex(where: { $0.id == sheetID && $0.kind == .shortcuts }) else {
+            throw ShortcutStoreError.cheatsheetNotFound
+        }
+        try updateApplication(applicationID) { app in
+            guard case .shortcuts(var sheet) = app.sheets[index] else { return }
+            sheet.sort = sort
+            app.sheets[index] = .shortcuts(sheet)
+        }
+    }
+
     func hasDuplicateKey(
         _ key: String,
         cheatsheetID: String,
