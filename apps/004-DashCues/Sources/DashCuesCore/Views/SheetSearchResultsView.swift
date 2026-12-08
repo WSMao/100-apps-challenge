@@ -346,7 +346,7 @@ struct SheetSearchResultsView: View {
                 HStack(alignment: .top, spacing: 0) {
                     // Key Cell
                     HStack(alignment: .top, spacing: 8) {
-                        Text(entry.key.isEmpty ? "（空白 Key）" : entry.key)
+                        Text(highlighted(entry.key.isEmpty ? "（空白 Key）" : entry.key))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -389,7 +389,7 @@ struct SheetSearchResultsView: View {
 
                     // Value Cell
                     HStack(alignment: .top, spacing: 8) {
-                        Text(entry.value.isEmpty ? "（空白 Value）" : entry.value)
+                        Text(highlighted(entry.value.isEmpty ? "（空白 Value）" : entry.value))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -488,7 +488,7 @@ struct SheetSearchResultsView: View {
 
                 HStack(spacing: 12) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(item.title)
+                        Text(highlighted(item.title))
                             .font(.body.weight(.medium))
                             .lineLimit(1)
                         if !item.tags.isEmpty {
@@ -559,6 +559,20 @@ struct SheetSearchResultsView: View {
                 }
             }
         }
+    }
+
+    /// `text` with every case-insensitive occurrence of the search query marked, so the match is easy to spot.
+    private func highlighted(_ text: String) -> AttributedString {
+        var result = AttributedString(text)
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return result }
+        var searchStart = result.startIndex
+        while searchStart < result.endIndex,
+              let range = result[searchStart...].range(of: trimmed, options: .caseInsensitive) {
+            result[range].backgroundColor = Color.yellow.opacity(0.45)
+            searchStart = range.upperBound
+        }
+        return result
     }
 
     private static let tagColumnWidth: CGFloat = 160
