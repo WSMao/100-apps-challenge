@@ -15,7 +15,8 @@ import type {
   EdgeRoutingType,
   NodeStyle,
 } from '../../types/index.ts';
-import { calculateElkLayoutSync } from '../../engine/layout/elkEngine.ts';
+import { normalizeDirection } from '../../engine/layout/elkEngine.ts';
+import { relayoutActivePageIfContinuous, relayoutPageInDraft } from './pageLayout.ts';
 import {
   resolveLastUsedToolPatch,
   resolveNewNodeDefaults,
@@ -101,6 +102,21 @@ export function findOptimalHandlePair(
   }
 
   return bestPair;
+}
+
+const ELK_TO_ORIENTATION = { DOWN: 'TB', RIGHT: 'LR', UP: 'BT', LEFT: 'RL' } as const;
+
+/** New Connectors adopt the active Page's Connector routing once it has one; otherwise the toolbar default. */
+function pageDefaultRouting(state: {
+  pages: Record<string, { connectorRouting?: EdgeRoutingType }>;
+  activePageId: string;
+  defaultEdgeRoutingType?: EdgeRoutingType;
+}): EdgeRoutingType {
+  return (
+    state.pages[state.activePageId]?.connectorRouting ||
+    state.defaultEdgeRoutingType ||
+    'smoothstep'
+  );
 }
 
 function stepZOrder(
@@ -213,6 +229,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         }
         page.updatedAt = Date.now();
       }
+      relayoutActivePageIfContinuous(state);
       state.project.updatedAt = Date.now();
     });
 
@@ -247,7 +264,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       nodeData.id ||
       `node-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const activePageId = get().activePageId;
-    const defaultRouting = get().defaultEdgeRoutingType || 'smoothstep';
+    const defaultRouting = pageDefaultRouting(get());
 
     let edgeId: string | undefined;
     if (edgeData) {
@@ -330,6 +347,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       state.selectedNodeIds = [nodeId];
       state.selectedEdgeIds = [];
 
+      relayoutActivePageIfContinuous(state);
       if (page) {
         page.updatedAt = Date.now();
       }
@@ -471,6 +489,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         state.focusedNestedDiagramTarget = null;
       }
 
+      relayoutActivePageIfContinuous(state);
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -561,7 +580,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         state.focusedNestedDiagramTarget = null;
       }
 
-      // 6. Update timestamps
+      // 6. Continuous Auto Layout (same transaction => same Undo step), then timestamps
+      relayoutActivePageIfContinuous(state);
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -592,7 +612,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       edgeData.id ||
       `edge-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
     const activePageId = get().activePageId;
-    const defaultRouting = get().defaultEdgeRoutingType || 'smoothstep';
+    const defaultRouting = pageDefaultRouting(get());
     const routing = (edgeData.type as EdgeRoutingType) || defaultRouting;
 
     set((state) => {
@@ -621,6 +641,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         }
         page.updatedAt = Date.now();
       }
+      relayoutActivePageIfContinuous(state);
       state.project.updatedAt = Date.now();
     });
 
@@ -637,6 +658,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
 
       state.selectedEdgeIds = state.selectedEdgeIds.filter((eid) => eid !== id);
 
+      relayoutActivePageIfContinuous(state);
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -713,6 +735,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
           delete edge.data.targetAnchor;
         }
       }
+      relayoutActivePageIfContinuous(state);
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -738,6 +761,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         (eid) => !idSet.has(eid)
       );
 
+      relayoutActivePageIfContinuous(state);
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -832,7 +856,8 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         state.focusedNestedDiagramTarget = null;
       }
 
-      // 6. Timestamps
+      // 6. Continuous Auto Layout (same transaction => same Undo step), then timestamps
+      relayoutActivePageIfContinuous(state);
       const page = state.pages[state.activePageId];
       if (page) {
         page.updatedAt = Date.now();
@@ -874,35 +899,17 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
-  autoLayoutPage: (direction = 'TB') => {
-    const { activePageId, pages, nodes, edges } = get();
-    const activePage = pages[activePageId];
-    if (!activePage) return;
-
-    const pageNodes = activePage.nodeIds
-      .map((id) => nodes[id])
-      .filter((n): n is NeuroNode => Boolean(n));
-    const pageEdges = activePage.edgeIds
-      .map((id) => edges[id])
-      .filter((e): e is NeuroEdge => Boolean(e));
-
-    if (pageNodes.length === 0) return;
-
-    const result = calculateElkLayoutSync(pageNodes, pageEdges, { direction });
-
+  /**
+   * One-shot Page Auto Layout using the Page's persisted settings (direction, spacing, floating, routing,
+   * line jump). An explicit `direction` (legacy 'TB' | 'LR' | 'DOWN' | 'RIGHT' ...) overrides the Page's
+   * direction for this run only. One Undo step.
+   */
+  autoLayoutPage: (direction?: string) => {
+    const page = get().pages[get().activePageId];
+    if (!page || page.nodeIds.length === 0) return;
+    const override = direction ? ELK_TO_ORIENTATION[normalizeDirection(direction)] : undefined;
     set((state) => {
-      for (const laidOutNode of result.nodes) {
-        const target = state.nodes[laidOutNode.id];
-        if (target && !target.locked && !target.data?.locked) {
-          target.position = { ...laidOutNode.position };
-          if (laidOutNode.width) target.width = laidOutNode.width;
-          if (laidOutNode.height) target.height = laidOutNode.height;
-        }
-      }
-      const pg = state.pages[state.activePageId];
-      if (pg) {
-        pg.updatedAt = Date.now();
-      }
+      relayoutPageInDraft(state, state.activePageId, override);
       state.project.updatedAt = Date.now();
     });
   },
@@ -931,7 +938,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       handles = findOptimalHandlePair(nodeA, nodeB);
     }
 
-    const routing = get().defaultEdgeRoutingType || 'smoothstep';
+    const routing = pageDefaultRouting(get());
 
     // Establish edge between currentSource and nodeId with optimal handles
     const edgeId = get().addEdge({

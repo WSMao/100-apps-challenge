@@ -100,6 +100,8 @@
 4. [x] As a 畫布編輯者, I want 使用 `⌘G` 切換選取物件的「群組（`Logical Group`）」或「取消群組」；Hover 群組任一元件時預覽群組外框，單擊即全選並可立即整組拖曳移動，雙擊內部元件則進入群組內單獨編輯模式（保留群組外框，可單擊切換操作群組內物件，點選群組外或按 `Esc` 退出），未選中時預設無背景色但可設定群組框的外框與背景色 Style，且群組不可收合, so that 我能彈性綁定多個既有關聯物件並兼顧整組移動與組內細調。
 5. [x] As a 畫布編輯者, I want 建立 `Frame` 容器並在 `Page` 中規劃獨立區塊（亮色預設白色背景）：僅點選／拖曳標題列時選中或移動 `Frame`（非標題列區域與一般畫布同樣可點選與框選物件，選中 `Frame` 時不遮擋內部物件），移動 `Frame` 時內部物件隨同移動，縮放 `Frame` 時自動收納或釋出物件，刪除 `Frame` 時僅移除容器並保留內容（右鍵選單另提供 `Delete with Content` 連同內容刪除），並支援收合（Fold）與四向連接點, so that 我能先劃分功能區塊並無阻礙地編輯內部元素。
 6. [ ] As a 畫布編輯者, I want 將任意 `Canvas Object`（含 `Diagram` 與巢狀 `Frame`，並禁止拖入自身或子孫 `Frame` 造成循環）拖曳進 `Frame` 時維持正確的父子拓撲順序與遞增 `Z-Order`（不再因相對座標誤判或背景遮罩而消失），且外層 `Frame` 收合（Fold）時遞迴隱藏所有子孫物件並在展開時保留內層 `Frame` 各自的收合狀態, so that 多層容器收納與組織架構圖時穩定可靠。
+7. [x] As a 架構圖繪製者, I want 在 Header 以單一整合的 `Auto Layout` 控制（按鈕 + 緊鄰的 Pop-out Menu，與 `Diagram` 共用同一元件）操作 `Page` 的排版：按鈕觸發單次排版並閃 `1s`、`Continuous` 開啟時常駐亮色；Pop-out Menu 集中設定 `Line Jump`、`Connector` 線型（Step / Curve / Line）、`Spacing`（Compact / Normal / Spacious）、`Floating`（不排列 / 集中）、`Continuous` 與 `Layout Direction`（`TB` / `LR` / `BT` / `RL`），且這些設定都**持久保存**在 `Page`（重新整理、匯出／匯入 `.neuro.json` 後仍在；舊專案缺欄位時使用預設值：`TB`、`Continuous` 關、`Floating` 不排列、`Step`、`Normal`、`Line Jump` 開）, so that `Page` 與 `Diagram` 的排版體驗一致，且不必每次重設方向。原 Header 的 `Auto-ELK`、方向下拉與 `Line Jump` 三個分散控制一併移除，統一稱為 `Auto Layout`。
+8. [x] As a 架構圖繪製者, I want `Page` 的 `Continuous` 開啟時，新增／刪除物件、新增／刪除／重接 `Connector` 與貼上之後自動依 `Page` 的設定重新排版（鎖定物件仍是固定障礙物），且「一次操作＋其自動排版」只算一個 Undo 步驟；把 `MindMap` 內容貼到 `Continuous` 為開啟的 `Page` 時以 `Page` 的方向與 `Auto Layout` 為準，未開啟則維持復刻 `MindMap` 原本的排版, so that 我能用同一個設定決定整頁是要手動排還是持續自動平衡。
 
 #### 七、介面、樣式與 Z-Order (UI Layout, Style & Z-Order)
 1. [ ] As a 畫布使用者, I want 畫布右下角放置縮放與全螢幕控制列（放大、縮小、Fit View / 全螢幕），左下角放置狀態與快捷鍵提示清單, so that 視窗操作符合直覺且不遮擋主畫布。
@@ -163,7 +165,7 @@
   - Layer 1（Types, Store, IndexedDB Persistence & Asset Store）→ Layer 2（Mermaid AST, ELK, MindMap Symmetric Layout, AABB Collision, Line Jump Geometry）→ Layer 3（Canvas, Objects, Connectors, Freehand, Alignment Guides）→ Layer 4（CodeMirror 6 & FocusDiagramModal）→ Layer 5（Workspace Header, PageTabs/Manager, Toolbar, Shortcuts, Exporter）。
 - **簡化佈局模型與 `Lock` 機制（詳見 ADR-0001）**：
   - 移除物件層級的 `auto-elk` / `manual` / `fixed` 三態切換，所有 `CanvasObject` 僅保留 `Lock`（boolean）。`Lock = true` 時禁用拖移並跳過 Auto Layout。
-  - `Page` 提供 One-shot Auto Layout；`Diagram` 獨立提供 `Auto Layout`（One-shot）與 `Continuous` 核取方塊，且兩者作用域完全隔離。
+  - `Page` 與 `Diagram` 提供對等的 `Auto Layout`（One-shot）與 `Continuous` 設定，且兩者作用域完全隔離；`Page` 的方向、`Continuous`、`Floating`、`Connector` 線型、`Spacing`、`Line Jump` 持久保存於 `Page`（`layoutDirection` / `continuousLayout` / `floatingLayout` / `connectorRouting` / `layoutSpacing` / `lineJump`，缺欄位視為預設值），Header 以與 `Diagram` 共用的單一 `Auto Layout` 控制操作（#115）。
 - **MindMap 作為獨立畫布物件（詳見 ADR-0004，取代 ADR-0002）**：
   - `MindMap` 提升為工具列中的獨立一等公民物件，支援 Reading / Direct Editing / Focus 三態、外框與內容獨立縮放/捲動、多中心節點（`Main` 與 `Floating Node`）、多類型節點（含巢狀 `MindMap` 與 `Diagram`）、`Branch` 與 `Connector` 分離、5 種可繼承 Layout、多層級 Theme、`Summary` 與獨立 `Boundary` 物件，以及 Focus Mode 左側可選的 Mermaid 匯入與非破壞性雙向同步；一般 `Page` 仍保留普通節點的 `Tab` / `Enter` 衍生行為。
 - **Diagram 重設計：獨立 `DiagramDocument`、三態互動與嚴格 Mermaid 作用域（詳見 ADR-0006）**：

@@ -77,6 +77,13 @@ export {
   type DiagramWheelEventInput,
 } from './diagram/diagramDocumentEngine.ts';
 
+export {
+  DEFAULT_PAGE_LAYOUT_SETTINGS,
+  resolvePageLayoutSettings,
+  applyPageAutoLayout,
+  type PageLayoutSettings,
+} from './diagram/pageLayoutEngine.ts';
+
 // 2. ELK Layout Engine
 export {
   calculateElkLayout,

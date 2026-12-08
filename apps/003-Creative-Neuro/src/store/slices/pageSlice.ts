@@ -4,8 +4,18 @@
  */
 
 import type { TemporalState } from 'zundo';
-import type { Page, Viewport, NeuroNode, NeuroEdge } from '../../types/index.ts';
+import type {
+  Page,
+  Viewport,
+  NeuroNode,
+  NeuroEdge,
+  DiagramOrientation,
+  DiagramFloatingLayout,
+  EdgeRoutingType,
+  ElkSpacingPreset,
+} from '../../types/index.ts';
 import type { ProjectStore, StoreSet, StoreGet } from './types.ts';
+import { relayoutPageInDraft } from './pageLayout.ts';
 import {
   clonePageGraph,
   restorePageAssets,
@@ -14,6 +24,24 @@ import {
   type PageClipboardPayload,
 } from '../../utils/pageClipboard.ts';
 import { db, saveProjectToDb, type CreativeNeuroDB } from '../../db/index.ts';
+
+/** Patches a Page's layout settings; with `relayout` and Continuous on, the layout runs in the same Undo step. */
+function patchPageLayout(
+  set: StoreSet,
+  pageId: string | undefined,
+  patch: Partial<Page>,
+  relayout: boolean
+): void {
+  set((state) => {
+    const targetId = pageId || state.activePageId;
+    const page = state.pages[targetId];
+    if (!page) return;
+    Object.assign(page, patch);
+    if (relayout && page.continuousLayout === true) relayoutPageInDraft(state, targetId);
+    page.updatedAt = Date.now();
+    state.project.updatedAt = Date.now();
+  });
+}
 
 function insertClonedPage(
   state: ProjectStore,
@@ -561,6 +589,40 @@ export const createPageSlice = (
         page.updatedAt = Date.now();
         state.project.updatedAt = Date.now();
       }
+    });
+  },
+
+  setPageLayoutDirection: (direction: DiagramOrientation, pageId?: string) => {
+    patchPageLayout(set, pageId, { layoutDirection: direction }, true);
+  },
+
+  /** Turning Continuous on lays the Page out at once (same as the Diagram), as one Undo step. */
+  setPageContinuousLayout: (enabled: boolean, pageId?: string) => {
+    patchPageLayout(set, pageId, { continuousLayout: enabled }, enabled);
+  },
+
+  setPageFloatingLayout: (floating: DiagramFloatingLayout, pageId?: string) => {
+    patchPageLayout(set, pageId, { floatingLayout: floating }, true);
+  },
+
+  setPageLayoutSpacing: (spacing: ElkSpacingPreset, pageId?: string) => {
+    patchPageLayout(set, pageId, { layoutSpacing: spacing }, true);
+  },
+
+  /** Overwrites every Connector of the Page with the chosen routing (Step / Curve / Line). */
+  setPageConnectorRouting: (routing: EdgeRoutingType, pageId?: string) => {
+    set((state) => {
+      const page = state.pages[pageId || state.activePageId];
+      if (!page) return;
+      page.connectorRouting = routing;
+      for (const eid of page.edgeIds) {
+        const edge = state.edges[eid];
+        if (!edge) continue;
+        edge.type = routing;
+        edge.data = { ...edge.data, routingType: routing };
+      }
+      page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
     });
   },
 

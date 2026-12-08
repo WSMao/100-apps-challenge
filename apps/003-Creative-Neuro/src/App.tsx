@@ -144,7 +144,7 @@ export default function App() {
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />
 
-      {/* Top Workspace Bar with Multi-Page Tabs, Undo/Redo, Auto-ELK, Import & Export */}
+      {/* Top Workspace Bar with Multi-Page Tabs, Undo/Redo, Auto Layout, Import & Export */}
       <Header
         showPageTabs={true}
         onOpenExport={() => setIsExportOpen(true)}
