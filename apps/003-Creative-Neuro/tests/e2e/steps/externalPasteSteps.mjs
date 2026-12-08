@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { sleep, evalExpr, clickAt, pressModKey } from './cdpHelpers.mjs';
-import { assert } from './diagramFrameParitySteps.mjs';
+import { assert, seedDiagramWithFrame, readDiagram } from './diagramFrameParitySteps.mjs';
 
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
 const KEY = { v: 86, z: 90 };
@@ -123,16 +123,7 @@ export async function runStep55ExternalPaste(pageSend, screenshotsDir) {
   await press(pageSend, 'z');
   assert((await pageState(pageSend)).nodes.length === base.nodes.length, 'external image: ONE ⌘Z removes it');
 
-  // --- a selected Shape keeps foreign text out ---
-  const alpha = await rect(pageSend, `.react-flow__node[data-id="${ids.a}"]`);
-  await clickAt(pageSend, alpha.x, alpha.y);
-  await sleep(200);
-  await setClipboard(pageSend, { text: 'must be ignored' });
-  await press(pageSend, 'v');
-  st = await pageState(pageSend);
-  assert(st.nodes.length === base.nodes.length && st.nodes.find((n) => n.id === ids.a).label === 'Alpha', 'selected Shape: external text is ignored, the Shape is untouched', st.nodes.length);
-
-  // --- landing in a Frame makes it the Frame's child ---
+  // --- landing in a Frame makes it the Frame's child (a selected Shape would take the text: see Step 57) ---
   await clickAt(pageSend, free.x, free.y);
   await sleep(150);
   const fr = await rect(pageSend, `.react-flow__node[data-id="${ids.fr}"]`);
@@ -195,4 +186,84 @@ export async function runStep55ExternalPaste(pageSend, screenshotsDir) {
   assert(child && md.edges.some((e) => e.source === mm.rootId && e.target === child.id), 'MindMap: external text becomes a child of the selected node', md.edges);
   await shot(pageSend, screenshotsDir, '55_external_paste_mindmap.png');
   console.log('  Step 55 passed.');
+}
+
+/**
+ * Step 57 (#100 follow-up): external text pasted while ONE Shape / Text is selected REPLACES its text, on the Page and
+ * inside an Editing Diagram. Node count unchanged, ONE Cmd+Z restores the old text. Real CDP clicks and Meta+V / Meta+Z only.
+ */
+export async function runStep57ExternalPasteReplace(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 57] External text replaces the selected Shape / Text on the Page and in a Diagram (#100)...');
+  await pageSend('Emulation.setFocusEmulationEnabled', { enabled: true });
+
+  // ---------- Page ----------
+  const ids = await evalExpr(
+    pageSend,
+    `(async () => {
+      const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+      const s = ${STORE}.getState();
+      s.resetToSeed(); s.setThemeMode('light');
+      const pid = s.addPage('External paste replace'); s.setActivePage(pid);
+      await sleep(250);
+      const a = ${STORE}.getState().addNode({ type: 'shape', position: { x: 300, y: 200 }, width: 140, height: 60, data: { label: 'Alpha' } });
+      const b = ${STORE}.getState().addNode({ type: 'shape', position: { x: 600, y: 200 }, width: 140, height: 60, data: { label: 'Beta' } });
+      ${STORE}.getState().setSelectedNodes([]);
+      await sleep(400);
+      return { a, b };
+    })()`
+  );
+  assert(ids?.a && ids?.b, 'Failed to seed fixtures', ids);
+  const flow = await rect(pageSend, '.react-flow');
+  const free = { x: Math.round(flow.left + flow.width * 0.3), y: Math.round(flow.top + flow.height * 0.85) };
+  const labelOf = (st, id) => st.nodes.find((n) => n.id === id)?.label;
+
+  const base = await pageState(pageSend);
+  const alpha = await rect(pageSend, `.react-flow__node[data-id="${ids.a}"]`);
+  await clickAt(pageSend, alpha.x, alpha.y);
+  await sleep(200);
+  await setClipboard(pageSend, { text: 'Replaced from outside' });
+  await press(pageSend, 'v');
+  let st = await pageState(pageSend);
+  assert(st.nodes.length === base.nodes.length, 'Page: replacing adds no object', { before: base.nodes.length, after: st.nodes.length });
+  assert(labelOf(st, ids.a) === 'Replaced from outside', 'Page: the selected Shape now carries the pasted text', labelOf(st, ids.a));
+  assert(labelOf(st, ids.b) === 'Beta', 'Page: other objects are untouched', labelOf(st, ids.b));
+  await shot(pageSend, screenshotsDir, '57_external_text_replaces_page.png');
+  await press(pageSend, 'z');
+  st = await pageState(pageSend);
+  assert(labelOf(st, ids.a) === 'Alpha' && st.nodes.length === base.nodes.length, 'Page: ONE Cmd+Z restores the old text', labelOf(st, ids.a));
+
+  // Nothing selected: still a new Text node
+  await clickAt(pageSend, free.x, free.y);
+  await sleep(200);
+  await setClipboard(pageSend, { text: 'new text node' });
+  await moveTo(pageSend, free.x, free.y);
+  await sleep(100);
+  await press(pageSend, 'v');
+  st = await pageState(pageSend);
+  assert(st.nodes.length === base.nodes.length + 1 && st.nodes.some((n) => n.type === 'text' && n.label === 'new text node'), 'Page: with nothing selected the text still becomes a new Text node', st.nodes.length);
+  assert(labelOf(st, ids.a) === 'Alpha', 'Page: and the Shape stays untouched', labelOf(st, ids.a));
+
+  // ---------- Diagram (Editing) ----------
+  const { diagId } = await seedDiagramWithFrame(pageSend, 'External paste replace Diagram');
+  await evalExpr(pageSend, `${STORE}.getState().setDiagramMode(${JSON.stringify(diagId)}, 'editing'); ${STORE}.getState().setSelectedNodes([${JSON.stringify(diagId)}])`);
+  await sleep(300);
+  const fa = await rect(pageSend, "[data-testid='diagram-inner-node-fa']");
+  await clickAt(pageSend, fa.x, fa.y);
+  await sleep(250);
+  assert(
+    (await evalExpr(pageSend, `${STORE}.getState().activeDiagramSelection?.nodeIds?.join()`)) === 'fa',
+    'Diagram: a real click selects the inner Shape'
+  );
+  const dBefore = await readDiagram(pageSend, diagId);
+  await setClipboard(pageSend, { text: 'Diagram replaced' });
+  await press(pageSend, 'v');
+  let d = await readDiagram(pageSend, diagId);
+  assert(d.nodes.length === dBefore.nodes.length, 'Diagram: replacing adds no inner object', { before: dBefore.nodes.length, after: d.nodes.length });
+  assert(d.nodes.find((n) => n.id === 'fa')?.data.label === 'Diagram replaced', 'Diagram: the selected Shape now carries the pasted text', d.nodes.find((n) => n.id === 'fa')?.data);
+  assert(d.nodes.find((n) => n.id === 'fb')?.data.label === dBefore.nodes.find((n) => n.id === 'fb')?.data.label, 'Diagram: other inner objects are untouched');
+  await shot(pageSend, screenshotsDir, '57_external_text_replaces_diagram.png');
+  await press(pageSend, 'z');
+  d = await readDiagram(pageSend, diagId);
+  assert(d.nodes.find((n) => n.id === 'fa')?.data.label === 'A' && d.nodes.length === dBefore.nodes.length, 'Diagram: ONE Cmd+Z restores the old text', d.nodes.find((n) => n.id === 'fa')?.data.label);
+  console.log('  Step 57 passed.');
 }

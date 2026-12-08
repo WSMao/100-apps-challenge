@@ -125,16 +125,6 @@ describe('external text', () => {
     expect(pageNodes().length).toBe(before);
   });
 
-  it('with a Shape selected it is still ignored', async () => {
-    const a = store().addNode({ type: 'shape', position: { x: 10, y: 10 }, width: 100, height: 50, data: { label: 'Alpha' } });
-    store().setSelectedNodes([a]);
-    clip.text = 'foreign';
-    const before = pageNodes().length;
-    await paste();
-    expect(pageNodes().length).toBe(before);
-    expect(store().nodes[a].data.label).toBe('Alpha');
-  });
-
   it('inside a hovered MindMap it becomes a child of the selected node, or Floating', async () => {
     const mmId = store().addNode(createStandaloneMindMapPayload({ x: 0, y: 0 }));
     fakeSurface(`mindmap:${mmId}`, EMBED);
@@ -222,5 +212,210 @@ describe('external image and priority', () => {
     clip.image = pngBlob();
     await paste();
     expect(store().nodes[store().selectedNodeIds[0]].type).toBe('shape');
+  });
+});
+
+describe('external text replaces the selected Shape / Text (#100 follow-up)', () => {
+  const shape = (label: string, x = 10) =>
+    store().addNode({ type: 'shape', position: { x, y: 10 }, width: 100, height: 50, data: { label } });
+  const textNode = (label: string, x = 300) =>
+    store().addNode({ type: 'text', position: { x, y: 10 }, width: 100, height: 40, data: { label } });
+  const diagramWith = (labels: string[]) => {
+    const dId = store().addNode(createStandaloneDiagramPayload({ x: 0, y: 0 }));
+    const ids = labels.map(
+      (label, i) =>
+        store().addDiagramInnerNode(dId, { type: i % 2 ? 'text' : 'shape', position: { x: 10 + i * 150, y: 10 }, width: 100, height: 50, data: { label } }) as string
+    );
+    store().setActiveDiagramSelection(null);
+    return { dId, ids };
+  };
+  const selectInDiagram = (dId: string, ids: string[]) =>
+    store().setActiveDiagramSelection({ diagramPath: [dId], nodeIds: ids, edgeIds: [], editingItemId: null, editingInitialValue: null });
+  const dLabels = (dId: string) => dg([dId]).nodes.map((n) => n.data.label);
+
+  it('Page: a selected Shape gets the text, no node is added, ONE undo restores it', async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    clip.text = 'foreign\nlines';
+    const before = pageNodes().length;
+    await paste();
+    expect(pageNodes().length).toBe(before);
+    expect(store().nodes[a].data.label).toBe('foreign\nlines');
+    expect(store().selectedNodeIds).toEqual([a]);
+    store().undo();
+    expect(store().nodes[a].data.label).toBe('Alpha');
+    expect(pageNodes().length).toBe(before);
+  });
+
+  it('Page: a selected Text node is replaced too', async () => {
+    const t = textNode('old');
+    store().setSelectedNodes([t]);
+    clip.text = 'new';
+    await paste();
+    expect(store().nodes[t].data.label).toBe('new');
+  });
+
+  it('Page: with two Shape / Text selected, the text pastes as a NEW Text node and both stay untouched', async () => {
+    const a = shape('Alpha');
+    const t = textNode('Beta');
+    store().setSelectedNodes([a, t]);
+    clip.text = 'foreign';
+    const before = pageNodes().length;
+    await paste();
+    expect(pageNodes().length).toBe(before + 1);
+    expect(store().nodes[a].data.label).toBe('Alpha');
+    expect(store().nodes[t].data.label).toBe('Beta');
+    expect(store().nodes[store().selectedNodeIds[0]].data.label).toBe('foreign');
+  });
+
+  it('Page: a selected Image does not hold text, so the text pastes as a new Text node', async () => {
+    const i = store().addNode({ type: 'image', position: { x: 10, y: 10 }, width: 100, height: 50, data: { label: 'pic' } });
+    store().setSelectedNodes([i]);
+    clip.text = 'caption';
+    const before = pageNodes().length;
+    await paste();
+    expect(pageNodes().length).toBe(before + 1);
+    expect(store().nodes[i].data.label).toBe('pic');
+  });
+
+  it('Page: whitespace-only text leaves the selected Shape untouched', async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    clip.text = '  \n ';
+    await paste();
+    expect(store().nodes[a].data.label).toBe('Alpha');
+  });
+
+  it("Page: this App's own payload still pastes new objects and leaves the selected Shape alone", async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    press('c');
+    await whenClipboardIdle();
+    const before = pageNodes().length;
+    await paste();
+    expect(pageNodes().length).toBe(before + 1);
+    expect(store().nodes[a].data.label).toBe('Alpha');
+  });
+
+  it('Page: never while a node is being edited inline (the native paste owns it)', async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    store().setEditingNodeId(a);
+    clip.text = 'foreign';
+    const before = pageNodes().length;
+    await paste();
+    expect(store().nodes[a].data.label).toBe('Alpha');
+    expect(pageNodes().length).toBe(before);
+  });
+
+  it('Page: never while typing in an input', async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    clip.text = 'foreign';
+    const prev = (globalThis as { HTMLElement?: unknown }).HTMLElement;
+    class FakeInput {
+      tagName = 'INPUT';
+      isContentEditable = false;
+      getAttribute() {
+        return null;
+      }
+      closest() {
+        return null;
+      }
+    }
+    (globalThis as { HTMLElement?: unknown }).HTMLElement = FakeInput;
+    try {
+      handleGlobalKeyDown({ key: 'v', metaKey: true, target: new FakeInput(), preventDefault: () => {} } as never);
+      await whenClipboardIdle();
+    } finally {
+      (globalThis as { HTMLElement?: unknown }).HTMLElement = prev;
+    }
+    expect(store().nodes[a].data.label).toBe('Alpha');
+  });
+
+  it('Diagram (Editing): a selected Shape gets the text, ONE undo restores it', async () => {
+    const { dId, ids } = diagramWith(['DA']);
+    fakeSurface(`diagram:${dId}`, EMBED);
+    selectInDiagram(dId, ids);
+    recordPointerPosition(300, 300);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['foreign']);
+    store().undo();
+    expect(dLabels(dId)).toEqual(['DA']);
+  });
+
+  it('Diagram: a selected Text node is replaced and the node count is unchanged', async () => {
+    const { dId, ids } = diagramWith(['DA', 'DT']);
+    fakeSurface(`diagram:${dId}`, EMBED);
+    selectInDiagram(dId, [ids[1]]);
+    recordPointerPosition(300, 300);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['DA', 'foreign']);
+  });
+
+  it('Diagram: with two selected, it pastes a new Text node and both stay untouched', async () => {
+    const { dId, ids } = diagramWith(['DA', 'DT']);
+    fakeSurface(`diagram:${dId}`, EMBED);
+    selectInDiagram(dId, ids);
+    recordPointerPosition(300, 300);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['DA', 'DT', 'foreign']);
+  });
+
+  it('Diagram Focus (modal): a selected Shape gets the text, ONE undo restores it', async () => {
+    const { dId, ids } = diagramWith(['DA']);
+    store().setFocusedDiagramId(dId);
+    selectInDiagram(dId, ids);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['foreign']);
+    store().undo();
+    expect(dLabels(dId)).toEqual(['DA']);
+  });
+
+  it('Diagram Focus: with nothing selected it pastes a new Text node', async () => {
+    const { dId } = diagramWith(['DA']);
+    store().setFocusedDiagramId(dId);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['DA', 'foreign']);
+  });
+
+  it('Diagram: never while a Diagram node is being edited inline', async () => {
+    const { dId, ids } = diagramWith(['DA']);
+    fakeSurface(`diagram:${dId}`, EMBED);
+    store().setActiveDiagramSelection({ diagramPath: [dId], nodeIds: ids, edgeIds: [], editingItemId: ids[0], editingInitialValue: null });
+    recordPointerPosition(300, 300);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['DA']);
+  });
+
+  it('hovered Diagram without a selection of its own: the Page Shape is untouched, the text becomes a Diagram node', async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    const { dId } = diagramWith(['DA']);
+    fakeSurface(`diagram:${dId}`, EMBED);
+    recordPointerPosition(300, 300);
+    clip.text = 'foreign';
+    await paste();
+    expect(store().nodes[a].data.label).toBe('Alpha');
+    expect(dLabels(dId)).toEqual(['DA', 'foreign']);
+  });
+
+  it('hovered Diagram that has its own selected Shape: that Shape is replaced', async () => {
+    const a = shape('Alpha');
+    store().setSelectedNodes([a]);
+    const { dId, ids } = diagramWith(['DA']);
+    fakeSurface(`diagram:${dId}`, EMBED);
+    selectInDiagram(dId, ids);
+    recordPointerPosition(300, 300);
+    clip.text = 'foreign';
+    await paste();
+    expect(dLabels(dId)).toEqual(['foreign']);
+    expect(store().nodes[a].data.label).toBe('Alpha');
   });
 });

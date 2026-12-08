@@ -288,7 +288,9 @@ export async function runStep54NodeCopyPaste(pageSend, screenshotsDir) {
   await writeClip(pageSend, 'external plain text');
   await press(pageSend, 'v');
   st = await pageState(pageSend);
-  assert(st.nodes.length === preShape.nodes.length && labelOf(st, ids.b) === 'Beta', 'Page: external plain text with a Shape selected adds no node and does not alter the Shape', { n: st.nodes.length, label: labelOf(st, ids.b) });
+  assert(st.nodes.length === preShape.nodes.length && labelOf(st, ids.b) === 'external plain text', 'Page: external plain text with a Shape selected adds no node and replaces the Shape text (#100)', { n: st.nodes.length, label: labelOf(st, ids.b) });
+  await press(pageSend, 'z');
+  assert(labelOf(await pageState(pageSend), ids.b) === 'Beta', 'Page: ONE ⌘Z restores the replaced text');
 
   // --- typing is never intercepted ---
   await writeClip(pageSend, JSON.stringify(framed));
