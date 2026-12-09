@@ -41,6 +41,7 @@ export default defineConfig({
       'tests/groupFrameStyleZOrder.test.ts',
       'tests/lineJumpConnector.test.ts',
       'tests/importExport.test.ts',
+      'tests/projectRepository.test.ts',
       'tests/pageLifecycle.test.ts',
       'tests/pageTabContextAndDnd.test.ts',
       'tests/imageAssetResizeDblClick.test.ts',

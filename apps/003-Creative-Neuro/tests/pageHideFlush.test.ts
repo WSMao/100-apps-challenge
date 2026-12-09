@@ -93,6 +93,28 @@ describe('#125 flush pending auto-save on page hide', () => {
     expect(putCount).toBe(0);
   });
 
+  it('keeps a change pending when the write fails, so the next flush retries it', async () => {
+    const originalPut = database.projects.put;
+    let failNext = true;
+    database.projects.put = ((item: Parameters<typeof originalPut>[0]) => {
+      if (failNext) {
+        failNext = false;
+        return Promise.reject(new Error('QuotaExceededError'));
+      }
+      return originalPut(item);
+    }) as typeof database.projects.put;
+
+    const nodeId = editProject();
+    doc.visibilityState = 'hidden';
+    doc.dispatchEvent(new Event('visibilitychange'));
+    await tick();
+    win.dispatchEvent(new Event('pagehide'));
+    await tick();
+
+    const saved = await database.projects.get(useProjectStore.getState().project.id);
+    expect(saved?.nodes[nodeId]).toBeDefined();
+  });
+
   it('writes a pending change only once across hide + pagehide + beforeunload', async () => {
     editProject();
     doc.visibilityState = 'hidden';

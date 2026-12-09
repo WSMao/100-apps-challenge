@@ -221,6 +221,29 @@ export interface MindMapDocument {
 export type ThemeMode = 'light' | 'dark';
 export type SpawnDirection = 'top' | 'right' | 'bottom' | 'left';
 
+/**
+ * Where a project's master copy lives (#133).
+ * - `draft`: only in IndexedDB, no file yet.
+ * - `file`: a local `.neuro.json`; `handle` is a FileSystemFileHandle when the browser supports it.
+ * A `cloud` kind is reserved for a future cloud backend.
+ * Kept outside `Project` so undo/redo (which tracks `project`) never reverts it.
+ */
+export type ProjectLocation =
+  | { kind: 'draft' }
+  | { kind: 'file'; fileName: string; handle?: unknown };
+
+export function normalizeProjectLocation(value: unknown): ProjectLocation {
+  if (value && typeof value === 'object') {
+    const v = value as { kind?: unknown; fileName?: unknown; handle?: unknown };
+    if (v.kind === 'file' && typeof v.fileName === 'string' && v.fileName) {
+      return v.handle === undefined
+        ? { kind: 'file', fileName: v.fileName }
+        : { kind: 'file', fileName: v.fileName, handle: v.handle };
+    }
+  }
+  return { kind: 'draft' };
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;

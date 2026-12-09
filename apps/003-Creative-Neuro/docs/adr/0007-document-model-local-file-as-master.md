@@ -1,0 +1,12 @@
+# 0007. 文件模式：本機檔案為正本，IndexedDB 為草稿與快取
+
+Status: accepted
+
+專案原本只存在瀏覽器 IndexedDB。IndexedDB 依網址來源（含端口）分開，換端口、換瀏覽器或清除網站資料就看不到專案，使用者也無法自行備份或搬移。我們改採文件型軟體的模式（#133）：
+
+1. **每個專案記錄一個儲存位置（`ProjectLocation`）**：`draft`（僅 IndexedDB，尚無檔案）或 `file`（本機 `.neuro.json`，瀏覽器支援時附帶 `FileSystemFileHandle`）。新專案、Seed 專案與匯入的 `.neuro.json` 一律從 `draft` 開始；使用者存檔後才變成 `file`，此時檔案是正本，IndexedDB 只是快取。日後的雲端後端以新的 `kind` 擴充。
+2. **位置不放在 `Project` 上**：Undo／Redo（Zundo）追蹤整個 `project`，若位置放在其中，存檔後按 Undo 會把專案退回 `draft`。因此位置是 Store 上獨立的 `projectLocation` 欄位，不在 Zundo 的 `partialize` 內，只隨 IndexedDB 記錄保存，也不會寫進匯出的 `.neuro.json`（檔案 handle 無法序列化，且位置屬於這台機器，不屬於文件內容）。
+3. **舊資料不做 Dexie schema 升級**：`location` 不是索引欄位，舊記錄沒有此欄位時在讀取時（`validateAndSanitizeProjectRecord`）一律視為 `draft`，避免一次性的升級腳本。
+4. **儲存層介面（`ProjectRepository`）**：專案的 `load`／`save`／`list`／`delete` 經由這個介面，目前只有 IndexedDB 實作（`createIndexedDbProjectRepository`）。本機檔案與雲端後端實作同一介面接入，Store 不直接操作 Dexie 資料表。`settings`（如 `lastActiveProjectId`）與 `assets` 不屬於此介面。
+
+**取捨**：File System Access API 只有 Chromium 系瀏覽器支援；Safari／Firefox 上 `file` 位置退化為「下載檔案」，草稿仍存在 IndexedDB。
