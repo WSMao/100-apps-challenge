@@ -1871,9 +1871,14 @@ async function runE2EScenario() {
           pngTab.click();
           await sleep(150);
 
-          const embedCheckbox = document.querySelector("[data-testid='png-embed-project-checkbox']");
-          if (!embedCheckbox) throw new Error('Missing png-embed-project-checkbox');
-          if (embedCheckbox.checked) throw new Error('PNG embed project checkbox must default to unchecked');
+          // #131: PNG is a plain image; there is no option to embed the project.
+          if (document.querySelector("[data-testid='png-embed-project-checkbox']")) {
+            throw new Error('PNG export must not offer embedding the project (#131)');
+          }
+          const pngButton = document.querySelector("[data-testid='download-png-btn']");
+          if (!pngButton?.textContent?.includes('Download PNG')) {
+            throw new Error('Expected a plain Download PNG button, got: ' + pngButton?.textContent);
+          }
 
           document.querySelector("[data-testid='close-export-modal']")?.click();
           await sleep(150);

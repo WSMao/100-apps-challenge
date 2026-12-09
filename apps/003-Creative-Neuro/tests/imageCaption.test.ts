@@ -253,7 +253,7 @@ describe('Issue #56: Image Object Caption', () => {
       });
 
       const activePage = useProjectStore.getState().pages[useProjectStore.getState().activePageId];
-      const svg = exportCanvasAsSvg(activePage, false);
+      const svg = exportCanvasAsSvg(activePage);
 
       expect(svg).toContain('Top Truncated Caption');
       expect(svg).toContain(`clip-caption-${topTruncateId}`);

@@ -179,7 +179,7 @@ describe('Issue #54: Connector Attached Text Labels', () => {
       });
 
       const state = useProjectStore.getState();
-      const svg = exportCanvasAsSvg(state, false);
+      const svg = exportCanvasAsSvg(state);
       expect(svg).toContain('Masked Label');
       expect(svg).toContain('data-edge-label-mask');
     });

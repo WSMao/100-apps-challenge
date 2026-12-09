@@ -106,7 +106,7 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
       data: { routingType: 'smoothstep' },
     });
 
-    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    const svg = exportUtils.exportCanvasAsSvg();
     // Must render a stepped <path>, NOT a single <line> from center to center
     expect(svg).toContain('<path ');
     expect(svg).not.toContain('<line ');
@@ -131,7 +131,7 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
       data: { label: 'Very Long Label That Wraps Two Lines', shapeType: 'diamond' },
     });
 
-    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    const svg = exportUtils.exportCanvasAsSvg();
     // Cylinder uses <ellipse and <path, diamond uses <polygon
     expect(svg).toContain('<ellipse ');
     expect(svg).toContain('<polygon ');
@@ -173,7 +173,7 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
       data: { routingType: 'bezier', color: '#06b6d4' },
     });
 
-    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    const svg = exportUtils.exportCanvasAsSvg();
     // Child node absolute x = 200 + 40 = 240 (rect x = 241)
     expect(svg).toContain('x="241"');
     // Bezier edge uses cubic curve C command
@@ -182,18 +182,18 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
     expect(svg).toContain('fill="#06b6d4"');
   });
 
-  it('exports pure PNG by default without embedding project metadata unless embedProject is true', async () => {
-    const pureRes = await exportUtils.exportCanvasAsPngWithMetadata(null);
-    expect(pureRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
-    expect(pureRes.compressedPayload.length).toBe(0);
-    expect(pureRes.base64Payload).toBe('');
+  it('#131 exports plain images: SVG and PNG carry no embedded project data', async () => {
+    const store = useProjectStore.getState();
+    store.createProject('Plain Images');
+    store.addNode({ type: 'shape', position: { x: 0, y: 0 }, data: { label: 'Only pixels' } });
 
-    const embeddedRes = await exportUtils.exportCanvasAsPngWithMetadata(null, undefined, {
-      embedProject: true,
-    });
-    expect(embeddedRes.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
-    expect(embeddedRes.compressedPayload.length).toBeGreaterThan(0);
-    expect(embeddedRes.base64Payload.length).toBeGreaterThan(0);
+    const svg = exportUtils.exportCanvasAsSvg();
+    expect(svg).toContain('<svg');
+    expect(svg).toContain('Only pixels');
+    expect(svg).not.toContain('data-neuro-payload');
+
+    const png = await exportUtils.exportCanvasAsPng(null);
+    expect(png.dataUrl.startsWith('data:image/png;base64,')).toBe(true);
   });
 
   it('exports standalone and nested MindMaps (shapes, curved edges, Boundaries, Summaries, images) cleanly in SVG and JSON round-trip', () => {
@@ -229,7 +229,7 @@ describe('Issue #42: .neuro.json Import/Export & Drop PNG/SVG Import', () => {
         .data.mindmap!.mainRootId!;
     store.addMindMapChild([mmId, nestedId], nestedMainId, 'Inner Leaf');
 
-    const svg = exportUtils.exportCanvasAsSvg(undefined, false);
+    const svg = exportUtils.exportCanvasAsSvg();
     expect(svg).toContain('Topic A');
     expect(svg).toContain('Boundary Box');
     expect(svg).toContain('<polygon '); // diamond inner node

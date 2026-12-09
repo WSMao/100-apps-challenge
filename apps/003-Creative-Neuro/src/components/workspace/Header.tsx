@@ -7,7 +7,7 @@
  * - Undo / Redo controls (`Cmd+Z` / `Cmd+Shift+Z`) powered by Zundo temporal store
  * - Integrated Page Auto Layout control (button + Pop-out Menu, shared with Diagram; #115)
  * - Reset to Seed Demo button (restores rich 3-page seed dataset)
- * - Direct File Import button (`.neuro.json`, `.neuro.svg`, `.neuro.png`)
+ * - Direct File Import button (`.neuro.json`)
  * - Export Modal trigger button
  */
 

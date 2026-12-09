@@ -5,9 +5,9 @@
  * Supports:
  * - Mermaid Flowchart DSL (.mmd) preview, copy & download
  * - Full Project JSON (.neuro.json) preview, copy & download
- * - Standalone Vector SVG (.neuro.svg) with `data-neuro-payload` compressed metadata
- * - High-Resolution PNG (.neuro.png) with zlib/pako `tEXt` chunk metadata
- * - Drag-and-drop import of `.neuro.json`, `.neuro.svg`, and `.neuro.png`
+ * - Standalone vector SVG image
+ * - High-resolution PNG image
+ * - Drag-and-drop import of `.neuro.json` (the only project exchange format, ADR-0003)
  */
 
 import React, { useState, useMemo } from 'react';
@@ -29,8 +29,7 @@ import {
   exportProjectAsJsonWithAssets,
   exportPageAsMermaid,
   exportCanvasAsSvg,
-  exportCanvasAsPngWithMetadata,
-  exportPngWithPako,
+  exportCanvasAsPng,
   downloadTextFile,
   downloadDataUrl,
   registerExportStore,
@@ -61,7 +60,6 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const [mermaidDirection, setMermaidDirection] = useState<FlowDirection>('TB');
   const [copiedFormat, setCopiedFormat] = useState<string | null>(null);
   const [isExportingPng, setIsExportingPng] = useState(false);
-  const [embedProjectInPng, setEmbedProjectInPng] = useState(false);
 
   const activePage = pages[activePageId];
   const safeSlug = useMemo(
@@ -84,18 +82,9 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   );
 
   const svgPayload = useMemo(
-    () => exportCanvasAsSvg(activePage, true),
+    () => exportCanvasAsSvg(activePage),
     [activePage, nodes, edges, project]
   );
-
-  const pakoPreview = useMemo(() => {
-    const result = exportPngWithPako();
-    return {
-      rawBytes: new TextEncoder().encode(jsonPayload).length,
-      compressedBytes: result.compressedPayload.length,
-      base64Preview: result.base64Payload.slice(0, 120) + '...',
-    };
-  }, [jsonPayload]);
 
   if (!isOpen) return null;
 
@@ -137,7 +126,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const handleDownloadSvg = () => {
     downloadTextFile(
       svgPayload,
-      `${safeSlug}.neuro.svg`,
+      `${safeSlug}.svg`,
       'image/svg+xml;charset=utf-8'
     );
   };
@@ -152,12 +141,8 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             (document.querySelector('.react-flow__viewport') as HTMLElement | null)
           : null);
 
-      const pngResult = await exportCanvasAsPngWithMetadata(targetEl, undefined, {
-        embedProject: embedProjectInPng,
-        page: activePage,
-      });
-      const filename = embedProjectInPng ? `${safeSlug}.neuro.png` : `${safeSlug}.png`;
-      downloadDataUrl(pngResult.dataUrl, filename);
+      const pngResult = await exportCanvasAsPng(targetEl, { page: activePage });
+      downloadDataUrl(pngResult.dataUrl, `${safeSlug}.png`);
     } finally {
       setIsExportingPng(false);
     }
@@ -237,7 +222,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             data-testid="export-tab-svg"
           >
             <FileType2 className="w-3.5 h-3.5" />
-            <span>.neuro.svg</span>
+            <span>.svg</span>
           </button>
 
           <button
@@ -359,8 +344,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs text-slate-400">
-                  Standalone vector SVG with line jumps and embedded{' '}
-                  <code className="text-indigo-300">data-neuro-payload</code> metadata.
+                  Standalone vector SVG image of the current page, with line jumps.
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -386,7 +370,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="download-svg-btn"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download .neuro.svg</span>
+                    <span>Download .svg</span>
                   </button>
                 </div>
               </div>
@@ -419,63 +403,11 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   >
                     <Download className="w-4 h-4" />
                     <span>
-                      {isExportingPng
-                        ? 'Encoding PNG...'
-                        : embedProjectInPng
-                          ? 'Download .neuro.png'
-                          : 'Download PNG'}
+                      {isExportingPng ? 'Encoding PNG...' : 'Download PNG'}
                     </span>
                   </button>
                 </div>
 
-                <label className="flex items-center gap-2 pt-1 text-xs text-slate-300 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={embedProjectInPng}
-                    onChange={(e) => setEmbedProjectInPng(e.target.checked)}
-                    className="rounded border-slate-700 bg-slate-900 text-indigo-500 focus:ring-indigo-500"
-                    data-testid="png-embed-project-checkbox"
-                  />
-                  <span>
-                    Embed project payload inside PNG (<code className="text-indigo-300">tEXt</code> Pako chunk)
-                  </span>
-                </label>
-
-                {embedProjectInPng && (
-                  <>
-                    <div className="grid grid-cols-3 gap-3 pt-2">
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <span className="text-[11px] text-slate-400 block">Uncompressed JSON</span>
-                        <span className="text-sm font-bold text-slate-200">
-                          {pakoPreview.rawBytes.toLocaleString()} B
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <span className="text-[11px] text-slate-400 block">Pako Deflated Size</span>
-                        <span className="text-sm font-bold text-emerald-400">
-                          {pakoPreview.compressedBytes.toLocaleString()} B
-                        </span>
-                      </div>
-                      <div className="p-3 rounded-lg bg-slate-900 border border-slate-800">
-                        <span className="text-[11px] text-slate-400 block">Compression Ratio</span>
-                        <span className="text-sm font-bold text-indigo-400">
-                          {pakoPreview.rawBytes > 0
-                            ? `${Math.round((1 - pakoPreview.compressedBytes / pakoPreview.rawBytes) * 100)}% saved`
-                            : '0%'}
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="pt-1">
-                      <span className="text-[11px] text-slate-500 block mb-1">
-                        Deflated Base64 Chunk Preview:
-                      </span>
-                      <code className="block p-2.5 rounded-lg bg-slate-900 border border-slate-800 text-[11px] text-slate-400 font-mono break-all">
-                        {pakoPreview.base64Preview}
-                      </code>
-                    </div>
-                  </>
-                )}
               </div>
             </div>
           )}

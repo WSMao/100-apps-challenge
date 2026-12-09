@@ -6,7 +6,7 @@
  * 4.1 Mind-Mapping Brainstorming Session (Tab child, Enter sibling, collision avoidance, undo scrubbing)
  * 4.2 High-Availability Cloud Architecture with Cross-Cutting Flows & Line Jumps
  * 4.3 Code-First to Canvas-First Iterative Engineering Workflow (Mermaid sync & reconciliation)
- * 4.4 Full Project Lifecycle: Multi-Page Session, History Scrubbing, Lossless Pako Export & Cold Reload
+ * 4.4 Full Project Lifecycle: Multi-Page Session, History Scrubbing, Lossless Project File Export & Cold Reload
  */
 
 import { describe, it, expect, beforeEach } from './helpers/vitest.ts';
@@ -21,8 +21,8 @@ import {
   exportProjectAsJson,
   importProjectFromJson,
   exportSvg,
-  exportPngWithPako,
-  restoreProjectFromPngMetadata,
+  exportProjectFile,
+  restoreProjectFromFile,
 } from './helpers/testDriver.ts';
 import type { NeuroNode, NeuroEdge, BoundingBox } from './helpers/contracts.ts';
 
@@ -309,7 +309,7 @@ describe('Tier 4: Real-World Application Scenarios', () => {
   // =========================================================================
   // Scenario 4.4: Full Project Lifecycle: Multi-Page Session, Scrubbing, Export & Cold Reload
   // =========================================================================
-  it('4.4 should execute complete project lifecycle across multiple pages, history undo, and lossless pako restore', () => {
+  it('4.4 should execute complete project lifecycle across multiple pages, history undo, and lossless project-file restore', () => {
     // 1. Create a 3-page project
     const p1Id = ws.activePageId; // "Brainstorming Mind Map"
     const p2Id = ws.createPage('System Architecture');
@@ -361,13 +361,13 @@ describe('Tier 4: Real-World Application Scenarios', () => {
     const exportedSvg = exportSvg(ws.getActivePage());
     expect(exportedSvg).toContain('<svg');
 
-    // C. High-res PNG with embedded Pako zlib metadata
-    const { compressedPayload } = exportPngWithPako(ws.project);
-    expect(compressedPayload.length).toBeGreaterThan(0);
+    // C. The .neuro.json project file
+    const fileText = exportProjectFile(ws.project);
+    expect(fileText.length).toBeGreaterThan(0);
 
-    // 7. Cold Restart Simulation: Restore project from PNG metadata
+    // 7. Cold Restart Simulation: Restore project from its .neuro.json file
     const freshWorkspace = new TestWorkspace();
-    const restoredProject = restoreProjectFromPngMetadata(compressedPayload);
+    const restoredProject = restoreProjectFromFile(fileText);
 
     freshWorkspace.project = restoredProject;
     freshWorkspace.activePageId = p1Id;
