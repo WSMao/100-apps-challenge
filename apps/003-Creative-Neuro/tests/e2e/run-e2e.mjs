@@ -11,6 +11,7 @@
  * 6. Verifies DOM node count progression (spawns 5 children + 5 siblings)
  * 7. Captures real browser view screenshots to tests/e2e/screenshots/
  *
+ * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first.
  * Env: E2E_HEADFUL=1 launches Chrome with a visible window (omits --headless=new, everything else is
  * identical). Default is headless. Useful for watching the run or probing behaviour that only a real
  * window has; the suite itself is not changed by it.
@@ -76,12 +77,13 @@ console.log('=================================================================')
 console.log('🌐 Creative-Neuro Real Browser E2E Automation Suite (Section 9.1)');
 console.log('=================================================================');
 
-// 1. Ensure build artifact exists
-if (!fs.existsSync(distHtmlPath)) {
+// 1. Build the current source (#150): an existing dist/ may be stale and test old code.
+//    E2E_SKIP_BUILD=1 reuses dist/ when it is known to be fresh.
+if (process.env.E2E_SKIP_BUILD === '1' && fs.existsSync(distHtmlPath)) {
+  console.log('\n[E2E Step 1] E2E_SKIP_BUILD=1: using existing build bundle at:', distHtmlPath);
+} else {
   console.log('\n[E2E Step 1] Building production bundle for browser test...');
   execSync('pnpm build', { cwd: appRoot, stdio: 'inherit' });
-} else {
-  console.log('\n[E2E Step 1] Using existing build bundle at:', distHtmlPath);
 }
 
 // 2. Locate Google Chrome
