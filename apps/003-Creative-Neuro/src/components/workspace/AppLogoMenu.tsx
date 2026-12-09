@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
-import { getProjectTabs, unlessOpenElsewhere } from '../../workspace/projectTabs.ts';
+import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
 import {
   importProjectFromJson,
@@ -97,17 +97,17 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
   const switchProject = async (projectId: string) => {
     const tabs = await getProjectTabs();
-    const result = await tabs.openProject(projectId);
-    if (result.status === 'open-elsewhere') {
-      tabs.requestFocus(projectId);
-      notify('這個專案已在其他分頁開啟');
+    if ((await tabs.openProject(projectId)).status === 'not-found') {
+      notify('找不到這個專案');
     }
   };
 
-  const deleteProjectIfClosed = (projectId: string) =>
-    unlessOpenElsewhere(projectId, '這個專案正在其他分頁開啟，請先關閉該分頁再刪除', () =>
-      deleteProject(projectId)
-    );
+  /** A tab with the project open notices the deletion when it is next focused. */
+  const deleteProjectIfConfirmed = async (projectId: string) => {
+    if (await confirmIfOpenElsewhere(projectId, '這個專案正在其他分頁開啟。確定要刪除嗎？')) {
+      await deleteProject(projectId);
+    }
+  };
   const addPage = useProjectStore((s) => s.addPage);
 
   const existingProjectNames = useMemo(
@@ -603,7 +603,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                           {availableProjects.length > 1 && (
                             <button
                               type="button"
-                              onClick={() => void deleteProjectIfClosed(p.id)}
+                              onClick={() => void deleteProjectIfConfirmed(p.id)}
                               title="Delete Project"
                               className="p-2 text-rose-400 hover:bg-rose-500/15 rounded-xl cursor-pointer transition"
                               data-testid={`delete-project-${p.id}`}

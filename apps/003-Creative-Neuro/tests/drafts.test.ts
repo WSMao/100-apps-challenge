@@ -124,7 +124,9 @@ describe('#139 countdown follows edits, not opens', () => {
       replaceUrl: (next) => {
         url = new URL(next);
       },
-      focusWindow: () => {},
+      hasFocus: () => true,
+      onFocusChange: () => {},
+      notify: () => {},
     });
     await tabs.openInitialProject();
   });
@@ -148,6 +150,7 @@ describe('#139 countdown follows edits, not opens', () => {
 
 describe('#139 saving a draft from the draft area', () => {
   let locks: FakeLockManager;
+  let hub: FakeChannelHub;
   let tabs: ProjectTabs;
   let files: ProjectFiles;
   let saveHandles: FakeFileHandle[];
@@ -159,17 +162,20 @@ describe('#139 saving a draft from the draft area', () => {
     useProjectStore.getState().resetToSeed();
     await saveProjectToDb(useProjectStore.getState(), db);
     locks = new FakeLockManager();
+    hub = new FakeChannelHub();
     saveHandles = [];
     messages = [];
     let url = new URL('file:///app/index.html');
     tabs = createProjectTabs(useProjectStore, db, {
       locks,
-      channel: new FakeChannelHub().channel(),
+      channel: hub.channel(),
       getUrl: () => new URL(url),
       replaceUrl: (next) => {
         url = new URL(next);
       },
-      focusWindow: () => {},
+      hasFocus: () => true,
+      onFocusChange: () => {},
+      notify: () => {},
     });
     await tabs.openInitialProject();
     files = createProjectFiles(useProjectStore, db, tabs, {
@@ -210,12 +216,15 @@ describe('#139 saving a draft from the draft area', () => {
     expect(useProjectStore.getState().projectLocation).toMatchObject({ kind: 'file', fileName: 'current.neuro.json' });
   });
 
-  it('refuses to save a draft that is open in another tab', async () => {
+  it('saves a draft another tab has open, and tells that tab (it reloads on focus)', async () => {
     await repositoryFor(db).save(record('elsewhere', 'Elsewhere', Date.now(), { kind: 'draft' }));
     locks.holdFromOtherTab(projectLockName('elsewhere'));
     await new Promise((resolve) => setTimeout(resolve, 0));
+    const handle = new FakeFileHandle('elsewhere.neuro.json');
+    saveHandles.push(handle);
 
-    expect(await files.saveDraftAs('elsewhere')).toBe('open-elsewhere');
-    expect((await repositoryFor(db).load('elsewhere'))?.location).toEqual({ kind: 'draft' });
+    expect(await files.saveDraftAs('elsewhere')).toBe('saved');
+    expect((await repositoryFor(db).load('elsewhere'))?.location).toMatchObject({ kind: 'file' });
+    expect(hub.sent).toContainEqual({ type: 'project-saved', projectId: 'elsewhere' });
   });
 });

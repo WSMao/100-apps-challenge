@@ -13,7 +13,6 @@ import type { ShapeType } from './types/index.ts';
 import { db, ensureSeeded } from './db/index.ts';
 import { purgeExpiredDrafts } from './workspace/drafts.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
-import { ProjectTabGate } from './components/workspace/ProjectTabGate.tsx';
 import { getProjectFiles } from './workspace/projectFiles.ts';
 import {
   ProjectFileShortcuts,
@@ -110,7 +109,7 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const tabStatus = useProjectTabStatus();
-  /** This tab owns its project (not blocked by another tab). */
+  /** This tab has opened its project. */
   const projectReady = tabStatus.kind === 'editing';
 
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
@@ -159,7 +158,6 @@ export default function App() {
       data-testid="creative-neuro-app"
       data-db-ready={projectReady ? 'true' : 'false'}
     >
-      <ProjectTabGate />
       <ProjectFileShortcuts />
       <ProjectFileStatusBanner />
 

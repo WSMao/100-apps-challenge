@@ -146,6 +146,26 @@ export interface ProjectRepository {
   delete(projectId: string): Promise<void>;
 }
 
+export type ProjectChange = { kind: 'saved' | 'deleted'; projectId: string };
+const changeListeners = new WeakMap<CreativeNeuroDB, Set<(change: ProjectChange) => void>>();
+
+/** Notifies `listener` after each project this tab saves to or deletes from `database`. */
+export function onProjectChange(
+  database: CreativeNeuroDB,
+  listener: (change: ProjectChange) => void
+): () => void {
+  let listeners = changeListeners.get(database);
+  if (!listeners) {
+    listeners = new Set();
+    changeListeners.set(database, listeners);
+  }
+  listeners.add(listener);
+  return () => listeners!.delete(listener);
+}
+
+const emitProjectChange = (database: CreativeNeuroDB, change: ProjectChange) =>
+  changeListeners.get(database)?.forEach((listener) => listener(change));
+
 export function createIndexedDbProjectRepository(
   database: CreativeNeuroDB = db
 ): ProjectRepository {
@@ -156,6 +176,7 @@ export function createIndexedDbProjectRepository(
     },
     async save(record) {
       await database.projects.put(record);
+      emitProjectChange(database, { kind: 'saved', projectId: record.id });
     },
     async list() {
       const all = await database.projects.toArray();
@@ -169,6 +190,7 @@ export function createIndexedDbProjectRepository(
     },
     async delete(projectId) {
       await database.projects.delete(projectId);
+      emitProjectChange(database, { kind: 'deleted', projectId });
     },
   };
 }
@@ -258,13 +280,9 @@ export async function saveProjectToDb(
   };
 
   try {
-    await database.transaction('rw', [database.projects, database.settings], async () => {
-      await repositoryFor(database).save(projectRecord);
-      await database.settings.put({
-        key: 'lastActiveProjectId',
-        value: projectRecord.id,
-      });
-    });
+    // Not one transaction: the project's change event must follow its commit (other tabs reload it).
+    await repositoryFor(database).save(projectRecord);
+    await database.settings.put({ key: 'lastActiveProjectId', value: projectRecord.id });
     return true;
   } catch (error) {
     console.error('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
@@ -389,6 +407,17 @@ export function markAutoSaveSynced(
       session.lastSavedSignature = computeStateSignature(store.getState());
     }
   }
+}
+
+/** Whether an edit is waiting for its debounced save. */
+export function hasPendingAutoSave(
+  store: typeof useProjectStore = useProjectStore,
+  database: CreativeNeuroDB = db
+): boolean {
+  for (const session of activeAutoSaveSessions) {
+    if (session.store === store && session.database === database && session.timer) return true;
+  }
+  return false;
 }
 
 /**

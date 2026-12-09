@@ -24,7 +24,9 @@ export async function openTab(
     replaceUrl: (next) => {
       href = new URL(next);
     },
-    focusWindow: () => {},
+    hasFocus: () => true,
+    onFocusChange: () => {},
+    notify: () => {},
   });
   current = tabs;
   await tabs.openInitialProject();

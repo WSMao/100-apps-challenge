@@ -65,10 +65,10 @@ export type ProjectFileStatus =
   | { kind: 'needs-reconnect'; fileName: string }
   | { kind: 'error'; fileName: string; message: string };
 
-/** `not-ready`: this tab has no project of its own yet (waiting for one open in another tab). */
+/** `not-ready`: this tab has not opened its project yet. */
 export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready';
-export type SaveDraftResult = SaveResult | 'open-elsewhere';
-export type OpenResult = 'opened' | 'open-elsewhere' | 'cancelled' | 'failed' | 'not-ready';
+export type SaveDraftResult = SaveResult;
+export type OpenResult = 'opened' | 'cancelled' | 'failed' | 'not-ready';
 
 export interface ProjectFiles {
   /** ⌘S */
@@ -129,7 +129,7 @@ const fileSyncKey = (projectId: string) => `fileSync:${projectId}`;
 export function createProjectFiles(
   store: BoundProjectStore,
   database: CreativeNeuroDB,
-  tabs: Pick<ProjectTabs, 'openProject' | 'isOpenElsewhere' | 'requestFocus' | 'getStatus'>,
+  tabs: Pick<ProjectTabs, 'openProject' | 'getStatus'>,
   env: ProjectFilesEnv,
   { debounceMs = 2000 }: { debounceMs?: number } = {}
 ): ProjectFiles {
@@ -249,12 +249,7 @@ export function createProjectFiles(
 
   const saveDraftAs = async (projectId: string): Promise<SaveDraftResult> => {
     if (store.getState().project.id === projectId) return save();
-    // The other tab's auto-save would write its draft location back over ours.
-    if (await tabs.isOpenElsewhere(projectId)) {
-      tabs.requestFocus(projectId);
-      env.notify('這個草稿正在其他分頁開啟，請在該分頁按 ⌘S 儲存');
-      return 'open-elsewhere';
-    }
+    // A tab with this draft open is told by the save and reloads it, file location included.
     const record = await repo.load(projectId);
     if (!record) return 'failed';
 
@@ -316,12 +311,6 @@ export function createProjectFiles(
     }
 
     const projectId = payload.id;
-    if (await tabs.isOpenElsewhere(projectId)) {
-      tabs.requestFocus(projectId);
-      env.notify('這個專案已在其他分頁開啟');
-      return 'open-elsewhere';
-    }
-
     const cached = handle ? await repo.load(projectId) : null;
     const cacheIsNewer = await cacheHasUnwrittenEdits(cached, file);
     let record: ProjectRecord | null = cacheIsNewer ? cached : validateAndSanitizeProjectRecord(payload);
@@ -336,15 +325,11 @@ export function createProjectFiles(
     };
     await repo.save(record);
 
+    // Other tabs with this project open reload it when next focused (ADR-0008).
     if (store.getState().project.id === projectId) {
       store.getState().setProject(record);
     } else {
-      const result = await tabs.openProject(projectId);
-      if (result.status === 'open-elsewhere') {
-        tabs.requestFocus(projectId);
-        env.notify('這個專案已在其他分頁開啟');
-        return 'open-elsewhere';
-      }
+      await tabs.openProject(projectId);
     }
     // Keep the live handle we were just given rather than a copy read back from storage.
     store.getState().setProjectLocation(record.location!);
