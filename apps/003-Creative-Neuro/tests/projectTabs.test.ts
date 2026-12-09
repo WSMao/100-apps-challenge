@@ -166,6 +166,27 @@ describe('#135 projects in browser tabs', () => {
     expect(locks.holders(projectLockName(projectA))).toBe(0);
   });
 
+  it('#137 knows whether this tab edited its project since opening it', async () => {
+    url.searchParams.set('project', projectA);
+    const tabs = makeTabs();
+    await tabs.openInitialProject();
+    expect(tabs.hasEditsSinceOpened()).toBe(false);
+
+    useProjectStore.getState().addPage('an edit');
+    expect(tabs.hasEditsSinceOpened()).toBe(true);
+
+    await tabs.openProject(projectB);
+    expect(tabs.hasEditsSinceOpened()).toBe(false);
+
+    // Another tab's change, reloaded here on focus, is not this tab's edit.
+    setFocus(false);
+    await otherTabSaves(projectB, 'from elsewhere');
+    hub.deliverFromOtherTab({ type: 'project-saved', projectId: projectB });
+    setFocus(true);
+    await flush();
+    expect(tabs.hasEditsSinceOpened()).toBe(false);
+  });
+
   it('otherTabsOpen tells whether any other tab has a project open', async () => {
     url.searchParams.set('project', projectA);
     const tabs = makeTabs();

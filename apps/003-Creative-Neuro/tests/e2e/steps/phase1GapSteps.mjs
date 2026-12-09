@@ -760,6 +760,9 @@ export async function runStep23ThemeAndLogoDropdown(pageSend) {
 
   await evalExpr(pageSend, `document.querySelector("[data-testid='create-project-confirm-btn']")?.click()`);
   await sleep(250);
+  // Leaving an edited draft asks first (#137): keep it as a draft and go on.
+  await evalExpr(pageSend, `document.querySelector("[data-testid='leave-draft-discard']")?.click()`);
+  await sleep(250);
 
   const newProjState = await evalExpr(pageSend, `
     (() => {

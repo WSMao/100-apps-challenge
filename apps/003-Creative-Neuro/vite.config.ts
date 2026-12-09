@@ -52,6 +52,7 @@ export default defineConfig({
       'tests/importExport.test.ts',
       'tests/projectRepository.test.ts',
       'tests/projectTabs.test.ts',
+      'tests/leaveDraft.test.ts',
       'tests/lazySingleton.test.ts',
       'tests/pageLifecycle.test.ts',
       'tests/pageTabContextAndDnd.test.ts',
