@@ -24,8 +24,8 @@ import {
   exportProjectAsJson,
   importProjectFromJson,
   exportSvg,
-  exportPngWithPako,
-  restoreProjectFromPngMetadata,
+  exportProjectFile,
+  restoreProjectFromFile,
 } from './helpers/testDriver.ts';
 import type { NeuroNode, NeuroEdge, BoundingBox } from './helpers/contracts.ts';
 
@@ -632,20 +632,16 @@ describe('Tier 1: Feature Coverage (Core Capabilities)', () => {
       expect(svg).toContain('Card B');
     });
 
-    it('6.5 should compress JSON with pako zlib deflate and round-trip via inflate', () => {
-      ws.addNode({ data: { label: 'Pako Compression Test' } });
-      const exportResult = exportPngWithPako(ws.project);
+    it('6.5 should round-trip the project losslessly through its .neuro.json file', () => {
+      ws.addNode({ data: { label: 'Project File Round Trip' } });
+      const fileText = exportProjectFile(ws.project);
+      expect(fileText.length).toBeGreaterThan(0);
 
-      expect(exportResult.dataUrl).toContain('data:image/png;base64');
-      expect(exportResult.compressedPayload.length).toBeGreaterThan(0);
-
-      const restoredProject = restoreProjectFromPngMetadata(
-        exportResult.compressedPayload
-      );
+      const restoredProject = restoreProjectFromFile(fileText);
       expect(restoredProject.id).toBe(ws.project.id);
       expect(
         Object.values(restoredProject.pages['page-1'].nodes).some(
-          (n) => n.data.label === 'Pako Compression Test'
+          (n) => n.data.label === 'Project File Round Trip'
         )
       ).toBe(true);
     });

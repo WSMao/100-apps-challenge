@@ -5,9 +5,11 @@
  * Supports:
  * 1. Project JSON (.neuro.json) export & import
  * 2. Mermaid Flowchart DSL (.mmd) export from active page scene graph
- * 3. Standalone Vector SVG (.neuro.svg) with embedded `data-neuro-payload` metadata
- * 4. High-Resolution PNG (.neuro.png) with embedded zlib/pako `tEXt` chunk metadata
+ * 3. Standalone vector SVG image
+ * 4. High-resolution PNG image
  * 5. Unified file/string/binary import & store restoration
+ *
+ * SVG and PNG are plain images: `.neuro.json` is the only project exchange format (ADR-0003).
  */
 
 import {
@@ -61,20 +63,14 @@ import {
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
-import {
-  compressPayload,
-  deflateToBytes,
-  embedPayloadInPngDataUrl,
-  embedPayloadInSvg,
-  FALLBACK_1X1_PNG_BASE64,
-} from './pakoUtils.ts';
+// Minimal valid 1x1 transparent PNG, used when no canvas can be rasterized (e.g. headless).
+const FALLBACK_1X1_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 export interface UnifiedExportPayload extends SerializedProjectPayload, ProjectRecord {}
 
 export interface PngExportResult {
   dataUrl: string;
-  compressedPayload: Uint8Array;
-  base64Payload: string;
 }
 
 type StoreAccessor = {
@@ -858,10 +854,6 @@ function renderSvgMultiLineText(
 }
 
 /**
- * Generates a standalone vector SVG document for a given page or the current active page,
- * including SVG line jumps and embedded compressed project metadata (`data-neuro-payload`).
- */
-/**
  * Renders a set of objects and Connectors to SVG markup (absolute geometry resolved through
  * `parentId`). Used for a Page and, recursively, for the document of every Diagram on it, so an
  * object inside a Diagram (Shape / Text / Frame / Image with its Caption / Line ...) exports with
@@ -1460,10 +1452,8 @@ function renderGraphSvgBody(
   return { minX, minY, viewWidth, viewHeight, edgeSvgs, nodeSvgs, markerColors };
 }
 
-export function exportCanvasAsSvg(
-  pageOrSource?: Page | Partial<ProjectState>,
-  includeMetadata: boolean = true
-): string {
+/** Generates a standalone vector SVG image of a page (default: the active page), with line jumps. */
+export function exportCanvasAsSvg(pageOrSource?: Page | Partial<ProjectState>): string {
   const state = getStoreStateFallback();
 
   let nodes: NeuroNode[] = [];
@@ -1528,46 +1518,14 @@ export function exportCanvasAsSvg(
   const bgColor = state.themeMode === 'dark' ? '#0f172a' : '#f8fafc';
   const bgRect = `<rect x="${minX}" y="${minY}" width="${viewWidth}" height="${viewHeight}" fill="${bgColor}"/>`;
 
-  const baseSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${viewWidth} ${viewHeight}" width="${viewWidth}" height="${viewHeight}">${defs}${bgRect}<g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
-
-  if (!includeMetadata) {
-    return baseSvg;
-  }
-
-  const jsonPayload = exportProjectAsJson();
-  const compressedBase64 = compressPayload(jsonPayload);
-  return embedPayloadInSvg(baseSvg, compressedBase64);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${viewWidth} ${viewHeight}" width="${viewWidth}" height="${viewHeight}">${defs}${bgRect}<g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
 }
 
 export const exportSvg = exportCanvasAsSvg;
 
 // ============================================================================
-// 5. PNG Export with Embedded Pako Zlib Metadata
+// 5. PNG Export
 // ============================================================================
-
-/**
- * Synchronously generates a PNG with embedded pako compressed metadata.
- * Ideal for fast programmatic export or headless E2E environments.
- */
-export function exportPngWithPako(
-  source?: Partial<ProjectState> | Partial<SerializedProjectPayload> | Partial<ProjectRecord>,
-  basePngDataUrl?: string
-): PngExportResult {
-  const jsonStr = exportProjectAsJson(source);
-  const compressedPayload = deflateToBytes(jsonStr);
-  const base64Payload = compressPayload(jsonStr);
-
-  const rawPngUrl =
-    basePngDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}`;
-
-  const embeddedDataUrl = embedPayloadInPngDataUrl(rawPngUrl, base64Payload);
-
-  return {
-    dataUrl: embeddedDataUrl,
-    compressedPayload,
-    base64Payload,
-  };
-}
 
 async function rasterizeSvgToPngDataUrl(svgString: string): Promise<string | undefined> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
@@ -1613,19 +1571,17 @@ async function rasterizeSvgToPngDataUrl(svgString: string): Promise<string | und
 }
 
 /**
- * Renders the active canvas to a high-DPI PNG (via WYSIWYG SVG rasterization, with DOM fallback).
- * By default exports a pure PNG image; when `options.embedProject` is true, embeds the compressed
- * project JSON into a PNG `tEXt` metadata chunk.
+ * Renders a page (default: the active page) to a high-DPI PNG image, via WYSIWYG SVG rasterization
+ * with a DOM-capture fallback.
  */
-export async function exportCanvasAsPngWithMetadata(
+export async function exportCanvasAsPng(
   canvasElement?: HTMLElement | null,
-  source?: Partial<ProjectState> | Partial<SerializedProjectPayload> | Partial<ProjectRecord>,
-  options?: { embedProject?: boolean; page?: Page }
+  options?: { page?: Page }
 ): Promise<PngExportResult> {
   let capturedDataUrl: string | undefined;
 
   if (typeof document !== 'undefined') {
-    const svgString = exportCanvasAsSvg(options?.page, false);
+    const svgString = exportCanvasAsSvg(options?.page);
     capturedDataUrl = await rasterizeSvgToPngDataUrl(svgString);
   }
 
@@ -1644,15 +1600,7 @@ export async function exportCanvasAsPngWithMetadata(
     }
   }
 
-  if (!options?.embedProject) {
-    return {
-      dataUrl: capturedDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}`,
-      compressedPayload: new Uint8Array(0),
-      base64Payload: '',
-    };
-  }
-
-  return exportPngWithPako(source, capturedDataUrl);
+  return { dataUrl: capturedDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}` };
 }
 
 // ============================================================================

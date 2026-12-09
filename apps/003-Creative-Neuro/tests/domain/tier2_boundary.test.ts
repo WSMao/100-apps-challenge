@@ -13,7 +13,7 @@
  * 8. Deeply nested subgraph hierarchies
  * 9. Last-page deletion rejection
  * 10. Adversarial label strings (HTML, quotes, emojis, unicode)
- * 11. Large payload pako compression/decompression
+ * 11. Large payload project-file round trip
  */
 
 import { describe, it, expect, beforeEach } from './helpers/vitest.ts';
@@ -28,8 +28,8 @@ import {
   exportProjectAsJson,
   importProjectFromJson,
   exportSvg,
-  exportPngWithPako,
-  restoreProjectFromPngMetadata,
+  exportProjectFile,
+  restoreProjectFromFile,
 } from './helpers/testDriver.ts';
 import type { NeuroNode, NeuroEdge } from './helpers/contracts.ts';
 
@@ -351,9 +351,9 @@ describe('Tier 2: Boundary & Corner Cases', () => {
   });
 
   // =========================================================================
-  // 11. Large Payload Pako Compression & Lossless Restore
+  // 11. Large Payload Project File & Lossless Restore
   // =========================================================================
-  describe('2.11 Large Payload Pako Compression', () => {
+  describe('2.11 Large Payload Project File Round Trip', () => {
     it('should compress and losslessly restore large multi-node project payload', () => {
       for (let i = 0; i < 50; i++) {
         ws.addNode({
@@ -366,10 +366,10 @@ describe('Tier 2: Boundary & Corner Cases', () => {
         });
       }
 
-      const { compressedPayload } = exportPngWithPako(ws.project);
-      expect(compressedPayload.length).toBeGreaterThan(100);
+      const fileText = exportProjectFile(ws.project);
+      expect(fileText.length).toBeGreaterThan(100);
 
-      const restored = restoreProjectFromPngMetadata(compressedPayload);
+      const restored = restoreProjectFromFile(fileText);
       expect(Object.keys(restored.pages['page-1'].nodes)).toHaveLength(50);
       expect(restored.pages['page-1'].nodes['node_bulk_25'].data.shapeType).toBe(
         'cylinder'

@@ -273,7 +273,7 @@ describe('Issue #68: Line Shape Object', () => {
         },
       });
       const node = useProjectStore.getState().nodes[id];
-      const svg = exportCanvasAsSvg([node], []);
+      const svg = exportCanvasAsSvg([node]);
       expect(svg).toContain('<line');
       expect(svg).toContain('stroke="#f43f5e"');
       expect(svg).toContain('stroke-dasharray="6 4"');

@@ -104,7 +104,7 @@ describe('Image Caption inside a Diagram (#89 item 1)', () => {
 
   it('SVG export of the Page includes the caption of an Image inside a Diagram (PNG rasterizes this SVG)', () => {
     const { img } = seed('Figure 9: Exported', { captionPosition: 'bottom' });
-    const svg = exportCanvasAsSvg(undefined, false);
+    const svg = exportCanvasAsSvg();
     expect(svg).toContain('data-diagram-export="true"');
     expect(svg).toContain(`data-node-id="${img}"`);
     expect(svg).toContain('Figure 9: Exported');
@@ -113,7 +113,7 @@ describe('Image Caption inside a Diagram (#89 item 1)', () => {
 
   it('SVG export keeps the caption position (top captions sit above the image)', () => {
     const { img } = seed('Above', { captionPosition: 'top' });
-    const svg = exportCanvasAsSvg(undefined, false);
+    const svg = exportCanvasAsSvg();
     const imageY = Number(new RegExp(`data-node-id="${img}"[^>]*>.*?<image [^>]*y="(-?[\\d.]+)"`).exec(svg)![1]);
     const textY = Number(new RegExp(`data-node-id="${img}"[^>]*>.*?<tspan [^>]*y="(-?[\\d.]+)"`).exec(svg)![1]);
     expect(textY).toBeLessThan(imageY);
@@ -122,6 +122,6 @@ describe('Image Caption inside a Diagram (#89 item 1)', () => {
   it('hidden (folded) images are not exported', () => {
     const { d, img } = seed('Hidden cap');
     store().updateDiagramInnerNode(d, img, { hidden: true });
-    expect(exportCanvasAsSvg(undefined, false)).not.toContain('Hidden cap');
+    expect(exportCanvasAsSvg()).not.toContain('Hidden cap');
   });
 });

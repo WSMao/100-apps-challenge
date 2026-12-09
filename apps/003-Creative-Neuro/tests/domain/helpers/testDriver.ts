@@ -6,7 +6,6 @@
  * algorithmic engines, and export/import transformations.
  */
 
-import zlib from 'zlib';
 import type {
   Project,
   Board,
@@ -728,26 +727,14 @@ export function exportSvg(page: Page): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000" width="100%" height="100%"><g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
 }
 
-export function exportPngWithPako(project: Project): {
-  dataUrl: string;
-  compressedPayload: Uint8Array;
-} {
-  const jsonStr = JSON.stringify(project);
-  const compressed = zlib.deflateSync(Buffer.from(jsonStr, 'utf-8'));
-  const base64Metadata = Buffer.from(compressed).toString('base64');
-  const dummyDataUrl = `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==#metadata=${base64Metadata}`;
-  return {
-    dataUrl: dummyDataUrl,
-    compressedPayload: compressed,
-  };
+/** Serializes the project to its `.neuro.json` file text (the project exchange format, ADR-0003). */
+export function exportProjectFile(project: Project): string {
+  return JSON.stringify(project, null, 2);
 }
 
-export function restoreProjectFromPngMetadata(
-  compressedPayload: Uint8Array
-): Project {
-  const decompressed = zlib.inflateSync(compressedPayload);
-  const jsonStr = decompressed.toString('utf-8');
-  return JSON.parse(jsonStr) as Project;
+/** Restores a project from `.neuro.json` file text. */
+export function restoreProjectFromFile(fileText: string): Project {
+  return JSON.parse(fileText) as Project;
 }
 
 /**
