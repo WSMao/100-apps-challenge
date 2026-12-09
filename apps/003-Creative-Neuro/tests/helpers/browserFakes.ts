@@ -64,3 +64,51 @@ export class FakeChannelHub {
 }
 
 
+/** A file on the user's disk behind a File System Access handle. */
+export class FakeFileHandle {
+  readonly kind = 'file';
+  content: string;
+  lastModified: number;
+  writes = 0;
+  permission: 'granted' | 'prompt' | 'denied' = 'granted';
+  /** What `requestPermission` grants (it needs a user gesture in a real browser). */
+  grantOnRequest: 'granted' | 'denied' = 'granted';
+  failWrites = false;
+
+  constructor(
+    readonly name: string,
+    content = '',
+    lastModified = 0
+  ) {
+    this.content = content;
+    this.lastModified = lastModified;
+  }
+
+  async getFile(): Promise<File> {
+    return new File([this.content], this.name, { lastModified: this.lastModified });
+  }
+
+  async createWritable() {
+    if (this.failWrites) throw new Error('NoModificationAllowedError');
+    let buffer = '';
+    return {
+      write: async (data: string | Blob) => {
+        buffer += typeof data === 'string' ? data : await data.text();
+      },
+      close: async () => {
+        this.content = buffer;
+        this.lastModified = Date.now();
+        this.writes += 1;
+      },
+    };
+  }
+
+  async queryPermission() {
+    return this.permission;
+  }
+
+  async requestPermission() {
+    this.permission = this.grantOnRequest;
+    return this.permission;
+  }
+}
