@@ -138,6 +138,8 @@ export interface AutoSaveSession {
   store: typeof useProjectStore;
   database: CreativeNeuroDB;
   timer: ReturnType<typeof setTimeout> | null;
+  /** State captured by the pending debounce timer (null when nothing is pending). */
+  pendingState: ReturnType<typeof useProjectStore.getState> | null;
   lastSavedSignature: string | null;
   unsubscribe: () => void;
 }
@@ -229,6 +231,7 @@ export function setupAutoSave(
     store,
     database,
     timer: null,
+    pendingState: null,
     lastSavedSignature: null,
     unsubscribe: () => {},
   };
@@ -250,10 +253,19 @@ export function setupAutoSave(
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
+      // Switching or creating a project replaces the whole store, so the pending save
+      // belongs to the project being left: write it now instead of dropping it (#123).
+      const pending = session.pendingState;
+      if (pending && pending.project.id !== currentState.project.id) {
+        session.lastSavedSignature = computeStateSignature(pending);
+        void saveProjectToDb(pending, database);
+      }
     }
 
+    session.pendingState = currentState;
     session.timer = setTimeout(async () => {
       session.timer = null;
+      session.pendingState = null;
       const sig = computeStateSignature(currentState);
       if (sig === session.lastSavedSignature) return;
 
@@ -268,6 +280,7 @@ export function setupAutoSave(
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
+      session.pendingState = null;
     }
     activeAutoSaveSessions.delete(session);
     unsub();
@@ -286,6 +299,7 @@ export async function flushAutoSave(
       if (session.timer) {
         clearTimeout(session.timer);
         session.timer = null;
+        session.pendingState = null;
       }
     }
   }
@@ -549,6 +563,7 @@ export async function resetDatabaseToSeed(
       if (session.timer) {
         clearTimeout(session.timer);
         session.timer = null;
+        session.pendingState = null;
       }
     }
   }
