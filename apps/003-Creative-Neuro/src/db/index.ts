@@ -177,6 +177,16 @@ export function onProjectChange(
 const emitProjectChange = (database: CreativeNeuroDB, change: ProjectChange) =>
   changeListeners.get(database)?.forEach((listener) => listener(change));
 
+/**
+ * Every table a project write touches: the repository writes `projects` and `summaries`, and the
+ * last-active setting goes to `settings`. A Dexie transaction must name all of them (#129).
+ */
+export const projectWriteTables = (database: CreativeNeuroDB) => [
+  database.projects,
+  database.summaries,
+  database.settings,
+];
+
 const summaryOf = (record: ProjectRecord): ProjectSummary => ({
   id: record.id,
   name: record.name,
@@ -537,7 +547,7 @@ export async function seedDatabase(
     updatedAt: Date.now(),
   };
 
-  await database.transaction('rw', [database.projects, database.settings], async () => {
+  await database.transaction('rw', projectWriteTables(database), async () => {
     await repositoryFor(database).save(seedRecord);
     await database.settings.put({
       key: 'lastActiveProjectId',
@@ -575,7 +585,7 @@ export async function resetDatabaseToSeed(
     edges: seed.edges,
   };
 
-  await database.transaction('rw', [database.projects, database.settings], async () => {
+  await database.transaction('rw', projectWriteTables(database), async () => {
     const repo = repositoryFor(database);
     for (const summary of await repo.list()) {
       await repo.delete(summary.id);

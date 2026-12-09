@@ -246,6 +246,37 @@ async function runE2EScenario() {
       throw new Error('Canvas failed to render initial nodes within 6s');
     }
 
+    // The tab must open a project that is really stored (not an in-memory fallback): the URL names
+    // it and IndexedDB holds it. A failed first-launch seed used to fall back silently (#129).
+    let startup = null;
+    for (let attempts = 0; attempts < 25; attempts++) {
+      const res = await pageSend('Runtime.evaluate', {
+        awaitPromise: true,
+        returnByValue: true,
+        expression: `(async () => {
+          const id = new URL(location.href).searchParams.get('project');
+          if (!id) return null;
+          const stored = await new Promise((resolve) => {
+            const open = indexedDB.open('CreativeNeuroDB');
+            open.onsuccess = () => {
+              const get = open.result.transaction('projects').objectStore('projects').get(id);
+              get.onsuccess = () => { resolve(Boolean(get.result)); open.result.close(); };
+              get.onerror = () => { resolve(false); open.result.close(); };
+            };
+            open.onerror = () => resolve(false);
+          });
+          return { id, stored };
+        })()`,
+      });
+      startup = res.result?.result?.value;
+      if (startup?.stored) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!startup?.stored) {
+      throw new Error(`Start-up did not open a stored project: ${JSON.stringify(startup)}`);
+    }
+    console.log(`  ✓ Start-up opened stored project ${startup.id} (URL + IndexedDB)`);
+
     // Capture initial screenshot
     const initialSs = await pageSend('Page.captureScreenshot', { format: 'png' });
     const initialSsPath = path.join(screenshotsDir, '01_initial_canvas.png');
