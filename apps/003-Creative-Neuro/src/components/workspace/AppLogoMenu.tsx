@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import {
   importProjectFromJson,
   applyImportedProjectToStore,
@@ -85,9 +86,33 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
 
   const availableProjects = useProjectStore((s) => s.availableProjects);
   const currentProjectId = useProjectStore((s) => s.project.id);
-  const createProject = useProjectStore((s) => s.createProject);
-  const switchProject = useProjectStore((s) => s.switchProject);
   const deleteProject = useProjectStore((s) => s.deleteProject);
+  const notify = (message: string) =>
+    useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
+
+  const createProject = (name: string) => {
+    void getProjectTabs().then((tabs) => tabs.createProject(name));
+  };
+
+  /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
+  const switchProject = async (projectId: string) => {
+    const tabs = await getProjectTabs();
+    const result = await tabs.openProject(projectId);
+    if (result.status === 'open-elsewhere') {
+      tabs.requestFocus(projectId);
+      notify('這個專案已在其他分頁開啟');
+    }
+  };
+
+  /** Deleting a project open in another tab would be undone by that tab's auto-save. */
+  const deleteProjectIfClosed = async (projectId: string) => {
+    const tabs = await getProjectTabs();
+    if (await tabs.isOpenElsewhere(projectId)) {
+      notify('這個專案正在其他分頁開啟，請先關閉該分頁再刪除');
+      return;
+    }
+    await deleteProject(projectId);
+  };
   const addPage = useProjectStore((s) => s.addPage);
 
   const existingProjectNames = useMemo(
@@ -583,7 +608,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                           {availableProjects.length > 1 && (
                             <button
                               type="button"
-                              onClick={() => void deleteProject(p.id)}
+                              onClick={() => void deleteProjectIfClosed(p.id)}
                               title="Delete Project"
                               className="p-2 text-rose-400 hover:bg-rose-500/15 rounded-xl cursor-pointer transition"
                               data-testid={`delete-project-${p.id}`}

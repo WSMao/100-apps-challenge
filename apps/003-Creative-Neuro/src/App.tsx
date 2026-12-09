@@ -10,7 +10,9 @@
 
 import React, { useEffect, useState } from 'react';
 import type { ShapeType } from './types/index.ts';
-import { initializeDatabase } from './db/index.ts';
+import { ensureSeeded } from './db/index.ts';
+import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
+import { ProjectTabGate } from './components/workspace/ProjectTabGate.tsx';
 import { useProjectStore } from './store/projectStore.ts';
 import { Canvas } from './components/canvas/Canvas.tsx';
 import { Header } from './components/workspace/Header.tsx';
@@ -101,7 +103,8 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 
 export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [dbInitialized, setDbInitialized] = useState(false);
+  const tabStatus = useProjectTabStatus();
+  const dbInitialized = tabStatus.kind === 'editing';
 
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const toolMode = useProjectStore((s) => s.toolMode);
@@ -114,15 +117,16 @@ export default function App() {
   const activePage = pages[activePageId];
 
   useEffect(() => {
-    let mounted = true;
-    void initializeDatabase(useProjectStore).finally(() => {
-      if (mounted) {
-        setDbInitialized(true);
+    void (async () => {
+      try {
+        await ensureSeeded();
+        const tabs = await getProjectTabs();
+        await tabs.openInitialProject();
+      } catch (error) {
+        console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);
+        useProjectStore.getState().resetToSeed();
       }
-    });
-    return () => {
-      mounted = false;
-    };
+    })();
   }, []);
 
   useEffect(() => {
@@ -141,6 +145,8 @@ export default function App() {
       data-testid="creative-neuro-app"
       data-db-ready={dbInitialized ? 'true' : 'false'}
     >
+      <ProjectTabGate />
+
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />
 

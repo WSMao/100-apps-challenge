@@ -574,6 +574,14 @@ export async function seedDatabase(
   return seedRecord;
 }
 
+/** Seeds the demo project on first launch (empty database). */
+export async function ensureSeeded(database: CreativeNeuroDB = db): Promise<void> {
+  if ((await repositoryFor(database).list()).length === 0) {
+    console.log('[CreativeNeuroDB] First launch detected. Seeding interactive demo project...');
+    await seedDatabase(database);
+  }
+}
+
 export async function loadActiveProject(
   store: typeof useProjectStore = useProjectStore,
   database: CreativeNeuroDB = db

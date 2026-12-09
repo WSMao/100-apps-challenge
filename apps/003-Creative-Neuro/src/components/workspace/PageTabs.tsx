@@ -29,6 +29,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import type { ProjectSummary } from '../../types/index.ts';
 import {
   serializePageForClipboard,
@@ -689,7 +690,18 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
               duplicatePage(pid);
             }}
             onMoveToProject={(pid, targetProjId) => {
-              void movePageToProject(pid, targetProjId);
+              void (async () => {
+                // The other tab's auto-save would overwrite a page moved into its project.
+                const tabs = await getProjectTabs();
+                if (await tabs.isOpenElsewhere(targetProjId)) {
+                  useProjectStore.getState().setToolFeedback({
+                    message: '目標專案正在其他分頁開啟，請先關閉該分頁再移動',
+                    timestamp: Date.now(),
+                  });
+                  return;
+                }
+                await movePageToProject(pid, targetProjId);
+              })();
             }}
             onDelete={(pid) => {
               if (!isSingleTotalPage) {

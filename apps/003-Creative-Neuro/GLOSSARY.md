@@ -20,6 +20,10 @@ _Avoid_: Save Path、Storage Mode
 `Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。
 _Avoid_: Untitled、Temp Project
 
+**Open Elsewhere**:
+`Project` 正在另一個瀏覽器分頁編輯中（該分頁持有這個專案的 Web Lock）。每個分頁以網址 `?project=<id>` 對應一個專案；同一專案一次只能在一個分頁編輯，其他分頁開啟時顯示「已在其他分頁開啟」並等待接手，期間不自動存檔。
+_Avoid_: Locked（易與物件的 `Lock` 混淆）
+
 **Project Repository**:
 專案整份讀寫（`load`／`save`／`list`／`delete`）的儲存層介面。目前只有 IndexedDB 實作；本機檔案與未來的雲端後端以同一介面接入，Store 不直接操作 Dexie 資料表。
 
