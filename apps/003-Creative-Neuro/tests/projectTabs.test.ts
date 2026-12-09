@@ -6,87 +6,13 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { db, saveProjectToDb } from '../src/db/index.ts';
+import { db, repositoryFor, saveProjectToDb } from '../src/db/index.ts';
 import {
   createProjectTabs,
   projectLockName,
   type ProjectTabsEnv,
 } from '../src/workspace/projectTabs.ts';
-
-// ---------------------------------------------------------------------------
-// Browser boundary fakes
-// ---------------------------------------------------------------------------
-
-type Waiter = { mode: 'wait'; grant: () => void; signal?: AbortSignal };
-
-class FakeLockManager {
-  private held = new Set<string>();
-  private queues = new Map<string, Waiter[]>();
-
-  async request(
-    name: string,
-    options: { ifAvailable?: boolean; signal?: AbortSignal },
-    callback: (lock: { name: string } | null) => Promise<void> | void
-  ): Promise<void> {
-    if (this.held.has(name)) {
-      if (options.ifAvailable) {
-        await callback(null);
-        return;
-      }
-      await new Promise<void>((resolve, reject) => {
-        const waiter: Waiter = { mode: 'wait', grant: resolve, signal: options.signal };
-        options.signal?.addEventListener('abort', () => {
-          const q = this.queues.get(name) ?? [];
-          this.queues.set(name, q.filter((w) => w !== waiter));
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-        this.queues.set(name, [...(this.queues.get(name) ?? []), waiter]);
-      });
-    }
-    this.held.add(name);
-    try {
-      await callback({ name });
-    } finally {
-      this.held.delete(name);
-      const [next, ...rest] = this.queues.get(name) ?? [];
-      this.queues.set(name, rest);
-      next?.grant();
-    }
-  }
-
-  async query() {
-    return { held: [...this.held].map((name) => ({ name })), pending: [] };
-  }
-
-  /** Simulates another tab holding `name` until the returned release function is called. */
-  holdFromOtherTab(name: string): () => void {
-    let release!: () => void;
-    void this.request(name, {}, () => new Promise<void>((r) => (release = r)));
-    return () => release();
-  }
-
-  isHeld(name: string): boolean {
-    return this.held.has(name);
-  }
-}
-
-class FakeChannelHub {
-  sent: unknown[] = [];
-  private listeners: Array<(data: unknown) => void> = [];
-  channel() {
-    return {
-      postMessage: (data: unknown) => {
-        this.sent.push(data);
-      },
-      onMessage: (fn: (data: unknown) => void) => {
-        this.listeners.push(fn);
-      },
-    };
-  }
-  deliverFromOtherTab(data: unknown) {
-    this.listeners.forEach((fn) => fn(data));
-  }
-}
+import { FakeLockManager, FakeChannelHub } from './helpers/browserFakes.ts';
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -249,8 +175,8 @@ describe('#135 project per tab with Web Locks', () => {
     const tabs = makeTabs();
     await tabs.openInitialProject();
 
-    const record = await db.projects.get(projectB);
-    useProjectStore.getState().setProject(record!, record!.pages, record!.nodes, record!.edges, record!.boards);
+    const record = await repositoryFor(db).load(projectB);
+    useProjectStore.getState().setProject(record!);
     await flush();
 
     expect(url.searchParams.get('project')).toBe(projectB);
@@ -295,8 +221,9 @@ describe('#135 project per tab with Web Locks', () => {
     // While blocked, a stray change in this tab must not be written anywhere.
     const strayPage = useProjectStore.getState().addPage('stray while blocked');
     await new Promise((resolve) => setTimeout(resolve, 650));
-    const all = await db.projects.toArray();
-    expect(all.some((p) => Boolean(p.pages[strayPage]))).toBe(false);
+    const repo = repositoryFor(db);
+    const all = await Promise.all((await repo.list()).map((summary) => repo.load(summary.id)));
+    expect(all.some((p) => Boolean(p?.pages[strayPage]))).toBe(false);
 
     releaseOther();
     await opening;

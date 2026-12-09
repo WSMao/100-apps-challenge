@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
-import { getProjectTabs } from '../../workspace/projectTabs.ts';
+import { getProjectTabs, unlessOpenElsewhere } from '../../workspace/projectTabs.ts';
+import { notify } from '../../workspace/notify.ts';
 import {
   importProjectFromJson,
   applyImportedProjectToStore,
@@ -87,8 +88,6 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const availableProjects = useProjectStore((s) => s.availableProjects);
   const currentProjectId = useProjectStore((s) => s.project.id);
   const deleteProject = useProjectStore((s) => s.deleteProject);
-  const notify = (message: string) =>
-    useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
 
   const createProject = (name: string) => {
     void getProjectTabs().then((tabs) => tabs.createProject(name));
@@ -104,15 +103,10 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     }
   };
 
-  /** Deleting a project open in another tab would be undone by that tab's auto-save. */
-  const deleteProjectIfClosed = async (projectId: string) => {
-    const tabs = await getProjectTabs();
-    if (await tabs.isOpenElsewhere(projectId)) {
-      notify('這個專案正在其他分頁開啟，請先關閉該分頁再刪除');
-      return;
-    }
-    await deleteProject(projectId);
-  };
+  const deleteProjectIfClosed = (projectId: string) =>
+    unlessOpenElsewhere(projectId, '這個專案正在其他分頁開啟，請先關閉該分頁再刪除', () =>
+      deleteProject(projectId)
+    );
   const addPage = useProjectStore((s) => s.addPage);
 
   const existingProjectNames = useMemo(
