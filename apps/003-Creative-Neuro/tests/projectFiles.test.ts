@@ -42,6 +42,21 @@ describe('#136 local project files', () => {
   const fileHas = (handle: FakeFileHandle, label: string) =>
     Object.values(importProjectFromJson(handle.content).nodes).some((n) => n.data?.label === label);
 
+  const tabsEnv = () => {
+    let url = new URL('file:///app/index.html');
+    return {
+      locks,
+      channel: new FakeChannelHub().channel(),
+      getUrl: () => new URL(url),
+      replaceUrl: (next: URL) => {
+        url = new URL(next);
+      },
+      hasFocus: () => true,
+      onFocusChange: () => {},
+      notify: () => {},
+    };
+  };
+
   const setup = async (overrides: Partial<ProjectFilesEnv> = {}) => {
     const fileEnv = {
       saveHandles: [] as FakeFileHandle[],
@@ -69,16 +84,7 @@ describe('#136 local project files', () => {
       notify: (message) => env.messages.push(message),
       ...overrides,
     };
-    let url = new URL('file:///app/index.html');
-    tabs = createProjectTabs(useProjectStore, db, {
-      locks,
-      channel: new FakeChannelHub().channel(),
-      getUrl: () => new URL(url),
-      replaceUrl: (next) => {
-        url = new URL(next);
-      },
-      focusWindow: () => {},
-    });
+    tabs = createProjectTabs(useProjectStore, db, tabsEnv());
     await tabs.openInitialProject();
     files = createProjectFiles(useProjectStore, db, tabs, env, { debounceMs: DEBOUNCE_MS });
   };
@@ -324,26 +330,11 @@ describe('#136 local project files', () => {
     expect(useProjectStore.getState().project.name).toBe('Edited on another computer');
   });
 
-  it('⌘S and ⌘O do nothing while the tab is waiting for a project open elsewhere', async () => {
+  it('⌘S and ⌘O do nothing before the tab has opened its project', async () => {
     await setup();
-    const blocked = useProjectStore.getState().project.id;
     tabs.dispose();
-    locks.holdFromOtherTab(projectLockName(blocked));
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    let url = new URL(`file:///app/index.html?project=${blocked}`);
-    tabs = createProjectTabs(useProjectStore, db, {
-      locks,
-      channel: new FakeChannelHub().channel(),
-      getUrl: () => new URL(url),
-      replaceUrl: (next) => {
-        url = new URL(next);
-      },
-      focusWindow: () => {},
-    });
-    void tabs.openInitialProject();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(tabs.getStatus().kind).toBe('blocked');
     files.dispose();
+    tabs = createProjectTabs(useProjectStore, db, tabsEnv()); // not opened yet: status loading
     files = createProjectFiles(useProjectStore, db, tabs, env, { debounceMs: DEBOUNCE_MS });
     env.saveHandles.push(new FakeFileHandle('wrong.neuro.json'));
 
@@ -353,16 +344,15 @@ describe('#136 local project files', () => {
     expect(env.downloads).toHaveLength(0);
   });
 
-  it('⌘O of a project open in another tab brings that tab forward instead', async () => {
+  it('⌘O opens a project that another tab also has open (both stay editable)', async () => {
     const { id, handle } = projectFileFor('Elsewhere', 'x', Date.now());
     await setup();
-    const before = useProjectStore.getState().project.id;
     locks.holdFromOtherTab(projectLockName(id));
     await new Promise((resolve) => setTimeout(resolve, 0));
     env.openHandles.push(handle);
 
-    expect(await files.open()).toBe('open-elsewhere');
-    expect(useProjectStore.getState().project.id).toBe(before);
+    expect(await files.open()).toBe('opened');
+    expect(useProjectStore.getState().project.id).toBe(id);
   });
 
   it('⌘O without the File System Access API opens the chosen file as a draft', async () => {

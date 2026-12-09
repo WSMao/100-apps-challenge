@@ -3,56 +3,45 @@
  * and File System Access handles. Other tabs and the user's disk exist only through these.
  */
 
-type Waiter = { mode: 'wait'; grant: () => void; signal?: AbortSignal };
-
+/**
+ * Web Locks in shared mode, the way projects use them: every tab that has a project open holds a
+ * shared lock on it, so `query()` lists one entry per tab. Shared locks never block each other.
+ */
 export class FakeLockManager {
-  private held = new Set<string>();
-  private queues = new Map<string, Waiter[]>();
+  private held: Array<{ name: string; mode: 'shared' }> = [];
 
   async request(
     name: string,
-    options: { ifAvailable?: boolean; signal?: AbortSignal },
+    _options: { mode?: 'shared' | 'exclusive'; ifAvailable?: boolean; signal?: AbortSignal },
     callback: (lock: { name: string } | null) => Promise<void> | void
   ): Promise<void> {
-    if (this.held.has(name)) {
-      if (options.ifAvailable) {
-        await callback(null);
-        return;
-      }
-      await new Promise<void>((resolve, reject) => {
-        const waiter: Waiter = { mode: 'wait', grant: resolve, signal: options.signal };
-        options.signal?.addEventListener('abort', () => {
-          const q = this.queues.get(name) ?? [];
-          this.queues.set(name, q.filter((w) => w !== waiter));
-          reject(new DOMException('aborted', 'AbortError'));
-        });
-        this.queues.set(name, [...(this.queues.get(name) ?? []), waiter]);
-      });
-    }
-    this.held.add(name);
+    const entry = { name, mode: 'shared' as const };
+    this.held.push(entry);
     try {
       await callback({ name });
     } finally {
-      this.held.delete(name);
-      const [next, ...rest] = this.queues.get(name) ?? [];
-      this.queues.set(name, rest);
-      next?.grant();
+      this.held = this.held.filter((e) => e !== entry);
     }
   }
 
   async query() {
-    return { held: [...this.held].map((name) => ({ name })), pending: [] };
+    return { held: this.held.map((e) => ({ ...e })), pending: [] };
   }
 
-  /** Simulates another tab holding `name` until the returned release function is called. */
+  /** Simulates another tab having `name` open until the returned release function is called. */
   holdFromOtherTab(name: string): () => void {
     let release!: () => void;
-    void this.request(name, {}, () => new Promise<void>((r) => (release = r)));
+    void this.request(name, { mode: 'shared' }, () => new Promise<void>((r) => (release = r)));
     return () => release();
   }
 
+  /** How many tabs (including this one) hold `name`. */
+  holders(name: string): number {
+    return this.held.filter((e) => e.name === name).length;
+  }
+
   isHeld(name: string): boolean {
-    return this.held.has(name);
+    return this.holders(name) > 0;
   }
 }
 
