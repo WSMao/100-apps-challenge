@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { db, saveProjectToDb } from '../src/db/index.ts';
+import { db, repositoryFor, saveProjectToDb } from '../src/db/index.ts';
 import {
   createProjectTabs,
   projectLockName,
@@ -175,8 +175,8 @@ describe('#135 project per tab with Web Locks', () => {
     const tabs = makeTabs();
     await tabs.openInitialProject();
 
-    const record = await db.projects.get(projectB);
-    useProjectStore.getState().setProject(record!, record!.pages, record!.nodes, record!.edges, record!.boards);
+    const record = await repositoryFor(db).load(projectB);
+    useProjectStore.getState().setProject(record!);
     await flush();
 
     expect(url.searchParams.get('project')).toBe(projectB);
@@ -221,8 +221,9 @@ describe('#135 project per tab with Web Locks', () => {
     // While blocked, a stray change in this tab must not be written anywhere.
     const strayPage = useProjectStore.getState().addPage('stray while blocked');
     await new Promise((resolve) => setTimeout(resolve, 650));
-    const all = await db.projects.toArray();
-    expect(all.some((p) => Boolean(p.pages[strayPage]))).toBe(false);
+    const repo = repositoryFor(db);
+    const all = await Promise.all((await repo.list()).map((summary) => repo.load(summary.id)));
+    expect(all.some((p) => Boolean(p?.pages[strayPage]))).toBe(false);
 
     releaseOther();
     await opening;

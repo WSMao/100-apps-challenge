@@ -3,17 +3,19 @@
  * Public seams: `createIndexedDbProjectRepository`, db module load/save, store actions.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   CreativeNeuroDB,
   createIndexedDbProjectRepository,
   saveProjectToDb,
-  loadActiveProject,
   setupAutoSave,
   db,
   type ProjectRecord,
 } from '../src/db/index.ts';
+import { openTab, closeTab } from './helpers/workspaceTab.ts';
+
+afterEach(() => closeTab());
 import { buildUnifiedProjectPayload } from '../src/utils/exportUtils.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 
@@ -96,7 +98,7 @@ describe('#134 project location in the store', () => {
     useProjectStore.getState().resetToSeed();
     expect(useProjectStore.getState().projectLocation).toEqual({ kind: 'draft' });
 
-    await loadActiveProject(useProjectStore, database);
+    await openTab(database);
     expect(useProjectStore.getState().projectLocation).toEqual({ kind: 'file', fileName: 'plan.neuro.json' });
   });
 

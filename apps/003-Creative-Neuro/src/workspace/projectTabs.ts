@@ -9,7 +9,8 @@
  * Browser APIs (locks, BroadcastChannel, URL, focus) are injected through `ProjectTabsEnv`.
  */
 
-import { useSyncExternalStore } from 'react';
+import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
+import { notify } from './notify.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import { repositoryFor, setupAutoSave, type CreativeNeuroDB } from '../db/index.ts';
@@ -138,9 +139,7 @@ export function createProjectTabs(
   };
 
   const showRecord = (record: ProjectRecord) => {
-    replaceStoreProject(() =>
-      store.getState().setProject(record, record.pages, record.nodes, record.edges, record.boards)
-    );
+    replaceStoreProject(() => store.getState().setProject(record));
   };
 
   const openOwned = (record: ProjectRecord, release: () => void): OpenProjectResult => {
@@ -321,37 +320,35 @@ export function createBrowserProjectTabsEnv(): ProjectTabsEnv {
   };
 }
 
-let browserTabs: ProjectTabs | null = null;
+const browserTabs = lazySingleton(async (): Promise<ProjectTabs> => {
+  const [{ useProjectStore }, { db }] = await Promise.all([
+    import('../store/projectStore.ts'),
+    import('../db/index.ts'),
+  ]);
+  return createProjectTabs(useProjectStore, db, createBrowserProjectTabsEnv());
+});
 
-/** The tab controller for this browser tab. Created on first use. */
-export async function getProjectTabs(): Promise<ProjectTabs> {
-  if (!browserTabs) {
-    const [{ useProjectStore }, { db }] = await Promise.all([
-      import('../store/projectStore.ts'),
-      import('../db/index.ts'),
-    ]);
-    browserTabs = createProjectTabs(useProjectStore, db, createBrowserProjectTabsEnv());
-  }
-  return browserTabs;
-}
-
-const LOADING: ProjectTabStatus = { kind: 'loading' };
+/** The tab controller for this browser tab. Created once, on first use. */
+export const getProjectTabs = (): Promise<ProjectTabs> => browserTabs.get();
 
 /** React binding for this tab's status; `loading` until the controller exists. */
-export function useProjectTabStatus(): ProjectTabStatus {
-  return useSyncExternalStore(
-    (listener) => {
-      let unsubscribe: () => void = () => {};
-      let active = true;
-      void getProjectTabs().then((tabs) => {
-        if (active) unsubscribe = tabs.subscribe(listener);
-        listener();
-      });
-      return () => {
-        active = false;
-        unsubscribe();
-      };
-    },
-    () => browserTabs?.getStatus() ?? LOADING
-  );
+export const useProjectTabStatus = (): ProjectTabStatus =>
+  useControllerStatus<ProjectTabStatus>(browserTabs, { kind: 'loading' });
+
+/**
+ * Runs `action` unless the project is open in another tab, where it would be undone by that tab's
+ * auto-save; then `refusal` is shown instead. Resolves to whether the action ran.
+ */
+export async function unlessOpenElsewhere(
+  projectId: string,
+  refusal: string,
+  action: () => unknown
+): Promise<boolean> {
+  const tabs = await getProjectTabs();
+  if (await tabs.isOpenElsewhere(projectId)) {
+    notify(refusal);
+    return false;
+  }
+  await action();
+  return true;
 }
