@@ -3,7 +3,7 @@
  * Public seams: `createIndexedDbProjectRepository`, db module load/save, store actions.
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   CreativeNeuroDB,
@@ -101,15 +101,17 @@ describe('#134 project location in the store', () => {
   });
 
   it('auto-saves a location change on its own (no other edit needed)', async () => {
+    vi.useFakeTimers();
     const database = new CreativeNeuroDB();
-    const stop = setupAutoSave(useProjectStore, database, 20);
+    const stop = setupAutoSave(useProjectStore, database, 500);
     try {
       useProjectStore.getState().setProjectLocation({ kind: 'file', fileName: 'only-location.neuro.json' });
-      await new Promise((resolve) => setTimeout(resolve, 60));
+      await vi.advanceTimersByTimeAsync(500);
       const saved = await database.projects.get(useProjectStore.getState().project.id);
       expect(saved?.location).toEqual({ kind: 'file', fileName: 'only-location.neuro.json' });
     } finally {
       stop();
+      vi.useRealTimers();
     }
   });
 
@@ -142,6 +144,16 @@ describe('#134 project location in the store', () => {
     useProjectStore.getState().setProjectLocation({ kind: 'file', fileName: 'secret.neuro.json' });
     const json = JSON.stringify(buildUnifiedProjectPayload(useProjectStore.getState()));
     expect(json).not.toContain('secret.neuro.json');
+  });
+
+  it('movePageToProject refuses a corrupted target project instead of writing into it', async () => {
+    const database = new CreativeNeuroDB();
+    await database.projects.put({ id: 'broken', pages: 'oops' } as unknown as ProjectRecord);
+    const pageId = useProjectStore.getState().addPage('to move');
+
+    const moved = await useProjectStore.getState().movePageToProject(pageId, 'broken', database);
+    expect(moved).toBe(false);
+    expect(useProjectStore.getState().pages[pageId]).toBeDefined();
   });
 
   it('refreshAvailableProjects and deleteProject go through storage', async () => {

@@ -12,6 +12,17 @@
 **Project**:
 最上層的本機工作區單位，包含多個 Board、Page、Canvas Object、Connector 與媒體 Asset，並擁有各自隔離的 Undo/Redo 歷史紀錄。
 
+**Project Location**:
+`Project` 正本存放的位置（ADR-0007）。`Draft`：只存在瀏覽器 IndexedDB、尚未存成檔案（新專案、Seed 專案與匯入的 `.neuro.json` 皆由此開始）；`File`：本機 `.neuro.json`，此時檔案是正本、IndexedDB 只是快取。位置不屬於文件內容：Undo／Redo 不會改變它，匯出的 `.neuro.json` 也不包含它。
+_Avoid_: Save Path、Storage Mode
+
+**Draft**:
+`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。
+_Avoid_: Untitled、Temp Project
+
+**Project Repository**:
+專案整份讀寫（`load`／`save`／`list`／`delete`）的儲存層介面。目前只有 IndexedDB 實作；本機檔案與未來的雲端後端以同一介面接入，Store 不直接操作 Dexie 資料表。
+
 **Page**:
 隸屬於 Project Board 內的獨立無限畫布；關閉 Page 分頁僅將其從分頁列隱藏（可從 Pages 管理清單重新開啟），刪除 Page 才會永久移除。
 _Avoid_: Sheet, Tab

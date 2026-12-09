@@ -23,7 +23,7 @@ import {
   parsePageClipboardPayload,
   type PageClipboardPayload,
 } from '../../utils/pageClipboard.ts';
-import { db, saveProjectToDb, type CreativeNeuroDB } from '../../db/index.ts';
+import { db, repositoryFor, saveProjectToDb, type CreativeNeuroDB } from '../../db/index.ts';
 
 /** Patches a Page's layout settings; with `relayout` and Continuous on, the layout runs in the same Undo step. */
 function patchPageLayout(
@@ -512,7 +512,7 @@ export const createPageSlice = (
       return false;
     }
 
-    const targetRecord = await database.projects.get(targetProjectId);
+    const targetRecord = await repositoryFor(database).load(targetProjectId);
     if (!targetRecord) return false;
 
     const serialized = await serializePageForClipboard(pageId, current, database);
@@ -555,7 +555,7 @@ export const createPageSlice = (
     }
     targetRecord.updatedAt = now;
 
-    await database.projects.put(targetRecord);
+    await repositoryFor(database).save(targetRecord);
 
     // Remove the moved page from the current project (preserving last-page guard)
     get().deletePage(pageId);

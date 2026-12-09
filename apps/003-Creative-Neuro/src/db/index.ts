@@ -18,7 +18,6 @@ import type {
   Page,
   NeuroNode,
   NeuroEdge,
-  ProjectLocation,
   ProjectSummary,
 } from '../types/index.ts';
 import { normalizeProjectLocation } from '../types/index.ts';
@@ -32,14 +31,10 @@ import {
 // 1. Table Record Schemas
 // ============================================================================
 
-export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
-  boards: Record<string, Board>;
-  pages: Record<string, Page>;
-  nodes: Record<string, NeuroNode>;
-  edges: Record<string, NeuroEdge>;
-  /** Absent on records saved before #134; read as a draft. Not indexed, so no schema bump. */
-  location?: ProjectLocation;
-}
+// `location` is absent on records saved before #134 and is read as a draft (not indexed, so no
+// schema bump). The single declaration lives with the store types.
+export type { ProjectRecord } from '../store/slices/types.ts';
+import type { ProjectRecord } from '../store/slices/types.ts';
 
 export interface SettingRecord {
   key: string;
@@ -177,7 +172,19 @@ export function createIndexedDbProjectRepository(
   };
 }
 
-export const projectRepository: ProjectRepository = createIndexedDbProjectRepository(db);
+const repositories = new WeakMap<CreativeNeuroDB, ProjectRepository>();
+
+/** The repository for a database, created once and reused. */
+export function repositoryFor(database: CreativeNeuroDB = db): ProjectRepository {
+  let repo = repositories.get(database);
+  if (!repo) {
+    repo = createIndexedDbProjectRepository(database);
+    repositories.set(database, repo);
+  }
+  return repo;
+}
+
+export const projectRepository: ProjectRepository = repositoryFor(db);
 
 // ============================================================================
 // 3. Auto-Save Session Management & State Serialization
@@ -186,6 +193,7 @@ export const projectRepository: ProjectRepository = createIndexedDbProjectReposi
 export interface AutoSaveSession {
   store: typeof useProjectStore;
   database: CreativeNeuroDB;
+  debounceMs: number;
   timer: ReturnType<typeof setTimeout> | null;
   /** State captured by the pending debounce timer (null when nothing is pending). */
   pendingState: ReturnType<typeof useProjectStore.getState> | null;
@@ -216,13 +224,13 @@ export function computeStateSignature(state: ReturnType<typeof useProjectStore.g
       .join('|');
   }
 
-  const loc = state.projectLocation;
-  const locKey = loc?.kind === 'file' ? `file:${loc.fileName}` : 'draft';
+  const location = state.projectLocation;
+  const locationKey = location?.kind === 'file' ? `file:${location.fileName}` : 'draft';
 
   return [
     state.project.id,
     state.project.updatedAt,
-    locKey,
+    locationKey,
     state.activePageId,
     vpKey,
     Object.keys(state.pages).length,
@@ -232,10 +240,11 @@ export function computeStateSignature(state: ReturnType<typeof useProjectStore.g
   ].join(':');
 }
 
+/** Writes the project and marks it last-active. Resolves to false when the write failed. */
 export async function saveProjectToDb(
   state: ReturnType<typeof useProjectStore.getState>,
   database: CreativeNeuroDB = db
-): Promise<void> {
+): Promise<boolean> {
   const projectRecord: ProjectRecord = {
     ...state.project,
     activePageId: state.activePageId,
@@ -249,14 +258,57 @@ export async function saveProjectToDb(
 
   try {
     await database.transaction('rw', [database.projects, database.settings], async () => {
-      await createIndexedDbProjectRepository(database).save(projectRecord);
+      await repositoryFor(database).save(projectRecord);
       await database.settings.put({
         key: 'lastActiveProjectId',
         value: projectRecord.id,
       });
     });
+    return true;
   } catch (error) {
     console.error('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
+    return false;
+  }
+}
+
+type StoreState = ReturnType<typeof useProjectStore.getState>;
+
+function cancelPendingSave(session: AutoSaveSession): void {
+  if (session.timer) clearTimeout(session.timer);
+  session.timer = null;
+  session.pendingState = null;
+}
+
+function scheduleSave(session: AutoSaveSession, state: StoreState): void {
+  cancelPendingSave(session);
+  session.pendingState = state;
+  session.timer = setTimeout(() => {
+    session.timer = null;
+    session.pendingState = null;
+    void writeSessionNow(session, state, { skipIfUnchanged: true });
+  }, session.debounceMs);
+}
+
+/**
+ * Writes `state` immediately. The signature is recorded only after a successful write; a failed
+ * write of the current project is re-scheduled so the next flush or debounce retries it.
+ */
+async function writeSessionNow(
+  session: AutoSaveSession,
+  state: StoreState,
+  { skipIfUnchanged = false }: { skipIfUnchanged?: boolean } = {}
+): Promise<void> {
+  const signature = computeStateSignature(state);
+  if (skipIfUnchanged && signature === session.lastSavedSignature) return;
+
+  const saved = await saveProjectToDb(state, session.database);
+  if (saved) {
+    session.lastSavedSignature = signature;
+    return;
+  }
+  const current = session.store.getState();
+  if (!session.timer && activeAutoSaveSessions.has(session) && current.project.id === state.project.id) {
+    scheduleSave(session, current);
   }
 }
 
@@ -272,10 +324,7 @@ export function setupAutoSave(
   // Teardown pre-existing session for this exact store and database pair
   for (const existing of activeAutoSaveSessions) {
     if (existing.store === store && existing.database === database) {
-      if (existing.timer) {
-        clearTimeout(existing.timer);
-        existing.timer = null;
-      }
+      cancelPendingSave(existing);
       existing.unsubscribe();
       activeAutoSaveSessions.delete(existing);
     }
@@ -284,6 +333,7 @@ export function setupAutoSave(
   const session: AutoSaveSession = {
     store,
     database,
+    debounceMs,
     timer: null,
     pendingState: null,
     lastSavedSignature: null,
@@ -305,38 +355,21 @@ export function setupAutoSave(
       return;
     }
 
-    if (session.timer) {
-      clearTimeout(session.timer);
-      session.timer = null;
-      // Switching or creating a project replaces the whole store, so the pending save
-      // belongs to the project being left: write it now instead of dropping it (#123).
-      const pending = session.pendingState;
-      if (pending && pending.project.id !== currentState.project.id) {
-        session.lastSavedSignature = computeStateSignature(pending);
-        void saveProjectToDb(pending, database);
-      }
+    // Switching or creating a project replaces the whole store, so a pending save belongs to the
+    // project being left: write it now instead of dropping it (#123).
+    const pending = session.timer ? session.pendingState : null;
+    if (pending && pending.project.id !== currentState.project.id) {
+      cancelPendingSave(session);
+      void writeSessionNow(session, pending);
     }
 
-    session.pendingState = currentState;
-    session.timer = setTimeout(async () => {
-      session.timer = null;
-      session.pendingState = null;
-      const sig = computeStateSignature(currentState);
-      if (sig === session.lastSavedSignature) return;
-
-      session.lastSavedSignature = sig;
-      await saveProjectToDb(currentState, database);
-    }, debounceMs);
+    scheduleSave(session, currentState);
   });
 
   session.unsubscribe = unsub;
 
   return () => {
-    if (session.timer) {
-      clearTimeout(session.timer);
-      session.timer = null;
-      session.pendingState = null;
-    }
+    cancelPendingSave(session);
     activeAutoSaveSessions.delete(session);
     unsub();
   };
@@ -351,11 +384,7 @@ export async function flushAutoSave(
 ): Promise<void> {
   for (const session of activeAutoSaveSessions) {
     if (session.store === store && session.database === database) {
-      if (session.timer) {
-        clearTimeout(session.timer);
-        session.timer = null;
-        session.pendingState = null;
-      }
+      cancelPendingSave(session);
     }
   }
   await saveProjectToDb(store.getState(), database);
@@ -368,11 +397,8 @@ export async function flushAutoSave(
 export function flushPendingAutoSaves(): void {
   for (const session of activeAutoSaveSessions) {
     if (!session.timer) continue;
-    clearTimeout(session.timer);
-    session.timer = null;
-    const state = session.store.getState();
-    session.lastSavedSignature = computeStateSignature(state);
-    void saveProjectToDb(state, session.database);
+    cancelPendingSave(session);
+    void writeSessionNow(session, session.store.getState());
   }
 }
 
@@ -390,16 +416,16 @@ export function registerPageLifecycleFlush(
   const onVisibilityChange = () => {
     if (doc.visibilityState === 'hidden') flushPendingAutoSaves();
   };
-  const onLeave = () => flushPendingAutoSaves();
+  const onPageLeave = () => flushPendingAutoSaves();
 
   doc.addEventListener('visibilitychange', onVisibilityChange);
-  win.addEventListener('pagehide', onLeave);
-  win.addEventListener('beforeunload', onLeave);
+  win.addEventListener('pagehide', onPageLeave);
+  win.addEventListener('beforeunload', onPageLeave);
 
   return () => {
     doc.removeEventListener('visibilitychange', onVisibilityChange);
-    win.removeEventListener('pagehide', onLeave);
-    win.removeEventListener('beforeunload', onLeave);
+    win.removeEventListener('pagehide', onPageLeave);
+    win.removeEventListener('beforeunload', onPageLeave);
   };
 }
 
@@ -538,7 +564,7 @@ export async function seedDatabase(
   };
 
   await database.transaction('rw', [database.projects, database.settings], async () => {
-    await database.projects.put(seedRecord);
+    await repositoryFor(database).save(seedRecord);
     await database.settings.put({
       key: 'lastActiveProjectId',
       value: seedRecord.id,
@@ -556,18 +582,13 @@ export async function loadActiveProject(
     const lastActiveSetting = await database.settings.get('lastActiveProjectId');
     const projectId = lastActiveSetting?.value as string | undefined;
 
-    let record = projectId
-      ? await createIndexedDbProjectRepository(database).load(projectId)
-      : null;
+    const repo = repositoryFor(database);
+    let record = projectId ? await repo.load(projectId) : null;
 
     if (!record) {
-      const allProjects = await database.projects.toArray();
-      for (const p of allProjects) {
-        const validated = validateAndSanitizeProjectRecord(p);
-        if (validated) {
-          record = validated;
-          break;
-        }
+      for (const summary of await repo.list()) {
+        record = await repo.load(summary.id);
+        if (record) break;
       }
     }
 
@@ -614,7 +635,7 @@ export async function initializeDatabase(
   database: CreativeNeuroDB = db
 ): Promise<ProjectRecord | null> {
   try {
-    const projectCount = await database.projects.count();
+    const projectCount = (await repositoryFor(database).list()).length;
 
     if (projectCount === 0) {
       console.log('[CreativeNeuroDB] First launch detected. Seeding interactive demo project...');
@@ -650,11 +671,7 @@ export async function resetDatabaseToSeed(
 ): Promise<void> {
   for (const session of activeAutoSaveSessions) {
     if (session.store === store && session.database === database) {
-      if (session.timer) {
-        clearTimeout(session.timer);
-        session.timer = null;
-        session.pendingState = null;
-      }
+      cancelPendingSave(session);
     }
   }
 
@@ -668,8 +685,11 @@ export async function resetDatabaseToSeed(
   };
 
   await database.transaction('rw', [database.projects, database.settings], async () => {
-    await database.projects.clear();
-    await database.projects.put(seedRecord);
+    const repo = repositoryFor(database);
+    for (const summary of await repo.list()) {
+      await repo.delete(summary.id);
+    }
+    await repo.save(seedRecord);
     await database.settings.put({
       key: 'lastActiveProjectId',
       value: seedRecord.id,
