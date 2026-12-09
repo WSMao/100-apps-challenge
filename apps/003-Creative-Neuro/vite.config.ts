@@ -36,6 +36,7 @@ export default defineConfig({
       'tests/projectFiles.test.ts',
       'tests/adversarial_store.test.ts',
       'tests/adversarialPersistence.test.ts',
+      'tests/persistentStorage.test.ts',
       'tests/autoSaveChangeDetection.test.ts',
       'tests/pageHideFlush.test.ts',
       'tests/requirements.test.ts',
