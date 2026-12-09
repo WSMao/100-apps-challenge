@@ -147,10 +147,12 @@ export default function App() {
             projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId)),
         });
         // Images no project uses any more (#128); skipped while other tabs are open.
-        const inThisTab = new Set<string>();
-        Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
         await sweepUnreferencedAssets(db, {
-          referencedInMemory: inThisTab,
+          referencedInMemory: () => {
+            const inThisTab = new Set<string>();
+            Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
+            return inThisTab;
+          },
           otherTabsOpen: () => tabs.otherTabsOpen(),
         });
       } catch (error) {

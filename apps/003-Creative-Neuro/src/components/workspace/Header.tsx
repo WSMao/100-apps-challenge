@@ -24,6 +24,7 @@ import {
   useTemporal,
 } from '../../store/projectStore.ts';
 import { resetDatabaseToSeed } from '../../db/index.ts';
+import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { registerExportStore } from '../../utils/exportUtils.ts';
 import { ExportModal } from './ExportModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
@@ -68,6 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
   const activeBoard = boards[project.activeBoardId];
 
   const handleResetDemo = async () => {
+    if (!(await confirmLeavingCurrentProject())) return; // #168: it replaces the current project
     try {
       await resetDatabaseToSeed();
     } catch {

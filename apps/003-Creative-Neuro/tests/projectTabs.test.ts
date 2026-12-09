@@ -289,6 +289,20 @@ describe('#135 projects in browser tabs', () => {
     expect((await repo().load(projectA))?.pages[pageId]).toBeDefined();
   });
 
+  it('#168 resumes auto-save when the tab that announced a save never finished it (crashed)', async () => {
+    url.searchParams.set('project', projectA);
+    const tabs = makeTabs();
+    await tabs.openInitialProject();
+    setFocus(false);
+    hub.deliverFromOtherTab({ type: 'project-saving', projectId: projectA }); // ...and then it crashed
+
+    setFocus(true);
+    await wait(1600); // past the wait for the announced save
+    const pageId = useProjectStore.getState().addPage('edited after the other tab crashed');
+    await wait(650);
+    expect((await repo().load(projectA))?.pages[pageId]).toBeDefined();
+  });
+
   it('waits for a save the other tab announced before reloading on focus', async () => {
     url.searchParams.set('project', projectA);
     const tabs = makeTabs();

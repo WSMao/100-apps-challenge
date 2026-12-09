@@ -200,7 +200,14 @@ export function createProjectTabs(
   const catchUp = async () => {
     if (reloadOnSaved) clearTimeout(reloadOnSaved);
     reloadOnSaved = null;
-    if (!owned || (!elsewhere.changed && !elsewhere.deleted)) return;
+    if (!owned) return;
+    if (!elsewhere.changed && !elsewhere.deleted) {
+      // Nothing to load: an announced save may never have finished (that tab crashed). Make sure
+      // this tab saves again, or its edits would silently stop being saved (#168).
+      elsewhere.saving = false;
+      startAutoSave();
+      return;
+    }
     const record = elsewhere.deleted ? null : await repo.load(owned.projectId);
     if (record) {
       showRecord(record);

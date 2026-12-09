@@ -66,6 +66,12 @@ describe('#140 Home folder', () => {
     expect((await home.listFiles()).map((f) => f.name)).toEqual(['b-plan.neuro.json', 'c-new.neuro.json']);
   });
 
+  it('#168 one unreadable file does not hide the others', async () => {
+    await home.choose();
+    (folder.children.get('a-notes.neuro.json') as FakeFileHandle).removed = true;
+    expect((await home.listFiles()).map((f) => f.name)).toEqual(['b-plan.neuro.json']);
+  });
+
   it('asks to reconnect when permission was lost, and lists again once reconnected', async () => {
     await home.choose();
     folder.permission = 'prompt';

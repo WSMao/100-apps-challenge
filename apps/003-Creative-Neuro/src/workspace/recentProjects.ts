@@ -25,23 +25,36 @@ async function writeEntries(database: CreativeNeuroDB, entries: RecentEntry[]): 
   await database.settings.put({ key: RECENT_KEY, value: entries.slice(0, RECENT_PROJECT_LIMIT) });
 }
 
+/** Read-modify-write in one transaction, so two tabs recording at once don't lose an entry (#168). */
+function updateEntries(database: CreativeNeuroDB, change: (entries: RecentEntry[]) => RecentEntry[]) {
+  return database.transaction('rw', database.settings, async () => {
+    await writeEntries(database, change(await readEntries(database)));
+  });
+}
+
 export async function recordRecentProject(
   database: CreativeNeuroDB,
   projectId: string,
   openedAt: number = Date.now()
 ): Promise<void> {
-  const others = (await readEntries(database)).filter((entry) => entry.projectId !== projectId);
-  await writeEntries(database, [{ projectId, openedAt }, ...others]);
+  await updateEntries(database, (entries) => [
+    { projectId, openedAt },
+    ...entries.filter((entry) => entry.projectId !== projectId),
+  ]);
 }
 
 export async function removeRecentProject(database: CreativeNeuroDB, projectId: string): Promise<void> {
-  await writeEntries(database, (await readEntries(database)).filter((entry) => entry.projectId !== projectId));
+  await updateEntries(database, (entries) => entries.filter((entry) => entry.projectId !== projectId));
 }
 
-/** Newest first; projects that no longer exist are left out. */
+/** Newest first. Projects that no longer exist are dropped, freeing their place among the 10. */
 export async function listRecentProjects(database: CreativeNeuroDB): Promise<RecentProject[]> {
   const summaries = new Map((await repositoryFor(database).list()).map((s) => [s.id, s]));
-  return (await readEntries(database)).flatMap((entry) => {
+  const entries = await readEntries(database);
+  if (entries.some((entry) => !summaries.has(entry.projectId))) {
+    await updateEntries(database, (current) => current.filter((entry) => summaries.has(entry.projectId)));
+  }
+  return entries.flatMap((entry) => {
     const summary = summaries.get(entry.projectId);
     return summary ? [{ ...summary, openedAt: entry.openedAt }] : [];
   });

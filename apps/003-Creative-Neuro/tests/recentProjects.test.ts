@@ -61,6 +61,16 @@ describe('#138 recent projects list', () => {
     expect(recent[0]).toMatchObject({ name: 'Project 5', openedAt: 100, locationKind: 'draft' });
   });
 
+  it('#168 a deleted project frees its place, so 10 still show', async () => {
+    const repo = repositoryFor(db);
+    for (let i = 1; i <= 11; i++) await repo.save(record(`p${i}`, `Project ${i}`));
+    for (let i = 1; i <= 10; i++) await recordRecentProject(db, `p${i}`, i);
+    await repo.delete('p10');
+    await listRecentProjects(db); // notices p10 is gone
+    await recordRecentProject(db, 'p11', 11);
+    expect(await listRecentProjects(db)).toHaveLength(RECENT_PROJECT_LIMIT);
+  });
+
   it('shows the file name of file projects and drops projects that no longer exist', async () => {
     const repo = repositoryFor(db);
     await repo.save(record('file', 'File project', { kind: 'file', fileName: 'plan.neuro.json' }));
@@ -119,6 +129,17 @@ describe('#138 recording and reopening', () => {
     expect(await files.openRecent(id)).toBe('opened');
     expect(handle.permission).toBe('granted');
     expect(useProjectStore.getState().project.id).toBe(id);
+  });
+
+  it('#168 ⌘ + click on a recent file re-reads the file for the new tab', async () => {
+    const onDisk = record('proj-on-disk', 'Renamed on disk');
+    const handle = new FakeFileHandle('renamed.neuro.json', exportProjectAsJson(onDisk), Date.now());
+    await repositoryFor(db).save({ ...record('proj-on-disk', 'Old cached name'), location: { kind: 'file', fileName: handle.name, handle }, updatedAt: 1 });
+
+    expect(await files.stageRecent('proj-on-disk')).toBe('proj-on-disk');
+    expect((await repositoryFor(db).load('proj-on-disk'))?.name).toBe('Renamed on disk');
+    handle.removed = true;
+    expect(await files.stageRecent('proj-on-disk')).toBeNull();
   });
 
   it('reports a recent file that was moved or deleted, and opens nothing', async () => {
