@@ -187,6 +187,8 @@ export interface AutoSaveSession {
   store: typeof useProjectStore;
   database: CreativeNeuroDB;
   timer: ReturnType<typeof setTimeout> | null;
+  /** State captured by the pending debounce timer (null when nothing is pending). */
+  pendingState: ReturnType<typeof useProjectStore.getState> | null;
   lastSavedSignature: string | null;
   unsubscribe: () => void;
 }
@@ -283,6 +285,7 @@ export function setupAutoSave(
     store,
     database,
     timer: null,
+    pendingState: null,
     lastSavedSignature: null,
     unsubscribe: () => {},
   };
@@ -305,10 +308,19 @@ export function setupAutoSave(
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
+      // Switching or creating a project replaces the whole store, so the pending save
+      // belongs to the project being left: write it now instead of dropping it (#123).
+      const pending = session.pendingState;
+      if (pending && pending.project.id !== currentState.project.id) {
+        session.lastSavedSignature = computeStateSignature(pending);
+        void saveProjectToDb(pending, database);
+      }
     }
 
+    session.pendingState = currentState;
     session.timer = setTimeout(async () => {
       session.timer = null;
+      session.pendingState = null;
       const sig = computeStateSignature(currentState);
       if (sig === session.lastSavedSignature) return;
 
@@ -323,6 +335,7 @@ export function setupAutoSave(
     if (session.timer) {
       clearTimeout(session.timer);
       session.timer = null;
+      session.pendingState = null;
     }
     activeAutoSaveSessions.delete(session);
     unsub();
@@ -341,19 +354,57 @@ export async function flushAutoSave(
       if (session.timer) {
         clearTimeout(session.timer);
         session.timer = null;
+        session.pendingState = null;
       }
     }
   }
   await saveProjectToDb(store.getState(), database);
 }
 
-// Hook into beforeunload to prevent data loss on sudden browser exit
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', () => {
-    for (const session of activeAutoSaveSessions) {
-      void flushAutoSave(session.store, session.database);
-    }
-  });
+/**
+ * Writes every session that has a pending debounced save, and nothing else.
+ * Sessions without a pending timer have no unsaved change, so they are skipped.
+ */
+export function flushPendingAutoSaves(): void {
+  for (const session of activeAutoSaveSessions) {
+    if (!session.timer) continue;
+    clearTimeout(session.timer);
+    session.timer = null;
+    const state = session.store.getState();
+    session.lastSavedSignature = computeStateSignature(state);
+    void saveProjectToDb(state, session.database);
+  }
+}
+
+/**
+ * Flushes pending saves when the page is hidden or unloaded (#125).
+ * `visibilitychange → hidden` and `pagehide` fire reliably (including mobile and tab
+ * discarding) and earlier than `beforeunload`, which is kept as a last resort.
+ */
+export function registerPageLifecycleFlush(
+  win: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  doc: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> & {
+    visibilityState: string;
+  }
+): () => void {
+  const onVisibilityChange = () => {
+    if (doc.visibilityState === 'hidden') flushPendingAutoSaves();
+  };
+  const onLeave = () => flushPendingAutoSaves();
+
+  doc.addEventListener('visibilitychange', onVisibilityChange);
+  win.addEventListener('pagehide', onLeave);
+  win.addEventListener('beforeunload', onLeave);
+
+  return () => {
+    doc.removeEventListener('visibilitychange', onVisibilityChange);
+    win.removeEventListener('pagehide', onLeave);
+    win.removeEventListener('beforeunload', onLeave);
+  };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  registerPageLifecycleFlush(window, document);
 }
 
 // ============================================================================
@@ -602,6 +653,7 @@ export async function resetDatabaseToSeed(
       if (session.timer) {
         clearTimeout(session.timer);
         session.timer = null;
+        session.pendingState = null;
       }
     }
   }
