@@ -6,18 +6,20 @@ import {
   FilePlus,
   FileInput,
   Plus,
-  Trash2,
   X,
   AlertCircle,
   Check,
   ChevronDown,
   Upload,
+  FolderOpen,
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
-import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
+import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
+import { getProjectFiles } from '../../workspace/projectFiles.ts';
+import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import {
   importProjectFromJson,
   applyImportedProjectToStore,
@@ -91,7 +93,6 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
 
   const availableProjects = useProjectStore((s) => s.availableProjects);
   const currentProjectId = useProjectStore((s) => s.project.id);
-  const deleteProject = useProjectStore((s) => s.deleteProject);
 
   const createProject = async (name: string) => {
     if (!(await confirmLeavingCurrentProject())) return; // #137
@@ -108,12 +109,13 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     }
   };
 
-  /** A tab with the project open notices the deletion when it is next focused. */
-  const deleteProjectIfConfirmed = async (projectId: string) => {
-    if (await confirmIfOpenElsewhere(projectId, '這個專案正在其他分頁開啟。確定要刪除嗎？')) {
-      await deleteProject(projectId);
-    }
+  /** 開啟檔案（⌘O）from the Workspace window (#141). */
+  const openFileFromWorkspace = async () => {
+    if (!(await confirmLeavingCurrentProject())) return; // #137
+    const result = await (await getProjectFiles()).open();
+    if (result === 'opened') setIsWorkspaceModalOpen(false);
   };
+
   const addPage = useProjectStore((s) => s.addPage);
 
   const existingProjectNames = useMemo(
@@ -539,14 +541,12 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                       Workspace Projects
                     </h3>
                     <p className="text-xs text-slate-400">
-                      管理與快速切換現有的所有專案畫布
+                      Home、最近開啟與草稿
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                    {availableProjects.length} 個專案
-                  </span>
+                  
                   <button
                     type="button"
                     onClick={() => setIsWorkspaceModalOpen(false)}
@@ -560,71 +560,6 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
               </div>
 
               <div className="overflow-y-auto space-y-2.5 flex-1 pr-1.5 py-1">
-                <div className="divide-y divide-slate-800/60 rounded-2xl border border-slate-800/80 overflow-hidden">
-                  {availableProjects.map((p) => {
-                    const isCurrent = p.id === currentProjectId;
-                    return (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between p-4 sm:p-4.5 transition ${
-                          isCurrent
-                            ? isDark
-                              ? 'bg-indigo-500/15'
-                              : 'bg-indigo-50/80'
-                            : isDark
-                            ? 'hover:bg-slate-800/50'
-                            : 'hover:bg-slate-50'
-                        }`}
-                        data-testid={`workspace-project-item-${p.id}`}
-                      >
-                        <div className="min-w-0 pr-4">
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-semibold text-sm sm:text-base truncate">{p.name}</span>
-                            {isCurrent && (
-                              <span className="text-xs bg-indigo-600 text-white font-semibold px-2.5 py-0.5 rounded-full shadow-sm">
-                                Active
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
-                            <span>{p.pageCount} page(s)</span>
-                            <span>•</span>
-                            <span>Last modified {new Date(p.updatedAt).toLocaleDateString()}</span>
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          {!isCurrent && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void switchProject(p.id);
-                                setIsWorkspaceModalOpen(false);
-                              }}
-                              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer shadow-md transition"
-                              data-testid={`switch-project-${p.id}`}
-                            >
-                              Switch
-                            </button>
-                          )}
-                          {/* The open project can't be deleted here: switch to another one first (#124). */}
-                          {!isCurrent && (
-                            <button
-                              type="button"
-                              onClick={() => void deleteProjectIfConfirmed(p.id)}
-                              title="Delete Project"
-                              className="p-2 text-rose-400 hover:bg-rose-500/15 rounded-xl cursor-pointer transition"
-                              data-testid={`delete-project-${p.id}`}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-
                 <HomePanel
                   isDark={isDark}
                   currentProjectId={currentProjectId}
@@ -640,14 +575,18 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                 <DraftsPanel
                   isDark={isDark}
                   currentProjectId={currentProjectId}
-                  onOpen={(projectId) => {
+                  onOpen={(projectId, newTab) => {
+                    if (newTab) {
+                      openProjectInNewTab(projectId); // #141
+                      return;
+                    }
                     void switchProject(projectId);
                     setIsWorkspaceModalOpen(false);
                   }}
                 />
               </div>
 
-              <div className="flex justify-between items-center pt-3 border-t border-slate-800/60 shrink-0">
+              <div className="flex flex-wrap gap-2 justify-between items-center pt-3 border-t border-slate-800/60 shrink-0">
                 <button
                   type="button"
                   onClick={() => {
@@ -657,7 +596,18 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  New Project
+                  新增專案
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void openFileFromWorkspace()}
+                  className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition ${
+                    isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                  }`}
+                  data-testid="workspace-open-file"
+                >
+                  <FolderOpen className="w-4 h-4" />
+                  開啟檔案（⌘O）
                 </button>
                 <button
                   type="button"
