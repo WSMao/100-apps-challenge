@@ -67,6 +67,8 @@ export interface ProjectTabs {
   createProject(name: string): Promise<string>;
   /** Whether another tab has this project open. */
   isOpenElsewhere(projectId: string): Promise<boolean>;
+  /** Whether any other tab of this app has a project open. */
+  otherTabsOpen(): Promise<boolean>;
   getStatus(): ProjectTabStatus;
   subscribe(listener: () => void): () => void;
   dispose(): void;
@@ -285,6 +287,12 @@ export function createProjectTabs(
         (lock) => lock.name === projectLockName(projectId)
       ).length;
       return holders - (owned?.projectId === projectId ? 1 : 0) > 0;
+    },
+
+    async otherTabsOpen() {
+      const snapshot = await env.locks.query();
+      const tabs = (snapshot.held ?? []).filter((lock) => lock.name?.startsWith(LOCK_PREFIX)).length;
+      return tabs - (owned ? 1 : 0) > 0;
     },
 
     getStatus: () => status,

@@ -36,6 +36,7 @@ export default defineConfig({
       'tests/projectFiles.test.ts',
       'tests/adversarial_store.test.ts',
       'tests/adversarialPersistence.test.ts',
+      'tests/assetCleanup.test.ts',
       'tests/projectSummaries.test.ts',
       'tests/projectNormalization.test.ts',
       'tests/deleteCurrentProject.test.ts',

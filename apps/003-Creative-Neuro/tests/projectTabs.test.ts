@@ -166,6 +166,17 @@ describe('#135 projects in browser tabs', () => {
     expect(locks.holders(projectLockName(projectA))).toBe(0);
   });
 
+  it('otherTabsOpen tells whether any other tab has a project open', async () => {
+    url.searchParams.set('project', projectA);
+    const tabs = makeTabs();
+    await tabs.openInitialProject();
+    expect(await tabs.otherTabsOpen()).toBe(false);
+
+    locks.holdFromOtherTab(projectLockName(projectB));
+    await flush();
+    expect(await tabs.otherTabsOpen()).toBe(true);
+  });
+
   it('isOpenElsewhere counts other tabs only', async () => {
     url.searchParams.set('project', projectA);
     const tabs = makeTabs();
