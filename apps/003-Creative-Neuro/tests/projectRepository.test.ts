@@ -10,6 +10,7 @@ import {
   createIndexedDbProjectRepository,
   saveProjectToDb,
   loadActiveProject,
+  setupAutoSave,
   db,
   type ProjectRecord,
 } from '../src/db/index.ts';
@@ -97,6 +98,19 @@ describe('#134 project location in the store', () => {
 
     await loadActiveProject(useProjectStore, database);
     expect(useProjectStore.getState().projectLocation).toEqual({ kind: 'file', fileName: 'plan.neuro.json' });
+  });
+
+  it('auto-saves a location change on its own (no other edit needed)', async () => {
+    const database = new CreativeNeuroDB();
+    const stop = setupAutoSave(useProjectStore, database, 20);
+    try {
+      useProjectStore.getState().setProjectLocation({ kind: 'file', fileName: 'only-location.neuro.json' });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      const saved = await database.projects.get(useProjectStore.getState().project.id);
+      expect(saved?.location).toEqual({ kind: 'file', fileName: 'only-location.neuro.json' });
+    } finally {
+      stop();
+    }
   });
 
   it('switchProject restores the target project location', async () => {

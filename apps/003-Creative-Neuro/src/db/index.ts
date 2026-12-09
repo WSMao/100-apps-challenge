@@ -214,9 +214,13 @@ export function computeStateSignature(state: ReturnType<typeof useProjectStore.g
       .join('|');
   }
 
+  const loc = state.projectLocation;
+  const locKey = loc?.kind === 'file' ? `file:${loc.fileName}` : 'draft';
+
   return [
     state.project.id,
     state.project.updatedAt,
+    locKey,
     state.activePageId,
     vpKey,
     Object.keys(state.pages).length,
@@ -292,7 +296,8 @@ export function setupAutoSave(
       currentState.pages === previousState.pages &&
       currentState.nodes === previousState.nodes &&
       currentState.edges === previousState.edges &&
-      currentState.activePageId === previousState.activePageId
+      currentState.activePageId === previousState.activePageId &&
+      currentState.projectLocation === previousState.projectLocation
     ) {
       return;
     }
