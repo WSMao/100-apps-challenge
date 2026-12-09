@@ -12,7 +12,12 @@
 import { useSyncExternalStore } from 'react';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
-import { repositoryFor, setupAutoSave, type CreativeNeuroDB } from '../db/index.ts';
+import {
+  markAutoSaveSynced,
+  repositoryFor,
+  setupAutoSave,
+  type CreativeNeuroDB,
+} from '../db/index.ts';
 
 // ---------------------------------------------------------------------------
 // Environment (browser boundary)
@@ -145,6 +150,8 @@ export function createProjectTabs(
 
   const openOwned = (record: ProjectRecord, release: () => void): OpenProjectResult => {
     showRecord(record);
+    // Loaded from storage unchanged: don't write it back (keeps `updatedAt` = last edit, #139).
+    markAutoSaveSynced(store, database);
     own(record.id, release);
     return { status: 'editing', projectId: record.id };
   };

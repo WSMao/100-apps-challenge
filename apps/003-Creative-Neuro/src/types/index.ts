@@ -249,6 +249,7 @@ export interface ProjectSummary {
   name: string;
   updatedAt: number;
   pageCount: number;
+  locationKind?: ProjectLocation['kind'];
 }
 
 // ============================================================================
