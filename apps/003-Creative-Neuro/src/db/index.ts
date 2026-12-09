@@ -403,7 +403,7 @@ export function markAutoSaveSynced(
 ): void {
   for (const session of activeAutoSaveSessions) {
     if (session.store === store && session.database === database) {
-      session.lastSavedSignature = computeStateSignature(store.getState());
+      session.lastSaved = documentRefsOf(store.getState());
     }
   }
 }
