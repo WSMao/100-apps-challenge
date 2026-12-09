@@ -170,6 +170,21 @@ describe('#135 project per tab with Web Locks', () => {
     expect(url.searchParams.get('project')).toBe(id);
   });
 
+  it('follows a project loaded into the store another way (e.g. Import): lock and URL move with it', async () => {
+    url.searchParams.set('project', projectA);
+    const tabs = makeTabs();
+    await tabs.openInitialProject();
+
+    const record = await db.projects.get(projectB);
+    useProjectStore.getState().setProject(record!, record!.pages, record!.nodes, record!.edges, record!.boards);
+    await flush();
+
+    expect(url.searchParams.get('project')).toBe(projectB);
+    expect(locks.isHeld(projectLockName(projectB))).toBe(true);
+    expect(locks.isHeld(projectLockName(projectA))).toBe(false);
+    expect(tabs.getStatus()).toEqual({ kind: 'editing', projectId: projectB });
+  });
+
   it('isOpenElsewhere reports projects locked by other tabs only', async () => {
     url.searchParams.set('project', projectA);
     const tabs = makeTabs();
