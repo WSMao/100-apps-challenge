@@ -1,10 +1,12 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   CreativeNeuroDB,
   saveProjectToDb,
-  initializeDatabase,
 } from '../src/db/index.ts';
+import { openTab, closeTab } from './helpers/workspaceTab.ts';
+
+afterEach(() => closeTab());
 import {
   exportProjectAsJson,
   importProjectFromJson,
@@ -153,7 +155,7 @@ describe('Issue #42: Page Hide/Reopen/Delete Lifecycle & Persistence', () => {
     useProjectStore.getState().resetToSeed();
     expect(useProjectStore.getState().project.name).not.toBe('Persisted Project');
 
-    await initializeDatabase(useProjectStore, testDb);
+    await openTab(testDb);
     const reloaded = useProjectStore.getState();
     expect(reloaded.project.name).toBe('Persisted Project');
     expect(reloaded.pages[p1]?.hidden).not.toBe(true);

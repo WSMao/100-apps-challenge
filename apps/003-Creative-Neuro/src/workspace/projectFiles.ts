@@ -11,10 +11,12 @@
  * Pickers, downloads and notifications are injected through `ProjectFilesEnv`.
  */
 
-import { useSyncExternalStore } from 'react';
+import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
+import { notify } from './notify.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
+  flushAutoSave,
   repositoryFor,
   validateAndSanitizeProjectRecord,
   type CreativeNeuroDB,
@@ -25,7 +27,7 @@ import {
   importProjectFromJson,
   restoreAssetsFromPayload,
 } from '../utils/exportUtils.ts';
-import type { ProjectTabs } from './projectTabs.ts';
+import { getProjectTabs, type ProjectTabs } from './projectTabs.ts';
 
 // ---------------------------------------------------------------------------
 // Environment (browser boundary)
@@ -63,9 +65,10 @@ export type ProjectFileStatus =
   | { kind: 'needs-reconnect'; fileName: string }
   | { kind: 'error'; fileName: string; message: string };
 
-export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed';
+/** `not-ready`: this tab has no project of its own yet (waiting for one open in another tab). */
+export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready';
 export type SaveDraftResult = SaveResult | 'open-elsewhere';
-export type OpenResult = 'opened' | 'open-elsewhere' | 'cancelled' | 'failed';
+export type OpenResult = 'opened' | 'open-elsewhere' | 'cancelled' | 'failed' | 'not-ready';
 
 export interface ProjectFiles {
   /** ⌘S */
@@ -86,6 +89,7 @@ export interface ProjectFiles {
 type StoreState = ReturnType<BoundProjectStore['getState']>;
 /** Anything `.neuro.json` can be written from: the live store state or a stored record. */
 type ProjectSource = StoreState | ProjectRecord;
+const projectIdOf = (source: ProjectSource) => ('project' in source ? source.project.id : source.id);
 
 const isAbortError = (error: unknown) => error instanceof Error && error.name === 'AbortError';
 const fileNameFor = (name: string) => `${name || 'untitled'}.neuro.json`;
@@ -107,6 +111,17 @@ function documentChanged(current: StoreState, previous: StoreState): boolean {
   );
 }
 
+/**
+ * What this device last wrote to a project's file: the file's modification time right after the
+ * write (to notice the file changing elsewhere) and when the write finished (to notice later
+ * cache saves the file never received). Kept in `settings`, outside the document.
+ */
+interface FileSyncRecord {
+  fileModified: number;
+  writtenAt: number;
+}
+const fileSyncKey = (projectId: string) => `fileSync:${projectId}`;
+
 // ---------------------------------------------------------------------------
 // Controller
 // ---------------------------------------------------------------------------
@@ -114,7 +129,7 @@ function documentChanged(current: StoreState, previous: StoreState): boolean {
 export function createProjectFiles(
   store: BoundProjectStore,
   database: CreativeNeuroDB,
-  tabs: Pick<ProjectTabs, 'openProject' | 'isOpenElsewhere' | 'requestFocus'>,
+  tabs: Pick<ProjectTabs, 'openProject' | 'isOpenElsewhere' | 'requestFocus' | 'getStatus'>,
   env: ProjectFilesEnv,
   { debounceMs = 2000 }: { debounceMs?: number } = {}
 ): ProjectFiles {
@@ -158,6 +173,11 @@ export function createProjectFiles(
       const writable = await handle.createWritable();
       await writable.write(content);
       await writable.close();
+      const sync: FileSyncRecord = {
+        fileModified: (await handle.getFile()).lastModified,
+        writtenAt: Date.now(),
+      };
+      await database.settings.put({ key: fileSyncKey(projectIdOf(source)), value: sync });
       setStatus({ kind: 'idle' });
       return true;
     } catch (error) {
@@ -190,7 +210,10 @@ export function createProjectFiles(
     timer = setTimeout(() => void writePendingNow(), debounceMs);
   });
 
+  const ownsProject = () => tabs.getStatus().kind === 'editing';
+
   const save = async (): Promise<SaveResult> => {
+    if (!ownsProject()) return 'not-ready';
     const state = store.getState();
     const existing = fileHandleOf(state);
     if (existing) {
@@ -216,9 +239,10 @@ export function createProjectFiles(
       if (isAbortError(error)) return 'cancelled';
       throw error;
     }
-    const latest = store.getState();
-    if (!(await writeFile(latest, handle, { askPermission: true }))) return 'failed';
+    // Record the new location in the cache first, so the file write is the last thing to happen.
     store.getState().setProjectLocation({ kind: 'file', fileName: handle.name, handle });
+    await flushAutoSave(store, database);
+    if (!(await writeFile(store.getState(), handle, { askPermission: true }))) return 'failed';
     env.notify('已儲存');
     return 'saved';
   };
@@ -266,7 +290,18 @@ export function createProjectFiles(
     }
   };
 
+  /**
+   * The cache wins only when the file is exactly as this device last wrote it and the cache was
+   * saved after that write; a file changed anywhere else (or never written here) wins.
+   */
+  const cacheHasUnwrittenEdits = async (cached: ProjectRecord | null, file: File) => {
+    if (!cached) return false;
+    const sync = (await database.settings.get(fileSyncKey(cached.id)))?.value as FileSyncRecord | undefined;
+    return Boolean(sync && sync.fileModified === file.lastModified && cached.updatedAt > sync.writtenAt);
+  };
+
   const open = async (): Promise<OpenResult> => {
+    if (!ownsProject()) return 'not-ready';
     const chosen = await chooseFile();
     if (!chosen) return 'cancelled';
     const { file, handle } = chosen;
@@ -287,9 +322,8 @@ export function createProjectFiles(
       return 'open-elsewhere';
     }
 
-    // A cached copy saved after the file was last written holds edits the file never received.
     const cached = handle ? await repo.load(projectId) : null;
-    const cacheIsNewer = Boolean(cached && cached.updatedAt > file.lastModified);
+    const cacheIsNewer = await cacheHasUnwrittenEdits(cached, file);
     let record: ProjectRecord | null = cacheIsNewer ? cached : validateAndSanitizeProjectRecord(payload);
     if (!record) {
       env.notify(`無法開啟「${file.name}」：不是有效的 Creative-Neuro 專案`);
@@ -303,7 +337,7 @@ export function createProjectFiles(
     await repo.save(record);
 
     if (store.getState().project.id === projectId) {
-      store.getState().setProject(record, record.pages, record.nodes, record.edges, record.boards);
+      store.getState().setProject(record);
     } else {
       const result = await tabs.openProject(projectId);
       if (result.status === 'open-elsewhere') {
@@ -379,53 +413,27 @@ export function createBrowserProjectFilesEnv(notify: (message: string) => void):
   };
 }
 
-let browserFiles: ProjectFiles | null = null;
-let creating: Promise<ProjectFiles> | null = null;
+const browserFiles = lazySingleton(async (): Promise<ProjectFiles> => {
+  const [{ useProjectStore }, { db }] = await Promise.all([
+    import('../store/projectStore.ts'),
+    import('../db/index.ts'),
+  ]);
+  const files = createProjectFiles(
+    useProjectStore,
+    db,
+    await getProjectTabs(),
+    createBrowserProjectFilesEnv(notify)
+  );
+  const flush = () => void files.flushPending();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flush();
+  });
+  window.addEventListener('pagehide', flush);
+  return files;
+});
 
 /** The file controller for this tab; writes pending edits when the page is hidden. */
-export function getProjectFiles(): Promise<ProjectFiles> {
-  if (browserFiles) return Promise.resolve(browserFiles);
-  creating ??= (async () => {
-    const [{ useProjectStore }, { db }, { getProjectTabs }] = await Promise.all([
-      import('../store/projectStore.ts'),
-      import('../db/index.ts'),
-      import('./projectTabs.ts'),
-    ]);
-    const notify = (message: string) =>
-      useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
-    const files = createProjectFiles(
-      useProjectStore,
-      db,
-      await getProjectTabs(),
-      createBrowserProjectFilesEnv(notify)
-    );
-    const flush = () => void files.flushPending();
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') flush();
-    });
-    window.addEventListener('pagehide', flush);
-    browserFiles = files;
-    return files;
-  })();
-  return creating;
-}
+export const getProjectFiles = (): Promise<ProjectFiles> => browserFiles.get();
 
-const IDLE: ProjectFileStatus = { kind: 'idle' };
-
-export function useProjectFileStatus(): ProjectFileStatus {
-  return useSyncExternalStore(
-    (listener) => {
-      let unsubscribe: () => void = () => {};
-      let active = true;
-      void getProjectFiles().then((files) => {
-        if (active) unsubscribe = files.subscribe(listener);
-        listener();
-      });
-      return () => {
-        active = false;
-        unsubscribe();
-      };
-    },
-    () => browserFiles?.getStatus() ?? IDLE
-  );
-}
+export const useProjectFileStatus = (): ProjectFileStatus =>
+  useControllerStatus<ProjectFileStatus>(browserFiles, { kind: 'idle' });

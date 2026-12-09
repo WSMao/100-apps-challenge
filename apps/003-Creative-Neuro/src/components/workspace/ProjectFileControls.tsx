@@ -5,6 +5,7 @@
 import React, { useEffect } from 'react';
 import { getProjectFiles, useProjectFileStatus } from '../../workspace/projectFiles.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { notify } from '../../workspace/notify.ts';
 
 /** ⌘S saves (asking where for a draft), ⌘O opens a local `.neuro.json`. Works while typing too. */
 export const ProjectFileShortcuts: React.FC = () => {
@@ -15,7 +16,11 @@ export const ProjectFileShortcuts: React.FC = () => {
       if (key !== 's' && key !== 'o') return;
       event.preventDefault();
       event.stopPropagation();
-      void getProjectFiles().then((files) => (key === 's' ? files.save() : files.open()));
+      void getProjectFiles()
+        .then((files) => (key === 's' ? files.save() : files.open()))
+        .then((result) => {
+          if (result === 'not-ready') notify('這個分頁還沒有開啟專案');
+        });
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });

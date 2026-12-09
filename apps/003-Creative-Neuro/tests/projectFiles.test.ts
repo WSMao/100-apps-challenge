@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { db, saveProjectToDb, repositoryFor } from '../src/db/index.ts';
+import { db, flushAutoSave, saveProjectToDb } from '../src/db/index.ts';
 import { createProjectTabs, projectLockName, type ProjectTabs } from '../src/workspace/projectTabs.ts';
 import {
   createProjectFiles,
@@ -269,19 +269,88 @@ describe('#136 local project files', () => {
     expect(fileHas(handle, 'edited-after-open')).toBe(true);
   });
 
-  it('⌘O prefers a newer IndexedDB copy and writes it back to the file', async () => {
-    const { id, handle } = projectFileFor('Cached', 'stale-on-disk', 1000);
-    // A newer copy of the same project is cached (its last write to disk never happened).
-    const cached = importProjectFromJson(handle.content);
-    const newer = { ...cached, name: 'Cached (newer)', updatedAt: Date.now() };
-    await repositoryFor(db).save(newer as never);
+  it('⌘O prefers the IndexedDB copy when it holds edits the file never received', async () => {
     await setup();
-    env.openHandles.push(handle);
+    const handle = new FakeFileHandle('cached.neuro.json');
+    env.saveHandles.push(handle);
+    await files.save();
+    const projectId = useProjectStore.getState().project.id;
 
+    // Later, an edit reaches IndexedDB but writing it to the file fails.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    handle.failWrites = true;
+    addMarker('only-in-cache');
+    await files.flushPending();
+    await flushAutoSave(useProjectStore, db);
+    handle.failWrites = false;
+    expect(fileHas(handle, 'only-in-cache')).toBe(false);
+
+    await tabs.createProject('Elsewhere');
+    env.openHandles.push(handle);
     expect(await files.open()).toBe('opened');
-    expect(useProjectStore.getState().project.id).toBe(id);
-    expect(useProjectStore.getState().project.name).toBe('Cached (newer)');
-    expect(importProjectFromJson(handle.content).name).toBe('Cached (newer)');
+    expect(useProjectStore.getState().project.id).toBe(projectId);
+    expect(Object.values(useProjectStore.getState().nodes).some((n) => n.data?.label === 'only-in-cache')).toBe(true);
+    expect(fileHas(handle, 'only-in-cache')).toBe(true);
+  });
+
+  it('⌘O takes the file when it was changed elsewhere (e.g. synced from another computer)', async () => {
+    await setup();
+    await tabs.createProject('Synced');
+    const handle = new FakeFileHandle('synced.neuro.json');
+    env.saveHandles.push(handle);
+    await files.save();
+    const projectId = useProjectStore.getState().project.id;
+
+    // Another computer rewrites the file after our last write…
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const external = importProjectFromJson(handle.content);
+    external.name = 'Edited on another computer';
+    external.project.name = 'Edited on another computer';
+    handle.content = JSON.stringify(external);
+    handle.lastModified = Date.now();
+
+    // …and the local cache is saved later still (an edit whose file write never happened).
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    handle.failWrites = true;
+    addMarker('local-edit');
+    await files.flushPending();
+    await flushAutoSave(useProjectStore, db);
+    handle.failWrites = false;
+
+    await tabs.createProject('Elsewhere');
+    env.openHandles.push(handle);
+    expect(await files.open()).toBe('opened');
+    expect(useProjectStore.getState().project.id).toBe(projectId);
+    expect(useProjectStore.getState().project.name).toBe('Edited on another computer');
+  });
+
+  it('⌘S and ⌘O do nothing while the tab is waiting for a project open elsewhere', async () => {
+    await setup();
+    const blocked = useProjectStore.getState().project.id;
+    tabs.dispose();
+    locks.holdFromOtherTab(projectLockName(blocked));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    let url = new URL(`file:///app/index.html?project=${blocked}`);
+    tabs = createProjectTabs(useProjectStore, db, {
+      locks,
+      channel: new FakeChannelHub().channel(),
+      getUrl: () => new URL(url),
+      replaceUrl: (next) => {
+        url = new URL(next);
+      },
+      focusWindow: () => {},
+    });
+    void tabs.openInitialProject();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(tabs.getStatus().kind).toBe('blocked');
+    files.dispose();
+    files = createProjectFiles(useProjectStore, db, tabs, env, { debounceMs: DEBOUNCE_MS });
+    env.saveHandles.push(new FakeFileHandle('wrong.neuro.json'));
+
+    expect(await files.save()).toBe('not-ready');
+    expect(await files.open()).toBe('not-ready');
+    expect(env.saveOptions).toHaveLength(0);
+    expect(env.downloads).toHaveLength(0);
   });
 
   it('⌘O of a project open in another tab brings that tab forward instead', async () => {

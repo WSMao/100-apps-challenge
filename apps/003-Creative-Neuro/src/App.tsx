@@ -110,7 +110,8 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 export default function App() {
   const [isExportOpen, setIsExportOpen] = useState(false);
   const tabStatus = useProjectTabStatus();
-  const dbInitialized = tabStatus.kind === 'editing';
+  /** This tab owns its project (not blocked by another tab). */
+  const projectReady = tabStatus.kind === 'editing';
 
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const toolMode = useProjectStore((s) => s.toolMode);
@@ -156,7 +157,7 @@ export default function App() {
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
       data-testid="creative-neuro-app"
-      data-db-ready={dbInitialized ? 'true' : 'false'}
+      data-db-ready={projectReady ? 'true' : 'false'}
     >
       <ProjectTabGate />
       <ProjectFileShortcuts />
