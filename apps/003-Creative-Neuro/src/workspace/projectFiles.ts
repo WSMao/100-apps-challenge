@@ -69,12 +69,16 @@ export type ProjectFileStatus =
 export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready';
 export type SaveDraftResult = SaveResult;
 export type OpenResult = 'opened' | 'cancelled' | 'failed' | 'not-ready';
+/** `missing`: the project or its file is gone (moved or deleted). */
+export type RecentOpenResult = OpenResult | 'missing';
 
 export interface ProjectFiles {
   /** ⌘S */
   save(): Promise<SaveResult>;
   /** ⌘O */
   open(): Promise<OpenResult>;
+  /** Reopens a recent project, from its local file when it has one (#138). */
+  openRecent(projectId: string): Promise<RecentOpenResult>;
   /** Saves a draft from the draft area as a file, whether or not it is open in this tab (#139). */
   saveDraftAs(projectId: string): Promise<SaveDraftResult>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
@@ -298,8 +302,37 @@ export function createProjectFiles(
   const open = async (): Promise<OpenResult> => {
     if (!ownsProject()) return 'not-ready';
     const chosen = await chooseFile();
-    if (!chosen) return 'cancelled';
-    const { file, handle } = chosen;
+    return chosen ? openChosen(chosen) : 'cancelled';
+  };
+
+  /** Reopens a project from the recent list: its file when it has one, else the browser copy (#138). */
+  const openRecent = async (projectId: string): Promise<RecentOpenResult> => {
+    if (!ownsProject()) return 'not-ready';
+    const record = await repo.load(projectId);
+    if (!record) return 'missing';
+    const location = record.location;
+    const handle = location?.kind === 'file' ? (location.handle as FileHandleLike | undefined) : undefined;
+    if (!handle) {
+      await tabs.openProject(projectId);
+      return 'opened';
+    }
+    const descriptor = { mode: 'readwrite' as const };
+    const permission =
+      (await handle.queryPermission?.(descriptor)) === 'granted'
+        ? 'granted'
+        : ((await handle.requestPermission?.(descriptor)) ?? 'granted');
+    if (permission !== 'granted') return 'cancelled';
+    let file: File;
+    try {
+      file = await handle.getFile();
+    } catch (error) {
+      if (error instanceof Error && error.name === 'NotFoundError') return 'missing';
+      throw error;
+    }
+    return openChosen({ file, handle });
+  };
+
+  const openChosen = async ({ file, handle }: { file: File; handle: FileHandleLike | null }): Promise<OpenResult> => {
 
     let payload: ReturnType<typeof importProjectFromJson>;
     try {
@@ -344,6 +377,7 @@ export function createProjectFiles(
   return {
     save,
     open,
+    openRecent,
     saveDraftAs,
     async reconnect() {
       cancelPending();

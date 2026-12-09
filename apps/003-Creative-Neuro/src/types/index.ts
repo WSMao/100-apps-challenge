@@ -250,6 +250,8 @@ export interface ProjectSummary {
   updatedAt: number;
   pageCount: number;
   locationKind?: ProjectLocation['kind'];
+  /** For file projects: the file's name. */
+  fileName?: string;
 }
 
 // ============================================================================
