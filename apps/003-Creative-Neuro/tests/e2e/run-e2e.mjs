@@ -11,6 +11,7 @@
  * 6. Verifies DOM node count progression (spawns 5 children + 5 siblings)
  * 7. Captures real browser view screenshots to tests/e2e/screenshots/
  *
+ * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first.
  * Env: E2E_HEADFUL=1 launches Chrome with a visible window (omits --headless=new, everything else is
  * identical). Default is headless. Useful for watching the run or probing behaviour that only a real
  * window has; the suite itself is not changed by it.
@@ -62,6 +63,9 @@ import { runStep56MindMapMultiDrag } from './steps/mindmapMultiDragSteps.mjs';
 import { runStep58MindMapGroupStructure } from './steps/mindmapGroupStructureSteps.mjs';
 import { runStep59MindMapAutoLayoutOffDrop } from './steps/mindmapAutoLayoutOffDropSteps.mjs';
 import { runStep60PageAutoLayout, realClickSelector } from './steps/pageAutoLayoutSteps.mjs';
+import { runStep61MultiTabProjects } from './steps/multiTabProjectsSteps.mjs';
+import { runStep62ProjectFiles } from './steps/projectFilesSteps.mjs';
+import { runStep63Drafts } from './steps/draftsSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -73,12 +77,13 @@ console.log('=================================================================')
 console.log('🌐 Creative-Neuro Real Browser E2E Automation Suite (Section 9.1)');
 console.log('=================================================================');
 
-// 1. Ensure build artifact exists
-if (!fs.existsSync(distHtmlPath)) {
+// 1. Build the current source (#150): an existing dist/ may be stale and test old code.
+//    E2E_SKIP_BUILD=1 reuses dist/ when it is known to be fresh.
+if (process.env.E2E_SKIP_BUILD === '1' && fs.existsSync(distHtmlPath)) {
+  console.log('\n[E2E Step 1] E2E_SKIP_BUILD=1: using existing build bundle at:', distHtmlPath);
+} else {
   console.log('\n[E2E Step 1] Building production bundle for browser test...');
   execSync('pnpm build', { cwd: appRoot, stdio: 'inherit' });
-} else {
-  console.log('\n[E2E Step 1] Using existing build bundle at:', distHtmlPath);
 }
 
 // 2. Locate Google Chrome
@@ -2428,6 +2433,16 @@ async function runE2EScenario() {
     await runStep58MindMapGroupStructure(pageSend);
     await runStep59MindMapAutoLayoutOffDrop(pageSend);
     await runStep60PageAutoLayout(pageSend, screenshotsDir);
+    await runStep61MultiTabProjects(
+      sendCdp,
+      async (expression) =>
+        (await pageSend('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value,
+      pageTarget.targetId,
+      appFileUrl,
+      screenshotsDir
+    );
+    await runStep62ProjectFiles(pageSend);
+    await runStep63Drafts(sendCdp, pageSend, appFileUrl, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

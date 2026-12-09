@@ -1,0 +1,378 @@
+/**
+ * Projects in browser tabs (#135, ADR-0008).
+ *
+ * - The tab's project is addressed by `?project=<id>`.
+ * - The same project may be open and editable in several tabs. Only the focused tab receives input:
+ *   a tab saves and announces its pending edits when it loses focus, and reloads the latest copy
+ *   when it gains focus after another tab saved the project. Nothing changed → no reload (undo kept).
+ * - While another tab holds newer changes, this tab's auto-save is paused, so a stale copy is never
+ *   written over them.
+ * - Each tab holds a shared Web Lock on its project. Shared locks never block; they only tell which
+ *   tabs have which project open (`isOpenElsewhere`).
+ *
+ * Browser APIs (locks, BroadcastChannel, URL, focus) are injected through `ProjectTabsEnv`.
+ */
+
+import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
+import { notify } from './notify.ts';
+import type { BoundProjectStore } from '../store/projectStore.ts';
+import type { ProjectRecord } from '../store/slices/types.ts';
+import {
+  flushPendingAutoSaves,
+  hasPendingAutoSave,
+  markAutoSaveSynced,
+  onProjectChange,
+  repositoryFor,
+  setupAutoSave,
+  type CreativeNeuroDB,
+} from '../db/index.ts';
+
+// ---------------------------------------------------------------------------
+// Environment (browser boundary)
+// ---------------------------------------------------------------------------
+
+export interface LockManagerLike {
+  request(
+    name: string,
+    options: { mode?: 'shared' | 'exclusive'; ifAvailable?: boolean; signal?: AbortSignal },
+    callback: (lock: unknown) => Promise<void> | void
+  ): Promise<unknown>;
+  query(): Promise<{ held?: Array<{ name?: string }> }>;
+}
+
+export interface TabChannel {
+  postMessage(data: unknown): void;
+  onMessage(listener: (data: unknown) => void): void;
+}
+
+export interface ProjectTabsEnv {
+  locks: LockManagerLike;
+  channel: TabChannel;
+  getUrl(): URL;
+  replaceUrl(url: URL): void;
+  hasFocus(): boolean;
+  onFocusChange(listener: (focused: boolean) => void): void;
+  notify(message: string): void;
+}
+
+export type ProjectTabStatus = { kind: 'loading' } | { kind: 'editing'; projectId: string };
+
+export type OpenProjectResult = { status: 'editing'; projectId: string } | { status: 'not-found' };
+
+export interface ProjectTabs {
+  /** Opens the URL's project, or the default project when the URL names none. */
+  openInitialProject(): Promise<OpenProjectResult>;
+  /** Replaces this tab's project. */
+  openProject(projectId: string): Promise<OpenProjectResult>;
+  createProject(name: string): Promise<string>;
+  /** Whether another tab has this project open. */
+  isOpenElsewhere(projectId: string): Promise<boolean>;
+  getStatus(): ProjectTabStatus;
+  subscribe(listener: () => void): () => void;
+  dispose(): void;
+}
+
+const LOCK_PREFIX = 'creative-neuro:project:';
+export const projectLockName = (projectId: string): string => `${LOCK_PREFIX}${projectId}`;
+
+type TabMessage =
+  | { type: 'project-saving'; projectId: string }
+  | { type: 'project-saved'; projectId: string }
+  | { type: 'project-deleted'; projectId: string };
+
+/** How long a focused tab waits for a save another tab announced before reloading anyway. */
+const ANNOUNCED_SAVE_TIMEOUT_MS = 1500;
+
+// ---------------------------------------------------------------------------
+// Controller
+// ---------------------------------------------------------------------------
+
+export function createProjectTabs(
+  store: BoundProjectStore,
+  database: CreativeNeuroDB,
+  env: ProjectTabsEnv
+): ProjectTabs {
+  const repo = repositoryFor(database);
+  const listeners = new Set<() => void>();
+  let status: ProjectTabStatus = { kind: 'loading' };
+  let owned: { projectId: string; release: () => void } | null = null;
+  let stopAutoSave: (() => void) | null = null;
+  /** True while this controller itself replaces the store's project. */
+  let replacing = false;
+  /** What other tabs did to this tab's project since it was last loaded here. */
+  let elsewhere = { changed: false, deleted: false, saving: false };
+  let reloadOnSaved: ReturnType<typeof setTimeout> | null = null;
+
+  const setStatus = (next: ProjectTabStatus) => {
+    status = next;
+    listeners.forEach((listener) => listener());
+  };
+
+  /** Registers this tab as having `projectId` open; resolves to the release function. */
+  const register = (projectId: string): Promise<() => void> =>
+    new Promise((resolve, reject) => {
+      env.locks
+        .request(
+          projectLockName(projectId),
+          { mode: 'shared' },
+          () => new Promise<void>((release) => resolve(release))
+        )
+        .catch(reject);
+    });
+
+  const startAutoSave = () => {
+    stopAutoSave ??= setupAutoSave(store, database);
+  };
+  const pauseAutoSave = () => {
+    stopAutoSave?.();
+    stopAutoSave = null;
+  };
+
+  const own = (projectId: string, release: () => void) => {
+    const previous = owned;
+    owned = { projectId, release };
+    if (previous && previous.projectId !== projectId) previous.release();
+    elsewhere = { changed: false, deleted: false, saving: false };
+    const url = env.getUrl();
+    url.searchParams.set('project', projectId);
+    env.replaceUrl(url);
+    startAutoSave();
+    setStatus({ kind: 'editing', projectId });
+  };
+
+  const replaceStoreProject = (change: () => void) => {
+    replacing = true;
+    try {
+      change();
+    } finally {
+      replacing = false;
+    }
+  };
+
+  const showRecord = (record: ProjectRecord) => {
+    replaceStoreProject(() => store.getState().setProject(record));
+    // Loaded from storage unchanged: don't write it back. That would bounce between tabs, and
+    // `updatedAt` must mean last use, not last open (#139).
+    markAutoSaveSynced(store, database);
+  };
+
+  const openRecord = async (record: ProjectRecord): Promise<OpenProjectResult> => {
+    const release = await register(record.id);
+    showRecord(record);
+    own(record.id, release);
+    return { status: 'editing', projectId: record.id };
+  };
+
+  const createProject = async (name: string): Promise<string> => {
+    let projectId = '';
+    replaceStoreProject(() => {
+      projectId = store.getState().createProject(name);
+    });
+    own(projectId, await register(projectId));
+    return projectId;
+  };
+
+  const openDefaultProject = async (): Promise<OpenProjectResult> => {
+    const lastActive = (await database.settings.get('lastActiveProjectId'))?.value;
+    const byRecency = (await repo.list()).sort((a, b) => b.updatedAt - a.updatedAt);
+    const candidates = [
+      ...(typeof lastActive === 'string' ? [lastActive] : []),
+      ...byRecency.map((summary) => summary.id),
+    ];
+    for (const projectId of new Set(candidates)) {
+      const record = await repo.load(projectId);
+      if (record) return openRecord(record);
+    }
+    return { status: 'editing', projectId: await createProject('untitled') };
+  };
+
+  /** Brings this tab up to date with what other tabs did to its project. */
+  const catchUp = async () => {
+    if (reloadOnSaved) clearTimeout(reloadOnSaved);
+    reloadOnSaved = null;
+    if (!owned || (!elsewhere.changed && !elsewhere.deleted)) return;
+    const record = elsewhere.deleted ? null : await repo.load(owned.projectId);
+    if (record) {
+      showRecord(record);
+      elsewhere = { changed: false, deleted: false, saving: false };
+      startAutoSave();
+      return;
+    }
+    env.notify('這個專案已在其他分頁刪除');
+    await openDefaultProject();
+  };
+
+  const onFocus = () => {
+    if (elsewhere.saving) {
+      // The other tab is still writing what it just announced: reload once it lands.
+      reloadOnSaved = setTimeout(() => void catchUp(), ANNOUNCED_SAVE_TIMEOUT_MS);
+      return;
+    }
+    void catchUp();
+  };
+
+  const onBlur = () => {
+    if (!owned || !hasPendingAutoSave(store, database)) return;
+    const message: TabMessage = { type: 'project-saving', projectId: owned.projectId };
+    env.channel.postMessage(message);
+    flushPendingAutoSaves();
+  };
+
+  env.onFocusChange((focused) => (focused ? onFocus() : onBlur()));
+
+  env.channel.onMessage((data) => {
+    const message = data as Partial<TabMessage> | null;
+    if (!owned || message?.projectId !== owned.projectId) return;
+    if (message.type === 'project-saving') {
+      elsewhere.saving = true;
+      return;
+    }
+    if (message.type === 'project-saved' || message.type === 'project-deleted') {
+      elsewhere.saving = false;
+      if (message.type === 'project-saved') elsewhere.changed = true;
+      else elsewhere.deleted = true;
+      pauseAutoSave();
+      if (env.hasFocus() || reloadOnSaved) void catchUp();
+    }
+  });
+
+  // Tell other tabs about every project this tab saves or deletes.
+  const unsubscribeChanges = onProjectChange(database, ({ kind, projectId }) => {
+    const message: TabMessage =
+      kind === 'saved' ? { type: 'project-saved', projectId } : { type: 'project-deleted', projectId };
+    env.channel.postMessage(message);
+  });
+
+  // A project loaded into the store some other way (Import, reset to demo) is this tab's project
+  // now: move the registration and the URL with it so a reload reopens what the tab shows.
+  const adoptStoreProject = async (projectId: string) => {
+    const release = await register(projectId);
+    if (store.getState().project.id !== projectId) {
+      release();
+      return;
+    }
+    own(projectId, release);
+  };
+
+  const unsubscribeStore = store.subscribe((current, previous) => {
+    if (replacing || status.kind !== 'editing') return;
+    const projectId = current.project.id;
+    if (projectId === previous.project.id || projectId === owned?.projectId) return;
+    void adoptStoreProject(projectId);
+  });
+
+  return {
+    async openInitialProject() {
+      const requested = env.getUrl().searchParams.get('project');
+      const record = requested ? await repo.load(requested) : null;
+      return record ? openRecord(record) : openDefaultProject();
+    },
+
+    async openProject(projectId) {
+      if (owned?.projectId === projectId) return { status: 'editing', projectId };
+      const record = await repo.load(projectId);
+      return record ? openRecord(record) : { status: 'not-found' };
+    },
+
+    createProject,
+
+    async isOpenElsewhere(projectId) {
+      const snapshot = await env.locks.query();
+      const holders = (snapshot.held ?? []).filter(
+        (lock) => lock.name === projectLockName(projectId)
+      ).length;
+      return holders - (owned?.projectId === projectId ? 1 : 0) > 0;
+    },
+
+    getStatus: () => status,
+
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+
+    dispose() {
+      unsubscribeStore();
+      unsubscribeChanges();
+      if (reloadOnSaved) clearTimeout(reloadOnSaved);
+      pauseAutoSave();
+      owned?.release();
+      owned = null;
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Browser wiring
+// ---------------------------------------------------------------------------
+
+/** Single-tab stand-in when the Web Locks API is unavailable. */
+function createInMemoryLocks(): LockManagerLike {
+  const held: Array<{ name: string }> = [];
+  return {
+    async request(name, _options, callback) {
+      const entry = { name };
+      held.push(entry);
+      try {
+        return await callback(entry);
+      } finally {
+        held.splice(held.indexOf(entry), 1);
+      }
+    },
+    async query() {
+      return { held: [...held] };
+    },
+  };
+}
+
+export function createBrowserProjectTabsEnv(): ProjectTabsEnv {
+  const channel: TabChannel =
+    typeof BroadcastChannel === 'function'
+      ? (() => {
+          const bc = new BroadcastChannel('creative-neuro-tabs');
+          return {
+            postMessage: (data: unknown) => bc.postMessage(data),
+            onMessage: (listener: (data: unknown) => void) =>
+              bc.addEventListener('message', (event) => listener(event.data)),
+          };
+        })()
+      : { postMessage: () => {}, onMessage: () => {} };
+
+  return {
+    locks: (navigator.locks as unknown as LockManagerLike | undefined) ?? createInMemoryLocks(),
+    channel,
+    getUrl: () => new URL(window.location.href),
+    replaceUrl: (url) => window.history.replaceState(window.history.state, '', url),
+    hasFocus: () => document.hasFocus(),
+    onFocusChange: (listener) => {
+      window.addEventListener('focus', () => listener(true));
+      window.addEventListener('blur', () => listener(false));
+    },
+    notify,
+  };
+}
+
+const browserTabs = lazySingleton(async (): Promise<ProjectTabs> => {
+  const [{ useProjectStore }, { db }] = await Promise.all([
+    import('../store/projectStore.ts'),
+    import('../db/index.ts'),
+  ]);
+  return createProjectTabs(useProjectStore, db, createBrowserProjectTabsEnv());
+});
+
+/** The tab controller for this browser tab. Created once, on first use. */
+export const getProjectTabs = (): Promise<ProjectTabs> => browserTabs.get();
+
+/** React binding for this tab's status; `loading` until the controller exists. */
+export const useProjectTabStatus = (): ProjectTabStatus =>
+  useControllerStatus<ProjectTabStatus>(browserTabs, { kind: 'loading' });
+
+/**
+ * Before a destructive action on a project another tab has open, asks the user to confirm.
+ * Resolves to whether to go ahead (always true when no other tab has it open).
+ */
+export async function confirmIfOpenElsewhere(projectId: string, question: string): Promise<boolean> {
+  const tabs = await getProjectTabs();
+  if (!(await tabs.isOpenElsewhere(projectId))) return true;
+  return window.confirm(question);
+}

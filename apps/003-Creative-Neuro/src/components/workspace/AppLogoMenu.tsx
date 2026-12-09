@@ -15,6 +15,8 @@ import {
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
+import { notify } from '../../workspace/notify.ts';
 import {
   importProjectFromJson,
   applyImportedProjectToStore,
@@ -23,6 +25,7 @@ import {
   type UnifiedExportPayload,
 } from '../../utils/exportUtils.ts';
 import { ImportPageModal } from './ImportPageModal.tsx';
+import { DraftsPanel } from './DraftsPanel.tsx';
 
 registerExportStore(useProjectStore);
 
@@ -85,9 +88,26 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
 
   const availableProjects = useProjectStore((s) => s.availableProjects);
   const currentProjectId = useProjectStore((s) => s.project.id);
-  const createProject = useProjectStore((s) => s.createProject);
-  const switchProject = useProjectStore((s) => s.switchProject);
   const deleteProject = useProjectStore((s) => s.deleteProject);
+
+  const createProject = (name: string) => {
+    void getProjectTabs().then((tabs) => tabs.createProject(name));
+  };
+
+  /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
+  const switchProject = async (projectId: string) => {
+    const tabs = await getProjectTabs();
+    if ((await tabs.openProject(projectId)).status === 'not-found') {
+      notify('找不到這個專案');
+    }
+  };
+
+  /** A tab with the project open notices the deletion when it is next focused. */
+  const deleteProjectIfConfirmed = async (projectId: string) => {
+    if (await confirmIfOpenElsewhere(projectId, '這個專案正在其他分頁開啟。確定要刪除嗎？')) {
+      await deleteProject(projectId);
+    }
+  };
   const addPage = useProjectStore((s) => s.addPage);
 
   const existingProjectNames = useMemo(
@@ -583,7 +603,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                           {availableProjects.length > 1 && (
                             <button
                               type="button"
-                              onClick={() => void deleteProject(p.id)}
+                              onClick={() => void deleteProjectIfConfirmed(p.id)}
                               title="Delete Project"
                               className="p-2 text-rose-400 hover:bg-rose-500/15 rounded-xl cursor-pointer transition"
                               data-testid={`delete-project-${p.id}`}
@@ -596,6 +616,15 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     );
                   })}
                 </div>
+
+                <DraftsPanel
+                  isDark={isDark}
+                  currentProjectId={currentProjectId}
+                  onOpen={(projectId) => {
+                    void switchProject(projectId);
+                    setIsWorkspaceModalOpen(false);
+                  }}
+                />
               </div>
 
               <div className="flex justify-between items-center pt-3 border-t border-slate-800/60 shrink-0">

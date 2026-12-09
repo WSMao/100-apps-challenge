@@ -17,8 +17,12 @@
 _Avoid_: Save Path、Storage Mode
 
 **Draft**:
-`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。
+`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。任何分頁開啟中的草稿不倒數、不刪除；關閉後（未存成檔案、未主動刪除）7 天，於啟動時自動刪除（連同其 Asset）。倒數從「最後使用」（任何會存檔的操作）與「最後開啟」兩者較晚者起算；開啟期間每 10 分鐘與關閉時記錄一次，關閉事件沒記到時最多誤差 10 分鐘。草稿區首次啟用前已存在的草稿，從啟用當下起算 7 天。
 _Avoid_: Untitled、Temp Project
+
+**Open Elsewhere**:
+`Project` 也在另一個瀏覽器分頁開啟中（以共享 Web Lock 偵測）。每個分頁以網址 `?project=<id>` 對應一個專案；同一專案可在多個分頁同時開啟與編輯，切到某個分頁時，若其他分頁存過就重新載入最新內容（見 ADR-0008）。過期草稿清除會略過開啟中的專案，刪除開啟中的專案前會先確認。
+_Avoid_: Locked（易與物件的 `Lock` 混淆；也不再表示被鎖住）
 
 **Project Repository**:
 專案整份讀寫（`load`／`save`／`list`／`delete`）的儲存層介面。目前只有 IndexedDB 實作；本機檔案與未來的雲端後端以同一介面接入，Store 不直接操作 Dexie 資料表。
