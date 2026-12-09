@@ -16,7 +16,12 @@ import {
 } from '../src/db/index.ts';
 import { createProjectTabs, projectLockName, type ProjectTabs } from '../src/workspace/projectTabs.ts';
 import { createProjectFiles, type ProjectFiles } from '../src/workspace/projectFiles.ts';
-import { listDrafts, purgeExpiredDrafts, DRAFT_RETENTION_DAYS } from '../src/workspace/drafts.ts';
+import {
+  listDrafts,
+  purgeExpiredDrafts,
+  startDraftExpiry,
+  DRAFT_RETENTION_DAYS,
+} from '../src/workspace/drafts.ts';
 import { importProjectFromJson } from '../src/utils/exportUtils.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import { FakeChannelHub, FakeFileHandle, FakeLockManager } from './helpers/browserFakes.ts';
@@ -51,7 +56,7 @@ describe('#139 draft listing and expiry', () => {
     await db.assets.clear();
     await db.settings.clear();
     // The draft area has been running for a while in these tests.
-    await db.settings.put({ key: 'draftExpiryStartedAt', value: NOW - 30 * DAY });
+    await startDraftExpiry(db, NOW - 30 * DAY);
   });
 
   it('drafts that existed before the draft area first ran get a full 7 days from that moment', async () => {

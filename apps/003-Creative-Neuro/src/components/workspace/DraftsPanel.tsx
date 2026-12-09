@@ -9,7 +9,7 @@ import { db } from '../../db/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { listDrafts, type DraftSummary } from '../../workspace/drafts.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
-import { getProjectTabs } from '../../workspace/projectTabs.ts';
+import { unlessOpenElsewhere } from '../../workspace/projectTabs.ts';
 
 interface DraftsPanelProps {
   isDark: boolean;
@@ -35,15 +35,9 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
   };
 
   const remove = async (projectId: string) => {
-    const tabs = await getProjectTabs();
-    if (await tabs.isOpenElsewhere(projectId)) {
-      useProjectStore.getState().setToolFeedback({
-        message: '這個草稿正在其他分頁開啟，請先關閉該分頁再刪除',
-        timestamp: Date.now(),
-      });
-      return;
-    }
-    await deleteProject(projectId);
+    await unlessOpenElsewhere(projectId, '這個草稿正在其他分頁開啟，請先關閉該分頁再刪除', () =>
+      deleteProject(projectId)
+    );
     refresh();
   };
 

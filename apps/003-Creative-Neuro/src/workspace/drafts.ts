@@ -23,8 +23,13 @@ const EXPIRY_STARTED_KEY = 'draftExpiryStartedAt';
 async function expiryStartedAt(database: CreativeNeuroDB, now: number): Promise<number> {
   const stored = (await database.settings.get(EXPIRY_STARTED_KEY))?.value;
   if (typeof stored === 'number') return stored;
-  await database.settings.put({ key: EXPIRY_STARTED_KEY, value: now });
+  await startDraftExpiry(database, now);
   return now;
+}
+
+/** Records when drafts started expiring on this device (normally set on first use). */
+export async function startDraftExpiry(database: CreativeNeuroDB, startedAt: number): Promise<void> {
+  await database.settings.put({ key: EXPIRY_STARTED_KEY, value: startedAt });
 }
 
 const toDraft = (summary: ProjectSummary, now: number, startedAt: number): DraftSummary => {

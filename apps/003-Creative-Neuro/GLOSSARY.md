@@ -17,7 +17,7 @@
 _Avoid_: Save Path、Storage Mode
 
 **Draft**:
-`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。最後編輯 7 天後於啟動時自動刪除（連同其 Asset）；單純開啟不算編輯，任何分頁開啟中的草稿不刪除。草稿區首次啟用前已存在的草稿，從啟用當下起算 7 天。
+`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。最後使用 7 天後於啟動時自動刪除（連同其 Asset）。「使用」指任何會存檔的操作，包含編輯、平移、縮放與切換頁面；單純開啟不算。任何分頁開啟中的草稿不刪除。草稿區首次啟用前已存在的草稿，從啟用當下起算 7 天。
 _Avoid_: Untitled、Temp Project
 
 **Open Elsewhere**:
