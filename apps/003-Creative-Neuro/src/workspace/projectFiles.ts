@@ -49,6 +49,8 @@ export interface ProjectFilesEnv {
   showSaveFilePicker?: (options: {
     suggestedName: string;
     types: typeof PICKER_TYPES;
+    /** Where the picker opens (the Home folder, #140). */
+    startIn?: unknown;
   }) => Promise<FileHandleLike>;
   showOpenFilePicker?: (options: {
     types: typeof PICKER_TYPES;
@@ -79,6 +81,8 @@ export interface ProjectFiles {
   open(): Promise<OpenResult>;
   /** Reopens a recent project, from its local file when it has one (#138). */
   openRecent(projectId: string): Promise<RecentOpenResult>;
+  /** Opens a local project file by its handle, e.g. from the Home folder (#140). */
+  openFileHandle(handle: FileHandleLike): Promise<RecentOpenResult>;
   /** Saves a draft from the draft area as a file, whether or not it is open in this tab (#139). */
   saveDraftAs(projectId: string): Promise<SaveDraftResult>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
@@ -135,7 +139,10 @@ export function createProjectFiles(
   database: CreativeNeuroDB,
   tabs: Pick<ProjectTabs, 'openProject' | 'getStatus'>,
   env: ProjectFilesEnv,
-  { debounceMs = 2000 }: { debounceMs?: number } = {}
+  {
+    debounceMs = 2000,
+    startIn = async () => undefined,
+  }: { debounceMs?: number; startIn?: () => Promise<unknown> } = {}
 ): ProjectFiles {
   const repo = repositoryFor(database);
   const listeners = new Set<() => void>();
@@ -238,6 +245,7 @@ export function createProjectFiles(
       handle = await env.showSaveFilePicker({
         suggestedName: fileNameFor(state.project.name),
         types: PICKER_TYPES,
+        startIn: await startIn(),
       });
     } catch (error) {
       if (isAbortError(error)) return 'cancelled';
@@ -264,7 +272,11 @@ export function createProjectFiles(
     }
     let handle: FileHandleLike;
     try {
-      handle = await env.showSaveFilePicker({ suggestedName: fileNameFor(record.name), types: PICKER_TYPES });
+      handle = await env.showSaveFilePicker({
+        suggestedName: fileNameFor(record.name),
+        types: PICKER_TYPES,
+        startIn: await startIn(),
+      });
     } catch (error) {
       if (isAbortError(error)) return 'cancelled';
       throw error;
@@ -316,6 +328,12 @@ export function createProjectFiles(
       await tabs.openProject(projectId);
       return 'opened';
     }
+    return openFileHandle(handle);
+  };
+
+  /** Opens a local project file by its handle (asking for permission when needed). */
+  const openFileHandle = async (handle: FileHandleLike): Promise<RecentOpenResult> => {
+    if (!ownsProject()) return 'not-ready';
     const descriptor = { mode: 'readwrite' as const };
     const permission =
       (await handle.queryPermission?.(descriptor)) === 'granted'
@@ -378,6 +396,7 @@ export function createProjectFiles(
     save,
     open,
     openRecent,
+    openFileHandle,
     saveDraftAs,
     async reconnect() {
       cancelPending();
@@ -441,7 +460,9 @@ const browserFiles = lazySingleton(async (): Promise<ProjectFiles> => {
     useProjectStore,
     db,
     await getProjectTabs(),
-    createBrowserProjectFilesEnv(notify)
+    createBrowserProjectFilesEnv(notify),
+    // ⌘S opens its save picker in the Home folder (#140).
+    { startIn: async () => (await (await import('./homeFolder.ts')).getHomeFolder()).getHandleForPicker() }
   );
   const flush = () => void files.flushPending();
   document.addEventListener('visibilitychange', () => {

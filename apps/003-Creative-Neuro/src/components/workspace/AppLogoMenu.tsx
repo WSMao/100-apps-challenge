@@ -28,6 +28,7 @@ import {
 import { ImportPageModal } from './ImportPageModal.tsx';
 import { DraftsPanel } from './DraftsPanel.tsx';
 import { RecentProjectsPanel } from './RecentProjectsPanel.tsx';
+import { HomePanel } from './HomeFolderControls.tsx';
 
 registerExportStore(useProjectStore);
 
@@ -623,6 +624,12 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     );
                   })}
                 </div>
+
+                <HomePanel
+                  isDark={isDark}
+                  currentProjectId={currentProjectId}
+                  onOpened={() => setIsWorkspaceModalOpen(false)}
+                />
 
                 <RecentProjectsPanel
                   isDark={isDark}

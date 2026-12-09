@@ -115,3 +115,32 @@ export class FakeFileHandle {
     return this.permission;
   }
 }
+
+/** A folder on the user's disk behind a File System Access directory handle. */
+export class FakeDirectoryHandle {
+  readonly kind = 'directory';
+  readonly children = new Map<string, FakeFileHandle | FakeDirectoryHandle>();
+  permission: 'granted' | 'prompt' | 'denied' = 'granted';
+  grantOnRequest: 'granted' | 'denied' = 'granted';
+
+  constructor(readonly name: string) {}
+
+  add(child: FakeFileHandle | FakeDirectoryHandle) {
+    this.children.set(child.name, child);
+    return child;
+  }
+
+  async *values() {
+    if (this.permission !== 'granted') throw Object.assign(new Error('Permission denied'), { name: 'NotAllowedError' });
+    yield* this.children.values();
+  }
+
+  async queryPermission() {
+    return this.permission;
+  }
+
+  async requestPermission() {
+    this.permission = this.grantOnRequest;
+    return this.permission;
+  }
+}

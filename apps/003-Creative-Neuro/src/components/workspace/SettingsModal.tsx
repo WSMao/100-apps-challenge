@@ -7,6 +7,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { HomeFolderSetting } from './HomeFolderControls.tsx';
 import type { ThemeMode } from '../../types/index.ts';
 
 interface SettingsModalProps {
@@ -135,6 +136,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   </button>
                 </div>
               </div>
+
+              <HomeFolderSetting isDark={isDark} />
             </div>
           )}
 
