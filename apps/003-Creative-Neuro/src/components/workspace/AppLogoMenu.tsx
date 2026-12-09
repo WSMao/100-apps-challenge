@@ -600,7 +600,8 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                               Switch
                             </button>
                           )}
-                          {availableProjects.length > 1 && (
+                          {/* The open project can't be deleted here: switch to another one first (#124). */}
+                          {!isCurrent && (
                             <button
                               type="button"
                               onClick={() => void deleteProjectIfConfirmed(p.id)}

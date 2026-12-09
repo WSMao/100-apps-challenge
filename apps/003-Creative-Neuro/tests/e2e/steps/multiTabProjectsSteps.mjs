@@ -99,7 +99,11 @@ export async function runStep61MultiTabProjects(sendCdp, mainEvaluate, mainTarge
   await tabC.send('Page.navigate', { url: `${appFileUrl}?project=${encodeURIComponent(doomed)}` });
   await tabC.waitFor(`${READY} && ${projectId} === ${JSON.stringify(doomed)}`, 'tab C to open the project to delete');
   await tabB.activate();
-  await tabB.evaluate(`${STORE}.getState().deleteProject(${JSON.stringify(doomed)})`);
+  // The project open in a tab can't be deleted there (#124): tab B switches away first.
+  await tabB.evaluate(`${STORE}.getState().switchProject(${JSON.stringify(shared)})`);
+  await tabB.waitFor(`${READY} && ${projectId} === ${JSON.stringify(shared)}`, 'tab B to switch back');
+  const deleted = await tabB.evaluate(`${STORE}.getState().deleteProject(${JSON.stringify(doomed)})`);
+  assert(deleted === true, 'Tab B should delete the project it no longer has open');
   await tabC.activate();
   await tabC.waitFor(`${READY} && ${projectId} !== ${JSON.stringify(doomed)}`, 'tab C to leave the deleted project');
   assert(

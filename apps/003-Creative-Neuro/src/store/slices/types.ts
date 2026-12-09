@@ -412,6 +412,7 @@ export interface ProjectActions {
   createProject: (name?: string) => string;
   switchProject: (projectId: string) => Promise<boolean>;
   setProjectLocation: (location: ProjectLocation) => void;
+  /** Deletes a stored project; refuses (false) the project open in this tab. */
   deleteProject: (projectId: string) => Promise<boolean>;
   refreshAvailableProjects: () => Promise<void>;
 

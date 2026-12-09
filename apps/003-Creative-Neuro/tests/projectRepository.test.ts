@@ -159,6 +159,7 @@ describe('#134 project location in the store', () => {
   });
 
   it('refreshAvailableProjects and deleteProject go through storage', async () => {
+    const firstId = useProjectStore.getState().project.id;
     await saveProjectToDb(useProjectStore.getState(), db);
     const otherId = useProjectStore.getState().createProject('Other');
     await saveProjectToDb(useProjectStore.getState(), db);
@@ -166,6 +167,7 @@ describe('#134 project location in the store', () => {
     await useProjectStore.getState().refreshAvailableProjects();
     expect(useProjectStore.getState().availableProjects.map((p) => p.id)).toContain(otherId);
 
+    await useProjectStore.getState().switchProject(firstId); // the open project can't be deleted (#124)
     await useProjectStore.getState().deleteProject(otherId);
     expect(await db.projects.get(otherId)).toBeUndefined();
   });
