@@ -2433,6 +2433,7 @@ async function runE2EScenario() {
       sendCdp,
       async (expression) =>
         (await pageSend('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value,
+      pageTarget.targetId,
       appFileUrl,
       screenshotsDir
     );

@@ -1,6 +1,7 @@
 /**
- * E2E Step 61 (#135): one project per tab, `?project=<id>` URLs and the Web Lock hand-over.
- * Opens extra real Chrome tabs next to the main suite tab; the main tab is never closed.
+ * E2E Step 61 (#135, ADR-0008): the same project open and editable in several tabs. Switching tabs
+ * (real `Target.activateTarget`, which fires real focus/blur) saves the tab being left and reloads
+ * the tab being entered. A project deleted in one tab is reported in the other on focus.
  */
 
 import path from 'node:path';
@@ -41,72 +42,80 @@ async function openTab(sendCdp, url) {
     }
     throw new Error(`Timed out waiting for ${label}`);
   };
+  const activate = () => sendCdp('Target.activateTarget', { targetId });
   const close = () => sendCdp('Target.closeTarget', { targetId });
-  /** Reloads and waits for the *new* document (the old one can still answer right after Page.reload). */
-  const reload = async () => {
-    const before = await evaluate('performance.timeOrigin');
-    await send('Page.reload');
-    await waitFor(`performance.timeOrigin !== ${before}`, 'the reloaded document');
-  };
-  return { send, evaluate, waitFor, close, reload };
+  return { send, evaluate, waitFor, activate, close };
 }
 
 const READY = `(() => { const s = ${STORE}; const p = new URL(location.href).searchParams.get('project');
   return Boolean(s && p && s.getState().project.id === p); })()`;
-const BLOCKED = `Boolean(document.querySelector('[data-testid="project-open-elsewhere"]'))`;
 const projectId = `${STORE}.getState().project.id`;
 const addMarker = (label) => `${STORE}.getState().addNode({ type: 'shape', position: { x: 120, y: 120 }, data: { label: ${JSON.stringify(label)}, layoutMode: 'manual' } })`;
 const hasMarker = (label) => `Object.values(${STORE}.getState().nodes).some((n) => n.data?.label === ${JSON.stringify(label)})`;
+const toastText = `document.body.innerText`;
 
-export async function runStep61MultiTabProjects(sendCdp, mainEvaluate, appFileUrl, screenshotsDir) {
-  console.log('\n[E2E Step 61] Verifying one project per tab with Web Locks (#135)...');
+export async function runStep61MultiTabProjects(sendCdp, mainEvaluate, mainTargetId, appFileUrl, screenshotsDir) {
+  console.log('\n[E2E Step 61] Verifying one project editable in several tabs (#135, ADR-0008)...');
 
-  const mainProject = await mainEvaluate(`new URL(location.href).searchParams.get('project')`);
-  assert(mainProject, 'Main tab URL should carry ?project=<id> after start-up');
-  console.log(`  ✓ Main tab URL carries its project: ?project=${mainProject}`);
+  const shared = await mainEvaluate(`new URL(location.href).searchParams.get('project')`);
+  assert(shared, 'Main tab URL should carry ?project=<id> after start-up');
+  const sharedUrl = `${appFileUrl}?project=${encodeURIComponent(shared)}`;
 
-  // 61-A: a second tab without a parameter opens a different, unlocked project.
-  const tabB = await openTab(sendCdp, appFileUrl);
-  await tabB.waitFor(READY, 'tab B to open a project');
-  const projectB = await tabB.evaluate(projectId);
-  assert(projectB !== mainProject, 'Tab B must not open the project locked by the main tab', { projectB, mainProject });
-  console.log(`  ✓ Tab B opened a different project: ${projectB}`);
+  // 61-A: two more tabs open the same project, and both are editable (no blocking notice).
+  const tabB = await openTab(sendCdp, sharedUrl);
+  const tabC = await openTab(sendCdp, sharedUrl);
+  await tabB.waitFor(READY, 'tab B to open the shared project');
+  await tabC.waitFor(READY, 'tab C to open the shared project');
+  assert(
+    (await tabB.evaluate(projectId)) === shared && (await tabC.evaluate(projectId)) === shared,
+    'Both tabs should show the shared project'
+  );
+  console.log(`  ✓ Two more tabs opened the same project (${shared}) and both are editable`);
 
-  // 61-B: both tabs edit their own project; a reload returns each tab to its project with the edit.
-  await tabB.evaluate(addMarker('tab-B-marker'));
-  await sleep(900);
-  await tabB.reload();
-  await tabB.waitFor(READY, 'tab B to reopen after reload');
-  assert((await tabB.evaluate(projectId)) === projectB, 'Tab B should reopen its own project after reload');
-  assert(await tabB.evaluate(hasMarker('tab-B-marker')), 'Tab B edit should survive the reload');
-  console.log('  ✓ Tab B reload returns to its project with its edit');
+  // 61-B: edit in B, switch to C → C reloads and shows B's edit.
+  await tabB.activate();
+  await tabB.waitFor('document.hasFocus()', 'tab B to have focus');
+  await tabB.evaluate(addMarker('edited-in-tab-B'));
+  await tabC.activate();
+  await tabC.waitFor(hasMarker('edited-in-tab-B'), "tab C to show tab B's edit after switching", 5000);
+  console.log("  ✓ Switching B → C: C reloaded and shows B's edit");
 
-  // 61-C: a third tab pointed at tab B's project is blocked and does not show it.
-  const urlB = `${appFileUrl}?project=${encodeURIComponent(projectB)}`;
-  const tabC = await openTab(sendCdp, urlB);
-  await tabC.waitFor(BLOCKED, 'tab C to show the open-elsewhere notice');
-  const shownWhileBlocked = await tabC.evaluate(`${STORE} ? ${projectId} : null`);
-  assert(shownWhileBlocked !== projectB, 'Blocked tab must not load the locked project', { shownWhileBlocked });
-  await tabC.send('Page.captureScreenshot', { format: 'png' }).then((res) => {
-    const file = path.join(screenshotsDir, '61_project_open_elsewhere.png');
-    fs.writeFileSync(file, Buffer.from(res.result.data, 'base64'));
-    console.log(`  ✓ Captured blocked-tab screenshot: ${file}`);
-  });
+  // 61-C: edit in C, switch back to B → B shows C's edit (and still has its own).
+  await tabC.evaluate(addMarker('edited-in-tab-C'));
+  await tabB.activate();
+  await tabB.waitFor(hasMarker('edited-in-tab-C'), "tab B to show tab C's edit after switching back", 5000);
+  assert(await tabB.evaluate(hasMarker('edited-in-tab-B')), 'Tab B should keep its own edit');
+  const shot = await tabB.send('Page.captureScreenshot', { format: 'png' });
+  const file = path.join(screenshotsDir, '61_same_project_two_tabs.png');
+  fs.writeFileSync(file, Buffer.from(shot.result.data, 'base64'));
+  console.log(`  ✓ Switching C → B: B shows both edits (screenshot: ${file})`);
 
-  // 61-D: "switch to that tab" posts a focus request the owning tab receives.
-  await tabB.evaluate(`(() => { window.__focusRequests = 0; const bc = new BroadcastChannel('creative-neuro-tabs');
-    bc.onmessage = (e) => { if (e.data?.type === 'focus-project') window.__focusRequests += 1; }; return true; })()`);
-  await tabC.evaluate(`document.querySelector('[data-testid="project-open-elsewhere-switch"]').click()`);
-  await tabB.waitFor(`window.__focusRequests > 0`, 'tab B to receive the focus request', 3000);
-  console.log('  ✓ "切換到該分頁" sends a focus request to the owning tab');
+  // 61-D: a project deleted in one tab is reported in the other on focus.
+  const doomed = await tabB.evaluate(`(async () => {
+    const id = ${STORE}.getState().createProject('E2E doomed');
+    await new Promise((r) => setTimeout(r, 900)); // saved and adopted by the tab
+    return id;
+  })()`);
+  await tabC.send('Page.navigate', { url: `${appFileUrl}?project=${encodeURIComponent(doomed)}` });
+  await tabC.waitFor(`${READY} && ${projectId} === ${JSON.stringify(doomed)}`, 'tab C to open the project to delete');
+  await tabB.activate();
+  await tabB.evaluate(`${STORE}.getState().deleteProject(${JSON.stringify(doomed)})`);
+  await tabC.activate();
+  await tabC.waitFor(`${READY} && ${projectId} !== ${JSON.stringify(doomed)}`, 'tab C to leave the deleted project');
+  assert(
+    (await tabC.evaluate(toastText)).includes('這個專案已在其他分頁刪除'),
+    'Tab C should say the project was deleted in another tab'
+  );
+  console.log('  ✓ A project deleted in tab B is reported in tab C on focus, which opens another project');
 
-  // 61-E: closing the owning tab hands the project to the blocked tab, with the latest edit.
   await tabB.close();
-  await tabC.waitFor(`!${BLOCKED} && ${READY}`, 'tab C to take over after tab B closes');
-  assert((await tabC.evaluate(projectId)) === projectB, 'Tab C should now edit project B');
-  assert(await tabC.evaluate(hasMarker('tab-B-marker')), 'Tab C should load the latest saved copy of project B');
-  console.log('  ✓ Closing the owning tab hands the project to the waiting tab');
-
   await tabC.close();
+
+  // Back to the main tab: it catches up with the edits made elsewhere and resumes auto-save.
+  await sendCdp('Target.activateTarget', { targetId: mainTargetId });
+  const start = Date.now();
+  while (!(await mainEvaluate(hasMarker('edited-in-tab-C'))) && Date.now() - start < 5000) await sleep(100);
+  assert(await mainEvaluate(hasMarker('edited-in-tab-C')), 'Main tab should catch up on focus');
+  console.log('  ✓ Main tab caught up on focus');
   console.log('  ✓ Step 61 passed');
 }

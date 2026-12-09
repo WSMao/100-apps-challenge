@@ -29,7 +29,6 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
-import { unlessOpenElsewhere } from '../../workspace/projectTabs.ts';
 import type { ProjectSummary } from '../../types/index.ts';
 import {
   serializePageForClipboard,
@@ -690,11 +689,8 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
               duplicatePage(pid);
             }}
             onMoveToProject={(pid, targetProjId) => {
-              void unlessOpenElsewhere(
-                targetProjId,
-                '目標專案正在其他分頁開啟，請先關閉該分頁再移動',
-                () => movePageToProject(pid, targetProjId)
-              );
+              // A tab with the target open reloads it (and sees the page) when next focused.
+              void movePageToProject(pid, targetProjId);
             }}
             onDelete={(pid) => {
               if (!isSingleTotalPage) {
