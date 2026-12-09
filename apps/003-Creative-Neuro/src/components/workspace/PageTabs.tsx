@@ -689,6 +689,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
               duplicatePage(pid);
             }}
             onMoveToProject={(pid, targetProjId) => {
+              // A tab with the target open reloads it (and sees the page) when next focused.
               void movePageToProject(pid, targetProjId);
             }}
             onDelete={(pid) => {

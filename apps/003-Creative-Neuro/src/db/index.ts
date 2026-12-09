@@ -146,6 +146,26 @@ export interface ProjectRepository {
   delete(projectId: string): Promise<void>;
 }
 
+export type ProjectChange = { kind: 'saved' | 'deleted'; projectId: string };
+const changeListeners = new WeakMap<CreativeNeuroDB, Set<(change: ProjectChange) => void>>();
+
+/** Notifies `listener` after each project this tab saves to or deletes from `database`. */
+export function onProjectChange(
+  database: CreativeNeuroDB,
+  listener: (change: ProjectChange) => void
+): () => void {
+  let listeners = changeListeners.get(database);
+  if (!listeners) {
+    listeners = new Set();
+    changeListeners.set(database, listeners);
+  }
+  listeners.add(listener);
+  return () => listeners!.delete(listener);
+}
+
+const emitProjectChange = (database: CreativeNeuroDB, change: ProjectChange) =>
+  changeListeners.get(database)?.forEach((listener) => listener(change));
+
 export function createIndexedDbProjectRepository(
   database: CreativeNeuroDB = db
 ): ProjectRepository {
@@ -156,6 +176,7 @@ export function createIndexedDbProjectRepository(
     },
     async save(record) {
       await database.projects.put(record);
+      emitProjectChange(database, { kind: 'saved', projectId: record.id });
     },
     async list() {
       const all = await database.projects.toArray();
@@ -168,6 +189,7 @@ export function createIndexedDbProjectRepository(
     },
     async delete(projectId) {
       await database.projects.delete(projectId);
+      emitProjectChange(database, { kind: 'deleted', projectId });
     },
   };
 }
@@ -257,13 +279,9 @@ export async function saveProjectToDb(
   };
 
   try {
-    await database.transaction('rw', [database.projects, database.settings], async () => {
-      await repositoryFor(database).save(projectRecord);
-      await database.settings.put({
-        key: 'lastActiveProjectId',
-        value: projectRecord.id,
-      });
-    });
+    // Not one transaction: the project's change event must follow its commit (other tabs reload it).
+    await repositoryFor(database).save(projectRecord);
+    await database.settings.put({ key: 'lastActiveProjectId', value: projectRecord.id });
     return true;
   } catch (error) {
     console.error('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
@@ -373,6 +391,32 @@ export function setupAutoSave(
     activeAutoSaveSessions.delete(session);
     unsub();
   };
+}
+
+/**
+ * Records the store's current state as already saved, so the pending debounced save is skipped.
+ * Used after loading a project from storage: opening is not an edit and must not bump `updatedAt`.
+ */
+export function markAutoSaveSynced(
+  store: typeof useProjectStore = useProjectStore,
+  database: CreativeNeuroDB = db
+): void {
+  for (const session of activeAutoSaveSessions) {
+    if (session.store === store && session.database === database) {
+      session.lastSavedSignature = computeStateSignature(store.getState());
+    }
+  }
+}
+
+/** Whether an edit is waiting for its debounced save. */
+export function hasPendingAutoSave(
+  store: typeof useProjectStore = useProjectStore,
+  database: CreativeNeuroDB = db
+): boolean {
+  for (const session of activeAutoSaveSessions) {
+    if (session.store === store && session.database === database && session.timer) return true;
+  }
+  return false;
 }
 
 /**
@@ -574,94 +618,11 @@ export async function seedDatabase(
   return seedRecord;
 }
 
-export async function loadActiveProject(
-  store: typeof useProjectStore = useProjectStore,
-  database: CreativeNeuroDB = db
-): Promise<ProjectRecord | null> {
-  try {
-    const lastActiveSetting = await database.settings.get('lastActiveProjectId');
-    const projectId = lastActiveSetting?.value as string | undefined;
-
-    const repo = repositoryFor(database);
-    let record = projectId ? await repo.load(projectId) : null;
-
-    if (!record) {
-      for (const summary of await repo.list()) {
-        record = await repo.load(summary.id);
-        if (record) break;
-      }
-    }
-
-    if (!record) {
-      console.warn('[CreativeNeuroDB] No valid project record found. Falling back to seed database.');
-      record = await seedDatabase(database);
-    }
-
-    if (record) {
-      store.getState().setProject(
-        record,
-        record.pages,
-        record.nodes,
-        record.edges,
-        record.boards
-      );
-      return record;
-    }
-
-    return null;
-  } catch (error) {
-    console.warn('[CreativeNeuroDB] Error in loadActiveProject, recovering with in-memory seed:', error);
-    const fallbackSeed = createSeedProject();
-    const seedRecord: ProjectRecord = {
-      ...fallbackSeed.project,
-      boards: fallbackSeed.boards,
-      pages: fallbackSeed.pages,
-      nodes: fallbackSeed.nodes,
-      edges: fallbackSeed.edges,
-    };
-    store.getState().setProject(
-      seedRecord,
-      seedRecord.pages,
-      seedRecord.nodes,
-      seedRecord.edges,
-      seedRecord.boards
-    );
-    return seedRecord;
-  }
-}
-
-export async function initializeDatabase(
-  store: typeof useProjectStore = useProjectStore,
-  database: CreativeNeuroDB = db
-): Promise<ProjectRecord | null> {
-  try {
-    const projectCount = (await repositoryFor(database).list()).length;
-
-    if (projectCount === 0) {
-      console.log('[CreativeNeuroDB] First launch detected. Seeding interactive demo project...');
-      await seedDatabase(database);
-    }
-
-    const loadedProject = await loadActiveProject(store, database);
-
-    // Initialize 500ms auto-save listener
-    setupAutoSave(store, database, 500);
-
-    return loadedProject;
-  } catch (error) {
-    console.warn(
-      '[CreativeNeuroDB] IndexedDB access restricted or error thrown. Operating with in-memory seed.',
-      error
-    );
-    const fallbackSeed = createSeedProject();
-    store.getState().setProject(
-      fallbackSeed.project,
-      fallbackSeed.pages,
-      fallbackSeed.nodes,
-      fallbackSeed.edges,
-      fallbackSeed.boards
-    );
-    return null;
+/** Seeds the demo project on first launch (empty database). */
+export async function ensureSeeded(database: CreativeNeuroDB = db): Promise<void> {
+  if ((await repositoryFor(database).list()).length === 0) {
+    console.log('[CreativeNeuroDB] First launch detected. Seeding interactive demo project...');
+    await seedDatabase(database);
   }
 }
 
