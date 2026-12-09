@@ -220,47 +220,50 @@ export interface AutoSaveSession {
   timer: ReturnType<typeof setTimeout> | null;
   /** State captured by the pending debounce timer (null when nothing is pending). */
   pendingState: ReturnType<typeof useProjectStore.getState> | null;
-  lastSavedSignature: string | null;
+  /** The document as last written by this session (null before the first write). */
+  lastSaved: DocumentRefs | null;
   unsubscribe: () => void;
 }
 
 const activeAutoSaveSessions = new Set<AutoSaveSession>();
 
+type StoreSnapshot = ReturnType<typeof useProjectStore.getState>;
+
+/** The parts of the store that make up the saved document (everything else is UI state). */
+export interface DocumentRefs {
+  project: StoreSnapshot['project'];
+  boards: StoreSnapshot['boards'];
+  pages: StoreSnapshot['pages'];
+  nodes: StoreSnapshot['nodes'];
+  edges: StoreSnapshot['edges'];
+  activePageId: StoreSnapshot['activePageId'];
+  projectLocation: StoreSnapshot['projectLocation'];
+}
+
+export const documentRefsOf = (state: StoreSnapshot): DocumentRefs => ({
+  project: state.project,
+  boards: state.boards,
+  pages: state.pages,
+  nodes: state.nodes,
+  edges: state.edges,
+  activePageId: state.activePageId,
+  projectLocation: state.projectLocation,
+});
+
 /**
- * Computes a fast state signature to detect meaningful persistence changes.
- * Inspects project metadata, active page, viewport coordinates, element counts,
- * and active node positions.
+ * Whether two states hold the same document. Immer gives every edited part a new reference, so this
+ * catches any edit without relying on actions to bump `project.updatedAt` (#126).
  */
-export function computeStateSignature(state: ReturnType<typeof useProjectStore.getState>): string {
-  const activePage = state.pages[state.activePageId];
-  const vp = activePage?.viewport;
-  const vpKey = vp ? `${vp.x.toFixed(2)},${vp.y.toFixed(2)},${vp.zoom.toFixed(2)}` : 'none';
-
-  let nodePosSummary = '';
-  if (activePage && activePage.nodeIds) {
-    const sample = activePage.nodeIds.slice(0, 50);
-    nodePosSummary = sample
-      .map((id) => {
-        const n = state.nodes[id];
-        return n ? `${id}:${n.position.x.toFixed(1)},${n.position.y.toFixed(1)}` : '';
-      })
-      .join('|');
-  }
-
-  const location = state.projectLocation;
-  const locationKey = location?.kind === 'file' ? `file:${location.fileName}` : 'draft';
-
-  return [
-    state.project.id,
-    state.project.updatedAt,
-    locationKey,
-    state.activePageId,
-    vpKey,
-    Object.keys(state.pages).length,
-    Object.keys(state.nodes).length,
-    Object.keys(state.edges).length,
-    nodePosSummary,
-  ].join(':');
+export function sameDocument(a: DocumentRefs, b: DocumentRefs): boolean {
+  return (
+    a.project === b.project &&
+    a.boards === b.boards &&
+    a.pages === b.pages &&
+    a.nodes === b.nodes &&
+    a.edges === b.edges &&
+    a.activePageId === b.activePageId &&
+    a.projectLocation === b.projectLocation
+  );
 }
 
 /** Writes the project and marks it last-active. Resolves to false when the write failed. */
@@ -309,7 +312,7 @@ function scheduleSave(session: AutoSaveSession, state: StoreState): void {
 }
 
 /**
- * Writes `state` immediately. The signature is recorded only after a successful write; a failed
+ * Writes `state` immediately. It is recorded as saved only after a successful write; a failed
  * write of the current project is re-scheduled so the next flush or debounce retries it.
  */
 async function writeSessionNow(
@@ -317,12 +320,13 @@ async function writeSessionNow(
   state: StoreState,
   { skipIfUnchanged = false }: { skipIfUnchanged?: boolean } = {}
 ): Promise<void> {
-  const signature = computeStateSignature(state);
-  if (skipIfUnchanged && signature === session.lastSavedSignature) return;
+  if (skipIfUnchanged && session.lastSaved && sameDocument(documentRefsOf(state), session.lastSaved)) {
+    return;
+  }
 
   const saved = await saveProjectToDb(state, session.database);
   if (saved) {
-    session.lastSavedSignature = signature;
+    session.lastSaved = documentRefsOf(state);
     return;
   }
   const current = session.store.getState();
@@ -355,24 +359,14 @@ export function setupAutoSave(
     debounceMs,
     timer: null,
     pendingState: null,
-    lastSavedSignature: null,
+    lastSaved: null,
     unsubscribe: () => {},
   };
   activeAutoSaveSessions.add(session);
 
   const unsub = store.subscribe((currentState, previousState) => {
-    // Skip if persistent entity references are identical
-    if (
-      currentState.project === previousState.project &&
-      currentState.boards === previousState.boards &&
-      currentState.pages === previousState.pages &&
-      currentState.nodes === previousState.nodes &&
-      currentState.edges === previousState.edges &&
-      currentState.activePageId === previousState.activePageId &&
-      currentState.projectLocation === previousState.projectLocation
-    ) {
-      return;
-    }
+    // UI-only changes (selection, hover, tool mode) leave the document untouched.
+    if (sameDocument(documentRefsOf(currentState), documentRefsOf(previousState))) return;
 
     // Switching or creating a project replaces the whole store, so a pending save belongs to the
     // project being left: write it now instead of dropping it (#123).
