@@ -24,7 +24,6 @@ import {
   useTemporal,
 } from '../../store/projectStore.ts';
 import { resetDatabaseToSeed } from '../../db/index.ts';
-import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { registerExportStore } from '../../utils/exportUtils.ts';
 import { ExportModal } from './ExportModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
@@ -71,9 +70,6 @@ export const Header: React.FC<HeaderProps> = ({
   const handleResetDemo = async () => {
     try {
       await resetDatabaseToSeed();
-      // This tab now shows the seed project: move its lock and URL there too (#135).
-      const tabs = await getProjectTabs();
-      await tabs.openProject(useProjectStore.getState().project.id);
     } catch {
       resetToSeed();
     }

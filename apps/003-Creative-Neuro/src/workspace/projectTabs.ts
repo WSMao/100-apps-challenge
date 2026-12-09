@@ -89,6 +89,8 @@ export function createProjectTabs(
   let owned: { projectId: string; release: () => void } | null = null;
   let waiting: AbortController | null = null;
   let stopAutoSave: (() => void) | null = null;
+  /** True while this controller itself replaces the store's project. */
+  let replacing = false;
 
   const setStatus = (next: ProjectTabStatus) => {
     status = next;
@@ -126,8 +128,19 @@ export function createProjectTabs(
     setStatus({ kind: 'editing', projectId });
   };
 
+  const replaceStoreProject = (change: () => void) => {
+    replacing = true;
+    try {
+      change();
+    } finally {
+      replacing = false;
+    }
+  };
+
   const showRecord = (record: ProjectRecord) => {
-    store.getState().setProject(record, record.pages, record.nodes, record.edges, record.boards);
+    replaceStoreProject(() =>
+      store.getState().setProject(record, record.pages, record.nodes, record.edges, record.boards)
+    );
   };
 
   const openOwned = (record: ProjectRecord, release: () => void): OpenProjectResult => {
@@ -145,7 +158,10 @@ export function createProjectTabs(
 
   const createProject = async (name: string): Promise<string> => {
     cancelWaiting();
-    const projectId = store.getState().createProject(name);
+    let projectId = '';
+    replaceStoreProject(() => {
+      projectId = store.getState().createProject(name);
+    });
     const release = await acquire(projectId);
     own(projectId, release ?? (() => {}));
     return projectId;
@@ -183,6 +199,27 @@ export function createProjectTabs(
       throw error;
     }
   };
+
+  // A project loaded into the store some other way (Import, reset to demo) belongs to this tab now:
+  // move the lock and the URL with it so a reload reopens what the tab shows.
+  const adoptStoreProject = async (projectId: string) => {
+    const release = await acquire(projectId);
+    if (store.getState().project.id !== projectId) {
+      release?.();
+      return;
+    }
+    if (!release) {
+      console.warn(`[ProjectTabs] "${projectId}" is also open in another tab.`);
+    }
+    own(projectId, release ?? (() => {}));
+  };
+
+  const unsubscribeStore = store.subscribe((current, previous) => {
+    if (replacing || status.kind !== 'editing') return;
+    const projectId = current.project.id;
+    if (projectId === previous.project.id || projectId === owned?.projectId) return;
+    void adoptStoreProject(projectId);
+  });
 
   env.channel.onMessage((data) => {
     const message = data as { type?: string; projectId?: string } | null;
@@ -229,6 +266,7 @@ export function createProjectTabs(
     },
 
     dispose() {
+      unsubscribeStore();
       cancelWaiting();
       stopAutoSave?.();
       stopAutoSave = null;
