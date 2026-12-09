@@ -2475,6 +2475,7 @@ async function runE2EScenario() {
       async (expression) =>
         (await pageSend('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value,
       pageTarget.targetId,
+      sessionId,
       appFileUrl,
       screenshotsDir
     );

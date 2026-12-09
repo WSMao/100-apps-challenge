@@ -243,6 +243,20 @@ describe('#135 projects in browser tabs', () => {
     expect((await repo().load(projectA))?.pages[pageId]).toBeDefined();
   });
 
+  it('#157 a background tab with a pending change does not overwrite a save another tab announced', async () => {
+    url.searchParams.set('project', projectA);
+    const tabs = makeTabs();
+    await tabs.openInitialProject();
+    setFocus(false);
+    useProjectStore.getState().addPage('background change (e.g. a resize)'); // pending, not focused
+
+    hub.deliverFromOtherTab({ type: 'project-saving', projectId: projectA });
+    const pageId = await otherTabSaves(projectA, 'saved by the focused tab');
+    await wait(650); // the background tab's debounce would have fired by now
+
+    expect((await repo().load(projectA))?.pages[pageId]).toBeDefined();
+  });
+
   it('waits for a save the other tab announced before reloading on focus', async () => {
     url.searchParams.set('project', projectA);
     const tabs = makeTabs();

@@ -54,9 +54,12 @@ const addMarker = (label) => `${STORE}.getState().addNode({ type: 'shape', posit
 const hasMarker = (label) => `Object.values(${STORE}.getState().nodes).some((n) => n.data?.label === ${JSON.stringify(label)})`;
 const toastText = `document.body.innerText`;
 
-export async function runStep61MultiTabProjects(sendCdp, mainEvaluate, mainTargetId, appFileUrl, screenshotsDir) {
+export async function runStep61MultiTabProjects(sendCdp, mainEvaluate, mainTargetId, mainSessionId, appFileUrl, screenshotsDir) {
   console.log('\n[E2E Step 61] Verifying one project editable in several tabs (#135, ADR-0008)...');
 
+  // Only one tab can be focused in a real browser; make sure no earlier step left the main tab's
+  // focus emulated (#157).
+  await sendCdp('Emulation.setFocusEmulationEnabled', { enabled: false }, mainSessionId);
   const shared = await mainEvaluate(`new URL(location.href).searchParams.get('project')`);
   assert(shared, 'Main tab URL should carry ?project=<id> after start-up');
   const sharedUrl = `${appFileUrl}?project=${encodeURIComponent(shared)}`;

@@ -225,6 +225,9 @@ export function createProjectTabs(
     if (!owned || message?.projectId !== owned.projectId) return;
     if (message.type === 'project-saving') {
       elsewhere.saving = true;
+      // A background tab's pending change (e.g. a resize) must not land after the newer save the
+      // other tab is writing (#157). The focused tab keeps saving: its edits are the newest.
+      if (!env.hasFocus()) pauseAutoSave();
       return;
     }
     if (message.type === 'project-saved' || message.type === 'project-deleted') {
@@ -344,9 +347,12 @@ export function createBrowserProjectTabsEnv(): ProjectTabsEnv {
     getUrl: () => new URL(window.location.href),
     replaceUrl: (url) => window.history.replaceState(window.history.state, '', url),
     hasFocus: () => document.hasFocus(),
+    // Switching tabs fires visibilitychange everywhere; focus/blur also covers windows side by side.
+    // Repeats are harmless: reloading needs a change elsewhere, saving needs a pending edit.
     onFocusChange: (listener) => {
       window.addEventListener('focus', () => listener(true));
       window.addEventListener('blur', () => listener(false));
+      document.addEventListener('visibilitychange', () => listener(document.visibilityState === 'visible'));
     },
     notify,
   };
