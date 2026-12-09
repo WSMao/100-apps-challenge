@@ -33,6 +33,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/store.test.ts',
+      'tests/projectFiles.test.ts',
       'tests/adversarial_store.test.ts',
       'tests/adversarialPersistence.test.ts',
       'tests/pageHideFlush.test.ts',

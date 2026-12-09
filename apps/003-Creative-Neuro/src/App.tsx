@@ -13,6 +13,11 @@ import type { ShapeType } from './types/index.ts';
 import { ensureSeeded } from './db/index.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { ProjectTabGate } from './components/workspace/ProjectTabGate.tsx';
+import { getProjectFiles } from './workspace/projectFiles.ts';
+import {
+  ProjectFileShortcuts,
+  ProjectFileStatusBanner,
+} from './components/workspace/ProjectFileControls.tsx';
 import { useProjectStore } from './store/projectStore.ts';
 import { Canvas } from './components/canvas/Canvas.tsx';
 import { Header } from './components/workspace/Header.tsx';
@@ -121,6 +126,8 @@ export default function App() {
       try {
         await ensureSeeded();
         const tabs = await getProjectTabs();
+        // Start writing file projects back before the first edit can happen (#136).
+        await getProjectFiles();
         await tabs.openInitialProject();
       } catch (error) {
         console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);
@@ -146,6 +153,8 @@ export default function App() {
       data-db-ready={dbInitialized ? 'true' : 'false'}
     >
       <ProjectTabGate />
+      <ProjectFileShortcuts />
+      <ProjectFileStatusBanner />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />
