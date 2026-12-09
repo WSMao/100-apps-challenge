@@ -16,7 +16,7 @@ import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts'
 import { getProjectFiles } from './workspace/projectFiles.ts';
 import {
   ProjectFileShortcuts,
-  ProjectFileStatusBanner,
+  SaveNotices,
 } from './components/workspace/ProjectFileControls.tsx';
 import { useProjectStore } from './store/projectStore.ts';
 import { Canvas } from './components/canvas/Canvas.tsx';
@@ -162,7 +162,7 @@ export default function App() {
       data-db-ready={projectReady ? 'true' : 'false'}
     >
       <ProjectFileShortcuts />
-      <ProjectFileStatusBanner />
+      <SaveNotices />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />

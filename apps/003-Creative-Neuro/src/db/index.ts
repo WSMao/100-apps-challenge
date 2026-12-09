@@ -13,6 +13,7 @@
 
 import Dexie, { type Table } from 'dexie';
 import { requestPersistentStorageOnce } from './persistentStorage.ts';
+import { reportSaveOutcome } from './storageHealth.ts';
 import type {
   Project,
   Board,
@@ -98,6 +99,8 @@ export class CreativeNeuroDB extends Dexie {
   projects!: Table<ProjectRecord, string>;
   settings!: Table<SettingRecord, string>;
   assets!: Table<AssetRecord, string>;
+  /** False when the browser offers no IndexedDB: data lives in memory and is lost on close. */
+  readonly persistent: boolean = hasNativeIndexedDB();
 
   constructor() {
     super('CreativeNeuroDB');
@@ -287,13 +290,16 @@ export async function saveProjectToDb(
     // Not one transaction: the project's change event must follow its commit (other tabs reload it).
     await repositoryFor(database).save(projectRecord);
     await database.settings.put({ key: 'lastActiveProjectId', value: projectRecord.id });
-    
+    reportSaveOutcome(null);
+
     // Something worth keeping exists now: ask the browser not to evict it (#132).
     void requestPersistentStorageOnce();
-    
+
     return true;
   } catch (error) {
-    console.error('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
+    // Shown to the user as a notice (#127); a warning here keeps the details for debugging.
+    console.warn('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
+    reportSaveOutcome(error);
     return false;
   }
 }
