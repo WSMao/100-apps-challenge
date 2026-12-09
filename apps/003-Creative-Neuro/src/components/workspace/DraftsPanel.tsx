@@ -9,7 +9,7 @@ import { db } from '../../db/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { listDrafts, type DraftSummary } from '../../workspace/drafts.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
-import { confirmIfOpenElsewhere } from '../../workspace/projectTabs.ts';
+import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
 
 interface DraftsPanelProps {
   isDark: boolean;
@@ -24,7 +24,12 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
   const deleteProject = useProjectStore((s) => s.deleteProject);
 
   const refresh = useCallback(() => {
-    void listDrafts(db).then(setDrafts);
+    void (async () => {
+      const tabs = await getProjectTabs();
+      const isOpen = async (projectId: string) =>
+        projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId));
+      setDrafts(await listDrafts(db, { isOpen }));
+    })();
   }, []);
   useEffect(refresh, [refresh, currentProjectId]);
 
@@ -49,7 +54,7 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
         <h4 id="drafts-panel-title" className="text-sm font-semibold">
           草稿
         </h4>
-        <span className={`text-xs ${muted}`}>尚未存成檔案的專案，最後編輯 7 天後自動刪除</span>
+        <span className={`text-xs ${muted}`}>尚未存成檔案的專案，關閉 7 天後自動刪除</span>
       </div>
 
       {drafts.length === 0 ? (
@@ -70,10 +75,10 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
                     )}
                   </div>
                   <div
-                    className={`text-xs mt-0.5 ${d.daysLeft <= 1 ? 'text-rose-400' : muted}`}
+                    className={`text-xs mt-0.5 ${!d.open && d.daysLeft <= 1 ? 'text-rose-400' : muted}`}
                     data-testid={`draft-countdown-${d.id}`}
                   >
-                    {countdownLabel(d.daysLeft)}
+                    {d.open ? '開啟中' : countdownLabel(d.daysLeft)}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

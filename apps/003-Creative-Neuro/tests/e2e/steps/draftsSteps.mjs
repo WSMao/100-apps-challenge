@@ -104,6 +104,13 @@ export async function runStep63Drafts(sendCdp, pageSend, appFileUrl, screenshots
   assert(countdown === '7 天後刪除', 'A fresh draft should show 7 days left', countdown);
   console.log(`  ✓ Draft area shows the countdown ("${countdown}")`);
 
+  // The draft that was open in the holder tab counts down from when that tab closed, not from its
+  // last edit nine days ago.
+  await waitFor(pageSend, `Boolean(document.querySelector('[data-testid="draft-countdown-e2e-draft-expired-open"]'))`, 'the closed draft');
+  const afterClose = await evaluate(pageSend, `document.querySelector('[data-testid="draft-countdown-e2e-draft-expired-open"]').textContent`);
+  assert(afterClose === '7 天後刪除', 'A draft closed just now should count down from its close', afterClose);
+  console.log('  ✓ A draft left open for days counts down from when its tab closed');
+
   await sleep(200);
   const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
   const file = path.join(screenshotsDir, '63_draft_area.png');

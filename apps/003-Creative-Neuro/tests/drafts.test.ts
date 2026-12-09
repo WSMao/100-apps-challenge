@@ -4,7 +4,7 @@
  * they are open in some tab.
  */
 
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   db,
@@ -20,6 +20,7 @@ import {
   listDrafts,
   purgeExpiredDrafts,
   startDraftExpiry,
+  trackOpenProject,
   DRAFT_RETENTION_DAYS,
 } from '../src/workspace/drafts.ts';
 import { importProjectFromJson } from '../src/utils/exportUtils.ts';
@@ -65,7 +66,7 @@ describe('#139 draft listing and expiry', () => {
     await repo.save(draft('untouched-for-months', 90));
 
     expect(await purgeExpiredDrafts(db, { now: NOW, isOpen: async () => false })).toEqual([]);
-    const [entry] = await listDrafts(db, NOW);
+    const [entry] = await listDrafts(db, { now: NOW });
     expect(entry.daysLeft).toBe(DRAFT_RETENTION_DAYS);
 
     const eightDaysLater = NOW + 8 * DAY;
@@ -81,7 +82,7 @@ describe('#139 draft listing and expiry', () => {
     await repo.save(draft('last-day', 6.9));
     await repo.save(record('saved', 'Saved', NOW - 3 * DAY, { kind: 'file', fileName: 'saved.neuro.json' }));
 
-    const drafts = await listDrafts(db, NOW);
+    const drafts = await listDrafts(db, { now: NOW });
     expect(drafts.map((d) => d.id)).toEqual(['last-day', 'older', 'fresh']);
     expect(drafts.map((d) => d.daysLeft)).toEqual([1, 5, DRAFT_RETENTION_DAYS]);
     expect(drafts[0].expiresAt).toBe(NOW - 6.9 * DAY + DRAFT_RETENTION_DAYS * DAY);
@@ -228,3 +229,68 @@ describe('#139 saving a draft from the draft area', () => {
     expect(hub.sent).toContainEqual({ type: 'project-saved', projectId: 'elsewhere' });
   });
 });
+
+describe('#139 (PR feedback) countdown starts when a draft is closed', () => {
+  const MINUTE = 60 * 1000;
+
+  beforeEach(async () => {
+    await db.projects.clear();
+    await db.settings.clear();
+    await startDraftExpiry(db, NOW - 60 * DAY);
+    useProjectStore.getState().resetToSeed();
+  });
+
+  afterEach(() => vi.useRealTimers());
+
+  it('lists drafts open in some tab as open (no countdown) and never purges them', async () => {
+    await repositoryFor(db).save(draft('open-now', 30));
+    await repositoryFor(db).save(draft('closed', 2));
+    const isOpen = async (id: string) => id === 'open-now';
+
+    const drafts = await listDrafts(db, { now: NOW, isOpen });
+    expect(drafts.map((d) => [d.id, d.open])).toEqual([
+      ['open-now', true],
+      ['closed', false],
+    ]);
+    expect(await purgeExpiredDrafts(db, { now: NOW, isOpen })).toEqual([]);
+  });
+
+  it('a draft that stayed open without edits counts down from when it was closed', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW - 20 * DAY);
+    const draftId = useProjectStore.getState().createProject('Read for weeks, never saved');
+    await repositoryFor(db).save({ ...(await importRecordFromStore()), updatedAt: NOW - 20 * DAY });
+
+    const tracker = trackOpenProject(useProjectStore, db, { intervalMs: 10 * MINUTE });
+    await vi.advanceTimersByTimeAsync(19 * DAY); // open the whole time, no edits
+    tracker.dispose(); // e.g. the browser crashed: the last record is at most 10 minutes old
+
+    const [entry] = await listDrafts(db, { now: NOW });
+    expect(entry.id).toBe(draftId);
+    expect(entry.daysLeft).toBe(DRAFT_RETENTION_DAYS - 1);
+    expect(await purgeExpiredDrafts(db, { now: NOW, isOpen: async () => false })).toEqual([]);
+  });
+
+  it('records the moment a draft is left (switching project or closing the page)', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW - 3 * DAY);
+    const first = useProjectStore.getState().createProject('First');
+    await repositoryFor(db).save({ ...(await importRecordFromStore()), updatedAt: NOW - 30 * DAY });
+    const tracker = trackOpenProject(useProjectStore, db, { intervalMs: 10 * MINUTE });
+
+    await vi.advanceTimersByTimeAsync(3 * MINUTE);
+    useProjectStore.getState().createProject('Second'); // leaves "First" at NOW - 3 days + 3 min
+    await vi.advanceTimersByTimeAsync(0);
+    await tracker.recordNow(); // page hide on "Second"
+    tracker.dispose();
+
+    const entry = (await listDrafts(db, { now: NOW })).find((d) => d.id === first)!;
+    expect(entry.expiresAt).toBe(NOW - 3 * DAY + 3 * MINUTE + DRAFT_RETENTION_DAYS * DAY);
+  });
+});
+
+/** The store's current project as a stored record. */
+async function importRecordFromStore(): Promise<ProjectRecord> {
+  const s = useProjectStore.getState();
+  return { ...s.project, boards: s.boards, pages: s.pages, nodes: s.nodes, edges: s.edges, location: { kind: 'draft' } };
+}
