@@ -27,6 +27,7 @@ import type {
   ThemeMode,
   SpawnDirection,
   ProjectSummary,
+  ProjectLocation,
   FlowDirection,
   EdgeRoutingType,
   DiagramFloatingLayout,
@@ -91,6 +92,7 @@ export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
   pages: Record<string, Page>;
   nodes: Record<string, NeuroNode>;
   edges: Record<string, NeuroEdge>;
+  location?: ProjectLocation;
 }
 
 export interface ProjectState {
@@ -101,6 +103,9 @@ export interface ProjectState {
   nodes: Record<string, NeuroNode>;
   edges: Record<string, NeuroEdge>;
   activePageId: string;
+
+  // --- Persistent, NOT tracked by Zundo (undo must never revert it) ---
+  projectLocation: ProjectLocation;
 
   // --- Ephemeral UI State (Excluded from Zundo) ---
   toolMode: ToolMode;
@@ -406,6 +411,7 @@ export interface ProjectActions {
   // Project Management Actions (PM-01, PM-02)
   createProject: (name?: string) => string;
   switchProject: (projectId: string) => Promise<boolean>;
+  setProjectLocation: (location: ProjectLocation) => void;
   deleteProject: (projectId: string) => Promise<boolean>;
   refreshAvailableProjects: () => Promise<void>;
 

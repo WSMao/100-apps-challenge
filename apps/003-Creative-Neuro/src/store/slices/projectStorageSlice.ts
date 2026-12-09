@@ -11,7 +11,9 @@ import type {
   NeuroNode,
   NeuroEdge,
   ProjectSummary,
+  ProjectLocation,
 } from '../../types/index.ts';
+import { normalizeProjectLocation } from '../../types/index.ts';
 import { createSeedProject } from '../seedData.ts';
 import type { StoreSet, StoreGet, ProjectRecord } from './types.ts';
 
@@ -164,6 +166,10 @@ export const createProjectStorageSlice = (
         state.activePageId = state.project.activePageId;
       }
 
+      state.projectLocation = normalizeProjectLocation(
+        (projectOrRecord as Partial<ProjectRecord>).location
+      );
+
       // Sanitize text nodes to guarantee transparent background and border
       for (const node of Object.values(state.nodes)) {
         if (node && node.type === 'text') {
@@ -253,6 +259,7 @@ export const createProjectStorageSlice = (
       s.pages = { [pageId]: newPage };
       s.nodes = {};
       s.edges = {};
+      s.projectLocation = { kind: 'draft' };
       s.activePageId = pageId;
       s.selectedNodeIds = [];
       s.selectedEdgeIds = [];
@@ -281,10 +288,16 @@ export const createProjectStorageSlice = (
     return id;
   },
 
+  setProjectLocation: (location: ProjectLocation) => {
+    set((s) => {
+      s.projectLocation = normalizeProjectLocation(location);
+    });
+  },
+
   switchProject: async (projectId: string): Promise<boolean> => {
     try {
       const dbMod = await import('../../db/index.ts');
-      const rec = await dbMod.db.projects.get(projectId);
+      const rec = await dbMod.projectRepository.load(projectId);
       if (rec) {
         get().setProject(rec, rec.pages, rec.nodes, rec.edges, rec.boards);
         return true;
@@ -307,7 +320,7 @@ export const createProjectStorageSlice = (
     });
     try {
       const dbMod = await import('../../db/index.ts');
-      await dbMod.db.projects.delete(projectId);
+      await dbMod.projectRepository.delete(projectId);
       return true;
     } catch {
       return true;
@@ -317,14 +330,8 @@ export const createProjectStorageSlice = (
   refreshAvailableProjects: async (): Promise<void> => {
     try {
       const dbMod = await import('../../db/index.ts');
-      const allProjects = await dbMod.db.projects.toArray();
-      if (allProjects.length > 0) {
-        const summaries: ProjectSummary[] = allProjects.map((p) => ({
-          id: p.id,
-          name: p.name,
-          updatedAt: p.updatedAt,
-          pageCount: p.pageIds?.length || Object.keys(p.pages || {}).length,
-        }));
+      const summaries: ProjectSummary[] = await dbMod.projectRepository.list();
+      if (summaries.length > 0) {
         set({ availableProjects: summaries });
       }
     } catch {

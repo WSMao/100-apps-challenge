@@ -18,7 +18,10 @@ import type {
   Page,
   NeuroNode,
   NeuroEdge,
+  ProjectLocation,
+  ProjectSummary,
 } from '../types/index.ts';
+import { normalizeProjectLocation } from '../types/index.ts';
 import { useProjectStore } from '../store/projectStore.ts';
 import {
   SEED_PROJECT,
@@ -34,6 +37,8 @@ export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
   pages: Record<string, Page>;
   nodes: Record<string, NeuroNode>;
   edges: Record<string, NeuroEdge>;
+  /** Absent on records saved before #134; read as a draft. Not indexed, so no schema bump. */
+  location?: ProjectLocation;
 }
 
 export interface SettingRecord {
@@ -131,6 +136,50 @@ export class CreativeNeuroDB extends Dexie {
 export const db = new CreativeNeuroDB();
 
 // ============================================================================
+// 2b. Project Repository (#134)
+// ============================================================================
+
+/**
+ * Storage backend for whole projects. IndexedDB is the only implementation today;
+ * local files (#136) and a future cloud backend plug in behind the same interface.
+ */
+export interface ProjectRepository {
+  /** Returns the sanitized record, or null when missing or unrecoverably corrupted. */
+  load(projectId: string): Promise<ProjectRecord | null>;
+  save(record: ProjectRecord): Promise<void>;
+  list(): Promise<ProjectSummary[]>;
+  delete(projectId: string): Promise<void>;
+}
+
+export function createIndexedDbProjectRepository(
+  database: CreativeNeuroDB = db
+): ProjectRepository {
+  return {
+    async load(projectId) {
+      const raw = await database.projects.get(projectId);
+      return raw ? validateAndSanitizeProjectRecord(raw) : null;
+    },
+    async save(record) {
+      await database.projects.put(record);
+    },
+    async list() {
+      const all = await database.projects.toArray();
+      return all.map((p) => ({
+        id: p.id,
+        name: p.name,
+        updatedAt: p.updatedAt,
+        pageCount: p.pageIds?.length || Object.keys(p.pages || {}).length,
+      }));
+    },
+    async delete(projectId) {
+      await database.projects.delete(projectId);
+    },
+  };
+}
+
+export const projectRepository: ProjectRepository = createIndexedDbProjectRepository(db);
+
+// ============================================================================
 // 3. Auto-Save Session Management & State Serialization
 // ============================================================================
 
@@ -188,12 +237,13 @@ export async function saveProjectToDb(
     pages: state.pages,
     nodes: state.nodes,
     edges: state.edges,
+    location: state.projectLocation,
     updatedAt: Date.now(),
   };
 
   try {
     await database.transaction('rw', [database.projects, database.settings], async () => {
-      await database.projects.put(projectRecord);
+      await createIndexedDbProjectRepository(database).save(projectRecord);
       await database.settings.put({
         key: 'lastActiveProjectId',
         value: projectRecord.id,
@@ -413,6 +463,7 @@ export function validateAndSanitizeProjectRecord(record: unknown): ProjectRecord
     pages: sanitizedPages,
     nodes: sanitizedNodes,
     edges: sanitizedEdges,
+    location: normalizeProjectLocation(r.location),
     createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
     updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
   };
@@ -449,12 +500,9 @@ export async function loadActiveProject(
     const lastActiveSetting = await database.settings.get('lastActiveProjectId');
     const projectId = lastActiveSetting?.value as string | undefined;
 
-    let rawRecord: ProjectRecord | undefined;
-    if (projectId) {
-      rawRecord = await database.projects.get(projectId);
-    }
-
-    let record = rawRecord ? validateAndSanitizeProjectRecord(rawRecord) : null;
+    let record = projectId
+      ? await createIndexedDbProjectRepository(database).load(projectId)
+      : null;
 
     if (!record) {
       const allProjects = await database.projects.toArray();
