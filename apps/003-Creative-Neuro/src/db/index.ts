@@ -292,13 +292,50 @@ export async function flushAutoSave(
   await saveProjectToDb(store.getState(), database);
 }
 
-// Hook into beforeunload to prevent data loss on sudden browser exit
-if (typeof window !== 'undefined') {
-  window.addEventListener('beforeunload', () => {
-    for (const session of activeAutoSaveSessions) {
-      void flushAutoSave(session.store, session.database);
-    }
-  });
+/**
+ * Writes every session that has a pending debounced save, and nothing else.
+ * Sessions without a pending timer have no unsaved change, so they are skipped.
+ */
+export function flushPendingAutoSaves(): void {
+  for (const session of activeAutoSaveSessions) {
+    if (!session.timer) continue;
+    clearTimeout(session.timer);
+    session.timer = null;
+    const state = session.store.getState();
+    session.lastSavedSignature = computeStateSignature(state);
+    void saveProjectToDb(state, session.database);
+  }
+}
+
+/**
+ * Flushes pending saves when the page is hidden or unloaded (#125).
+ * `visibilitychange → hidden` and `pagehide` fire reliably (including mobile and tab
+ * discarding) and earlier than `beforeunload`, which is kept as a last resort.
+ */
+export function registerPageLifecycleFlush(
+  win: Pick<EventTarget, 'addEventListener' | 'removeEventListener'>,
+  doc: Pick<EventTarget, 'addEventListener' | 'removeEventListener'> & {
+    visibilityState: string;
+  }
+): () => void {
+  const onVisibilityChange = () => {
+    if (doc.visibilityState === 'hidden') flushPendingAutoSaves();
+  };
+  const onLeave = () => flushPendingAutoSaves();
+
+  doc.addEventListener('visibilitychange', onVisibilityChange);
+  win.addEventListener('pagehide', onLeave);
+  win.addEventListener('beforeunload', onLeave);
+
+  return () => {
+    doc.removeEventListener('visibilitychange', onVisibilityChange);
+    win.removeEventListener('pagehide', onLeave);
+    win.removeEventListener('beforeunload', onLeave);
+  };
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  registerPageLifecycleFlush(window, document);
 }
 
 // ============================================================================
