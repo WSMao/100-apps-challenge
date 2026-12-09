@@ -185,6 +185,7 @@ export function createIndexedDbProjectRepository(
         name: p.name,
         updatedAt: p.updatedAt,
         pageCount: p.pageIds?.length || Object.keys(p.pages || {}).length,
+        locationKind: normalizeProjectLocation(p.location).kind,
       }));
     },
     async delete(projectId) {
@@ -605,6 +606,8 @@ export async function seedDatabase(
     pages: seed.pages,
     nodes: seed.nodes,
     edges: seed.edges,
+    // A newly seeded demo is a fresh draft: its countdown starts now, not at the seed's fixed date.
+    updatedAt: Date.now(),
   };
 
   await database.transaction('rw', [database.projects, database.settings], async () => {
@@ -754,6 +757,17 @@ export async function deleteAsset(
   database: CreativeNeuroDB = db
 ): Promise<void> {
   await database.assets.delete(assetId);
+}
+
+/** Deletes a project together with the image assets that belong to it. */
+export async function deleteProjectWithAssets(
+  projectId: string,
+  database: CreativeNeuroDB = db
+): Promise<void> {
+  await repositoryFor(database).delete(projectId);
+  for (const asset of await getAssetsForProject(projectId, database)) {
+    await deleteAsset(asset.id, database);
+  }
 }
 
 export async function getAssetsForProject(

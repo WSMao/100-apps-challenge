@@ -320,7 +320,7 @@ export const createProjectStorageSlice = (
     });
     try {
       const dbMod = await import('../../db/index.ts');
-      await dbMod.projectRepository.delete(projectId);
+      await dbMod.deleteProjectWithAssets(projectId);
       return true;
     } catch {
       return true;

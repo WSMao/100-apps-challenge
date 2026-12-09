@@ -151,7 +151,8 @@ export function createProjectTabs(
 
   const showRecord = (record: ProjectRecord) => {
     replaceStoreProject(() => store.getState().setProject(record));
-    // Loaded from storage unchanged: don't write it back (that would bounce between tabs).
+    // Loaded from storage unchanged: don't write it back. That would bounce between tabs, and
+    // `updatedAt` must mean last use, not last open (#139).
     markAutoSaveSynced(store, database);
   };
 

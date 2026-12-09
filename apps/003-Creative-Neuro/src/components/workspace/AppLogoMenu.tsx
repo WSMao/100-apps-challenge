@@ -25,6 +25,7 @@ import {
   type UnifiedExportPayload,
 } from '../../utils/exportUtils.ts';
 import { ImportPageModal } from './ImportPageModal.tsx';
+import { DraftsPanel } from './DraftsPanel.tsx';
 
 registerExportStore(useProjectStore);
 
@@ -615,6 +616,15 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     );
                   })}
                 </div>
+
+                <DraftsPanel
+                  isDark={isDark}
+                  currentProjectId={currentProjectId}
+                  onOpen={(projectId) => {
+                    void switchProject(projectId);
+                    setIsWorkspaceModalOpen(false);
+                  }}
+                />
               </div>
 
               <div className="flex justify-between items-center pt-3 border-t border-slate-800/60 shrink-0">

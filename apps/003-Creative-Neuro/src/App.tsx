@@ -10,7 +10,8 @@
 
 import React, { useEffect, useState } from 'react';
 import type { ShapeType } from './types/index.ts';
-import { ensureSeeded } from './db/index.ts';
+import { db, ensureSeeded } from './db/index.ts';
+import { purgeExpiredDrafts, trackOpenProject } from './workspace/drafts.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
 import {
@@ -129,6 +130,14 @@ export default function App() {
         // Start writing file projects back before the first edit can happen (#136).
         await getProjectFiles();
         await tabs.openInitialProject();
+        // A closed draft counts down from when it was last open here (#139).
+        const tracker = trackOpenProject(useProjectStore, db);
+        window.addEventListener('pagehide', () => void tracker.recordNow());
+        // Expired drafts go at start-up, except any draft some tab has open (#139).
+        await purgeExpiredDrafts(db, {
+          isOpen: async (projectId) =>
+            projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId)),
+        });
       } catch (error) {
         console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);
         useProjectStore.getState().resetToSeed();

@@ -38,6 +38,7 @@ export default defineConfig({
       'tests/adversarialPersistence.test.ts',
       'tests/pageHideFlush.test.ts',
       'tests/requirements.test.ts',
+      'tests/drafts.test.ts',
       'tests/integration_canvas_lifecycle.test.ts',
       'tests/groupFrameStyleZOrder.test.ts',
       'tests/lineJumpConnector.test.ts',

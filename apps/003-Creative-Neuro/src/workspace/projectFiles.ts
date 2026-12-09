@@ -67,6 +67,7 @@ export type ProjectFileStatus =
 
 /** `not-ready`: this tab has not opened its project yet. */
 export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready';
+export type SaveDraftResult = SaveResult;
 export type OpenResult = 'opened' | 'cancelled' | 'failed' | 'not-ready';
 
 export interface ProjectFiles {
@@ -74,6 +75,8 @@ export interface ProjectFiles {
   save(): Promise<SaveResult>;
   /** ⌘O */
   open(): Promise<OpenResult>;
+  /** Saves a draft from the draft area as a file, whether or not it is open in this tab (#139). */
+  saveDraftAs(projectId: string): Promise<SaveDraftResult>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
   reconnect(): Promise<boolean>;
   /** Writes a pending automatic save now (page hidden, before unload). */
@@ -84,9 +87,12 @@ export interface ProjectFiles {
 }
 
 type StoreState = ReturnType<BoundProjectStore['getState']>;
+/** Anything `.neuro.json` can be written from: the live store state or a stored record. */
+type ProjectSource = StoreState | ProjectRecord;
+const projectIdOf = (source: ProjectSource) => ('project' in source ? source.project.id : source.id);
 
 const isAbortError = (error: unknown) => error instanceof Error && error.name === 'AbortError';
-const fileNameFor = (state: StoreState) => `${state.project.name || 'untitled'}.neuro.json`;
+const fileNameFor = (name: string) => `${name || 'untitled'}.neuro.json`;
 
 function fileHandleOf(state: StoreState): FileHandleLike | null {
   const location = state.projectLocation;
@@ -149,7 +155,7 @@ export function createProjectFiles(
    * the status asks to reconnect; IndexedDB still holds the edit meanwhile.
    */
   const writeFile = async (
-    state: StoreState,
+    source: ProjectSource,
     handle: FileHandleLike,
     { askPermission = false }: { askPermission?: boolean } = {}
   ): Promise<boolean> => {
@@ -163,7 +169,7 @@ export function createProjectFiles(
       return false;
     }
     try {
-      const content = await exportProjectAsJsonWithAssets(state, database);
+      const content = await exportProjectAsJsonWithAssets(source, database);
       const writable = await handle.createWritable();
       await writable.write(content);
       await writable.close();
@@ -171,7 +177,7 @@ export function createProjectFiles(
         fileModified: (await handle.getFile()).lastModified,
         writtenAt: Date.now(),
       };
-      await database.settings.put({ key: fileSyncKey(state.project.id), value: sync });
+      await database.settings.put({ key: fileSyncKey(projectIdOf(source)), value: sync });
       setStatus({ kind: 'idle' });
       return true;
     } catch (error) {
@@ -218,14 +224,17 @@ export function createProjectFiles(
     }
 
     if (!env.showSaveFilePicker) {
-      env.download(await exportProjectAsJsonWithAssets(state, database), fileNameFor(state));
+      env.download(await exportProjectAsJsonWithAssets(state, database), fileNameFor(state.project.name));
       env.notify('已下載專案檔');
       return 'downloaded';
     }
 
     let handle: FileHandleLike;
     try {
-      handle = await env.showSaveFilePicker({ suggestedName: fileNameFor(state), types: PICKER_TYPES });
+      handle = await env.showSaveFilePicker({
+        suggestedName: fileNameFor(state.project.name),
+        types: PICKER_TYPES,
+      });
     } catch (error) {
       if (isAbortError(error)) return 'cancelled';
       throw error;
@@ -234,6 +243,30 @@ export function createProjectFiles(
     store.getState().setProjectLocation({ kind: 'file', fileName: handle.name, handle });
     await flushAutoSave(store, database);
     if (!(await writeFile(store.getState(), handle, { askPermission: true }))) return 'failed';
+    env.notify('已儲存');
+    return 'saved';
+  };
+
+  const saveDraftAs = async (projectId: string): Promise<SaveDraftResult> => {
+    if (store.getState().project.id === projectId) return save();
+    // A tab with this draft open is told by the save and reloads it, file location included.
+    const record = await repo.load(projectId);
+    if (!record) return 'failed';
+
+    if (!env.showSaveFilePicker) {
+      env.download(await exportProjectAsJsonWithAssets(record, database), fileNameFor(record.name));
+      env.notify('已下載專案檔');
+      return 'downloaded';
+    }
+    let handle: FileHandleLike;
+    try {
+      handle = await env.showSaveFilePicker({ suggestedName: fileNameFor(record.name), types: PICKER_TYPES });
+    } catch (error) {
+      if (isAbortError(error)) return 'cancelled';
+      throw error;
+    }
+    if (!(await writeFile(record, handle, { askPermission: true }))) return 'failed';
+    await repo.save({ ...record, location: { kind: 'file', fileName: handle.name, handle } });
     env.notify('已儲存');
     return 'saved';
   };
@@ -311,6 +344,7 @@ export function createProjectFiles(
   return {
     save,
     open,
+    saveDraftAs,
     async reconnect() {
       cancelPending();
       const state = store.getState();

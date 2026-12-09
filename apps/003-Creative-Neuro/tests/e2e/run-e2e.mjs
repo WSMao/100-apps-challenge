@@ -64,6 +64,7 @@ import { runStep59MindMapAutoLayoutOffDrop } from './steps/mindmapAutoLayoutOffD
 import { runStep60PageAutoLayout, realClickSelector } from './steps/pageAutoLayoutSteps.mjs';
 import { runStep61MultiTabProjects } from './steps/multiTabProjectsSteps.mjs';
 import { runStep62ProjectFiles } from './steps/projectFilesSteps.mjs';
+import { runStep63Drafts } from './steps/draftsSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2439,6 +2440,7 @@ async function runE2EScenario() {
       screenshotsDir
     );
     await runStep62ProjectFiles(pageSend);
+    await runStep63Drafts(sendCdp, pageSend, appFileUrl, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
