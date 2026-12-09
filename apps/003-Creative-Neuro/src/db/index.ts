@@ -12,6 +12,7 @@
  */
 
 import Dexie, { type Table } from 'dexie';
+import { requestPersistentStorageOnce } from './persistentStorage.ts';
 import type {
   Project,
   Board,
@@ -264,6 +265,8 @@ export async function saveProjectToDb(
         value: projectRecord.id,
       });
     });
+    // Something worth keeping exists now: ask the browser not to evict it (#132).
+    void requestPersistentStorageOnce();
     return true;
   } catch (error) {
     console.error('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
