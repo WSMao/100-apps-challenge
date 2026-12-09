@@ -35,6 +35,7 @@ export default defineConfig({
       'tests/store.test.ts',
       'tests/adversarial_store.test.ts',
       'tests/adversarialPersistence.test.ts',
+      'tests/autoSaveChangeDetection.test.ts',
       'tests/pageHideFlush.test.ts',
       'tests/requirements.test.ts',
       'tests/integration_canvas_lifecycle.test.ts',
