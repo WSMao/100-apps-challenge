@@ -1,8 +1,12 @@
 /**
- * ⌘S / ⌘O and the write-back status banner for local project files (#136).
+ * ⌘S / ⌘O for local project files (#136) and the notices about saving problems (#127).
  */
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { X } from 'lucide-react';
+import { db } from '../../db/index.ts';
+import { getSaveProblem, subscribeSaveProblem } from '../../db/storageHealth.ts';
+import { storageNotices } from '../../workspace/storageNotices.ts';
 import { getProjectFiles, useProjectFileStatus } from '../../workspace/projectFiles.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { notify } from '../../workspace/notify.ts';
@@ -28,35 +32,83 @@ export const ProjectFileShortcuts: React.FC = () => {
   return null;
 };
 
-/** Shown when the master file cannot be written: lost permission or a failed write. */
-export const ProjectFileStatusBanner: React.FC = () => {
-  const status = useProjectFileStatus();
-  const isDark = useProjectStore((s) => s.themeMode === 'dark');
-  if (status.kind === 'idle') return null;
+interface Notice {
+  id: string;
+  text: string;
+  actionLabel: string;
+  onAction: () => void;
+  onDismiss?: () => void;
+}
 
-  const text =
-    status.kind === 'needs-reconnect'
-      ? `需要重新授權才能寫入「${status.fileName}」。編輯會先保存在瀏覽器中。`
-      : `無法寫入「${status.fileName}」：${status.message}`;
-  const action = status.kind === 'needs-reconnect' ? '重新連接' : '重試';
+/**
+ * Saving problems, stacked in one place above the canvas (#127, #136): the master file cannot be
+ * written (lost permission, failed write), the browser copy cannot be saved, or the browser cannot
+ * keep projects at all.
+ */
+export const SaveNotices: React.FC = () => {
+  const fileStatus = useProjectFileStatus();
+  const saveProblem = useSyncExternalStore(subscribeSaveProblem, getSaveProblem);
+  const [unavailableDismissed, setUnavailableDismissed] = useState(false);
+  const isDark = useProjectStore((s) => s.themeMode === 'dark');
+
+  const saveAsFile = () => void getProjectFiles().then((files) => files.save());
+  const notices: Notice[] = [];
+
+  if (fileStatus.kind !== 'idle') {
+    notices.push({
+      id: 'project-file-status',
+      text:
+        fileStatus.kind === 'needs-reconnect'
+          ? `需要重新授權才能寫入「${fileStatus.fileName}」。編輯會先保存在瀏覽器中。`
+          : `無法寫入「${fileStatus.fileName}」：${fileStatus.message}`,
+      actionLabel: fileStatus.kind === 'needs-reconnect' ? '重新連接' : '重試',
+      onAction: () => void getProjectFiles().then((files) => files.reconnect()),
+    });
+  }
+  for (const notice of storageNotices({ persistent: db.persistent, saveProblem, unavailableDismissed })) {
+    notices.push({
+      id: notice.id,
+      text: notice.text,
+      actionLabel: '⌘S 存成檔案',
+      onAction: saveAsFile,
+      onDismiss: notice.dismissible ? () => setUnavailableDismissed(true) : undefined,
+    });
+  }
+  if (notices.length === 0) return null;
 
   return (
-    <div
-      role="status"
-      data-testid="project-file-status"
-      className={`fixed top-16 left-1/2 -translate-x-1/2 z-[900] flex items-center gap-3 max-w-[calc(100%-32px)] rounded-xl px-4 py-2 text-sm shadow-lg ${
-        isDark ? 'bg-amber-900/90 text-amber-50' : 'bg-amber-50 text-amber-900 border border-amber-200'
-      }`}
-    >
-      <span>{text}</span>
-      <button
-        type="button"
-        onClick={() => void getProjectFiles().then((files) => files.reconnect())}
-        className="shrink-0 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
-        data-testid="project-file-reconnect"
-      >
-        {action}
-      </button>
+    <div className="fixed top-16 left-1/2 -translate-x-1/2 z-[900] flex flex-col gap-2 w-max max-w-[calc(100%-32px)]">
+      {notices.map((notice) => (
+        <div
+          key={notice.id}
+          role="status"
+          data-testid={notice.id === 'project-file-status' ? 'project-file-status' : `save-notice-${notice.id}`}
+          className={`flex items-center gap-3 rounded-xl px-4 py-2 text-sm shadow-lg ${
+            isDark ? 'bg-amber-900/90 text-amber-50' : 'bg-amber-50 text-amber-900 border border-amber-200'
+          }`}
+        >
+          <span>{notice.text}</span>
+          <button
+            type="button"
+            onClick={notice.onAction}
+            className="shrink-0 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
+            data-testid={notice.id === 'project-file-status' ? 'project-file-reconnect' : `save-notice-action-${notice.id}`}
+          >
+            {notice.actionLabel}
+          </button>
+          {notice.onDismiss && (
+            <button
+              type="button"
+              onClick={notice.onDismiss}
+              aria-label="關閉提示"
+              className="shrink-0 p-1 rounded-lg hover:bg-amber-500/20 cursor-pointer"
+              data-testid={`save-notice-dismiss-${notice.id}`}
+            >
+              <X className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+      ))}
     </div>
   );
 };
