@@ -52,6 +52,8 @@ async function writeBrowserClipboard(bundle: ClipboardBundle): Promise<void> {
   if (customOk) parts[NODE_CLIPBOARD_CUSTOM_MIME] = blob(bundle.custom!, NODE_CLIPBOARD_CUSTOM_MIME);
   // Without a custom format the payload rides in text/html, which every browser keeps
   else if (bundle.html) parts['text/html'] = blob(bundle.html, 'text/html');
+  // The copied image itself, for pasting into other apps (#176)
+  if (bundle.image) parts['image/png'] = bundle.image;
   await clipboard.write([new ClipboardItem(parts)]);
 }
 

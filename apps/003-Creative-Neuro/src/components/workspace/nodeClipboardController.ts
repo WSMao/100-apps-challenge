@@ -22,6 +22,9 @@ import {
   planCanvasPaste,
   serializeNodeClipBundle,
   sharedMindMapParent,
+  singleImageAssetId,
+  withImageAsset,
+  type ClipboardBundle,
   type CanvasPasteOptions,
   type NodeClipboardPayload,
   type NodeClipPasteOutcome,
@@ -32,6 +35,7 @@ import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboa
 import { scopesUnderPointer } from '../../utils/clipboardSurfaces.ts';
 import { buildExternalImageClip, buildExternalTextClip } from '../../utils/externalPaste.ts';
 import { importImageFile, type ImportedImageFile } from '../../utils/imageImport.ts';
+import { getAsset } from '../../db/index.ts';
 import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
 import {
@@ -266,10 +270,46 @@ function transferNotice(verb: 'Copied' | 'Cut', count: number, loss: SkippedType
   return `${verb} ${countLabel(count)}${lost}${scopeNote}`;
 }
 
+/** An image as PNG, converting other formats where the browser can draw them; null when it can't. */
+async function asPng(image: Blob): Promise<Blob | null> {
+  if (image.type === 'image/png') return image;
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+  try {
+    const bitmap = await createImageBitmap(image);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+    return await canvas.convertToBlob({ type: 'image/png' });
+  } catch {
+    return null;
+  }
+}
+
+/** The picture of a copy of one image node: its stored asset, or (older nodes) its data-URL `src`. */
+async function copiedImageSource(clip: NodeClipboardPayload): Promise<Blob | null> {
+  if (clip.nodes.length !== 1 || clip.nodes[0].type !== 'image') return null;
+  const assetId = singleImageAssetId(clip);
+  const asset = assetId ? await getAsset(assetId) : undefined;
+  if (asset?.blob) return asset.blob;
+  const dataUrl = asset?.dataUrl ?? clip.nodes[0].data?.src;
+  return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? (await fetch(dataUrl)).blob() : null;
+}
+
+/** A copy of one image node also carries the image itself (#176). */
+async function withCopiedImage(bundle: ClipboardBundle, clip: NodeClipboardPayload): Promise<ClipboardBundle> {
+  try {
+    const source = await copiedImageSource(clip);
+    const png = source && (await asPng(source));
+    return png ? { ...bundle, image: png } : bundle;
+  } catch {
+    return bundle; // the node payload alone still copies
+  }
+}
+
 async function copy(target: ClipTarget): Promise<boolean> {
   const prepared = prepareClip(useProjectStore.getState(), target);
   if (!prepared) return false;
-  const systemOk = await writeClipboardBundle(prepared.bundle, { rememberInApp: true });
+  const bundle = await withCopiedImage(prepared.bundle, prepared.clip);
+  const systemOk = await writeClipboardBundle(bundle, { rememberInApp: true });
   notify(transferNotice('Copied', prepared.clip.nodes.length, prepared.loss, !systemOk));
   return true;
 }
@@ -284,7 +324,9 @@ async function cut(target: ClipTarget): Promise<boolean> {
     notify('Cut unavailable: this document is read-only (the clipboard was left untouched)');
     return false;
   }
-  const written = await writeClipboardBundle(prepared.bundle, { rememberInApp: false });
+  const written = await writeClipboardBundle(await withCopiedImage(prepared.bundle, prepared.clip), {
+    rememberInApp: false,
+  });
   if (!written) {
     notify('Cut failed: the system clipboard refused the copy, nothing was removed');
     return false;
@@ -353,7 +395,7 @@ type PasteContent =
 async function contentFromClipboard(target: ClipTarget): Promise<PasteContent | null> {
   const bundle = await readClipboardBundle();
   const own = parseNodeClipBundle(bundle);
-  if (own) return { kind: 'clip', clip: own };
+  if (own) return { kind: 'clip', clip: await restoreMissingImage(own, bundle?.image) };
   if (bundle?.image) {
     const imported = await importPastedImage(bundle.image);
     if (imported) return { kind: 'clip', clip: buildExternalImageClip(imported) };
@@ -364,6 +406,17 @@ async function contentFromClipboard(target: ClipTarget): Promise<PasteContent | 
   const holder = replaceableTextHolder(useProjectStore.getState(), target);
   if (holder) return { kind: 'replace', nodeId: holder.id, label: textClip.nodes[0].data.label as string };
   return { kind: 'clip', clip: textClip };
+}
+
+/**
+ * A copied image node whose image is no longer stored (cleaned up in a later session, #128) is
+ * restored from the image the copy carried (#176), instead of pasting a broken image.
+ */
+async function restoreMissingImage(clip: NodeClipboardPayload, image: Blob | undefined): Promise<NodeClipboardPayload> {
+  const assetId = singleImageAssetId(clip);
+  if (!assetId || !image || (await getAsset(assetId))) return clip;
+  const imported = await importPastedImage(image);
+  return imported ? withImageAsset(clip, imported.assetId) : clip;
 }
 
 async function importPastedImage(blob: Blob): Promise<ImportedImageFile | null> {
