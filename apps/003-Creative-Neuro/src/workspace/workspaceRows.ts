@@ -6,10 +6,10 @@
  */
 
 import { repositoryFor, type CreativeNeuroDB } from '../db/index.ts';
-import type { ProjectSummary } from '../types/index.ts';
+import type { ProjectLocation, ProjectSummary } from '../types/index.ts';
 import type { DraftSummary } from './drafts.ts';
-import { lastOpenedAt } from './drafts.ts';
-import { recentOpenedAt, type RecentProject } from './recentProjects.ts';
+import { lastSeenOpenAt } from './drafts.ts';
+import { openedAtInRecent, type RecentProject } from './recentProjects.ts';
 import type { DirectoryHandleLike, HomeFile } from './homeFolder.ts';
 import { projectNameFromFileName, type FileHandleLike } from './projectFiles.ts';
 
@@ -25,7 +25,7 @@ export interface WorkspaceRow {
   description: string;
   modifiedAt: number;
   openedAt: number | null;
-  location: 'draft' | 'file';
+  location: ProjectLocation['kind'];
   fileName?: string;
   /** Known without reading the project (Home files); otherwise resolved when expanded. */
   path?: string;
@@ -68,7 +68,7 @@ const summaryRow = (
  * (kept for every project, refreshed while open). Every zone shows the same date for a project.
  */
 export async function openedAtOf(database: CreativeNeuroDB, projectId: string): Promise<number | null> {
-  return (await recentOpenedAt(database, projectId)) ?? (await lastOpenedAt(database, projectId));
+  return (await openedAtInRecent(database, projectId)) ?? (await lastSeenOpenAt(database, projectId));
 }
 
 export function draftRow(draft: DraftSummary, openHereId: string, openedAt: number | null): WorkspaceRow {

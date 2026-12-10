@@ -1,13 +1,15 @@
 /**
  * #127 — Tell the user when the browser copy cannot be saved: a failed IndexedDB write (e.g. storage
  * full) and a browser that cannot keep IndexedDB at all (in-memory mode).
- * Public seams: saveProjectToDb + getSaveProblem, CreativeNeuroDB.persistent, storageNotices().
+ * Public seams: saveProjectToDb + saveProblem, CreativeNeuroDB.persistent, storageNotices().
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { CreativeNeuroDB, saveProjectToDb } from '../src/db/index.ts';
-import { getSaveProblem } from '../src/db/storageHealth.ts';
+import { saveProblem } from '../src/db/storageHealth.ts';
+
+const getSaveProblem = saveProblem.get;
 import { storageNotices } from '../src/workspace/storageNotices.ts';
 
 const quotaError = () => Object.assign(new Error('The quota has been exceeded.'), { name: 'QuotaExceededError' });
@@ -18,6 +20,7 @@ describe('#127 save problems', () => {
 
   beforeEach(() => {
     useProjectStore.getState().resetToSeed();
+    saveProblem.set(null); // module state: each test starts without a problem (#177)
     database = new CreativeNeuroDB();
     failNext = null;
     const put = database.projects.put.bind(database.projects);

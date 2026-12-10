@@ -14,6 +14,7 @@
  */
 
 import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
+import { observableValue } from '../utils/observableValue.ts';
 import { notify } from './notify.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
@@ -107,8 +108,7 @@ export function createProjectTabs(
   env: ProjectTabsEnv
 ): ProjectTabs {
   const repo = repositoryFor(database);
-  const listeners = new Set<() => void>();
-  let status: ProjectTabStatus = { kind: 'loading' };
+  const status = observableValue<ProjectTabStatus>({ kind: 'loading' });
   let owned: { projectId: string; release: () => void } | null = null;
   let stopAutoSave: (() => void) | null = null;
   /** True while this controller itself replaces the store's project. */
@@ -117,10 +117,7 @@ export function createProjectTabs(
   let elsewhere = { changed: false, deleted: false, saving: false };
   let reloadOnSaved: ReturnType<typeof setTimeout> | null = null;
 
-  const setStatus = (next: ProjectTabStatus) => {
-    status = next;
-    listeners.forEach((listener) => listener());
-  };
+  const setStatus = status.set;
 
   /** Registers this tab as having `projectId` open; resolves to the release function. */
   const register = (projectId: string): Promise<() => void> =>
@@ -279,7 +276,7 @@ export function createProjectTabs(
   };
 
   const unsubscribeStore = store.subscribe((current, previous) => {
-    if (replacing || status.kind === 'loading') return;
+    if (replacing || status.get().kind === 'loading') return;
     const projectId = current.project.id;
     if (projectId === previous.project.id || projectId === owned?.projectId) return;
     void adoptStoreProject(projectId);
@@ -331,12 +328,8 @@ export function createProjectTabs(
       return tabs - (owned ? 1 : 0) > 0;
     },
 
-    getStatus: () => status,
-
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    getStatus: status.get,
+    subscribe: status.subscribe,
 
     dispose() {
       unsubscribeStore();

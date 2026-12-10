@@ -13,8 +13,9 @@ import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { homeRows, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { db } from '../../db/index.ts';
 import { ProjectRow } from './ProjectRow.tsx';
+import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
-import { rowMenuItems, saveRowDetails } from './rowActions.ts';
+import { detailsSaver, rowMenuItems } from './rowActions.ts';
 
 function useHome() {
   const [supported, setSupported] = useState(false);
@@ -156,11 +157,7 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
         </p>
       )}
       {status.kind === 'ready' && rows.length > 0 && (
-        <ul
-          role="listbox"
-          aria-labelledby="home-panel-title"
-          className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}
-        >
+        <ProjectRowList isDark={isDark} labelledBy="home-panel-title">
           {rows.map((row) => {
             const testId = `home-file-${row.fileName}`;
             const openRow = (newTab: boolean) => {
@@ -180,15 +177,11 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
                 testId={testId}
                 onOpen={openRow}
                 menuItems={rowMenuItems({ row, testId, open: openRow, ensureProjectId, refreshAll })}
-                onSaveDescription={async (description) => {
-                  const saved = await saveRowDetails(ensureProjectId, { description });
-                  refreshAll();
-                  return saved;
-                }}
+                onSaveDescription={(description) => detailsSaver(ensureProjectId, refreshAll)({ description })}
               />
             );
           })}
-        </ul>
+        </ProjectRowList>
       )}
     </section>
   );

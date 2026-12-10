@@ -12,6 +12,7 @@ import { notify } from '../../workspace/notify.ts';
 import { projectTabUrl } from '../../workspace/workspaceNavigation.ts';
 import type { WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import type { RowMenuItem } from './RowMenu.tsx';
+import type { ProjectDetails } from '../../types/projectRecord.ts';
 
 export interface RowActionContext {
   row: WorkspaceRow;
@@ -81,11 +82,21 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
   return items;
 }
 
-/** Saves an edited description or draft name (#175); a file project is written back to its file. */
-export async function saveRowDetails(
-  ensureProjectId: () => Promise<string | null>,
-  details: { name?: string; description?: string }
-): Promise<boolean> {
-  const projectId = await ensureProjectId();
-  return projectId ? (await getProjectFiles()).updateDetails(projectId, details) : false;
-}
+/**
+ * Saving an edited description or draft name (#175), then re-reading every zone; a file project is
+ * written back to its file. Resolves to whether it was saved.
+ */
+export const detailsSaver =
+  (ensureProjectId: () => Promise<string | null>, refreshAll: () => void) =>
+  async (details: ProjectDetails): Promise<boolean> => {
+    const projectId = await ensureProjectId();
+    const saved = projectId ? await (await getProjectFiles()).updateDetails(projectId, details) : false;
+    refreshAll();
+    return saved;
+  };
+
+/** The Delete item of a draft row, wherever the draft is listed. */
+export const deleteDraftItem = (projectId: string, name: string, openHereId: string): NonNullable<RowActionContext['remove']> => ({
+  label: 'Delete',
+  run: () => confirmAndDeleteDraft(projectId, name, openHereId),
+});

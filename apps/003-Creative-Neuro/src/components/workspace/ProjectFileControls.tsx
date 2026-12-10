@@ -2,10 +2,11 @@
  * ⌘S / ⌘O for local project files (#136) and the notices about saving problems (#127).
  */
 
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useState } from 'react';
 import { X } from 'lucide-react';
 import { db } from '../../db/index.ts';
-import { getSaveProblem, subscribeSaveProblem } from '../../db/storageHealth.ts';
+import { saveProblem as saveProblemState } from '../../db/storageHealth.ts';
+import { useObservable } from '../../utils/observableValue.ts';
 import { storageNotices } from '../../workspace/storageNotices.ts';
 import { getProjectFiles, useProjectFileStatus } from '../../workspace/projectFiles.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
@@ -54,7 +55,7 @@ interface Notice {
  */
 export const SaveNotices: React.FC = () => {
   const fileStatus = useProjectFileStatus();
-  const saveProblem = useSyncExternalStore(subscribeSaveProblem, getSaveProblem);
+  const saveProblem = useObservable(saveProblemState);
   const [unavailableDismissed, setUnavailableDismissed] = useState(false);
   const isDark = useProjectStore((s) => s.themeMode === 'dark');
 
