@@ -82,6 +82,7 @@ export {
   resolveDiagramContainerSurfaceStyle,
   type DiagramContainerSurfaceStyle,
 } from './diagramCanvasParts.tsx';
+import { messages } from '../../i18n/index.ts';
 export { DiagramContainerBox, type DiagramContainerBoxProps } from './DiagramContainerBox.tsx';
 
 const TEXT_EDITABLE_TYPES = new Set(['shape', 'text', 'frame']);
@@ -522,7 +523,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
             height: Math.max(20, maxY - minY),
             locked: false,
             data: {
-              label: 'Freehand Stroke',
+              label: messages().canvas.freehandStroke,
               locked: false,
               points,
               color: '#6366f1',

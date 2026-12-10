@@ -4,6 +4,10 @@ import './index.css';
 import App from './App';
 import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
+import { initBrowserLanguage } from './i18n/index.ts';
+
+// Interface language: the remembered choice, else the browser's languages (#189).
+initBrowserLanguage();
 
 // Zoom only ever affects canvas interiors: Cmd/Ctrl + wheel never page-zooms the app UI (ADR-0006).
 installBrowserZoomGuard(window);

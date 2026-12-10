@@ -125,6 +125,7 @@ import {
   MindMapThemeMenu,
   renderInnerShapeBackdrop,
 } from './MindMapInnerItems.tsx';
+import { colorName, messages, mindMapSwatchName, useMessages } from '../../i18n/index.ts';
 
 export interface MindMapSurfaceStyle {
   isTransparent: boolean;
@@ -169,11 +170,6 @@ export type InnerToolType =
   | 'mindmap';
 
 const MINDMAP_CONNECTOR_CYCLE_ORDER: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
-const MINDMAP_CONNECTOR_LABEL_MAP: Record<EdgeRoutingType, string> = {
-  smoothstep: 'Step',
-  straight: 'Line',
-  bezier: 'Curve',
-};
 
 export function applyMindMapToolShortcut(
   current: { tool: InnerToolType; connectorType: EdgeRoutingType },
@@ -192,7 +188,7 @@ export function applyMindMapToolShortcut(
       tool: 'connect',
       connectorType: nextRouting,
       cycledConnectorType: nextRouting,
-      feedbackLabel: MINDMAP_CONNECTOR_LABEL_MAP[nextRouting],
+      feedbackLabel: messages().connectorTypes[nextRouting],
     };
   }
   return {
@@ -415,6 +411,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
   onAction,
   onPaste,
 }) => {
+  const m = useMessages();
   const [hoveredSubMenuState, setHoveredSubMenuState] = useState<'shape' | 'connector' | null>(null);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -462,7 +459,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
       }`}
     >
       <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
-        {mode === 'reading' ? 'Reading Mode' : 'Tools'}
+        {mode === 'reading' ? m.mmCanvas.readingMode : m.mmCanvas.tools}
       </div>
       {menuItems.map((itemId) => {
         if (itemId === 'select') {
@@ -482,7 +479,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
             >
               <span className="flex items-center gap-2">
                 <MousePointer2 className="w-3.5 h-3.5" />
-                <span>Select</span>
+                <span>{m.mmCanvas.select}</span>
               </span>
               {innerTool === 'select' && <span>✓</span>}
             </button>
@@ -505,7 +502,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
             >
               <span className="flex items-center gap-2">
                 <Type className="w-3.5 h-3.5" />
-                <span>Text</span>
+                <span>{m.mmCanvas.text}</span>
               </span>
               {innerTool === 'text' && <span>✓</span>}
             </button>
@@ -529,7 +526,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
               >
                 <span className="flex items-center gap-2">
                   <Square className="w-3.5 h-3.5" />
-                  <span>Shape</span>
+                  <span>{m.mmCanvas.shape}</span>
                 </span>
                 <span className="flex items-center gap-1">
                   {innerTool === 'shape' && <span>✓</span>}
@@ -590,7 +587,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
               >
                 <span className="flex items-center gap-2">
                   <Spline className="w-3.5 h-3.5" />
-                  <span>Connector</span>
+                  <span>{m.mmCanvas.connector}</span>
                 </span>
                 <span className="flex items-center gap-1">
                   {innerTool === 'connect' && <span>✓</span>}
@@ -658,7 +655,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
             >
               <span className="flex items-center gap-2">
                 <ImageIcon className="w-3.5 h-3.5" />
-                <span>Image</span>
+                <span>{m.mmCanvas.image}</span>
               </span>
               {innerTool === 'image' && <span>✓</span>}
             </button>
@@ -681,7 +678,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
             >
               <span className="flex items-center gap-2">
                 <Workflow className="w-3.5 h-3.5" />
-                <span>Diagram</span>
+                <span>{m.mmCanvas.diagram}</span>
               </span>
               {innerTool === 'diagram' && <span>✓</span>}
             </button>
@@ -704,7 +701,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
             >
               <span className="flex items-center gap-2">
                 <RadialMindMapIcon className="w-3.5 h-3.5" />
-                <span>MindMap</span>
+                <span>{m.mmCanvas.mindmap}</span>
               </span>
               {innerTool === 'mindmap' && <span>✓</span>}
             </button>
@@ -720,7 +717,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
               className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
             >
               <Scan className="w-3.5 h-3.5" />
-              <span>Fit</span>
+              <span>{m.mmCanvas.fit}</span>
             </button>
           );
         }
@@ -734,7 +731,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
               className="w-full px-3 py-1.5 text-left flex items-center gap-2 hover:bg-cyan-500/15 cursor-pointer"
             >
               <Crosshair className="w-3.5 h-3.5" />
-              <span>Back to Main</span>
+              <span>{m.mmCanvas.backToMain}</span>
             </button>
           );
         }
@@ -748,7 +745,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
               className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-cyan-400 hover:bg-cyan-500/15 cursor-pointer font-medium"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>Switch to Editing Mode</span>
+              <span>{m.mmCanvas.toEditing}</span>
             </button>
           );
         }
@@ -761,7 +758,7 @@ export const MindMapViewportContextMenu: React.FC<MindMapViewportContextMenuProp
             className="w-full px-3 py-1.5 text-left flex items-center gap-2 text-indigo-400 hover:bg-indigo-500/15 cursor-pointer font-medium"
           >
             <Maximize2 className="w-3.5 h-3.5" />
-            <span>Enter Focus</span>
+            <span>{m.mmCanvas.enterFocus}</span>
           </button>
         );
       })}
@@ -921,6 +918,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
   className = '',
   children,
 }) => {
+  const m = useMessages();
   const viewportRef = useRef<HTMLDivElement>(null);
   const scaleProbeRef = useRef<HTMLDivElement>(null);
   const replaceImageInputRef = useRef<HTMLInputElement>(null);
@@ -1064,7 +1062,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           setSelectedConnectorType(next.cycledConnectorType);
           setDefaultEdgeRoutingType(next.cycledConnectorType);
           setToolFeedback({
-            message: `Connector: ${next.feedbackLabel}`,
+            message: messages().app.connectorSwitched(next.feedbackLabel ?? ''),
             routingType: next.cycledConnectorType,
             timestamp: Date.now(),
             ...(lastMindMapPointerPos
@@ -1644,7 +1642,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           data-testid={`mindmap-conn-handle-${nodeId}-${side}`}
           data-mm-conn-handle-node={nodeId}
           data-mm-conn-handle-side={side}
-          title={`Connect from ${side}`}
+          title={m.mmCanvas.connectFrom(side)}
           onMouseDown={(e) => handleConnectorHandleMouseDown(e, nodeId, side)}
           onClick={(e) => e.stopPropagation()}
           className={`absolute ${posClass} z-30 w-5 h-5 rounded-full border shadow-md flex items-center justify-center cursor-crosshair transition-all ${
@@ -1694,14 +1692,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
       newId = addMindMapInnerNode(mindmapPath, {
         type: 'text',
         position: { x: worldPos.x - 85, y: worldPos.y - 22 },
-        label: 'Type text here...',
+        label: messages().mmCanvas.typeText,
       });
     } else if (tool === 'shape') {
       newId = addMindMapInnerNode(mindmapPath, {
         type: 'shape',
         shapeType: selectedInnerShape,
         position: { x: worldPos.x - 78, y: worldPos.y - 24 },
-        label: 'Shape Node',
+        label: messages().mmCanvas.shapeNode,
       });
     } else if (tool === 'image') {
       newId = addMindMapInnerNode(mindmapPath, {
@@ -1709,19 +1707,19 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         position: { x: Math.round(worldPos.x - 110), y: Math.round(worldPos.y - 80) },
         width: 220,
         height: 160,
-        label: 'Image',
+        label: messages().mmCanvas.image,
       });
     } else if (tool === 'diagram') {
       newId = addMindMapInnerNode(mindmapPath, {
         type: 'diagram',
         position: { x: worldPos.x - 150, y: worldPos.y - 110 },
-        label: 'Nested Diagram',
+        label: messages().mmCanvas.nestedDiagram,
       });
     } else if (tool === 'mindmap') {
       newId = addMindMapInnerNode(mindmapPath, {
         type: 'mindmap',
         position: { x: worldPos.x - 190, y: worldPos.y - 130 },
-        label: 'Nested MindMap',
+        label: messages().mmCanvas.nestedMindMap,
       });
     }
     if (newId) {
@@ -2063,7 +2061,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     const floatingId = addMindMapInnerNode(mindmapPath, {
       type: 'shape',
       position: { x: Math.round(worldPos.x - 78), y: Math.round(worldPos.y - 24) },
-      label: 'Floating Topic',
+      label: messages().mmCanvas.floatingTopic,
       isFloating: true,
       isMindMapRoot: true,
       isMainRoot: false,
@@ -2534,7 +2532,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         position: { x: worldPos.x - 110, y: worldPos.y - 80 },
         width: 220,
         height: 160,
-        label: 'Image',
+        label: messages().mmCanvas.image,
         data: { src: uri.trim() },
       });
       if (newId) selectInnerNode(newId);
@@ -2573,7 +2571,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     if (editingInnerId !== nodeId) return;
     const rawDraft = overrideDraft !== undefined ? overrideDraft : editingInnerDraft;
     updateMindMapInnerNode(mindmapPath, nodeId, {
-      data: { label: rawDraft.trim() || 'Untitled' },
+      data: { label: rawDraft.trim() || messages().defaults.untitled },
     });
     setEditingInnerId(null);
     if (activeMindMapSelection) {
@@ -3228,7 +3226,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     }
                     if (e.key === 'Escape') setEditingBoundaryId(null);
                   }}
-                  placeholder="Boundary title..."
+                  placeholder={m.mmCanvas.boundaryTitle}
                   data-testid={`mindmap-boundary-title-input-${bnd.id}`}
                   style={{
                     fontSize: `${bndTitleFontSize}px`,
@@ -3715,11 +3713,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               {n.data.isMainRoot && (
                 <span
                   data-testid={`mindmap-main-badge-${n.id}`}
-                  title="Main Root"
+                  title={m.mmCanvas.mainRoot}
                   className="absolute -top-2 -left-1.5 z-20 px-1 py-0 rounded-full text-[9px] font-bold bg-amber-400 text-slate-950 shadow-sm pointer-events-none flex items-center gap-0.5"
                 >
                   <Star className="w-2.5 h-2.5 fill-current" />
-                  <span>Main</span>
+                  <span>{m.mmCanvas.main}</span>
                 </span>
               )}
 
@@ -3748,7 +3746,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                         e.stopPropagation();
                         toggleMindMapNodeCollapse(mindmapPath, n.id);
                       }}
-                      title={isCollapsedNode ? `Expand (${descCount})` : 'Collapse subtree'}
+                      title={isCollapsedNode ? m.mmCanvas.expandCount(descCount) : m.mmCanvas.collapseSubtree}
                       className={`absolute ${posClass} z-20 min-w-[20px] h-5 px-1 rounded-full text-[10px] font-bold flex items-center justify-center border shadow-sm cursor-pointer transition-opacity ${
                         isCollapsedNode
                           ? 'opacity-100 bg-indigo-600 border-indigo-400 text-white'
@@ -3809,7 +3807,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               style={{ transform: `translate(${dn.position.x}px, ${dn.position.y - 24}px)`, zIndex: 40 }}
               className="absolute top-0 left-0 pointer-events-none px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/90 text-slate-950 shadow-md"
             >
-              Floating
+              {m.mmCanvas.floating}
             </div>
           );
         })()}
@@ -3840,11 +3838,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           ctxNode.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
         const hasChildren = getMindMapDescendantCount(doc, ctxNode.id) > 0;
         const LAYOUT_OPTIONS: { dir: MindMapLayoutDirection; label: string }[] = [
-          { dir: 'left-to-right', label: 'Left to Right' },
-          { dir: 'right-to-left', label: 'Right to Left' },
-          { dir: 'top-to-bottom', label: 'Top to Bottom' },
-          { dir: 'bottom-to-top', label: 'Bottom to Top' },
-          { dir: 'radial', label: 'Radial' },
+          { dir: 'left-to-right', label: m.mmCanvas.ltr },
+          { dir: 'right-to-left', label: m.mmCanvas.rtl },
+          { dir: 'top-to-bottom', label: m.mmCanvas.ttb },
+          { dir: 'bottom-to-top', label: m.mmCanvas.btt },
+          { dir: 'radial', label: m.mmCanvas.radial },
         ];
         return (
           <div
@@ -3873,7 +3871,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               }}
               className="w-full px-3 py-1.5 text-left flex justify-between hover:bg-cyan-500/15 cursor-pointer"
             >
-              <span>Add Child</span>
+              <span>{m.mmCanvas.addChild}</span>
               <kbd className="text-[10px] opacity-60">Tab</kbd>
             </button>
             <button
@@ -3886,7 +3884,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               }}
               className="w-full px-3 py-1.5 text-left flex justify-between hover:bg-cyan-500/15 cursor-pointer"
             >
-              <span>Add Sibling</span>
+              <span>{m.mmCanvas.addSibling}</span>
               <kbd className="text-[10px] opacity-60">Enter</kbd>
             </button>
             {CLIPBOARD_ACTIONS.map((action) => (
@@ -3919,7 +3917,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 }}
                 className="w-full px-3 py-1.5 text-left hover:bg-cyan-500/15 cursor-pointer"
               >
-                {ctxNode.data.mindMapCollapsed ? 'Expand Subtree' : 'Collapse Subtree'}
+                {ctxNode.data.mindMapCollapsed ? m.mmCanvas.expandSubtree : m.mmCanvas.collapseSubtreeMenu}
               </button>
             )}
             {getMindMapParentId(doc, ctxNode.id) === null &&
@@ -3935,12 +3933,12 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   className="w-full px-3 py-1.5 text-left flex items-center gap-1.5 text-amber-500 hover:bg-amber-500/15 cursor-pointer font-medium"
                 >
                   <Star className="w-3 h-3 fill-current" />
-                  <span>Set as Main</span>
+                  <span>{m.mmCanvas.setMain}</span>
                 </button>
               )}
             <div className="my-1 border-t border-slate-500/20" />
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider opacity-60">
-              Layout (Inheritable)
+              {m.mmCanvas.layoutInheritable}
             </div>
             {LAYOUT_OPTIONS.map((opt) => (
               <button
@@ -3983,7 +3981,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               }}
               className="w-full px-3 py-1.5 text-left hover:bg-indigo-500/15 text-indigo-400 cursor-pointer"
             >
-              Add Boundary
+              {m.mmCanvas.addBoundary}
             </button>
             {canCreateSummary && selectedInnerNodeIds.has(ctxNode.id) && (
               <button
@@ -4008,7 +4006,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 }}
                 className="w-full px-3 py-1.5 text-left hover:bg-purple-500/15 text-purple-400 cursor-pointer"
               >
-                Add Summary
+                {m.mmCanvas.addSummary}
               </button>
             )}
             <div className="my-1 border-t border-slate-500/20" />
@@ -4024,7 +4022,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-cyan-500/15 cursor-pointer"
                 >
-                  Replace Image File...
+                  {m.mmCanvas.replaceFile}
                 </button>
                 <button
                   type="button"
@@ -4036,7 +4034,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }}
                   className="w-full px-3 py-1.5 text-left hover:bg-cyan-500/15 cursor-pointer"
                 >
-                  Replace Image URL...
+                  {m.mmCanvas.replaceUrl}
                 </button>
               </>
             )}
@@ -4053,7 +4051,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               }}
               className="w-full px-3 py-1.5 text-left flex items-center justify-between hover:bg-cyan-500/15 cursor-pointer"
             >
-              <span>{ctxNode.locked || ctxNode.data.locked ? 'Unlock Node' : 'Lock Node'}</span>
+              <span>{ctxNode.locked || ctxNode.data.locked ? m.mmCanvas.unlockNode : m.mmCanvas.lockNode}</span>
               <span className="text-[10px] opacity-60">
                 {ctxNode.locked || ctxNode.data.locked ? 'Locked' : 'Unlocked'}
               </span>
@@ -4070,7 +4068,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               }}
               className="w-full px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/15 cursor-pointer"
             >
-              Delete Node
+              {m.mmCanvas.deleteNode}
             </button>
           </div>
         );
@@ -4217,7 +4215,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             type="submit"
             className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
           >
-            Apply
+            {m.mmCanvas.apply}
           </button>
         </form>
       )}
@@ -4299,7 +4297,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               type="submit"
               className="px-2 py-0.5 rounded bg-cyan-500 text-slate-950 text-[11px] font-semibold cursor-pointer"
             >
-              Save
+              {m.mmCanvas.save}
             </button>
           </form>
         );
@@ -4334,8 +4332,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             type="button"
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={handleActionBarDragMouseDown}
-            title="Drag toolbar"
-            aria-label="Drag toolbar"
+            title={m.nodeBar.dragToolbar}
+            aria-label={m.nodeBar.dragToolbar}
             className="nodrag nopan cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 text-slate-400 hover:text-cyan-400 transition shrink-0"
             data-testid="floating-bar-drag-handle"
           >
@@ -4345,7 +4343,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             <div className="relative">
               <button
                 type="button"
-                title="Align & Distribute"
+                title={m.mmCanvas.alignDistribute}
                 data-testid="mindmap-inner-align-trigger"
                 onClick={() => setShowInnerAlignMenu((v) => !v)}
                 className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
@@ -4357,7 +4355,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 }`}
               >
                 <AlignCenterVertical className="w-3.5 h-3.5" />
-                <span>Align</span>
+                <span>{m.nodeBar.align}</span>
               </button>
               {showInnerAlignMenu && (
                 <div
@@ -4368,14 +4366,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }`}
                 >
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Align Horizontal
+                    {m.nodeBar.alignHorizontal}
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {(
                       [
-                        { action: 'align-left', label: 'Align Left', icon: AlignStartVertical },
-                        { action: 'align-center-h', label: 'Align Center H', icon: AlignCenterVertical },
-                        { action: 'align-right', label: 'Align Right', icon: AlignEndVertical },
+                        { action: 'align-left', label: m.nodeBar.alignLeft, icon: AlignStartVertical },
+                        { action: 'align-center-h', label: m.nodeBar.alignCenterH, icon: AlignCenterVertical },
+                        { action: 'align-right', label: m.nodeBar.alignRight, icon: AlignEndVertical },
                       ] as const
                     ).map(({ action, label, icon: Icon }) => (
                       <button
@@ -4400,14 +4398,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     ))}
                   </div>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Align Vertical
+                    {m.nodeBar.alignVertical}
                   </div>
                   <div className="grid grid-cols-3 gap-1">
                     {(
                       [
-                        { action: 'align-top', label: 'Align Top', icon: AlignStartHorizontal },
-                        { action: 'align-center-v', label: 'Align Center V', icon: AlignCenterHorizontal },
-                        { action: 'align-bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+                        { action: 'align-top', label: m.nodeBar.alignTop, icon: AlignStartHorizontal },
+                        { action: 'align-center-v', label: m.nodeBar.alignCenterV, icon: AlignCenterHorizontal },
+                        { action: 'align-bottom', label: m.nodeBar.alignBottom, icon: AlignEndHorizontal },
                       ] as const
                     ).map(({ action, label, icon: Icon }) => (
                       <button
@@ -4434,12 +4432,12 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   {selectedInnerNodeIds.size >= 3 && (
                     <>
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Distribute
+                        {m.nodeBar.distribute}
                       </div>
                       <div className="grid grid-cols-2 gap-1">
                         <button
                           type="button"
-                          title="Distribute Horizontally"
+                          title={m.nodeBar.distributeH}
                           data-testid="mindmap-distribute-h"
                           onClick={() => {
                             alignMindMapNodes(
@@ -4454,11 +4452,11 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                           }`}
                         >
                           <DistributeHorizontalIcon className="w-3.5 h-3.5" />
-                          <span>Horiz</span>
+                          <span>{m.nodeBar.horiz}</span>
                         </button>
                         <button
                           type="button"
-                          title="Distribute Vertically"
+                          title={m.nodeBar.distributeV}
                           data-testid="mindmap-distribute-v"
                           onClick={() => {
                             alignMindMapNodes(
@@ -4473,7 +4471,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                           }`}
                         >
                           <DistributeVerticalIcon className="w-3.5 h-3.5" />
-                          <span>Vert</span>
+                          <span>{m.nodeBar.vert}</span>
                         </button>
                       </div>
                     </>
@@ -4538,7 +4536,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 <button
                   key={sw.label}
                   type="button"
-                  title={`Boundary Style: ${sw.label}`}
+                  title={m.mmCanvas.boundaryStyle(mindMapSwatchName(m, sw.label))}
                   onClick={() =>
                     updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
                       style: {
@@ -4560,7 +4558,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               <div className="relative">
                 <button
                   type="button"
-                  title="Title Style"
+                  title={m.mmCanvas.titleStyle}
                   data-testid="mindmap-boundary-title-style-trigger"
                   onClick={() => setShowBoundaryTitleStyleMenu((v) => !v)}
                   className={`px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer ${
@@ -4572,7 +4570,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   }`}
                 >
                   <Type className="w-3 h-3" />
-                  <span>Title Style</span>
+                  <span>{m.mmCanvas.titleStyle}</span>
                 </button>
                 {showBoundaryTitleStyleMenu && (
                   <div
@@ -4583,7 +4581,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     }`}
                   >
                     <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                      Title Background
+                      {m.mmCanvas.titleBackground}
                     </div>
                     <div className="grid grid-cols-5 gap-1">
                       {[
@@ -4599,7 +4597,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                         <button
                           key={sw.label}
                           type="button"
-                          title={`Title Bg: ${sw.label}`}
+                          title={m.mmCanvas.titleBg(colorName(m, sw.label))}
                           data-testid={`mindmap-boundary-title-bg-${sw.label}`}
                           onClick={() =>
                             updateMindMapBoundary(mindmapPath, selectedSingleBoundary.id, {
@@ -4616,7 +4614,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     </div>
                     <div className="pt-1 border-t border-slate-700/30 space-y-1.5">
                       <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Title Text Style
+                        {m.mmCanvas.titleTextStyle}
                       </div>
                       <TextStylePalette
                         embedded
@@ -4650,7 +4648,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               </div>
               <button
                 type="button"
-                title="Delete Boundary"
+                title={m.mmCanvas.deleteBoundary}
                 data-testid="mindmap-boundary-delete"
                 onClick={() =>
                   deleteMindMapSelection(mindmapPath, {
@@ -4666,7 +4664,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           {selectedSingleSummary && (
             <button
               type="button"
-              title="Delete Summary"
+              title={m.mmCanvas.deleteSummary}
               data-testid="mindmap-summary-delete"
               onClick={() =>
                 deleteMindMapSelection(mindmapPath, {
@@ -4676,7 +4674,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               className="px-2 py-0.5 rounded bg-rose-500/15 text-rose-500 text-[10px] font-semibold cursor-pointer flex items-center gap-1"
             >
               <Trash2 className="w-3 h-3" />
-              <span>Delete Summary</span>
+              <span>{m.mmCanvas.deleteSummary}</span>
             </button>
           )}
           {selectedSingleNode && (
@@ -4685,7 +4683,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 <button
                   key={sw.label}
                   type="button"
-                  title={`Style: ${sw.label}`}
+                  title={m.mmCanvas.style(mindMapSwatchName(m, sw.label))}
                   onClick={() =>
                     updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
                       data: {
@@ -4711,7 +4709,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 <div className="relative">
                   <button
                     type="button"
-                    title="Change Node Shape"
+                    title={m.mmCanvas.changeShape}
                     data-testid={`mindmap-inner-shape-btn-${currentMindMapId}`}
                     onClick={() => setShowInnerShapePicker((p) => !p)}
                     className="px-1.5 py-0.5 rounded text-[10px] hover:bg-slate-500/20 cursor-pointer capitalize"
@@ -4763,7 +4761,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     <div className="relative" data-mindmap-transient="true">
                       <button
                         type="button"
-                        title="Text Style"
+                        title={m.mmCanvas.textStyle}
                         data-testid="mindmap-inner-style-text"
                         onClick={() => setShowInnerTextStyleMenu((v) => !v)}
                         className={`p-1 rounded flex items-center gap-1 cursor-pointer transition ${
@@ -4801,7 +4799,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     </div>
                     <button
                       type="button"
-                      title="Toggle Dashed Border"
+                      title={m.mmCanvas.toggleDashed}
                       onClick={() =>
                         updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {
                           data: {
@@ -4816,14 +4814,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                           : 'hover:bg-slate-500/20'
                       }`}
                     >
-                      Dash
+                      {m.mmCanvas.dash}
                     </button>
                   </>
                 );
               })()}
               <button
                 type="button"
-                title={selectedSingleNode.locked || selectedSingleNode.data.locked ? 'Unlock Node' : 'Lock Node'}
+                title={selectedSingleNode.locked || selectedSingleNode.data.locked ? m.mmCanvas.unlockNode : m.mmCanvas.lockNode}
                 data-testid={`mindmap-inner-lock-${selectedSingleNode.id}`}
                 onClick={() => {
                   const nextLocked = !(selectedSingleNode.locked || selectedSingleNode.data.locked);
@@ -4849,7 +4847,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           {selectedInnerNodeIds.size > 0 && (
             <button
               type="button"
-              title="Delete Selected"
+              title={m.mmCanvas.deleteSelected}
               data-testid={`mindmap-inner-delete-${currentMindMapId}`}
               onClick={() =>
                 deleteMindMapSelection(mindmapPath, {
@@ -4898,7 +4896,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   <button
                     type="button"
                     data-testid="mindmap-edge-label-placement-btn"
-                    title="Cycle Label Placement (On-line / Above / Below)"
+                    title={m.mmCanvas.cycleLabel}
                     onClick={() => {
                       const cur = selectedSingleEdge.data?.labelPlacement || 'on-line';
                       const next =
@@ -4947,7 +4945,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 </button>
                 <button
                   type="button"
-                  title="Bidirectional Arrow"
+                  title={m.edgeBar.bidirectional}
                   data-testid="mindmap-edge-arrow-both"
                   onClick={() =>
                     updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
@@ -4962,7 +4960,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 </button>
                 <button
                   type="button"
-                  title="No Arrow"
+                  title={m.edgeBar.noArrow}
                   data-testid="mindmap-edge-arrow-none"
                   onClick={() =>
                     updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
@@ -4979,9 +4977,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 {/* Line Style: Solid / Dashed / Dotted */}
                 {(
                   [
-                    { style: 'solid', label: 'Solid', title: 'Solid Line' },
-                    { style: 'dashed', label: 'Dash', title: 'Dashed Line' },
-                    { style: 'dotted', label: 'Dot', title: 'Dotted Line' },
+                    { style: 'solid', label: m.mmCanvas.solid, title: m.mmCanvas.solidLine },
+                    { style: 'dashed', label: m.mmCanvas.dash, title: m.mmCanvas.dashedLine },
+                    { style: 'dotted', label: m.mmCanvas.dot, title: m.mmCanvas.dottedLine },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -5006,14 +5004,14 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
                 {/* Stroke Width: Thin / Medium / Thick */}
                 {[
-                  { value: 1.5, label: 'Thin', name: 'thin' },
-                  { value: 2.5, label: 'Medium', name: 'medium' },
-                  { value: 4, label: 'Thick', name: 'thick' },
+                  { value: 1.5, label: m.edgeBar.thin, name: 'thin' },
+                  { value: 2.5, label: m.edgeBar.medium, name: 'medium' },
+                  { value: 4, label: m.edgeBar.thick, name: 'thick' },
                 ].map((w) => (
                   <button
                     key={w.name}
                     type="button"
-                    title={`Stroke Width (${w.value}px)`}
+                    title={m.mmCanvas.strokeWidth(w.value)}
                     data-testid={`mindmap-edge-width-${w.name}`}
                     onClick={() =>
                       updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
@@ -5042,7 +5040,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   <button
                     key={c.name}
                     type="button"
-                    title={`Color: ${c.name}`}
+                    title={m.mmCanvas.color(colorName(m, c.name.charAt(0).toUpperCase() + c.name.slice(1)))}
                     data-testid={`mindmap-edge-color-${c.name}`}
                     onClick={() =>
                       updateMindMapInnerEdge(mindmapPath, selectedSingleEdge.id, {
@@ -5057,7 +5055,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 ))}
                 <button
                   type="button"
-                  title="Delete Edge"
+                  title={m.mmCanvas.deleteEdge}
                   onClick={() =>
                     deleteMindMapSelection(mindmapPath, {
                       edgeIds: Array.from(selectedInnerEdgeIds),
@@ -5092,7 +5090,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Select"
+            title={m.mmCanvas.select}
             onClick={() => {
               setInnerTool('select');
               setConnectorSourceId(null);
@@ -5110,7 +5108,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Add Text (adds child if node selected, or click canvas)"
+            title={m.mmCanvas.addText}
             onClick={() => executeToolbarNodeTool('text')}
             onDoubleClick={() =>
               spawnToolObjectAtWorld('text', { x: 220, y: 120 })
@@ -5126,7 +5124,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
           <div className="relative">
             <button
               type="button"
-              title="Add Shape"
+              title={m.mmCanvas.addShape}
               onClick={() => {
                 setShowConnectorMenu(false);
                 if (selectedInnerNodeIds.size !== 1) {
@@ -5185,7 +5183,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               return (
                 <button
                   type="button"
-                  title={`Connector: ${ActiveConnOpt.label} (click source then target)`}
+                  title={m.mmCanvas.connectorHint(ActiveConnOpt.label)}
                   onClick={() => {
                     setShowShapeMenu(false);
                     setShowConnectorMenu((p) => !p);
@@ -5244,7 +5242,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Add Image (adds child if node selected, or click canvas)"
+            title={m.mmCanvas.addImage}
             onClick={() => executeToolbarNodeTool('image')}
             onDoubleClick={() =>
               spawnToolObjectAtWorld('image', { x: 260, y: 160 })
@@ -5259,7 +5257,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Nested Diagram"
+            title={m.mmCanvas.nestedDiagram}
             onClick={() => setInnerTool('diagram')}
             onDoubleClick={() =>
               spawnToolObjectAtWorld('diagram', { x: 260, y: 160 })
@@ -5274,7 +5272,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Nested MindMap"
+            title={m.mmCanvas.nestedMindMap}
             onClick={() => setInnerTool('mindmap')}
             onDoubleClick={() =>
               spawnToolObjectAtWorld('mindmap', { x: 300, y: 180 })
@@ -5289,7 +5287,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
 
           <button
             type="button"
-            title="Add Root Topic"
+            title={m.mmCanvas.addRoot}
             onClick={() => {
               const rect = viewportRef.current?.getBoundingClientRect();
               const wp = rect
@@ -5305,7 +5303,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
               const rid = addMindMapInnerNode(mindmapPath, {
                 type: 'shape',
                 position: { x: Math.round(wp.x - 78), y: Math.round(wp.y - 24) },
-                label: 'New Root',
+                label: messages().mmCanvas.newRoot,
                 isFloating: true,
                 isMindMapRoot: true,
                 isMainRoot: false,
@@ -5361,6 +5359,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
   onSelectSelf,
   resizeSuppressed = false,
 }) => {
+  const m = useMessages();
   const id = node.id;
   const pageConnectorEnd = useIsConnectorEndpointNode(id);
   const data = node.data || ({} as NeuroNodeData);
@@ -5383,14 +5382,14 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(data.title || data.label || 'Untitled');
+  const [titleDraft, setTitleDraft] = useState(data.title || data.label || messages().defaults.untitled);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const editingActive = isEditingTitle || isEditingStore;
 
   useEffect(() => {
     if (!editingActive) {
-      setTitleDraft(data.title || data.label || 'Untitled');
+      setTitleDraft(data.title || data.label || messages().defaults.untitled);
     }
   }, [data.title, data.label, editingActive]);
 
@@ -5432,7 +5431,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
 
   const commitTitle = () => {
     if (!editingActive) return;
-    const trimmed = titleDraft.trim() || 'Untitled';
+    const trimmed = titleDraft.trim() || messages().defaults.untitled;
     setIsEditingTitle(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -5575,7 +5574,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
               }}
               className="text-xs font-semibold truncate flex-1 min-w-0"
             >
-              {data.title || data.label || 'Untitled'}
+              {data.title || data.label || messages().defaults.untitled}
             </span>
           )}
         </div>
@@ -5588,7 +5587,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
               setMindMapAutoLayout(mindmapPath, !doc.autoLayout);
             }}
             data-testid={`mindmap-autolayout-toggle-${id}`}
-            title={doc.autoLayout ? 'Auto Layout: ON' : 'Auto Layout: OFF'}
+            title={doc.autoLayout ? m.mmCanvas.autoOn : m.mmCanvas.autoOff}
             className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition ${
               doc.autoLayout
                 ? 'bg-emerald-500/20 text-emerald-500 border border-emerald-500/40'
@@ -5598,7 +5597,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
             }`}
           >
             <LayoutGrid className="w-3 h-3" />
-            <span>Auto</span>
+            <span>{m.mmCanvas.auto}</span>
           </button>
 
           <button
@@ -5621,12 +5620,12 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
             {doc.mode === 'reading' ? (
               <>
                 <BookOpen className="w-3 h-3" />
-                <span>Reading</span>
+                <span>{m.mmCanvas.reading}</span>
               </>
             ) : (
               <>
                 <Edit3 className="w-3 h-3" />
-                <span>Edit</span>
+                <span>{m.mmCanvas.edit}</span>
               </>
             )}
           </button>
@@ -5639,7 +5638,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
                 setShowThemeMenu((p) => !p);
               }}
               data-testid={`mindmap-theme-toggle-${id}`}
-              title="MindMap Multi-Level Theme"
+              title={m.mmCanvas.theme}
               className={`p-1 rounded cursor-pointer transition ${
                 isDark
                   ? 'hover:bg-slate-800 text-slate-300'
@@ -5668,7 +5667,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
               type="button"
               onClick={handleBackToMain}
               data-testid={`mindmap-back-to-main-${id}`}
-              title="Back to Main"
+              title={m.mmCanvas.backToMain}
               className={`p-1 rounded cursor-pointer transition ${
                 isDark
                   ? 'hover:bg-slate-800 text-slate-300'
@@ -5683,7 +5682,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
             type="button"
             onClick={handleFitView}
             data-testid={`mindmap-fit-${id}`}
-            title="Fit MindMap Content"
+            title={m.mmCanvas.fitContent}
             className={`p-1 rounded cursor-pointer transition ${
               isDark
                 ? 'hover:bg-slate-800 text-slate-300'
@@ -5697,7 +5696,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
             type="button"
             onClick={handleEnterFocus}
             data-testid={`mindmap-focus-${id}`}
-            title="Focus Editing"
+            title={m.mmCanvas.focusEditing}
             className={`p-1 rounded cursor-pointer transition ${
               isDark
                 ? 'hover:bg-indigo-500/25 text-indigo-400'

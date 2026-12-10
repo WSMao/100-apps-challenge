@@ -55,6 +55,7 @@ import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { clampFontSize, verticalAlignToFlex } from '../nodes/nodeStyleUtils.ts';
 import { useDraggableFloatingBar } from '../hooks/useDraggableFloatingBar.ts';
 import { EdgeFloatingActionBar } from './EdgeFloatingActionBar.tsx';
+import { useMessages } from '../../../i18n/index.ts';
 
 const DraggableEdgeFloatingBar: React.FC<{
   anchor: Point;
@@ -150,6 +151,7 @@ export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
   onMouseDownDrag,
   onMeasureSize,
 }) => {
+  const m = useMessages();
   const [draft, setDraft] = useState(label);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const labelBoxRef = useRef<HTMLDivElement | null>(null);
@@ -222,7 +224,7 @@ export const ConnectorLabelOverlay: React.FC<ConnectorLabelOverlayProps> = ({
           ref={inputRef}
           type="text"
           value={draft}
-          placeholder="Label..."
+          placeholder={m.canvas.labelPlaceholder}
           data-testid={`edge-label-input-${edgeId}`}
           onChange={(e) => setDraft(e.target.value)}
           onBlur={() => onCommitEdit(draft)}
@@ -324,6 +326,7 @@ export function JumpConnectorEdge({
   label,
   data: rawData,
 }: EdgeProps) {
+  const m = useMessages();
   const data = rawData as unknown as NeuroEdge['data'];
   const allEdges = useEdges();
   const allNodes = useNodes();
@@ -933,7 +936,7 @@ export function JumpConnectorEdge({
             <div
               role="button"
               tabIndex={-1}
-              title="Drag along perimeter to move anchor (double-click to reset)"
+              title={m.canvas.dragAnchor}
               data-testid={`edge-endpoint-source-${id}`}
               className="nodrag nopan react-flow__edge-endpoint react-flow__edge-endpoint-source cursor-grab active:cursor-grabbing rounded-full"
               style={{
@@ -982,7 +985,7 @@ export function JumpConnectorEdge({
             <div
               role="button"
               tabIndex={-1}
-              title="Drag along perimeter to move anchor (double-click to reset)"
+              title={m.canvas.dragAnchor}
               data-testid={`edge-endpoint-target-${id}`}
               className="nodrag nopan react-flow__edge-endpoint react-flow__edge-endpoint-target cursor-grab active:cursor-grabbing rounded-full"
               style={{
@@ -1042,7 +1045,7 @@ export function JumpConnectorEdge({
                 <div
                   role="button"
                   tabIndex={-1}
-                  title="Drag control point 1 (double-click to reset)"
+                  title={m.canvas.dragControl1}
                   data-testid={`edge-cp1-${id}`}
                   className="nodrag nopan cursor-grab active:cursor-grabbing rounded-full"
                   style={{
@@ -1076,7 +1079,7 @@ export function JumpConnectorEdge({
                 <div
                   role="button"
                   tabIndex={-1}
-                  title="Drag control point 2 (double-click to reset)"
+                  title={m.canvas.dragControl2}
                   data-testid={`edge-cp2-${id}`}
                   className="nodrag nopan cursor-grab active:cursor-grabbing rounded-full"
                   style={{
@@ -1120,7 +1123,7 @@ export function JumpConnectorEdge({
                     key={`step-seg-${seg.index}`}
                     role="button"
                     tabIndex={-1}
-                    title="Drag to adjust orthogonal segment (double-click to reset)"
+                    title={m.canvas.dragSegment}
                     data-testid={
                       idx === 0 ? `edge-step-handle-${id}` : `edge-step-handle-${id}-${seg.index}`
                     }
@@ -1185,7 +1188,7 @@ export function JumpConnectorEdge({
                     key={`add-${mid.insertIndex}`}
                     role="button"
                     tabIndex={-1}
-                    title="Drag to add waypoint"
+                    title={m.canvas.addWaypoint}
                     data-testid={`edge-waypoint-add-${id}-${mid.insertIndex}`}
                     className="nodrag nopan cursor-crosshair rounded-full"
                     style={{
@@ -1221,7 +1224,7 @@ export function JumpConnectorEdge({
                     key={`wp-${wp.index}`}
                     role="button"
                     tabIndex={-1}
-                    title="Drag waypoint (double-click to remove)"
+                    title={m.canvas.dragWaypoint}
                     data-testid={`edge-waypoint-${id}-${wp.index}`}
                     className="nodrag nopan cursor-grab active:cursor-grabbing rounded-full"
                     style={{

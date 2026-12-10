@@ -63,6 +63,7 @@ import {
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
+import { messages } from '../i18n/index.ts';
 // Minimal valid 1x1 transparent PNG, used when no canvas can be rasterized (e.g. headless).
 const FALLBACK_1X1_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -210,7 +211,7 @@ export function buildUnifiedProjectPayload(
       }
     }
 
-    const title = page.title || page.name || 'Untitled Page';
+    const title = page.title || page.name || messages().pages.untitled;
 
     normalizedPages[pageId] = {
       ...page,
@@ -633,7 +634,7 @@ export async function importPagesFromPayloadToStore(
       edgesToAdd[newEdgeId] = nextEdge;
     }
 
-    const title = sourcePage.title || sourcePage.name || 'Untitled Page';
+    const title = sourcePage.title || sourcePage.name || messages().pages.untitled;
     pagesToAdd.push({
       ...structuredClone(sourcePage),
       id: newPageId,
@@ -1265,7 +1266,7 @@ function renderGraphSvgBody(
               position: { x: bb.x, y: bb.y },
               width: bb.width,
               height: bb.height,
-              data: { label: b.title || 'Boundary' },
+              data: { label: b.title || messages().defaults.boundary },
             });
           }
         }

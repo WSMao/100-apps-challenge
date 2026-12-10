@@ -8,6 +8,8 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { HomeFolderSetting } from './HomeFolderControls.tsx';
+import { languagePreference, setLanguagePreference, useMessages, type LanguagePreference } from '../../i18n/index.ts';
+import { useObservable } from '../../utils/observableValue.ts';
 import type { ThemeMode } from '../../types/index.ts';
 
 interface SettingsModalProps {
@@ -20,6 +22,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
   const themeMode = useProjectStore((s) => s.themeMode);
   const setThemeMode = useProjectStore((s) => s.setThemeMode);
+  const m = useMessages();
+  const language = useObservable(languagePreference);
 
   if (!isOpen) return null;
 
@@ -46,11 +50,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         >
           <div className="flex items-center gap-2">
             <Sliders className="w-5 h-5 text-indigo-500" />
-            <h2 className="font-semibold text-base tracking-tight">Settings & Workspace</h2>
+            <h2 className="font-semibold text-base tracking-tight">{m.settings.title}</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
+            aria-label={m.settings.close}
             className={`p-1.5 rounded-lg transition cursor-pointer ${
               isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'
             }`}
@@ -74,7 +79,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 : 'border-transparent hover:text-slate-200'
             }`}
           >
-            General & Theme
+            {m.settings.tabGeneral}
           </button>
           <button
             type="button"
@@ -85,7 +90,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 : 'border-transparent hover:text-slate-200'
             }`}
           >
-            About
+            {m.settings.tabAbout}
           </button>
         </div>
 
@@ -96,7 +101,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               {/* Theme Settings */}
               <div>
                 <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
-                  Appearance / Theme
+                  {m.settings.appearance}
                 </label>
                 <div className="grid grid-cols-2 gap-3">
                   <button
@@ -112,8 +117,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   >
                     <Sun className="w-5 h-5 text-amber-500" />
                     <div>
-                      <div className="text-sm">Light Style (Default)</div>
-                      <div className="text-xs text-slate-400 font-normal">Clean light-gray canvas background</div>
+                      <div className="text-sm">{m.settings.lightTitle}</div>
+                      <div className="text-xs text-slate-400 font-normal">{m.settings.lightHint}</div>
                     </div>
                   </button>
 
@@ -130,11 +135,34 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   >
                     <Moon className="w-5 h-5 text-indigo-400" />
                     <div>
-                      <div className="text-sm">Dark Style</div>
-                      <div className="text-xs text-slate-400 font-normal">Classic dark slate canvas</div>
+                      <div className="text-sm">{m.settings.darkTitle}</div>
+                      <div className="text-xs text-slate-400 font-normal">{m.settings.darkHint}</div>
                     </div>
                   </button>
                 </div>
+              </div>
+
+              {/* Interface language (#189) */}
+              <div>
+                <label
+                  htmlFor="settings-language"
+                  className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3"
+                >
+                  {m.settings.language}
+                </label>
+                <select
+                  id="settings-language"
+                  value={language}
+                  onChange={(event) => setLanguagePreference(event.target.value as LanguagePreference)}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-sm cursor-pointer ${
+                    isDark ? 'bg-slate-950 border-slate-700 text-slate-100' : 'bg-white border-slate-300 text-slate-800'
+                  }`}
+                  data-testid="settings-language"
+                >
+                  <option value="system">{m.settings.languageSystem}</option>
+                  <option value="en">English</option>
+                  <option value="zh-TW">繁體中文</option>
+                </select>
               </div>
 
               <HomeFolderSetting isDark={isDark} />
@@ -147,10 +175,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <Info className="w-4 h-4 text-cyan-400" />
                 Creative-Neuro (003)
               </div>
-              <p>
-                An all-in-one visual thinking tool unifying Mind Maps, Mermaid Flowcharts, and Infinite Whiteboard
-                Canvases into a single cohesive Scene Graph.
-              </p>
+              <p>{m.settings.aboutText}</p>
               <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-[11px] font-mono text-slate-300">
                 React 19 • React Flow v12 • CodeMirror 6 • ELKjs • Dexie.js v4 • Pako
               </div>

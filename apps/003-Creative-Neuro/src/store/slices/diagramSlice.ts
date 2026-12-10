@@ -51,6 +51,7 @@ import {
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
+import { messages } from '../../i18n/index.ts';
 
 function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
   return Array.isArray(diagramIdOrPath) ? diagramIdOrPath : [diagramIdOrPath];
@@ -1021,7 +1022,7 @@ export const createDiagramSlice = (
       const path = normalizeDiagramPath(diagramIdOrPath);
       const resolved = resolveDiagramByPath(get().nodes, path);
       if (!resolved) {
-        return { ok: false, error: 'Diagram not found' };
+        return { ok: false, error: messages().defaults.diagramNotFound };
       }
 
       const sourceCode =
@@ -1032,7 +1033,7 @@ export const createDiagramSlice = (
       if (syntaxError) {
         return {
           ok: false,
-          error: `Line ${syntaxError.line}: ${syntaxError.message}`,
+          error: `${messages().mermaidEditor.line(syntaxError.line)} ${syntaxError.message}`,
         };
       }
 
@@ -1042,7 +1043,7 @@ export const createDiagramSlice = (
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof Error ? err.message : 'Invalid Mermaid syntax',
+          error: err instanceof Error ? err.message : messages().diagram.invalidSyntax,
         };
       }
 

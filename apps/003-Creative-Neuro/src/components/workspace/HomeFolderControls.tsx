@@ -16,6 +16,7 @@ import { ProjectRow } from './ProjectRow.tsx';
 import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
 import { detailsSaver, rowMenuItems } from './rowActions.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 function useHome() {
   const [supported, setSupported] = useState(false);
@@ -53,30 +54,31 @@ const smallButton = (isDark: boolean) =>
 /** Settings → General: where the Home folder is, with choose / change / remove. */
 export const HomeFolderSetting: React.FC<{ isDark: boolean }> = ({ isDark }) => {
   const { supported, status, choose, reconnect, clear } = useHome();
+  const m = useMessages();
   if (!supported) return null;
   return (
     <div data-testid="home-folder-setting">
-      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Home folder</label>
+      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">{m.workspace.homeFolder}</label>
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-sm flex items-center gap-1.5 mr-auto" data-testid="home-folder-name">
           <FolderOpen className="w-4 h-4 text-amber-500" />
-          {status.kind === 'unset' ? 'Not set' : status.folderName}
+          {status.kind === 'unset' ? m.workspace.notSet : status.folderName}
         </span>
         {status.kind === 'needs-reconnect' && (
           <button type="button" onClick={() => void reconnect()} className={smallButton(isDark)} data-testid="home-folder-reconnect">
-            Reconnect Home
+            {m.workspace.reconnectHome}
           </button>
         )}
         <button type="button" onClick={() => void choose()} className={smallButton(isDark)} data-testid="home-folder-choose">
-          {status.kind === 'unset' ? 'Choose Folder' : 'Change'}
+          {status.kind === 'unset' ? m.workspace.chooseFolder : m.workspace.change}
         </button>
         {status.kind !== 'unset' && (
           <button type="button" onClick={() => void clear()} className={smallButton(isDark)} data-testid="home-folder-clear">
-            Remove
+            {m.workspace.remove}
           </button>
         )}
       </div>
-      <p className="mt-2 text-xs text-slate-400">Saving with ⌘S starts in this folder, and the Workspace lists the project files in it.</p>
+      <p className="mt-2 text-xs text-slate-400">{m.workspace.homeSettingHint}</p>
     </div>
   );
 };
@@ -92,6 +94,7 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
   onOpened,
 }) => {
   const { supported, status, files, choose, reconnect, refresh } = useHome();
+  const m = useMessages();
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
   const { version, refreshAll } = useWorkspaceRefresh();
   useEffect(() => {
@@ -117,13 +120,13 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
       // ⌘/Ctrl + click (#141): stage the file into IndexedDB so the new tab can open it by id.
       const projectId = await (await getProjectFiles()).stageFileHandle(file.handle);
       if (projectId) openProjectInNewTab(projectId);
-      else notify(`Cannot find "${file.name}"`);
+      else notify(m.workspace.cannotFind(file.name));
       return;
     }
     if (!(await confirmLeavingCurrentProject())) return; // #137
     const result = await (await getProjectFiles()).openFileHandle(file.handle);
     if (result === 'opened') onOpened();
-    else if (result === 'missing') notify(`Cannot find "${file.name}"`);
+    else if (result === 'missing') notify(m.workspace.cannotFind(file.name));
   };
   // Rows are rebuilt after `files` changes: a row of a file no longer listed does nothing (#178).
   const fileOf = (row: WorkspaceRow) => files.find((file) => file.name === row.fileName);
@@ -132,28 +135,28 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
     <section data-testid="home-panel" aria-labelledby="home-panel-title" className="space-y-2">
       <div className="flex items-baseline justify-between px-1">
         <h4 id="home-panel-title" className="text-lg font-semibold">
-          Home{status.kind !== 'unset' ? ` (${status.folderName})` : ''}
+          {m.workspace.homeTitle(status.kind !== 'unset' ? status.folderName : null)}
         </h4>
       </div>
       {status.kind === 'unset' && (
         <div className={`text-sm px-1 py-2 flex items-center gap-3 ${muted}`}>
-          <span>Choose a folder as Home to list its project files here.</span>
+          <span>{m.workspace.homeUnset}</span>
           <button type="button" onClick={() => void choose()} className={smallButton(isDark)} data-testid="home-panel-choose">
-            Choose Folder
+            {m.workspace.chooseFolder}
           </button>
         </div>
       )}
       {status.kind === 'needs-reconnect' && (
         <div className={`text-sm px-1 py-2 flex items-center gap-3 ${muted}`}>
-          <span>Allow access again to read the Home folder.</span>
+          <span>{m.workspace.homeNeedsAccess}</span>
           <button type="button" onClick={() => void reconnect()} className={`${smallButton(isDark)} flex items-center gap-1`} data-testid="home-panel-reconnect">
-            <RefreshCw className="w-3 h-3" /> Reconnect Home
+            <RefreshCw className="w-3 h-3" /> {m.workspace.reconnectHome}
           </button>
         </div>
       )}
       {status.kind === 'ready' && files.length === 0 && (
         <p className={`text-sm px-1 py-2 ${muted}`} data-testid="home-empty">
-          No project files in this folder yet.
+          {m.workspace.homeEmpty}
         </p>
       )}
       {status.kind === 'ready' && rows.length > 0 && (

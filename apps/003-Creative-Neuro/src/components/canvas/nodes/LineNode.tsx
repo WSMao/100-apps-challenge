@@ -16,6 +16,7 @@ import { useProjectStore } from '../../../store/useProjectStore.ts';
 import { NodeFloatingActionBar } from '../NodeFloatingActionBar.tsx';
 import { useSubCanvasContext } from './ResizeHandles.tsx';
 import { computeLineEndpointDrag, snapLineRotationAngle } from '../../../engine/index.ts';
+import { useMessages } from '../../../i18n/index.ts';
 
 interface LineTemporalSession {
   startW: number;
@@ -187,6 +188,7 @@ export function LineNode({
   width,
   height,
 }: NodeProps & { data: NeuroNodeData }) {
+  const m = useMessages();
   const subCanvas = useSubCanvasContext();
   const storeApi = useStoreApi();
   const selectedNodeCount = useProjectStore((s) => s.selectedNodeIds.length);
@@ -351,20 +353,20 @@ export function LineNode({
           <>
             <div
               data-testid="line-handle-start"
-              title="Drag to extend/rotate (Shift locks direction)"
+              title={m.canvas.lineEnd}
               onMouseDown={(e) => handleLineEndpointMouseDown(e, 'start')}
               className="nodrag nopan pointer-events-auto absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
             />
             <div
               data-testid="line-handle-end"
-              title="Drag to extend/rotate (Shift locks direction)"
+              title={m.canvas.lineEnd}
               onMouseDown={(e) => handleLineEndpointMouseDown(e, 'end')}
               className="nodrag nopan pointer-events-auto absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
             />
             <div className="pointer-events-none absolute left-1/2 -top-5 -translate-x-1/2 w-px h-5 bg-cyan-400/70" />
             <div
               data-testid="line-handle-rotate"
-              title="Drag to rotate (Shift locks 0°, 30°, 45°, 60°, 90°)"
+              title={m.canvas.lineRotate}
               onMouseDown={handleLineRotateMouseDown}
               className="nodrag nopan pointer-events-auto absolute left-1/2 -top-7 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-950 shadow cursor-grab active:cursor-grabbing z-30 hover:scale-125 transition-transform"
             />

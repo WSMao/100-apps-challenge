@@ -11,6 +11,7 @@ import {
   getAsset,
   assetToDataUrl,
 } from '../db/index.ts';
+import { messages } from '../i18n/index.ts';
 
 const previewUrlCache = new Map<string, string>();
 
@@ -218,7 +219,7 @@ export function importImageUrlAsNode(
     height: 180,
     locked: false,
     data: {
-      label: 'Image',
+      label: messages().defaults.image,
       src: trimmed,
       objectFit: 'contain',
       locked: false,

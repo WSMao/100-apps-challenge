@@ -47,6 +47,7 @@ import {
 } from '../../engine/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface ToolbarProps {
   activeShapeType?: ShapeType;
@@ -63,16 +64,16 @@ interface ToolItemConfig {
 }
 
 export const TOOL_ITEMS: ToolItemConfig[] = [
-  { mode: 'select', label: 'Select & Move', shortcut: 'V', icon: MousePointer2 },
-  { mode: 'shape', label: 'Shape Node', shortcut: 'R', icon: Square },
-  { mode: 'line', label: 'Line', shortcut: 'L', icon: Minus },
-  { mode: 'text', label: 'Text Block', shortcut: 'T', icon: Type },
-  { mode: 'connect', label: 'Connector Line', shortcut: 'C', icon: Spline },
-  { mode: 'draw', label: 'Freehand Pen', shortcut: 'P', icon: PenTool },
-  { mode: 'frame', label: 'Container Frame', shortcut: 'F', icon: Frame },
-  { mode: 'diagram', label: 'Mermaid Diagram', shortcut: 'D', icon: Workflow },
-  { mode: 'mindmap', label: 'MindMap', shortcut: 'M', icon: RadialMindMapIcon },
-  { mode: 'image', label: 'Image Asset', shortcut: 'I', icon: ImageIcon },
+  { mode: 'select', get label() { return messages().tools.select; }, shortcut: 'V', icon: MousePointer2 },
+  { mode: 'shape', get label() { return messages().tools.shape; }, shortcut: 'R', icon: Square },
+  { mode: 'line', get label() { return messages().tools.line; }, shortcut: 'L', icon: Minus },
+  { mode: 'text', get label() { return messages().tools.text; }, shortcut: 'T', icon: Type },
+  { mode: 'connect', get label() { return messages().tools.connect; }, shortcut: 'C', icon: Spline },
+  { mode: 'draw', get label() { return messages().tools.draw; }, shortcut: 'P', icon: PenTool },
+  { mode: 'frame', get label() { return messages().tools.frame; }, shortcut: 'F', icon: Frame },
+  { mode: 'diagram', get label() { return messages().tools.diagram; }, shortcut: 'D', icon: Workflow },
+  { mode: 'mindmap', get label() { return messages().tools.mindmap; }, shortcut: 'M', icon: RadialMindMapIcon },
+  { mode: 'image', get label() { return messages().tools.image; }, shortcut: 'I', icon: ImageIcon },
 ];
 
 interface ShapeOptionConfig {
@@ -82,14 +83,14 @@ interface ShapeOptionConfig {
 }
 
 export const SHAPE_OPTIONS: ShapeOptionConfig[] = [
-  { shape: 'rectangle', label: 'Rectangle', icon: Square },
-  { shape: 'rounded', label: 'Rounded Box', icon: RectangleHorizontal },
-  { shape: 'diamond', label: 'Decision Diamond', icon: Diamond },
-  { shape: 'circle', label: 'Circle Terminal', icon: Circle },
-  { shape: 'cylinder', label: 'Cylinder Database', icon: Database },
-  { shape: 'hexagon', label: 'Hexagon Step', icon: Hexagon },
-  { shape: 'pill', label: 'Pill / Stadium', icon: Pill },
-  { shape: 'subroutine', label: 'Subroutine', icon: Columns3 },
+  { shape: 'rectangle', get label() { return messages().shapes.rectangle; }, icon: Square },
+  { shape: 'rounded', get label() { return messages().shapes.rounded; }, icon: RectangleHorizontal },
+  { shape: 'diamond', get label() { return messages().shapes.diamond; }, icon: Diamond },
+  { shape: 'circle', get label() { return messages().shapes.circle; }, icon: Circle },
+  { shape: 'cylinder', get label() { return messages().shapes.cylinder; }, icon: Database },
+  { shape: 'hexagon', get label() { return messages().shapes.hexagon; }, icon: Hexagon },
+  { shape: 'pill', get label() { return messages().shapes.pill; }, icon: Pill },
+  { shape: 'subroutine', get label() { return messages().shapes.subroutine; }, icon: Columns3 },
 ];
 
 export interface ConnectorOptionConfig {
@@ -102,20 +103,20 @@ export interface ConnectorOptionConfig {
 export const CONNECTOR_OPTIONS: ConnectorOptionConfig[] = [
   {
     type: 'smoothstep',
-    label: 'Step',
-    tag: 'Step',
+    get label() { return messages().connectorTypes.smoothstep; },
+    get tag() { return messages().connectorTypes.smoothstep; },
     icon: CornerDownRight,
   },
   {
     type: 'bezier',
-    label: 'Curve',
-    tag: 'Curve',
+    get label() { return messages().connectorTypes.bezier; },
+    get tag() { return messages().connectorTypes.bezier; },
     icon: Spline,
   },
   {
     type: 'straight',
-    label: 'Line',
-    tag: 'Line',
+    get label() { return messages().connectorTypes.straight; },
+    get tag() { return messages().connectorTypes.straight; },
     icon: Minus,
   },
 ];
@@ -127,12 +128,12 @@ const CONNECTOR_ICON_MAP: Record<EdgeRoutingType, React.ComponentType<{ classNam
 };
 
 const FILTER_ITEMS: { key: keyof SelectionFilter; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: 'shape', label: 'Shapes', icon: Square },
-  { key: 'edge', label: 'Lines / Connectors', icon: Spline },
-  { key: 'text', label: 'Text Blocks', icon: Type },
-  { key: 'frame', label: 'Frames', icon: Frame },
-  { key: 'diagram', label: 'Diagrams', icon: Workflow },
-  { key: 'image', label: 'Images', icon: ImageIcon },
+  { key: 'shape', get label() { return messages().toolbar.filterShapes; }, icon: Square },
+  { key: 'edge', get label() { return messages().toolbar.filterEdges; }, icon: Spline },
+  { key: 'text', get label() { return messages().toolbar.filterText; }, icon: Type },
+  { key: 'frame', get label() { return messages().toolbar.filterFrames; }, icon: Frame },
+  { key: 'diagram', get label() { return messages().toolbar.filterDiagrams; }, icon: Workflow },
+  { key: 'image', get label() { return messages().toolbar.filterImages; }, icon: ImageIcon },
 ];
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -142,6 +143,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
   className = '',
 }) => {
   const toolMode = useProjectStore((s) => s.toolMode);
+  const m = useMessages();
   const setToolMode = useProjectStore((s) => s.setToolMode);
   const addNode = useProjectStore((s) => s.addNode);
   const addDiagramInnerNode = useProjectStore((s) => s.addDiagramInnerNode);
@@ -365,7 +367,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         height: 60,
         locked: false,
         data: {
-          label: 'Double-click to edit note...',
+          label: messages().defaults.textNote,
           locked: false,
           backgroundColor: 'transparent',
           borderColor: 'transparent',
@@ -380,8 +382,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         height: 260,
         locked: false,
         data: {
-          label: 'Container Group',
-          title: 'Container Group',
+          label: messages().defaults.frameTitle,
+          title: messages().defaults.frameTitle,
           collapsed: false,
           direction: 'TB',
           locked: false,
@@ -414,7 +416,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           ? 'bg-slate-900/95 border-slate-800 text-slate-100'
           : 'bg-white/95 border-slate-200 text-slate-800 shadow-sm'
       } ${className}`}
-      aria-label="Canvas Tool Sidebar"
+      aria-label={m.toolbar.sidebar}
       data-testid="workspace-toolbar"
       data-active-diagram-target={activeDiagramTargetId}
       data-active-shape={selectedShape}
@@ -429,10 +431,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             ? CONNECTOR_ICON_MAP[defaultEdgeRoutingType] || Icon
             : Icon;
         const buttonTitle = isPureDisabled
-          ? `${label} (${shortcut}) — Disabled in Pure Mermaid (${activeMermaidType}) Mode`
+          ? m.toolbar.disabledInPure(label, shortcut, activeMermaidType)
           : mode === 'connect'
-          ? `Connector Tool (${shortcut}) — Preset: ${defaultEdgeRoutingType} (Click to switch type)`
-          : `${label} (${shortcut}) — Double-click to quick-insert`;
+          ? m.toolbar.connectorTool(shortcut, m.connectorTypes[defaultEdgeRoutingType])
+          : m.toolbar.quickInsertHint(label, shortcut);
 
         return (
           <button
@@ -477,7 +479,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             {mode === 'select' && isAnyFilterDisabled && (
               <span
                 className="absolute top-1 right-1 w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]"
-                title="Selection filter applied"
+                title={m.toolbar.filterApplied}
               />
             )}
             <span
@@ -506,8 +508,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           !isToolAllowedInPureMermaidMode('shape', activeMermaidType)
         }
         onClick={() => handleQuickSpawnNode('shape', selectedShape)}
-        title={`Quick Insert ${selectedShape} node`}
-        aria-label={`Quick Insert ${selectedShape} node`}
+        title={m.toolbar.quickInsertShape(SHAPE_OPTIONS.find((o) => o.shape === selectedShape)?.label ?? selectedShape)}
+        aria-label={m.toolbar.quickInsertShape(SHAPE_OPTIONS.find((o) => o.shape === selectedShape)?.label ?? selectedShape)}
         className="w-10 h-10 rounded-xl flex items-center justify-center text-emerald-500 hover:text-white bg-emerald-500/10 hover:bg-emerald-600 border border-emerald-500/25 transition cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
         data-testid="quick-spawn-shape-btn"
       >
@@ -556,7 +558,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                Selectable Objects
+                {m.toolbar.selectable}
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -566,7 +568,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 className="text-[10px] text-indigo-400 hover:text-indigo-300 transition cursor-pointer font-medium hover:underline"
                 data-testid="selection-filter-select-all-btn"
               >
-                Select All
+                {m.toolbar.selectAll}
               </button>
               <button
                 type="button"
@@ -574,7 +576,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 className="text-[10px] text-indigo-400 hover:text-indigo-300 transition cursor-pointer font-medium hover:underline"
                 data-testid="selection-filter-clear-all-btn"
               >
-                Select None
+                {m.toolbar.selectNone}
               </button>
             </div>
           </div>
@@ -630,7 +632,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             isDark ? 'border-slate-800/80' : 'border-slate-100'
           }`}>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Shape Type
+              {m.toolbar.shapeType}
             </span>
           </div>
 
@@ -683,7 +685,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             }`}
           >
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Connector Type
+              {m.toolbar.connectorType}
             </span>
           </div>
 

@@ -1,5 +1,5 @@
 /**
- * Duplicate from a Workspace row (#175): a new draft "<name> 副本" with the same content. Images get
+ * Duplicate from a Workspace row (#175): a new draft "<name> copy" (in the interface language) with the same content. Images get
  * their own copies, so deleting either project (which deletes its images) leaves the other intact.
  */
 
@@ -14,6 +14,7 @@ import {
 } from '../db/index.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import { collectAssetIdsFromNode, remapNodeAssetIds } from '../utils/pageClipboard.ts';
+import { messages } from '../i18n/index.ts';
 
 const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -50,7 +51,7 @@ export async function duplicateProject(
     const copy: ProjectRecord = {
       ...source,
       id: copyId,
-      name: `${source.name} copy`,
+      name: messages().workspace.copyName(source.name),
       pages: Object.fromEntries(Object.entries(source.pages).map(([id, page]) => [id, { ...page, projectId: copyId }])),
       nodes,
       location: { kind: 'draft' },

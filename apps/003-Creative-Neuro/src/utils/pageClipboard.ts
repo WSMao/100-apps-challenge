@@ -12,6 +12,7 @@ import {
   assetToDataUrl,
   dataUrlToBlob,
 } from '../db/index.ts';
+import { messages } from '../i18n/index.ts';
 
 export const PAGE_CLIPBOARD_KIND = 'creative-neuro/page' as const;
 
@@ -150,7 +151,7 @@ export function clonePageGraph(options: ClonePageGraphOptions): ClonedPageGraph 
     newEdgeIds.push(newEdgeId);
   }
 
-  const baseTitle = sourcePage.title || sourcePage.name || 'Untitled Page';
+  const baseTitle = sourcePage.title || sourcePage.name || messages().pages.untitled;
   const nextTitle = titleOverride ?? baseTitle;
 
   const clonedPage: Page = {

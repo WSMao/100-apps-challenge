@@ -12,6 +12,7 @@ import { lastSeenOpenAt } from './drafts.ts';
 import { openedAtInRecent, type RecentProject } from './recentProjects.ts';
 import type { DirectoryHandleLike, HomeFile } from './homeFolder.ts';
 import { projectNameFromFileName, type FileHandleLike } from './projectFiles.ts';
+import { messages } from '../i18n/index.ts';
 
 export type WorkspaceZone = 'home' | 'recent' | 'drafts';
 
@@ -34,7 +35,8 @@ export interface WorkspaceRow {
   isOpenHere: boolean;
 }
 
-export const DRAFT_PATH_LABEL = 'Draft in this browser (not saved as a file yet)';
+/** Where a draft is saved, in the current language. */
+export const draftPathLabel = (): string => messages().workspace.draftPath;
 
 /** ↑ (-1) / ↓ (+1) over the rows in window order; stops at both ends. */
 export function moveSelection(keys: string[], current: string | null, delta: 1 | -1): string | null {
@@ -59,7 +61,7 @@ const summaryRow = (
   openedAt,
   location: summary.locationKind === 'file' ? 'file' : 'draft',
   ...(summary.fileName ? { fileName: summary.fileName } : {}),
-  ...(summary.locationKind === 'file' ? {} : { path: DRAFT_PATH_LABEL }),
+  ...(summary.locationKind === 'file' ? {} : { path: draftPathLabel() }),
   isOpenHere: summary.id === openHereId,
 });
 
@@ -134,7 +136,7 @@ export async function savedPathOf(
   home: DirectoryHandleLike | undefined
 ): Promise<string> {
   const location = (await repositoryFor(database).load(projectId))?.location;
-  if (!location || location.kind !== 'file') return DRAFT_PATH_LABEL;
+  if (!location || location.kind !== 'file') return draftPathLabel();
   const segments = location.handle && home?.resolve ? await home.resolve(location.handle) : null;
   return segments ? [home!.name, ...segments].join('/') : location.fileName;
 }

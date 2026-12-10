@@ -29,6 +29,7 @@ import { Header } from './components/workspace/Header.tsx';
 import { Toolbar } from './components/workspace/Toolbar.tsx';
 import { ShortcutsHandler } from './components/workspace/ShortcutsHandler.tsx';
 import { ExportModal } from './components/workspace/ExportModal.tsx';
+import { messages, useMessages } from './i18n/index.ts';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -88,10 +89,10 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
         <div className="w-full h-full p-8 bg-slate-900 text-rose-400 font-mono text-sm overflow-auto z-50 flex flex-col items-center justify-center text-center">
           <div className="max-w-2xl bg-slate-950 p-6 rounded-2xl border border-rose-500/30 shadow-2xl">
             <h2 className="text-xl font-bold text-rose-500 mb-2">
-              ⚠️ Canvas Error Intercepted (Black Screen Prevented)
+              {messages().app.errorTitle}
             </h2>
             <div className="text-slate-300 text-xs mb-4">
-              <strong>Error Message:</strong> {this.state.error?.message}
+              <strong>{messages().app.errorMessage}</strong> {this.state.error?.message}
             </div>
             <pre className="text-[11px] text-slate-400 bg-slate-900 p-3 rounded-lg overflow-x-auto text-left max-h-60 whitespace-pre-wrap mb-4">
               {this.state.error?.stack}
@@ -101,7 +102,7 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
               onClick={this.handleRecover}
               className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-medium cursor-pointer transition focus:ring-2 focus:ring-rose-400 focus:outline-none"
             >
-              Click to Recover Canvas (or press Enter)
+              {messages().app.recover}
             </button>
           </div>
         </div>
@@ -112,6 +113,7 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 }
 
 export default function App() {
+  const m = useMessages();
   const [isExportOpen, setIsExportOpen] = useState(false);
   const tabStatus = useProjectTabStatus();
   /** This tab has opened its project. */
@@ -246,7 +248,7 @@ export default function App() {
             }`}
           >
             <span>
-              Mode: <strong className="text-indigo-500 uppercase">{toolMode}</strong>
+              {m.hud.mode} <strong className="text-indigo-500 uppercase">{toolMode}</strong>
             </span>
             <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
             <span>
@@ -257,7 +259,7 @@ export default function App() {
               >
                 Tab
               </kbd>{' '}
-              Child
+              {m.hud.child}
             </span>
             <span>
               <kbd
@@ -267,7 +269,7 @@ export default function App() {
               >
                 Enter
               </kbd>{' '}
-              Sibling
+              {m.hud.sibling}
             </span>
             <span>
               <kbd
@@ -277,7 +279,7 @@ export default function App() {
               >
                 ⌥+↑↓←→
               </kbd>{' '}
-              4-Way
+              {m.hud.fourWay}
             </span>
             <span>
               <kbd
@@ -287,13 +289,13 @@ export default function App() {
               >
                 ⌘Z
               </kbd>{' '}
-              Undo
+              {m.hud.undo}
             </span>
             {selectedNodeIds.length > 0 && (
               <>
                 <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
                 <span className="text-emerald-500 font-medium">
-                  {selectedNodeIds.length} selected
+                  {m.hud.selected(selectedNodeIds.length)}
                 </span>
               </>
             )}

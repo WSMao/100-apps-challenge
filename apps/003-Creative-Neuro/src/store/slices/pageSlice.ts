@@ -24,6 +24,7 @@ import {
   type PageClipboardPayload,
 } from '../../utils/pageClipboard.ts';
 import { db, repositoryFor, saveProjectToDb, type CreativeNeuroDB } from '../../db/index.ts';
+import { messages } from '../../i18n/index.ts';
 
 /** Patches a Page's layout settings; with `relayout` and Continuous on, the layout runs in the same Undo step. */
 function patchPageLayout(
@@ -92,7 +93,7 @@ export const createPageSlice = (
 ) => ({
   addPage: (name?: string): string => {
     const id = `page-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-    const title = name || `Page ${get().project.pageIds.length + 1}`;
+    const title = name || messages().defaults.page(get().project.pageIds.length + 1);
 
     set((state) => {
       const newPage: Page = {
@@ -438,7 +439,7 @@ export const createPageSlice = (
       .map((id) => current.edges[id])
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
 
-    const sourceTitle = sourcePage.title || sourcePage.name || 'Untitled Page';
+    const sourceTitle = sourcePage.title || sourcePage.name || messages().pages.untitled;
     const targetBoardId =
       sourcePage.boardId ||
       current.project.activeBoardId ||

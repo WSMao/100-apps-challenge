@@ -26,6 +26,7 @@ import {
   saveMermaidToLinkedFile,
 } from './mermaidFileAccess.ts';
 import { clampMermaidPanelWidth, resolveMermaidPanelWidth } from './mermaidPanelWidth.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface DiagramMermaidPanelProps {
   diagramId: string;
@@ -75,6 +76,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
   onSyncToMermaidOverride,
   onToggleSyncOverride,
 }) => {
+  const m = useMessages();
   const setDiagramMermaidCode = useProjectStore((s) => s.setDiagramMermaidCode);
   const setDiagramMermaidSyncEnabled = useProjectStore(
     (s) => s.setDiagramMermaidSyncEnabled
@@ -152,7 +154,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     setDiagramMermaidCode(diagramId, nextCode);
     if (syncEnabled) {
       const res = syncDiagramMermaidToCanvas(diagramId, nextCode);
-      setLocalError(res.ok ? null : res.error || 'Invalid Mermaid syntax');
+      setLocalError(res.ok ? null : res.error || m.diagram.invalidSyntax);
     } else {
       setLocalError(null);
     }
@@ -163,7 +165,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     const res = onSyncToCanvasOverride
       ? onSyncToCanvasOverride(draft)
       : syncDiagramMermaidToCanvas(diagramId, draft);
-    setLocalError(res.ok ? null : res.error || 'Invalid Mermaid syntax');
+    setLocalError(res.ok ? null : res.error || m.diagram.invalidSyntax);
   };
 
   const handleSyncToMermaid = (e: React.MouseEvent) => {
@@ -185,7 +187,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     setDiagramMermaidSyncEnabled(diagramId, nextEnabled);
     if (nextEnabled) {
       const res = syncDiagramMermaidToCanvas(diagramId, draft);
-      setLocalError(res.ok ? null : res.error || 'Invalid Mermaid syntax');
+      setLocalError(res.ok ? null : res.error || m.diagram.invalidSyntax);
     }
   };
 
@@ -195,7 +197,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
     const res = onSyncToCanvasOverride
       ? onSyncToCanvasOverride(text)
       : syncDiagramMermaidToCanvas(diagramId, text);
-    setLocalError(res.ok ? null : res.error || 'Invalid Mermaid syntax');
+    setLocalError(res.ok ? null : res.error || m.diagram.invalidSyntax);
   };
 
   const handleOpenFileChange = async (
@@ -232,7 +234,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
   const promptForName = (): string | null => {
     const prompted =
       typeof window !== 'undefined' && typeof window.prompt === 'function'
-        ? window.prompt('Save Mermaid file as:', defaultFilename)
+        ? window.prompt(messages().defaults.saveMermaidAs, defaultFilename)
         : defaultFilename;
     if (!prompted) return null;
     return /\.(?:mmd|md|txt)$/i.test(prompted) ? prompted : `${prompted}.mmd`;
@@ -305,7 +307,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
         data-testid="diagram-mermaid-resize-handle"
         role="separator"
         aria-orientation="vertical"
-        title="Drag to resize the Mermaid panel"
+        title={m.diagram.resizePanel}
         onPointerDown={handleResizeStart}
         className="absolute left-0 top-0 bottom-0 w-1.5 -translate-x-1/2 z-20 cursor-col-resize hover:bg-sky-500/40 active:bg-sky-500/60 touch-none"
       />
@@ -331,7 +333,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             type="button"
             data-testid="diagram-mermaid-open"
             onClick={handleOpen}
-            title="Open Mermaid File (Import)"
+            title={m.diagram.openFile}
             className={btnClass}
           >
             <FolderOpen className="w-3.5 h-3.5" />
@@ -340,7 +342,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             type="button"
             data-testid="diagram-mermaid-save"
             onClick={handleSave}
-            title="Save Mermaid File"
+            title={m.diagram.saveFile}
             className={btnClass}
           >
             <Save className="w-3.5 h-3.5" />
@@ -349,7 +351,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             type="button"
             data-testid="diagram-mermaid-save-as"
             onClick={handleSaveAs}
-            title="Save Mermaid File As..."
+            title={m.diagram.saveFileAs}
             className={btnClass}
           >
             <FileDown className="w-3.5 h-3.5" />
@@ -366,8 +368,8 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             onClick={handleSyncToCanvas}
             title={
               isFlowchart
-                ? 'Sync Mermaid → Canvas'
-                : `${mermaidType} mode supports syntax preview only`
+                ? m.diagram.syncToCanvas
+                : m.diagram.previewOnly(mermaidType)
             }
             className={`${btnClass} disabled:opacity-40 disabled:cursor-not-allowed`}
           >
@@ -377,7 +379,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             type="button"
             data-testid="diagram-canvas-to-mermaid"
             onClick={handleSyncToMermaid}
-            title="Sync Canvas → Mermaid"
+            title={m.diagram.syncToMermaid}
             className={btnClass}
           >
             <ArrowRight className="w-3.5 h-3.5" />
@@ -389,8 +391,8 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             onClick={handleToggleSync}
             title={
               syncEnabled
-                ? 'Bi-directional Sync: ON (Click to disable)'
-                : 'Bi-directional Sync: OFF (Click to enable)'
+                ? m.diagram.syncOn
+                : m.diagram.syncOff
             }
             className={`px-1.5 py-0.5 rounded text-[10px] font-medium flex items-center gap-1 cursor-pointer transition ${
               syncEnabled
@@ -401,14 +403,14 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
             }`}
           >
             <RefreshCw className="w-3 h-3" />
-            <span>Sync</span>
+            <span>{m.diagram.sync}</span>
           </button>
         </div>
         <button
           type="button"
           data-testid="diagram-mermaid-close"
           onClick={handleClose}
-          title="Close Mermaid Panel"
+          title={m.diagram.closePanel}
           className={btnClass}
         >
           <X className="w-3.5 h-3.5" />

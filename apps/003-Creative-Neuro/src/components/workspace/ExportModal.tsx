@@ -34,6 +34,7 @@ import {
   downloadDataUrl,
   registerExportStore,
 } from '../../utils/exportUtils.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 registerExportStore(useProjectStore);
 
@@ -57,6 +58,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
   const edges = useProjectStore((s) => s.edges);
 
   const [activeTab, setActiveTab] = useState<ExportFormatTab>('mermaid');
+  const m = useMessages();
   const [mermaidDirection, setMermaidDirection] = useState<FlowDirection>('TB');
   const [copiedFormat, setCopiedFormat] = useState<string | null>(null);
   const [isExportingPng, setIsExportingPng] = useState(false);
@@ -167,17 +169,17 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white">
-                Export Project &amp; Diagrams
+                {m.export.title}
               </h2>
               <p className="text-xs text-slate-400">
-                Export diagrams as Mermaid, SVG, PNG, or .neuro.json project backup
+                {m.export.subtitle}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition"
-            aria-label="Close modal"
+            aria-label={m.export.close}
             data-testid="close-export-modal"
           >
             <X className="w-4 h-4" />
@@ -235,7 +237,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             data-testid="export-tab-png"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>PNG Image</span>
+            <span>{m.export.pngTab}</span>
           </button>
         </div>
 
@@ -252,12 +254,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     value={mermaidDirection}
                     onChange={(e) => setMermaidDirection(e.target.value as FlowDirection)}
                     className="bg-slate-800 border border-slate-700 rounded-md px-2 py-1 text-xs text-slate-200 focus:outline-none focus:border-indigo-500"
-                    aria-label="Mermaid flow direction"
+                    aria-label={m.export.direction}
                   >
-                    <option value="TB">Direction: TB (Top-Bottom)</option>
-                    <option value="LR">Direction: LR (Left-Right)</option>
-                    <option value="BT">Direction: BT (Bottom-Top)</option>
-                    <option value="RL">Direction: RL (Right-Left)</option>
+                    <option value="TB">{m.export.dirTB}</option>
+                    <option value="LR">{m.export.dirLR}</option>
+                    <option value="BT">{m.export.dirBT}</option>
+                    <option value="RL">{m.export.dirRL}</option>
                   </select>
                 </div>
                 <div className="flex items-center gap-2">
@@ -269,12 +271,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     {copiedFormat === 'mermaid' ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copied!</span>
+                        <span>{m.export.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>Copy DSL</span>
+                        <span>{m.export.copyDsl}</span>
                       </>
                     )}
                   </button>
@@ -284,7 +286,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="download-mermaid-btn"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download .mmd</span>
+                    <span>{m.export.downloadMmd}</span>
                   </button>
                 </div>
               </div>
@@ -301,7 +303,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs text-slate-400">
-                  Complete normalized scene graph including all pages, custom styles, and layout modes.
+                  {m.export.jsonHint}
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -312,12 +314,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     {copiedFormat === 'json' ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copied!</span>
+                        <span>{m.export.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>Copy JSON</span>
+                        <span>{m.export.copyJson}</span>
                       </>
                     )}
                   </button>
@@ -327,7 +329,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="download-json-btn"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download .neuro.json</span>
+                    <span>{m.export.downloadJson}</span>
                   </button>
                 </div>
               </div>
@@ -344,7 +346,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
             <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <p className="text-xs text-slate-400">
-                  Standalone vector SVG image of the current page, with line jumps.
+                  {m.export.svgHint}
                 </p>
                 <div className="flex items-center gap-2">
                   <button
@@ -355,12 +357,12 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     {copiedFormat === 'svg' ? (
                       <>
                         <Check className="w-3.5 h-3.5 text-emerald-400" />
-                        <span>Copied!</span>
+                        <span>{m.export.copied}</span>
                       </>
                     ) : (
                       <>
                         <Copy className="w-3.5 h-3.5" />
-                        <span>Copy SVG</span>
+                        <span>{m.export.copySvg}</span>
                       </>
                     )}
                   </button>
@@ -370,7 +372,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                     data-testid="download-svg-btn"
                   >
                     <Download className="w-3.5 h-3.5" />
-                    <span>Download .svg</span>
+                    <span>{m.export.downloadSvg}</span>
                   </button>
                 </div>
               </div>
@@ -389,10 +391,10 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <h3 className="text-sm font-semibold text-white">
-                      High-Resolution PNG Image
+                      {m.export.pngTitle}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      Exports the current page canvas as a high-DPI PNG image.
+                      {m.export.pngHint}
                     </p>
                   </div>
                   <button
@@ -403,7 +405,7 @@ export const ExportModal: React.FC<ExportModalProps> = ({
                   >
                     <Download className="w-4 h-4" />
                     <span>
-                      {isExportingPng ? 'Encoding PNG...' : 'Download PNG'}
+                      {isExportingPng ? m.export.encodingPng : m.export.downloadPng}
                     </span>
                   </button>
                 </div>

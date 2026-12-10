@@ -4,6 +4,7 @@
  */
 
 import type { SaveProblem } from '../db/storageHealth.ts';
+import { messages } from '../i18n/index.ts';
 
 export interface StorageNotice {
   id: 'save-failed' | 'unavailable';
@@ -26,16 +27,16 @@ export function storageNotices({
   if (!persistent && !unavailableDismissed) {
     notices.push({
       id: 'unavailable',
-      text: 'This browser cannot keep projects; they disappear when closed. Save as a file with ⌘S.',
+      text: messages().files.unavailable,
       action: 'save-as-file',
       dismissible: true,
     });
   }
   if (persistent && saveProblem) {
-    const why = saveProblem.reason === 'quota' ? 'browser storage is full' : 'writing to browser storage failed';
+    const why = saveProblem.reason === 'quota' ? messages().files.storageFull : messages().files.storageFailed;
     notices.push({
       id: 'save-failed',
-      text: `Cannot save in the browser (${why}). Press ⌘S to save as a file so nothing is lost.`,
+      text: messages().files.saveFailed(why),
       action: 'save-as-file',
       dismissible: false,
     });

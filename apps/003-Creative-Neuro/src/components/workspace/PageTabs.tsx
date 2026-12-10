@@ -34,6 +34,7 @@ import {
   serializePageForClipboard,
   parsePageClipboardPayload,
 } from '../../utils/pageClipboard.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 let fallbackPageClipboard: string | null = null;
 
@@ -71,6 +72,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
   menuRef,
 }) => {
   const [isMoveOpen, setIsMoveOpen] = useState(initialMoveOpen);
+  const m = useMessages();
   const canMoveOrDelete = !isSingleTotalPage;
   const hasOtherProjects = otherProjects.length > 0;
 
@@ -80,7 +82,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
       style={{ left: x, top: y }}
       className="fixed z-[99999] w-48 rounded-xl bg-slate-900/95 border border-slate-700/80 shadow-2xl backdrop-blur-md py-1.5 text-xs text-slate-200 select-none"
       role="menu"
-      aria-label="Page tab context menu"
+      aria-label={m.pages.contextMenu}
       data-testid="page-tab-context-menu"
       onContextMenu={(e) => e.preventDefault()}
     >
@@ -95,7 +97,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         data-testid="page-context-rename"
       >
         <Pencil className="w-3.5 h-3.5 text-slate-400" />
-        <span>Rename</span>
+        <span>{m.pages.rename}</span>
       </button>
 
       <button
@@ -109,7 +111,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         data-testid="page-context-copy"
       >
         <Copy className="w-3.5 h-3.5 text-slate-400" />
-        <span>Copy</span>
+        <span>{m.pages.copy}</span>
       </button>
 
       <button
@@ -123,7 +125,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         data-testid="page-context-paste"
       >
         <ClipboardPaste className="w-3.5 h-3.5 text-slate-400" />
-        <span>Paste</span>
+        <span>{m.pages.paste}</span>
       </button>
 
       <button
@@ -137,7 +139,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         data-testid="page-context-duplicate"
       >
         <CopyPlus className="w-3.5 h-3.5 text-slate-400" />
-        <span>Duplicate</span>
+        <span>{m.pages.duplicate}</span>
       </button>
 
       <div
@@ -165,7 +167,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         >
           <span className="flex items-center gap-2">
             <FolderInput className="w-3.5 h-3.5 text-slate-400" />
-            <span>Move</span>
+            <span>{m.pages.move}</span>
           </span>
           <ChevronRight className="w-3.5 h-3.5 text-slate-500" />
         </button>
@@ -177,7 +179,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
             data-testid="page-context-move-submenu"
           >
             <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500">
-              Move to Project
+              {m.pages.moveToProject}
             </div>
             {otherProjects.map((proj) => (
               <button
@@ -211,8 +213,8 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         }}
         title={
           isSingleTotalPage
-            ? 'Cannot delete the last remaining page'
-            : 'Delete page'
+            ? m.pages.cannotDeleteLast
+            : m.pages.deletePage
         }
         className={`w-full px-3 py-1.5 flex items-center gap-2 text-left transition ${
           canMoveOrDelete
@@ -222,7 +224,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         data-testid="page-context-delete"
       >
         <Trash2 className="w-3.5 h-3.5" />
-        <span>Delete</span>
+        <span>{m.pages.delete}</span>
       </button>
     </div>
   );
@@ -238,6 +240,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
   const activePageId = useProjectStore((s) => s.activePageId);
   const setActivePage = useProjectStore((s) => s.setActivePage);
   const addPage = useProjectStore((s) => s.addPage);
+  const m = useMessages();
   const updatePageTitle = useProjectStore((s) => s.updatePageTitle);
   const hidePage = useProjectStore((s) => s.hidePage);
   const reopenPage = useProjectStore((s) => s.reopenPage);
@@ -424,7 +427,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
         onWheel={handleTabListWheel}
         className="flex items-center gap-1 bg-slate-950/90 p-1 rounded-xl border border-slate-800 overflow-x-auto min-w-0 max-w-full"
         role="tablist"
-        aria-label="Project pages"
+        aria-label={m.pages.projectPages}
         data-testid="page-tabs-bar"
       >
         {visiblePageIds.map((pageId) => {
@@ -433,7 +436,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
 
           const isActive = pageId === activePageId;
           const isEditing = pageId === editingPageId;
-          const displayTitle = page.title || page.name || 'Untitled Page';
+          const displayTitle = page.title || page.name || m.pages.untitled;
 
           return (
             <div
@@ -484,7 +487,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
               }}
               onClick={() => setActivePage(pageId)}
               onDoubleClick={() => startEditing(pageId, displayTitle)}
-              title="Click to switch page, double-click to rename, right-click for menu, drag to reorder"
+              title={m.pages.tabHint}
               className={`group flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer transition-all select-none shrink-0 ${
                 isActive
                   ? 'bg-indigo-600 text-white shadow-sm shadow-indigo-500/20'
@@ -522,10 +525,10 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                 disabled={isSingleVisiblePage}
                 title={
                   isSingleVisiblePage
-                    ? 'At least one page tab must remain visible'
-                    : `Close ${displayTitle} tab`
+                    ? m.pages.keepOneVisible
+                    : m.pages.closeTab(displayTitle)
                 }
-                aria-label={`Close ${displayTitle}`}
+                aria-label={m.pages.closeLabel(displayTitle)}
                 className={`p-0.5 rounded transition ${
                   isSingleVisiblePage
                     ? 'opacity-30 cursor-not-allowed'
@@ -545,8 +548,8 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
       <button
         type="button"
         onClick={() => addPage()}
-        title="Add new page"
-        aria-label="Add new page"
+        title={m.pages.addPage}
+        aria-label={m.pages.addPage}
         className="flex items-center justify-center w-8 h-8 rounded-xl border border-slate-800 bg-slate-950/90 text-slate-400 hover:text-white hover:bg-slate-800 transition shrink-0 cursor-pointer"
         data-testid="add-page-btn"
       >
@@ -558,8 +561,8 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
         <button
           type="button"
           onClick={() => setIsManagerOpen((prev) => !prev)}
-          title="Manage all pages (reopen hidden or delete)"
-          aria-label="Manage pages"
+          title={m.pages.manageTitle}
+          aria-label={m.pages.manageLabel}
           aria-expanded={isManagerOpen}
           className={`flex items-center gap-1 px-2 h-8 rounded-xl border text-xs font-medium transition cursor-pointer ${
             isManagerOpen
@@ -586,20 +589,20 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
           >
             <div className="px-3.5 py-2.5 border-b border-slate-800 flex items-center justify-between">
               <span className="text-xs font-semibold text-slate-200">
-                Hidden Pages ({hiddenPageIds.length})
+                {m.pages.hiddenPages(hiddenPageIds.length)}
               </span>
             </div>
 
             <div className="max-h-72 overflow-y-auto divide-y divide-slate-800/60">
               {hiddenPageIds.length === 0 ? (
                 <div className="px-3.5 py-4 text-center text-xs text-slate-500">
-                  No hidden pages
+                  {m.pages.noHidden}
                 </div>
               ) : (
                 hiddenPageIds.map((pageId) => {
                   const page = pages[pageId];
                   if (!page) return null;
-                  const displayTitle = page.title || page.name || 'Untitled Page';
+                  const displayTitle = page.title || page.name || m.pages.untitled;
 
                   return (
                     <div
@@ -625,8 +628,8 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                             reopenPage(pageId);
                             setIsManagerOpen(false);
                           }}
-                          title={`Open ${displayTitle}`}
-                          aria-label={`Open ${displayTitle}`}
+                          title={m.pages.open(displayTitle)}
+                          aria-label={m.pages.open(displayTitle)}
                           className="p-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-400 transition cursor-pointer"
                           data-testid={`reopen-page-btn-${pageId}`}
                         >
@@ -639,10 +642,10 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                           disabled={isSingleTotalPage}
                           title={
                             isSingleTotalPage
-                              ? 'Cannot delete the last remaining page'
-                              : `Delete ${displayTitle}`
+                              ? m.pages.cannotDeleteLast
+                              : m.pages.deleteNamed(displayTitle)
                           }
-                          aria-label={`Delete ${displayTitle}`}
+                          aria-label={m.pages.deleteNamed(displayTitle)}
                           className={`p-1.5 rounded-lg transition ${
                             isSingleTotalPage
                               ? 'opacity-30 cursor-not-allowed text-slate-500'
@@ -676,7 +679,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
             menuRef={contextMenuRef}
             onRename={(pid) => {
               const p = pages[pid];
-              const title = p?.title || p?.name || 'Untitled Page';
+              const title = p?.title || p?.name || m.pages.untitled;
               startEditing(pid, title);
             }}
             onCopy={(pid) => {
@@ -724,10 +727,10 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                 </div>
                 <div>
                   <h3 id="delete-page-dialog-title" className="text-sm font-bold text-white">
-                    Delete Page &ldquo;{pendingDeletePage.title || pendingDeletePage.name || 'Untitled Page'}&rdquo;?
+                    {m.pages.confirmTitle(pendingDeletePage.title || pendingDeletePage.name || m.pages.untitled)}
                   </h3>
                   <p className="text-xs text-slate-400 mt-1">
-                    This permanently removes the page and all {pendingDeletePage.nodeIds?.length ?? 0} objects on it. To just remove it from the tab bar, close the tab instead.
+                    {m.pages.confirmText(pendingDeletePage.nodeIds?.length ?? 0)}
                   </p>
                 </div>
               </div>
@@ -739,7 +742,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                   className="px-3 py-1.5 rounded-lg text-xs font-medium bg-slate-800 hover:bg-slate-700 text-slate-300 transition cursor-pointer"
                   data-testid="cancel-delete-page-btn"
                 >
-                  Cancel
+                  {m.pages.cancel}
                 </button>
                 <button
                   type="button"
@@ -747,7 +750,7 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-600 hover:bg-rose-500 text-white transition cursor-pointer"
                   data-testid="confirm-delete-page-btn"
                 >
-                  Delete Page
+                  {m.pages.confirmDelete}
                 </button>
               </div>
             </div>

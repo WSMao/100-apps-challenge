@@ -12,6 +12,7 @@ import { Handle, Position, useNodeId } from '@xyflow/react';
 import { Plus } from 'lucide-react';
 import { isConnectorEndpointNode, type PlacementDirection } from '../../../engine/index.ts';
 import { useProjectStore } from '../../../store/useProjectStore.ts';
+import { messages, useMessages } from '../../../i18n/index.ts';
 
 export interface HandleIntersectionMap {
   top: { x: number | string; y: number | string };
@@ -32,10 +33,10 @@ const HANDLE_DIRECTIONS: ReadonlyArray<{
   position: Position;
   title: string;
 }> = [
-  { id: 'top', position: Position.Top, title: 'Click to add up, or drag to connect' },
-  { id: 'right', position: Position.Right, title: 'Click to add right, or drag to connect' },
-  { id: 'bottom', position: Position.Bottom, title: 'Click to add down, or drag to connect' },
-  { id: 'left', position: Position.Left, title: 'Click to add left, or drag to connect' },
+  { id: 'top', position: Position.Top, get title() { return messages().canvas.addUp; } },
+  { id: 'right', position: Position.Right, get title() { return messages().canvas.addRight; } },
+  { id: 'bottom', position: Position.Bottom, get title() { return messages().canvas.addDown; } },
+  { id: 'left', position: Position.Left, get title() { return messages().canvas.addLeft; } },
 ];
 
 export interface ConnectorHandlesProps {
@@ -61,6 +62,7 @@ export const ConnectorHandles: React.FC<ConnectorHandlesProps> = ({
   positions = DEFAULT_RECT_POSITIONS,
   onQuickAdd,
 }) => {
+  const m = useMessages();
   const nodeId = useNodeId();
   // While a Connector touching this node is selected, its endpoint handles must win every hit-test:
   // drop the hover `+` and the invisible target handles of this node (shared rule, ADR-0006).

@@ -35,6 +35,7 @@ export {
   type FocusMindMapKeyResult,
 } from '../../engine/interaction/focusDoublePress.ts';
 import { handleFocusMindMapKeyDown } from '../../engine/interaction/focusDoublePress.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 export interface ResolveSyncedMermaidDraftParams {
   doc: MindMapDocument;
@@ -101,6 +102,7 @@ export function resolveMindMapFocusZIndex(
 }
 
 export const MindMapFocusModal: React.FC = () => {
+  const m = useMessages();
   const focusedMindMapId = useProjectStore((s) => s.focusedMindMapId);
   const focusedMindMapPath = useProjectStore((s) => s.focusedMindMapPath);
   const focusedNestedDiagramTarget = useProjectStore(
@@ -557,7 +559,7 @@ export const MindMapFocusModal: React.FC = () => {
                   setTitleDraft(title);
                   setIsEditingTitle(true);
                 }}
-                title="Double-click to rename MindMap"
+                title={m.mindmap.renameHint}
                 className="text-sm font-bold truncate cursor-text"
               >
                 {title}
@@ -565,7 +567,7 @@ export const MindMapFocusModal: React.FC = () => {
               <button
                 type="button"
                 data-testid="mindmap-focus-title-edit-btn"
-                title="Rename MindMap"
+                title={m.mindmap.rename}
                 onClick={() => {
                   setTitleDraft(title);
                   setIsEditingTitle(true);
@@ -581,7 +583,7 @@ export const MindMapFocusModal: React.FC = () => {
               data-testid="mindmap-focus-esc-hint"
               className="ml-2 px-2 py-0.5 rounded-full text-[11px] bg-amber-500/20 text-amber-500 border border-amber-500/30"
             >
-              Press Esc again to exit
+              {m.mindmap.escAgain}
             </span>
           )}
         </div>
@@ -611,7 +613,7 @@ export const MindMapFocusModal: React.FC = () => {
                 ? 'bg-slate-800 border-slate-700 text-slate-300'
                 : 'bg-slate-50 border-slate-200 text-slate-700'
             }`}
-            title="Enable bidirectional Mermaid sync (non-destructive)"
+            title={m.mindmap.enableSync}
           >
             <input
               type="checkbox"
@@ -622,7 +624,7 @@ export const MindMapFocusModal: React.FC = () => {
               data-testid="mindmap-mermaid-sync-checkbox"
               className="accent-cyan-500 cursor-pointer"
             />
-            <span>Sync</span>
+            <span>{m.mindmap.sync}</span>
           </label>
 
           <button
@@ -638,7 +640,7 @@ export const MindMapFocusModal: React.FC = () => {
             }`}
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            <span>Auto Layout: {doc.autoLayout ? 'ON' : 'OFF'}</span>
+            <span>{m.mindmap.autoLayout(Boolean(doc.autoLayout))}</span>
           </button>
 
           <button
@@ -661,12 +663,12 @@ export const MindMapFocusModal: React.FC = () => {
             {doc.mode === 'reading' ? (
               <>
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>Reading Mode</span>
+                <span>{m.mindmap.readingMode}</span>
               </>
             ) : (
               <>
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>Editing Mode</span>
+                <span>{m.mindmap.editingMode}</span>
               </>
             )}
           </button>
@@ -683,7 +685,7 @@ export const MindMapFocusModal: React.FC = () => {
               }`}
             >
               <Palette className="w-3.5 h-3.5" />
-              <span>Theme</span>
+              <span>{m.mindmap.themeButton}</span>
             </button>
             {showThemeMenu && (
               <div data-mindmap-transient="true" className="absolute right-0 top-full mt-1.5 z-50">
@@ -709,7 +711,7 @@ export const MindMapFocusModal: React.FC = () => {
               }`}
             >
               <Crosshair className="w-3.5 h-3.5" />
-              <span>Back to Main</span>
+              <span>{m.mindmap.backToMain}</span>
             </button>
           )}
 
@@ -724,7 +726,7 @@ export const MindMapFocusModal: React.FC = () => {
             }`}
           >
             <Scan className="w-3.5 h-3.5" />
-            <span>Fit</span>
+            <span>{m.mindmap.fit}</span>
           </button>
 
           <button
@@ -734,7 +736,7 @@ export const MindMapFocusModal: React.FC = () => {
             className="px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 border border-rose-500/30 cursor-pointer transition"
           >
             <X className="w-3.5 h-3.5" />
-            <span>Exit Focus</span>
+            <span>{m.mindmap.exitFocus}</span>
           </button>
         </div>
       </header>
@@ -756,13 +758,13 @@ export const MindMapFocusModal: React.FC = () => {
               }`}
             >
               <div className="flex items-center gap-2">
-                <span className="text-xs font-semibold">Mermaid MindMap</span>
+                <span className="text-xs font-semibold">{m.mindmap.mermaidMindMap}</span>
                 {doc.mermaidRawMode && (
                   <span
                     data-testid="mindmap-mermaid-raw-badge"
                     className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-500/20 text-amber-500 border border-amber-500/30"
                   >
-                    Raw Text
+                    {m.mindmap.rawText}
                   </span>
                 )}
               </div>
@@ -787,7 +789,7 @@ export const MindMapFocusModal: React.FC = () => {
                   }`}
                 >
                   <Upload className="w-3 h-3" />
-                  <span>Import File</span>
+                  <span>{m.mindmap.importFile}</span>
                 </button>
                 <button
                   type="button"
@@ -795,7 +797,7 @@ export const MindMapFocusModal: React.FC = () => {
                   data-testid="mindmap-mermaid-apply-btn"
                   className="px-2 py-1 rounded text-[11px] font-semibold bg-indigo-600 hover:bg-indigo-500 text-white cursor-pointer"
                 >
-                  Import
+                  {m.mindmap.import}
                 </button>
               </div>
             </div>
@@ -849,13 +851,13 @@ export const MindMapFocusModal: React.FC = () => {
             >
               <div className="flex items-center gap-2 text-amber-500">
                 <AlertTriangle className="w-5 h-5 shrink-0" />
-                <h3 className="text-sm font-bold">Mermaid Syntax Error</h3>
+                <h3 className="text-sm font-bold">{m.mindmap.syntaxErrorTitle}</h3>
               </div>
               <p className="text-xs opacity-80 leading-relaxed">
                 {mermaidImportPrompt.error}
               </p>
               <p className="text-xs opacity-70">
-                Choose Cancel to leave your visual MindMap unchanged, or Display Raw Text to view/edit the source without rendering.
+                {m.mindmap.syntaxErrorText}
               </p>
               <div className="flex items-center justify-end gap-2 pt-2">
                 <button
@@ -868,7 +870,7 @@ export const MindMapFocusModal: React.FC = () => {
                       : 'bg-slate-100 border-slate-300 hover:bg-slate-200'
                   }`}
                 >
-                  Cancel
+                  {m.mindmap.cancel}
                 </button>
                 <button
                   type="button"
@@ -885,7 +887,7 @@ export const MindMapFocusModal: React.FC = () => {
                   }}
                   className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer"
                 >
-                  Display Raw Text
+                  {m.mindmap.displayRaw}
                 </button>
               </div>
             </div>

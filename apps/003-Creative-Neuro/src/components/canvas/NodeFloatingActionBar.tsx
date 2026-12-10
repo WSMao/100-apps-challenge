@@ -58,6 +58,7 @@ import {
   resolveImageCaptionConfig,
 } from './nodes/nodeStyleUtils.ts';
 import { computeFabClearance, resolveFabPlacement } from './fabClearance.ts';
+import { colorName, messages, useMessages } from '../../i18n/index.ts';
 
 /**
  * Container-agnostic bindings for the Floating Action Bar. The Page uses the global store;
@@ -133,15 +134,15 @@ const FONT_SIZE_OPTIONS: { label: string; value: number }[] = [
 ];
 
 const TEXT_ALIGN_OPTIONS: { value: 'left' | 'center' | 'right'; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { value: 'left', label: 'Align Left', icon: AlignLeft },
-  { value: 'center', label: 'Align Center', icon: AlignCenter },
-  { value: 'right', label: 'Align Right', icon: AlignRight },
+  { value: 'left', get label() { return messages().nodeBar.alignLeft; }, icon: AlignLeft },
+  { value: 'center', get label() { return messages().nodeBar.alignCenter; }, icon: AlignCenter },
+  { value: 'right', get label() { return messages().nodeBar.alignRight; }, icon: AlignRight },
 ];
 
 const VERTICAL_ALIGN_OPTIONS: { value: VerticalAlign; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { value: 'top', label: 'Align Top', icon: AlignStartHorizontal },
-  { value: 'middle', label: 'Align Middle', icon: AlignCenterHorizontal },
-  { value: 'bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+  { value: 'top', get label() { return messages().nodeBar.alignTop; }, icon: AlignStartHorizontal },
+  { value: 'middle', get label() { return messages().nodeBar.alignMiddle; }, icon: AlignCenterHorizontal },
+  { value: 'bottom', get label() { return messages().nodeBar.alignBottom; }, icon: AlignEndHorizontal },
 ];
 
 function normalizeHexColor(value: string): string {
@@ -174,6 +175,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
   onClose,
   embedded = false,
 }) => {
+  const m = useMessages();
   const [fontSizeDraft, setFontSizeDraft] = useState(String(fontSize));
 
   React.useEffect(() => {
@@ -208,7 +210,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
           <button
             key={sw.value}
             type="button"
-            title={sw.label}
+            title={colorName(m, sw.label)}
             data-testid={`text-color-${sw.label.toLowerCase()}`}
             onClick={() => {
               onApplyStyle({ color: sw.value });
@@ -226,10 +228,10 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
           isDark ? 'text-slate-300' : 'text-slate-600'
         }`}
       >
-        <span>Custom Color</span>
+        <span>{m.nodeBar.customColor}</span>
         <input
           type="color"
-          aria-label="Custom Text Color"
+          aria-label={m.nodeBar.customTextColor}
           data-testid="text-color-custom"
           value={normalizeHexColor(color)}
           onChange={(e) => onApplyStyle({ color: e.target.value })}
@@ -244,7 +246,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
             <button
               key={opt.value}
               type="button"
-              title={`Font Size: ${opt.label} (${opt.value}px)`}
+              title={m.nodeBar.fontSizeOption(opt.label, opt.value)}
               data-testid={`font-size-${opt.value}`}
               onClick={() => onApplyStyle({ fontSize: opt.value })}
               className={`flex-1 py-0.5 rounded text-[10px] font-semibold cursor-pointer transition ${
@@ -262,7 +264,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
         <div className="flex items-center gap-1">
           <button
             type="button"
-            title="Decrease font size"
+            title={m.nodeBar.decreaseFont}
             data-testid="font-size-decrease"
             onClick={() => onApplyStyle({ fontSize: clampFontSize(fontSize - 1, fontSize) })}
             disabled={fontSize <= FONT_SIZE_MIN}
@@ -278,7 +280,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
             type="number"
             min={FONT_SIZE_MIN}
             max={FONT_SIZE_MAX}
-            aria-label="Font Size (px)"
+            aria-label={m.nodeBar.fontSizePx}
             data-testid="font-size-input"
             value={fontSizeDraft}
             onChange={(e) => {
@@ -304,7 +306,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
           />
           <button
             type="button"
-            title="Increase font size"
+            title={m.nodeBar.increaseFont}
             data-testid="font-size-increase"
             onClick={() => onApplyStyle({ fontSize: clampFontSize(fontSize + 1, fontSize) })}
             disabled={fontSize >= FONT_SIZE_MAX}
@@ -407,20 +409,20 @@ export const DistributeVerticalIcon: React.FC<{ className?: string }> = ({ class
 const OPACITY_PRESETS = [0.25, 0.5, 0.75, 1];
 
 const SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { type: 'rectangle', label: 'Rectangle', icon: Square },
-  { type: 'rounded', label: 'Rounded Box', icon: RectangleHorizontal },
-  { type: 'circle', label: 'Circle', icon: Circle },
-  { type: 'diamond', label: 'Diamond', icon: Diamond },
-  { type: 'cylinder', label: 'Database', icon: Database },
-  { type: 'hexagon', label: 'Hexagon', icon: Hexagon },
-  { type: 'pill', label: 'Pill / Stadium', icon: Pill },
-  { type: 'subroutine', label: 'Subroutine', icon: Columns3 },
+  { type: 'rectangle', get label() { return messages().nodeBar.shapeRectangle; }, icon: Square },
+  { type: 'rounded', get label() { return messages().nodeBar.shapeRounded; }, icon: RectangleHorizontal },
+  { type: 'circle', get label() { return messages().nodeBar.shapeCircle; }, icon: Circle },
+  { type: 'diamond', get label() { return messages().nodeBar.shapeDiamond; }, icon: Diamond },
+  { type: 'cylinder', get label() { return messages().nodeBar.shapeCylinder; }, icon: Database },
+  { type: 'hexagon', get label() { return messages().nodeBar.shapeHexagon; }, icon: Hexagon },
+  { type: 'pill', get label() { return messages().nodeBar.shapePill; }, icon: Pill },
+  { type: 'subroutine', get label() { return messages().nodeBar.shapeSubroutine; }, icon: Columns3 },
 ];
 
 const LINE_STYLE_OPTIONS: { value: 'solid' | 'dashed' | 'dotted'; label: string }[] = [
-  { value: 'solid', label: 'Solid' },
-  { value: 'dashed', label: 'Dashed' },
-  { value: 'dotted', label: 'Dotted' },
+  { value: 'solid', get label() { return messages().nodeBar.solid; }, },
+  { value: 'dashed', get label() { return messages().nodeBar.dashed; }, },
+  { value: 'dotted', get label() { return messages().nodeBar.dotted; }, },
 ];
 
 const ARROW_SIZE_OPTIONS: { label: string; value: number }[] = [
@@ -445,6 +447,7 @@ export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
   isDark,
   onApply,
 }) => {
+  const m = useMessages();
   const activeBtn = 'bg-cyan-500 text-slate-950 font-semibold';
   const idleBtn = isDark
     ? 'hover:bg-slate-800 text-slate-300 bg-slate-800/50'
@@ -458,7 +461,7 @@ export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
       data-testid="image-caption-menu"
     >
       <div className="flex flex-col gap-1">
-        <span className="text-[10px] font-medium opacity-70">Position</span>
+        <span className="text-[10px] font-medium opacity-70">{m.nodeBar.position}</span>
         <div className="flex items-center gap-1">
           {(['top', 'bottom'] as ImageCaptionPosition[]).map((pos) => (
             <button
@@ -470,14 +473,14 @@ export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
                 captionPosition === pos ? activeBtn : idleBtn
               }`}
             >
-              {pos}
+              {pos === 'top' ? m.nodeBar.captionTop : m.nodeBar.captionBottom}
             </button>
           ))}
         </div>
       </div>
 
       <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
-        <span className="text-[10px] font-medium opacity-70">Alignment</span>
+        <span className="text-[10px] font-medium opacity-70">{m.nodeBar.alignment}</span>
         <div className="flex items-center gap-1">
           {TEXT_ALIGN_OPTIONS.map((opt) => {
             const Icon = opt.icon;
@@ -500,7 +503,7 @@ export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
       </div>
 
       <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
-        <span className="text-[10px] font-medium opacity-70">Overflow</span>
+        <span className="text-[10px] font-medium opacity-70">{m.nodeBar.overflow}</span>
         <div className="flex items-center gap-1">
           {(['truncate', 'wrap', 'visible'] as ImageCaptionOverflow[]).map((mode) => (
             <button
@@ -512,7 +515,7 @@ export const ImageCaptionPalette: React.FC<ImageCaptionPaletteProps> = ({
                 captionOverflow === mode ? activeBtn : idleBtn
               }`}
             >
-              {mode}
+              {{ truncate: m.nodeBar.overflowTruncate, wrap: m.nodeBar.overflowWrap, visible: m.nodeBar.overflowVisible }[mode]}
             </button>
           ))}
         </div>
@@ -531,6 +534,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   scope,
   placement = 'above',
 }) => {
+  const m = useMessages();
   const store_nodes = useProjectStore((s) => s.nodes);
   const pages = useProjectStore((s) => s.pages);
   const activePageId = useProjectStore((s) => s.activePageId);
@@ -694,8 +698,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           type="button"
           onPointerDown={(e) => e.stopPropagation()}
           onMouseDown={activeDragHandleMouseDown}
-          title="Drag toolbar"
-          aria-label="Drag toolbar"
+          title={m.nodeBar.dragToolbar}
+          aria-label={m.nodeBar.dragToolbar}
           className="nodrag nopan cursor-grab active:cursor-grabbing p-0.5 -ml-0.5 text-slate-400 hover:text-cyan-400 transition shrink-0"
           data-testid="floating-bar-drag-handle"
         >
@@ -712,7 +716,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             setNodeLocked(targetIds[0], nextLocked);
           }
         }}
-        title={isAllLocked ? 'Locked (click to unlock)' : 'Unlocked (click to lock)'}
+        title={isAllLocked ? m.nodeBar.lockedTitle : m.nodeBar.unlockedTitle}
         className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition ${
           isAllLocked
             ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 border border-amber-500/40'
@@ -725,12 +729,12 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         {isAllLocked ? (
           <>
             <Lock className="w-3.5 h-3.5 text-amber-400" />
-            <span>Locked</span>
+            <span>{m.nodeBar.locked}</span>
           </>
         ) : (
           <>
             <Unlock className="w-3.5 h-3.5 text-slate-400" />
-            <span>Lock</span>
+            <span>{m.nodeBar.lock}</span>
           </>
         )}
       </button>
@@ -743,7 +747,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           <button
             type="button"
             onClick={() => toggleMenu('shape')}
-            title={isMulti ? `Switch Shape (${targetNodes.length} items)` : 'Switch Shape'}
+            title={isMulti ? m.nodeBar.switchShapeMany(targetNodes.length) : m.nodeBar.switchShape}
             className={`p-1.5 rounded-lg flex items-center gap-1 text-xs font-medium cursor-pointer transition ${
               isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
             }`}
@@ -803,7 +807,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             <button
               type="button"
               onClick={() => toggleMenu('bg')}
-              title="Background Color"
+              title={m.nodeBar.backgroundColor}
               data-testid="action-style-bg"
               className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
                 isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
@@ -826,7 +830,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                   <button
                     key={sw.value}
                     type="button"
-                    title={sw.label}
+                    title={colorName(m, sw.label)}
                     data-testid={`bg-color-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
                     onClick={() => {
                       applyStylePatch({ backgroundColor: sw.value });
@@ -848,7 +852,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             <button
               type="button"
               onClick={() => toggleMenu('text')}
-              title="Text Color"
+              title={m.nodeBar.textColor}
               data-testid="action-style-text"
               className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
                 isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
@@ -879,7 +883,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         <button
           type="button"
           onClick={() => toggleMenu('stroke')}
-          title={isOnlyLineNodes ? 'Line Color & Width' : 'Stroke Color & Width'}
+          title={isOnlyLineNodes ? m.nodeBar.lineColorWidth : m.nodeBar.strokeColorWidth}
           data-testid="action-style-stroke"
           className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
@@ -900,7 +904,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 <button
                   key={sw.value}
                   type="button"
-                  title={`Stroke: ${sw.label}`}
+                  title={m.nodeBar.strokeColor(colorName(m, sw.label))}
                   data-testid={`stroke-color-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
                   onClick={() => {
                     applyStylePatch({ borderColor: sw.value });
@@ -968,7 +972,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           <button
             type="button"
             onClick={() => toggleMenu('caption')}
-            title="Image Caption"
+            title={m.nodeBar.imageCaption}
             data-testid="action-image-caption"
             className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition ${
               openMenu === 'caption'
@@ -978,7 +982,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 : 'hover:bg-slate-100 text-slate-700'
             }`}
           >
-            <span>Caption</span>
+            <span>{m.nodeBar.caption}</span>
           </button>
           {openMenu === 'caption' && (
             <ImageCaptionPalette
@@ -1004,7 +1008,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             <button
               type="button"
               onClick={() => toggleMenu('arrows')}
-              title="Line Arrows & Arrow Size"
+              title={m.nodeBar.lineArrows}
               data-testid="action-line-arrows"
               className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
                 currentArrowStart || currentArrowEnd
@@ -1040,7 +1044,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
                   >
-                    Start Arrow
+                    {m.nodeBar.startArrow}
                   </button>
                   <button
                     type="button"
@@ -1054,11 +1058,11 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
                   >
-                    End Arrow
+                    {m.nodeBar.endArrow}
                   </button>
                 </div>
                 <div className="flex items-center gap-1 pt-1 border-t border-slate-700/30">
-                  <span className="text-[10px] opacity-70 mr-1">Size</span>
+                  <span className="text-[10px] opacity-70 mr-1">{m.nodeBar.size}</span>
                   {ARROW_SIZE_OPTIONS.map((opt) => (
                     <button
                       key={opt.value}
@@ -1085,7 +1089,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             <button
               type="button"
               onClick={() => toggleMenu('rotation')}
-              title="Rotation Angle"
+              title={m.nodeBar.rotation}
               data-testid="action-line-rotation"
               className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
                 isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
@@ -1124,7 +1128,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                   ))}
                 </div>
                 <div className="flex items-center gap-1.5 pt-1 border-t border-slate-700/30">
-                  <span className="text-[10px] opacity-70">Angle</span>
+                  <span className="text-[10px] opacity-70">{m.nodeBar.angle}</span>
                   <input
                     type="number"
                     min={-180}
@@ -1155,7 +1159,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         <button
           type="button"
           onClick={() => toggleMenu('opacity')}
-          title="Opacity"
+          title={m.nodeBar.opacity}
           data-testid="action-style-opacity"
           className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
@@ -1212,7 +1216,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
       <button
         type="button"
         onClick={() => bringToFront(targetIds)}
-        title={isMulti ? `Bring ${targetNodes.length} items to Front` : 'Bring to Front'}
+        title={isMulti ? m.nodeBar.bringToFrontMany(targetNodes.length) : m.nodeBar.bringToFront}
         className={`p-1.5 rounded-lg cursor-pointer transition ${
           isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
         }`}
@@ -1224,7 +1228,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
       <button
         type="button"
         onClick={() => bringForward(targetIds)}
-        title="Bring Forward (Up)"
+        title={m.nodeBar.bringForward}
         className={`p-1.5 rounded-lg cursor-pointer transition ${
           isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
         }`}
@@ -1236,7 +1240,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
       <button
         type="button"
         onClick={() => sendBackward(targetIds)}
-        title="Send Backward (Down)"
+        title={m.nodeBar.sendBackward}
         className={`p-1.5 rounded-lg cursor-pointer transition ${
           isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
         }`}
@@ -1248,7 +1252,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
       <button
         type="button"
         onClick={() => sendToBack(targetIds)}
-        title={isMulti ? `Send ${targetNodes.length} items to Back` : 'Send to Back'}
+        title={isMulti ? m.nodeBar.sendToBackMany(targetNodes.length) : m.nodeBar.sendToBack}
         className={`p-1.5 rounded-lg cursor-pointer transition ${
           isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
         }`}
@@ -1263,14 +1267,14 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           <button
             type="button"
             onClick={() => toggleMenu('align')}
-            title="Align & Distribute Selected Objects"
+            title={m.nodeBar.alignDistribute}
             className={`p-1.5 rounded-lg flex items-center gap-1 cursor-pointer transition ${
               isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
             }`}
             data-testid="action-align-menu"
           >
             <AlignStartVertical className="w-3.5 h-3.5 text-cyan-500" />
-            <span className="text-[11px] font-medium">Align</span>
+            <span className="text-[11px] font-medium">{m.nodeBar.align}</span>
           </button>
           {openMenu === 'align' && (
             <div
@@ -1280,14 +1284,14 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
               data-testid="align-menu"
             >
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Align Horizontal
+                {m.nodeBar.alignHorizontal}
               </div>
               <div className="grid grid-cols-3 gap-1">
                 {(
                   [
-                    { action: 'align-left', label: 'Align Left', icon: AlignStartVertical },
-                    { action: 'align-center-h', label: 'Align Center H', icon: AlignCenterVertical },
-                    { action: 'align-right', label: 'Align Right', icon: AlignEndVertical },
+                    { action: 'align-left', label: m.nodeBar.alignLeft, icon: AlignStartVertical },
+                    { action: 'align-center-h', label: m.nodeBar.alignCenterH, icon: AlignCenterVertical },
+                    { action: 'align-right', label: m.nodeBar.alignRight, icon: AlignEndVertical },
                   ] as const
                 ).map(({ action, label, icon: Icon }) => (
                   <button
@@ -1308,14 +1312,14 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 ))}
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Align Vertical
+                {m.nodeBar.alignVertical}
               </div>
               <div className="grid grid-cols-3 gap-1">
                 {(
                   [
-                    { action: 'align-top', label: 'Align Top', icon: AlignStartHorizontal },
-                    { action: 'align-center-v', label: 'Align Center V', icon: AlignCenterHorizontal },
-                    { action: 'align-bottom', label: 'Align Bottom', icon: AlignEndHorizontal },
+                    { action: 'align-top', label: m.nodeBar.alignTop, icon: AlignStartHorizontal },
+                    { action: 'align-center-v', label: m.nodeBar.alignCenterV, icon: AlignCenterHorizontal },
+                    { action: 'align-bottom', label: m.nodeBar.alignBottom, icon: AlignEndHorizontal },
                   ] as const
                 ).map(({ action, label, icon: Icon }) => (
                   <button
@@ -1338,12 +1342,12 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
               {targetNodes.length >= 3 && (
                 <>
                   <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Distribute
+                    {m.nodeBar.distribute}
                   </div>
                   <div className="grid grid-cols-2 gap-1">
                     <button
                       type="button"
-                      title="Distribute Horizontally"
+                      title={m.nodeBar.distributeH}
                       data-testid="distribute-h"
                       onClick={() => {
                         alignSelectedNodes('distribute-h');
@@ -1354,11 +1358,11 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                       }`}
                     >
                       <DistributeHorizontalIcon className="w-3.5 h-3.5" />
-                      <span>Horiz</span>
+                      <span>{m.nodeBar.horiz}</span>
                     </button>
                     <button
                       type="button"
-                      title="Distribute Vertically"
+                      title={m.nodeBar.distributeV}
                       data-testid="distribute-v"
                       onClick={() => {
                         alignSelectedNodes('distribute-v');
@@ -1369,7 +1373,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                       }`}
                     >
                       <DistributeVerticalIcon className="w-3.5 h-3.5" />
-                      <span>Vert</span>
+                      <span>{m.nodeBar.vert}</span>
                     </button>
                   </div>
                 </>
@@ -1385,14 +1389,14 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           <button
             type="button"
             onClick={() => toggleMenu('frameLayout')}
-            title="Frame Layout direction"
+            title={m.nodeBar.frameDirection}
             data-testid="action-frame-layout"
             className={`px-1.5 py-1 rounded-lg flex items-center gap-1 text-[10px] font-mono cursor-pointer transition ${
               isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
             }`}
           >
             <Workflow className="w-3.5 h-3.5" />
-            {primaryNode.data?.direction ?? 'Inherit'}
+            {primaryNode.data?.direction ?? m.nodeBar.inherit}
           </button>
           {openMenu === 'frameLayout' && (
             <div
@@ -1420,7 +1424,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                         : 'hover:bg-slate-100 text-slate-700'
                     }`}
                   >
-                    {dir ?? 'Inherit'}
+                    {dir ?? m.nodeBar.inherit}
                   </button>
                 );
               })}
@@ -1433,7 +1437,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         <button
           type="button"
           onClick={() => groupSelectedNodes()}
-          title="Group Selected (⌘G)"
+          title={m.nodeBar.group}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
           }`}
@@ -1448,7 +1452,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           <button
             type="button"
             onClick={() => toggleMenu('groupStyle')}
-            title="Logical Group Border & Background Style"
+            title={m.nodeBar.groupStyle}
             className={`p-1.5 rounded-lg cursor-pointer transition ${
               isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
             }`}
@@ -1464,14 +1468,14 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
               data-testid="group-style-menu"
             >
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Group Background
+                {m.nodeBar.groupBackground}
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {COLOR_SWATCHES.slice(0, 5).map((sw) => (
                   <button
                     key={sw.value}
                     type="button"
-                    title={sw.label}
+                    title={colorName(m, sw.label)}
                     data-testid={`group-bg-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
                     onClick={() => {
                       const currentGroupStyle = (scope ? scope.groupStyles : pages[activePageId]?.groupStyles)?.[firstGid];
@@ -1487,14 +1491,14 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 ))}
               </div>
               <div className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                Group Border
+                {m.nodeBar.groupBorder}
               </div>
               <div className="grid grid-cols-5 gap-1.5">
                 {COLOR_SWATCHES.slice(4, 9).map((sw) => (
                   <button
                     key={sw.value}
                     type="button"
-                    title={sw.label}
+                    title={colorName(m, sw.label)}
                     data-testid={`group-border-${sw.label.toLowerCase().replace(/\s+/g, '-')}`}
                     onClick={() => {
                       const currentGroupStyle = (scope ? scope.groupStyles : pages[activePageId]?.groupStyles)?.[firstGid];
@@ -1519,7 +1523,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 }}
                 className="text-[10px] py-1 rounded bg-slate-500/15 hover:bg-slate-500/25 text-slate-400 cursor-pointer"
               >
-                Reset Transparent
+                {m.nodeBar.resetTransparent}
               </button>
             </div>
           )}
@@ -1533,7 +1537,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             const targetGroupId = firstGid || targetIds[0];
             ungroupNodes(targetGroupId);
           }}
-          title="Ungroup (⌘⇧G)"
+          title={m.nodeBar.ungroup}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'
           }`}
@@ -1549,7 +1553,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
       <button
         type="button"
         onClick={() => deleteNodes(targetIds)}
-        title={isMulti ? `Delete ${targetNodes.length} Selected Nodes` : 'Delete Node'}
+        title={isMulti ? m.nodeBar.deleteMany(targetNodes.length) : m.nodeBar.deleteNode}
         className="p-1.5 rounded-lg cursor-pointer hover:bg-rose-500/15 text-rose-500 transition"
         data-testid="action-delete-nodes"
       >

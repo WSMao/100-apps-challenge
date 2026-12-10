@@ -6,9 +6,11 @@
 import React from 'react';
 import { useLeaveQuestion } from '../../workspace/leaveDraftQuestion.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 export const LeaveDraftDialog: React.FC = () => {
   const question = useLeaveQuestion();
+  const m = useMessages();
   const isDark = useProjectStore((s) => s.themeMode === 'dark');
   if (!question) return null;
 
@@ -28,10 +30,10 @@ export const LeaveDraftDialog: React.FC = () => {
         }`}
       >
         <h2 id="leave-draft-title" className="text-base font-semibold">
-          "{question.projectName}" is not saved as a file yet
+          {m.files.leaveTitle(question.projectName)}
         </h2>
         <p className={`mt-2 text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-          Save it as a file first? If you don't, it stays in Drafts and is deleted 7 days after it is closed.
+          {m.files.leaveText}
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <button
@@ -40,7 +42,7 @@ export const LeaveDraftDialog: React.FC = () => {
             className={`${button} ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
             data-testid="leave-draft-cancel"
           >
-            Cancel
+            {m.files.cancel}
           </button>
           <button
             type="button"
@@ -48,7 +50,7 @@ export const LeaveDraftDialog: React.FC = () => {
             className={`${button} ${isDark ? 'bg-slate-800 hover:bg-slate-700' : 'bg-slate-100 hover:bg-slate-200'}`}
             data-testid="leave-draft-discard"
           >
-            Don't Save
+            {m.files.dontSave}
           </button>
           <button
             type="button"
@@ -57,7 +59,7 @@ export const LeaveDraftDialog: React.FC = () => {
             className={`${button} bg-indigo-600 hover:bg-indigo-500 text-white`}
             data-testid="leave-draft-save"
           >
-            Save
+            {m.files.save}
           </button>
         </div>
       </div>

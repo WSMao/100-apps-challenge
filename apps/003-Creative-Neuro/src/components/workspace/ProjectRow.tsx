@@ -14,6 +14,7 @@ import { formatRowDate, type WorkspaceRow } from '../../workspace/workspaceRows.
 import { opensInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { useRowSelection } from './WorkspaceSelection.tsx';
 import { RowMenu, type RowMenuItem } from './RowMenu.tsx';
+import { useMessages } from '../../i18n/index.ts';
 
 export interface ProjectRowProps {
   row: WorkspaceRow;
@@ -32,8 +33,6 @@ export interface ProjectRowProps {
   testId: string;
 }
 
-const countdownLabel = (daysLeft: number) => (daysLeft <= 1 ? 'Deletes within a day' : `Deletes in ${daysLeft} days`);
-
 export const ProjectRow: React.FC<ProjectRowProps> = ({
   row,
   isDark,
@@ -46,6 +45,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
   testId,
 }) => {
   const { selected, select } = useRowSelection(row.key, () => onOpen(false));
+  const m = useMessages();
   const [expanded, setExpanded] = useState(false);
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [resolvedPath, setResolvedPath] = useState('');
@@ -94,7 +94,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
           className={`text-sm shrink-0 ${row.daysLeft <= 1 ? 'text-rose-400' : muted}`}
           data-testid={`${testId}-countdown`}
         >
-          {countdownLabel(row.daysLeft)}
+          {m.workspace.deletesIn(row.daysLeft)}
         </span>
       )}
       {warning && <span className="text-sm text-rose-400 shrink-0">{warning}</span>}
@@ -107,8 +107,8 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
       {row.isOpenHere && (
         <span
           className="w-2.5 h-2.5 rounded-full bg-blue-500"
-          title="Open in this tab"
-          aria-label="Open in this tab"
+          title={m.workspace.openHere}
+          aria-label={m.workspace.openHere}
           data-testid={`${testId}-open-here`}
         />
       )}
@@ -141,7 +141,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
         aria-expanded={expanded}
-        aria-label={expanded ? 'Collapse' : 'Expand'}
+        aria-label={expanded ? m.workspace.collapse : m.workspace.expand}
         className={`p-1 rounded-md shrink-0 cursor-pointer ${isDark ? 'hover:bg-slate-700' : 'hover:bg-slate-200'}`}
         data-testid={`${testId}-toggle`}
       >
@@ -156,7 +156,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
             onSave={onSaveName}
             isDark={isDark}
             testId={`${testId}-name-line`}
-            editLabel="Rename"
+            editLabel={m.workspace.rename}
             onDoubleClick={openOnDoubleClick}
           >
             {name}
@@ -166,16 +166,16 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
             onSave={onSaveDescription}
             isDark={isDark}
             testId={`${testId}-description-line`}
-            editLabel="Edit description"
-            label="Description"
+            editLabel={m.workspace.editDescription}
+            label={m.workspace.description}
           >
             <span className="min-w-0" data-testid={`${testId}-description`}>
               {row.description}
             </span>
           </EditableLine>
-          <Detail label="Last Opened" value={formatRowDate(row.openedAt)} testId={`${testId}-opened`} />
-          <Detail label="Last Modified" value={formatRowDate(row.modifiedAt)} testId={`${testId}-modified`} />
-          <Detail label="Saved To" value={path} testId={`${testId}-path`} breakAll />
+          <Detail label={m.workspace.lastOpened} value={formatRowDate(row.openedAt)} testId={`${testId}-opened`} />
+          <Detail label={m.workspace.lastModified} value={formatRowDate(row.modifiedAt)} testId={`${testId}-modified`} />
+          <Detail label={m.workspace.savedTo} value={path} testId={`${testId}-path`} breakAll />
         </div>
       ) : (
         <div className="flex-1 min-w-0 flex items-start justify-between gap-3 py-0.5">
@@ -187,11 +187,11 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
           </div>
           <div className="text-right shrink-0 text-sm">
             <div>
-              <span className={`${muted} mr-1.5`}>Last Modified</span>
+              <span className={`${muted} mr-1.5`}>{m.workspace.lastModified}</span>
               <span data-testid={`${testId}-modified`}>{formatRowDate(row.modifiedAt)}</span>
             </div>
             <div className={`min-h-5 ${muted}`}>
-              <span className="mr-1.5">Last Opened</span>
+              <span className="mr-1.5">{m.workspace.lastOpened}</span>
               <span data-testid={`${testId}-opened`}>{formatRowDate(row.openedAt)}</span>
             </div>
           </div>
@@ -209,9 +209,9 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
               setMenuAt({ x: rect.right - 192, y: rect.bottom + 4 });
             }}
             onDoubleClick={(event) => event.stopPropagation()}
-            aria-label={`More options for "${row.name}"`}
+            aria-label={m.workspace.moreOptionsFor(row.name)}
             aria-haspopup="menu"
-            title="More options"
+            title={m.workspace.moreOptions}
             className={`p-1.5 rounded-lg cursor-pointer ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-200 text-slate-600'}`}
             data-testid={`${testId}-options`}
           >
@@ -241,6 +241,7 @@ const EditableLine: React.FC<{
   children: React.ReactNode;
 }> = ({ value, onSave, isDark, testId, editLabel, label, onDoubleClick, children }) => {
   const [draft, setDraft] = useState<string | null>(null);
+  const m = useMessages();
   const iconButton = `p-1 rounded-md cursor-pointer shrink-0 ${isDark ? 'hover:bg-slate-700 text-slate-400' : 'hover:bg-slate-200 text-slate-500'}`;
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 
@@ -292,16 +293,16 @@ const EditableLine: React.FC<{
               if (event.key === 'Enter') void commit();
               if (event.key === 'Escape') setDraft(null);
             }}
-            placeholder={label ? 'No description' : ''}
+            placeholder={label ? m.workspace.noDescription : ''}
             className={`flex-1 min-w-0 px-2 py-1 rounded-md border text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
               isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-300'
             }`}
             data-testid={`${testId}-input`}
           />
-          <button type="button" onClick={(event) => (stop(event), void commit())} aria-label="Save" className={iconButton} data-testid={`${testId}-save`}>
+          <button type="button" onClick={(event) => (stop(event), void commit())} aria-label={m.workspace.save} className={iconButton} data-testid={`${testId}-save`}>
             <Check className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={(event) => (stop(event), setDraft(null))} aria-label="Cancel" className={iconButton}>
+          <button type="button" onClick={(event) => (stop(event), setDraft(null))} aria-label={m.workspace.cancel} className={iconButton}>
             <X className="w-3.5 h-3.5" />
           </button>
         </>

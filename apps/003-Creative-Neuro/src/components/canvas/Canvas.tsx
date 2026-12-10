@@ -140,6 +140,7 @@ const DraggableMultiSelectionBars: React.FC<{
 import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
 import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
 import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 // Stable top-level module constants to prevent React Flow StoreUpdater infinite re-renders
 const SNAP_GRID: [number, number] = [16, 16];
@@ -194,6 +195,7 @@ export function resolveConnectionLineType(
 export { resolveNodeAbsolutePosition, computeSelectionBounds };
 
 export function CanvasContent() {
+  const m = useMessages();
   const nodes = useActivePageNodes();
   const edges = useActivePageEdges();
   const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType);
@@ -1340,8 +1342,8 @@ export function CanvasContent() {
         <button
           type="button"
           onClick={() => zoomIn({ duration: 200 })}
-          title="Zoom In (⌘+)"
-          aria-label="Zoom In"
+          title={m.canvas.zoomIn}
+          aria-label={m.canvas.zoomInLabel}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
           }`}
@@ -1352,8 +1354,8 @@ export function CanvasContent() {
         <button
           type="button"
           onClick={() => zoomOut({ duration: 200 })}
-          title="Zoom Out (⌘-)"
-          aria-label="Zoom Out"
+          title={m.canvas.zoomOut}
+          aria-label={m.canvas.zoomOutLabel}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
           }`}
@@ -1365,8 +1367,8 @@ export function CanvasContent() {
         <button
           type="button"
           onClick={() => fitView({ padding: 0.2, duration: 250 })}
-          title="Fit View"
-          aria-label="Fit View"
+          title={m.canvas.fitView}
+          aria-label={m.canvas.fitView}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
           }`}
