@@ -88,6 +88,7 @@ function createInMemoryTable<T extends object, K extends string>(
     },
     count: async () => store.size,
     toArray: async () => Array.from(store.values()).map((v) => structuredClone(v)),
+    toCollection: () => ({ primaryKeys: async () => Array.from(store.keys()) }),
   } as unknown as Table<T, K>;
 }
 
@@ -95,6 +96,8 @@ export class CreativeNeuroDB extends Dexie {
   projects!: Table<ProjectRecord, string>;
   settings!: Table<SettingRecord, string>;
   assets!: Table<AssetRecord, string>;
+  /** One light row per project for listing without reading project content (#129). */
+  summaries!: Table<ProjectSummary, string>;
   /** False when the browser offers no IndexedDB: data lives in memory and is lost on close. */
   readonly persistent: boolean = hasNativeIndexedDB();
 
@@ -109,11 +112,19 @@ export class CreativeNeuroDB extends Dexie {
       settings: 'key',
       assets: 'id, projectId, createdAt',
     });
+    // v3 only adds `summaries`; rows for existing projects are built on first list (#129).
+    this.version(3).stores({
+      projects: 'id, name, updatedAt, createdAt',
+      settings: 'key',
+      assets: 'id, projectId, createdAt',
+      summaries: 'id, updatedAt',
+    });
 
     if (!hasNativeIndexedDB()) {
       this.projects = createInMemoryTable<ProjectRecord, string>('id');
       this.settings = createInMemoryTable<SettingRecord, string>('key');
       this.assets = createInMemoryTable<AssetRecord, string>('id');
+      this.summaries = createInMemoryTable<ProjectSummary, string>('id');
       Object.assign(this, {
         transaction: async (...args: unknown[]) => {
           const callback = args[args.length - 1];
@@ -166,6 +177,24 @@ export function onProjectChange(
 const emitProjectChange = (database: CreativeNeuroDB, change: ProjectChange) =>
   changeListeners.get(database)?.forEach((listener) => listener(change));
 
+/**
+ * Every table a project write touches: the repository writes `projects` and `summaries`, and the
+ * last-active setting goes to `settings`. A Dexie transaction must name all of them (#129).
+ */
+export const projectWriteTables = (database: CreativeNeuroDB) => [
+  database.projects,
+  database.summaries,
+  database.settings,
+];
+
+const summaryOf = (record: ProjectRecord): ProjectSummary => ({
+  id: record.id,
+  name: record.name,
+  updatedAt: record.updatedAt,
+  pageCount: record.pageIds?.length || Object.keys(record.pages || {}).length,
+  locationKind: normalizeProjectLocation(record.location).kind,
+});
+
 export function createIndexedDbProjectRepository(
   database: CreativeNeuroDB = db
 ): ProjectRepository {
@@ -176,20 +205,33 @@ export function createIndexedDbProjectRepository(
     },
     async save(record) {
       await database.projects.put(record);
+      await database.summaries.put(summaryOf(record));
       emitProjectChange(database, { kind: 'saved', projectId: record.id });
     },
+    /** Reads summaries only; projects stored without one (older versions) get it built once. */
     async list() {
-      const all = await database.projects.toArray();
-      return all.map((p) => ({
-        id: p.id,
-        name: p.name,
-        updatedAt: p.updatedAt,
-        pageCount: p.pageIds?.length || Object.keys(p.pages || {}).length,
-        locationKind: normalizeProjectLocation(p.location).kind,
-      }));
+      const [summaries, keys] = await Promise.all([
+        database.summaries.toArray(),
+        database.projects.toCollection().primaryKeys() as Promise<string[]>,
+      ]);
+      const stored = new Set(keys);
+      const listed = new Map(summaries.filter((s) => stored.has(s.id)).map((s) => [s.id, s]));
+      for (const stale of summaries.filter((s) => !stored.has(s.id))) {
+        await database.summaries.delete(stale.id);
+      }
+      for (const id of keys.filter((key) => !listed.has(key))) {
+        const raw = await database.projects.get(id);
+        const record = raw ? validateAndSanitizeProjectRecord(raw) : null;
+        if (!record) continue;
+        const summary = summaryOf(record);
+        await database.summaries.put(summary);
+        listed.set(id, summary);
+      }
+      return [...listed.values()];
     },
     async delete(projectId) {
       await database.projects.delete(projectId);
+      await database.summaries.delete(projectId);
       emitProjectChange(database, { kind: 'deleted', projectId });
     },
   };
@@ -505,7 +547,7 @@ export async function seedDatabase(
     updatedAt: Date.now(),
   };
 
-  await database.transaction('rw', [database.projects, database.settings], async () => {
+  await database.transaction('rw', projectWriteTables(database), async () => {
     await repositoryFor(database).save(seedRecord);
     await database.settings.put({
       key: 'lastActiveProjectId',
@@ -543,7 +585,7 @@ export async function resetDatabaseToSeed(
     edges: seed.edges,
   };
 
-  await database.transaction('rw', [database.projects, database.settings], async () => {
+  await database.transaction('rw', projectWriteTables(database), async () => {
     const repo = repositoryFor(database);
     for (const summary of await repo.list()) {
       await repo.delete(summary.id);
