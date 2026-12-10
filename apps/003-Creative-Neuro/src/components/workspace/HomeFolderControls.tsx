@@ -9,7 +9,10 @@ import { getHomeFolder, type HomeFile, type HomeStatus } from '../../workspace/h
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { notify } from '../../workspace/notify.ts';
-import { openProjectInNewTab, opensInNewTab } from '../../workspace/workspaceNavigation.ts';
+import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
+import { homeRows, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
+import { db } from '../../db/index.ts';
+import { ProjectRow } from './ProjectRow.tsx';
 
 function useHome() {
   const [supported, setSupported] = useState(false);
@@ -74,17 +77,31 @@ export const HomeFolderSetting: React.FC<{ isDark: boolean }> = ({ isDark }) => 
   );
 };
 
-/** Workspace window: the project files in Home. */
+/** Workspace window: the project files in Home, as Workspace rows (#174). */
 export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; onOpened: () => void }> = ({
   isDark,
+  currentProjectId,
   onOpened,
 }) => {
   const { supported, status, files, choose, reconnect } = useHome();
+  const [rows, setRows] = useState<WorkspaceRow[]>([]);
+  useEffect(() => {
+    if (status.kind !== 'ready') {
+      setRows([]);
+      return;
+    }
+    let alive = true;
+    void homeRows(db, status.folderName, files, currentProjectId).then((next) => alive && setRows(next));
+    return () => {
+      alive = false;
+    };
+  }, [status, files, currentProjectId]);
+
   if (!supported) return null;
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
 
-  const open = async (file: HomeFile, event: React.MouseEvent) => {
-    if (opensInNewTab(event)) {
+  const open = async (file: HomeFile, newTab: boolean) => {
+    if (newTab) {
       // ⌘/Ctrl + click (#141): stage the file into IndexedDB so the new tab can open it by id.
       const projectId = await (await getProjectFiles()).stageFileHandle(file.handle);
       if (projectId) openProjectInNewTab(projectId);
@@ -96,6 +113,7 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
     if (result === 'opened') onOpened();
     else if (result === 'missing') notify(`找不到「${file.name}」`);
   };
+  const fileOf = (row: WorkspaceRow) => files.find((file) => file.name === row.fileName)!;
 
   return (
     <section data-testid="home-panel" aria-labelledby="home-panel-title" className="space-y-2">
@@ -125,21 +143,20 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
           這個資料夾裡還沒有專案檔。
         </p>
       )}
-      {status.kind === 'ready' && files.length > 0 && (
-        <ul className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}>
-          {files.map((file) => (
-            <li key={file.name}>
-              <button
-                type="button"
-                onClick={(event) => void open(file, event)}
-                title="點擊在這個分頁開啟；⌘／Ctrl + 點擊開新分頁"
-                className={`w-full text-left px-4 py-2.5 cursor-pointer ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}
-                data-testid={`home-file-${file.name}`}
-              >
-                <div className="font-medium text-sm truncate">{file.name.replace(/\.neuro\.json$/i, '')}</div>
-                <div className={`text-xs mt-0.5 ${muted}`}>修改於 {new Date(file.lastModified).toLocaleString()}</div>
-              </button>
-            </li>
+      {status.kind === 'ready' && rows.length > 0 && (
+        <ul
+          role="listbox"
+          aria-labelledby="home-panel-title"
+          className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}
+        >
+          {rows.map((row) => (
+            <ProjectRow
+              key={row.key}
+              row={row}
+              isDark={isDark}
+              testId={`home-file-${row.fileName}`}
+              onOpen={(newTab) => void open(fileOf(row), newTab)}
+            />
           ))}
         </ul>
       )}

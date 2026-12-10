@@ -31,6 +31,7 @@ import { ImportPageModal } from './ImportPageModal.tsx';
 import { DraftsPanel } from './DraftsPanel.tsx';
 import { RecentProjectsPanel } from './RecentProjectsPanel.tsx';
 import { HomePanel } from './HomeFolderControls.tsx';
+import { WorkspaceSelectionProvider } from './WorkspaceSelection.tsx';
 
 registerExportStore(useProjectStore);
 
@@ -85,11 +86,15 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const [inputError, setInputError] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const workspaceListRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importPageInputRef = useRef<HTMLInputElement | null>(null);
 
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
+  /** 從檔案開啟 has the look of 新增專案 (#174). */
+  const headerButton =
+    'px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-500/20 cursor-pointer transition';
 
   const availableProjects = useProjectStore((s) => s.availableProjects);
   // The project open in this tab; none right after it was deleted here (#172).
@@ -111,7 +116,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     }
   };
 
-  /** 開啟檔案（⌘O）from the Workspace window (#141). */
+  /** 從檔案開啟 from the Workspace window (#141, #174). */
   const openFileFromWorkspace = async () => {
     if (!(await confirmLeavingCurrentProject())) return; // #137
     const result = await (await getProjectFiles()).open();
@@ -569,81 +574,69 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  
+                  <button
+                    type="button"
+                    onClick={() => void openFileFromWorkspace()}
+                    className={headerButton}
+                    data-testid="workspace-open-file"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    從檔案開啟
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsWorkspaceModalOpen(false);
+                      handleOpenNewProject();
+                    }}
+                    className={headerButton}
+                    data-testid="workspace-new-project"
+                  >
+                    <Plus className="w-4 h-4" />
+                    新增專案
+                  </button>
                   <button
                     type="button"
                     onClick={() => void closeWorkspace()}
+                    aria-label="關閉"
                     className={`p-2 rounded-xl transition cursor-pointer ${
                       isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
                     }`}
+                    data-testid="workspace-close"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-y-auto space-y-2.5 flex-1 pr-1.5 py-1">
-                <HomePanel
-                  isDark={isDark}
-                  currentProjectId={currentProjectId}
-                  onOpened={() => setIsWorkspaceModalOpen(false)}
-                />
+              <WorkspaceSelectionProvider containerRef={workspaceListRef}>
+                <div ref={workspaceListRef} className="overflow-y-auto space-y-2.5 flex-1 pr-1.5 py-1">
+                  <HomePanel
+                    isDark={isDark}
+                    currentProjectId={currentProjectId}
+                    onOpened={() => setIsWorkspaceModalOpen(false)}
+                  />
 
-                <RecentProjectsPanel
-                  isDark={isDark}
-                  currentProjectId={currentProjectId}
-                  onOpened={() => setIsWorkspaceModalOpen(false)}
-                />
+                  <RecentProjectsPanel
+                    isDark={isDark}
+                    currentProjectId={currentProjectId}
+                    onOpened={() => setIsWorkspaceModalOpen(false)}
+                  />
 
-                <DraftsPanel
-                  isDark={isDark}
-                  currentProjectId={currentProjectId}
-                  onOpen={(projectId, newTab) => {
-                    if (newTab) {
-                      openProjectInNewTab(projectId); // #141
-                      return;
-                    }
-                    void switchProject(projectId);
-                    setIsWorkspaceModalOpen(false);
-                  }}
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-2 justify-between items-center pt-3 border-t border-slate-800/60 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsWorkspaceModalOpen(false);
-                    handleOpenNewProject();
-                  }}
-                  className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  新增專案
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void openFileFromWorkspace()}
-                  className={`px-4 py-2.5 rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 cursor-pointer transition ${
-                    isDark ? 'bg-slate-800 hover:bg-slate-700 text-slate-200' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                  data-testid="workspace-open-file"
-                >
-                  <FolderOpen className="w-4 h-4" />
-                  開啟檔案（⌘O）
-                </button>
-                <button
-                  type="button"
-                  onClick={() => void closeWorkspace()}
-                  className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium cursor-pointer transition ${
-                    isDark
-                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  Close
-                </button>
-              </div>
+                  <DraftsPanel
+                    isDark={isDark}
+                    currentProjectId={currentProjectId}
+                    onOpen={(projectId, newTab) => {
+                      if (newTab) {
+                        openProjectInNewTab(projectId); // #141
+                        return;
+                      }
+                      void switchProject(projectId);
+                      setIsWorkspaceModalOpen(false);
+                    }}
+                  />
+                </div>
+              </WorkspaceSelectionProvider>
             </div>
           </div>,
           document.body

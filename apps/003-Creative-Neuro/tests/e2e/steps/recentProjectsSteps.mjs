@@ -29,6 +29,7 @@ async function waitFor(send, expression, label, timeoutMs = 8000) {
 
 const click = (testId) => `(document.querySelector('[data-testid="${testId}"]')?.click(), true)`;
 const projectId = `${STORE}.getState().project.id`;
+const dblclick = (testId) => `(document.querySelector('[data-testid="${testId}"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true)`;
 
 async function openWorkspace(send) {
   await evaluate(send, `(document.querySelector('[data-testid="workspace-projects-modal"]') && document.querySelector('[data-testid="workspace-projects-modal"]').parentElement.click(), true)`);
@@ -49,37 +50,39 @@ export async function runStep66RecentProjects(pageSend) {
   })()`);
 
   await openWorkspace(pageSend);
-  const listed = await evaluate(pageSend, `[...document.querySelectorAll('[data-testid^="recent-item-"]')].map((el) => el.dataset.testid.slice('recent-item-'.length))`);
+  const listed = await evaluate(pageSend, `[...document.querySelectorAll('li[data-testid^="recent-item-"]')].map((el) => el.dataset.testid.slice('recent-item-'.length))`);
   const current = await evaluate(pageSend, projectId);
   assert(listed.length > 1 && listed.length <= 10, 'Recent list should hold up to 10 projects', listed);
   assert(listed[0] === current, 'The open project is the most recent', { listed, current });
   assert(listed.includes(savedId), 'The project saved in Step 65 should be listed', { listed, savedId });
-  const location = await evaluate(pageSend, `document.querySelector('[data-testid="recent-location-${savedId}"]').textContent`);
-  assert(location === 'e2e-leave-save.neuro.json', 'A file project shows its file name', location);
-  console.log(`  ✓ 最近開啟 lists ${listed.length} projects, newest first, with file names`);
+  // Expanded, a row shows where it is saved (#174): a file outside Home by its file name.
+  await evaluate(pageSend, click(`recent-item-${savedId}-toggle`));
+  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}-path"]')?.textContent === 'e2e-leave-save.neuro.json'`, 'the saved path of the file project');
+  await evaluate(pageSend, click(`recent-item-${savedId}-toggle`));
+  console.log(`  ✓ 最近開啟 lists ${listed.length} projects, newest first, with where they are saved`);
 
   // Reopen the local file from the list.
-  await evaluate(pageSend, click(`recent-open-${savedId}`));
+  await evaluate(pageSend, dblclick(`recent-item-${savedId}`));
   await sleep(200);
-  await evaluate(pageSend, click('leave-draft-discard')); // if the current draft was edited
+  await evaluate(pageSend, click('leave-draft-discard')); // the current project is a draft with content
   await waitFor(pageSend, `${projectId} === ${JSON.stringify(savedId)}`, 'the recent file to open');
   const fileName = await evaluate(pageSend, `${STORE}.getState().projectLocation.fileName ?? null`);
   assert(fileName === 'e2e-leave-save.neuro.json', 'Reopened project is backed by its file', fileName);
-  console.log('  ✓ Clicking a recent file reopens it from the file');
+  console.log('  ✓ Double-clicking a recent file reopens it from the file');
 
   // Delete the file, move to another project, then try again: flagged as missing, removable.
   const other = listed.find((id) => id !== savedId);
   await openWorkspace(pageSend);
-  await evaluate(pageSend, click(`recent-open-${other}`));
+  await evaluate(pageSend, dblclick(`recent-item-${other}`));
   await sleep(200);
   await evaluate(pageSend, click('leave-draft-discard'));
   await waitFor(pageSend, `${projectId} !== ${JSON.stringify(savedId)}`, 'switching away');
   await evaluate(pageSend, `(async () => { const dir = await navigator.storage.getDirectory(); await dir.removeEntry('e2e-leave-save.neuro.json'); return true; })()`);
   await openWorkspace(pageSend);
-  await evaluate(pageSend, click(`recent-open-${savedId}`));
+  await evaluate(pageSend, dblclick(`recent-item-${savedId}`));
   await sleep(200);
   await evaluate(pageSend, click('leave-draft-discard'));
-  await waitFor(pageSend, `document.querySelector('[data-testid="recent-location-${savedId}"]')?.textContent.startsWith('找不到檔案')`, 'the missing-file flag');
+  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}"]')?.textContent.includes('找不到檔案')`, 'the missing-file flag');
   assert((await evaluate(pageSend, projectId)) !== savedId, 'A missing file must not be opened');
   await evaluate(pageSend, click(`recent-remove-${savedId}`));
   await waitFor(pageSend, `!document.querySelector('[data-testid="recent-item-${savedId}"]')`, 'the entry to be removed');

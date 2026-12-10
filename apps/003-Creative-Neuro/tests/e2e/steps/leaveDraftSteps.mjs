@@ -31,6 +31,7 @@ async function waitFor(send, expression, label, timeoutMs = 8000) {
 const projectId = `${STORE}.getState().project.id`;
 const click = (testId) => `(document.querySelector('[data-testid="${testId}"]').click(), true)`;
 const DIALOG = `Boolean(document.querySelector('[data-testid="leave-draft-dialog"]'))`;
+const dblclick = (testId) => `(document.querySelector('[data-testid="${testId}"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true)`;
 
 /** A new draft with one node, plus the project open before it (to switch to). */
 async function draftWithContent(send, name) {
@@ -50,9 +51,10 @@ async function switchViaWorkspace(send, targetId) {
   await evaluate(send, click('top-left-logo-btn'));
   await waitFor(send, `Boolean(document.querySelector('[data-testid="menu-workspace-btn"]'))`, 'the logo menu');
   await evaluate(send, click('menu-workspace-btn'));
-  // #141: projects are opened from 最近開啟 (the target was opened just before, so it is listed).
-  await waitFor(send, `Boolean(document.querySelector('[data-testid="recent-open-${targetId}"]'))`, 'the recent entry');
-  await evaluate(send, click(`recent-open-${targetId}`));
+  // #141: projects are opened from 最近開啟 (the target was opened just before, so it is listed);
+  // a double-click opens a row (#174).
+  await waitFor(send, `Boolean(document.querySelector('[data-testid="recent-item-${targetId}"]'))`, 'the recent entry');
+  await evaluate(send, dblclick(`recent-item-${targetId}`));
 }
 
 export async function runStep65LeaveDraft(pageSend, dialogEvents) {
