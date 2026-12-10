@@ -13,7 +13,7 @@
 最上層的本機工作區單位，包含多個 Board、Page、Canvas Object、Connector 與媒體 Asset，並擁有各自隔離的 Undo/Redo 歷史紀錄。
 
 **Project Location**:
-`Project` 正本存放的位置（ADR-0007）。`Draft`：只存在瀏覽器 IndexedDB、尚未存成檔案（新專案、Seed 專案與匯入的 `.neuro.json` 皆由此開始）；`File`：本機 `.neuro.json`，此時檔案是正本、IndexedDB 只是快取。位置不屬於文件內容：Undo／Redo 不會改變它，匯出的 `.neuro.json` 也不包含它。
+`Project` 正本存放的位置（ADR-0007）。`Draft`：只存在瀏覽器 IndexedDB、尚未存成檔案（新專案、Seed 專案與匯入的 `.neuro.json` 皆由此開始）；`File`：本機 `.neuro.json`，此時檔案是正本、IndexedDB 只是快取；專案名稱就是檔名去掉 `.neuro.json`（#173），App 內不能改名，要改就在磁碟上重新命名檔案。只有 `Draft` 可在 App 內改名。位置不屬於文件內容：Undo／Redo 不會改變它，匯出的 `.neuro.json` 也不包含它。
 _Avoid_: Save Path、Storage Mode
 
 **Draft**:

@@ -204,6 +204,8 @@ describe('#139 saving a draft from the draft area', () => {
     expect(await files.saveDraftAs('closed-draft')).toBe('saved');
     expect(importProjectFromJson(handle.content).id).toBe('closed-draft');
     expect((await repositoryFor(db).load('closed-draft'))?.location).toMatchObject({ kind: 'file', fileName: 'closed.neuro.json' });
+    expect((await repositoryFor(db).load('closed-draft'))?.name).toBe('closed'); // #173
+    expect(importProjectFromJson(handle.content).project.name).toBe('closed');
     expect((await listDrafts(db)).some((d) => d.id === 'closed-draft')).toBe(false);
     expect(useProjectStore.getState().project.id).not.toBe('closed-draft');
   });

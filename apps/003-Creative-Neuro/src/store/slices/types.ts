@@ -412,6 +412,8 @@ export interface ProjectActions {
   createProject: (name?: string) => string;
   switchProject: (projectId: string) => Promise<boolean>;
   setProjectLocation: (location: ProjectLocation) => void;
+  /** Renames the project or changes its description. Not an undoable edit (#173, #175). */
+  setProjectDetails: (details: { name?: string; description?: string }) => void;
   /** Deletes a stored project; refuses (false) the project open in this tab. */
   deleteProject: (projectId: string) => Promise<boolean>;
   refreshAvailableProjects: () => Promise<void>;

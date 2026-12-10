@@ -6,10 +6,11 @@
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { db, flushAutoSave, saveProjectToDb } from '../src/db/index.ts';
+import { db, flushAutoSave, repositoryFor, saveProjectToDb } from '../src/db/index.ts';
 import { createProjectTabs, projectLockName, type ProjectTabs } from '../src/workspace/projectTabs.ts';
 import {
   createProjectFiles,
+  projectNameFromFileName,
   type ProjectFiles,
   type ProjectFilesEnv,
 } from '../src/workspace/projectFiles.ts';
@@ -310,8 +311,9 @@ describe('#136 local project files', () => {
     // Another computer rewrites the file after our last write…
     await new Promise((resolve) => setTimeout(resolve, 5));
     const external = importProjectFromJson(handle.content);
-    external.name = 'Edited on another computer';
-    external.project.name = 'Edited on another computer';
+    // (The name always comes from the file name, #173: mark the content through the description.)
+    external.description = 'Edited on another computer';
+    external.project.description = 'Edited on another computer';
     handle.content = JSON.stringify(external);
     handle.lastModified = Date.now();
 
@@ -327,7 +329,7 @@ describe('#136 local project files', () => {
     env.openHandles.push(handle);
     expect(await files.open()).toBe('opened');
     expect(useProjectStore.getState().project.id).toBe(projectId);
-    expect(useProjectStore.getState().project.name).toBe('Edited on another computer');
+    expect(useProjectStore.getState().project.description).toBe('Edited on another computer');
   });
 
   it('⌘S and ⌘O do nothing before the tab has opened its project', async () => {
@@ -370,5 +372,45 @@ describe('#136 local project files', () => {
     env.openHandles.push(new FakeFileHandle('notes.neuro.json', 'not json'));
     expect(await files.open()).toBe('failed');
     expect(env.messages.some((m) => m.includes('notes.neuro.json'))).toBe(true);
+  });
+
+  // -------------------------------------------------------------------------
+  // #173 a file project's name is its file name
+  // -------------------------------------------------------------------------
+
+  it('#173 derives the project name from the file name', () => {
+    expect(projectNameFromFileName('Foo.neuro.json')).toBe('Foo');
+    expect(projectNameFromFileName('Bar.NEURO.JSON')).toBe('Bar');
+    expect(projectNameFromFileName('plain.json')).toBe('plain');
+    expect(projectNameFromFileName('no-extension')).toBe('no-extension');
+  });
+
+  it('#173 opening a file names the project after the file, not the name inside it', async () => {
+    const { id, handle } = projectFileFor('Inside', 'named', Date.now());
+    const renamed = new FakeFileHandle('Renamed on disk.neuro.json', handle.content, handle.lastModified);
+    await setup();
+    env.openHandles.push(renamed);
+
+    expect(await files.open()).toBe('opened');
+    expect(useProjectStore.getState().project).toMatchObject({ id, name: 'Renamed on disk' });
+    expect((await repositoryFor(db).load(id))?.name).toBe('Renamed on disk');
+  });
+
+  it('#173 saving a draft as a file names the project after the chosen file, outside undo history', async () => {
+    await setup();
+    useProjectStore.temporal.getState().clear();
+    env.saveHandles.push(new FakeFileHandle('Chosen name.neuro.json'));
+
+    expect(await files.save()).toBe('saved');
+    expect(useProjectStore.getState().project.name).toBe('Chosen name');
+    expect(useProjectStore.temporal.getState().pastStates).toHaveLength(0);
+  });
+
+  it('#173 the written file carries the file name as its project name', async () => {
+    await setup();
+    const handle = new FakeFileHandle('Written.neuro.json');
+    env.saveHandles.push(handle);
+    await files.save();
+    expect(importProjectFromJson(handle.content).project.name).toBe('Written');
   });
 });

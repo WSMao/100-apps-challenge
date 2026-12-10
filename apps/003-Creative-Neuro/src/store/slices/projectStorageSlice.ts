@@ -165,6 +165,20 @@ export const createProjectStorageSlice = (
     });
   },
 
+  setProjectDetails: ({ name, description }: { name?: string; description?: string }) => {
+    const temporalApi = getTemporal?.();
+    const wasTracking = temporalApi?.isTracking ?? false;
+    if (wasTracking) temporalApi!.pause();
+    try {
+      set((s) => {
+        if (name !== undefined) s.project.name = name;
+        if (description !== undefined) s.project.description = description;
+      });
+    } finally {
+      if (wasTracking) temporalApi!.resume();
+    }
+  },
+
   switchProject: async (projectId: string): Promise<boolean> => {
     try {
       const dbMod = await import('../../db/index.ts');
