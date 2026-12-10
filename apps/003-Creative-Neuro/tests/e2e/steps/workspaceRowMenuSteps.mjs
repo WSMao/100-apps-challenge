@@ -103,13 +103,13 @@ export async function runStep70WorkspaceRowMenu(sendCdp, pageSend, screenshotsDi
   await sendCdp('Target.closeTarget', { targetId: tab.targetId });
   console.log('  ✓ Open in new tab opens the project in a new tab');
 
-  // Duplicate: a new draft "… 副本".
+  // Duplicate: a new draft "… copy".
   await openMenu(pageSend, row);
   await evaluate(pageSend, click(`${row}-menu-duplicate`));
-  await waitFor(pageSend, `${draftRowsNamed('E2E menu draft 副本')}.length === 1`, 'the duplicate among the drafts');
-  const copyId = (await evaluate(pageSend, draftRowsNamed('E2E menu draft 副本')))[0];
+  await waitFor(pageSend, `${draftRowsNamed('E2E menu draft copy')}.length === 1`, 'the duplicate among the drafts');
+  const copyId = (await evaluate(pageSend, draftRowsNamed('E2E menu draft copy')))[0];
   assert(copyId && copyId !== id, 'The duplicate is a new project', copyId);
-  console.log('  ✓ Duplicate adds a new draft "… 副本"');
+  console.log('  ✓ Duplicate adds a new draft "… copy"');
 
   // Editing: the description, then the draft's name.
   await evaluate(pageSend, click(`${row}-toggle`));

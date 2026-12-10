@@ -1124,13 +1124,13 @@ export function FocusDiagramModal() {
           <div
             data-testid="focus-diagram-edge-routing"
             className="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg p-0.5 gap-0.5"
-            title="連接線種類 (Connector Type)"
+            title="Connector Type"
           >
             {(
               [
-                { id: 'smoothstep', label: 'Step', title: '正交直角折線 (Smoothstep)' },
-                { id: 'bezier', label: 'Curve', title: '平滑貝茲曲線 (Bezier)' },
-                { id: 'straight', label: 'Line', title: '直線 (Straight)' },
+                { id: 'smoothstep', label: 'Step', title: 'Right-angle steps (Smoothstep)' },
+                { id: 'bezier', label: 'Curve', title: 'Smooth curve (Bezier)' },
+                { id: 'straight', label: 'Line', title: 'Straight line' },
               ] as const
             ).map((opt) => {
               const active = edgeRouting === opt.id;
@@ -1176,7 +1176,7 @@ export function FocusDiagramModal() {
             onChange={(e) =>
               handleSpacingChange(e.target.value as ElkSpacingPreset)
             }
-            title="ELK 節點與層級間距 (nodeSpacing / layerSpacing)"
+            title="ELK node and layer spacing (nodeSpacing / layerSpacing)"
             className="text-xs bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-1 focus:outline-none focus:border-indigo-500 cursor-pointer"
           >
             <option value="compact">Spacing: Compact (36/60)</option>
@@ -1316,7 +1316,7 @@ export function FocusDiagramModal() {
           {/* Sub-canvas Quick Hint Overlay */}
           <div className="absolute bottom-4 left-4 pointer-events-none text-xs text-slate-400 bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-800 shadow-md backdrop-blur flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-            <span>右鍵拖移平移畫布 · 滾輪上下/左右捲動 · ⌘+滾輪縮放 · 左鍵框選多選</span>
+            <span>Right-drag to pan · Wheel to scroll · ⌘ + wheel to zoom · Left-drag to box-select</span>
           </div>
         </div>
 

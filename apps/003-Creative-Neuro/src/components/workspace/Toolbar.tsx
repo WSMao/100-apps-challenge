@@ -127,12 +127,12 @@ const CONNECTOR_ICON_MAP: Record<EdgeRoutingType, React.ComponentType<{ classNam
 };
 
 const FILTER_ITEMS: { key: keyof SelectionFilter; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
-  { key: 'shape', label: '形狀與節點 (Shapes)', icon: Square },
-  { key: 'edge', label: '連接線段 (Lines / Edges)', icon: Spline },
-  { key: 'text', label: '文字區塊 (Text Blocks)', icon: Type },
-  { key: 'frame', label: '容器外框 (Frames)', icon: Frame },
-  { key: 'diagram', label: 'Mermaid 圖表 (Diagrams)', icon: Workflow },
-  { key: 'image', label: '圖片物件 (Images)', icon: ImageIcon },
+  { key: 'shape', label: 'Shapes', icon: Square },
+  { key: 'edge', label: 'Lines / Connectors', icon: Spline },
+  { key: 'text', label: 'Text Blocks', icon: Type },
+  { key: 'frame', label: 'Frames', icon: Frame },
+  { key: 'diagram', label: 'Diagrams', icon: Workflow },
+  { key: 'image', label: 'Images', icon: ImageIcon },
 ];
 
 export const Toolbar: React.FC<ToolbarProps> = ({
@@ -477,7 +477,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
             {mode === 'select' && isAnyFilterDisabled && (
               <span
                 className="absolute top-1 right-1 w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_rgba(6,182,212,0.8)]"
-                title="已套用選取物件過濾"
+                title="Selection filter applied"
               />
             )}
             <span
@@ -556,7 +556,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
           >
             <div className="flex items-center gap-1.5">
               <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                可選取物件
+                Selectable Objects
               </span>
             </div>
             <div className="flex items-center gap-2">
@@ -566,7 +566,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 className="text-[10px] text-indigo-400 hover:text-indigo-300 transition cursor-pointer font-medium hover:underline"
                 data-testid="selection-filter-select-all-btn"
               >
-                全選
+                Select All
               </button>
               <button
                 type="button"
@@ -574,7 +574,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({
                 className="text-[10px] text-indigo-400 hover:text-indigo-300 transition cursor-pointer font-medium hover:underline"
                 data-testid="selection-filter-clear-all-btn"
               >
-                取消全選
+                Select None
               </button>
             </div>
           </div>

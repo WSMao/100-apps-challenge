@@ -62,9 +62,9 @@ const ROUTING_OPTIONS: ReadonlyArray<{
   label: string;
   title: string;
 }> = [
-  { id: 'smoothstep', label: 'Step', title: '正交直角折線 (Smoothstep)' },
-  { id: 'bezier', label: 'Curve', title: '平滑貝茲曲線 (Bezier)' },
-  { id: 'straight', label: 'Line', title: '直線 (Straight)' },
+  { id: 'smoothstep', label: 'Step', title: 'Right-angle steps (Smoothstep)' },
+  { id: 'bezier', label: 'Curve', title: 'Smooth curve (Bezier)' },
+  { id: 'straight', label: 'Line', title: 'Straight line' },
 ];
 
 const FLOATING_OPTIONS: ReadonlyArray<{
@@ -72,8 +72,8 @@ const FLOATING_OPTIONS: ReadonlyArray<{
   label: string;
   title: string;
 }> = [
-  { id: 'leave', label: '不排列', title: 'Floating 物件留在原地，並視為固定障礙物' },
-  { id: 'gather', label: '集中', title: '排版後把 Floating 物件整齊排成一區' },
+  { id: 'leave', label: 'Leave', title: 'Floating objects stay where they are and are treated as fixed obstacles' },
+  { id: 'gather', label: 'Gather', title: 'After layout, line up Floating objects together in one area' },
 ];
 
 const DIRECTION_OPTIONS: ReadonlyArray<{

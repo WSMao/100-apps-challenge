@@ -86,10 +86,10 @@ export async function runStep68WorkspaceZones(sendCdp, pageSend) {
     };
   })()`);
   assert(layout.home && layout.recent && layout.drafts && layout.oldList === 0, 'Workspace should show the three zones, no flat list', layout);
-  assert(JSON.stringify(layout.header) === JSON.stringify(['workspace-open-file', 'workspace-new-project', 'workspace-close']), 'Header: 從檔案開啟, 新增專案, ×', layout.header);
-  assert(layout.openFileLabel === '從檔案開啟' && layout.sameLook, '從檔案開啟 is named so (no ⌘O) and looks like 新增專案', layout);
-  assert(!layout.closeTextButton && !layout.tabLabels, 'No Close button and no 目前開啟 / 其他分頁開啟中 labels', layout);
-  console.log('  ✓ Three zones; header 從檔案開啟 · 新增專案 · ×; no Close button, no tab labels');
+  assert(JSON.stringify(layout.header) === JSON.stringify(['workspace-open-file', 'workspace-new-project', 'workspace-close']), 'Header: Open from File, New Project, ×', layout.header);
+  assert(layout.openFileLabel === 'Open from File' && layout.sameLook, 'Open from File is named so (no ⌘O) and looks like New Project', layout);
+  assert(!layout.closeTextButton && !layout.tabLabels, 'No Close button and no open-here / open-elsewhere labels', layout);
+  console.log('  ✓ Three zones; header Open from File · New Project · ×; no Close button, no tab labels');
 
   const current = await evaluate(pageSend, `${STORE}.getState().project.id`);
   const dots = await evaluate(pageSend, `[...document.querySelectorAll('[data-testid$="-open-here"]')].map((el) => el.closest('li').dataset.projectId)`);

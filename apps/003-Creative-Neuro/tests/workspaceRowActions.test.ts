@@ -85,7 +85,7 @@ describe('#175 Workspace row actions', () => {
 
   // ---------------------------------------------------------------- Duplicate
 
-  it('Duplicate makes a new draft named "… 副本" with its own copies of the images', async () => {
+  it('Duplicate makes a new draft named "… copy" with its own copies of the images', async () => {
     const original = record('orig', { name: 'Ideas', description: 'notes', location: { kind: 'file', fileName: 'Ideas.neuro.json' } });
     const pageId = Object.keys(original.pages)[0];
     original.nodes = { img: imageNode('img', 'asset-1', pageId) } as unknown as ProjectRecord['nodes'];
@@ -96,7 +96,7 @@ describe('#175 Workspace row actions', () => {
 
     const copy = (await repositoryFor(db).load(copyId!))!;
     expect(copyId).not.toBe('orig');
-    expect(copy).toMatchObject({ name: 'Ideas 副本', description: 'notes', location: { kind: 'draft' } });
+    expect(copy).toMatchObject({ name: 'Ideas copy', description: 'notes', location: { kind: 'draft' } });
     expect(Object.values(copy.pages).every((page) => page.projectId === copyId)).toBe(true);
     const copiedAssetId = copy.nodes.img.data.assetId as string;
     expect(copiedAssetId).not.toBe('asset-1');

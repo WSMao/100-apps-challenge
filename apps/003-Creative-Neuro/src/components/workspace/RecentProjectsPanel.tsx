@@ -64,11 +64,11 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
   return (
     <section data-testid="recent-projects-panel" aria-labelledby="recent-projects-title" className="space-y-2">
       <h4 id="recent-projects-title" className="text-lg font-semibold px-1">
-        最近開啟
+        Recent
       </h4>
       {rows.length === 0 && (
         <p className={`text-sm px-1 py-2 ${muted}`} data-testid="recent-empty">
-          還沒有最近開啟的專案。開啟或新增專案後會出現在這裡。
+          No recent projects yet. Projects you open or create appear here.
         </p>
       )}
       <ul
@@ -94,7 +94,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
               testId={testId}
               onOpen={(newTab) => void open(projectId, newTab)}
               resolvePath={row.location === 'file' ? resolvePathOf(projectId) : undefined}
-              warning={missing.has(projectId) ? '找不到檔案（可能已被移動或刪除）' : undefined}
+              warning={missing.has(projectId) ? 'File not found (moved or deleted?)' : undefined}
               menuItems={rowMenuItems({
                 row,
                 testId,
@@ -103,7 +103,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
                 refreshAll,
                 remove: isDraft
                   ? { label: 'Delete', run: () => confirmAndDeleteDraft(projectId, row.name, currentProjectId) }
-                  : { label: 'Remove from 最近開啟', run: () => removeRecentProject(db, projectId) },
+                  : { label: 'Remove from Recent', run: () => removeRecentProject(db, projectId) },
               })}
               onSaveName={isDraft ? (name) => saveDetails({ name }) : undefined}
               onSaveDescription={(description) => saveDetails({ description })}

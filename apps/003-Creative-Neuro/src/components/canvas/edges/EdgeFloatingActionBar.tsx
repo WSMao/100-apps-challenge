@@ -106,9 +106,9 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
   const labelBgColor = currentLabelStyle.backgroundColor || '';
 
   const STROKE_WIDTH_OPTIONS = [
-    { value: 1.5, label: '細', title: 'Thin (1.5px)', testId: 'edge-width-thin' },
-    { value: 2.5, label: '中', title: 'Medium (2.5px)', testId: 'edge-width-medium' },
-    { value: 4, label: '粗', title: 'Thick (4px)', testId: 'edge-width-thick' },
+    { value: 1.5, label: 'Thin', title: 'Thin (1.5px)', testId: 'edge-width-thin' },
+    { value: 2.5, label: 'Medium', title: 'Medium (2.5px)', testId: 'edge-width-medium' },
+    { value: 4, label: 'Thick', title: 'Thick (4px)', testId: 'edge-width-thick' },
   ];
 
   const STROKE_COLOR_OPTIONS = [
@@ -154,7 +154,7 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
         <>
           <div className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 font-bold text-[10px]">
             <GitCommit className="w-3 h-3 text-cyan-400" />
-            <span>{targetEdges.length} 連線</span>
+            <span>{targetEdges.length} {targetEdges.length === 1 ? 'connector' : 'connectors'}</span>
           </div>
           <div className={`w-[1px] h-3.5 mx-0.5 ${isDark ? 'bg-slate-800' : 'bg-slate-200'}`} />
         </>
@@ -267,7 +267,7 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
         <button
           type="button"
           onClick={() => handleUpdate({ lineStyle: 'solid' })}
-          title="Solid (實線)"
+          title="Solid"
           className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
             currentLineStyle === 'solid'
               ? 'bg-indigo-500/20 text-indigo-400 font-bold'
@@ -277,12 +277,12 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
           }`}
           data-testid="edge-style-solid"
         >
-          — 實線
+          — Solid
         </button>
         <button
           type="button"
           onClick={() => handleUpdate({ lineStyle: 'dashed' })}
-          title="Dashed (虛線)"
+          title="Dashed"
           className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
             currentLineStyle === 'dashed'
               ? 'bg-indigo-500/20 text-indigo-400 font-bold'
@@ -292,12 +292,12 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
           }`}
           data-testid="edge-style-dashed"
         >
-          ┄ 虛線
+          ┄ Dashed
         </button>
         <button
           type="button"
           onClick={() => handleUpdate({ lineStyle: 'dotted' })}
-          title="Dotted (點線)"
+          title="Dotted"
           className={`px-1.5 py-0.5 rounded text-[10px] font-medium transition cursor-pointer ${
             currentLineStyle === 'dotted'
               ? 'bg-indigo-500/20 text-indigo-400 font-bold'
@@ -307,7 +307,7 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
           }`}
           data-testid="edge-style-dotted"
         >
-          ┈ 點線
+          ┈ Dotted
         </button>
       </div>
 
@@ -334,7 +334,7 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
                   ? isReversedArrow
                     ? 'Single Arrow (Reversed — click to flip)'
                     : 'Single Arrow (Forward — click to flip)'
-                  : 'Single Arrow (單向)'
+                  : 'Single Arrow'
               }
               className={`p-1 rounded transition cursor-pointer ${
                 isSingleArrow
@@ -356,7 +356,7 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
         <button
           type="button"
           onClick={() => handleUpdate({ arrowEnd: true, arrowStart: true })}
-          title="Bidirectional Arrow (雙向)"
+          title="Bidirectional Arrow"
           className={`p-1 rounded transition cursor-pointer ${
             currentArrowEnd && currentArrowStart
               ? 'bg-indigo-500/20 text-indigo-400 font-bold'
@@ -371,7 +371,7 @@ const EdgeFloatingActionBarView: React.FC<EdgeFloatingActionBarViewProps> = ({
         <button
           type="button"
           onClick={() => handleUpdate({ arrowEnd: false, arrowStart: false })}
-          title="No Arrow (無箭頭)"
+          title="No Arrow"
           className={`p-1 rounded text-xs transition cursor-pointer ${
             !currentArrowEnd && !currentArrowStart
               ? 'bg-indigo-500/20 text-indigo-400 font-bold'

@@ -82,18 +82,18 @@ export async function runStep34DiagramFloatingLayout(pageSend) {
     pageSend,
     `Boolean(document.querySelector("[data-testid='diagram-floating-leave']") && document.querySelector("[data-testid='diagram-floating-gather']"))`
   );
-  assert(hasOptions, 'Expected Floating options (不排列 / 集中) in the Auto Layout Pop-out Menu');
+  assert(hasOptions, 'Expected Floating options (Leave / Gather) in the Auto Layout Pop-out Menu');
   const leaveActive = await evalExpr(
     pageSend,
     `document.querySelector("[data-testid='diagram-floating-leave']").getAttribute('aria-pressed')`
   );
-  assert(leaveActive === 'true', 'Expected 不排列 to be the default Floating mode', leaveActive);
+  assert(leaveActive === 'true', 'Expected Leave to be the default Floating mode', leaveActive);
   await realClick(pageSend, autoBtn);
   const leave = await readNodes(pageSend, diagId);
   const L = Object.fromEntries(leave.nodes.map((n) => [n.id, n]));
-  assert(L.ff1.x === 100 && L.ff1.y === 100 && L.ff2.x === 300 && L.ff2.y === 500, '不排列: Floating objects must stay in place', leave.nodes);
-  assert(!overlap(L.fa, L.ff1) && !overlap(L.fb, L.ff1), '不排列: connected graph must not land on a Floating object', leave.nodes);
-  console.log('  ✓ 不排列: Floating objects stay put and act as obstacles');
+  assert(L.ff1.x === 100 && L.ff1.y === 100 && L.ff2.x === 300 && L.ff2.y === 500, 'Leave: Floating objects must stay in place', leave.nodes);
+  assert(!overlap(L.fa, L.ff1) && !overlap(L.fb, L.ff1), 'Leave: connected graph must not land on a Floating object', leave.nodes);
+  console.log('  ✓ Leave: Floating objects stay put and act as obstacles');
 
   // Mode 集中: real click on the option (menu stays open), then real-click Auto
   const gatherSel = "[data-testid='diagram-floating-gather']";
@@ -101,15 +101,15 @@ export async function runStep34DiagramFloatingLayout(pageSend) {
   if (!menuStillOpen) await realClick(pageSend, menuBtn);
   await realClick(pageSend, gatherSel);
   const gathered = await readNodes(pageSend, diagId);
-  assert(gathered.floatingLayout === 'gather', 'Expected floatingLayout=gather after clicking 集中', gathered.floatingLayout);
+  assert(gathered.floatingLayout === 'gather', 'Expected floatingLayout=gather after clicking Gather', gathered.floatingLayout);
   await realClick(pageSend, autoBtn);
   const g = Object.fromEntries((await readNodes(pageSend, diagId)).nodes.map((n) => [n.id, n]));
   for (const f of [g.ff1, g.ff2]) {
-    assert(!overlap(f, g.fa) && !overlap(f, g.fb), '集中: Floating must not overlap the laid-out graph', g);
+    assert(!overlap(f, g.fa) && !overlap(f, g.fb), 'Gather: Floating must not overlap the laid-out graph', g);
   }
-  assert(!overlap(g.ff1, g.ff2), '集中: Floating objects must not overlap each other', g);
-  assert(g.ff1.x !== 100 || g.ff1.y !== 100, '集中: Floating object should have moved into the gathered block', g.ff1);
-  console.log('  ✓ 集中: Floating objects gathered into a free grid block');
+  assert(!overlap(g.ff1, g.ff2), 'Gather: Floating objects must not overlap each other', g);
+  assert(g.ff1.x !== 100 || g.ff1.y !== 100, 'Gather: Floating object should have moved into the gathered block', g.ff1);
+  console.log('  ✓ Gather: Floating objects gathered into a free grid block');
 
   // Continuous (real click on its checkbox) also gathers on later structural changes
   await realClick(pageSend, "[data-testid='focus-diagram-continuous-checkbox']");

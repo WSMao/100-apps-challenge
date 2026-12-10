@@ -83,7 +83,7 @@ describe('#174 the opened date', () => {
     await db.settings.clear();
   });
 
-  it('is when 最近開啟 recorded the open, else the last time a tab had it open', async () => {
+  it('is when Recent recorded the open, else the last time a tab had it open', async () => {
     await db.settings.put({ key: 'recentProjects', value: [{ projectId: 'recent', openedAt: 100 }] });
     await db.settings.put({ key: 'draftLastOpen:recent', value: 900 });
     await db.settings.put({ key: 'draftLastOpen:older', value: 50 });
@@ -142,7 +142,7 @@ describe('#174 where a project is saved', () => {
 
   it('a draft lives in this browser', async () => {
     await repositoryFor(db).save(record('d'));
-    expect(await savedPathOf(db, 'd', undefined)).toBe('瀏覽器草稿（尚未存成檔案）');
+    expect(await savedPathOf(db, 'd', undefined)).toBe('Draft in this browser (not saved as a file yet)');
   });
 
   it('a file inside Home shows its path from the Home folder', async () => {

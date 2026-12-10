@@ -28,10 +28,10 @@ export const LeaveDraftDialog: React.FC = () => {
         }`}
       >
         <h2 id="leave-draft-title" className="text-base font-semibold">
-          「{question.projectName}」還沒存成檔案
+          "{question.projectName}" is not saved as a file yet
         </h2>
         <p className={`mt-2 text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
-          要先存成檔案嗎？不儲存的話，它會留在草稿區，關閉 7 天後自動刪除。
+          Save it as a file first? If you don't, it stays in Drafts and is deleted 7 days after it is closed.
         </p>
         <div className="mt-5 flex justify-end gap-2">
           <button
@@ -40,7 +40,7 @@ export const LeaveDraftDialog: React.FC = () => {
             className={`${button} ${isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'}`}
             data-testid="leave-draft-cancel"
           >
-            取消
+            Cancel
           </button>
           <button
             type="button"
@@ -48,7 +48,7 @@ export const LeaveDraftDialog: React.FC = () => {
             className={`${button} ${isDark ? 'bg-slate-800 hover:bg-slate-700' : 'bg-slate-100 hover:bg-slate-200'}`}
             data-testid="leave-draft-discard"
           >
-            不儲存
+            Don't Save
           </button>
           <button
             type="button"
@@ -57,7 +57,7 @@ export const LeaveDraftDialog: React.FC = () => {
             className={`${button} bg-indigo-600 hover:bg-indigo-500 text-white`}
             data-testid="leave-draft-save"
           >
-            儲存
+            Save
           </button>
         </div>
       </div>

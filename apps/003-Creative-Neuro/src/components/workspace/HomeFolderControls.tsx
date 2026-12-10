@@ -55,27 +55,27 @@ export const HomeFolderSetting: React.FC<{ isDark: boolean }> = ({ isDark }) => 
   if (!supported) return null;
   return (
     <div data-testid="home-folder-setting">
-      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Home 資料夾</label>
+      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">Home folder</label>
       <div className="flex items-center gap-2 flex-wrap">
         <span className="text-sm flex items-center gap-1.5 mr-auto" data-testid="home-folder-name">
           <FolderOpen className="w-4 h-4 text-amber-500" />
-          {status.kind === 'unset' ? '尚未設定' : status.folderName}
+          {status.kind === 'unset' ? 'Not set' : status.folderName}
         </span>
         {status.kind === 'needs-reconnect' && (
           <button type="button" onClick={() => void reconnect()} className={smallButton(isDark)} data-testid="home-folder-reconnect">
-            重新連接 Home
+            Reconnect Home
           </button>
         )}
         <button type="button" onClick={() => void choose()} className={smallButton(isDark)} data-testid="home-folder-choose">
-          {status.kind === 'unset' ? '選擇資料夾' : '更換'}
+          {status.kind === 'unset' ? 'Choose Folder' : 'Change'}
         </button>
         {status.kind !== 'unset' && (
           <button type="button" onClick={() => void clear()} className={smallButton(isDark)} data-testid="home-folder-clear">
-            移除
+            Remove
           </button>
         )}
       </div>
-      <p className="mt-2 text-xs text-slate-400">⌘S 另存新檔時會預設開在這個資料夾，Workspace 會列出裡面的專案檔。</p>
+      <p className="mt-2 text-xs text-slate-400">Saving with ⌘S starts in this folder, and the Workspace lists the project files in it.</p>
     </div>
   );
 };
@@ -116,13 +116,13 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
       // ⌘/Ctrl + click (#141): stage the file into IndexedDB so the new tab can open it by id.
       const projectId = await (await getProjectFiles()).stageFileHandle(file.handle);
       if (projectId) openProjectInNewTab(projectId);
-      else notify(`找不到「${file.name}」`);
+      else notify(`Cannot find "${file.name}"`);
       return;
     }
     if (!(await confirmLeavingCurrentProject())) return; // #137
     const result = await (await getProjectFiles()).openFileHandle(file.handle);
     if (result === 'opened') onOpened();
-    else if (result === 'missing') notify(`找不到「${file.name}」`);
+    else if (result === 'missing') notify(`Cannot find "${file.name}"`);
   };
   // Rows are rebuilt after `files` changes: a row of a file no longer listed does nothing (#178).
   const fileOf = (row: WorkspaceRow) => files.find((file) => file.name === row.fileName);
@@ -131,28 +131,28 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
     <section data-testid="home-panel" aria-labelledby="home-panel-title" className="space-y-2">
       <div className="flex items-baseline justify-between px-1">
         <h4 id="home-panel-title" className="text-lg font-semibold">
-          Home{status.kind !== 'unset' ? `（${status.folderName}）` : ''}
+          Home{status.kind !== 'unset' ? ` (${status.folderName})` : ''}
         </h4>
       </div>
       {status.kind === 'unset' && (
         <div className={`text-sm px-1 py-2 flex items-center gap-3 ${muted}`}>
-          <span>選一個資料夾當作 Home，這裡會列出裡面的專案檔。</span>
+          <span>Choose a folder as Home to list its project files here.</span>
           <button type="button" onClick={() => void choose()} className={smallButton(isDark)} data-testid="home-panel-choose">
-            選擇資料夾
+            Choose Folder
           </button>
         </div>
       )}
       {status.kind === 'needs-reconnect' && (
         <div className={`text-sm px-1 py-2 flex items-center gap-3 ${muted}`}>
-          <span>需要重新授權才能讀取 Home 資料夾。</span>
+          <span>Allow access again to read the Home folder.</span>
           <button type="button" onClick={() => void reconnect()} className={`${smallButton(isDark)} flex items-center gap-1`} data-testid="home-panel-reconnect">
-            <RefreshCw className="w-3 h-3" /> 重新連接 Home
+            <RefreshCw className="w-3 h-3" /> Reconnect Home
           </button>
         </div>
       )}
       {status.kind === 'ready' && files.length === 0 && (
         <p className={`text-sm px-1 py-2 ${muted}`} data-testid="home-empty">
-          這個資料夾裡還沒有專案檔。
+          No project files in this folder yet.
         </p>
       )}
       {status.kind === 'ready' && rows.length > 0 && (

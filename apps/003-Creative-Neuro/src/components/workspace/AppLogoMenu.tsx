@@ -52,7 +52,7 @@ export function resolveProjectName(
     if (lowerExisting.has(trimmed.toLowerCase())) {
       return {
         finalName: null,
-        error: '專案名稱已存在，請更換名稱',
+        error: 'A project with this name already exists. Choose another name.',
       };
     }
     return { finalName: trimmed, error: null };
@@ -92,7 +92,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
 
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
-  /** 從檔案開啟 has the look of 新增專案 (#174). */
+  /** Open from File has the look of New Project (#174). */
   const headerButton =
     'px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-500/20 cursor-pointer transition';
 
@@ -113,7 +113,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     if (!(await confirmLeavingCurrentProject())) return false; // #137
     const tabs = await getProjectTabs();
     if ((await tabs.openProject(projectId)).status === 'not-found') {
-      notify('找不到這個專案');
+      notify('Project not found');
       return false;
     }
     return true;
@@ -173,7 +173,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
         (n) => n.trim().toLowerCase() === trimmed.toLowerCase()
       );
       if (isDup) {
-        setInputError('專案名稱已存在，請更換名稱');
+        setInputError('A project with this name already exists. Choose another name.');
       } else {
         setInputError(null);
       }
@@ -298,7 +298,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       existingProjectNames
     );
     if (error || !finalName) {
-      setInputError(error || '專案名稱無效');
+      setInputError(error || 'Invalid project name');
       return;
     }
 
@@ -512,7 +512,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   )}
                   {!inputError && (
                     <p className="text-[11px] text-slate-400 mt-1.5">
-                      預設為 &quot;untitled&quot;。若已有同名專案且未自訂名稱，將自動遞增命名（如 &quot;untitled1&quot;）。
+                      Defaults to &quot;untitled&quot;. If that name is taken, a number is added (e.g. &quot;untitled1&quot;).
                     </p>
                   )}
                 </div>
@@ -572,7 +572,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                       Workspace Projects
                     </h3>
                     <p className="text-xs text-slate-400">
-                      Home、最近開啟與草稿
+                      Home, Recent and Drafts
                     </p>
                   </div>
                 </div>
@@ -584,7 +584,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     data-testid="workspace-open-file"
                   >
                     <FolderOpen className="w-4 h-4" />
-                    從檔案開啟
+                    Open from File
                   </button>
                   <button
                     type="button"
@@ -596,12 +596,12 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     data-testid="workspace-new-project"
                   >
                     <Plus className="w-4 h-4" />
-                    新增專案
+                    New Project
                   </button>
                   <button
                     type="button"
                     onClick={() => void closeWorkspace()}
-                    aria-label="關閉"
+                    aria-label="Close"
                     className={`p-2 rounded-xl transition cursor-pointer ${
                       isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
                     }`}

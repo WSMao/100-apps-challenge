@@ -47,7 +47,7 @@ export async function duplicateProject(
   const copy: ProjectRecord = {
     ...source,
     id: copyId,
-    name: `${source.name} 副本`,
+    name: `${source.name} copy`,
     pages: Object.fromEntries(Object.entries(source.pages).map(([id, page]) => [id, { ...page, projectId: copyId }])),
     nodes,
     location: { kind: 'draft' },

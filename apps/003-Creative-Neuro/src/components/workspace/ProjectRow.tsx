@@ -32,7 +32,7 @@ export interface ProjectRowProps {
   testId: string;
 }
 
-const countdownLabel = (daysLeft: number) => (daysLeft <= 1 ? '明天前刪除' : `${daysLeft} 天後刪除`);
+const countdownLabel = (daysLeft: number) => (daysLeft <= 1 ? 'Deletes within a day' : `Deletes in ${daysLeft} days`);
 
 export const ProjectRow: React.FC<ProjectRowProps> = ({
   row,
@@ -107,8 +107,8 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
       {row.isOpenHere && (
         <span
           className="w-2.5 h-2.5 rounded-full bg-blue-500"
-          title="在這個分頁開啟中"
-          aria-label="在這個分頁開啟中"
+          title="Open in this tab"
+          aria-label="Open in this tab"
           data-testid={`${testId}-open-here`}
         />
       )}
@@ -141,7 +141,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
         }}
         onDoubleClick={(event) => event.stopPropagation()}
         aria-expanded={expanded}
-        aria-label={expanded ? '收合' : '展開'}
+        aria-label={expanded ? 'Collapse' : 'Expand'}
         className={`p-1 rounded-md shrink-0 cursor-pointer ${isDark ? 'hover:bg-slate-700' : 'hover:bg-slate-200'}`}
         data-testid={`${testId}-toggle`}
       >
@@ -156,7 +156,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
             onSave={onSaveName}
             isDark={isDark}
             testId={`${testId}-name-line`}
-            editLabel="修改名稱"
+            editLabel="Rename"
             onDoubleClick={openOnDoubleClick}
           >
             {name}
@@ -166,7 +166,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
             onSave={onSaveDescription}
             isDark={isDark}
             testId={`${testId}-description-line`}
-            editLabel="修改專案描述"
+            editLabel="Edit description"
             label="Description"
           >
             <span className="min-w-0" data-testid={`${testId}-description`}>
@@ -209,9 +209,9 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
               setMenuAt({ x: rect.right - 192, y: rect.bottom + 4 });
             }}
             onDoubleClick={(event) => event.stopPropagation()}
-            aria-label={`「${row.name}」的更多選項`}
+            aria-label={`More options for "${row.name}"`}
             aria-haspopup="menu"
-            title="更多選項"
+            title="More options"
             className={`p-1.5 rounded-lg cursor-pointer ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-200 text-slate-600'}`}
             data-testid={`${testId}-options`}
           >
@@ -292,16 +292,16 @@ const EditableLine: React.FC<{
               if (event.key === 'Enter') void commit();
               if (event.key === 'Escape') setDraft(null);
             }}
-            placeholder={label ? '（沒有描述）' : ''}
+            placeholder={label ? 'No description' : ''}
             className={`flex-1 min-w-0 px-2 py-1 rounded-md border text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
               isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-300'
             }`}
             data-testid={`${testId}-input`}
           />
-          <button type="button" onClick={(event) => (stop(event), void commit())} aria-label="儲存" className={iconButton} data-testid={`${testId}-save`}>
+          <button type="button" onClick={(event) => (stop(event), void commit())} aria-label="Save" className={iconButton} data-testid={`${testId}-save`}>
             <Check className="w-3.5 h-3.5" />
           </button>
-          <button type="button" onClick={(event) => (stop(event), setDraft(null))} aria-label="取消" className={iconButton}>
+          <button type="button" onClick={(event) => (stop(event), setDraft(null))} aria-label="Cancel" className={iconButton}>
             <X className="w-3.5 h-3.5" />
           </button>
         </>
