@@ -5,7 +5,6 @@ import SwiftUI
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: ShortcutStore?
     private var statusBarController: StatusBarController?
-    private var pinnedWindowManager: PinnedMapWindowManager?
     private var pinnedFilterManager: PinnedFilterWindowManager?
     private var hotKeyManager: GlobalHotKeyManager?
     private var dashboardWindowController: DashboardWindowController?
@@ -47,21 +46,14 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     && environment["DASHCUES_UI_TEST_CLIPBOARD_FAILURE"] == "1"
                     ? { _ in false }
                     : SystemClipboardWriter.write
-            let pinnedWindowManager = PinnedMapWindowManager(
-                store: store,
-                contentNavigation: contentNavigation,
-                clipboardWriter: clipboardWriter
-            )
             let pinnedFilterManager = PinnedFilterWindowManager(store: store, clipboardWriter: clipboardWriter)
             self.store = store
-            self.pinnedWindowManager = pinnedWindowManager
             self.pinnedFilterManager = pinnedFilterManager
             self.contentNavigation = contentNavigation
             self.clipboardWriter = clipboardWriter
             statusBarController = StatusBarController(
                 store: store,
                 contentNavigation: contentNavigation,
-                pinnedWindowManager: pinnedWindowManager,
                 pinnedFilterManager: pinnedFilterManager,
                 clipboardWriter: clipboardWriter,
                 panelSettings: MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) },
@@ -173,7 +165,6 @@ private enum AppDelegateError: LocalizedError {
 private final class StatusBarController: NSObject {
     private let store: ShortcutStore
     private let contentNavigation: SharedContentNavigation
-    private let pinnedWindowManager: PinnedMapWindowManager
     private let pinnedFilterManager: PinnedFilterWindowManager
     private let clipboardWriter: (String) -> Bool
     private let panelSettings: PanelSettingsStore
@@ -188,7 +179,6 @@ private final class StatusBarController: NSObject {
     init(
         store: ShortcutStore,
         contentNavigation: SharedContentNavigation,
-        pinnedWindowManager: PinnedMapWindowManager,
         pinnedFilterManager: PinnedFilterWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
         panelSettings: PanelSettingsStore,
@@ -197,7 +187,6 @@ private final class StatusBarController: NSObject {
     ) {
         self.store = store
         self.contentNavigation = contentNavigation
-        self.pinnedWindowManager = pinnedWindowManager
         self.pinnedFilterManager = pinnedFilterManager
         self.clipboardWriter = clipboardWriter
         self.panelSettings = panelSettings
@@ -298,7 +287,6 @@ private final class StatusBarController: NSObject {
                 model: model,
                 rootView: MenuPanelView(
                     store: store,
-                    pinnedWindowManager: pinnedWindowManager,
                     model: model,
                     contentNavigation: contentNavigation,
                     clipboardWriter: clipboardWriter
@@ -327,22 +315,6 @@ private final class StatusBarController: NSObject {
         origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - size.width)
         origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - size.height)
         panel.setFrameOrigin(origin)
-    }
-}
-
-private final class PopoverPanel: NSPanel {
-    var navigation: PopoverNavigation?
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           MainActor.assumeIsolated({ navigation?.handle(keyCode: event.keyCode) }) == true {
-            return
-        }
-        super.sendEvent(event)
     }
 }
 

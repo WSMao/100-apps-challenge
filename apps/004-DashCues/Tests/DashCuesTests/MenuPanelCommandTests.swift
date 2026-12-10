@@ -52,7 +52,7 @@ final class MenuPanelCommandTests: XCTestCase {
         let panel = MenuPanel.make(
             model: model,
             rootView: MenuPanelView(
-                store: store, pinnedWindowManager: PinnedMapWindowManager(), model: model,
+                store: store, model: model,
                 contentNavigation: navigation, clipboardWriter: { _ in true }
             ),
             size: NSSize(width: 900, height: 600)

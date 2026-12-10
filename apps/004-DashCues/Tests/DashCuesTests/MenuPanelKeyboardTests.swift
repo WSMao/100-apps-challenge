@@ -45,7 +45,7 @@ final class MenuPanelKeyboardTests: XCTestCase {
         let panel = MenuPanel.make(
             model: model,
             rootView: MenuPanelView(
-                store: store, pinnedWindowManager: PinnedMapWindowManager(), model: model,
+                store: store, model: model,
                 contentNavigation: navigation, clipboardWriter: { _ in true }
             ),
             size: NSSize(width: 900, height: 600)
@@ -171,7 +171,7 @@ final class MenuPanelSearchKeyboardTests: XCTestCase {
         panel = MenuPanel.make(
             model: model,
             rootView: MenuPanelView(
-                store: store, pinnedWindowManager: PinnedMapWindowManager(), model: model,
+                store: store, model: model,
                 contentNavigation: SharedContentNavigation(defaults: defaults),
                 clipboardWriter: { [unowned self] in copied.append($0); return true }
             ),

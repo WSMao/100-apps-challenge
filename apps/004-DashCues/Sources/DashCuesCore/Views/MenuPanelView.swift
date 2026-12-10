@@ -4,7 +4,6 @@ import SwiftUI
 /// the App's Sheet tabs and content.
 struct MenuPanelView: View {
     @ObservedObject var store: ShortcutStore
-    @ObservedObject var pinnedWindowManager: PinnedMapWindowManager
     @ObservedObject var model: MenuPanelModel
     @ObservedObject var contentNavigation: SharedContentNavigation
     let clipboardWriter: (String) -> Bool

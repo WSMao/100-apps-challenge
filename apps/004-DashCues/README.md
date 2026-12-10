@@ -25,7 +25,7 @@
 
 ### 1) 快速喚出
 
-- 點擊 menu bar 鍵盤圖示開啟 DashCues popover。
+- 點擊 menu bar 鍵盤圖示開啟 DashCues 選單面板。
 - 或使用你設定的全域快捷鍵直接喚出。
 
 ### 2) 查閱與 pin 快捷鍵地圖
@@ -67,13 +67,13 @@ Layer 5: App Entry & Window Flow
   - AppDelegate, Status Bar, Dashboard Window
     ▲
 Layer 4: UI Views
-  - ShortcutPopoverView, ShortcutMapView, DashboardView, ShortcutListView
+  - MenuPanelView, DashboardView, ShortcutListView
     ▲
 Layer 3: UI Models & Interaction
   - ShortcutListModel, search/filter/sort interactions
     ▲
 Layer 2: Services
-  - ShortcutStore, GlobalHotKeyManager, PinnedMapWindowManager
+  - ShortcutStore, GlobalHotKeyManager, PinnedFilterWindowManager
     ▲
 Layer 1: Data Models & Catalog
   - ShortcutModels, ShortcutCatalog

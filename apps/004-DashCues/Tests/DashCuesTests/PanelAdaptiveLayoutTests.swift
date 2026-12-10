@@ -48,7 +48,7 @@ final class PanelAdaptiveLayoutTests: XCTestCase {
         let panel = MenuPanel.make(
             model: model,
             rootView: MenuPanelView(
-                store: store, pinnedWindowManager: PinnedMapWindowManager(), model: model,
+                store: store, model: model,
                 contentNavigation: SharedContentNavigation(defaults: defaults), clipboardWriter: { _ in true }
             ),
             size: NSSize(width: width, height: 600)

@@ -57,7 +57,7 @@ final class PinnedFilterWindowTests: XCTestCase {
         let panel = MenuPanel.make(
             model: model,
             rootView: MenuPanelView(
-                store: store, pinnedWindowManager: PinnedMapWindowManager(), model: model,
+                store: store, model: model,
                 contentNavigation: SharedContentNavigation(defaults: defaults), clipboardWriter: { _ in true }
             ),
             size: NSSize(width: 900, height: 600)

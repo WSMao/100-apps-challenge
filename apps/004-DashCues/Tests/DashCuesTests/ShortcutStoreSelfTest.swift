@@ -85,7 +85,7 @@ enum ShortcutStoreSelfTest {
             "The default global hotkey label is incorrect."
         )
 
-        try runPopoverNavigationChecks(store: reopenedStore)
+        try runSharedContentNavigationChecks()
         try runShortcutListChecks(store: reopenedStore, applicationID: appID)
         try runKeyValueChecks(store: reopenedStore, applicationID: appID, directory: directory)
         try KeyValueEditSessionSelfTest.run(store: reopenedStore)
@@ -580,69 +580,13 @@ enum ShortcutStoreSelfTest {
     }
 
     @MainActor
-    private static func runPopoverNavigationChecks(store: ShortcutStore) throws {
-        var opened = 0
-        var closed = 0
+    private static func runSharedContentNavigationChecks() throws {
         let suiteName = "DashCues.SelfTest.\(UUID().uuidString)"
         guard let contentNavigationDefaults = UserDefaults(suiteName: suiteName) else {
             throw ShortcutStoreSelfTestError.failed("Could not create isolated preferences.")
         }
         defer { contentNavigationDefaults.removePersistentDomain(forName: suiteName) }
         let contentNavigation = SharedContentNavigation(defaults: contentNavigationDefaults)
-        let nav = PopoverNavigation(
-            store: store,
-            contentNavigation: contentNavigation,
-            onOpenDashboard: { opened += 1 },
-            onClose: { closed += 1 }
-        )
-        let ids = (store.pinnedApplications + store.otherApplications).map(\.id)
-        try check(nav.searchFocused && !nav.focusOnOpenButton, "Popover should focus the search field first.")
-        nav.keyValueSearchFocused = true
-        for key in [UInt16(123), 124, 125, 126, 53] {
-            try check(!nav.handle(keyCode: key), "Key-Value search editing key was intercepted.")
-        }
-        nav.keyValueSearchFocused = false
-        _ = nav.handle(keyCode: 126)
-        try check(nav.focusOnOpenButton && !nav.searchFocused, "Up from search did not reach the open button.")
-        _ = nav.handle(keyCode: 36)
-        try check(opened == 1, "Enter did not open the dashboard.")
-        _ = nav.handle(keyCode: 126)
-        try check(nav.focusOnOpenButton, "Up on the open button should stay put.")
-        _ = nav.handle(keyCode: 125)
-        try check(nav.searchFocused, "Down from the open button should focus search.")
-        _ = nav.handle(keyCode: 125)
-        try check(!nav.searchFocused && nav.selectedApplicationID == ids[0], "Down from search did not select the first app.")
-        _ = nav.handle(keyCode: 126)
-        try check(nav.searchFocused, "Up from the first app should focus search.")
-        nav.searchFocused = true
-        nav.searchText = String((store.applications.first?.name ?? "a").prefix(3))
-        try check(nav.pinnedApplications.count + nav.otherApplications.count >= 1, "Search did not keep a matching app.")
-        try check(nav.selectedApplicationID != nil, "Search left no selected app.")
-        nav.searchText = "zzzz-no-such-app"
-        try check(nav.pinnedApplications.isEmpty && nav.otherApplications.isEmpty, "Search did not filter apps.")
-        _ = nav.handle(keyCode: 53)
-        try check(nav.searchText.isEmpty && closed == 0, "Esc in search should clear text before closing.")
-        _ = nav.handle(keyCode: 125)
-        try check(!nav.focusOnOpenButton && nav.selectedApplicationID == ids[0], "Down did not select the first app.")
-        _ = nav.handle(keyCode: 125)
-        try check(nav.selectedApplicationID == ids[1], "Down did not move to the next app.")
-        try check(!nav.handle(keyCode: 36) && opened == 1, "Enter on an app row should not open the dashboard.")
-        _ = nav.handle(keyCode: 126)
-        _ = nav.handle(keyCode: 126)
-        try check(nav.searchFocused, "Up from the first app did not return to search.")
-        _ = nav.handle(keyCode: 125)
-        _ = nav.handle(keyCode: 124)
-        try check(nav.focusArea == .shortcuts && nav.selectedShortcutID != nil, "Right did not enter the shortcut list.")
-        let first = nav.selectedShortcutID
-        _ = nav.handle(keyCode: 125)
-        let count = store.application(id: nav.selectedApplicationID ?? "")?.shortcuts.count ?? 0
-        try check(count < 2 || nav.selectedShortcutID != first, "Down did not move within shortcuts.")
-        _ = nav.handle(keyCode: 123)
-        try check(nav.focusArea == .applications && nav.selectedShortcutID == nil, "Left did not return to apps.")
-        _ = nav.handle(keyCode: 126)
-        _ = nav.handle(keyCode: 126)
-        _ = nav.handle(keyCode: 53)
-        try check(closed == 1, "Esc did not close the popover.")
 
         contentNavigation.selectContentType(.keyValue)
         contentNavigation.selectCheatsheet("prompts", for: "self-test-app")
