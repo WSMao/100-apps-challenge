@@ -1,9 +1,9 @@
 /**
  * Reminding the user to save a draft before leaving it (#137).
  *
- * Only a draft this tab edited since opening it is worth a reminder (every older project is a
- * draft, so asking on every switch would be noise). In-app departures (switch, new, open, import)
- * ask "save / don't save / cancel"; closing the tab can only trigger the browser's own warning.
+ * Any draft with content is worth a reminder (#171): it lives only in this browser until it is saved
+ * as a file. In-app departures (switch, new, open, import) ask "save / don't save / cancel"; closing
+ * the tab can only trigger the browser's own warning.
  */
 
 import { useSyncExternalStore } from 'react';
@@ -14,12 +14,12 @@ type SaveOutcome = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready'
 
 export function needsLeaveReminder({
   locationKind,
-  editedSinceOpened,
+  nodeCount,
 }: {
   locationKind: ProjectLocation['kind'];
-  editedSinceOpened: boolean;
+  nodeCount: number;
 }): boolean {
-  return locationKind === 'draft' && editedSinceOpened;
+  return locationKind === 'draft' && nodeCount > 0;
 }
 
 /** Resolves to whether to go ahead and leave the current project. */
@@ -78,16 +78,11 @@ export function useLeaveQuestion() {
 // ---------------------------------------------------------------------------
 
 async function currentNeedsReminder(): Promise<() => boolean> {
-  const [{ useProjectStore }, { getProjectTabs }] = await Promise.all([
-    import('../store/projectStore.ts'),
-    import('./projectTabs.ts'),
-  ]);
-  const tabs = await getProjectTabs();
-  return () =>
-    needsLeaveReminder({
-      locationKind: useProjectStore.getState().projectLocation.kind,
-      editedSinceOpened: tabs.hasEditsSinceOpened(),
-    });
+  const { useProjectStore } = await import('../store/projectStore.ts');
+  return () => {
+    const { projectLocation, nodes } = useProjectStore.getState();
+    return needsLeaveReminder({ locationKind: projectLocation.kind, nodeCount: Object.keys(nodes).length });
+  };
 }
 
 /** Call before replacing this tab's project; resolves to whether to go ahead. */

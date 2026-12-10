@@ -1,6 +1,7 @@
 /**
- * E2E Step 65 (#137): leaving a draft this tab edited asks save / don't save / cancel, through the
- * real Workspace UI; closing (reloading) such a tab gets the browser's own "leave site?" warning.
+ * E2E Step 65 (#137, #171): leaving a draft with content asks save / don't save / cancel, through the
+ * real Workspace UI, whether or not this tab edited it; an empty draft is left without asking.
+ * Closing (reloading) a draft with content gets the browser's own "leave site?" warning.
  */
 
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
@@ -31,14 +32,14 @@ const projectId = `${STORE}.getState().project.id`;
 const click = (testId) => `(document.querySelector('[data-testid="${testId}"]').click(), true)`;
 const DIALOG = `Boolean(document.querySelector('[data-testid="leave-draft-dialog"]'))`;
 
-/** A new draft, saved once, edited in this tab, plus another project to switch to. */
-async function editedDraft(send, name) {
+/** A new draft with one node, plus the project open before it (to switch to). */
+async function draftWithContent(send, name) {
   const ids = await evaluate(send, `(async () => {
     const s = ${STORE}.getState();
     const target = s.project.id;
     const id = s.createProject(${JSON.stringify(name)});
     await new Promise((r) => setTimeout(r, 900)); // adopted by the tab and saved
-    ${STORE}.getState().addPage('edited ' + ${JSON.stringify(name)});
+    ${STORE}.getState().addNode({ type: 'shape', position: { x: 100, y: 100 }, width: 120, height: 60, data: { label: 'content' } });
     await ${STORE}.getState().refreshAvailableProjects();
     return { id, target };
   })()`);
@@ -55,16 +56,16 @@ async function switchViaWorkspace(send, targetId) {
 }
 
 export async function runStep65LeaveDraft(pageSend, dialogEvents) {
-  console.log('\n[E2E Step 65] Verifying the reminder when leaving an edited draft (#137)...');
+  console.log('\n[E2E Step 65] Verifying the reminder when leaving a draft with content (#137, #171)...');
 
   // Cancel: stay on the draft.
-  let { id, target } = await editedDraft(pageSend, 'E2E leave cancel');
+  let { id, target } = await draftWithContent(pageSend, 'E2E leave cancel');
   await switchViaWorkspace(pageSend, target);
   await waitFor(pageSend, DIALOG, 'the leave-draft dialog');
   await evaluate(pageSend, click('leave-draft-cancel'));
   await waitFor(pageSend, `!${DIALOG}`, 'the dialog to close');
   assert((await evaluate(pageSend, projectId)) === id, 'Cancel should stay on the draft');
-  console.log('  ✓ Cancel keeps the edited draft open');
+  console.log('  ✓ Cancel keeps the draft open');
 
   // Don't save: switch, and the draft stays stored as a draft.
   await switchViaWorkspace(pageSend, target);
@@ -73,8 +74,28 @@ export async function runStep65LeaveDraft(pageSend, dialogEvents) {
   await waitFor(pageSend, `${projectId} === ${JSON.stringify(target)}`, 'the switch after "don\'t save"');
   console.log('  ✓ "不儲存" switches and leaves the draft as a draft');
 
+  // #171: a draft with content asks even when this tab has not edited it since opening it.
+  // Reopen the draft (whatever `target` is, answer its reminder if any), then leave it unedited.
+  await switchViaWorkspace(pageSend, id);
+  await sleep(300);
+  if (await evaluate(pageSend, DIALOG)) await evaluate(pageSend, click('leave-draft-discard'));
+  await waitFor(pageSend, `${projectId} === ${JSON.stringify(id)}`, 'reopening the draft');
+  await switchViaWorkspace(pageSend, target);
+  await waitFor(pageSend, DIALOG, 'the dialog when leaving an unedited draft with content');
+  await evaluate(pageSend, click('leave-draft-discard'));
+  await waitFor(pageSend, `${projectId} === ${JSON.stringify(target)}`, 'the switch after "don\'t save"');
+  console.log('  ✓ Leaving an unedited draft with content asks too (#171)');
+
+  // An empty draft is left without asking.
+  await evaluate(pageSend, `(${STORE}.getState().createProject('E2E leave empty'), true)`);
+  await sleep(900);
+  await switchViaWorkspace(pageSend, target);
+  await waitFor(pageSend, `${projectId} === ${JSON.stringify(target)}`, 'the switch away from the empty draft');
+  assert(!(await evaluate(pageSend, DIALOG)), 'Leaving an empty draft should not ask');
+  console.log('  ✓ Leaving an empty draft does not ask');
+
   // Save: the ⌘S flow writes a file (real OPFS handle in place of the picker), then switches.
-  ({ id, target } = await editedDraft(pageSend, 'E2E leave save'));
+  ({ id, target } = await draftWithContent(pageSend, 'E2E leave save'));
   await evaluate(pageSend, `(async () => {
     const dir = await navigator.storage.getDirectory();
     window.showSaveFilePicker = async () => dir.getFileHandle('e2e-leave-save.neuro.json', { create: true });
@@ -92,8 +113,8 @@ export async function runStep65LeaveDraft(pageSend, dialogEvents) {
   assert(saved === id, 'Saving should write the draft to the chosen file', saved);
   console.log('  ✓ "儲存" writes the draft to a file, then switches');
 
-  // Closing (reloading) an edited draft tab gets the browser's "leave site?" warning.
-  await editedDraft(pageSend, 'E2E leave close');
+  // Closing (reloading) a tab on a draft with content gets the browser's "leave site?" warning.
+  await draftWithContent(pageSend, 'E2E leave close');
   await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: 5, y: 400, button: 'left', clickCount: 1 });
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 5, y: 400, button: 'left', clickCount: 1 });
   const before = dialogEvents.length;
@@ -101,8 +122,8 @@ export async function runStep65LeaveDraft(pageSend, dialogEvents) {
   await pageSend('Page.reload', {});
   await waitFor(pageSend, `performance.timeOrigin !== ${origin}`, 'the reload after the warning', 10000);
   const warned = dialogEvents.slice(before).some((d) => d.type === 'beforeunload');
-  assert(warned, 'Reloading an edited draft should show the beforeunload warning', dialogEvents.slice(before));
+  assert(warned, 'Reloading a draft with content should show the beforeunload warning', dialogEvents.slice(before));
   await waitFor(pageSend, `Boolean(${STORE}) && new URL(location.href).searchParams.has('project')`, 'the app after reload', 10000);
-  console.log('  ✓ Closing an edited draft shows the browser\'s "leave site?" warning');
+  console.log('  ✓ Closing a draft with content shows the browser\'s "leave site?" warning');
   console.log('  ✓ Step 65 passed');
 }
