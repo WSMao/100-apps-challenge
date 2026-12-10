@@ -1,16 +1,22 @@
 /**
- * #137 — Leaving a draft this tab edited (switch / new / open / import) asks: save, don't save, or
- * cancel. The dialog and ⌘S are injected; the decision logic is the public seam.
+ * #137 / #171 — Leaving a draft with content (switch / new / open / import) asks: save, don't save,
+ * or cancel. The dialog and ⌘S are injected; the decision logic is the public seam.
  */
 
 import { describe, it, expect } from 'vitest';
 import { leaveCurrentProject, needsLeaveReminder } from '../src/workspace/leaveDraft.ts';
 
-describe('#137 when to remind', () => {
-  it('only for a draft edited in this tab', () => {
-    expect(needsLeaveReminder({ locationKind: 'draft', editedSinceOpened: true })).toBe(true);
-    expect(needsLeaveReminder({ locationKind: 'draft', editedSinceOpened: false })).toBe(false);
-    expect(needsLeaveReminder({ locationKind: 'file', editedSinceOpened: true })).toBe(false);
+describe('#171 when to remind', () => {
+  it('for any draft with content, edited in this tab or not', () => {
+    expect(needsLeaveReminder({ locationKind: 'draft', nodeCount: 1 })).toBe(true);
+  });
+
+  it('not for an empty draft', () => {
+    expect(needsLeaveReminder({ locationKind: 'draft', nodeCount: 0 })).toBe(false);
+  });
+
+  it('not for a project saved as a local file', () => {
+    expect(needsLeaveReminder({ locationKind: 'file', nodeCount: 5 })).toBe(false);
   });
 });
 
