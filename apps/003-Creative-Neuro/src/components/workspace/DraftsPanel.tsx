@@ -23,7 +23,6 @@ const countdownLabel = (daysLeft: number) => (daysLeft <= 1 ? '明天前刪除' 
 
 export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProjectId, onOpen }) => {
   const [drafts, setDrafts] = useState<DraftSummary[]>([]);
-  const deleteProject = useProjectStore((s) => s.deleteProject);
 
   const refresh = useCallback(() => {
     void (async () => {
@@ -41,10 +40,13 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
     refresh();
   };
 
-  const remove = async (projectId: string) => {
-    if (await confirmIfOpenElsewhere(projectId, '這個草稿正在其他分頁開啟。確定要刪除嗎？')) {
-      await deleteProject(projectId);
-    }
+  /** The draft open here can be deleted too (#172): the Workspace then asks what to open next. */
+  const remove = async (projectId: string, name: string) => {
+    const confirmed =
+      projectId === currentProjectId
+        ? window.confirm(`確定要刪除目前開啟的草稿「${name}」嗎？刪除後無法復原。`)
+        : await confirmIfOpenElsewhere(projectId, '這個草稿正在其他分頁開啟。確定要刪除嗎？');
+    if (confirmed) await (await getProjectTabs()).deleteProject(projectId);
     refresh();
   };
 
@@ -105,18 +107,16 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
                   >
                     <FileDown className="w-4 h-4" />
                   </button>
-                  {!isCurrent && (
-                    <button
-                      type="button"
-                      onClick={() => void remove(d.id)}
-                      title="刪除草稿"
-                      aria-label={`刪除草稿「${d.name}」`}
-                      className="p-1.5 text-rose-400 hover:bg-rose-500/15 rounded-lg cursor-pointer"
-                      data-testid={`draft-delete-${d.id}`}
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => void remove(d.id, d.name)}
+                    title="刪除草稿"
+                    aria-label={`刪除草稿「${d.name}」`}
+                    className="p-1.5 text-rose-400 hover:bg-rose-500/15 rounded-lg cursor-pointer"
+                    data-testid={`draft-delete-${d.id}`}
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
                 </div>
               </li>
             );

@@ -78,8 +78,13 @@ export function useLeaveQuestion() {
 // ---------------------------------------------------------------------------
 
 async function currentNeedsReminder(): Promise<() => boolean> {
-  const { useProjectStore } = await import('../store/projectStore.ts');
+  const [{ useProjectStore }, { getProjectTabs }] = await Promise.all([
+    import('../store/projectStore.ts'),
+    import('./projectTabs.ts'),
+  ]);
+  const tabs = await getProjectTabs();
   return () => {
+    if (tabs.getStatus().kind !== 'editing') return false; // e.g. its project was just deleted (#172)
     const { projectLocation, nodes } = useProjectStore.getState();
     return needsLeaveReminder({ locationKind: projectLocation.kind, nodeCount: Object.keys(nodes).length });
   };

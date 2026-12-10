@@ -18,6 +18,7 @@ import { notify } from './notify.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
+  deleteProjectWithAssets,
   flushPendingAutoSaves,
   hasPendingAutoSave,
   markAutoSaveSynced,
@@ -55,7 +56,13 @@ export interface ProjectTabsEnv {
   notify(message: string): void;
 }
 
-export type ProjectTabStatus = { kind: 'loading' } | { kind: 'editing'; projectId: string };
+export type ProjectTabStatus =
+  | { kind: 'loading' }
+  | { kind: 'editing'; projectId: string }
+  /** This tab's project was deleted here (#172): nothing is saved until another one is opened. */
+  | { kind: 'no-project' };
+
+export type DeleteProjectResult = 'deleted' | 'deleted-open';
 
 export type OpenProjectResult = { status: 'editing'; projectId: string } | { status: 'not-found' };
 
@@ -65,6 +72,11 @@ export interface ProjectTabs {
   /** Replaces this tab's project. */
   openProject(projectId: string): Promise<OpenProjectResult>;
   createProject(name: string): Promise<string>;
+  /**
+   * Deletes a project with its images. Deleting the one open here (#172) first stops this tab's
+   * auto-save, so it is never written back; the tab then has no project until one is opened.
+   */
+  deleteProject(projectId: string): Promise<DeleteProjectResult>;
   /** Whether another tab has this project open. */
   isOpenElsewhere(projectId: string): Promise<boolean>;
   /** Whether any other tab of this app has a project open. */
@@ -267,7 +279,7 @@ export function createProjectTabs(
   };
 
   const unsubscribeStore = store.subscribe((current, previous) => {
-    if (replacing || status.kind !== 'editing') return;
+    if (replacing || status.kind === 'loading') return;
     const projectId = current.project.id;
     if (projectId === previous.project.id || projectId === owned?.projectId) return;
     void adoptStoreProject(projectId);
@@ -287,6 +299,23 @@ export function createProjectTabs(
     },
 
     createProject,
+
+    async deleteProject(projectId) {
+      const isOpenHere = owned?.projectId === projectId;
+      if (isOpenHere) {
+        pauseAutoSave();
+        owned!.release();
+        owned = null;
+        elsewhere = { changed: false, deleted: false, saving: false };
+        const url = env.getUrl();
+        url.searchParams.delete('project');
+        env.replaceUrl(url);
+        setStatus({ kind: 'no-project' });
+      }
+      await deleteProjectWithAssets(projectId, database);
+      await store.getState().refreshAvailableProjects();
+      return isOpenHere ? 'deleted-open' : 'deleted';
+    },
 
     async isOpenElsewhere(projectId) {
       const snapshot = await env.locks.query();

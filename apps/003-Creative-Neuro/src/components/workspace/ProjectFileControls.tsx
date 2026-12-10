@@ -11,6 +11,7 @@ import { getProjectFiles, useProjectFileStatus } from '../../workspace/projectFi
 import { useProjectStore } from '../../store/projectStore.ts';
 import { notify } from '../../workspace/notify.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
+import { getProjectTabs } from '../../workspace/projectTabs.ts';
 
 /** ⌘S saves (asking where for a draft), ⌘O opens a local `.neuro.json`. Works while typing too. */
 export const ProjectFileShortcuts: React.FC = () => {
@@ -21,7 +22,11 @@ export const ProjectFileShortcuts: React.FC = () => {
       if (key !== 's' && key !== 'o') return;
       event.preventDefault();
       event.stopPropagation();
-      void (async () => (key === 'o' ? confirmLeavingCurrentProject() : true))() // #137
+      void (async () => {
+        if (key === 'o') return confirmLeavingCurrentProject(); // #137
+        // Nothing to save while this tab's project was just deleted (#172).
+        return (await getProjectTabs()).getStatus().kind === 'editing';
+      })()
         .then((proceed) => (proceed ? getProjectFiles() : null))
         .then((files) => (files ? (key === 's' ? files.save() : files.open()) : null))
         .then((result) => {
