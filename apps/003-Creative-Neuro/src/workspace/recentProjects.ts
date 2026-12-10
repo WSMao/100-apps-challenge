@@ -9,6 +9,14 @@ import { repositoryFor, type CreativeNeuroDB } from '../db/index.ts';
 import type { ProjectTabs } from './projectTabs.ts';
 
 export const RECENT_PROJECT_LIMIT = 10;
+/**
+ * More entries are kept than shown, so a deleted project frees its place (#168) without the list
+ * having to delete entries it cannot find: a new project is recorded when it opens, before its first
+ * auto-save writes the summary, and the Workspace may list Recent in between (#212). Three times the
+ * shown 10 is a buffer: Recent shows fewer than 10 only after 21 of the last 30 opened projects were
+ * deleted. Entries are a few bytes each.
+ */
+const RECENT_STORED_LIMIT = 30;
 const RECENT_KEY = 'recentProjects';
 
 type RecentEntry = { projectId: string; openedAt: number };
@@ -22,7 +30,7 @@ async function readEntries(database: CreativeNeuroDB): Promise<RecentEntry[]> {
 }
 
 async function writeEntries(database: CreativeNeuroDB, entries: RecentEntry[]): Promise<void> {
-  await database.settings.put({ key: RECENT_KEY, value: entries.slice(0, RECENT_PROJECT_LIMIT) });
+  await database.settings.put({ key: RECENT_KEY, value: entries.slice(0, RECENT_STORED_LIMIT) });
 }
 
 /** Read-modify-write in one transaction, so two tabs recording at once don't lose an entry (#168). */
@@ -52,17 +60,18 @@ export async function removeRecentProject(database: CreativeNeuroDB, projectId: 
   await updateEntries(database, (entries) => entries.filter((entry) => entry.projectId !== projectId));
 }
 
-/** Newest first. Projects that no longer exist are dropped, freeing their place among the 10. */
+/**
+ * The 10 newest that exist. Entries without a summary are skipped, not deleted: the project may be
+ * gone, or not saved for the first time yet (#212).
+ */
 export async function listRecentProjects(database: CreativeNeuroDB): Promise<RecentProject[]> {
   const summaries = new Map((await repositoryFor(database).list()).map((s) => [s.id, s]));
-  const entries = await readEntries(database);
-  if (entries.some((entry) => !summaries.has(entry.projectId))) {
-    await updateEntries(database, (current) => current.filter((entry) => summaries.has(entry.projectId)));
-  }
-  return entries.flatMap((entry) => {
-    const summary = summaries.get(entry.projectId);
-    return summary ? [{ ...summary, openedAt: entry.openedAt }] : [];
-  });
+  return (await readEntries(database))
+    .flatMap((entry) => {
+      const summary = summaries.get(entry.projectId);
+      return summary ? [{ ...summary, openedAt: entry.openedAt }] : [];
+    })
+    .slice(0, RECENT_PROJECT_LIMIT);
 }
 
 /** Records each project this tab opens (open, create, ⌘O, import). Returns the unsubscribe. */
