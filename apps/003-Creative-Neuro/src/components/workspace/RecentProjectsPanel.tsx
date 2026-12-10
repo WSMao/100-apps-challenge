@@ -65,11 +65,11 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
 
   return (
     <section data-testid="recent-projects-panel" aria-labelledby="recent-projects-title" className="space-y-2">
-      <h4 id="recent-projects-title" className="text-sm font-semibold px-1">
+      <h4 id="recent-projects-title" className="text-lg font-semibold px-1">
         最近開啟
       </h4>
       {rows.length === 0 && (
-        <p className={`text-xs px-1 py-2 ${muted}`} data-testid="recent-empty">
+        <p className={`text-sm px-1 py-2 ${muted}`} data-testid="recent-empty">
           還沒有最近開啟的專案。開啟或新增專案後會出現在這裡。
         </p>
       )}

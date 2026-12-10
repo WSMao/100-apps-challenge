@@ -139,8 +139,8 @@ export async function savedPathOf(
   return segments ? [home!.name, ...segments].join('/') : location.fileName;
 }
 
-/** "2026/12/10 14:05"; empty when unknown. */
+/** "12/10/26, 2:05 PM"; "—" when unknown (e.g. a Home file never opened in this browser). */
 export function formatRowDate(time: number | null): string {
-  if (!time) return '';
+  if (!time) return '—';
   return new Date(time).toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
 }

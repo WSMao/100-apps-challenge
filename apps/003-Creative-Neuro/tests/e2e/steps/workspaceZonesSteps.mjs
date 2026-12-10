@@ -120,7 +120,7 @@ export async function runStep68WorkspaceZones(sendCdp, pageSend) {
     return { text: el.textContent, path: el.querySelector('[data-testid="recent-item-${other}-path"]').textContent,
       modified: el.querySelector('[data-testid="recent-item-${other}-modified"]').textContent };
   })()`);
-  assert(['專案描述', '開啟日期', '修改日期', '存檔路徑'].every((label) => details.text.includes(label)) && details.path && details.modified, 'An expanded row lists its details', details);
+  assert(['專案描述', 'Last Opened', 'Last Modified', '存檔路徑'].every((label) => details.text.includes(label)) && details.path && details.modified, 'An expanded row lists its details', details);
   await evaluate(pageSend, click(`recent-item-${other}-toggle`));
   console.log('  ✓ A row expands to show description, opened / modified dates and where it is saved');
 

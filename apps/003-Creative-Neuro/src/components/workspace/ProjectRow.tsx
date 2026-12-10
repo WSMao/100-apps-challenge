@@ -1,8 +1,8 @@
 /**
  * One project in the Workspace window (#174), the same in Home, 最近開啟 and 草稿.
  *
- * Collapsed: name (+ draft countdown) and description on the left, modified / opened dates on the
- * right, a blue dot for the project open in this tab. Expanded: name, then description, opened,
+ * Collapsed: a blue dot for the project open in this tab, name (+ draft countdown) and description on
+ * the left, Last Modified / Last Opened on the right. Expanded: name, then description, opened,
  * modified and saved path, one per line. A click selects; a double-click opens (collapsed: anywhere
  * on the row, expanded: on the name line); ⌘/Ctrl + click opens in a new tab.
  */
@@ -70,33 +70,38 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
 
   const name = (
     <span className="flex items-center gap-2 min-w-0">
-      <span className="font-medium text-sm truncate" data-testid={`${testId}-name`}>
+      <span className="font-medium text-base truncate" data-testid={`${testId}-name`}>
         {row.name}
       </span>
       {row.daysLeft !== undefined && (
         <span
-          className={`text-[11px] shrink-0 ${row.daysLeft <= 1 ? 'text-rose-400' : muted}`}
+          className={`text-sm shrink-0 ${row.daysLeft <= 1 ? 'text-rose-400' : muted}`}
           data-testid={`${testId}-countdown`}
         >
           {countdownLabel(row.daysLeft)}
         </span>
       )}
-      {warning && <span className="text-[11px] text-rose-400 shrink-0">{warning}</span>}
+      {warning && <span className="text-sm text-rose-400 shrink-0">{warning}</span>}
     </span>
   );
 
-  const openDot = row.isOpenHere && (
-    <span
-      className="w-2 h-2 rounded-full bg-blue-500 shrink-0"
-      title="在這個分頁開啟中"
-      aria-label="在這個分頁開啟中"
-      data-testid={`${testId}-open-here`}
-    />
+  // Between the toggle and the name; rows without it keep the space so names line up.
+  const openDot = (
+    <span className="w-2.5 shrink-0 flex justify-center pt-[11px] self-start">
+      {row.isOpenHere && (
+        <span
+          className="w-2.5 h-2.5 rounded-full bg-blue-500"
+          title="在這個分頁開啟中"
+          aria-label="在這個分頁開啟中"
+          data-testid={`${testId}-open-here`}
+        />
+      )}
+    </span>
   );
 
   return (
     <li
-      className={`flex items-start gap-1 px-2 py-2 cursor-default select-none ${surface}`}
+      className={`flex items-start gap-1.5 px-2 py-2.5 cursor-default select-none ${surface}`}
       data-row-key={row.key}
       data-project-id={row.projectId ?? undefined}
       data-selected={selected ? 'true' : 'false'}
@@ -120,6 +125,7 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
       >
         <ChevronRight className={`w-4 h-4 transition-transform ${expanded ? 'rotate-90' : ''}`} />
       </button>
+      {openDot}
 
       {expanded ? (
         <div className="flex-1 min-w-0 space-y-1 py-0.5" data-testid={`${testId}-details`}>
@@ -127,33 +133,32 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
             {name}
           </div>
           <Detail label="專案描述" value={row.description} testId={`${testId}-description`} />
-          <Detail label="開啟日期" value={formatRowDate(row.openedAt)} testId={`${testId}-opened`} />
-          <Detail label="修改日期" value={formatRowDate(row.modifiedAt)} testId={`${testId}-modified`} />
+          <Detail label="Last Opened" value={formatRowDate(row.openedAt)} testId={`${testId}-opened`} />
+          <Detail label="Last Modified" value={formatRowDate(row.modifiedAt)} testId={`${testId}-modified`} />
           <Detail label="存檔路徑" value={path} testId={`${testId}-path`} breakAll />
         </div>
       ) : (
         <div className="flex-1 min-w-0 flex items-start justify-between gap-3 py-0.5">
           <div className="min-w-0">
             {name}
-            <div className={`text-xs truncate min-h-4 ${muted}`} data-testid={`${testId}-description`}>
+            <div className={`text-sm truncate min-h-5 ${muted}`} data-testid={`${testId}-description`}>
               {row.description}
             </div>
           </div>
-          <div className="text-right shrink-0">
-            <div className="text-xs" data-testid={`${testId}-modified`}>
-              {formatRowDate(row.modifiedAt)}
+          <div className="text-right shrink-0 text-sm">
+            <div>
+              <span className={`${muted} mr-1.5`}>Last Modified</span>
+              <span data-testid={`${testId}-modified`}>{formatRowDate(row.modifiedAt)}</span>
             </div>
-            <div className={`text-[11px] min-h-4 ${muted}`} data-testid={`${testId}-opened`}>
-              {formatRowDate(row.openedAt)}
+            <div className={`min-h-5 ${muted}`}>
+              <span className="mr-1.5">Last Opened</span>
+              <span data-testid={`${testId}-opened`}>{formatRowDate(row.openedAt)}</span>
             </div>
           </div>
         </div>
       )}
 
-      <div className="flex items-center gap-1.5 shrink-0 self-center pl-1">
-        {openDot}
-        {actions}
-      </div>
+      {actions && <div className="flex items-center gap-1.5 shrink-0 self-center pl-1">{actions}</div>}
     </li>
   );
 };
@@ -164,8 +169,8 @@ const Detail: React.FC<{ label: string; value: string; testId: string; breakAll?
   testId,
   breakAll,
 }) => (
-  <div className="text-sm flex gap-2">
-    <span className="text-slate-400 shrink-0 w-16">{label}</span>
+  <div className="text-base flex gap-2">
+    <span className="text-slate-400 shrink-0 w-28">{label}</span>
     <span className={breakAll ? 'break-all' : 'min-w-0'} data-testid={testId}>
       {value}
     </span>

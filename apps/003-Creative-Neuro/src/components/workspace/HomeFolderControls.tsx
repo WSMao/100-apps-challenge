@@ -118,12 +118,12 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
   return (
     <section data-testid="home-panel" aria-labelledby="home-panel-title" className="space-y-2">
       <div className="flex items-baseline justify-between px-1">
-        <h4 id="home-panel-title" className="text-sm font-semibold">
+        <h4 id="home-panel-title" className="text-lg font-semibold">
           Home{status.kind !== 'unset' ? `（${status.folderName}）` : ''}
         </h4>
       </div>
       {status.kind === 'unset' && (
-        <div className={`text-xs px-1 py-2 flex items-center gap-3 ${muted}`}>
+        <div className={`text-sm px-1 py-2 flex items-center gap-3 ${muted}`}>
           <span>選一個資料夾當作 Home，這裡會列出裡面的專案檔。</span>
           <button type="button" onClick={() => void choose()} className={smallButton(isDark)} data-testid="home-panel-choose">
             選擇資料夾
@@ -131,7 +131,7 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
         </div>
       )}
       {status.kind === 'needs-reconnect' && (
-        <div className={`text-xs px-1 py-2 flex items-center gap-3 ${muted}`}>
+        <div className={`text-sm px-1 py-2 flex items-center gap-3 ${muted}`}>
           <span>需要重新授權才能讀取 Home 資料夾。</span>
           <button type="button" onClick={() => void reconnect()} className={`${smallButton(isDark)} flex items-center gap-1`} data-testid="home-panel-reconnect">
             <RefreshCw className="w-3 h-3" /> 重新連接 Home
@@ -139,7 +139,7 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
         </div>
       )}
       {status.kind === 'ready' && files.length === 0 && (
-        <p className={`text-xs px-1 py-2 ${muted}`} data-testid="home-empty">
+        <p className={`text-sm px-1 py-2 ${muted}`} data-testid="home-empty">
           這個資料夾裡還沒有專案檔。
         </p>
       )}

@@ -56,14 +56,14 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
   return (
     <section data-testid="drafts-panel" aria-labelledby="drafts-panel-title" className="space-y-2">
       <div className="flex items-baseline justify-between px-1">
-        <h4 id="drafts-panel-title" className="text-sm font-semibold">
+        <h4 id="drafts-panel-title" className="text-lg font-semibold">
           草稿
         </h4>
-        <span className={`text-xs ${muted}`}>尚未存成檔案的專案，關閉 7 天後自動刪除</span>
+        <span className={`text-sm ${muted}`}>尚未存成檔案的專案，關閉 7 天後自動刪除</span>
       </div>
 
       {rows.length === 0 ? (
-        <p className={`text-xs px-1 py-3 ${muted}`} data-testid="drafts-empty">
+        <p className={`text-sm px-1 py-3 ${muted}`} data-testid="drafts-empty">
           沒有草稿。所有專案都已存成檔案。
         </p>
       ) : (
