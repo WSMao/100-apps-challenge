@@ -67,6 +67,7 @@ import { runStep61MultiTabProjects } from './steps/multiTabProjectsSteps.mjs';
 import { runStep62ProjectFiles } from './steps/projectFilesSteps.mjs';
 import { runStep63Drafts } from './steps/draftsSteps.mjs';
 import { runStep64SaveNotices } from './steps/saveNoticesSteps.mjs';
+import { runStep65LeaveDraft } from './steps/leaveDraftSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -135,6 +136,7 @@ let msgId = 1;
 const callbacks = new Map();
 const consoleErrors = [];
 const unhandledExceptions = [];
+const dialogEvents = [];
 
 function sendCdp(method, params = {}, sessionId = undefined) {
   return new Promise((resolve) => {
@@ -161,6 +163,14 @@ fromChrome.on('data', (chunk) => {
         if (type === 'error') {
           consoleErrors.push(text);
           console.error('  🔴 [BROWSER CONSOLE ERROR]:', text);
+        }
+      }
+      // The "leave site?" warning for an edited draft (#137) would block navigation: record it for
+      // the step that checks it, then leave. Other dialogs keep their previous handling.
+      if (msg.method === 'Page.javascriptDialogOpening') {
+        dialogEvents.push({ type: msg.params.type, sessionId: msg.sessionId });
+        if (msg.params.type === 'beforeunload') {
+          sendCdp('Page.handleJavaScriptDialog', { accept: true }, msg.sessionId);
         }
       }
       if (msg.method === 'Runtime.exceptionThrown') {
@@ -1995,6 +2005,10 @@ async function runE2EScenario() {
           fileInput.files = jsonDt.files;
           fileInput.dispatchEvent(new Event('change', { bubbles: true }));
           await sleep(250);
+          // The draft open here was edited by earlier steps: answer the leave reminder (#137).
+          for (let i = 0; i < 20 && !document.querySelector("[data-testid='leave-draft-dialog']"); i++) await sleep(50);
+          document.querySelector("[data-testid='leave-draft-discard']")?.click();
+          await sleep(250);
 
           const storeState = window.__CREATIVE_NEURO_STORE__.getState();
           if (storeState.project.name !== 'E2E Imported Project' || !storeState.nodes['node-imp-1']) {
@@ -2482,6 +2496,7 @@ async function runE2EScenario() {
     await runStep62ProjectFiles(pageSend);
     await runStep63Drafts(sendCdp, pageSend, appFileUrl, screenshotsDir);
     await runStep64SaveNotices(sendCdp, pageSend, appFileUrl);
+    await runStep65LeaveDraft(pageSend, dialogEvents);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

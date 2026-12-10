@@ -16,6 +16,8 @@ import { sweepUnreferencedAssets } from './workspace/assetCleanup.ts';
 import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
+import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
+import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import {
   ProjectFileShortcuts,
   SaveNotices,
@@ -132,6 +134,8 @@ export default function App() {
         // Start writing file projects back before the first edit can happen (#136).
         await getProjectFiles();
         await tabs.openInitialProject();
+        // Closing the tab with an edited draft gets the browser's "leave site?" warning (#137).
+        await warnBeforeClosingEditedDraft();
         // A closed draft counts down from when it was last open here (#139).
         const tracker = trackOpenProject(useProjectStore, db);
         window.addEventListener('pagehide', () => void tracker.recordNow());
@@ -172,6 +176,7 @@ export default function App() {
     >
       <ProjectFileShortcuts />
       <SaveNotices />
+      <LeaveDraftDialog />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />

@@ -17,6 +17,7 @@ import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
+import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import {
   importProjectFromJson,
   applyImportedProjectToStore,
@@ -90,12 +91,15 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const currentProjectId = useProjectStore((s) => s.project.id);
   const deleteProject = useProjectStore((s) => s.deleteProject);
 
-  const createProject = (name: string) => {
-    void getProjectTabs().then((tabs) => tabs.createProject(name));
+  const createProject = async (name: string) => {
+    if (!(await confirmLeavingCurrentProject())) return; // #137
+    await (await getProjectTabs()).createProject(name);
   };
 
   /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
   const switchProject = async (projectId: string) => {
+    if (projectId === currentProjectId) return;
+    if (!(await confirmLeavingCurrentProject())) return; // #137
     const tabs = await getProjectTabs();
     if ((await tabs.openProject(projectId)).status === 'not-found') {
       notify('找不到這個專案');
@@ -240,6 +244,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       if (fileName.endsWith('.neuro.json') || fileName.endsWith('.json')) {
         const text = await file.text();
         const importedProject = importProjectFromJson(text);
+        if (!(await confirmLeavingCurrentProject())) return; // #137
         applyImportedProjectToStore(importedProject);
       } else {
         alert('Unsupported file format. Please upload a .neuro.json file.');
@@ -262,7 +267,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       return;
     }
 
-    createProject(finalName);
+    void createProject(finalName);
     setIsNewProjectModalOpen(false);
     setProjectNameInput('untitled');
     setInputError(null);

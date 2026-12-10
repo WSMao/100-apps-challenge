@@ -18,6 +18,8 @@ import { notify } from './notify.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
+  documentRefsOf,
+  sameDocument,
   flushPendingAutoSaves,
   hasPendingAutoSave,
   markAutoSaveSynced,
@@ -69,6 +71,8 @@ export interface ProjectTabs {
   isOpenElsewhere(projectId: string): Promise<boolean>;
   /** Whether any other tab of this app has a project open. */
   otherTabsOpen(): Promise<boolean>;
+  /** Whether the user changed this tab's project since it was opened (or reloaded) here. */
+  hasEditsSinceOpened(): boolean;
   getStatus(): ProjectTabStatus;
   subscribe(listener: () => void): () => void;
   dispose(): void;
@@ -103,6 +107,8 @@ export function createProjectTabs(
   let replacing = false;
   /** What other tabs did to this tab's project since it was last loaded here. */
   let elsewhere = { changed: false, deleted: false, saving: false };
+  /** The user changed this tab's project since it was opened or reloaded here (#137). */
+  let editedSinceOpened = false;
   let reloadOnSaved: ReturnType<typeof setTimeout> | null = null;
 
   const setStatus = (next: ProjectTabStatus) => {
@@ -135,6 +141,7 @@ export function createProjectTabs(
     owned = { projectId, release };
     if (previous && previous.projectId !== projectId) previous.release();
     elsewhere = { changed: false, deleted: false, saving: false };
+    editedSinceOpened = false;
     const url = env.getUrl();
     url.searchParams.set('project', projectId);
     env.replaceUrl(url);
@@ -153,6 +160,7 @@ export function createProjectTabs(
 
   const showRecord = (record: ProjectRecord) => {
     replaceStoreProject(() => store.getState().setProject(record));
+    editedSinceOpened = false;
     // Loaded from storage unchanged: don't write it back. That would bounce between tabs, and
     // `updatedAt` must mean last use, not last open (#139).
     markAutoSaveSynced(store, database);
@@ -262,7 +270,11 @@ export function createProjectTabs(
   const unsubscribeStore = store.subscribe((current, previous) => {
     if (replacing || status.kind !== 'editing') return;
     const projectId = current.project.id;
-    if (projectId === previous.project.id || projectId === owned?.projectId) return;
+    if (projectId === previous.project.id) {
+      if (!sameDocument(documentRefsOf(current), documentRefsOf(previous))) editedSinceOpened = true;
+      return;
+    }
+    if (projectId === owned?.projectId) return;
     void adoptStoreProject(projectId);
   });
 
@@ -288,6 +300,8 @@ export function createProjectTabs(
       ).length;
       return holders - (owned?.projectId === projectId ? 1 : 0) > 0;
     },
+
+    hasEditsSinceOpened: () => editedSinceOpened,
 
     async otherTabsOpen() {
       const snapshot = await env.locks.query();

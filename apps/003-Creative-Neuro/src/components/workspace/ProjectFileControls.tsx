@@ -10,6 +10,7 @@ import { storageNotices } from '../../workspace/storageNotices.ts';
 import { getProjectFiles, useProjectFileStatus } from '../../workspace/projectFiles.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { notify } from '../../workspace/notify.ts';
+import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 
 /** ⌘S saves (asking where for a draft), ⌘O opens a local `.neuro.json`. Works while typing too. */
 export const ProjectFileShortcuts: React.FC = () => {
@@ -20,8 +21,9 @@ export const ProjectFileShortcuts: React.FC = () => {
       if (key !== 's' && key !== 'o') return;
       event.preventDefault();
       event.stopPropagation();
-      void getProjectFiles()
-        .then((files) => (key === 's' ? files.save() : files.open()))
+      void (async () => (key === 'o' ? confirmLeavingCurrentProject() : true))() // #137
+        .then((proceed) => (proceed ? getProjectFiles() : null))
+        .then((files) => (files ? (key === 's' ? files.save() : files.open()) : null))
         .then((result) => {
           if (result === 'not-ready') notify('這個分頁還沒有開啟專案');
         });
