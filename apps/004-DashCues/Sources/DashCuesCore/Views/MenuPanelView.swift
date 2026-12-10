@@ -22,6 +22,11 @@ struct MenuPanelView: View {
                     SlashCommandListView(model: model)
                 } else if model.isAppsPickerActive {
                     AppsPickerView(model: model)
+                } else if model.isSearching {
+                    PanelSearchResultsList(
+                        results: model.searchResults, cursor: model.resultCursor,
+                        listFocused: model.filter.focus == .list
+                    )
                 } else if let application = model.chipApplication {
                     applicationContent(application)
                 } else {
@@ -32,6 +37,13 @@ struct MenuPanelView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityIdentifier("dashcues.menu-panel")
+        .onAppear { model.clipboardWriter = clipboardWriter }
+        .onChange(of: model.copyFeedback) { message in
+            if let message {
+                successMessage = message
+                model.clearCopyFeedback()
+            }
+        }
         .alert("無法完成操作", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }
@@ -204,36 +216,15 @@ struct MenuPanelView: View {
 
     @ViewBuilder
     private func sheetContent(_ application: ShortcutApplication) -> some View {
-        let sheet = model.displayedSheet
-        switch sheet?.kind ?? .shortcuts {
-        case .shortcuts:
-            ShortcutMapView(
+        if let sheet = model.displayedSheet {
+            PanelSheetContentView(
                 application: application,
-                isPinned: pinnedWindowManager.isPinned(applicationID: application.id),
-                onTogglePin: { pinnedWindowManager.toggle(application: application) },
-                sheetID: sheet?.id,
-                store: store,
-                onError: { errorMessage = $0; successMessage = nil }
+                sheet: sheet,
+                settings: PanelViewSettings(),
+                content: model.content,
+                isFocused: model.filter.focus == .list && model.filter.sheetID != nil
             )
-            .id(sheet?.id)
-        case .keyValue:
-            KeyValueCheatsheetView(
-                store: store,
-                contentNavigation: contentNavigation,
-                applicationID: application.id,
-                sheetID: sheet?.id,
-                onError: { errorMessage = $0; successMessage = nil },
-                onCopySuccess: { successMessage = $0 },
-                clipboardWriter: clipboardWriter,
-                isReadOnly: true,
-                onSearchFocusChanged: { model.keyValueSearchFocused = $0 },
-                onJumpToDashboard: { result in
-                    contentNavigation.requestJump(applicationID: application.id, result: result)
-                    model.onOpenDashboard()
-                }
-            )
-            .id(sheet?.id)
-            .padding(12)
+            .id(sheet.id)
         }
     }
 }
