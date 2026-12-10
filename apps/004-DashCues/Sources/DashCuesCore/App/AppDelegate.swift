@@ -53,7 +53,6 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             self.clipboardWriter = clipboardWriter
             statusBarController = StatusBarController(
                 store: store,
-                contentNavigation: contentNavigation,
                 pinnedFilterManager: pinnedFilterManager,
                 clipboardWriter: clipboardWriter,
                 panelSettings: MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) },
@@ -164,7 +163,6 @@ private enum AppDelegateError: LocalizedError {
 
 private final class StatusBarController: NSObject {
     private let store: ShortcutStore
-    private let contentNavigation: SharedContentNavigation
     private let pinnedFilterManager: PinnedFilterWindowManager
     private let clipboardWriter: (String) -> Bool
     private let panelSettings: PanelSettingsStore
@@ -178,7 +176,6 @@ private final class StatusBarController: NSObject {
 
     init(
         store: ShortcutStore,
-        contentNavigation: SharedContentNavigation,
         pinnedFilterManager: PinnedFilterWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
         panelSettings: PanelSettingsStore,
@@ -186,7 +183,6 @@ private final class StatusBarController: NSObject {
         onOpenDashboardAt: @escaping (String?, String?) -> Void
     ) {
         self.store = store
-        self.contentNavigation = contentNavigation
         self.pinnedFilterManager = pinnedFilterManager
         self.clipboardWriter = clipboardWriter
         self.panelSettings = panelSettings
@@ -281,16 +277,12 @@ private final class StatusBarController: NSObject {
                 },
                 onOpenWindow: { [weak self] appID, sheetID in self?.onOpenDashboardAt(appID, sheetID) },
                 onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
+                clipboardWriter: clipboardWriter,
                 onClose: { [weak self] in self?.closePopover() }
             )
             return MenuPanel.make(
                 model: model,
-                rootView: MenuPanelView(
-                    store: store,
-                    model: model,
-                    contentNavigation: contentNavigation,
-                    clipboardWriter: clipboardWriter
-                ),
+                rootView: MenuPanelView(store: store, model: model),
                 size: size
             )
         }

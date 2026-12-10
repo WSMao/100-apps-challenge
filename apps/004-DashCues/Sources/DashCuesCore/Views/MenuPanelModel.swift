@@ -16,10 +16,7 @@ final class MenuPanelModel: ObservableObject {
     @Published private(set) var copyFeedback: String?
     /// Visible refusal when `/pin` or ⌘P is used without any chip.
     @Published var pinHint: String?
-    var clipboardWriter: (String) -> Bool = { text in
-        NSPasteboard.general.clearContents()
-        return NSPasteboard.general.setString(text, forType: .string)
-    }
+    private let clipboard: FieldClipboard
     /// Set by an embedded Key-Value search field that wants the keys for itself.
     var keyValueSearchFocused = false
     // Slash-command state (logic lives in MenuPanelModel+Commands.swift).
@@ -48,6 +45,7 @@ final class MenuPanelModel: ObservableObject {
         onOpenDashboard: @escaping () -> Void = {},
         onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
         onPin: @escaping (PinnedFilter) -> Void = { _ in },
+        clipboardWriter: @escaping (String) -> Bool = SystemClipboardWriter.write,
         onClose: @escaping () -> Void
     ) {
         self.store = store
@@ -58,6 +56,7 @@ final class MenuPanelModel: ObservableObject {
         self.onOpenDashboard = onOpenDashboard
         self.onOpenWindow = onOpenWindow
         self.onPin = onPin
+        self.clipboard = FieldClipboard(write: clipboardWriter)
         self.onClose = onClose
         settingsObservation = Publishers.Merge(
             settings.objectWillChange.map { _ in () }, overlay.objectWillChange.map { _ in () }
@@ -147,7 +146,7 @@ final class MenuPanelModel: ObservableObject {
     func copyFocusedField() -> Bool {
         guard isSearching, filter.focus == .list,
               let field = resultCursor.focusedField(in: searchResults.items) else { return false }
-        if clipboardWriter(field.text) { copyFeedback = "已複製 \(field.name)" }
+        if let message = clipboard.copy(field) { copyFeedback = message }
         return true
     }
 
@@ -160,16 +159,16 @@ final class MenuPanelModel: ObservableObject {
     func handle(keyCode: UInt16) -> Bool {
         if keyValueSearchFocused { return false }
         if overlay.isOpen { return overlay.handle(keyCode: keyCode) }
-        if let handled = handleCommandKey(keyCode) { return handled }
+        if handleCommandKey(keyCode) == .handled { return true }
         switch keyCode {
-        case 53:
+        case PanelKey.escape:
             if resultCursor.expanded {
                 resultCursor.collapse()
                 return true
             }
             if filter.escape() == .close { onClose() }
             return true
-        case 51:
+        case PanelKey.delete:
             guard filter.focus == .searchField, filter.pendingText.isEmpty, !filter.chips.isEmpty else { return false }
             filter.backspace()
             if filter.sheetID == nil { content.clearSelection() }
@@ -177,11 +176,11 @@ final class MenuPanelModel: ObservableObject {
             highlightedAppID = visibleApplications.first?.id
             if filter.appID == nil { browsedSheetID = nil }
             return true
-        case 125: return moveDown()
-        case 126: return moveUp()
-        case 123: return moveContent(.left) || moveTab(by: -1)
-        case 124: return moveContent(.right) || moveTab(by: 1)
-        case 36, 76: return toggleContentValue() || confirm()
+        case PanelKey.downArrow: return moveDown()
+        case PanelKey.upArrow: return moveUp()
+        case PanelKey.leftArrow: return moveContent(.left) || moveTab(by: -1)
+        case PanelKey.rightArrow: return moveContent(.right) || moveTab(by: 1)
+        case PanelKey.returnKey, PanelKey.keypadEnter: return toggleContentValue() || confirm()
         default: return false
         }
     }

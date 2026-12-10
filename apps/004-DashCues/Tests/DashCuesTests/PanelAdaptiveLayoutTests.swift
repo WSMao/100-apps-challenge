@@ -47,10 +47,7 @@ final class PanelAdaptiveLayoutTests: XCTestCase {
         let model = MenuPanelModel(store: store, onClose: {})
         let panel = MenuPanel.make(
             model: model,
-            rootView: MenuPanelView(
-                store: store, model: model,
-                contentNavigation: SharedContentNavigation(defaults: defaults), clipboardWriter: { _ in true }
-            ),
+            rootView: MenuPanelView(store: store, model: model),
             size: NSSize(width: width, height: 600)
         )
         panel.makeKeyAndOrderFront(nil)

@@ -4,6 +4,9 @@ import Foundation
 enum PanelOverlayKind: Equatable {
     case sort, view
 
+    /// The slash command that opens this overlay (also used in accessibility identifiers).
+    var commandName: String { self == .sort ? "sort" : "view" }
+
     var title: String {
         switch self {
         case .sort: return "排序"

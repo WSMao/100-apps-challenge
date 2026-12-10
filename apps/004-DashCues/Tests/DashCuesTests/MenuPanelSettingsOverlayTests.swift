@@ -48,17 +48,13 @@ final class MenuPanelSettingsOverlayTests: XCTestCase {
         }
         let suite = existing?.1 ?? "DashCues.SelfTest.\(UUID())"
         let defaults = existing?.0 ?? UserDefaults(suiteName: suite)!
-        let navigation = SharedContentNavigation(defaults: defaults)
         let closed = Counter()
         let model = MenuPanelModel(
             store: store, settings: PanelSettingsStore(defaults: defaults), onClose: { closed.value += 1 }
         )
         let panel = MenuPanel.make(
             model: model,
-            rootView: MenuPanelView(
-                store: store, model: model,
-                contentNavigation: navigation, clipboardWriter: { _ in true }
-            ),
+            rootView: MenuPanelView(store: store, model: model),
             size: NSSize(width: 900, height: 600)
         )
         panel.makeKeyAndOrderFront(nil)

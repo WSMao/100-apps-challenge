@@ -39,15 +39,11 @@ final class MenuPanelKeyboardTests: XCTestCase {
         try store.setPinned(true, applicationID: vimID)
         let suite = "DashCues.SelfTest.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
-        let navigation = SharedContentNavigation(defaults: defaults)
         let closed = Closed()
         let model = MenuPanelModel(store: store, onClose: { closed.count += 1 })
         let panel = MenuPanel.make(
             model: model,
-            rootView: MenuPanelView(
-                store: store, model: model,
-                contentNavigation: navigation, clipboardWriter: { _ in true }
-            ),
+            rootView: MenuPanelView(store: store, model: model),
             size: NSSize(width: 900, height: 600)
         )
         panel.makeKeyAndOrderFront(nil)
@@ -167,14 +163,14 @@ final class MenuPanelSearchKeyboardTests: XCTestCase {
             cheatsheetID: vimSheet, applicationID: vim)
         suite = "DashCues.SelfTest.\(UUID())"
         defaults = UserDefaults(suiteName: suite)!
-        model = MenuPanelModel(store: store, onClose: {})
+        model = MenuPanelModel(
+            store: store,
+            clipboardWriter: { [unowned self] in copied.append($0); return true },
+            onClose: {}
+        )
         panel = MenuPanel.make(
             model: model,
-            rootView: MenuPanelView(
-                store: store, model: model,
-                contentNavigation: SharedContentNavigation(defaults: defaults),
-                clipboardWriter: { [unowned self] in copied.append($0); return true }
-            ),
+            rootView: MenuPanelView(store: store, model: model),
             size: NSSize(width: 900, height: 600)
         )
         panel.makeKeyAndOrderFront(nil)

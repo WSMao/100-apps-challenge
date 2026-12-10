@@ -61,42 +61,45 @@ extension MenuPanelModel {
         if isAppsPickerActive { pickerHighlightID = pickerApplications.first?.id }
     }
 
-    /// Returns nil when the key is not a command-mode / picker key.
-    func handleCommandKey(_ keyCode: UInt16) -> Bool? {
+    func handleCommandKey(_ keyCode: UInt16) -> CommandKeyResult {
         if isCommandMode {
             let matches = commandMatches
             switch keyCode {
-            case 125: commandHighlight = SlashCommandParser.clampedIndex(commandHighlight + 1, count: matches.count); return true
-            case 126: commandHighlight = SlashCommandParser.clampedIndex(commandHighlight - 1, count: matches.count); return true
-            case 36, 76:
+            case PanelKey.downArrow:
+                commandHighlight = SlashCommandParser.clampedIndex(commandHighlight + 1, count: matches.count)
+                return .handled
+            case PanelKey.upArrow:
+                commandHighlight = SlashCommandParser.clampedIndex(commandHighlight - 1, count: matches.count)
+                return .handled
+            case PanelKey.returnKey, PanelKey.keypadEnter:
                 let index = SlashCommandParser.clampedIndex(commandHighlight, count: matches.count)
                 if matches.indices.contains(index) { runCommand(matches[index]) }
-                return true
-            default: return nil
+                return .handled
+            default: return .passThrough
             }
         }
         if isAppsPickerActive {
             let ids = pickerApplications.map(\.id)
-            func move(_ delta: Int) -> Bool {
-                guard !ids.isEmpty else { return true }
+            func move(_ delta: Int) -> CommandKeyResult {
+                guard !ids.isEmpty else { return .handled }
                 let current = pickerHighlightID.flatMap { ids.firstIndex(of: $0) } ?? 0
                 pickerHighlightID = ids[SlashCommandParser.clampedIndex(current + delta, count: ids.count)]
-                return true
+                return .handled
             }
             switch keyCode {
-            case 125: return move(max(pickerColumns, 1))
-            case 126: return move(-max(pickerColumns, 1))
-            case 124: return move(1)
-            case 123: return move(-1)
-            case 36, 76:
+            case PanelKey.downArrow: return move(max(pickerColumns, 1))
+            case PanelKey.upArrow: return move(-max(pickerColumns, 1))
+            case PanelKey.rightArrow: return move(1)
+            case PanelKey.leftArrow: return move(-1)
+            case PanelKey.returnKey, PanelKey.keypadEnter:
                 if let id = pickerHighlightID, ids.contains(id) { selectApp(id) }
-                return true
-            case 53:
+                return .handled
+            case PanelKey.escape:
                 isAppsPickerActive = false
-                return true
-            default: return nil
+                return .handled
+            default: return .passThrough
             }
         }
-        return nil
+        return .passThrough
     }
 }

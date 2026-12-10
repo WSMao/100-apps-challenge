@@ -31,13 +31,14 @@ final class PanelOverlayController: ObservableObject {
         guard isOpen else { return false }
         let rows = self.rows
         switch keyCode {
-        case 53: close()
-        case 125: highlight = min(highlight + 1, rows.count - 1)
-        case 126: highlight = max(highlight - 1, 0)
-        case 49, 36, 76: if rows.indices.contains(highlight) { activate(rows[highlight]) }
-        case 123, 124:
+        case PanelKey.escape: close()
+        case PanelKey.downArrow: highlight = min(highlight + 1, rows.count - 1)
+        case PanelKey.upArrow: highlight = max(highlight - 1, 0)
+        case PanelKey.space, PanelKey.returnKey, PanelKey.keypadEnter:
+            if rows.indices.contains(highlight) { activate(rows[highlight]) }
+        case PanelKey.leftArrow, PanelKey.rightArrow:
             if rows.indices.contains(highlight) {
-                let delta = keyCode == 124 ? 1 : -1
+                let delta = keyCode == PanelKey.rightArrow ? 1 : -1
                 settings.update { rows[highlight].adjust(&$0, by: delta) }
             }
         default: break
@@ -58,7 +59,7 @@ struct PanelSettingsOverlayView: View {
                     .onTapGesture { overlay.close() }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
-                        Text("/\(kind == .sort ? "sort" : "view") · \(kind.title)").font(.headline)
+                        Text("/\(kind.commandName) · \(kind.title)").font(.headline)
                         Spacer()
                         Button { overlay.close() } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain)
@@ -79,7 +80,7 @@ struct PanelSettingsOverlayView: View {
                 .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)))
                 .shadow(radius: 12)
-                .accessibilityIdentifier("panel.overlay.\(kind == .sort ? "sort" : "view")")
+                .accessibilityIdentifier("panel.overlay.\(kind.commandName)")
             }
         }
     }

@@ -42,7 +42,6 @@ final class MenuPanelCommandTests: XCTestCase {
         let gitSheetID = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: gitID)
         let suite = "DashCues.SelfTest.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
-        let navigation = SharedContentNavigation(defaults: defaults)
         let rec = Recorder()
         let model = MenuPanelModel(
             store: store,
@@ -51,10 +50,7 @@ final class MenuPanelCommandTests: XCTestCase {
         )
         let panel = MenuPanel.make(
             model: model,
-            rootView: MenuPanelView(
-                store: store, model: model,
-                contentNavigation: navigation, clipboardWriter: { _ in true }
-            ),
+            rootView: MenuPanelView(store: store, model: model),
             size: NSSize(width: 900, height: 600)
         )
         panel.makeKeyAndOrderFront(nil)

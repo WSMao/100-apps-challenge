@@ -5,8 +5,6 @@ import SwiftUI
 struct MenuPanelView: View {
     @ObservedObject var store: ShortcutStore
     @ObservedObject var model: MenuPanelModel
-    @ObservedObject var contentNavigation: SharedContentNavigation
-    let clipboardWriter: (String) -> Bool
     @FocusState private var searchFieldFocused: Bool
     @State private var errorMessage: String?
     @State private var successMessage: String?
@@ -47,7 +45,6 @@ struct MenuPanelView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityIdentifier("dashcues.menu-panel")
-        .onAppear { model.clipboardWriter = clipboardWriter }
         .onChange(of: model.pinHint) { hint in
             guard let hint else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
