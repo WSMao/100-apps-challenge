@@ -44,6 +44,7 @@ import {
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
+import { messages } from '../../i18n/index.ts';
 
 /**
  * Calculates the pair of connection handles (top, right, bottom, left)
@@ -265,7 +266,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
-        label: nodeData.data?.label || (isTextType ? 'Type text here...' : 'New Node'),
+        label: nodeData.data?.label || (isTextType ? messages().defaults.typeText : messages().defaults.newNode),
         locked: isLocked,
         shapeType: nodeData.data?.shapeType || (isTextType ? undefined : 'rounded'),
         backgroundColor: isTextType

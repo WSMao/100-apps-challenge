@@ -27,6 +27,7 @@ import {
 } from '../engine/mindmap/mindmapDocumentEngine.ts';
 import { getNodeDepth, resolveAbsoluteNodePos } from './frameContainment.ts';
 import { calculateFrameAutoGrowth } from '../engine/placement/smartPlacement.ts';
+import { messages } from '../i18n/index.ts';
 
 export const NODE_CLIPBOARD_KIND = 'creative-neuro/nodes' as const;
 export const NODE_CLIPBOARD_VERSION = 1 as const;
@@ -372,10 +373,11 @@ export function parseNodeClip(text: string | null | undefined): NodeClipboardPay
 
 /** Human-readable result for the visible toast; `null` when everything was pasted without skipping. */
 export function describePasteNotice(pastedCount: number, skipped: SkippedType[]): string | null {
-  if (skipped.length === 0) return pastedCount > 0 ? null : 'Nothing to paste';
+  const m = messages().clipboard;
+  if (skipped.length === 0) return pastedCount > 0 ? null : m.nothingToPaste;
   const list = skipped.map((s) => `${s.type} x${s.count}`).join(', ');
-  if (pastedCount === 0) return `Nothing pasted: unsupported here (${list})`;
-  return `Pasted ${pastedCount} object${pastedCount === 1 ? '' : 's'}; skipped unsupported (${list})`;
+  if (pastedCount === 0) return m.nothingPasted(list);
+  return m.pastedSkipped(pastedCount, list);
 }
 
 // ================================================================================================

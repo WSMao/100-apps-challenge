@@ -29,7 +29,7 @@ import { Header } from './components/workspace/Header.tsx';
 import { Toolbar } from './components/workspace/Toolbar.tsx';
 import { ShortcutsHandler } from './components/workspace/ShortcutsHandler.tsx';
 import { ExportModal } from './components/workspace/ExportModal.tsx';
-import { messages } from './i18n/index.ts';
+import { messages, useMessages } from './i18n/index.ts';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -113,6 +113,7 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 }
 
 export default function App() {
+  const m = useMessages();
   const [isExportOpen, setIsExportOpen] = useState(false);
   const tabStatus = useProjectTabStatus();
   /** This tab has opened its project. */
@@ -247,7 +248,7 @@ export default function App() {
             }`}
           >
             <span>
-              Mode: <strong className="text-indigo-500 uppercase">{toolMode}</strong>
+              {m.hud.mode} <strong className="text-indigo-500 uppercase">{toolMode}</strong>
             </span>
             <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
             <span>
@@ -258,7 +259,7 @@ export default function App() {
               >
                 Tab
               </kbd>{' '}
-              Child
+              {m.hud.child}
             </span>
             <span>
               <kbd
@@ -268,7 +269,7 @@ export default function App() {
               >
                 Enter
               </kbd>{' '}
-              Sibling
+              {m.hud.sibling}
             </span>
             <span>
               <kbd
@@ -278,7 +279,7 @@ export default function App() {
               >
                 ⌥+↑↓←→
               </kbd>{' '}
-              4-Way
+              {m.hud.fourWay}
             </span>
             <span>
               <kbd
@@ -288,13 +289,13 @@ export default function App() {
               >
                 ⌘Z
               </kbd>{' '}
-              Undo
+              {m.hud.undo}
             </span>
             {selectedNodeIds.length > 0 && (
               <>
                 <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
                 <span className="text-emerald-500 font-medium">
-                  {selectedNodeIds.length} selected
+                  {m.hud.selected(selectedNodeIds.length)}
                 </span>
               </>
             )}

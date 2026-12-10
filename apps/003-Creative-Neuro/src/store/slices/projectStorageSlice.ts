@@ -17,6 +17,7 @@ import { normalizeProjectLocation } from '../../types/index.ts';
 import { createSeedProject } from '../seedData.ts';
 import { normalizeProjectRecord, type ProjectDetails } from '../../types/projectRecord.ts';
 import type { StoreSet, StoreGet, ProjectRecord } from './types.ts';
+import { messages } from '../../i18n/index.ts';
 
 const initialSeed = createSeedProject();
 
@@ -103,7 +104,7 @@ export const createProjectStorageSlice = (
     const newBoard: Board = {
       id: boardId,
       projectId: id,
-      name: 'Main Board',
+      name: messages().defaults.mainBoard,
       activePageId: pageId,
       pageIds: [pageId],
       createdAt: Date.now(),
@@ -114,8 +115,8 @@ export const createProjectStorageSlice = (
       id: pageId,
       projectId: id,
       boardId,
-      title: 'Page 1',
-      name: 'Page 1',
+      title: messages().defaults.page(1),
+      name: messages().defaults.page(1),
       order: 0,
       viewport: { x: 0, y: 0, zoom: 1 },
       nodeIds: [],

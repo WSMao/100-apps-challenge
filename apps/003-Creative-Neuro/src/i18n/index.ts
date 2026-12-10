@@ -96,3 +96,20 @@ export function initBrowserLanguage(): void {
 export function colorName(table: Messages, englishName: string): string {
   return (table.colors as Record<string, string>)[englishName] ?? englishName;
 }
+
+const MINDMAP_SWATCH_KEYS: Record<string, keyof Messages['mindmap']> = {
+  Default: 'swDefault',
+  Indigo: 'swIndigo',
+  Sky: 'swSky',
+  Emerald: 'swEmerald',
+  Amber: 'swAmber',
+  Rose: 'swRose',
+  Slate: 'swSlate',
+  Clear: 'swClear',
+};
+
+/** A MindMap style swatch's name in the current language (swatches keep their English name as an id). */
+export function mindMapSwatchName(table: Messages, englishName: string): string {
+  const key = MINDMAP_SWATCH_KEYS[englishName];
+  return key ? (table.mindmap[key] as string) : englishName;
+}

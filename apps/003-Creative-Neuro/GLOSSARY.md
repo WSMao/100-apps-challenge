@@ -4,7 +4,7 @@
 
 ## Language
 
-介面文字一律為英文（#188，多語言見 #189）；術語定義維持中文，以「介面：」標出畫面上的英文用語。
+介面文字有 English 與繁體中文兩種（#189，ADR-0009），預設跟隨瀏覽器語言，可在設定切換；術語定義維持中文，以「介面：」標出英文介面上的用語。
 
 ### 工作區與場景圖 (Workspace & Scene Graph)
 
@@ -36,6 +36,10 @@ _Avoid_: History、最近使用
 
 **Project Listing**:
 列出專案時用的輕量資料（名稱、修改時間、頁數、位置、檔名），存在 IndexedDB 的 `summaries` 表，讓列表不必讀出專案內容。程式中型別名為 `ProjectSummary`，與 MindMap 的 `Summary` 無關。
+
+**Interface Language**:
+介面顯示的語言：English 或繁體中文（ADR-0009）。預設「與瀏覽器相同」，可在設定 → 語言指定，記在這個瀏覽器。只影響介面與 App 新建物件的預設文字，不改變使用者內容。程式中為 `Language`（`'en' | 'zh-TW'`）與 `LanguagePreference`（另含 `'system'`）。
+_Avoid_: Locale（範圍更大，含日期與數字格式）
 
 **Project Repository**:
 專案整份讀寫（`load`／`save`／`list`／`delete`）的儲存層介面。目前只有 IndexedDB 實作；本機檔案與未來的雲端後端以同一介面接入，Store 不直接操作 Dexie 資料表。

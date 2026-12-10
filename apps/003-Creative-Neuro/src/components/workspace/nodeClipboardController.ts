@@ -43,6 +43,7 @@ import {
   trackClipboardOperation,
   writeClipboardBundle,
 } from './systemClipboard.ts';
+import { messages } from '../../i18n/index.ts';
 
 type StoreState = ReturnType<typeof useProjectStore.getState>;
 
@@ -253,9 +254,6 @@ function notify(message: string | null): void {
   if (message) useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
 }
 
-function countLabel(count: number): string {
-  return `${count} object${count === 1 ? '' : 's'}`;
-}
 
 /** The target's clip, or null when there is nothing copyable. */
 function prepareClip(state: StoreState, target: ClipTarget) {
@@ -265,9 +263,10 @@ function prepareClip(state: StoreState, target: ClipTarget) {
 }
 
 function transferNotice(verb: 'Copied' | 'Cut', count: number, loss: SkippedType[], inAppOnly = false): string {
-  const lost = loss.length > 0 ? `; not included: ${loss.map((l) => `${l.type} x${l.count}`).join(', ')}` : '';
-  const scopeNote = inAppOnly ? ' (system clipboard unavailable, usable inside this App only)' : '';
-  return `${verb} ${countLabel(count)}${lost}${scopeNote}`;
+  const m = messages().clipboard;
+  const lost = loss.length > 0 ? m.notIncluded(loss.map((l) => `${l.type} x${l.count}`).join(', ')) : '';
+  const scopeNote = inAppOnly ? m.inAppOnly : '';
+  return `${verb === 'Copied' ? m.copied(count) : m.cutDone(count)}${lost}${scopeNote}`;
 }
 
 /** An image as PNG, converting other formats where the browser can draw them; null when it can't. */
@@ -321,14 +320,14 @@ async function cut(target: ClipTarget): Promise<boolean> {
   if (!prepared) return false;
   const ops = scopeOps(target.scope);
   if (!ops.canRemove(state)) {
-    notify('Cut unavailable: this document is read-only (the clipboard was left untouched)');
+    notify(messages().clipboard.cutReadOnly);
     return false;
   }
   const written = await writeClipboardBundle(await withCopiedImage(prepared.bundle, prepared.clip), {
     rememberInApp: false,
   });
   if (!written) {
-    notify('Cut failed: the system clipboard refused the copy, nothing was removed');
+    notify(messages().clipboard.cutFailed);
     return false;
   }
   // Re-check after the asynchronous write: the document may have switched to Reading meanwhile
@@ -380,7 +379,7 @@ function replaceNodeText(target: ClipTarget, nodeId: string, label: string): voi
   } else {
     state.updateNodeData(nodeId, { label });
   }
-  notify('Replaced text');
+  notify(messages().clipboard.replacedText);
 }
 
 /** What a paste carries: this App's nodes, an external image / text as a new node, or text that replaces a node's text. */
@@ -478,10 +477,10 @@ export interface ClipboardAction {
 
 /** The one definition of the clipboard actions: keyboard shortcuts and every context menu read this table. */
 export const CLIPBOARD_ACTIONS: ReadonlyArray<ClipboardAction> = [
-  { id: 'copy', label: 'Copy', shortcut: '⌘C', key: 'c', needsSelection: true, run: (t) => copy(t) },
-  { id: 'cut', label: 'Cut', shortcut: '⌘X', key: 'x', needsSelection: true, run: (t) => cut(t) },
-  { id: 'duplicate', label: 'Duplicate', shortcut: '⌘D', key: 'd', needsSelection: true, run: (t) => duplicate(t) },
-  { id: 'paste', label: 'Paste', shortcut: '⌘V', key: 'v', needsSelection: false, run: (t, p) => paste(t, p) },
+  { id: 'copy', get label() { return messages().clipboard.copy; }, shortcut: '⌘C', key: 'c', needsSelection: true, run: (t) => copy(t) },
+  { id: 'cut', get label() { return messages().clipboard.cut; }, shortcut: '⌘X', key: 'x', needsSelection: true, run: (t) => cut(t) },
+  { id: 'duplicate', get label() { return messages().clipboard.duplicate; }, shortcut: '⌘D', key: 'd', needsSelection: true, run: (t) => duplicate(t) },
+  { id: 'paste', get label() { return messages().clipboard.paste; }, shortcut: '⌘V', key: 'v', needsSelection: false, run: (t, p) => paste(t, p) },
 ];
 
 /** The table entry for `id` (menus read its label and shortcut). */
