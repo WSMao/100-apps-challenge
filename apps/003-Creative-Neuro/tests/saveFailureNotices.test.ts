@@ -60,14 +60,14 @@ describe('#127 storage notices', () => {
   it('explains a full storage and offers saving as a file', () => {
     const [notice] = storageNotices({ persistent: true, saveProblem: { reason: 'quota' }, unavailableDismissed: false });
     expect(notice).toMatchObject({ id: 'save-failed', action: 'save-as-file', dismissible: false });
-    expect(notice.text).toContain('儲存空間已滿');
+    expect(notice.text).toContain('storage is full');
     expect(notice.text).toContain('⌘S');
   });
 
   it('warns persistently when the browser cannot keep projects, until dismissed for this page', () => {
     const [notice] = storageNotices({ persistent: false, saveProblem: null, unavailableDismissed: false });
     expect(notice).toMatchObject({ id: 'unavailable', action: 'save-as-file', dismissible: true });
-    expect(notice.text).toContain('這個瀏覽器無法保存專案');
+    expect(notice.text).toContain('This browser cannot keep projects');
     expect(storageNotices({ persistent: false, saveProblem: null, unavailableDismissed: true })).toEqual([]);
   });
 });

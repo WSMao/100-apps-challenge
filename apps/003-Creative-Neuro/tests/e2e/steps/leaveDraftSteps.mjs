@@ -74,7 +74,7 @@ export async function runStep65LeaveDraft(pageSend, dialogEvents) {
   await waitFor(pageSend, DIALOG, 'the leave-draft dialog again');
   await evaluate(pageSend, click('leave-draft-discard'));
   await waitFor(pageSend, `${projectId} === ${JSON.stringify(target)}`, 'the switch after "don\'t save"');
-  console.log('  ✓ "不儲存" switches and leaves the draft as a draft');
+  console.log('  ✓ "Don\'t Save" switches and leaves the draft as a draft');
 
   // #171: a draft with content asks even when this tab has not edited it since opening it.
   // Reopen the draft (whatever `target` is, answer its reminder if any), then leave it unedited.
@@ -113,7 +113,7 @@ export async function runStep65LeaveDraft(pageSend, dialogEvents) {
     return JSON.parse(text).id;
   })()`);
   assert(saved === id, 'Saving should write the draft to the chosen file', saved);
-  console.log('  ✓ "儲存" writes the draft to a file, then switches');
+  console.log('  ✓ "Save" writes the draft to a file, then switches');
 
   // Closing (reloading) a tab on a draft with content gets the browser's "leave site?" warning.
   await draftWithContent(pageSend, 'E2E leave close');

@@ -219,7 +219,7 @@ export function createProjectTabs(
       startAutoSave();
       return;
     }
-    env.notify('這個專案已在其他分頁刪除');
+    env.notify('This project was deleted in another tab');
     await openDefaultProject();
   };
 

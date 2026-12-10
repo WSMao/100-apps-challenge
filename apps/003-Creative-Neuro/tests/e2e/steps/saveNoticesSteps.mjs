@@ -45,7 +45,7 @@ export async function runStep64SaveNotices(sendCdp, pageSend, appFileUrl) {
   await evaluate(pageSend, addPage('E2E edit while storage is full'));
   await waitFor(pageSend, `Boolean(${notice('save-failed')})`, 'the save-failed notice');
   const text = await evaluate(pageSend, `${notice('save-failed')}.textContent`);
-  assert(text.includes('儲存空間已滿') && text.includes('⌘S'), 'Notice should explain the full storage and offer ⌘S', text);
+  assert(text.includes('storage is full') && text.includes('⌘S'), 'Notice should explain the full storage and offer ⌘S', text);
   console.log('  ✓ A failed IndexedDB write (storage full) shows a notice offering ⌘S');
 
   await evaluate(pageSend, `(IDBObjectStore.prototype.put = window.__realPut, true)`);
@@ -65,7 +65,7 @@ export async function runStep64SaveNotices(sendCdp, pageSend, appFileUrl) {
   await send('Page.navigate', { url: appFileUrl });
   await waitFor(send, `Boolean(${notice('unavailable')})`, 'the unavailable-storage warning', 10000);
   const warning = await evaluate(send, `${notice('unavailable')}.textContent`);
-  assert(warning.includes('這個瀏覽器無法保存專案'), 'Warning should say projects cannot be kept', warning);
+  assert(warning.includes('This browser cannot keep projects'), 'Warning should say projects cannot be kept', warning);
   console.log('  ✓ Without IndexedDB the app warns that projects cannot be kept');
 
   await evaluate(send, `(document.querySelector('[data-testid="save-notice-dismiss-unavailable"]').click(), true)`);

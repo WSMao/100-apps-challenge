@@ -760,7 +760,7 @@ describe('TDD Requirements Test Suite (tests/docs/requirements.md)', () => {
       // 1. Duplicate custom name -> warning error
       const dup = resolveProjectName('Demo Project', existing);
       expect(dup.finalName).toBeNull();
-      expect(dup.error).toBe('專案名稱已存在，請更換名稱');
+      expect(dup.error).toBe('A project with this name already exists. Choose another name.');
 
       // 2. Unique custom name -> ok
       const okCustom = resolveProjectName('New Feature Architecture', existing);

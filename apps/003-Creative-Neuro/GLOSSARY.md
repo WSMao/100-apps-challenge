@@ -4,6 +4,8 @@
 
 ## Language
 
+介面文字一律為英文（#188，多語言見 #189）；術語定義維持中文，以「介面：」標出畫面上的英文用語。
+
 ### 工作區與場景圖 (Workspace & Scene Graph)
 
 **Scene Graph**:
@@ -17,7 +19,7 @@
 _Avoid_: Save Path、Storage Mode
 
 **Draft**:
-`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。任何分頁開啟中的草稿不倒數、不刪除；關閉後（未存成檔案、未主動刪除）7 天，於啟動時自動刪除（連同其 Asset）。倒數從「最後使用」（任何會存檔的操作）與「最後開啟」兩者較晚者起算；開啟期間每 10 分鐘與關閉時記錄一次，關閉事件沒記到時最多誤差 10 分鐘。草稿區首次啟用前已存在的草稿，從啟用當下起算 7 天。
+`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。任何分頁開啟中的草稿不倒數、不刪除；關閉後（未存成檔案、未主動刪除）7 天，於啟動時自動刪除（連同其 Asset）。倒數從「最後使用」（任何會存檔的操作）與「最後開啟」兩者較晚者起算；開啟期間每 10 分鐘與關閉時記錄一次，關閉事件沒記到時最多誤差 10 分鐘。草稿區首次啟用前已存在的草稿，從啟用當下起算 7 天。介面：Drafts（區塊）、"Deletes in N days"（倒數）。
 _Avoid_: Untitled、Temp Project
 
 **Open Elsewhere**:
@@ -25,11 +27,11 @@ _Avoid_: Untitled、Temp Project
 _Avoid_: Locked（易與物件的 `Lock` 混淆；也不再表示被鎖住）
 
 **Home 資料夾**:
-使用者指定的一個本機資料夾（設定 → Home 資料夾）。Workspace 的 Home 區列出它第一層的 `.neuro.json`，每次開啟都從磁碟重新讀取；⌘S 另存新檔時檔案選擇器預設開在這裡。資料夾的授權在重新開啟瀏覽器後可能需要「重新連接 Home」。
+使用者指定的一個本機資料夾（設定 → Home 資料夾）。Workspace 的 Home 區列出它第一層的 `.neuro.json`，每次開啟都從磁碟重新讀取；⌘S 另存新檔時檔案選擇器預設開在這裡。資料夾的授權在重新開啟瀏覽器後可能需要「重新連接 Home」。介面：Home folder、Reconnect Home。
 _Avoid_: Workspace 資料夾、Root
 
 **最近開啟**:
-這台瀏覽器最近開啟過的 10 個專案（草稿與本機檔案都算），所有分頁共用，最新的在前。本機檔案項目點擊時從檔案重新開啟；檔案被移走或刪除時標示「找不到檔案」並可移除。
+這台瀏覽器最近開啟過的 10 個專案（草稿與本機檔案都算），所有分頁共用，最新的在前。本機檔案項目點擊時從檔案重新開啟；檔案被移走或刪除時標示「找不到檔案」並可移除。介面：Recent、"File not found"、Remove from Recent。
 _Avoid_: History、最近使用
 
 **Project Listing**:
@@ -138,7 +140,7 @@ MindMap 中表示 Parent 與 Child 階層關係的單向連接線，受節點 La
 在 MindMap 空白處雙擊左鍵建立、不隸屬於任何 Parent Node 的獨立節點，本身即作為一個中心節點（Root Node）可向下發展樹狀結構。
 
 **Floating Object (Diagram)**:
-`Diagram` 內沒有任何 `Connector` 相連的物件（含連線被刪除後的孤立物件；一旦被連線即不再是 Floating）。由 `DiagramDocument.floatingLayout` 決定 Auto Layout 的處理方式：`leave`（不排列，視為固定障礙物）或 `gather`（集中，排版後整齊排進空位）。與 MindMap 的 `Floating Node`（可獨立發展樹狀結構的中心節點）無關。
+`Diagram` 內沒有任何 `Connector` 相連的物件（含連線被刪除後的孤立物件；一旦被連線即不再是 Floating）。由 `DiagramDocument.floatingLayout` 決定 Auto Layout 的處理方式：`leave`（不排列，視為固定障礙物；介面：Leave）或 `gather`（集中，排版後整齊排進空位；介面：Gather）。與 MindMap 的 `Floating Node`（可獨立發展樹狀結構的中心節點）無關。
 
 **Main**:
 在擁有多個中心節點的 MindMap 中，由使用者透過右鍵選單指定的「正中心」節點（預設為建立 MindMap 時的第一個中心節點），可透過「回到正中心」功能快速定位並選中。

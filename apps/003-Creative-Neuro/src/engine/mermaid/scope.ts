@@ -16,10 +16,10 @@ export const MERMAID_TYPE_OPTIONS: ReadonlyArray<{
   label: string;
   description: string;
 }> = [
-  { value: 'flowchart', label: 'Flowchart', description: '完整畫布雙向同步與 ELK 排版' },
-  { value: 'sequence', label: 'Sequence', description: '循序圖語法編輯與預覽' },
-  { value: 'state', label: 'State', description: '狀態機語法編輯與預覽' },
-  { value: 'class', label: 'Class', description: '類別圖語法編輯與預覽' },
+  { value: 'flowchart', label: 'Flowchart', description: 'Two-way canvas sync with ELK layout' },
+  { value: 'sequence', label: 'Sequence', description: 'Sequence diagram syntax editing and preview' },
+  { value: 'state', label: 'State', description: 'State machine syntax editing and preview' },
+  { value: 'class', label: 'Class', description: 'Class diagram syntax editing and preview' },
 ];
 
 export const MERMAID_TYPE_PREVIEWS: Record<MermaidDiagramType, string> = {

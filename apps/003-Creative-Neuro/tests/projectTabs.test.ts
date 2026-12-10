@@ -337,6 +337,6 @@ describe('#135 projects in browser tabs', () => {
     await flush();
     await flush();
     expect(useProjectStore.getState().project.id).not.toBe(projectA);
-    expect(messages).toContain('這個專案已在其他分頁刪除');
+    expect(messages).toContain('This project was deleted in another tab');
   });
 });

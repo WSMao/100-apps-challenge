@@ -712,7 +712,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
             setNodeLocked(targetIds[0], nextLocked);
           }
         }}
-        title={isAllLocked ? 'Locked (點擊解鎖)' : 'Unlocked (點擊鎖定)'}
+        title={isAllLocked ? 'Locked (click to unlock)' : 'Unlocked (click to lock)'}
         className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition ${
           isAllLocked
             ? 'bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 border border-amber-500/40'

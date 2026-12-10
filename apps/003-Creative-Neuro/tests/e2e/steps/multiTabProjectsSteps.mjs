@@ -110,7 +110,7 @@ export async function runStep61MultiTabProjects(sendCdp, mainEvaluate, mainTarge
   await tabC.activate();
   await tabC.waitFor(`${READY} && ${projectId} !== ${JSON.stringify(doomed)}`, 'tab C to leave the deleted project');
   assert(
-    (await tabC.evaluate(toastText)).includes('這個專案已在其他分頁刪除'),
+    (await tabC.evaluate(toastText)).includes('This project was deleted in another tab'),
     'Tab C should say the project was deleted in another tab'
   );
   console.log('  ✓ A project deleted in tab B is reported in tab C on focus, which opens another project');

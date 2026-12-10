@@ -31,16 +31,16 @@ export async function confirmAndDeleteDraft(projectId: string, name: string, ope
   const tabs = await getProjectTabs();
   const question =
     projectId === openHereId
-      ? `確定要刪除目前開啟的草稿「${name}」嗎？刪除後無法復原。`
+      ? `Delete the open draft "${name}"? This cannot be undone.`
       : (await tabs.isOpenElsewhere(projectId))
-      ? `「${name}」正在其他分頁開啟。確定要刪除這個草稿嗎？刪除後無法復原。`
-      : `確定要刪除草稿「${name}」嗎？刪除後無法復原。`;
+      ? `"${name}" is open in another tab. Delete this draft? This cannot be undone.`
+      : `Delete the draft "${name}"? This cannot be undone.`;
   if (window.confirm(question)) await tabs.deleteProject(projectId);
 }
 
 export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, remove }: RowActionContext): RowMenuItem[] {
   const withProject = (action: (projectId: string) => Promise<void>) => () =>
-    void ensureProjectId().then((projectId) => (projectId ? action(projectId) : notify(`無法讀取「${row.name}」`)));
+    void ensureProjectId().then((projectId) => (projectId ? action(projectId) : notify(`Cannot read "${row.name}"`)));
 
   const items: RowMenuItem[] = [
     { label: 'Open', onSelect: () => open(false), testId: `${testId}-menu-open` },
@@ -50,7 +50,7 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       testId: `${testId}-menu-copy-link`,
       onSelect: withProject(async (projectId) => {
         await navigator.clipboard.writeText(projectTabUrl(new URL(window.location.href), projectId));
-        notify('已複製連結');
+        notify('Link copied');
       }),
     },
     {
@@ -65,7 +65,7 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       label: 'Duplicate',
       testId: `${testId}-menu-duplicate`,
       onSelect: withProject(async (projectId) => {
-        if (await duplicateProject(db, projectId, useProjectStore)) notify(`已建立「${row.name} 副本」（草稿）`);
+        if (await duplicateProject(db, projectId, useProjectStore)) notify(`Created "${row.name} copy" (draft)`);
         refreshAll();
       }),
     },

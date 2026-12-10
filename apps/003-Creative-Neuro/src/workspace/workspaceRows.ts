@@ -34,7 +34,7 @@ export interface WorkspaceRow {
   isOpenHere: boolean;
 }
 
-export const DRAFT_PATH_LABEL = '瀏覽器草稿（尚未存成檔案）';
+export const DRAFT_PATH_LABEL = 'Draft in this browser (not saved as a file yet)';
 
 /** ↑ (-1) / ↓ (+1) over the rows in window order; stops at both ends. */
 export function moveSelection(keys: string[], current: string | null, delta: 1 | -1): string | null {

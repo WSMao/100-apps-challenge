@@ -120,7 +120,7 @@ describe('#136 local project files', () => {
     expect(importProjectFromJson(handle.content).id).toBe(useProjectStore.getState().project.id);
     expect(fileHas(handle, 'saved-by-cmd-s')).toBe(true);
     expect(useProjectStore.getState().projectLocation).toMatchObject({ kind: 'file', fileName: handle.name });
-    expect(env.messages).toContain('已儲存');
+    expect(env.messages).toContain('Saved');
   });
 
   it('⌘S cancelled in the picker keeps the project a draft', async () => {

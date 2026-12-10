@@ -45,7 +45,7 @@ export interface FileHandleLike {
 }
 
 const PICKER_TYPES = [
-  { description: 'Creative-Neuro 專案', accept: { 'application/json': ['.json'] } },
+  { description: 'Creative-Neuro project', accept: { 'application/json': ['.json'] } },
 ];
 
 export interface ProjectFilesEnv {
@@ -213,7 +213,7 @@ export function createProjectFiles(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setStatus({ kind: 'error', fileName: handle.name, message });
-      env.notify(`無法寫入「${handle.name}」：${message}`);
+      env.notify(`Cannot write "${handle.name}": ${message}`);
       return false;
     }
   };
@@ -261,7 +261,7 @@ export function createProjectFiles(
     const state = store.getState();
     if (!env.showSaveFilePicker) {
       env.download(await exportProjectAsJsonWithAssets(state, database), fileNameFor(state.project.name));
-      env.notify('已下載專案檔');
+      env.notify('Project file downloaded');
       return 'downloaded';
     }
     const handle = await pickSaveHandle(state.project.name);
@@ -272,7 +272,7 @@ export function createProjectFiles(
     store.getState().setProjectLocation({ kind: 'file', fileName: handle.name, handle });
     await flushAutoSave(store, database);
     if (!(await writeFile(store.getState(), handle, { askPermission: true }))) return 'failed';
-    env.notify('已儲存');
+    env.notify('Saved');
     return 'saved';
   };
 
@@ -283,7 +283,7 @@ export function createProjectFiles(
     if (!existing) return saveCurrentAs();
     cancelPending();
     const ok = await writeFile(state, existing, { askPermission: true });
-    if (ok) env.notify('已儲存');
+    if (ok) env.notify('Saved');
     return ok ? 'saved' : 'failed';
   };
 
@@ -295,7 +295,7 @@ export function createProjectFiles(
 
     if (!env.showSaveFilePicker) {
       env.download(await exportProjectAsJsonWithAssets(record, database), fileNameFor(record.name));
-      env.notify('已下載專案檔');
+      env.notify('Project file downloaded');
       return 'downloaded';
     }
     const handle = await pickSaveHandle(record.name);
@@ -303,7 +303,7 @@ export function createProjectFiles(
     const named = { ...record, name: projectNameFromFileName(handle.name) };
     if (!(await writeFile(named, handle, { askPermission: true }))) return 'failed';
     await repo.save({ ...named, location: { kind: 'file', fileName: handle.name, handle } });
-    env.notify('已儲存');
+    env.notify('Saved');
     return 'saved';
   };
 
@@ -327,7 +327,7 @@ export function createProjectFiles(
     const handle = location?.kind === 'file' ? (location.handle as FileHandleLike | undefined) : undefined;
     // The file is the master copy: a change that did not reach it is not saved (#178).
     if (handle && !(await writeFile(updated, handle, { askPermission: true }))) {
-      env.notify(`無法寫入「${handle.name}」，修改只留在這個瀏覽器`);
+      env.notify(`Cannot write "${handle.name}"; the change is kept only in this browser`);
       return false;
     }
     return true;
@@ -422,7 +422,7 @@ export function createProjectFiles(
       payload = importProjectFromJson(await file.text());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      env.notify(`無法開啟「${file.name}」：${message}`);
+      env.notify(`Cannot open "${file.name}": ${message}`);
       return null;
     }
 
@@ -430,7 +430,7 @@ export function createProjectFiles(
     const cacheIsNewer = await cacheHasUnwrittenEdits(cached, file);
     let record: ProjectRecord | null = cacheIsNewer ? cached : validateAndSanitizeProjectRecord(payload);
     if (!record) {
-      env.notify(`無法開啟「${file.name}」：不是有效的 Creative-Neuro 專案`);
+      env.notify(`Cannot open "${file.name}": not a valid Creative-Neuro project`);
       return null;
     }
     if (!cacheIsNewer) await restoreAssetsFromPayload(payload, database);

@@ -5006,9 +5006,9 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 <div className="w-px h-3.5 bg-slate-500/30 mx-0.5" />
                 {/* Stroke Width: Thin / Medium / Thick */}
                 {[
-                  { value: 1.5, label: '細', name: 'thin' },
-                  { value: 2.5, label: '中', name: 'medium' },
-                  { value: 4, label: '粗', name: 'thick' },
+                  { value: 1.5, label: 'Thin', name: 'thin' },
+                  { value: 2.5, label: 'Medium', name: 'medium' },
+                  { value: 4, label: 'Thick', name: 'thick' },
                 ].map((w) => (
                   <button
                     key={w.name}

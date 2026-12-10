@@ -30,7 +30,7 @@ export const ProjectFileShortcuts: React.FC = () => {
         .then((proceed) => (proceed ? getProjectFiles() : null))
         .then((files) => (files ? (key === 's' ? files.save() : files.open()) : null))
         .then((result) => {
-          if (result === 'not-ready') notify('這個分頁還沒有開啟專案');
+          if (result === 'not-ready') notify('This tab has no project open yet');
         });
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
@@ -66,9 +66,9 @@ export const SaveNotices: React.FC = () => {
       id: 'project-file-status',
       text:
         fileStatus.kind === 'needs-reconnect'
-          ? `需要重新授權才能寫入「${fileStatus.fileName}」。編輯會先保存在瀏覽器中。`
-          : `無法寫入「${fileStatus.fileName}」：${fileStatus.message}`,
-      actionLabel: fileStatus.kind === 'needs-reconnect' ? '重新連接' : '重試',
+          ? `Allow access again to write "${fileStatus.fileName}". Edits are kept in the browser meanwhile.`
+          : `Cannot write "${fileStatus.fileName}": ${fileStatus.message}`,
+      actionLabel: fileStatus.kind === 'needs-reconnect' ? 'Reconnect' : 'Retry',
       onAction: () => void getProjectFiles().then((files) => files.reconnect()),
     });
   }
@@ -76,7 +76,7 @@ export const SaveNotices: React.FC = () => {
     notices.push({
       id: notice.id,
       text: notice.text,
-      actionLabel: '⌘S 存成檔案',
+      actionLabel: 'Save as File (⌘S)',
       onAction: saveAsFile,
       onDismiss: notice.dismissible ? () => setUnavailableDismissed(true) : undefined,
     });
@@ -107,7 +107,7 @@ export const SaveNotices: React.FC = () => {
             <button
               type="button"
               onClick={notice.onDismiss}
-              aria-label="關閉提示"
+              aria-label="Dismiss"
               className="shrink-0 p-1 rounded-lg hover:bg-amber-500/20 cursor-pointer"
               data-testid={`save-notice-dismiss-${notice.id}`}
             >

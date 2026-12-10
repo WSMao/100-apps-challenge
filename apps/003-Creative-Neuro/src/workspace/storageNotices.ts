@@ -26,16 +26,16 @@ export function storageNotices({
   if (!persistent && !unavailableDismissed) {
     notices.push({
       id: 'unavailable',
-      text: '這個瀏覽器無法保存專案，關閉後會消失。請用 ⌘S 存成檔案。',
+      text: 'This browser cannot keep projects; they disappear when closed. Save as a file with ⌘S.',
       action: 'save-as-file',
       dismissible: true,
     });
   }
   if (persistent && saveProblem) {
-    const why = saveProblem.reason === 'quota' ? '瀏覽器儲存空間已滿' : '寫入瀏覽器儲存空間時發生錯誤';
+    const why = saveProblem.reason === 'quota' ? 'browser storage is full' : 'writing to browser storage failed';
     notices.push({
       id: 'save-failed',
-      text: `無法儲存到瀏覽器（${why}）。請按 ⌘S 存成檔案，以免遺失。`,
+      text: `Cannot save in the browser (${why}). Press ⌘S to save as a file so nothing is lost.`,
       action: 'save-as-file',
       dismissible: false,
     });

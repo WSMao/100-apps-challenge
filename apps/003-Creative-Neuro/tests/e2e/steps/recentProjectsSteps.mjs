@@ -41,7 +41,7 @@ async function openWorkspace(send) {
 }
 
 export async function runStep66RecentProjects(pageSend) {
-  console.log('\n[E2E Step 66] Verifying 最近開啟 (#138)...');
+  console.log('\n[E2E Step 66] Verifying Recent (#138)...');
 
   // The project saved to e2e-leave-save.neuro.json in Step 65.
   const savedId = await evaluate(pageSend, `(async () => {
@@ -59,7 +59,7 @@ export async function runStep66RecentProjects(pageSend) {
   await evaluate(pageSend, click(`recent-item-${savedId}-toggle`));
   await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}-path"]')?.textContent === 'e2e-leave-save.neuro.json'`, 'the saved path of the file project');
   await evaluate(pageSend, click(`recent-item-${savedId}-toggle`));
-  console.log(`  ✓ 最近開啟 lists ${listed.length} projects, newest first, with where they are saved`);
+  console.log(`  ✓ Recent lists ${listed.length} projects, newest first, with where they are saved`);
 
   // Reopen the local file from the list.
   await evaluate(pageSend, dblclick(`recent-item-${savedId}`));
@@ -82,10 +82,10 @@ export async function runStep66RecentProjects(pageSend) {
   await evaluate(pageSend, dblclick(`recent-item-${savedId}`));
   await sleep(200);
   await evaluate(pageSend, click('leave-draft-discard'));
-  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}"]')?.textContent.includes('找不到檔案')`, 'the missing-file flag');
+  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}"]')?.textContent.includes('File not found')`, 'the missing-file flag');
   assert((await evaluate(pageSend, projectId)) !== savedId, 'A missing file must not be opened');
   await evaluate(pageSend, click(`recent-item-${savedId}-options`)); // in the row menu (#175)
-  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}-menu-delete"]')?.textContent === 'Remove from 最近開啟'`, 'the row menu');
+  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}-menu-delete"]')?.textContent === 'Remove from Recent'`, 'the row menu');
   await evaluate(pageSend, click(`recent-item-${savedId}-menu-delete`));
   await waitFor(pageSend, `!document.querySelector('[data-testid="recent-item-${savedId}"]')`, 'the entry to be removed');
   console.log('  ✓ A deleted file is flagged as missing and can be removed from the list');
