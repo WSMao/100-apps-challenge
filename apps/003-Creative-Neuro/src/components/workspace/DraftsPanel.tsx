@@ -9,12 +9,14 @@ import { db } from '../../db/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { listDrafts, type DraftSummary } from '../../workspace/drafts.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
+import { opensInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
 
 interface DraftsPanelProps {
   isDark: boolean;
   currentProjectId: string;
-  onOpen: (projectId: string) => void;
+  /** `newTab`: ⌘/Ctrl + click (#141). */
+  onOpen: (projectId: string, newTab: boolean) => void;
 }
 
 const countdownLabel = (daysLeft: number) => (daysLeft <= 1 ? '明天前刪除' : `${daysLeft} 天後刪除`);
@@ -85,7 +87,8 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
                   {!isCurrent && (
                     <button
                       type="button"
-                      onClick={() => onOpen(d.id)}
+                      onClick={(event) => onOpen(d.id, opensInNewTab(event))}
+                      title="點擊在這個分頁開啟；⌘／Ctrl + 點擊開新分頁"
                       className="px-3 py-1.5 bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold rounded-lg cursor-pointer"
                       data-testid={`draft-open-${d.id}`}
                     >

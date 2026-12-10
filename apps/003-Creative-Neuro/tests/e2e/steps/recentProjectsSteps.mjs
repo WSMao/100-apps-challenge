@@ -35,7 +35,8 @@ async function openWorkspace(send) {
   await evaluate(send, click('top-left-logo-btn'));
   await waitFor(send, `Boolean(document.querySelector('[data-testid="menu-workspace-btn"]'))`, 'the logo menu');
   await evaluate(send, click('menu-workspace-btn'));
-  await waitFor(send, `Boolean(document.querySelector('[data-testid="recent-projects-panel"]'))`, 'the recent projects panel');
+  // The panel shows first, then fills in (#141): wait for its entries.
+  await waitFor(send, `Boolean(document.querySelector('[data-testid^="recent-item-"]'))`, 'the recent projects');
 }
 
 export async function runStep66RecentProjects(pageSend) {

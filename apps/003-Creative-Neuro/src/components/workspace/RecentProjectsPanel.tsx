@@ -10,6 +10,8 @@ import { db } from '../../db/index.ts';
 import { listRecentProjects, removeRecentProject, type RecentProject } from '../../workspace/recentProjects.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
+import { getProjectTabs } from '../../workspace/projectTabs.ts';
+import { openProjectInNewTab, opensInNewTab } from '../../workspace/workspaceNavigation.ts';
 
 interface RecentProjectsPanelProps {
   isDark: boolean;
@@ -20,13 +22,25 @@ interface RecentProjectsPanelProps {
 export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark, currentProjectId, onOpened }) => {
   const [recent, setRecent] = useState<RecentProject[]>([]);
   const [missing, setMissing] = useState<Set<string>>(new Set());
+  const [openElsewhere, setOpenElsewhere] = useState<Set<string>>(new Set());
 
   const refresh = useCallback(() => {
-    void listRecentProjects(db).then(setRecent);
+    void (async () => {
+      const list = await listRecentProjects(db);
+      const tabs = await getProjectTabs();
+      const elsewhere = new Set<string>();
+      for (const r of list) if (await tabs.isOpenElsewhere(r.id)) elsewhere.add(r.id);
+      setRecent(list);
+      setOpenElsewhere(elsewhere);
+    })();
   }, []);
   useEffect(refresh, [refresh, currentProjectId]);
 
-  const open = async (projectId: string) => {
+  const open = async (projectId: string, event: React.MouseEvent) => {
+    if (opensInNewTab(event)) {
+      openProjectInNewTab(projectId); // ⌘/Ctrl + click (#141)
+      return;
+    }
     if (projectId === currentProjectId) return;
     if (!(await confirmLeavingCurrentProject())) return; // #137
     const result = await (await getProjectFiles()).openRecent(projectId);
@@ -40,14 +54,18 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
   };
 
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
-  if (recent.length === 0) return null;
 
   return (
     <section data-testid="recent-projects-panel" aria-labelledby="recent-projects-title" className="space-y-2">
       <h4 id="recent-projects-title" className="text-sm font-semibold px-1">
         最近開啟
       </h4>
-      <ul className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}>
+      {recent.length === 0 && (
+        <p className={`text-xs px-1 py-2 ${muted}`} data-testid="recent-empty">
+          還沒有最近開啟的專案。開啟或新增專案後會出現在這裡。
+        </p>
+      )}
+      <ul className={`divide-y rounded-2xl border overflow-hidden ${recent.length === 0 ? 'hidden' : ''} ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}>
         {recent.map((r) => {
           const isCurrent = r.id === currentProjectId;
           const isMissing = missing.has(r.id);
@@ -55,8 +73,8 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
             <li key={r.id} className="flex items-center gap-2" data-testid={`recent-item-${r.id}`}>
               <button
                 type="button"
-                onClick={() => void open(r.id)}
-                disabled={isCurrent}
+                onClick={(event) => void open(r.id, event)}
+                title="點擊在這個分頁開啟；⌘／Ctrl + 點擊開新分頁"
                 className={`flex-1 min-w-0 text-left px-4 py-2.5 ${isCurrent ? 'cursor-default' : isDark ? 'hover:bg-slate-800/50 cursor-pointer' : 'hover:bg-slate-50 cursor-pointer'}`}
                 data-testid={`recent-open-${r.id}`}
               >
@@ -64,6 +82,11 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
                   <span className="font-medium text-sm truncate">{r.name}</span>
                   {isCurrent && (
                     <span className="text-[11px] bg-indigo-600 text-white font-semibold px-2 py-0.5 rounded-full">目前開啟</span>
+                  )}
+                  {!isCurrent && openElsewhere.has(r.id) && (
+                    <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${isDark ? 'bg-slate-700 text-slate-200' : 'bg-slate-200 text-slate-700'}`} data-testid={`recent-elsewhere-${r.id}`}>
+                      其他分頁開啟中
+                    </span>
                   )}
                 </div>
                 <div className={`text-xs mt-0.5 flex items-center gap-1 ${isMissing ? 'text-rose-400' : muted}`}>

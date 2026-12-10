@@ -9,6 +9,7 @@ import { getHomeFolder, type HomeFile, type HomeStatus } from '../../workspace/h
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { notify } from '../../workspace/notify.ts';
+import { openProjectInNewTab, opensInNewTab } from '../../workspace/workspaceNavigation.ts';
 
 function useHome() {
   const [supported, setSupported] = useState(false);
@@ -82,7 +83,14 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
   if (!supported) return null;
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
 
-  const open = async (file: HomeFile) => {
+  const open = async (file: HomeFile, event: React.MouseEvent) => {
+    if (opensInNewTab(event)) {
+      // ⌘/Ctrl + click (#141): stage the file into IndexedDB so the new tab can open it by id.
+      const projectId = await (await getProjectFiles()).stageFileHandle(file.handle);
+      if (projectId) openProjectInNewTab(projectId);
+      else notify(`找不到「${file.name}」`);
+      return;
+    }
     if (!(await confirmLeavingCurrentProject())) return; // #137
     const result = await (await getProjectFiles()).openFileHandle(file.handle);
     if (result === 'opened') onOpened();
@@ -123,7 +131,8 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
             <li key={file.name}>
               <button
                 type="button"
-                onClick={() => void open(file)}
+                onClick={(event) => void open(file, event)}
+                title="點擊在這個分頁開啟；⌘／Ctrl + 點擊開新分頁"
                 className={`w-full text-left px-4 py-2.5 cursor-pointer ${isDark ? 'hover:bg-slate-800/50' : 'hover:bg-slate-50'}`}
                 data-testid={`home-file-${file.name}`}
               >

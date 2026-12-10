@@ -83,6 +83,8 @@ export interface ProjectFiles {
   openRecent(projectId: string): Promise<RecentOpenResult>;
   /** Opens a local project file by its handle, e.g. from the Home folder (#140). */
   openFileHandle(handle: FileHandleLike): Promise<RecentOpenResult>;
+  /** Puts a local project file into IndexedDB for a new tab to open; its id, or null (#141). */
+  stageFileHandle(handle: FileHandleLike): Promise<string | null>;
   /** Saves a draft from the draft area as a file, whether or not it is open in this tab (#139). */
   saveDraftAs(projectId: string): Promise<SaveDraftResult>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
@@ -350,24 +352,26 @@ export function createProjectFiles(
     return openChosen({ file, handle });
   };
 
-  const openChosen = async ({ file, handle }: { file: File; handle: FileHandleLike | null }): Promise<OpenResult> => {
-
+  /**
+   * Reads a chosen file into IndexedDB (a newer cached copy wins, see cacheHasUnwrittenEdits) without
+   * touching this tab. Null when the file is not a Creative-Neuro project.
+   */
+  const stageChosen = async ({ file, handle }: { file: File; handle: FileHandleLike | null }) => {
     let payload: ReturnType<typeof importProjectFromJson>;
     try {
       payload = importProjectFromJson(await file.text());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       env.notify(`無法開啟「${file.name}」：${message}`);
-      return 'failed';
+      return null;
     }
 
-    const projectId = payload.id;
-    const cached = handle ? await repo.load(projectId) : null;
+    const cached = handle ? await repo.load(payload.id) : null;
     const cacheIsNewer = await cacheHasUnwrittenEdits(cached, file);
     let record: ProjectRecord | null = cacheIsNewer ? cached : validateAndSanitizeProjectRecord(payload);
     if (!record) {
       env.notify(`無法開啟「${file.name}」：不是有效的 Creative-Neuro 專案`);
-      return 'failed';
+      return null;
     }
     if (!cacheIsNewer) await restoreAssetsFromPayload(payload, database);
     record = {
@@ -375,6 +379,26 @@ export function createProjectFiles(
       location: handle ? { kind: 'file', fileName: handle.name, handle } : { kind: 'draft' },
     };
     await repo.save(record);
+    return { record, cacheIsNewer };
+  };
+
+  /** Stages a local file into IndexedDB for another tab to open by id (#141). Null if unreadable. */
+  const stageFileHandle = async (handle: FileHandleLike): Promise<string | null> => {
+    let file: File;
+    try {
+      file = await handle.getFile();
+    } catch {
+      return null;
+    }
+    return (await stageChosen({ file, handle }))?.record.id ?? null;
+  };
+
+  const openChosen = async (chosen: { file: File; handle: FileHandleLike | null }): Promise<OpenResult> => {
+    const staged = await stageChosen(chosen);
+    if (!staged) return 'failed';
+    const { record, cacheIsNewer } = staged;
+    const { handle } = chosen;
+    const projectId = record.id;
 
     // Other tabs with this project open reload it when next focused (ADR-0008).
     if (store.getState().project.id === projectId) {
@@ -397,6 +421,7 @@ export function createProjectFiles(
     open,
     openRecent,
     openFileHandle,
+    stageFileHandle,
     saveDraftAs,
     async reconnect() {
       cancelPending();
