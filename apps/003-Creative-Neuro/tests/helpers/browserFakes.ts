@@ -74,6 +74,8 @@ export class FakeFileHandle {
   /** What `requestPermission` grants (it needs a user gesture in a real browser). */
   grantOnRequest: 'granted' | 'denied' = 'granted';
   failWrites = false;
+  /** The file was moved or deleted on disk. */
+  removed = false;
 
   constructor(
     readonly name: string,
@@ -85,6 +87,7 @@ export class FakeFileHandle {
   }
 
   async getFile(): Promise<File> {
+    if (this.removed) throw Object.assign(new Error('A requested file could not be found.'), { name: 'NotFoundError' });
     return new File([this.content], this.name, { lastModified: this.lastModified });
   }
 

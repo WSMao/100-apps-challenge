@@ -60,6 +60,23 @@ const hasNativeIndexedDB = (): boolean =>
   typeof (globalThis as { indexedDB?: unknown }).indexedDB !== 'undefined' &&
   (globalThis as { indexedDB?: unknown }).indexedDB !== null;
 
+/**
+ * Copies a value the way IndexedDB stores it: plain objects and arrays are copied, while platform
+ * objects such as a FileSystemFileHandle (or a Blob) are kept as they are, since IndexedDB can store
+ * them but `structuredClone` would strip a class instance down to a plain object.
+ */
+function cloneForStorage<T>(value: T): T {
+  if (Array.isArray(value)) return value.map((item) => cloneForStorage(item)) as T;
+  if (value && typeof value === 'object') {
+    const proto = Object.getPrototypeOf(value);
+    if (proto !== Object.prototype && proto !== null) return value;
+    const copy: Record<string, unknown> = {};
+    for (const [key, item] of Object.entries(value)) copy[key] = cloneForStorage(item);
+    return copy as T;
+  }
+  return value;
+}
+
 function createInMemoryTable<T extends object, K extends string>(
   primaryKey: string
 ): Table<T, K> {
@@ -68,16 +85,16 @@ function createInMemoryTable<T extends object, K extends string>(
   return {
     get: async (key: K) => {
       const val = store.get(key);
-      return val ? structuredClone(val) : undefined;
+      return val ? cloneForStorage(val) : undefined;
     },
     put: async (item: T) => {
       const key = (item as Record<string, unknown>)[primaryKey] as K;
-      store.set(key, structuredClone(item));
+      store.set(key, cloneForStorage(item));
       return key;
     },
     add: async (item: T) => {
       const key = (item as Record<string, unknown>)[primaryKey] as K;
-      store.set(key, structuredClone(item));
+      store.set(key, cloneForStorage(item));
       return key;
     },
     delete: async (key: K) => {
@@ -87,7 +104,7 @@ function createInMemoryTable<T extends object, K extends string>(
       store.clear();
     },
     count: async () => store.size,
-    toArray: async () => Array.from(store.values()).map((v) => structuredClone(v)),
+    toArray: async () => Array.from(store.values()).map((v) => cloneForStorage(v)),
     toCollection: () => ({ primaryKeys: async () => Array.from(store.keys()) }),
   } as unknown as Table<T, K>;
 }
@@ -187,13 +204,17 @@ export const projectWriteTables = (database: CreativeNeuroDB) => [
   database.settings,
 ];
 
-const summaryOf = (record: ProjectRecord): ProjectSummary => ({
-  id: record.id,
-  name: record.name,
-  updatedAt: record.updatedAt,
-  pageCount: record.pageIds?.length || Object.keys(record.pages || {}).length,
-  locationKind: normalizeProjectLocation(record.location).kind,
-});
+const summaryOf = (record: ProjectRecord): ProjectSummary => {
+  const location = normalizeProjectLocation(record.location);
+  return {
+    id: record.id,
+    name: record.name,
+    updatedAt: record.updatedAt,
+    pageCount: record.pageIds?.length || Object.keys(record.pages || {}).length,
+    locationKind: location.kind,
+    ...(location.kind === 'file' ? { fileName: location.fileName } : {}),
+  };
+};
 
 export function createIndexedDbProjectRepository(
   database: CreativeNeuroDB = db

@@ -13,6 +13,7 @@ import type { ShapeType } from './types/index.ts';
 import { db, ensureSeeded } from './db/index.ts';
 import { purgeExpiredDrafts, trackOpenProject } from './workspace/drafts.ts';
 import { sweepUnreferencedAssets } from './workspace/assetCleanup.ts';
+import { trackRecentProjects } from './workspace/recentProjects.ts';
 import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
@@ -131,6 +132,7 @@ export default function App() {
       try {
         await ensureSeeded();
         const tabs = await getProjectTabs();
+        trackRecentProjects(tabs, db); // #138
         // Start writing file projects back before the first edit can happen (#136).
         await getProjectFiles();
         await tabs.openInitialProject();
