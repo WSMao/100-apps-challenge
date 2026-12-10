@@ -269,8 +269,27 @@ export interface ClipboardBundle {
   custom?: string;
   /** text/html: readable text plus the payload in a data attribute (for browsers without custom formats). */
   html?: string;
-  /** Read only (#100): an image/* item put on the clipboard by another app; this App never writes one. */
+  /**
+   * An image/* item: the image itself when ONE image node is copied (#176, always PNG, the one image
+   * format browsers can write), so it pastes into other apps; or one another app put there (#100).
+   */
   image?: Blob;
+}
+
+/** The asset of a copy of exactly one image node (#176); null for anything else. */
+export function singleImageAssetId(payload: NodeClipboardPayload): string | null {
+  if (payload.nodes.length !== 1) return null;
+  const [node] = payload.nodes;
+  const assetId = node.data?.assetId;
+  return node.type === 'image' && typeof assetId === 'string' && assetId ? assetId : null;
+}
+
+/** The same copy with its single image pointing at `assetId` (an image restored from the clipboard). */
+export function withImageAsset(payload: NodeClipboardPayload, assetId: string): NodeClipboardPayload {
+  return {
+    ...payload,
+    nodes: payload.nodes.map((node) => (node.type === 'image' ? { ...node, data: { ...node.data, assetId } } : node)),
+  };
 }
 
 function escapeHtml(value: string): string {
