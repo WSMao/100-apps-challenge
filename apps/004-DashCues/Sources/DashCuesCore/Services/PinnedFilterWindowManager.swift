@@ -11,11 +11,13 @@ final class PinnedFilterWindowManager: NSObject, ObservableObject, NSWindowDeleg
     private var windows: [PinnedFilter: PinnedFilterPanel] = [:]
     @Published private(set) var pinnedFilters = Set<PinnedFilter>()
     private let store: ShortcutStore
+    private let settings: PanelSettingsStore
     private let clipboardWriter: (String) -> Bool
     private var titleObservation: AnyCancellable?
 
-    init(store: ShortcutStore, clipboardWriter: @escaping (String) -> Bool = SystemClipboardWriter.write) {
+    init(store: ShortcutStore, settings: PanelSettingsStore? = nil, clipboardWriter: @escaping (String) -> Bool = SystemClipboardWriter.write) {
         self.store = store
+        self.settings = settings ?? PanelSettingsStore(defaults: nil)
         self.clipboardWriter = clipboardWriter
         super.init()
         // Titles follow renames of Apps and Sheets.
@@ -40,7 +42,7 @@ final class PinnedFilterWindowManager: NSObject, ObservableObject, NSWindowDeleg
             existing.makeKeyAndOrderFront(nil)
             return .focused
         }
-        let model = PinnedFilterModel(filter: filter, store: store, clipboardWriter: clipboardWriter)
+        let model = PinnedFilterModel(filter: filter, store: store, settings: settings, clipboardWriter: clipboardWriter)
         let panel = PinnedFilterPanel(
             contentRect: NSRect(x: 0, y: 0, width: 420, height: 480),
             styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false

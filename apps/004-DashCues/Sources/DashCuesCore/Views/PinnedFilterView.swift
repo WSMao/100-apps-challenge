@@ -1,32 +1,91 @@
 import AppKit
 import SwiftUI
 
-/// Content of a pinned filter window: read-only, live results of the remembered filter.
+/// Content of a pinned filter window: read-only and live. Keyword pins list hierarchical results; App / Sheet pins
+/// show the Sheet with the menu panel's adaptive layout. Both follow the panel's /sort and /view settings.
 struct PinnedFilterView: View {
     @ObservedObject var store: ShortcutStore
     @ObservedObject var model: PinnedFilterModel
     @State private var toast: String?
 
     var body: some View {
-        PanelSearchResultsList(results: model.results, cursor: model.cursor, listFocused: true)
-            .frame(minWidth: 320, minHeight: 240)
-            .accessibilityIdentifier("pinned.filter-window")
-            .onChange(of: model.copyFeedback) { message in
-                if let message {
-                    toast = message
-                    model.clearCopyFeedback()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2) { toast = nil }
+        Group {
+            if model.showsResults {
+                PanelSearchResultsList(
+                    results: model.results, cursor: model.cursor, listFocused: true,
+                    display: model.settings.settings,
+                    onClick: { id, field in model.clickResult(itemID: id, field: field) }
+                )
+            } else {
+                sheetContent
+            }
+        }
+        .frame(minWidth: 320, minHeight: 240)
+        .accessibilityIdentifier("pinned.filter-window")
+        .onChange(of: model.copyFeedback) { message in
+            if let message {
+                toast = message
+                model.clearCopyFeedback()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2) { toast = nil }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(toast)
+                    .accessibilityIdentifier("key-value.copy-feedback")
+                    .padding(10)
+                    .background(.regularMaterial, in: Capsule())
+                    .padding()
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var sheetContent: some View {
+        if let application = model.application, let sheet = model.displayedSheet {
+            VStack(spacing: 0) {
+                if !model.tabSheets.isEmpty {
+                    tabs(selectedID: sheet.id)
+                    Divider()
+                }
+                PanelSheetContentView(
+                    application: application,
+                    sheet: sheet,
+                    settings: model.settings.settings.viewSettings,
+                    display: model.settings.settings,
+                    content: model.content,
+                    isFocused: true,
+                    onClick: { index, field in model.clickContentCell(index: index, field: field) }
+                )
+                .id(sheet.id)
+            }
+        } else {
+            Text("找不到內容").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func tabs(selectedID: String) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(model.tabSheets) { sheet in
+                    let isSelected = sheet.id == selectedID
+                    Button { model.browseSheet(sheet.id) } label: {
+                        Label(sheet.name, systemImage: sheet.kind == .shortcuts ? "keyboard" : "list.bullet.rectangle")
+                            .font(.callout.weight(isSelected ? .medium : .regular))
+                            .lineLimit(1)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .background(isSelected ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor) : .clear,
+                                        in: RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("pinned.sheet-tab.\(sheet.id)")
                 }
             }
-            .overlay(alignment: .bottom) {
-                if let toast {
-                    Text(toast)
-                        .accessibilityIdentifier("key-value.copy-feedback")
-                        .padding(10)
-                        .background(.regularMaterial, in: Capsule())
-                        .padding()
-                }
-            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
     }
 }
 

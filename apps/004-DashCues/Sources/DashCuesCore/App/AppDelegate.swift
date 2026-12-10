@@ -46,7 +46,11 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     && environment["DASHCUES_UI_TEST_CLIPBOARD_FAILURE"] == "1"
                     ? { _ in false }
                     : SystemClipboardWriter.write
-            let pinnedFilterManager = PinnedFilterWindowManager(store: store, clipboardWriter: clipboardWriter)
+            // One settings store for the panel and the pinned windows, so /sort and /view apply to both.
+            let panelSettings = MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) }
+            let pinnedFilterManager = MainActor.assumeIsolated {
+                PinnedFilterWindowManager(store: store, settings: panelSettings, clipboardWriter: clipboardWriter)
+            }
             self.store = store
             self.pinnedFilterManager = pinnedFilterManager
             self.contentNavigation = contentNavigation
@@ -55,7 +59,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 store: store,
                 pinnedFilterManager: pinnedFilterManager,
                 clipboardWriter: clipboardWriter,
-                panelSettings: MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) },
+                panelSettings: panelSettings,
                 onOpenDashboard: { [weak self] in self?.openDashboard() },
                 onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) },
                 onJumpToEntry: { [weak self] item in self?.openDashboard(showing: item) }
