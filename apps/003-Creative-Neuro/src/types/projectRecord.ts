@@ -1,12 +1,26 @@
 /**
- * The one normalization for project data (#130), used both when a project is loaded from storage
+ * A project as stored (one record per project) and the one normalization for project data (#130), used both when a project is loaded from storage
  * (`validateAndSanitizeProjectRecord`) and when it is put into the store directly (`setProject`,
- * e.g. Import). Lenient: missing fields get defaults. Never modifies its input.
+ * e.g. Import). Lenient: missing fields get defaults. Never modifies its input. Domain-level, so the
+ * storage layer and the store both depend on it rather than on each other (#177).
  */
 
-import type { Board, NeuroEdge, NeuroNode, Page } from '../types/index.ts';
-import { normalizeProjectLocation } from '../types/index.ts';
-import type { ProjectRecord } from './slices/types.ts';
+import type { Board, NeuroEdge, NeuroNode, Page, Project, ProjectLocation } from './index.ts';
+import { normalizeProjectLocation } from './index.ts';
+
+/** What can be edited about a project besides its content: its name and description (#173, #175). */
+export interface ProjectDetails {
+  name?: string;
+  description?: string;
+}
+
+export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
+  boards: Record<string, Board>;
+  pages: Record<string, Page>;
+  nodes: Record<string, NeuroNode>;
+  edges: Record<string, NeuroEdge>;
+  location?: ProjectLocation;
+}
 
 const isDictionary = (value: unknown): value is Record<string, unknown> =>
   Boolean(value) && typeof value === 'object' && !Array.isArray(value);

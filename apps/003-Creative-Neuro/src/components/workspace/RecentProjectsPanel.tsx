@@ -14,8 +14,9 @@ import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { recentRow, savedPathOf, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { ProjectRow } from './ProjectRow.tsx';
+import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
-import { confirmAndDeleteDraft, rowMenuItems, saveRowDetails } from './rowActions.ts';
+import { deleteDraftItem, detailsSaver, rowMenuItems } from './rowActions.ts';
 
 interface RecentProjectsPanelProps {
   isDark: boolean;
@@ -71,46 +72,40 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
           No recent projects yet. Projects you open or create appear here.
         </p>
       )}
-      <ul
-        role="listbox"
-        aria-labelledby="recent-projects-title"
-        className={`divide-y rounded-2xl border overflow-hidden ${rows.length === 0 ? 'hidden' : ''} ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}
-      >
-        {rows.map((row) => {
-          const projectId = row.projectId!;
-          const testId = `recent-item-${projectId}`;
-          const isDraft = row.location === 'draft';
-          const ensureProjectId = async () => projectId;
-          const saveDetails = async (details: { name?: string; description?: string }) => {
-            const saved = await saveRowDetails(ensureProjectId, details);
-            refreshAll();
-            return saved;
-          };
-          return (
-            <ProjectRow
-              key={row.key}
-              row={row}
-              isDark={isDark}
-              testId={testId}
-              onOpen={(newTab) => void open(projectId, newTab)}
-              resolvePath={row.location === 'file' ? resolvePathOf(projectId) : undefined}
-              warning={missing.has(projectId) ? 'File not found (moved or deleted?)' : undefined}
-              menuItems={rowMenuItems({
-                row,
-                testId,
-                open: (newTab) => void open(projectId, newTab),
-                ensureProjectId,
-                refreshAll,
-                remove: isDraft
-                  ? { label: 'Delete', run: () => confirmAndDeleteDraft(projectId, row.name, currentProjectId) }
-                  : { label: 'Remove from Recent', run: () => removeRecentProject(db, projectId) },
-              })}
-              onSaveName={isDraft ? (name) => saveDetails({ name }) : undefined}
-              onSaveDescription={(description) => saveDetails({ description })}
-            />
-          );
-        })}
-      </ul>
+      {rows.length > 0 && (
+        <ProjectRowList isDark={isDark} labelledBy="recent-projects-title">
+          {rows.map((row) => {
+            const projectId = row.projectId!;
+            const testId = `recent-item-${projectId}`;
+            const isDraft = row.location === 'draft';
+            const ensureProjectId = async () => projectId;
+            const saveDetails = detailsSaver(ensureProjectId, refreshAll);
+            return (
+              <ProjectRow
+                key={row.key}
+                row={row}
+                isDark={isDark}
+                testId={testId}
+                onOpen={(newTab) => void open(projectId, newTab)}
+                resolvePath={row.location === 'file' ? resolvePathOf(projectId) : undefined}
+                warning={missing.has(projectId) ? 'File not found (moved or deleted?)' : undefined}
+                menuItems={rowMenuItems({
+                  row,
+                  testId,
+                  open: (newTab) => void open(projectId, newTab),
+                  ensureProjectId,
+                  refreshAll,
+                  remove: isDraft
+                    ? deleteDraftItem(projectId, row.name, currentProjectId)
+                    : { label: 'Remove from Recent', run: () => removeRecentProject(db, projectId) },
+                })}
+                onSaveName={isDraft ? (name) => saveDetails({ name }) : undefined}
+                onSaveDescription={(description) => saveDetails({ description })}
+              />
+            );
+          })}
+        </ProjectRowList>
+      )}
     </section>
   );
 };

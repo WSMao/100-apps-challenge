@@ -10,8 +10,9 @@ import { listDrafts } from '../../workspace/drafts.ts';
 import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { draftRow, openedAtOf, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { ProjectRow } from './ProjectRow.tsx';
+import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
-import { confirmAndDeleteDraft, rowMenuItems, saveRowDetails } from './rowActions.ts';
+import { deleteDraftItem, detailsSaver, rowMenuItems } from './rowActions.ts';
 
 interface DraftsPanelProps {
   isDark: boolean;
@@ -51,16 +52,13 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
           No drafts. Every project is saved as a file.
         </p>
       ) : (
-        <ul
-          role="listbox"
-          aria-labelledby="drafts-panel-title"
-          className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}
-        >
+        <ProjectRowList isDark={isDark} labelledBy="drafts-panel-title">
           {rows.map((row) => {
             const projectId = row.projectId!;
             const testId = `draft-item-${projectId}`;
             const ensureProjectId = async () => projectId;
             const open = (newTab: boolean) => onOpen(projectId, newTab);
+            const saveDetails = detailsSaver(ensureProjectId, refreshAll);
             return (
               <ProjectRow
                 key={row.key}
@@ -74,22 +72,14 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
                   open,
                   ensureProjectId,
                   refreshAll,
-                  remove: { label: 'Delete', run: () => confirmAndDeleteDraft(projectId, row.name, currentProjectId) },
+                  remove: deleteDraftItem(projectId, row.name, currentProjectId),
                 })}
-                onSaveName={async (name) => {
-                  const saved = await saveRowDetails(ensureProjectId, { name });
-                  refreshAll();
-                  return saved;
-                }}
-                onSaveDescription={async (description) => {
-                  const saved = await saveRowDetails(ensureProjectId, { description });
-                  refreshAll();
-                  return saved;
-                }}
+                onSaveName={(name) => saveDetails({ name })}
+                onSaveDescription={(description) => saveDetails({ description })}
               />
             );
           })}
-        </ul>
+        </ProjectRowList>
       )}
     </section>
   );

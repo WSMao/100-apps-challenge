@@ -5,6 +5,7 @@
 
 import {
   flushAutoSave,
+  projectWriteTables,
   getAsset,
   repositoryFor,
   saveAsset,
@@ -33,27 +34,30 @@ export async function duplicateProject(
   const assetIds = new Set<string>();
   for (const node of Object.values(nodes)) collectAssetIdsFromNode(node, assetIds);
 
-  const remap = new Map<string, string>();
-  for (const assetId of assetIds) {
-    const asset = await getAsset(assetId, database);
-    if (!asset) continue;
-    const copiedId = newId('asset');
-    await saveAsset({ ...asset, id: copiedId, projectId: copyId, createdAt: Date.now() }, database);
-    remap.set(assetId, copiedId);
-  }
-  for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
+  // One transaction: a failure part-way leaves no copied images without their project (#177).
+  return database.transaction('rw', [database.assets, ...projectWriteTables(database)], async () => {
+    const remap = new Map<string, string>();
+    for (const assetId of assetIds) {
+      const asset = await getAsset(assetId, database);
+      if (!asset) continue;
+      const copiedId = newId('asset');
+      await saveAsset({ ...asset, id: copiedId, projectId: copyId, createdAt: Date.now() }, database);
+      remap.set(assetId, copiedId);
+    }
+    for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
 
-  const now = Date.now();
-  const copy: ProjectRecord = {
-    ...source,
-    id: copyId,
-    name: `${source.name} copy`,
-    pages: Object.fromEntries(Object.entries(source.pages).map(([id, page]) => [id, { ...page, projectId: copyId }])),
-    nodes,
-    location: { kind: 'draft' },
-    createdAt: now,
-    updatedAt: now,
-  };
-  await repo.save(copy);
-  return copyId;
+    const now = Date.now();
+    const copy: ProjectRecord = {
+      ...source,
+      id: copyId,
+      name: `${source.name} copy`,
+      pages: Object.fromEntries(Object.entries(source.pages).map(([id, page]) => [id, { ...page, projectId: copyId }])),
+      nodes,
+      location: { kind: 'draft' },
+      createdAt: now,
+      updatedAt: now,
+    };
+    await repo.save(copy);
+    return copyId;
+  });
 }

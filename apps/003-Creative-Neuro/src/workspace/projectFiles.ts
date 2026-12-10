@@ -12,9 +12,10 @@
  */
 
 import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
+import { observableValue } from '../utils/observableValue.ts';
 import { notify } from './notify.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
-import type { ProjectRecord } from '../store/slices/types.ts';
+import type { ProjectDetails, ProjectRecord } from '../types/projectRecord.ts';
 import {
   flushAutoSave,
   repositoryFor,
@@ -98,7 +99,7 @@ export interface ProjectFiles {
    * Changes a project's description or a draft's name, open here or not; a file project is written
    * back to its file. False when the project is gone or a file project would be renamed (#173, #175).
    */
-  updateDetails(projectId: string, details: { name?: string; description?: string }): Promise<boolean>;
+  updateDetails(projectId: string, details: ProjectDetails): Promise<boolean>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
   reconnect(): Promise<boolean>;
   /** Writes a pending automatic save now (page hidden, before unload). */
@@ -164,15 +165,11 @@ export function createProjectFiles(
   }: { debounceMs?: number; startIn?: () => Promise<DirectoryHandleLike | undefined> } = {}
 ): ProjectFiles {
   const repo = repositoryFor(database);
-  const listeners = new Set<() => void>();
-  let status: ProjectFileStatus = { kind: 'idle' };
+  const status = observableValue<ProjectFileStatus>({ kind: 'idle' });
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: StoreState | null = null;
 
-  const setStatus = (next: ProjectFileStatus) => {
-    status = next;
-    listeners.forEach((listener) => listener());
-  };
+  const setStatus = status.set;
 
   const cancelPending = () => {
     if (timer) clearTimeout(timer);
@@ -309,7 +306,7 @@ export function createProjectFiles(
 
   const updateDetails = async (
     projectId: string,
-    details: { name?: string; description?: string }
+    details: ProjectDetails
   ): Promise<boolean> => {
     if (store.getState().project.id === projectId && ownsProject()) {
       // A file project is named after its file (#173).
@@ -493,11 +490,8 @@ export function createProjectFiles(
       return handle ? writeFile(state, handle, { askPermission: true }) : false;
     },
     flushPending: writePendingNow,
-    getStatus: () => status,
-    subscribe(listener) {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
+    getStatus: status.get,
+    subscribe: status.subscribe,
     dispose() {
       cancelPending();
       unsubscribe();

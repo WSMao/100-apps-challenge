@@ -1,10 +1,10 @@
 /**
- * "Save before leaving?" for a draft this tab edited (#137): save (⌘S flow), don't save (it stays a
+ * "Save before leaving?" for a draft with content (#137, #171): save (⌘S flow), don't save (it stays a
  * draft), or cancel.
  */
 
 import React from 'react';
-import { useLeaveQuestion } from '../../workspace/leaveDraft.ts';
+import { useLeaveQuestion } from '../../workspace/leaveDraftQuestion.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 
 export const LeaveDraftDialog: React.FC = () => {

@@ -87,13 +87,8 @@ export interface FocusedNestedDiagramTarget {
   nodeId: string;
 }
 
-export interface ProjectRecord extends Omit<Project, 'boards' | 'pages'> {
-  boards: Record<string, Board>;
-  pages: Record<string, Page>;
-  nodes: Record<string, NeuroNode>;
-  edges: Record<string, NeuroEdge>;
-  location?: ProjectLocation;
-}
+export type { ProjectRecord } from '../../types/projectRecord.ts';
+import type { ProjectDetails, ProjectRecord } from '../../types/projectRecord.ts';
 
 export interface ProjectState {
   // --- Persistent Graph State (Tracked by Zundo) ---
@@ -413,7 +408,7 @@ export interface ProjectActions {
   switchProject: (projectId: string) => Promise<boolean>;
   setProjectLocation: (location: ProjectLocation) => void;
   /** Renames the project or changes its description. Not an undoable edit (#173, #175). */
-  setProjectDetails: (details: { name?: string; description?: string }) => void;
+  setProjectDetails: (details: ProjectDetails) => void;
   /** Deletes a stored project; refuses (false) the project open in this tab. */
   deleteProject: (projectId: string) => Promise<boolean>;
   refreshAvailableProjects: () => Promise<void>;

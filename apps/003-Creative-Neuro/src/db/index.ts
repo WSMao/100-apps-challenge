@@ -14,7 +14,7 @@
 import Dexie, { type Table } from 'dexie';
 import { requestPersistentStorageOnce } from './persistentStorage.ts';
 import { reportSaveOutcome } from './storageHealth.ts';
-import { isRepairableProjectRecord, normalizeProjectRecord } from '../store/projectNormalization.ts';
+import { isRepairableProjectRecord, normalizeProjectRecord } from '../types/projectRecord.ts';
 import type {
   ProjectSummary,
 } from '../types/index.ts';
@@ -31,8 +31,8 @@ import {
 
 // `location` is absent on records saved before #134 and is read as a draft (not indexed, so no
 // schema bump). The single declaration lives with the store types.
-export type { ProjectRecord } from '../store/slices/types.ts';
-import type { ProjectRecord } from '../store/slices/types.ts';
+export type { ProjectRecord } from '../types/projectRecord.ts';
+import type { ProjectRecord } from '../types/projectRecord.ts';
 
 export interface SettingRecord {
   key: string;

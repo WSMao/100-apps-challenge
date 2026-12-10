@@ -40,14 +40,15 @@ export async function startDraftExpiry(database: CreativeNeuroDB, startedAt: num
   await database.settings.put({ key: EXPIRY_STARTED_KEY, value: startedAt });
 }
 
-async function lastOpenAt(database: CreativeNeuroDB, projectId: string): Promise<number> {
+/** The last time a tab was seen with this project open (recorded on open, every 10 min, on close); 0 if never. */
+async function lastSeenOpen(database: CreativeNeuroDB, projectId: string): Promise<number> {
   const stored = (await database.settings.get(lastOpenKey(projectId)))?.value;
   return typeof stored === 'number' ? stored : 0;
 }
 
-/** When a tab last had this project open (any project, not only drafts); null when never seen. */
-export async function lastOpenedAt(database: CreativeNeuroDB, projectId: string): Promise<number | null> {
-  return (await lastOpenAt(database, projectId)) || null;
+/** `lastSeenOpen` for any project (not only drafts); null when never seen. */
+export async function lastSeenOpenAt(database: CreativeNeuroDB, projectId: string): Promise<number | null> {
+  return (await lastSeenOpen(database, projectId)) || null;
 }
 
 /** Drafts: open ones first, then soonest to expire. */
@@ -61,8 +62,7 @@ export async function listDrafts(
   );
   const drafts = await Promise.all(
     summaries.map(async (summary): Promise<DraftSummary> => {
-      const openedAt = await lastOpenAt(database, summary.id);
-      const since = Math.max(summary.updatedAt, openedAt, startedAt);
+      const since = Math.max(summary.updatedAt, await lastSeenOpen(database, summary.id), startedAt);
       const expiresAt = since + DRAFT_RETENTION_DAYS * DAY_MS;
       return {
         ...summary,

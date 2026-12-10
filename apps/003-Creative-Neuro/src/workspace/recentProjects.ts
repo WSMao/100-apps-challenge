@@ -43,8 +43,8 @@ export async function recordRecentProject(
   ]);
 }
 
-/** When this project was last opened, if it is among the recent 10. */
-export async function recentOpenedAt(database: CreativeNeuroDB, projectId: string): Promise<number | null> {
+/** When this project was opened, as recorded by Recent; null when it is not among the recent 10. */
+export async function openedAtInRecent(database: CreativeNeuroDB, projectId: string): Promise<number | null> {
   return (await readEntries(database)).find((entry) => entry.projectId === projectId)?.openedAt ?? null;
 }
 

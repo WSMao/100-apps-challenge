@@ -15,7 +15,7 @@ import type {
 } from '../../types/index.ts';
 import { normalizeProjectLocation } from '../../types/index.ts';
 import { createSeedProject } from '../seedData.ts';
-import { normalizeProjectRecord } from '../projectNormalization.ts';
+import { normalizeProjectRecord, type ProjectDetails } from '../../types/projectRecord.ts';
 import type { StoreSet, StoreGet, ProjectRecord } from './types.ts';
 
 const initialSeed = createSeedProject();
@@ -165,7 +165,7 @@ export const createProjectStorageSlice = (
     });
   },
 
-  setProjectDetails: ({ name, description }: { name?: string; description?: string }) => {
+  setProjectDetails: ({ name, description }: ProjectDetails) => {
     const temporalApi = getTemporal?.();
     const wasTracking = temporalApi?.isTracking ?? false;
     if (wasTracking) temporalApi!.pause();
