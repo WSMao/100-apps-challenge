@@ -36,6 +36,8 @@ final class MenuPanelModel: ObservableObject {
     let onOpenDashboard: () -> Void
     /// `/window`: open the main window at an App (and Sheet) — never carries keywords.
     let onOpenWindow: (String?, String?) -> Void
+    /// ⌘Enter / jump button on a search result: show that entry in the main window.
+    let onJumpToEntry: (PanelResultItem) -> Void
     /// `/pin` and ⌘P: pin the current chips as a floating window.
     let onPin: (PinnedFilter) -> Void
 
@@ -45,6 +47,7 @@ final class MenuPanelModel: ObservableObject {
         onOpenDashboard: @escaping () -> Void = {},
         onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
         onPin: @escaping (PinnedFilter) -> Void = { _ in },
+        onJumpToEntry: @escaping (PanelResultItem) -> Void = { _ in },
         clipboardWriter: @escaping (String) -> Bool = SystemClipboardWriter.write,
         onClose: @escaping () -> Void
     ) {
@@ -56,6 +59,7 @@ final class MenuPanelModel: ObservableObject {
         self.onOpenDashboard = onOpenDashboard
         self.onOpenWindow = onOpenWindow
         self.onPin = onPin
+        self.onJumpToEntry = onJumpToEntry
         self.clipboard = FieldClipboard(write: clipboardWriter)
         self.onClose = onClose
         settingsObservation = Publishers.Merge(
@@ -142,12 +146,55 @@ final class MenuPanelModel: ObservableObject {
 
     func close() { onClose() }
 
-    /// ⌘C: copies the focused field of the focused result.
+    /// Items of the displayed Sheet in display order (the browse content grid).
+    var contentItems: [PanelContentItem] {
+        guard let application = chipApplication, let sheet = displayedSheet else { return [] }
+        return PanelContentItems.items(application: application, sheet: sheet, display: settings.settings)
+    }
+
+    /// ⌘C: copies the focused field of the focused search result, or of the selected cell of a confirmed Sheet.
     func copyFocusedField() -> Bool {
-        guard isSearching, filter.focus == .list,
-              let field = resultCursor.focusedField(in: searchResults.items) else { return false }
+        guard filter.focus == .list else { return false }
+        let field = isSearching
+            ? resultCursor.focusedField(in: searchResults.items)
+            : (contentActive ? content.focusedField(in: contentItems) : nil)
+        guard let field else { return false }
         if let message = clipboard.copy(field) { copyFeedback = message }
         return true
+    }
+
+    /// Mouse click on a content cell. While only browsing tabs this confirms the Sheet first.
+    func clickContentCell(index: Int, field: Int?) {
+        guard !isSearching, let sheetID = displayedSheet?.id else { return }
+        if filter.sheetID == nil { confirmSheet(sheetID) }
+        if filter.focus != .list {
+            content.clearSelection()
+            filter.focusList()
+        }
+        content.click(index: index, field: field)
+    }
+
+    /// Mouse click on a search-result row (and optionally one of its fields).
+    func clickResult(itemID: String, field: Int?) {
+        guard isSearching else { return }
+        let alreadySelected = filter.focus == .list && resultCursor.itemID == itemID
+        filter.focusList()
+        resultCursor.click(itemID: itemID, field: field, alreadySelected: alreadySelected, in: searchResults.items)
+    }
+
+    /// ⌘Enter: opens the main window at the focused search result's App, Sheet and entry, then closes the panel.
+    @discardableResult
+    func jumpToFocusedResult() -> Bool {
+        guard isSearching, filter.focus == .list, !overlay.isOpen,
+              let id = resultCursor.itemID, let item = searchResults.items.first(where: { $0.id == id }) else { return false }
+        jump(to: item)
+        return true
+    }
+
+    /// Jump button on a result row.
+    func jump(to item: PanelResultItem) {
+        onClose()
+        onJumpToEntry(item)
     }
 
     func clearCopyFeedback() { copyFeedback = nil }
@@ -192,13 +239,17 @@ final class MenuPanelModel: ObservableObject {
 
     private func moveContent(_ direction: PanelGridDirection) -> Bool {
         guard contentActive, filter.focus == .list else { return false }
-        _ = content.move(direction)
+        if direction == .left || direction == .right {
+            content.moveHorizontally(direction)
+        } else {
+            _ = content.move(direction)
+        }
         return true
     }
 
     private func toggleContentValue() -> Bool {
         guard contentActive, filter.focus == .list else { return false }
-        if displayedSheet?.kind == .keyValue, !content.layout.showValueColumn { content.toggleExpanded() }
+        content.toggleExpanded()
         return true
     }
 

@@ -13,25 +13,11 @@ struct PanelSheetContentView: View {
     /// Show the selection highlight (keyboard focus is in the content area).
     let isFocused: Bool
 
-    private struct Item: Identifiable {
-        let id: String
-        let title: String
-        let keys: [String]
-        let value: String
-        let tags: [String]
-    }
+    /// Mouse click on cell `index`; `field` is the clicked field (0 = Key / 標題, 1 = Value / 按鍵) or nil for the cell background.
+    var onClick: ((Int, Int?) -> Void)?
 
-    private var items: [Item] {
-        switch sheet {
-        case .shortcuts(let shortcutSheet):
-            return PanelOrdering.arrange(shortcutSheet.shortcuts, tags: \.tags, library: application.tags, settings: display).map {
-                Item(id: $0.id, title: $0.title, keys: $0.keys, value: "", tags: $0.tags)
-            }
-        case .keyValue(let cheatsheet):
-            return PanelOrdering.arrange(cheatsheet.entries, tags: \.tags, library: application.tags, settings: display).map {
-                Item(id: $0.id, title: $0.key, keys: [], value: $0.value, tags: $0.tags)
-            }
-        }
+    private var items: [PanelContentItem] {
+        PanelContentItems.items(application: application, sheet: sheet, display: display)
     }
 
     var body: some View {
@@ -72,7 +58,7 @@ struct PanelSheetContentView: View {
         .accessibilityIdentifier("panel.tag-column")
     }
 
-    private func configure(items: [Item], layout: PanelContentLayout) {
+    private func configure(items: [PanelContentItem], layout: PanelContentLayout) {
         content.configure(sheetID: sheet.id, itemCount: items.count, layout: layout)
     }
 
@@ -84,13 +70,13 @@ struct PanelSheetContentView: View {
 
     // MARK: Shortcut Sheets
 
-    private func shortcutColumns(_ items: [Item], layout: PanelContentLayout) -> some View {
+    private func shortcutColumns(_ items: [PanelContentItem], layout: PanelContentLayout) -> some View {
         let grid = PanelGrid(itemCount: items.count, columns: layout.columns)
         return HStack(alignment: .top, spacing: 12) {
             ForEach(0..<grid.usedColumns, id: \.self) { column in
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(grid.items(inColumn: column), id: \.self) { index in
-                        shortcutCell(items[index], selected: isSelected(index))
+                        shortcutCell(items[index], index: index, selected: isSelected(index))
                             .id(items[index].id)
                     }
                 }
@@ -104,52 +90,99 @@ struct PanelSheetContentView: View {
         .accessibilityIdentifier("panel.shortcut-columns")
     }
 
-    private func shortcutCell(_ item: Item, selected: Bool) -> some View {
-        HStack(spacing: 8) {
-            Text(item.title).font(bodyFont).lineLimit(1)
-            Spacer(minLength: 4)
-            if display.showTagColumn, !item.tags.isEmpty { tagChips(item.tags) }
-            HStack(spacing: 3) {
-                ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
-                    Text(key)
-                        .font(.system(size: display.textSize.captionSize, weight: .medium, design: .rounded))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+    private func fieldBackground(_ index: Int, cellSelected: Bool, field: Int) -> some View {
+        RoundedRectangle(cornerRadius: 4)
+            .fill(cellSelected && content.fieldIndex == field ? Color.accentColor.opacity(0.25) : .clear)
+    }
+
+    private func shortcutCell(_ item: PanelContentItem, index: Int, selected: Bool) -> some View {
+        let expanded = content.expandedIndex == index
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text(item.title).font(bodyFont).lineLimit(1)
+                    .padding(.horizontal, 2)
+                    .background(fieldBackground(index, cellSelected: selected, field: 0))
+                    .contentShape(Rectangle())
+                    .onTapGesture { onClick?(index, 0) }
+                Spacer(minLength: 4)
+                if display.showTagColumn, !item.tags.isEmpty { tagChips(item.tags) }
+                HStack(spacing: 3) {
+                    ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
+                        Text(key)
+                            .font(.system(size: display.textSize.captionSize, weight: .medium, design: .rounded))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                    }
                 }
+                .padding(2)
+                .background(fieldBackground(index, cellSelected: selected, field: 1))
+                .contentShape(Rectangle())
+                .onTapGesture { onClick?(index, 1) }
+            }
+            if expanded {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(item.title)　\(item.keys.joined(separator: " "))").font(bodyFont.weight(.medium))
+                    if !item.notes.isEmpty { Text(item.notes).foregroundStyle(.secondary) }
+                    if !item.tags.isEmpty { tagChips(item.tags) }
+                }
+                .textSelection(.enabled)
+                .padding(8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .accessibilityIdentifier("panel.shortcut-preview")
             }
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 5)
         .background(background(selected))
+        .contentShape(Rectangle())
+        .onTapGesture { onClick?(index, nil) }
         .accessibilityIdentifier("panel.shortcut.\(item.id)")
     }
 
     // MARK: Key-Value Sheets
 
-    private func keyValueRows(_ items: [Item], layout: PanelContentLayout) -> some View {
+    private func keyValueRows(_ items: [PanelContentItem], layout: PanelContentLayout) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let expanded = content.expandedIndex == index
+                let selected = isSelected(index)
                 VStack(alignment: .leading, spacing: 4) {
                     if layout.showValueColumn {
                         HStack(alignment: .top, spacing: 16) {
-                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(2)
+                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(expanded ? nil : 2)
+                                .padding(.horizontal, 2)
+                                .background(fieldBackground(index, cellSelected: selected, field: 0))
                                 .frame(width: 200, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onTapGesture { onClick?(index, 0) }
                             Text(item.value).font(bodyFont).foregroundStyle(.secondary)
-                                .lineLimit(2)
+                                .lineLimit(expanded ? nil : 2)
+                                .padding(.horizontal, 2)
+                                .background(fieldBackground(index, cellSelected: selected, field: 1))
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                                .onTapGesture { onClick?(index, 1) }
                             if display.showTagColumn { tagChips(item.tags) }
                         }
                     } else {
                         HStack(spacing: 8) {
                             Text(item.title).font(bodyFont.weight(.medium)).lineLimit(1)
+                                .padding(.horizontal, 2)
+                                .background(fieldBackground(index, cellSelected: selected, field: 0))
+                                .contentShape(Rectangle())
+                                .onTapGesture { onClick?(index, 0) }
                             Spacer(minLength: 4)
                             if display.showTagColumn { tagChips(item.tags) }
                         }
                         if expanded {
                             Text(item.value).font(bodyFont).foregroundStyle(.secondary)
                                 .textSelection(.enabled)
+                                .padding(.horizontal, 2)
+                                .background(fieldBackground(index, cellSelected: selected, field: 1))
+                                .contentShape(Rectangle())
+                                .onTapGesture { onClick?(index, 1) }
                                 .accessibilityIdentifier("panel.value-preview")
                         }
                     }
@@ -157,7 +190,9 @@ struct PanelSheetContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
-                .background(background(isSelected(index)))
+                .background(background(selected))
+                .contentShape(Rectangle())
+                .onTapGesture { onClick?(index, nil) }
                 .id(item.id)
                 .accessibilityIdentifier("panel.key-value.\(item.id)")
             }

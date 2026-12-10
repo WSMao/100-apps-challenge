@@ -6,6 +6,10 @@ struct PanelSearchResultsList: View {
     let cursor: PanelResultCursor
     let listFocused: Bool
     var display = PanelSettings()
+    /// Mouse click on a row: the row's id and the clicked field (nil = outside the fields).
+    var onClick: ((String, Int?) -> Void)?
+    /// Jump button of a row; nil hides the button.
+    var onJump: ((PanelResultItem) -> Void)?
 
     private var terms: [String] { display.highlightMatches ? results.terms : [] }
     private var bodyFont: Font { .system(size: display.textSize.bodySize) }
@@ -63,6 +67,8 @@ struct PanelSearchResultsList: View {
                         .padding(.horizontal, 4)
                         .background(isFocusedField ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 4))
                         .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { onClick?(item.id, index) }
                 }
                 if display.showTagColumn ? !item.tags.isEmpty : !item.matchedTags.isEmpty {
                     HStack(spacing: 4) {
@@ -74,6 +80,16 @@ struct PanelSearchResultsList: View {
                         }
                     }
                     .accessibilityIdentifier("panel.result-tags")
+                }
+                if let onJump {
+                    Button { onJump(item) } label: {
+                        Image(systemName: "arrow.up.forward.square")
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.secondary)
+                    .help("在主視窗中顯示 (⌘Enter)")
+                    .accessibilityLabel("在主視窗中顯示")
+                    .accessibilityIdentifier("panel.result-jump.\(item.itemID)")
                 }
             }
             if expanded {
@@ -93,6 +109,8 @@ struct PanelSearchResultsList: View {
         .padding(.horizontal, 8)
         .padding(.leading, 12)
         .background(focused ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .contentShape(Rectangle())
+        .onTapGesture { onClick?(item.id, nil) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("panel.result.\(item.itemID)")
     }

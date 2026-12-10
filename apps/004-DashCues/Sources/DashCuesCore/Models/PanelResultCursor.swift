@@ -39,6 +39,18 @@ struct PanelResultCursor: Equatable {
         fieldIndex = min(max(fieldIndex + delta, 0), items[current].fields.count - 1)
     }
 
+    /// Mouse click on a row (and optionally one of its fields). Clicking the already-selected row toggles its preview.
+    mutating func click(itemID: String, field: Int?, alreadySelected: Bool, in items: [PanelResultItem]) {
+        guard let item = items.first(where: { $0.id == itemID }) else { return }
+        if alreadySelected && self.itemID == itemID {
+            expanded.toggle()
+        } else {
+            select(itemID)
+            expanded = false
+        }
+        if let field { fieldIndex = min(max(field, 0), item.fields.count - 1) }
+    }
+
     mutating func toggleExpanded() { if itemID != nil { expanded.toggle() } }
     mutating func collapse() { expanded = false }
 

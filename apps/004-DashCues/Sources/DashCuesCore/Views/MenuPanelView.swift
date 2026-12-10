@@ -32,7 +32,9 @@ struct MenuPanelView: View {
                     PanelSearchResultsList(
                         results: model.searchResults, cursor: model.resultCursor,
                         listFocused: model.filter.focus == .list,
-                        display: model.settings.settings
+                        display: model.settings.settings,
+                        onClick: { id, field in model.clickResult(itemID: id, field: field) },
+                        onJump: { model.jump(to: $0) }
                     )
                 } else if let application = model.chipApplication {
                     applicationContent(application)
@@ -236,7 +238,8 @@ struct MenuPanelView: View {
                 settings: model.settings.settings.viewSettings,
                 display: model.settings.settings,
                 content: model.content,
-                isFocused: model.filter.focus == .list && model.filter.sheetID != nil
+                isFocused: model.filter.focus == .list && model.filter.sheetID != nil,
+                onClick: { index, field in model.clickContentCell(index: index, field: field) }
             )
             .id(sheet.id)
         }
