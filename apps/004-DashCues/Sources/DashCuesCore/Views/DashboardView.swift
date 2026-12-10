@@ -338,6 +338,7 @@ struct DashboardView: View {
                 configureTableNavCallbacks(nav)
             }
             followPendingJump()
+            followPendingShortcutJump()
             followPendingOpen()
             syncSidebarFocus(for: tableNav?.focusArea)
             if keyMonitor == nil {
@@ -442,6 +443,7 @@ struct DashboardView: View {
             }
         }
         .onChange(of: contentNavigation.pendingJump) { _ in followPendingJump() }
+        .onChange(of: contentNavigation.pendingShortcutJump) { _ in followPendingShortcutJump() }
         .onChange(of: contentNavigation.pendingOpen) { _ in followPendingOpen() }
         .confirmationDialog(
             "有未儲存的變更",
@@ -739,6 +741,18 @@ struct DashboardView: View {
         guard let jump = contentNavigation.pendingJump,
               store.application(id: jump.applicationID) != nil else { return }
         searchText = ""
+        selectedApplicationID = jump.applicationID
+    }
+
+    /// Shows the App of a pending shortcut jump (e.g. from the menu panel); the shortcut list scrolls to the row
+    /// and completes the request once it is on screen.
+    private func followPendingShortcutJump() {
+        guard let jump = contentNavigation.pendingShortcutJump,
+              store.application(id: jump.applicationID) != nil else { return }
+        searchText = ""
+        sheetSearchText = ""
+        sheetSearchState = .inactive
+        searchResultsFocused = false
         selectedApplicationID = jump.applicationID
     }
 

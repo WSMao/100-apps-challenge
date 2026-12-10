@@ -57,7 +57,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 clipboardWriter: clipboardWriter,
                 panelSettings: MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) },
                 onOpenDashboard: { [weak self] in self?.openDashboard() },
-                onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) }
+                onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) },
+                onJumpToEntry: { [weak self] item in self?.openDashboard(showing: item) }
             )
             if environment["DASHCUES_UI_TESTING"] != "1" {
                 let manager = try GlobalHotKeyManager { [weak self] in
@@ -79,6 +80,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             NSApp.terminate(nil)
         }
+    }
+
+    /// Opens the main window on a menu-panel search result: its App, Sheet and the entry / shortcut itself.
+    private func openDashboard(showing item: PanelResultItem) {
+        guard let store, let contentNavigation else { return }
+        guard contentNavigation.requestJump(to: item, store: store) else { return }
+        openDashboard()
     }
 
     private func openDashboard(applicationID: String? = nil, sheetID: String? = nil) {
@@ -168,6 +176,7 @@ private final class StatusBarController: NSObject {
     private let panelSettings: PanelSettingsStore
     private let onOpenDashboard: () -> Void
     private let onOpenDashboardAt: (String?, String?) -> Void
+    private let onJumpToEntry: (PanelResultItem) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
     private var popoverPanel: MenuPanel?
@@ -180,7 +189,8 @@ private final class StatusBarController: NSObject {
         clipboardWriter: @escaping (String) -> Bool,
         panelSettings: PanelSettingsStore,
         onOpenDashboard: @escaping () -> Void,
-        onOpenDashboardAt: @escaping (String?, String?) -> Void
+        onOpenDashboardAt: @escaping (String?, String?) -> Void,
+        onJumpToEntry: @escaping (PanelResultItem) -> Void
     ) {
         self.store = store
         self.pinnedFilterManager = pinnedFilterManager
@@ -188,6 +198,7 @@ private final class StatusBarController: NSObject {
         self.panelSettings = panelSettings
         self.onOpenDashboard = onOpenDashboard
         self.onOpenDashboardAt = onOpenDashboardAt
+        self.onJumpToEntry = onJumpToEntry
         super.init()
 
         if let button = statusItem.button {
@@ -277,6 +288,7 @@ private final class StatusBarController: NSObject {
                 },
                 onOpenWindow: { [weak self] appID, sheetID in self?.onOpenDashboardAt(appID, sheetID) },
                 onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
+                onJumpToEntry: { [weak self] item in self?.onJumpToEntry(item) },
                 clipboardWriter: clipboardWriter,
                 onClose: { [weak self] in self?.closePopover() }
             )

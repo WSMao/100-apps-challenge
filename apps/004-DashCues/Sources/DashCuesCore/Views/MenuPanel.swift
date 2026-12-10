@@ -28,6 +28,12 @@ final class MenuPanel: NSPanel {
         }
         if event.type == .keyDown,
            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           PanelKey.isEnter(event.keyCode),
+           MainActor.assumeIsolated({ model?.jumpToFocusedResult() }) == true {
+            return true
+        }
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
            event.charactersIgnoringModifiers == "p" {
             MainActor.assumeIsolated { _ = model?.pinCurrentFilter() }
             return true
