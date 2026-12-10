@@ -18,7 +18,12 @@ struct MenuPanelView: View {
                 .padding(12)
             Divider()
             Group {
-                if let application = model.chipApplication {
+                if model.isSearching {
+                    PanelSearchResultsList(
+                        results: model.searchResults, cursor: model.resultCursor,
+                        listFocused: model.filter.focus == .list
+                    )
+                } else if let application = model.chipApplication {
                     applicationContent(application)
                 } else {
                     applicationList
@@ -28,6 +33,13 @@ struct MenuPanelView: View {
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityIdentifier("dashcues.menu-panel")
+        .onAppear { model.clipboardWriter = clipboardWriter }
+        .onChange(of: model.copyFeedback) { message in
+            if let message {
+                successMessage = message
+                model.clearCopyFeedback()
+            }
+        }
         .alert("無法完成操作", isPresented: Binding(
             get: { errorMessage != nil },
             set: { if !$0 { errorMessage = nil } }

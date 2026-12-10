@@ -1,4 +1,5 @@
 import Combine
+import AppKit
 import Foundation
 
 /// Drives the status-bar menu panel: owns the pure `PanelFilterState` plus list/tab highlighting,
@@ -11,6 +12,12 @@ final class MenuPanelModel: ObservableObject {
     @Published private(set) var browsedSheetID: String?
     /// Selection and layout of the content area (grid navigation, Value expansion).
     let content = PanelContentNavigation()
+    @Published private(set) var resultCursor = PanelResultCursor()
+    @Published private(set) var copyFeedback: String?
+    var clipboardWriter: (String) -> Bool = { text in
+        NSPasteboard.general.clearContents()
+        return NSPasteboard.general.setString(text, forType: .string)
+    }
     /// Set by an embedded Key-Value search field that wants the keys for itself.
     var keyValueSearchFocused = false
 
@@ -35,6 +42,14 @@ final class MenuPanelModel: ObservableObject {
                 || app.bundleIdentifier.localizedCaseInsensitiveContains(text)
         }
         return (store.pinnedApplications + store.otherApplications).filter(matches)
+    }
+
+    /// True once a keyword chip is committed: the content area shows hierarchical results instead of browsing.
+    var isSearching: Bool { filter.chips.contains { if case .keyword = $0 { true } else { false } } }
+
+    var searchResults: PanelSearchResults {
+        guard isSearching else { return PanelSearchResults() }
+        return PanelResultGenerator.results(chips: filter.chips, applications: store.pinnedApplications + store.otherApplications)
     }
 
     var chipApplication: ShortcutApplication? { filter.appID.flatMap { store.application(id: $0) } }
@@ -81,6 +96,16 @@ final class MenuPanelModel: ObservableObject {
 
     func close() { onClose() }
 
+    /// ⌘C: copies the focused field of the focused result.
+    func copyFocusedField() -> Bool {
+        guard isSearching, filter.focus == .list,
+              let field = resultCursor.focusedField(in: searchResults.items) else { return false }
+        if clipboardWriter(field.text) { copyFeedback = "已複製 \(field.name)" }
+        return true
+    }
+
+    func clearCopyFeedback() { copyFeedback = nil }
+
     // MARK: Keyboard
 
     /// Returns true when the key was handled (and must not reach the text field).
@@ -88,12 +113,17 @@ final class MenuPanelModel: ObservableObject {
         if keyValueSearchFocused { return false }
         switch keyCode {
         case 53:
+            if resultCursor.expanded {
+                resultCursor.collapse()
+                return true
+            }
             if filter.escape() == .close { onClose() }
             return true
         case 51:
             guard filter.focus == .searchField, filter.pendingText.isEmpty, !filter.chips.isEmpty else { return false }
             filter.backspace()
             if filter.sheetID == nil { content.clearSelection() }
+            resultCursor.reset()
             highlightedAppID = visibleApplications.first?.id
             if filter.appID == nil { browsedSheetID = nil }
             return true
@@ -109,7 +139,7 @@ final class MenuPanelModel: ObservableObject {
     private var isBrowsingTabs: Bool { filter.appID != nil && filter.sheetID == nil }
 
     /// The content grid is navigable once a `[Sheet]` chip is confirmed.
-    private var contentActive: Bool { filter.sheetID != nil }
+    private var contentActive: Bool { filter.sheetID != nil && !isSearching }
 
     private func moveContent(_ direction: PanelGridDirection) -> Bool {
         guard contentActive, filter.focus == .list else { return false }
@@ -124,6 +154,7 @@ final class MenuPanelModel: ObservableObject {
     }
 
     private func moveDown() -> Bool {
+        if isSearching { return moveDownInResults() }
         if contentActive {
             if filter.focus == .searchField {
                 if content.enter() { filter.focusList() }
@@ -150,8 +181,27 @@ final class MenuPanelModel: ObservableObject {
         return true
     }
 
+    private func moveDownInResults() -> Bool {
+        let items = searchResults.items
+        if filter.focus == .searchField {
+            guard !items.isEmpty else { return true }
+            resultCursor.selectFirst(in: items)
+            filter.focusList()
+        } else {
+            resultCursor.moveDown(in: items)
+        }
+        return true
+    }
+
     private func moveUp() -> Bool {
         guard filter.focus == .list else { return false }
+        if isSearching {
+            if !resultCursor.moveUp(in: searchResults.items) {
+                resultCursor.reset()
+                filter.focusSearchField()
+            }
+            return true
+        }
         if contentActive, content.move(.up) { return true }
         if contentActive { content.clearSelection() }
         if filter.appID == nil {
@@ -166,6 +216,11 @@ final class MenuPanelModel: ObservableObject {
     }
 
     private func moveTab(by delta: Int) -> Bool {
+        if isSearching {
+            guard filter.focus == .list else { return false }
+            resultCursor.moveField(by: delta, in: searchResults.items)
+            return true
+        }
         guard filter.focus == .list, isBrowsingTabs, let sheets = chipApplication?.sheets, !sheets.isEmpty else { return false }
         let current = sheets.firstIndex { $0.id == browsedSheetID } ?? 0
         browsedSheetID = sheets[min(max(current + delta, 0), sheets.count - 1)].id
@@ -173,6 +228,17 @@ final class MenuPanelModel: ObservableObject {
     }
 
     private func confirm() -> Bool {
+        if filter.focus == .searchField {
+            guard !filter.pendingText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+            filter.commit()
+            resultCursor.reset()
+            highlightedAppID = nil
+            return true
+        }
+        if isSearching {
+            resultCursor.toggleExpanded()
+            return true
+        }
         guard filter.focus == .list else { return false }
         if filter.appID == nil {
             if let id = highlightedAppID { selectApp(id) }
