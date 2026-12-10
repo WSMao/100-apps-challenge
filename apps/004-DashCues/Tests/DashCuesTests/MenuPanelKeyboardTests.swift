@@ -109,7 +109,8 @@ final class MenuPanelKeyboardTests: XCTestCase {
     }
 
     @MainActor
-    func testTypingFiltersAppsAndEscClearsTextBeforeClosing() throws {
+    // Changed for ADR 0003 (revised) / issue #202: Esc in the search field only clears text and no longer closes the panel.
+    func testTypingFiltersAppsAndEscClearsTextWithoutClosing() throws {
         let f = try makeFixture()
         defer { f.teardown() }
         XCTAssertTrue(HostedWindow.waitUntil { f.panel.firstResponder is NSText })
@@ -122,7 +123,7 @@ final class MenuPanelKeyboardTests: XCTestCase {
         XCTAssertEqual(f.model.filter.pendingText, "")
         XCTAssertEqual(f.closed.count, 0, "Esc with pending text only clears it.")
         send(f, keyCode: esc)
-        XCTAssertEqual(f.closed.count, 1)
+        XCTAssertEqual(f.closed.count, 0, "Esc in the empty search field no longer closes the panel (ADR 0003).")
     }
 
     @MainActor

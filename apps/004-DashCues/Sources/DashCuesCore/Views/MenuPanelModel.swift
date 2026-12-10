@@ -14,6 +14,10 @@ final class MenuPanelModel: ObservableObject {
     let content = PanelContentNavigation()
     @Published private(set) var resultCursor = PanelResultCursor()
     @Published private(set) var copyFeedback: String?
+    /// Focus is inside the content grid although no `[Sheet]` chip was confirmed (Down from a Sheet tab).
+    @Published private(set) var contentEntered = false
+    private var escapeDetector: DoubleEscapeDetector
+    private let now: () -> TimeInterval
     /// Visible refusal when `/pin` or ⌘P is used without any chip.
     @Published var pinHint: String?
     private let clipboard: FieldClipboard
@@ -49,6 +53,8 @@ final class MenuPanelModel: ObservableObject {
         onPin: @escaping (PinnedFilter) -> Void = { _ in },
         onJumpToEntry: @escaping (PanelResultItem) -> Void = { _ in },
         clipboardWriter: @escaping (String) -> Bool = SystemClipboardWriter.write,
+        doubleEscapeWindow: TimeInterval = DoubleEscapeDetector.defaultWindow,
+        now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
         onClose: @escaping () -> Void
     ) {
         self.store = store
@@ -62,6 +68,8 @@ final class MenuPanelModel: ObservableObject {
         self.onJumpToEntry = onJumpToEntry
         self.clipboard = FieldClipboard(write: clipboardWriter)
         self.onClose = onClose
+        self.escapeDetector = DoubleEscapeDetector(window: doubleEscapeWindow)
+        self.now = now
         settingsObservation = Publishers.Merge(
             settings.objectWillChange.map { _ in () }, overlay.objectWillChange.map { _ in () }
         ).sink { [weak self] in self?.objectWillChange.send() }
@@ -80,13 +88,14 @@ final class MenuPanelModel: ObservableObject {
         return (store.pinnedApplications + store.otherApplications).filter(matches)
     }
 
-    /// True once a keyword chip is committed: the content area shows hierarchical results instead of browsing.
-    var isSearching: Bool { filter.chips.contains { if case .keyword = $0 { true } else { false } } }
+    /// True while a keyword chip is committed or text is being typed: the content area shows hierarchical
+    /// results (live) instead of browsing.
+    var isSearching: Bool { !isAppsPickerActive && filter.isSearching }
 
     var searchResults: PanelSearchResults {
         guard isSearching else { return PanelSearchResults() }
         let applications = store.pinnedApplications + store.otherApplications
-        let results = PanelResultGenerator.results(chips: filter.chips, applications: applications)
+        let results = PanelResultGenerator.results(chips: filter.searchChips, applications: applications)
         return PanelOrdering.arrange(
             results, libraries: Dictionary(applications.map { ($0.id, $0.tags) }, uniquingKeysWith: { first, _ in first }),
             settings: settings.settings
@@ -117,6 +126,8 @@ final class MenuPanelModel: ObservableObject {
         pinHint = nil
         filter.setPendingText(text)
         content.clearSelection()
+        contentEntered = false
+        resultCursor.reset()
         highlightedAppID = visibleApplications.first?.id
         textChangedForCommands()
     }
@@ -132,6 +143,7 @@ final class MenuPanelModel: ObservableObject {
     func selectApp(_ id: String) {
         guard let application = store.application(id: id) else { return }
         isAppsPickerActive = false
+        contentEntered = false
         filter.selectApp(id)
         browsedSheetID = application.sheets.first?.id
         highlightedAppID = nil
@@ -140,11 +152,58 @@ final class MenuPanelModel: ObservableObject {
     func browseSheet(_ id: String) { browsedSheetID = id }
 
     func confirmSheet(_ id: String) {
+        contentEntered = false
         browsedSheetID = id
         filter.selectSheet(id)
     }
 
     func close() { onClose() }
+
+    /// ⌘F: moves the cursor to the search field from any focus area (chips and typed text are kept).
+    @discardableResult
+    func focusSearchFieldFromShortcut() -> Bool {
+        guard !overlay.isOpen else { return false }
+        resultCursor.reset()
+        content.clearSelection()
+        contentEntered = false
+        filter.focusSearchField()
+        return true
+    }
+
+    /// Double Esc: back to the initial screen (App list, empty field, no chips).
+    func resetToInitialScreen() {
+        filter.reset()
+        content.clearSelection()
+        resultCursor.reset()
+        contentEntered = false
+        browsedSheetID = nil
+        highlightedAppID = nil
+        isAppsPickerActive = false
+        pinHint = nil
+        commandHighlight = 0
+    }
+
+    /// Single Esc: one layer back (preview, item, Sheet tab, search field); in the field it only clears text.
+    private func stepBack() {
+        if resultCursor.expanded { return resultCursor.collapse() }
+        if contentActive, filter.focus == .list, content.expandedIndex != nil { return content.collapse() }
+        if filter.focus == .searchField {
+            if !filter.pendingText.isEmpty { setPendingText("") }
+            return
+        }
+        if isSearching {
+            resultCursor.reset()
+        } else if contentActive {
+            content.clearSelection()
+            if filter.sheetID != nil {
+                filter.leaveSheet()
+                return
+            }
+            contentEntered = false
+            return
+        }
+        filter.focusSearchField()
+    }
 
     /// Items of the displayed Sheet in display order (the browse content grid).
     var contentItems: [PanelContentItem] {
@@ -167,6 +226,7 @@ final class MenuPanelModel: ObservableObject {
     func clickContentCell(index: Int, field: Int?) {
         guard !isSearching, let sheetID = displayedSheet?.id else { return }
         if filter.sheetID == nil { confirmSheet(sheetID) }
+        contentEntered = false
         if filter.focus != .list {
             content.clearSelection()
             filter.focusList()
@@ -206,19 +266,20 @@ final class MenuPanelModel: ObservableObject {
     func handle(keyCode: UInt16) -> Bool {
         if keyValueSearchFocused { return false }
         if overlay.isOpen { return overlay.handle(keyCode: keyCode) }
+        if keyCode == PanelKey.escape, escapeDetector.register(at: now()) {
+            resetToInitialScreen()
+            return true
+        }
         if handleCommandKey(keyCode) == .handled { return true }
         switch keyCode {
         case PanelKey.escape:
-            if resultCursor.expanded {
-                resultCursor.collapse()
-                return true
-            }
-            if filter.escape() == .close { onClose() }
+            stepBack()
             return true
         case PanelKey.delete:
             guard filter.focus == .searchField, filter.pendingText.isEmpty, !filter.chips.isEmpty else { return false }
             filter.backspace()
             if filter.sheetID == nil { content.clearSelection() }
+            contentEntered = false
             resultCursor.reset()
             highlightedAppID = visibleApplications.first?.id
             if filter.appID == nil { browsedSheetID = nil }
@@ -235,7 +296,11 @@ final class MenuPanelModel: ObservableObject {
     private var isBrowsingTabs: Bool { filter.appID != nil && filter.sheetID == nil }
 
     /// The content grid is navigable once a `[Sheet]` chip is confirmed.
-    private var contentActive: Bool { filter.sheetID != nil && !isSearching }
+    /// Also true while the content was entered from a Sheet tab with Down (no chip).
+    private var contentActive: Bool { (filter.sheetID != nil || contentEntered) && !isSearching }
+
+    /// Keyboard focus is on a content item (highlight it).
+    var isContentFocused: Bool { contentActive && filter.focus == .list }
 
     private func moveContent(_ direction: PanelGridDirection) -> Bool {
         guard contentActive, filter.focus == .list else { return false }
@@ -273,6 +338,10 @@ final class MenuPanelModel: ObservableObject {
             }
             return true
         }
+        if isBrowsingTabs {
+            if content.enter() { contentEntered = true }
+            return true
+        }
         guard filter.appID == nil else { return true }
         let ids = visibleApplications.map(\.id)
         if let current = highlightedAppID.flatMap({ ids.firstIndex(of: $0) }), current + 1 < ids.count {
@@ -303,7 +372,13 @@ final class MenuPanelModel: ObservableObject {
             return true
         }
         if contentActive, content.move(.up) { return true }
-        if contentActive { content.clearSelection() }
+        if contentActive {
+            content.clearSelection()
+            if filter.sheetID == nil {
+                contentEntered = false
+                return true
+            }
+        }
         if filter.appID == nil {
             let ids = visibleApplications.map(\.id)
             if let current = highlightedAppID.flatMap({ ids.firstIndex(of: $0) }), current > 0 {

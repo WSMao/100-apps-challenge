@@ -66,19 +66,69 @@ final class PanelFilterStateTests: XCTestCase {
         XCTAssertEqual(state.chips, [])
     }
 
-    func testEscapeClearsPendingTextOtherwiseCloses() {
+    // Changed for ADR 0003 (revised) / issue #202: Esc in the search field no longer closes the panel.
+    func testEscapeClearsPendingTextAndNeverCloses() {
         var state = PanelFilterState()
         state.selectApp("a1")
         state.setPendingText("abc")
-        XCTAssertEqual(state.escape(), .none)
+        XCTAssertEqual(state.escape(), .clearedText)
         XCTAssertEqual(state.pendingText, "")
         XCTAssertEqual(state.chips, [.app("a1")], "Esc with text must not touch chips.")
-        XCTAssertEqual(state.escape(), .close)
+        XCTAssertEqual(state.escape(), .none, "Already in the field with nothing to clear: cannot go back further.")
     }
 
-    func testEscapeOnEmptyStateCloses() {
+    // Changed for ADR 0003 (revised) / issue #202: the initial screen's Esc does nothing instead of closing.
+    func testEscapeOnEmptyStateDoesNothing() {
         var state = PanelFilterState()
-        XCTAssertEqual(state.escape(), .close)
+        XCTAssertEqual(state.escape(), .none)
+        XCTAssertEqual(state, PanelFilterState())
+    }
+
+    func testLeaveSheetDropsOnlyTheSheetChip() {
+        var state = PanelFilterState()
+        state.selectApp("a1")
+        state.selectSheet("s1")
+        state.focusList()
+        state.leaveSheet()
+        XCTAssertEqual(state.chips, [.app("a1")])
+        XCTAssertEqual(state.focus, .list, "Stepping back from an item lands on the Sheet tabs.")
+    }
+
+    func testResetReturnsToInitialScreen() {
+        var state = PanelFilterState()
+        state.selectApp("a1")
+        state.selectSheet("s1")
+        state.commit()
+        state.setPendingText("x")
+        state.focusList()
+        state.reset()
+        XCTAssertEqual(state, PanelFilterState())
+    }
+
+    func testPendingTextIsALiveKeywordWithoutBecomingAChip() {
+        var state = PanelFilterState()
+        XCTAssertFalse(state.isSearching)
+        state.setPendingText("  wt ")
+        XCTAssertTrue(state.isSearching)
+        XCTAssertEqual(state.searchChips, [.keyword("wt")])
+        XCTAssertEqual(state.chips, [], "Live text is not committed.")
+        state.setPendingText("   ")
+        XCTAssertFalse(state.isSearching, "Blank text is not a query.")
+        state.setPendingText("")
+        XCTAssertFalse(state.isSearching, "Clearing the input returns to the App list.")
+    }
+
+    func testLiveTextKeepsExistingChipScopeAndSlashIsNotAQuery() {
+        var state = PanelFilterState()
+        state.selectApp("a1")
+        state.setPendingText("wt")
+        XCTAssertEqual(state.searchChips, [.app("a1"), .keyword("wt")])
+        state.commit()
+        state.setPendingText("more")
+        XCTAssertEqual(state.searchChips, [.app("a1"), .keyword("wt"), .keyword("more")])
+        state.setPendingText("/pin")
+        XCTAssertEqual(state.searchChips, [.app("a1"), .keyword("wt")])
+        XCTAssertTrue(state.isSearching, "The committed keyword chip still searches.")
     }
 
     func testFocusMovesBetweenSearchFieldAndList() {

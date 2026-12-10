@@ -197,7 +197,7 @@ struct MenuPanelView: View {
 
     private func sheetTabs(for application: ShortcutApplication) -> some View {
         let selectedID = model.displayedSheet?.id
-        let tabsFocused = model.filter.focus == .list && model.filter.sheetID == nil
+        let tabsFocused = model.filter.focus == .list && model.filter.sheetID == nil && !model.contentEntered
         let sheets = model.filter.sheetID == nil
             ? application.sheets
             : application.sheets.filter { $0.id == selectedID }
@@ -238,7 +238,7 @@ struct MenuPanelView: View {
                 settings: model.settings.settings.viewSettings,
                 display: model.settings.settings,
                 content: model.content,
-                isFocused: model.filter.focus == .list && model.filter.sheetID != nil,
+                isFocused: model.isContentFocused,
                 onClick: { index, field in model.clickContentCell(index: index, field: field) }
             )
             .id(sheet.id)

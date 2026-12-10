@@ -78,6 +78,8 @@ final class PanelContentNavigation: ObservableObject {
         return true
     }
 
+    func collapse() { expandedIndex = nil }
+
     /// Enter on a cell: expand / collapse its preview (full Value, or a shortcut's notes, tags and keys).
     func toggleExpanded() {
         guard let selected = selectedIndex else { return }

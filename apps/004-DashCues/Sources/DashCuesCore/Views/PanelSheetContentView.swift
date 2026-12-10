@@ -99,7 +99,7 @@ struct PanelSheetContentView: View {
         let expanded = content.expandedIndex == index
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text(item.title).font(bodyFont).lineLimit(1)
+                Text(item.title).font(bodyFont).lineLimit(PanelTruncation.lineLimit(base: 1, focused: selected, expanded: expanded))
                     .padding(.horizontal, 2)
                     .background(fieldBackground(index, cellSelected: selected, field: 0))
                     .contentShape(Rectangle())
@@ -151,14 +151,14 @@ struct PanelSheetContentView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if layout.showValueColumn {
                         HStack(alignment: .top, spacing: 16) {
-                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(expanded ? nil : 2)
+                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(PanelTruncation.lineLimit(base: 2, focused: selected, expanded: expanded))
                                 .padding(.horizontal, 2)
                                 .background(fieldBackground(index, cellSelected: selected, field: 0))
                                 .frame(width: 200, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { onClick?(index, 0) }
                             Text(item.value).font(bodyFont).foregroundStyle(.secondary)
-                                .lineLimit(expanded ? nil : 2)
+                                .lineLimit(PanelTruncation.lineLimit(base: 2, focused: selected, expanded: expanded))
                                 .padding(.horizontal, 2)
                                 .background(fieldBackground(index, cellSelected: selected, field: 1))
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -168,7 +168,7 @@ struct PanelSheetContentView: View {
                         }
                     } else {
                         HStack(spacing: 8) {
-                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(1)
+                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(PanelTruncation.lineLimit(base: 1, focused: selected, expanded: expanded))
                                 .padding(.horizontal, 2)
                                 .background(fieldBackground(index, cellSelected: selected, field: 0))
                                 .contentShape(Rectangle())

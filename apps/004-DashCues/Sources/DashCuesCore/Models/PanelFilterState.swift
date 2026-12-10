@@ -16,8 +16,30 @@ enum PanelFocusArea: Equatable {
 }
 
 enum PanelEscapeOutcome: Equatable {
+    /// Nothing to clear: the caller steps back through the layers (item, Sheet tab, search field) instead.
     case none
-    case close
+    case clearedText
+}
+
+/// Detects two Esc presses in quick succession (ADR 0003). The time source is passed in by the caller.
+struct DoubleEscapeDetector {
+    /// Maximum gap between two presses for them to count as a double press.
+    static let defaultWindow: TimeInterval = 0.3
+
+    let window: TimeInterval
+    private var lastPress: TimeInterval?
+
+    init(window: TimeInterval = DoubleEscapeDetector.defaultWindow) { self.window = window }
+
+    /// Registers a press at `time`; true when it completes a double press (which then starts over).
+    mutating func register(at time: TimeInterval) -> Bool {
+        if let lastPress, time - lastPress <= window {
+            self.lastPress = nil
+            return true
+        }
+        lastPress = time
+        return false
+    }
 }
 
 /// View-independent state of the menu panel's search box: chips, uncommitted text and focus area.
@@ -34,6 +56,16 @@ struct PanelFilterState: Equatable {
     var sheetID: String? {
         for case .sheet(let id) in chips { return id }
         return nil
+    }
+
+    /// True when the typed text (not a slash command) or a committed keyword chip is a search query.
+    var isSearching: Bool { !searchChips.filter { if case .keyword = $0 { true } else { false } }.isEmpty }
+
+    /// The chips results are generated from: the committed chips plus the live typed text as a trailing keyword.
+    var searchChips: [FilterChip] {
+        let text = pendingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, !text.hasPrefix("/") else { return chips }
+        return chips + [.keyword(text)]
     }
 
     mutating func setPendingText(_ text: String) {
@@ -72,13 +104,20 @@ struct PanelFilterState: Equatable {
         }
     }
 
+    /// Esc in the search field: clears the pending text; with none it can go no further back.
     mutating func escape() -> PanelEscapeOutcome {
-        guard pendingText.isEmpty else {
-            pendingText = ""
-            return .none
-        }
-        return .close
+        guard !pendingText.isEmpty else { return .none }
+        pendingText = ""
+        return .clearedText
     }
+
+    /// Esc on an item: back to the Sheet tabs (drops the `[Sheet]` chip, focus stays in the list).
+    mutating func leaveSheet() {
+        chips.removeAll { if case .sheet = $0 { true } else { false } }
+    }
+
+    /// Double Esc: back to the initial screen.
+    mutating func reset() { self = PanelFilterState() }
 
     mutating func focusList() { focus = .list }
     mutating func focusSearchField() { focus = .searchField }

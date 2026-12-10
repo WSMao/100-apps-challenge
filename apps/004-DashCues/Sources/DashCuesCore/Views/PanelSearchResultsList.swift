@@ -63,7 +63,7 @@ struct PanelSearchResultsList: View {
                     let isFocusedField = focused && cursor.fieldIndex == index
                     Text(SearchHighlight.attributed(field.text, terms: terms))
                         .font(index == 0 ? bodyFont.weight(.medium) : bodyFont)
-                        .lineLimit(expanded ? nil : 1)
+                        .lineLimit(PanelTruncation.lineLimit(base: 1, focused: focused, expanded: expanded))
                         .padding(.horizontal, 4)
                         .background(isFocusedField ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 4))
                         .frame(maxWidth: .infinity, alignment: .leading)

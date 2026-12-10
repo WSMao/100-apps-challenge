@@ -34,3 +34,10 @@ enum PanelContentItems {
         }
     }
 }
+
+/// Auto-expansion of truncated content (#204): the focused item shows its full text, others keep their line limit.
+enum PanelTruncation {
+    static func lineLimit(base: Int, focused: Bool, expanded: Bool) -> Int? {
+        focused || expanded ? nil : base
+    }
+}

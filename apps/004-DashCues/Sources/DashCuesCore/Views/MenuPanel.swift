@@ -46,6 +46,12 @@ final class MenuPanel: NSPanel {
         }
         if event.type == .keyDown,
            event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers == "f",
+           MainActor.assumeIsolated({ model?.focusSearchFieldFromShortcut() }) == true {
+            return true
+        }
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
            event.charactersIgnoringModifiers == "p" {
             MainActor.assumeIsolated { _ = model?.pinCurrentFilter() }
             return true
