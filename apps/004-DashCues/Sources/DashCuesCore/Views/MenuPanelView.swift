@@ -17,6 +17,15 @@ struct MenuPanelView: View {
             searchBar
                 .padding(12)
             Divider()
+            if let hint = model.pinHint {
+                Text(hint)
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    .padding(8)
+                    .frame(maxWidth: .infinity)
+                    .background(Color.orange.opacity(0.12))
+                    .accessibilityIdentifier("panel.pin-hint")
+            }
             Group {
                 if model.isCommandMode {
                     SlashCommandListView(model: model)
@@ -38,6 +47,12 @@ struct MenuPanelView: View {
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityIdentifier("dashcues.menu-panel")
         .onAppear { model.clipboardWriter = clipboardWriter }
+        .onChange(of: model.pinHint) { hint in
+            guard let hint else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                if model.pinHint == hint { model.clearPinHint() }
+            }
+        }
         .onChange(of: model.copyFeedback) { message in
             if let message {
                 successMessage = message

@@ -6,6 +6,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: ShortcutStore?
     private var statusBarController: StatusBarController?
     private var pinnedWindowManager: PinnedMapWindowManager?
+    private var pinnedFilterManager: PinnedFilterWindowManager?
     private var hotKeyManager: GlobalHotKeyManager?
     private var dashboardWindowController: DashboardWindowController?
     private var contentNavigation: SharedContentNavigation?
@@ -50,14 +51,17 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 contentNavigation: contentNavigation,
                 clipboardWriter: clipboardWriter
             )
+            let pinnedFilterManager = PinnedFilterWindowManager(store: store, clipboardWriter: clipboardWriter)
             self.store = store
             self.pinnedWindowManager = pinnedWindowManager
+            self.pinnedFilterManager = pinnedFilterManager
             self.contentNavigation = contentNavigation
             self.clipboardWriter = clipboardWriter
             statusBarController = StatusBarController(
                 store: store,
                 contentNavigation: contentNavigation,
                 pinnedWindowManager: pinnedWindowManager,
+                pinnedFilterManager: pinnedFilterManager,
                 clipboardWriter: clipboardWriter,
                 onOpenDashboard: { [weak self] in self?.openDashboard() },
                 onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) }
@@ -168,6 +172,7 @@ private final class StatusBarController: NSObject {
     private let store: ShortcutStore
     private let contentNavigation: SharedContentNavigation
     private let pinnedWindowManager: PinnedMapWindowManager
+    private let pinnedFilterManager: PinnedFilterWindowManager
     private let clipboardWriter: (String) -> Bool
     private let onOpenDashboard: () -> Void
     private let onOpenDashboardAt: (String?, String?) -> Void
@@ -181,6 +186,7 @@ private final class StatusBarController: NSObject {
         store: ShortcutStore,
         contentNavigation: SharedContentNavigation,
         pinnedWindowManager: PinnedMapWindowManager,
+        pinnedFilterManager: PinnedFilterWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
         onOpenDashboard: @escaping () -> Void,
         onOpenDashboardAt: @escaping (String?, String?) -> Void
@@ -188,6 +194,7 @@ private final class StatusBarController: NSObject {
         self.store = store
         self.contentNavigation = contentNavigation
         self.pinnedWindowManager = pinnedWindowManager
+        self.pinnedFilterManager = pinnedFilterManager
         self.clipboardWriter = clipboardWriter
         self.onOpenDashboard = onOpenDashboard
         self.onOpenDashboardAt = onOpenDashboardAt
@@ -278,6 +285,7 @@ private final class StatusBarController: NSObject {
                     self?.onOpenDashboard()
                 },
                 onOpenWindow: { [weak self] appID, sheetID in self?.onOpenDashboardAt(appID, sheetID) },
+                onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
                 onClose: { [weak self] in self?.closePopover() }
             )
             return MenuPanel.make(

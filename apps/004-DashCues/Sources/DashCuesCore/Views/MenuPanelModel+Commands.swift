@@ -34,9 +34,24 @@ extension MenuPanelModel {
             setPendingText("")
             isAppsPickerActive = true
             pickerHighlightID = pickerApplications.first?.id
-        case .sort, .view, .pin:
+        case .pin:
+            pinCurrentFilter()
+        case .sort, .view:
             break
         }
+    }
+
+    /// `/pin` and ⌘P: closes the panel and pins the chips; with no chips nothing is created and a hint shows.
+    @discardableResult
+    func pinCurrentFilter() -> Bool {
+        guard let pinned = PinnedFilter(chips: filter.chips) else {
+            setPendingText("")
+            pinHint = "請先選擇 App 或加入篩選,再釘選"
+            return false
+        }
+        onClose()
+        onPin(pinned)
+        return true
     }
 
     func textChangedForCommands() {
