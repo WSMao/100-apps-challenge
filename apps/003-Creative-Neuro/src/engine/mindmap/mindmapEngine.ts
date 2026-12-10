@@ -10,6 +10,7 @@
  * - Mermaid `mindmap` syntax serialization & parsing
  */
 
+import { defaultLabels } from '../defaultLabels.ts';
 import type {
   MindMapDirection,
   NeuroEdge,
@@ -680,7 +681,8 @@ export function createMindMapDiagramPayload(
   position: { x: number; y: number },
   _isDark = false
 ) {
-  const defaultCode = 'mindmap\n  root((Central Topic))\n    Main Idea 1\n    Main Idea 2';
+  const names = defaultLabels();
+  const defaultCode = `mindmap\n  root((${names.centralTopic}))\n    ${names.mainIdea(1)}\n    ${names.mainIdea(2)}`;
   const parsed = parseMindMapMermaid(defaultCode);
   const laidOut = calculateMindMapLayout(parsed.nodes, parsed.edges, {
     rootId: parsed.rootId || undefined,
@@ -694,8 +696,8 @@ export function createMindMapDiagramPayload(
     height: 240,
     locked: false,
     data: {
-      label: 'Untitled',
-      title: 'Untitled',
+      label: names.untitled,
+      title: names.untitled,
       locked: false,
       diagramKind: 'mindmap' as const,
       mindMapDirection: 'radial' as MindMapDirection,

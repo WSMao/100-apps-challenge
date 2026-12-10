@@ -1316,7 +1316,7 @@ function renderGraphSvgBody(
                 iw,
                 ih,
                 `${clipId}-${escapeXml(inNode.id)}`,
-                inNode.data.title || inNode.data.label || 'Nested MindMap',
+                inNode.data.title || inNode.data.label || messages().defaults.nestedMindMap,
                 inNode.data.backgroundColor,
                 inNode.data.borderColor
               );
@@ -1335,7 +1335,7 @@ function renderGraphSvgBody(
             if (inNode.type === 'diagram') {
               const cardFill = ibg === 'none' ? '#ffffff' : ibg;
               const cardStroke = ibdr === 'none' ? '#cbd5e1' : ibdr;
-              return `<g><rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="10" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1.5"/><text x="${inNode.position.x + 12}" y="${inNode.position.y + 20}" font-size="11" font-weight="600" fill="#4f46e5">${escapeXml(inNode.data.title || inNode.data.label || 'Nested Diagram')}</text><text x="${inNode.position.x + iw / 2}" y="${inNode.position.y + ih / 2 + 6}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(inNode.data.diagramKind || 'mermaid')}</text></g>`;
+              return `<g><rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="10" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1.5"/><text x="${inNode.position.x + 12}" y="${inNode.position.y + 20}" font-size="11" font-weight="600" fill="#4f46e5">${escapeXml(inNode.data.title || inNode.data.label || messages().defaults.nestedDiagram)}</text><text x="${inNode.position.x + iw / 2}" y="${inNode.position.y + ih / 2 + 6}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(inNode.data.diagramKind || 'mermaid')}</text></g>`;
             }
             if (inNode.type === 'text') {
               const bgBox = ibg !== 'none' || ibdr !== 'none'

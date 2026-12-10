@@ -353,7 +353,7 @@ function executePageSpawnPlan(plan: SpawnPlan): string {
  * Spawns a child node from the target/selected node in `lastDirection` (defaulting to 'right').
  * Plan geometry is shared with the Diagram scope (`planChildSpawn`).
  */
-export function spawnChildNode(sourceNodeId?: string, label: string = 'Child Node'): string | null {
+export function spawnChildNode(sourceNodeId?: string, label: string = messages().defaults.childNode): string | null {
   const state = useProjectStore.getState();
   const targetNode = state.nodes[sourceNodeId || state.selectedNodeIds[0]];
   if (!targetNode) return null;
@@ -363,7 +363,7 @@ export function spawnChildNode(sourceNodeId?: string, label: string = 'Child Nod
 /**
  * Spawns a sibling node (shares the parent Connector); a root node spawns a Main Topic child.
  */
-export function spawnSiblingNode(sourceNodeId?: string, label: string = 'Sibling Node'): string | null {
+export function spawnSiblingNode(sourceNodeId?: string, label: string = messages().defaults.siblingNode): string | null {
   const state = useProjectStore.getState();
   const targetNode = state.nodes[sourceNodeId || state.selectedNodeIds[0]];
   if (!targetNode) return null;

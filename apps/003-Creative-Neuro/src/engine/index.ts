@@ -343,6 +343,13 @@ export {
 } from './interaction/nodeDefaults.ts';
 
 export {
+  ENGLISH_DEFAULT_LABELS,
+  defaultLabels,
+  provideDefaultLabels,
+  type DefaultLabels,
+} from './defaultLabels.ts';
+
+export {
   findDirectionalNeighbor,
   normalizeMarqueeRect,
   selectInMarquee,

@@ -50,7 +50,7 @@ import {
   ResizeHandles,
   type ResizeDirection,
 } from '../canvas/nodes/ResizeHandles.tsx';
-import { messages, useMessages } from '../../i18n/index.ts';
+import { messages, mindMapThemeName, useMessages } from '../../i18n/index.ts';
 
 export const MINDMAP_SHAPE_OPTIONS: { shape: ShapeType; label: string }[] = [
   { shape: 'rounded', get label() { return messages().mindmap.rounded; } },
@@ -1286,7 +1286,7 @@ export const MindMapThemeMenu: React.FC<{
               className="w-2.5 h-2.5 rounded-full"
               style={{ backgroundColor: preset.theme.level1.backgroundColor }}
             />
-            <span>{preset.name}</span>
+            <span>{mindMapThemeName(m, preset.id, preset.name)}</span>
           </button>
         ))}
       </div>

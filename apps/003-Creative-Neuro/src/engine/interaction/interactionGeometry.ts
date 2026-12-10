@@ -6,6 +6,7 @@
  * on Page and in a Diagram scope.
  */
 
+import { defaultLabels } from '../defaultLabels.ts';
 import type {
   EdgeRoutingType,
   NeuroEdge,
@@ -182,7 +183,7 @@ function baseNode(
 export function planChildSpawn(
   target: NeuroNode,
   ctx: SpawnContext,
-  label = 'Child Node'
+  label = defaultLabels().childNode
 ): SpawnPlan {
   const direction = ctx.lastDirection || 'right';
   const position = findCollisionFreePosition(target, direction, ctx.nodes);
@@ -204,12 +205,12 @@ export function planChildSpawn(
 export function planSiblingSpawn(
   target: NeuroNode,
   ctx: SpawnContext,
-  label = 'Sibling Node'
+  label = defaultLabels().siblingNode
 ): SpawnPlan {
   const parentEdge = ctx.edges.find((e) => e.target === target.id);
   const parent = parentEdge ? ctx.nodes.find((n) => n.id === parentEdge.source) : undefined;
   if (!parent || !parentEdge) {
-    return planChildSpawn(target, ctx, 'Main Topic');
+    return planChildSpawn(target, ctx, defaultLabels().mainTopic);
   }
 
   let branchDir: PlacementDirection = ctx.lastDirection || 'right';
