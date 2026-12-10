@@ -132,10 +132,10 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
           <div className="flex items-center gap-2 cursor-pointer" onDoubleClick={openOnDoubleClick} data-testid={`${testId}-name-line`}>
             {name}
           </div>
-          <Detail label="專案描述" value={row.description} testId={`${testId}-description`} />
+          <Detail label="Description" value={row.description} testId={`${testId}-description`} />
           <Detail label="Last Opened" value={formatRowDate(row.openedAt)} testId={`${testId}-opened`} />
           <Detail label="Last Modified" value={formatRowDate(row.modifiedAt)} testId={`${testId}-modified`} />
-          <Detail label="存檔路徑" value={path} testId={`${testId}-path`} breakAll />
+          <Detail label="Saved To" value={path} testId={`${testId}-path`} breakAll />
         </div>
       ) : (
         <div className="flex-1 min-w-0 flex items-start justify-between gap-3 py-0.5">
