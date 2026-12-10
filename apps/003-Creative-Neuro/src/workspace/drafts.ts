@@ -17,6 +17,8 @@ export interface DraftSummary extends ProjectSummary {
   expiresAt: number;
   /** Whole days left, rounded up; 0 once expired. */
   daysLeft: number;
+  /** When a tab last had it open; null when never recorded. */
+  openedAt: number | null;
 }
 
 type IsOpen = (projectId: string) => Promise<boolean>;
@@ -45,6 +47,11 @@ async function lastOpenAt(database: CreativeNeuroDB, projectId: string): Promise
   return typeof stored === 'number' ? stored : 0;
 }
 
+/** When a tab last had this project open (any project, not only drafts); null when never seen. */
+export async function lastOpenedAt(database: CreativeNeuroDB, projectId: string): Promise<number | null> {
+  return (await lastOpenAt(database, projectId)) || null;
+}
+
 /** Drafts: open ones first, then soonest to expire. */
 export async function listDrafts(
   database: CreativeNeuroDB,
@@ -56,13 +63,15 @@ export async function listDrafts(
   );
   const drafts = await Promise.all(
     summaries.map(async (summary): Promise<DraftSummary> => {
-      const since = Math.max(summary.updatedAt, await lastOpenAt(database, summary.id), startedAt);
+      const openedAt = await lastOpenAt(database, summary.id);
+      const since = Math.max(summary.updatedAt, openedAt, startedAt);
       const expiresAt = since + DRAFT_RETENTION_DAYS * DAY_MS;
       return {
         ...summary,
         open: await isOpen(summary.id),
         expiresAt,
         daysLeft: Math.max(0, Math.ceil((expiresAt - now) / DAY_MS)),
+        openedAt: openedAt || null,
       };
     })
   );

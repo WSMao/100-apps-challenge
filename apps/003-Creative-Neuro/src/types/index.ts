@@ -249,6 +249,8 @@ export interface ProjectSummary {
   name: string;
   updatedAt: number;
   pageCount: number;
+  /** Empty when the project has none; missing only in summaries written before #174. */
+  description?: string;
   locationKind?: ProjectLocation['kind'];
   /** For file projects: the file's name. */
   fileName?: string;

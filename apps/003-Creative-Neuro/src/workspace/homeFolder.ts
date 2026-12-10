@@ -11,6 +11,8 @@ import { lazySingleton } from './lazySingleton.ts';
 export interface DirectoryHandleLike {
   readonly name: string;
   values(): AsyncIterable<{ kind: string; name: string }>;
+  /** The path of a file inside this folder, or null when it is elsewhere. */
+  resolve?(handle: unknown): Promise<string[] | null>;
   queryPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState | string>;
   requestPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState | string>;
 }

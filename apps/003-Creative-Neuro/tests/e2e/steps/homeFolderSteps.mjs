@@ -35,7 +35,8 @@ async function pressMod(send, key) {
 
 const click = (testId) => `(document.querySelector('[data-testid="${testId}"]')?.click(), true)`;
 const closeWorkspace = `(document.querySelector('[data-testid="workspace-projects-modal"]')?.parentElement.click(), true)`;
-const homeFiles = `[...document.querySelectorAll('[data-testid^="home-file-"]')].map((el) => el.dataset.testid.slice('home-file-'.length))`;
+const homeFiles = `[...document.querySelectorAll('li[data-testid^="home-file-"]')].map((el) => el.dataset.testid.slice('home-file-'.length))`;
+const dblclick = (testId) => `(document.querySelector('[data-testid="${testId}"]').dispatchEvent(new MouseEvent('dblclick', { bubbles: true })), true)`;
 
 /** Writes a valid project file into the Home folder, built from the current project. */
 const writeProject = (fileName, id, name) => `(async () => {
@@ -97,12 +98,12 @@ export async function runStep67HomeFolder(pageSend) {
   console.log('  ✓ Files added or deleted outside the app are reflected');
 
   // Opening a Home file.
-  await evaluate(pageSend, click('home-file-beta.neuro.json'));
+  await evaluate(pageSend, dblclick('home-file-beta.neuro.json'));
   await sleep(200);
   await evaluate(pageSend, click('leave-draft-discard'));
   await waitFor(pageSend, `${STORE}.getState().project.id === 'proj-e2e-home-beta'`, 'the Home file to open');
   assert((await evaluate(pageSend, `${STORE}.getState().projectLocation.fileName`)) === 'beta.neuro.json', 'Opened from its file');
-  console.log('  ✓ Clicking a Home file opens it');
+  console.log('  ✓ Double-clicking a Home file opens it');
 
   // ⌘S on a new draft starts the save picker in Home.
   await evaluate(pageSend, `(${STORE}.getState().createProject('E2E saved into Home'), true)`);

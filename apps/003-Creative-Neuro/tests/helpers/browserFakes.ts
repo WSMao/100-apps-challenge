@@ -114,6 +114,11 @@ export class FakeFileHandle {
     this.permission = this.grantOnRequest;
     return this.permission;
   }
+
+  /** Same file on disk: handles survive IndexedDB by reference in the in-memory fallback. */
+  async isSameEntry(other: unknown) {
+    return other === this;
+  }
 }
 
 /** A folder on the user's disk behind a File System Access directory handle. */
@@ -128,6 +133,18 @@ export class FakeDirectoryHandle {
   add(child: FakeFileHandle | FakeDirectoryHandle) {
     this.children.set(child.name, child);
     return child;
+  }
+
+  /** The path of `handle` inside this folder, or null when it is elsewhere. */
+  async resolve(handle: unknown): Promise<string[] | null> {
+    for (const child of this.children.values()) {
+      if (child === handle) return [child.name];
+      if (child instanceof FakeDirectoryHandle) {
+        const inner = await child.resolve(handle);
+        if (inner) return [child.name, ...inner];
+      }
+    }
+    return null;
   }
 
   async *values() {

@@ -209,6 +209,7 @@ const summaryOf = (record: ProjectRecord): ProjectSummary => {
   return {
     id: record.id,
     name: record.name,
+    description: record.description ?? '',
     updatedAt: record.updatedAt,
     pageCount: record.pageIds?.length || Object.keys(record.pages || {}).length,
     locationKind: location.kind,
@@ -239,7 +240,9 @@ export function createIndexedDbProjectRepository(
         database.projects.toCollection().primaryKeys() as Promise<string[]>,
       ]);
       const stored = new Set(keys);
-      const listed = new Map(summaries.filter((s) => stored.has(s.id)).map((s) => [s.id, s]));
+      // A summary from before #174 lacks the description: rebuild it once, like a missing one.
+      const current = (s: ProjectSummary) => stored.has(s.id) && s.description !== undefined;
+      const listed = new Map(summaries.filter(current).map((s) => [s.id, s]));
       for (const stale of summaries.filter((s) => !stored.has(s.id))) {
         await database.summaries.delete(stale.id);
       }

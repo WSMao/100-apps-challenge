@@ -40,6 +40,8 @@ export interface FileHandleLike {
   createWritable(): Promise<{ write(data: string): Promise<void>; close(): Promise<void> }>;
   queryPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState | string>;
   requestPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState | string>;
+  /** Whether both handles point at the same file on disk. */
+  isSameEntry?(other: FileHandleLike): Promise<boolean>;
 }
 
 const PICKER_TYPES = [
