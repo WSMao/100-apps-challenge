@@ -1,0 +1,155 @@
+import Combine
+import Foundation
+
+/// Drives the status-bar menu panel: owns the pure `PanelFilterState` plus list/tab highlighting,
+/// and is the single keyboard router for the panel. Browsing state (highlighted App, browsed tab)
+/// is panel-local and never written to `SharedContentNavigation`.
+@MainActor
+final class MenuPanelModel: ObservableObject {
+    @Published private(set) var filter = PanelFilterState()
+    @Published private(set) var highlightedAppID: String?
+    @Published private(set) var browsedSheetID: String?
+    /// Set by an embedded Key-Value search field that wants the keys for itself.
+    var keyValueSearchFocused = false
+
+    private let store: ShortcutStore
+    private let onClose: () -> Void
+    let onOpenDashboard: () -> Void
+
+    init(store: ShortcutStore, onOpenDashboard: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+        self.store = store
+        self.onOpenDashboard = onOpenDashboard
+        self.onClose = onClose
+    }
+
+    // MARK: Derived state
+
+    /// Apps matching the typed text, pinned first. Empty once an App chip is set (the list is replaced by its Sheets).
+    var visibleApplications: [ShortcutApplication] {
+        guard filter.appID == nil else { return [] }
+        let text = filter.pendingText.trimmingCharacters(in: .whitespacesAndNewlines)
+        func matches(_ app: ShortcutApplication) -> Bool {
+            text.isEmpty || app.name.localizedCaseInsensitiveContains(text)
+                || app.bundleIdentifier.localizedCaseInsensitiveContains(text)
+        }
+        return (store.pinnedApplications + store.otherApplications).filter(matches)
+    }
+
+    var chipApplication: ShortcutApplication? { filter.appID.flatMap { store.application(id: $0) } }
+
+    /// The Sheet whose content is shown: the confirmed `[Sheet]` chip, else the browsed tab.
+    var displayedSheet: AppSheet? {
+        guard let application = chipApplication else { return nil }
+        let id = filter.sheetID ?? browsedSheetID
+        return application.sheets.first { $0.id == id } ?? application.sheets.first
+    }
+
+    func chipTitle(_ chip: FilterChip) -> String {
+        switch chip {
+        case .app(let id): return store.application(id: id)?.name ?? id
+        case .sheet(let id): return chipApplication?.sheets.first { $0.id == id }?.name ?? id
+        case .keyword(let text): return "\"\(text)\""
+        }
+    }
+
+    // MARK: Actions
+
+    func setPendingText(_ text: String) {
+        guard text != filter.pendingText else { return }
+        filter.setPendingText(text)
+        highlightedAppID = visibleApplications.first?.id
+    }
+
+    func focusSearchField() { filter.focusSearchField() }
+
+    func selectApp(_ id: String) {
+        guard let application = store.application(id: id) else { return }
+        filter.selectApp(id)
+        browsedSheetID = application.sheets.first?.id
+        highlightedAppID = nil
+    }
+
+    func browseSheet(_ id: String) { browsedSheetID = id }
+
+    func confirmSheet(_ id: String) {
+        browsedSheetID = id
+        filter.selectSheet(id)
+    }
+
+    func close() { onClose() }
+
+    // MARK: Keyboard
+
+    /// Returns true when the key was handled (and must not reach the text field).
+    func handle(keyCode: UInt16) -> Bool {
+        if keyValueSearchFocused { return false }
+        switch keyCode {
+        case 53:
+            if filter.escape() == .close { onClose() }
+            return true
+        case 51:
+            guard filter.focus == .searchField, filter.pendingText.isEmpty, !filter.chips.isEmpty else { return false }
+            filter.backspace()
+            highlightedAppID = visibleApplications.first?.id
+            if filter.appID == nil { browsedSheetID = nil }
+            return true
+        case 125: return moveDown()
+        case 126: return moveUp()
+        case 123: return moveTab(by: -1)
+        case 124: return moveTab(by: 1)
+        case 36, 76: return confirm()
+        default: return false
+        }
+    }
+
+    private var isBrowsingTabs: Bool { filter.appID != nil && filter.sheetID == nil }
+
+    private func moveDown() -> Bool {
+        if filter.focus == .searchField {
+            if filter.appID == nil {
+                guard let first = visibleApplications.first else { return true }
+                highlightedAppID = first.id
+                filter.focusList()
+            } else if isBrowsingTabs {
+                filter.focusList()
+            }
+            return true
+        }
+        guard filter.appID == nil else { return true }
+        let ids = visibleApplications.map(\.id)
+        if let current = highlightedAppID.flatMap({ ids.firstIndex(of: $0) }), current + 1 < ids.count {
+            highlightedAppID = ids[current + 1]
+        }
+        return true
+    }
+
+    private func moveUp() -> Bool {
+        guard filter.focus == .list else { return false }
+        if filter.appID == nil {
+            let ids = visibleApplications.map(\.id)
+            if let current = highlightedAppID.flatMap({ ids.firstIndex(of: $0) }), current > 0 {
+                highlightedAppID = ids[current - 1]
+                return true
+            }
+        }
+        filter.focusSearchField()
+        return true
+    }
+
+    private func moveTab(by delta: Int) -> Bool {
+        guard filter.focus == .list, isBrowsingTabs, let sheets = chipApplication?.sheets, !sheets.isEmpty else { return false }
+        let current = sheets.firstIndex { $0.id == browsedSheetID } ?? 0
+        browsedSheetID = sheets[min(max(current + delta, 0), sheets.count - 1)].id
+        return true
+    }
+
+    private func confirm() -> Bool {
+        guard filter.focus == .list else { return false }
+        if filter.appID == nil {
+            if let id = highlightedAppID { selectApp(id) }
+        } else if isBrowsingTabs, let id = displayedSheet?.id {
+            confirmSheet(id)
+        }
+        return true
+    }
+}

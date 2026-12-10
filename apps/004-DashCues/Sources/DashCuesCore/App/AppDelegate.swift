@@ -167,8 +167,7 @@ private final class StatusBarController: NSObject {
     private let onOpenDashboard: () -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
-    private var popoverPanel: PopoverPanel?
-    private let panelSize = NSSize(width: 620, height: 480)
+    private var popoverPanel: MenuPanel?
     private let panelPadding: CGFloat = 8
     private var pendingSingleClickWorkItem: DispatchWorkItem?
 
@@ -259,31 +258,33 @@ private final class StatusBarController: NSObject {
     func showPopover() {
         guard let button = statusItem.button else { return }
         NSApp.activate(ignoringOtherApps: true)
-        let panel = popoverPanel ?? makePopoverPanel()
-        popoverPanel = panel
-        let navigation = MainActor.assumeIsolated {
-            PopoverNavigation(
+        let screen = button.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        let size = MenuPanelGeometry.panelSize(in: screen?.visibleFrame.size ?? CGSize(width: 1280, height: 800), padding: panelPadding)
+        // A fresh model and panel on every open: the panel always starts with an empty search box.
+        popoverPanel?.orderOut(nil)
+        let panel = MainActor.assumeIsolated { () -> MenuPanel in
+            let model = MenuPanelModel(
                 store: store,
-                contentNavigation: contentNavigation,
                 onOpenDashboard: { [weak self] in
                     self?.closePopover()
                     self?.onOpenDashboard()
                 },
                 onClose: { [weak self] in self?.closePopover() }
             )
-        }
-        panel.navigation = navigation
-        panel.contentViewController = NSHostingController(
-            rootView: ShortcutPopoverView(
-                store: store,
-                pinnedWindowManager: pinnedWindowManager,
-                navigation: navigation,
-                contentNavigation: contentNavigation,
-                clipboardWriter: clipboardWriter
+            return MenuPanel.make(
+                model: model,
+                rootView: MenuPanelView(
+                    store: store,
+                    pinnedWindowManager: pinnedWindowManager,
+                    model: model,
+                    contentNavigation: contentNavigation,
+                    clipboardWriter: clipboardWriter
+                ),
+                size: size
             )
-        )
-
-        position(panel: panel, relativeTo: button)
+        }
+        popoverPanel = panel
+        position(panel: panel, size: size, relativeTo: button)
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -291,44 +292,18 @@ private final class StatusBarController: NSObject {
         popoverPanel?.orderOut(nil)
     }
 
-    private func makePopoverPanel() -> PopoverPanel {
-        let panel = PopoverPanel(
-            contentRect: NSRect(origin: .zero, size: panelSize),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = true
-        panel.backgroundColor = .windowBackgroundColor
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.level = .statusBar
-        panel.collectionBehavior = [.moveToActiveSpace]
-        panel.delegate = self
-        return panel
-    }
-
-    private func position(panel: NSPanel, relativeTo button: NSStatusBarButton) {
+    private func position(panel: NSPanel, size: NSSize, relativeTo button: NSStatusBarButton) {
         guard let buttonWindow = button.window else { return }
         let buttonFrameOnScreen = buttonWindow.convertToScreen(button.frame)
         let targetScreen = buttonWindow.screen ?? NSScreen.main ?? NSScreen.screens.first
         let visibleFrame = (targetScreen?.visibleFrame ?? .zero).insetBy(dx: panelPadding, dy: panelPadding)
         var origin = NSPoint(
-            x: buttonFrameOnScreen.midX - (panelSize.width / 2),
-            y: buttonFrameOnScreen.minY - panelSize.height - panelPadding
+            x: buttonFrameOnScreen.midX - (size.width / 2),
+            y: buttonFrameOnScreen.minY - size.height - panelPadding
         )
-        origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - panelSize.width)
-        origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - panelSize.height)
+        origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - size.width)
+        origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - size.height)
         panel.setFrameOrigin(origin)
-    }
-}
-
-extension StatusBarController: NSWindowDelegate {
-    func windowDidResignKey(_ notification: Notification) {
-        guard let panel = popoverPanel else { return }
-        guard notification.object as? NSWindow === panel else { return }
-        closePopover()
     }
 }
 
