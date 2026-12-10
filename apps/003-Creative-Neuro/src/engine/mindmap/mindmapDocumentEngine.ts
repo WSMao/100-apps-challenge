@@ -3,6 +3,7 @@
  * Layer 2 Zero-DOM Pure TypeScript Engine
  */
 
+import { defaultLabels } from '../defaultLabels.ts';
 import type {
   EdgeRoutingType,
   MindMapBoundary,
@@ -166,7 +167,7 @@ export function createDefaultMindMapDocument(
     height: 54,
     locked: false,
     data: {
-      label: options.initialLabel || 'Main Topic',
+      label: options.initialLabel || defaultLabels().mainTopic,
       shapeType: 'pill',
       locked: false,
       isMindMapRoot: true,
@@ -211,8 +212,8 @@ export function createStandaloneMindMapPayload(
     height: 340,
     locked: false,
     data: {
-      label: 'Untitled',
-      title: 'Untitled',
+      label: defaultLabels().untitled,
+      title: defaultLabels().untitled,
       locked: false,
       backgroundColor: 'transparent',
       borderColor: 'transparent',
@@ -537,18 +538,18 @@ export function addNodeToMindMapDocument(
     options.label ??
     options.data?.label ??
     (isText
-      ? 'Type text here...'
+      ? defaultLabels().typeText
       : isImage
-      ? 'Image'
+      ? defaultLabels().image
       : isDiagram
-      ? 'Nested Diagram'
+      ? defaultLabels().nestedDiagram
       : isMindMap
-      ? 'Nested MindMap'
+      ? defaultLabels().nestedMindMap
       : options.isFloating
-      ? 'Floating Topic'
+      ? defaultLabels().floatingTopic
       : isRootNode
-      ? 'Topic'
-      : 'Subtopic');
+      ? defaultLabels().topic
+      : defaultLabels().subtopic);
 
   const resolvedBg =
     options.data?.backgroundColor ??
@@ -2362,7 +2363,7 @@ export function addMindMapChildNode(
     height: options.height,
     position: startPos,
     parentId,
-    label: options.label ?? (resolvedType === 'shape' ? 'Subtopic' : undefined),
+    label: options.label ?? (resolvedType === 'shape' ? defaultLabels().subtopic : undefined),
     isDark: options.isDark,
     data: options.data,
   });
@@ -2381,7 +2382,7 @@ export function addMindMapSiblingNode(
     const res = addNodeToMindMapDocument(doc, {
       type: 'shape',
       position: { x: 120, y: 120 },
-      label: options.label || 'Topic',
+      label: options.label || defaultLabels().topic,
       isFloating: true,
       isMindMapRoot: true,
       isDark: options.isDark,
@@ -2397,7 +2398,7 @@ export function addMindMapSiblingNode(
         x: target.position.x,
         y: target.position.y + (target.height ?? 48) + 40,
       },
-      label: options.label || 'Floating Topic',
+      label: options.label || defaultLabels().floatingTopic,
       isFloating: true,
       isMindMapRoot: true,
       isDark: options.isDark,
@@ -2415,7 +2416,7 @@ export function addMindMapSiblingNode(
       y: target.position.y + (target.height ?? 48) + 20,
     },
     parentId,
-    label: options.label || 'Subtopic',
+    label: options.label || defaultLabels().subtopic,
     isDark: options.isDark,
   });
 
@@ -2856,7 +2857,7 @@ export function syncMindMapSummaryNodes(doc: MindMapDocument): MindMapDocument {
 export function addSummaryToMindMapDocument(
   doc: MindMapDocument,
   selectedIds: string[],
-  label = 'Summary'
+  label = defaultLabels().summary
 ): { doc: MindMapDocument; summaryId: string; summaryNodeId: string } | null {
   const span = resolveSiblingSpanSelection(doc, selectedIds, 1);
   if (!span) return null;

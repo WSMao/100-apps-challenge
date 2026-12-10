@@ -8,6 +8,7 @@
 import { observableValue, useObservable } from '../utils/observableValue.ts';
 import { en, type Messages } from './en.ts';
 import { zhTW } from './zh-TW.ts';
+import { provideDefaultLabels, type DefaultLabels } from '../engine/defaultLabels.ts';
 
 export type { Messages };
 export type Language = 'en' | 'zh-TW';
@@ -81,6 +82,38 @@ export function setLanguagePreference(preference: LanguagePreference): void {
 /** The current table, for code outside React components (toasts, confirm dialogs, pickers). */
 export const messages = (): Messages => TABLES[language.get()];
 
+/** The engine's names for new objects, in the given table's language (#198). */
+export function engineDefaultLabels(table: Messages): DefaultLabels {
+  const d = table.defaults;
+  return {
+    newNode: d.newNode,
+    newIdea: d.newIdea,
+    textNote: d.textNoteName,
+    typeText: d.typeText,
+    newFrame: d.newFrame,
+    containerFrame: d.containerFrame,
+    containerGroup: d.frameTitle,
+    image: d.image,
+    untitled: d.untitled,
+    untitledDiagram: d.untitledDiagram,
+    mainTopic: d.mainTopic,
+    topic: d.topic,
+    subtopic: d.subtopic,
+    floatingTopic: d.floatingTopic,
+    nestedDiagram: d.nestedDiagram,
+    nestedMindMap: d.nestedMindMap,
+    summary: d.summary,
+    childNode: d.childNode,
+    siblingNode: d.siblingNode,
+    centralTopic: d.centralTopic,
+    mainIdea: d.mainIdea,
+  };
+}
+
+const LABELS: Record<Language, DefaultLabels> = { en: engineDefaultLabels(en), 'zh-TW': engineDefaultLabels(zhTW) };
+// The engine creates objects named in the current language (it never imports this module).
+provideDefaultLabels(() => LABELS[language.get()]);
+
 /** The current table; the component re-renders when the language changes. */
 export function useMessages(): Messages {
   return TABLES[useObservable(language)];
@@ -124,4 +157,9 @@ const MINDMAP_SWATCH_KEYS: Record<string, keyof Messages['mindmap']> = {
 export function mindMapSwatchName(table: Messages, englishName: string): string {
   const key = MINDMAP_SWATCH_KEYS[englishName];
   return key ? (table.mindmap[key] as string) : englishName;
+}
+
+/** A mind map theme preset's name in the current language; unknown ids keep their own name. */
+export function mindMapThemeName(table: Messages, id: string, fallback: string): string {
+  return table.mindmap.themes[id] ?? fallback;
 }

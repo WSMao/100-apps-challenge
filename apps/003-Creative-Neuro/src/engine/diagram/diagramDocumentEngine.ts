@@ -6,6 +6,7 @@
  * and their independent viewport math.
  */
 
+import { defaultLabels } from '../defaultLabels.ts';
 import type {
   DiagramDocument,
   NeuroEdge,
@@ -63,8 +64,8 @@ export function createStandaloneDiagramPayload(
     height: 340,
     locked: false,
     data: {
-      label: 'Untitled Diagram',
-      title: 'Untitled Diagram',
+      label: defaultLabels().untitledDiagram,
+      title: defaultLabels().untitledDiagram,
       locked: false,
       backgroundColor: 'transparent',
       borderColor: 'transparent',

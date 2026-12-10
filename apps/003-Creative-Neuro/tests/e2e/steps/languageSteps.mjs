@@ -1,6 +1,7 @@
 /**
  * E2E Step 72 (#189): Settings → Language switches the interface to Traditional Chinese right away
- * (no reload), the choice survives a reload, and "Same as browser" goes back to English here.
+ * (no reload), new objects get Chinese default names (#198), the choice survives a reload, and
+ * "Same as browser" goes back to English here.
  */
 
 import path from 'node:path';
@@ -54,6 +55,18 @@ export async function runStep72Language(pageSend, screenshotsDir) {
   const tabsZh = await evaluate(pageSend, `[...document.querySelectorAll('button')].some((b) => b.textContent.trim() === '一般與主題')`);
   assert(tabsZh, 'The open Settings window itself is translated at once');
   console.log('  ✓ Choosing 繁體中文 translates the interface immediately (including the open Settings window)');
+
+  // #198: objects the engine creates are named in the interface language.
+  const spawned = await evaluate(pageSend, `(() => {
+    const store = window.__CREATIVE_NEURO_STORE__;
+    const id = store.getState().spawnNodeForLastCreatedType({ x: 200, y: 200 });
+    const node = store.getState().nodes[id];
+    store.getState().deleteNodes([id]);
+    return { type: node?.type, label: node?.data?.label, title: node?.data?.title };
+  })()`);
+  const english = ['New Idea', 'New Node', 'Text Note', 'New Frame', 'Container Group', 'Image', 'Untitled', 'Untitled Diagram'];
+  assert(spawned.label && !english.includes(spawned.label) && !english.includes(spawned.title), 'A new object gets a Traditional Chinese name', spawned);
+  console.log(`  ✓ A new ${spawned.type} is named "${spawned.title || spawned.label}"`);
 
   // A look at the Workspace window in Traditional Chinese.
   await evaluate(pageSend, `(document.querySelector('[data-testid="settings-language"]').closest('.fixed').click(), true)`);
