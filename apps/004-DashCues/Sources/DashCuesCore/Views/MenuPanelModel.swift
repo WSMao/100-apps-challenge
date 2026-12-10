@@ -14,6 +14,8 @@ final class MenuPanelModel: ObservableObject {
     let content = PanelContentNavigation()
     @Published private(set) var resultCursor = PanelResultCursor()
     @Published private(set) var copyFeedback: String?
+    /// Visible refusal when `/pin` or ⌘P is used without any chip.
+    @Published var pinHint: String?
     var clipboardWriter: (String) -> Bool = { text in
         NSPasteboard.general.clearContents()
         return NSPasteboard.general.setString(text, forType: .string)
@@ -37,12 +39,15 @@ final class MenuPanelModel: ObservableObject {
     let onOpenDashboard: () -> Void
     /// `/window`: open the main window at an App (and Sheet) — never carries keywords.
     let onOpenWindow: (String?, String?) -> Void
+    /// `/pin` and ⌘P: pin the current chips as a floating window.
+    let onPin: (PinnedFilter) -> Void
 
     init(
         store: ShortcutStore,
         settings: PanelSettingsStore? = nil,
         onOpenDashboard: @escaping () -> Void = {},
         onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
+        onPin: @escaping (PinnedFilter) -> Void = { _ in },
         onClose: @escaping () -> Void
     ) {
         self.store = store
@@ -52,6 +57,7 @@ final class MenuPanelModel: ObservableObject {
         self.overlay = overlay
         self.onOpenDashboard = onOpenDashboard
         self.onOpenWindow = onOpenWindow
+        self.onPin = onPin
         self.onClose = onClose
         settingsObservation = Publishers.Merge(
             settings.objectWillChange.map { _ in () }, overlay.objectWillChange.map { _ in () }
@@ -105,6 +111,7 @@ final class MenuPanelModel: ObservableObject {
 
     func setPendingText(_ text: String) {
         guard text != filter.pendingText else { return }
+        pinHint = nil
         filter.setPendingText(text)
         content.clearSelection()
         highlightedAppID = visibleApplications.first?.id
@@ -145,6 +152,7 @@ final class MenuPanelModel: ObservableObject {
     }
 
     func clearCopyFeedback() { copyFeedback = nil }
+    func clearPinHint() { pinHint = nil }
 
     // MARK: Keyboard
 

@@ -1,7 +1,6 @@
 import Foundation
 
 /// Commands of the menu panel's command mode (typing `/` into an empty search box).
-/// `pin` is registered so a later ticket slots in, but stays hidden until implemented.
 enum SlashCommand: String, CaseIterable, Equatable {
     case window, apps, sort, view, pin
 
@@ -9,8 +8,7 @@ enum SlashCommand: String, CaseIterable, Equatable {
 
     var isAvailable: Bool {
         switch self {
-        case .window, .apps, .sort, .view: return true
-        case .pin: return false
+        case .window, .apps, .sort, .view, .pin: return true
         }
     }
 

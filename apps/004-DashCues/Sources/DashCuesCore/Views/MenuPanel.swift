@@ -26,6 +26,12 @@ final class MenuPanel: NSPanel {
            MainActor.assumeIsolated({ model?.copyFocusedField() }) == true {
             return true
         }
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers == "p" {
+            MainActor.assumeIsolated { _ = model?.pinCurrentFilter() }
+            return true
+        }
         return super.performKeyEquivalent(with: event)
     }
 

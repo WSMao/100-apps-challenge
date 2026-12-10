@@ -74,6 +74,11 @@ struct PanelSearchResults: Equatable {
 /// App/Sheet name matches, several AND-ed keywords and chip scoping.
 enum PanelResultGenerator {
     static func results(chips: [FilterChip], applications: [ShortcutApplication]) -> PanelSearchResults {
+        scopedResults(chips: chips, applications: applications, requiresKeyword: true)
+    }
+
+    /// With `requiresKeyword: false` an App/Sheet-only scope yields all of its items (used by pinned windows).
+    static func scopedResults(chips: [FilterChip], applications: [ShortcutApplication], requiresKeyword: Bool) -> PanelSearchResults {
         var appID: String?
         var sheetID: String?
         var keywords: [String] = []
@@ -85,7 +90,7 @@ enum PanelResultGenerator {
             }
         }
         keywords = SearchHighlight.normalized(keywords)
-        guard !keywords.isEmpty else { return PanelSearchResults() }
+        guard !keywords.isEmpty || !requiresKeyword else { return PanelSearchResults() }
 
         let resultApps: [PanelResultApp] = applications.compactMap { app in
             guard appID == nil || app.id == appID else { return nil }
