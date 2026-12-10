@@ -213,8 +213,11 @@ struct VritingAppModelTests {
         appModel.selectActivePrompt(id: created.id)
         #expect(appModel.activePrompt.id == created.id)
 
+        var menuUpdateCount = 0
+        appModel.onMenuNeedsUpdate = { menuUpdateCount += 1 }
         appModel.updateModelID("gemini-4-neon")
         appModel.updateTargetLanguage(.traditionalChinese)
+        #expect(menuUpdateCount == 1)
         appModel.updateRestorePreviousClipboard(true)
         appModel.updateGlobalShortcut(.keyCombo(keyCode: 49, modifiers: [.option], keyLabel: "Space"))
         #expect(appModel.preferences.modelID == "gemini-4-neon")

@@ -10,7 +10,10 @@ struct PromptAssemblerTests {
         let assembled = PromptAssembler.assemble(preset: preset, targetLanguage: .traditionalChinese)
 
         #expect(assembled.systemInstruction.contains(preset.instructions))
+        #expect(assembled.systemInstruction.contains("Traditional Chinese"))
+        #expect(assembled.systemInstruction.contains("NEVER output Simplified Chinese"))
         #expect(assembled.userPrompt.contains("Traditional Chinese"))
+        #expect(assembled.userPrompt.contains("NEVER output Simplified Chinese"))
         #expect(assembled.userPrompt.contains("ONLY"))
     }
 
@@ -23,6 +26,17 @@ struct PromptAssemblerTests {
         let assembled = PromptAssembler.assemble(preset: preset, targetLanguage: .auto)
 
         #expect(assembled.systemInstruction.contains("concise professional email"))
+        #expect(assembled.systemInstruction.lowercased().contains("same language"))
         #expect(assembled.userPrompt.lowercased().contains("same language"))
+    }
+
+    @Test("defaultForSystemLocale selects Traditional Chinese for zh-Hant/TW/HK locales")
+    func defaultsTargetLanguageFromSystemLocale() {
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-Hant-TW"]) == .traditionalChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-TW"]) == .traditionalChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-HK"]) == .traditionalChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-Hans-CN"]) == .simplifiedChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["en-US"]) == .auto)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: []) == .auto)
     }
 }

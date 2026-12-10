@@ -58,24 +58,51 @@ public struct SettingsView: View {
                     ShortcutRecorderView(appModel: appModel)
                 }
 
-                Divider()
-
-                HStack {
-                    Label(
-                        appModel.isAccessibilityTrusted ? "Accessibility Granted" : "Accessibility Required",
-                        systemImage: appModel.isAccessibilityTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                    )
-                    .foregroundStyle(appModel.isAccessibilityTrusted ? .green : .orange)
-                    .font(.caption.weight(.medium))
-
-                    Spacer()
-
-                    if !appModel.isAccessibilityTrusted {
-                        Button("Request / Open Settings") {
-                            MacPermissionsChecker.promptAccessibilityPermission()
-                            MacPermissionsChecker.openAccessibilitySettings()
+                if appModel.preferences.globalShortcut == .fnKey && MacPermissionsChecker.isSystemFnKeyConflictLikely() {
+                    HStack(spacing: 8) {
+                        Label("macOS Globe (Fn) key is not set to 'Do Nothing'", systemImage: "keyboard.badge.exclamationmark")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                        Spacer()
+                        Button("Open Keyboard Settings") {
+                            MacPermissionsChecker.openKeyboardSettings()
                         }
                         .controlSize(.small)
+                    }
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Label(
+                            appModel.isAccessibilityTrusted ? "Accessibility Granted" : "Accessibility Required",
+                            systemImage: appModel.isAccessibilityTrusted ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
+                        )
+                        .foregroundStyle(appModel.isAccessibilityTrusted ? .green : .orange)
+                        .font(.caption.weight(.medium))
+
+                        Spacer()
+
+                        Button("Refresh") {
+                            refreshPermissions()
+                        }
+                        .controlSize(.small)
+                        .accessibilityIdentifier("settings-refresh-permissions")
+
+                        if !appModel.isAccessibilityTrusted {
+                            Button("Request / Open Settings") {
+                                MacPermissionsChecker.promptAccessibilityPermission()
+                                MacPermissionsChecker.openAccessibilitySettings()
+                            }
+                            .controlSize(.small)
+                        }
+                    }
+
+                    if !appModel.isAccessibilityTrusted {
+                        Text("If Vriting is already toggled ON in Accessibility (common after rebuilding with ad-hoc signing), select Vriting in System Settings, click − to remove it, then re-add Vriting.app.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
 

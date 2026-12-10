@@ -44,4 +44,21 @@ public enum MacPermissionsChecker {
             NSWorkspace.shared.open(url)
         }
     }
+
+    public static func isSystemFnKeyConflictLikely() -> Bool {
+        guard let usageType = UserDefaults(suiteName: "com.apple.HIToolbox")?.object(forKey: "AppleFnUsageType") as? Int else {
+            return false
+        }
+        return usageType != 0
+    }
+
+    public static func openKeyboardSettings() {
+        if let modernURL = URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension"),
+           NSWorkspace.shared.open(modernURL) {
+            return
+        }
+        if let legacyURL = URL(string: "x-apple.systempreferences:com.apple.preference.keyboard") {
+            NSWorkspace.shared.open(legacyURL)
+        }
+    }
 }

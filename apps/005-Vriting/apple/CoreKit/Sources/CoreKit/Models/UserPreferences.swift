@@ -11,7 +11,7 @@ public struct UserPreferences: Codable, Equatable, Hashable, Sendable {
 
     public init(
         activePromptID: UUID = PromptPreset.builtInDefaultID,
-        targetLanguage: TargetLanguage = .auto,
+        targetLanguage: TargetLanguage = TargetLanguage.defaultForSystemLocale(),
         modelID: String = UserPreferences.defaultModelID,
         restorePreviousClipboard: Bool = false,
         globalShortcut: GlobalShortcut = .fnKey

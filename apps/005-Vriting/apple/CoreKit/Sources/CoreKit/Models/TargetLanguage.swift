@@ -24,12 +24,25 @@ public enum TargetLanguage: String, CaseIterable, Codable, Equatable, Hashable, 
         }
     }
 
+    public static func defaultForSystemLocale(preferredLanguages: [String] = Locale.preferredLanguages) -> TargetLanguage {
+        guard let primary = preferredLanguages.first?.lowercased() else {
+            return .auto
+        }
+        if primary.hasPrefix("zh-hant") || primary.contains("zh-tw") || primary.contains("zh-hk") || primary.contains("zh-mo") {
+            return .traditionalChinese
+        }
+        if primary.hasPrefix("zh-hans") || primary.contains("zh-cn") || primary.contains("zh-sg") {
+            return .simplifiedChinese
+        }
+        return .auto
+    }
+
     public var promptDirective: String {
         switch self {
         case .auto:
             return "Write the final output in the same language spoken in the audio (preserving intentional mixed-language technical terms)."
         case .traditionalChinese:
-            return "Write the final output in Traditional Chinese (繁體中文, Taiwan usage), preserving appropriate English technical terms."
+            return "Strictly write the final output in Traditional Chinese (繁體中文, Taiwan usage and terminology). NEVER output Simplified Chinese characters. Preserve appropriate English technical terms."
         case .simplifiedChinese:
             return "Write the final output in Simplified Chinese (简体中文), preserving appropriate English technical terms."
         case .english:

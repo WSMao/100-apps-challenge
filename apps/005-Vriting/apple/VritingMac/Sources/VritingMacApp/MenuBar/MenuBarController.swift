@@ -10,6 +10,7 @@ public final class MenuBarController: NSObject {
     private let onQuit: () -> Void
     private var lastPresentation: MenuBarStatusPresentation?
     private var lastActivePromptID: UUID?
+    private var lastTargetLanguage: TargetLanguage?
 
     public init(
         appModel: VritingAppModel,
@@ -29,11 +30,13 @@ public final class MenuBarController: NSObject {
     public func updatePresentation(for state: DictationSessionState) {
         let presentation = MenuBarStatusPresentation(state: state)
         let activePromptID = appModel.activePrompt.id
-        if presentation == lastPresentation && activePromptID == lastActivePromptID {
+        let targetLanguage = appModel.preferences.targetLanguage
+        if presentation == lastPresentation && activePromptID == lastActivePromptID && targetLanguage == lastTargetLanguage {
             return
         }
         lastPresentation = presentation
         lastActivePromptID = activePromptID
+        lastTargetLanguage = targetLanguage
 
         if let button = statusItem.button {
             let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .medium)
@@ -105,6 +108,27 @@ public final class MenuBarController: NSObject {
         promptRoot.submenu = promptSubmenu
         menu.addItem(promptRoot)
 
+        // Output Language submenu
+        let languageRoot = NSMenuItem(
+            title: "Output Language: \(appModel.preferences.targetLanguage.displayName)",
+            action: nil,
+            keyEquivalent: ""
+        )
+        let languageSubmenu = NSMenu()
+        for language in TargetLanguage.allCases {
+            let item = NSMenuItem(
+                title: language.displayName,
+                action: #selector(handleSelectLanguage(_:)),
+                keyEquivalent: ""
+            )
+            item.target = self
+            item.representedObject = language.rawValue
+            item.state = language == appModel.preferences.targetLanguage ? .on : .off
+            languageSubmenu.addItem(item)
+        }
+        languageRoot.submenu = languageSubmenu
+        menu.addItem(languageRoot)
+
         menu.addItem(.separator())
 
         let openItem = NSMenuItem(
@@ -142,6 +166,15 @@ public final class MenuBarController: NSObject {
         guard let id = sender.representedObject as? UUID else { return }
         appModel.selectActivePrompt(id: id)
         rebuildMenu()
+    }
+
+    @objc private func handleSelectLanguage(_ sender: NSMenuItem) {
+        guard let rawValue = sender.representedObject as? String,
+              let language = TargetLanguage(rawValue: rawValue)
+        else {
+            return
+        }
+        appModel.updateTargetLanguage(language)
     }
 
     @objc private func handleOpenMainWindow() {

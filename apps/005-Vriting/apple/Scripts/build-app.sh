@@ -33,6 +33,27 @@ else
   printf 'Note: Built Vriting.app without GEMINI_API_KEY. Copy apple/Secrets.xcconfig.example to apple/Secrets.xcconfig to inject your key.\n'
 fi
 
-codesign --force --deep --sign - "$APP_BUNDLE"
+SIGN_IDENTITY="${VRITING_CODESIGN_IDENTITY:-}"
+if [[ -z "$SIGN_IDENTITY" ]]; then
+  IDENTITIES="$(security find-identity -v -p codesigning 2>/dev/null || true)"
+  if echo "$IDENTITIES" | grep -q '"Vriting Local Dev"'; then
+    SIGN_IDENTITY="Vriting Local Dev"
+  else
+    DEV_CERT="$(echo "$IDENTITIES" | sed -n 's/.*"\(Apple Development: [^"]*\)".*/\1/p' | head -n 1 || true)"
+    if [[ -n "$DEV_CERT" ]]; then
+      SIGN_IDENTITY="$DEV_CERT"
+    else
+      SIGN_IDENTITY="-"
+    fi
+  fi
+fi
+
+if [[ "$SIGN_IDENTITY" == "-" ]]; then
+  printf 'Note: Signing Vriting.app with ad-hoc signature (-). Create a self-signed "Vriting Local Dev" Code Signing cert in Keychain Access so macOS Accessibility permission persists across rebuilds.\n'
+else
+  printf 'Signing Vriting.app with identity: %s\n' "$SIGN_IDENTITY"
+fi
+
+codesign --force --deep --sign "$SIGN_IDENTITY" "$APP_BUNDLE"
 touch "$APP_BUNDLE"
 printf 'Built %s\n' "$APP_BUNDLE"

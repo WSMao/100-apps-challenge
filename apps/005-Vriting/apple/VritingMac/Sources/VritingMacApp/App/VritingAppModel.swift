@@ -218,6 +218,7 @@ public final class VritingAppModel: ObservableObject {
 
     public func updateTargetLanguage(_ language: TargetLanguage) {
         updatePreferences { $0.targetLanguage = language }
+        onMenuNeedsUpdate?()
     }
 
     public func updateModelID(_ modelID: String) {

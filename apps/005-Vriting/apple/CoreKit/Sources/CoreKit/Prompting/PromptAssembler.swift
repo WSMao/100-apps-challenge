@@ -14,6 +14,7 @@ public enum PromptAssembler {
     public static func assemble(preset: PromptPreset, targetLanguage: TargetLanguage) -> AssembledPrompt {
         let systemInstruction = """
         You are Vriting, a voice-to-structured-text assistant.
+        Language requirement: \(targetLanguage.promptDirective)
         Follow these Prompt Preset instructions carefully:
         \(preset.instructions.trimmingCharacters(in: .whitespacesAndNewlines))
         """

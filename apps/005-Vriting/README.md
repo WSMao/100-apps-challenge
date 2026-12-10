@@ -64,3 +64,7 @@ swift test --disable-sandbox --package-path apps/005-Vriting/apple/VritingMac
 # 3. 建置並封裝 macOS Menu Bar App（產出 apps/005-Vriting/apple/build/Vriting.app）
 bash apps/005-Vriting/apple/Scripts/build-app.sh
 ```
+
+> **macOS 本機權限與 `Fn` 鍵提醒**
+> - **穩定保留輔助使用（Accessibility）權限**：建議在「鑰匙圈存取 → 憑證輔助程式 → 製作憑證」建立一張名為 `Vriting Local Dev` 的自簽 Code Signing 憑證；`build-app.sh` 會自動偵測並使用該憑證簽章，避免每次重新編譯後需重新授權。若使用預設 ad-hoc 簽章重新打包，請在系統設定「輔助使用」清單先選取 `Vriting` 按 `−` 移除後再重新加入。
+> - **避免系統搶走 `Fn` 鍵**：若使用預設 `Fn` 快捷鍵，請於 macOS「系統設定 → 鍵盤 → 按下 🌐 鍵以」改為「不執行任何動作（Do Nothing）」。
