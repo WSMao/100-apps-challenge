@@ -72,6 +72,7 @@ import { runStep66RecentProjects } from './steps/recentProjectsSteps.mjs';
 import { runStep67HomeFolder } from './steps/homeFolderSteps.mjs';
 import { runStep68WorkspaceZones } from './steps/workspaceZonesSteps.mjs';
 import { runStep69DeleteOpenProject } from './steps/deleteOpenProjectSteps.mjs';
+import { runStep70WorkspaceRowMenu } from './steps/workspaceRowMenuSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2505,6 +2506,7 @@ async function runE2EScenario() {
     await runStep67HomeFolder(pageSend);
     await runStep68WorkspaceZones(sendCdp, pageSend);
     await runStep69DeleteOpenProject(pageSend);
+    await runStep70WorkspaceRowMenu(sendCdp, pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

@@ -51,10 +51,12 @@ export async function runStep69DeleteOpenProject(pageSend) {
   await evaluate(pageSend, click('top-left-logo-btn'));
   await waitFor(pageSend, `Boolean(document.querySelector('[data-testid="menu-workspace-btn"]'))`, 'the logo menu');
   await evaluate(pageSend, click('menu-workspace-btn'));
-  await waitFor(pageSend, `Boolean(document.querySelector('[data-testid="draft-delete-${id}"]'))`, 'the delete button of the open draft');
+  await waitFor(pageSend, `Boolean(document.querySelector('[data-testid="draft-item-${id}-options"]'))`, 'the menu button of the open draft');
 
   await evaluate(pageSend, `(window.__e2eConfirm = window.confirm, window.confirm = () => true, true)`);
-  await evaluate(pageSend, click(`draft-delete-${id}`));
+  await evaluate(pageSend, click(`draft-item-${id}-options`)); // Delete is in the row menu (#175)
+  await waitFor(pageSend, `Boolean(document.querySelector('[data-testid="draft-item-${id}-menu-delete"]'))`, 'the row menu');
+  await evaluate(pageSend, click(`draft-item-${id}-menu-delete`));
   await waitFor(pageSend, `${storedProject(id)}.then((p) => p === null)`, 'the open draft to be deleted');
   // Edits after deleting would have been auto-saved before #172; nothing writes it back now.
   await evaluate(pageSend, `(${STORE}.getState().addPage('after delete'), true)`);

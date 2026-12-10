@@ -4,14 +4,16 @@
  * Collapsed: a blue dot for the project open in this tab, name (+ draft countdown) and description on
  * the left, Last Modified / Last Opened on the right. Expanded: name, then description, opened,
  * modified and saved path, one per line. A click selects; a double-click opens (collapsed: anywhere
- * on the row, expanded: on the name line); ⌘/Ctrl + click opens in a new tab.
+ * on the row, expanded: on the name line); ⌘/Ctrl + click opens in a new tab. The ⋯ button and a
+ * right-click open the row's menu (#175); expanded, the description (and a draft's name) can be edited.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
-import { ChevronRight } from 'lucide-react';
+import { Check, ChevronRight, MoreHorizontal, Pencil, X } from 'lucide-react';
 import { formatRowDate, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { opensInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { useRowSelection } from './WorkspaceSelection.tsx';
+import { RowMenu, type RowMenuItem } from './RowMenu.tsx';
 
 export interface ProjectRowProps {
   row: WorkspaceRow;
@@ -22,16 +24,30 @@ export interface ProjectRowProps {
   resolvePath?: () => Promise<string>;
   /** Shown red next to the name, e.g. a file that is gone. */
   warning?: string;
-  /** Controls at the far right of the row. */
-  actions?: React.ReactNode;
+  /** The row's menu (⋯ button and right-click). */
+  menuItems?: RowMenuItem[];
+  /** Editing the name; only drafts can be renamed (#173). Resolves to whether it was saved. */
+  onSaveName?: (name: string) => Promise<boolean>;
+  onSaveDescription?: (description: string) => Promise<boolean>;
   testId: string;
 }
 
 const countdownLabel = (daysLeft: number) => (daysLeft <= 1 ? '明天前刪除' : `${daysLeft} 天後刪除`);
 
-export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, resolvePath, warning, actions, testId }) => {
+export const ProjectRow: React.FC<ProjectRowProps> = ({
+  row,
+  isDark,
+  onOpen,
+  resolvePath,
+  warning,
+  menuItems,
+  onSaveName,
+  onSaveDescription,
+  testId,
+}) => {
   const { selected, select } = useRowSelection(row.key, () => onOpen(false));
   const [expanded, setExpanded] = useState(false);
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [resolvedPath, setResolvedPath] = useState('');
   const path = row.path ?? resolvedPath;
   const resolvePathRef = useRef(resolvePath);
@@ -110,6 +126,12 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
       role="option"
       onClick={onRowClick}
       onDoubleClick={expanded ? undefined : openOnDoubleClick}
+      onContextMenu={(event) => {
+        if (!menuItems) return;
+        event.preventDefault();
+        select();
+        setMenuAt({ x: event.clientX, y: event.clientY });
+      }}
     >
       <button
         type="button"
@@ -129,10 +151,28 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
 
       {expanded ? (
         <div className="flex-1 min-w-0 space-y-1 py-0.5" data-testid={`${testId}-details`}>
-          <div className="flex items-center gap-2 cursor-pointer" onDoubleClick={openOnDoubleClick} data-testid={`${testId}-name-line`}>
+          <EditableLine
+            value={row.name}
+            onSave={onSaveName}
+            isDark={isDark}
+            testId={`${testId}-name-line`}
+            editLabel="修改名稱"
+            onDoubleClick={openOnDoubleClick}
+          >
             {name}
-          </div>
-          <Detail label="Description" value={row.description} testId={`${testId}-description`} />
+          </EditableLine>
+          <EditableLine
+            value={row.description}
+            onSave={onSaveDescription}
+            isDark={isDark}
+            testId={`${testId}-description-line`}
+            editLabel="修改專案描述"
+            label="Description"
+          >
+            <span className="min-w-0" data-testid={`${testId}-description`}>
+              {row.description}
+            </span>
+          </EditableLine>
           <Detail label="Last Opened" value={formatRowDate(row.openedAt)} testId={`${testId}-opened`} />
           <Detail label="Last Modified" value={formatRowDate(row.modifiedAt)} testId={`${testId}-modified`} />
           <Detail label="Saved To" value={path} testId={`${testId}-path`} breakAll />
@@ -158,8 +198,115 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({ row, isDark, onOpen, res
         </div>
       )}
 
-      {actions && <div className="flex items-center gap-1.5 shrink-0 self-center pl-1">{actions}</div>}
+      <div className="flex items-center gap-1.5 shrink-0 self-center pl-1">
+        {menuItems && (
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              select();
+              const rect = event.currentTarget.getBoundingClientRect();
+              setMenuAt({ x: rect.right - 192, y: rect.bottom + 4 });
+            }}
+            onDoubleClick={(event) => event.stopPropagation()}
+            aria-label={`「${row.name}」的更多選項`}
+            aria-haspopup="menu"
+            title="更多選項"
+            className={`p-1.5 rounded-lg cursor-pointer ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-200 text-slate-600'}`}
+            data-testid={`${testId}-options`}
+          >
+            <MoreHorizontal className="w-4 h-4" />
+          </button>
+        )}
+      </div>
+      {menuItems && menuAt && (
+        <RowMenu items={menuItems} position={menuAt} isDark={isDark} onClose={() => setMenuAt(null)} testId={`${testId}-menu`} />
+      )}
     </li>
+  );
+};
+
+/**
+ * A line of the expanded row with an edit icon at its far right (when it can be edited): the
+ * icon turns the line into a text field; Enter or ✓ saves, Escape or × cancels.
+ */
+const EditableLine: React.FC<{
+  value: string;
+  onSave?: (value: string) => Promise<boolean>;
+  isDark: boolean;
+  testId: string;
+  editLabel: string;
+  label?: string;
+  onDoubleClick?: (event: React.MouseEvent) => void;
+  children: React.ReactNode;
+}> = ({ value, onSave, isDark, testId, editLabel, label, onDoubleClick, children }) => {
+  const [draft, setDraft] = useState<string | null>(null);
+  const iconButton = `p-1 rounded-md cursor-pointer shrink-0 ${isDark ? 'hover:bg-slate-700 text-slate-400' : 'hover:bg-slate-200 text-slate-500'}`;
+  const stop = (event: React.SyntheticEvent) => event.stopPropagation();
+
+  const commit = async () => {
+    if (draft === null || !onSave) return;
+    const next = draft.trim();
+    if (next === value || (label === undefined && !next)) {
+      setDraft(null);
+      return;
+    }
+    if (await onSave(next)) setDraft(null);
+  };
+
+  return (
+    <div className="text-base flex items-center gap-2 min-h-7" data-testid={testId}>
+      {label && <span className="text-slate-400 shrink-0 w-28">{label}</span>}
+      {draft === null ? (
+        <>
+          <div className={`flex-1 min-w-0 flex items-center ${onDoubleClick ? 'cursor-pointer' : ''}`} onDoubleClick={onDoubleClick}>
+            {children}
+          </div>
+          {onSave && (
+            <button
+              type="button"
+              onClick={(event) => {
+                stop(event);
+                setDraft(value);
+              }}
+              onDoubleClick={stop}
+              aria-label={editLabel}
+              title={editLabel}
+              className={iconButton}
+              data-testid={`${testId}-edit`}
+            >
+              <Pencil className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <input
+            autoFocus
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onClick={stop}
+            onDoubleClick={stop}
+            onKeyDown={(event) => {
+              event.stopPropagation();
+              if (event.key === 'Enter') void commit();
+              if (event.key === 'Escape') setDraft(null);
+            }}
+            placeholder={label ? '（沒有描述）' : ''}
+            className={`flex-1 min-w-0 px-2 py-1 rounded-md border text-base focus:outline-none focus:ring-2 focus:ring-indigo-500 ${
+              isDark ? 'bg-slate-950 border-slate-700' : 'bg-white border-slate-300'
+            }`}
+            data-testid={`${testId}-input`}
+          />
+          <button type="button" onClick={(event) => (stop(event), void commit())} aria-label="儲存" className={iconButton} data-testid={`${testId}-save`}>
+            <Check className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" onClick={(event) => (stop(event), setDraft(null))} aria-label="取消" className={iconButton}>
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </>
+      )}
+    </div>
   );
 };
 

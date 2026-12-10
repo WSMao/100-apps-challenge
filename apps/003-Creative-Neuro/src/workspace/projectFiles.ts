@@ -72,7 +72,6 @@ export type ProjectFileStatus =
 
 /** `not-ready`: this tab has not opened its project yet. */
 export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready';
-export type SaveDraftResult = SaveResult;
 export type OpenResult = 'opened' | 'cancelled' | 'failed' | 'not-ready';
 /** Opening a known file (recent, Home). `missing`: the project or its file is gone (moved or deleted). */
 export type FileOpenResult = OpenResult | 'missing';
@@ -90,8 +89,16 @@ export interface ProjectFiles {
   stageFileHandle(handle: FileHandleLike): Promise<string | null>;
   /** Readies a recent project for a new tab, re-reading its file; its id, or null when gone (#168). */
   stageRecent(projectId: string): Promise<string | null>;
-  /** Saves a draft from the draft area as a file, whether or not it is open in this tab (#139). */
-  saveDraftAs(projectId: string): Promise<SaveDraftResult>;
+  /**
+   * Save as: asks for a new file and makes it the project's master copy, whether it is a draft or a
+   * file project and whether or not it is open in this tab (#139, #175).
+   */
+  saveAs(projectId: string): Promise<SaveResult>;
+  /**
+   * Changes a project's description or a draft's name, open here or not; a file project is written
+   * back to its file. False when the project is gone or a file project would be renamed (#173, #175).
+   */
+  updateDetails(projectId: string, details: { name?: string; description?: string }): Promise<boolean>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
   reconnect(): Promise<boolean>;
   /** Writes a pending automatic save now (page hidden, before unload). */
@@ -235,35 +242,32 @@ export function createProjectFiles(
 
   const ownsProject = () => tabs.getStatus().kind === 'editing';
 
-  const save = async (): Promise<SaveResult> => {
-    if (!ownsProject()) return 'not-ready';
-    const state = store.getState();
-    const existing = fileHandleOf(state);
-    if (existing) {
-      cancelPending();
-      const ok = await writeFile(state, existing, { askPermission: true });
-      if (ok) env.notify('已儲存');
-      return ok ? 'saved' : 'failed';
+  /** Asks where to save; null when the picker was cancelled. */
+  const pickSaveHandle = async (name: string): Promise<FileHandleLike | null> => {
+    try {
+      return await env.showSaveFilePicker!({
+        suggestedName: fileNameFor(name),
+        types: PICKER_TYPES,
+        startIn: await startIn(),
+      });
+    } catch (error) {
+      if (isAbortError(error)) return null;
+      throw error;
     }
+  };
 
+  /** Asks for a new file and makes it the master copy of this tab's project. */
+  const saveCurrentAs = async (): Promise<SaveResult> => {
+    const state = store.getState();
     if (!env.showSaveFilePicker) {
       env.download(await exportProjectAsJsonWithAssets(state, database), fileNameFor(state.project.name));
       env.notify('已下載專案檔');
       return 'downloaded';
     }
-
-    let handle: FileHandleLike;
-    try {
-      handle = await env.showSaveFilePicker({
-        suggestedName: fileNameFor(state.project.name),
-        types: PICKER_TYPES,
-        startIn: await startIn(),
-      });
-    } catch (error) {
-      if (isAbortError(error)) return 'cancelled';
-      throw error;
-    }
+    const handle = await pickSaveHandle(state.project.name);
+    if (!handle) return 'cancelled';
     // Record the new name and location in the cache first, so the file write is the last thing to happen.
+    cancelPending();
     store.getState().setProjectDetails({ name: projectNameFromFileName(handle.name) });
     store.getState().setProjectLocation({ kind: 'file', fileName: handle.name, handle });
     await flushAutoSave(store, database);
@@ -272,9 +276,20 @@ export function createProjectFiles(
     return 'saved';
   };
 
-  const saveDraftAs = async (projectId: string): Promise<SaveDraftResult> => {
-    if (store.getState().project.id === projectId) return save();
-    // A tab with this draft open is told by the save and reloads it, file location included.
+  const save = async (): Promise<SaveResult> => {
+    if (!ownsProject()) return 'not-ready';
+    const state = store.getState();
+    const existing = fileHandleOf(state);
+    if (!existing) return saveCurrentAs();
+    cancelPending();
+    const ok = await writeFile(state, existing, { askPermission: true });
+    if (ok) env.notify('已儲存');
+    return ok ? 'saved' : 'failed';
+  };
+
+  const saveAs = async (projectId: string): Promise<SaveResult> => {
+    if (store.getState().project.id === projectId) return ownsProject() ? saveCurrentAs() : 'not-ready';
+    // A tab with this project open is told by the save and reloads it, file location included.
     const record = await repo.load(projectId);
     if (!record) return 'failed';
 
@@ -283,22 +298,35 @@ export function createProjectFiles(
       env.notify('已下載專案檔');
       return 'downloaded';
     }
-    let handle: FileHandleLike;
-    try {
-      handle = await env.showSaveFilePicker({
-        suggestedName: fileNameFor(record.name),
-        types: PICKER_TYPES,
-        startIn: await startIn(),
-      });
-    } catch (error) {
-      if (isAbortError(error)) return 'cancelled';
-      throw error;
-    }
+    const handle = await pickSaveHandle(record.name);
+    if (!handle) return 'cancelled';
     const named = { ...record, name: projectNameFromFileName(handle.name) };
     if (!(await writeFile(named, handle, { askPermission: true }))) return 'failed';
     await repo.save({ ...named, location: { kind: 'file', fileName: handle.name, handle } });
     env.notify('已儲存');
     return 'saved';
+  };
+
+  const updateDetails = async (
+    projectId: string,
+    details: { name?: string; description?: string }
+  ): Promise<boolean> => {
+    if (store.getState().project.id === projectId && ownsProject()) {
+      // A file project is named after its file (#173).
+      if (details.name !== undefined && store.getState().projectLocation.kind === 'file') return false;
+      store.getState().setProjectDetails(details); // written back to its file like any edit
+      await flushAutoSave(store, database); // stored now, so the Workspace lists the change
+      return true;
+    }
+    const record = await repo.load(projectId);
+    if (!record) return false;
+    const location = record.location;
+    if (details.name !== undefined && location?.kind === 'file') return false;
+    const updated = { ...record, ...details, updatedAt: Date.now() };
+    await repo.save(updated);
+    const handle = location?.kind === 'file' ? (location.handle as FileHandleLike | undefined) : undefined;
+    if (handle) await writeFile(updated, handle, { askPermission: true });
+    return true;
   };
 
   const chooseFile = async (): Promise<{ file: File; handle: FileHandleLike | null } | null> => {
@@ -452,7 +480,8 @@ export function createProjectFiles(
     openFileHandle,
     stageFileHandle,
     stageRecent,
-    saveDraftAs,
+    saveAs,
+    updateDetails,
     async reconnect() {
       cancelPending();
       const state = store.getState();

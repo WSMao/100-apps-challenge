@@ -84,7 +84,9 @@ export async function runStep66RecentProjects(pageSend) {
   await evaluate(pageSend, click('leave-draft-discard'));
   await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}"]')?.textContent.includes('找不到檔案')`, 'the missing-file flag');
   assert((await evaluate(pageSend, projectId)) !== savedId, 'A missing file must not be opened');
-  await evaluate(pageSend, click(`recent-remove-${savedId}`));
+  await evaluate(pageSend, click(`recent-item-${savedId}-options`)); // in the row menu (#175)
+  await waitFor(pageSend, `document.querySelector('[data-testid="recent-item-${savedId}-menu-delete"]')?.textContent === 'Remove from 最近開啟'`, 'the row menu');
+  await evaluate(pageSend, click(`recent-item-${savedId}-menu-delete`));
   await waitFor(pageSend, `!document.querySelector('[data-testid="recent-item-${savedId}"]')`, 'the entry to be removed');
   console.log('  ✓ A deleted file is flagged as missing and can be removed from the list');
 

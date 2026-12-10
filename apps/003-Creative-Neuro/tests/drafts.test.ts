@@ -201,7 +201,7 @@ describe('#139 saving a draft from the draft area', () => {
     const handle = new FakeFileHandle('closed.neuro.json');
     saveHandles.push(handle);
 
-    expect(await files.saveDraftAs('closed-draft')).toBe('saved');
+    expect(await files.saveAs('closed-draft')).toBe('saved');
     expect(importProjectFromJson(handle.content).id).toBe('closed-draft');
     expect((await repositoryFor(db).load('closed-draft'))?.location).toMatchObject({ kind: 'file', fileName: 'closed.neuro.json' });
     expect((await repositoryFor(db).load('closed-draft'))?.name).toBe('closed'); // #173
@@ -215,7 +215,7 @@ describe('#139 saving a draft from the draft area', () => {
     const handle = new FakeFileHandle('current.neuro.json');
     saveHandles.push(handle);
 
-    expect(await files.saveDraftAs(current)).toBe('saved');
+    expect(await files.saveAs(current)).toBe('saved');
     expect(useProjectStore.getState().projectLocation).toMatchObject({ kind: 'file', fileName: 'current.neuro.json' });
   });
 
@@ -226,7 +226,7 @@ describe('#139 saving a draft from the draft area', () => {
     const handle = new FakeFileHandle('elsewhere.neuro.json');
     saveHandles.push(handle);
 
-    expect(await files.saveDraftAs('elsewhere')).toBe('saved');
+    expect(await files.saveAs('elsewhere')).toBe('saved');
     expect((await repositoryFor(db).load('elsewhere'))?.location).toMatchObject({ kind: 'file' });
     expect(hub.sent).toContainEqual({ type: 'project-saved', projectId: 'elsewhere' });
   });

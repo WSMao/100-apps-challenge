@@ -13,6 +13,8 @@ import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { homeRows, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { db } from '../../db/index.ts';
 import { ProjectRow } from './ProjectRow.tsx';
+import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
+import { rowMenuItems, saveRowDetails } from './rowActions.ts';
 
 function useHome() {
   const [supported, setSupported] = useState(false);
@@ -37,6 +39,7 @@ function useHome() {
     supported,
     status,
     files,
+    refresh,
     choose: run((home) => home.choose()),
     reconnect: run((home) => home.reconnect()),
     clear: run((home) => home.clear()),
@@ -77,14 +80,22 @@ export const HomeFolderSetting: React.FC<{ isDark: boolean }> = ({ isDark }) => 
   );
 };
 
-/** Workspace window: the project files in Home, as Workspace rows (#174). */
+/**
+ * Workspace window: the project files in Home, as Workspace rows (#174). Their menu (#175) has no
+ * Delete (they are files on disk); a file's name is its project's name, so only the description
+ * can be edited here.
+ */
 export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; onOpened: () => void }> = ({
   isDark,
   currentProjectId,
   onOpened,
 }) => {
-  const { supported, status, files, choose, reconnect } = useHome();
+  const { supported, status, files, choose, reconnect, refresh } = useHome();
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
+  const { version, refreshAll } = useWorkspaceRefresh();
+  useEffect(() => {
+    if (version > 0) void refresh();
+  }, [version, refresh]);
   useEffect(() => {
     if (status.kind !== 'ready') {
       setRows([]);
@@ -149,15 +160,27 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
           aria-labelledby="home-panel-title"
           className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}
         >
-          {rows.map((row) => (
-            <ProjectRow
-              key={row.key}
-              row={row}
-              isDark={isDark}
-              testId={`home-file-${row.fileName}`}
-              onOpen={(newTab) => void open(fileOf(row), newTab)}
-            />
-          ))}
+          {rows.map((row) => {
+            const testId = `home-file-${row.fileName}`;
+            const openRow = (newTab: boolean) => void open(fileOf(row), newTab);
+            // Read the file into the browser first: it may have changed on disk since.
+            const ensureProjectId = async () => (await getProjectFiles()).stageFileHandle(fileOf(row).handle);
+            return (
+              <ProjectRow
+                key={row.key}
+                row={row}
+                isDark={isDark}
+                testId={testId}
+                onOpen={openRow}
+                menuItems={rowMenuItems({ row, testId, open: openRow, ensureProjectId, refreshAll })}
+                onSaveDescription={async (description) => {
+                  const saved = await saveRowDetails(ensureProjectId, { description });
+                  refreshAll();
+                  return saved;
+                }}
+              />
+            );
+          })}
         </ul>
       )}
     </section>
