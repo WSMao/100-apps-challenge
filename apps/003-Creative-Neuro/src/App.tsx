@@ -12,6 +12,8 @@ import React, { useEffect, useState } from 'react';
 import type { ShapeType } from './types/index.ts';
 import { db, ensureSeeded } from './db/index.ts';
 import { purgeExpiredDrafts, trackOpenProject } from './workspace/drafts.ts';
+import { sweepUnreferencedAssets } from './workspace/assetCleanup.ts';
+import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
 import {
@@ -137,6 +139,13 @@ export default function App() {
         await purgeExpiredDrafts(db, {
           isOpen: async (projectId) =>
             projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId)),
+        });
+        // Images no project uses any more (#128); skipped while other tabs are open.
+        const inThisTab = new Set<string>();
+        Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
+        await sweepUnreferencedAssets(db, {
+          referencedInMemory: inThisTab,
+          otherTabsOpen: () => tabs.otherTabsOpen(),
         });
       } catch (error) {
         console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);

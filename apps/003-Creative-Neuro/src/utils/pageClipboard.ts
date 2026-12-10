@@ -29,16 +29,24 @@ function generateUniqueId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Objects held inside a node: the nodes of a MindMap and of a Diagram's own document. */
+function innerNodesOf(node: NeuroNode): NeuroNode[] {
+  const inner: NeuroNode[] = [];
+  const mindmapNodes = node?.data?.mindmap?.nodes;
+  if (Array.isArray(mindmapNodes)) inner.push(...mindmapNodes);
+  const diagramNodes = node?.data?.diagram?.nodes;
+  if (Array.isArray(diagramNodes)) inner.push(...diagramNodes);
+  return inner;
+}
+
+/** Every image asset a node uses, including images inside its MindMap or Diagram (#128). */
 export function collectAssetIdsFromNode(node: NeuroNode, targetSet: Set<string>): void {
   const aid = node?.data?.assetId;
   if (typeof aid === 'string' && aid) {
     targetSet.add(aid);
   }
-  const mmNodes = node?.data?.mindmap?.nodes;
-  if (Array.isArray(mmNodes)) {
-    for (const inner of mmNodes) {
-      collectAssetIdsFromNode(inner, targetSet);
-    }
+  for (const inner of innerNodesOf(node)) {
+    collectAssetIdsFromNode(inner, targetSet);
   }
 }
 
@@ -47,11 +55,8 @@ export function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, strin
   if (typeof aid === 'string' && assetIdMap.has(aid)) {
     node.data.assetId = assetIdMap.get(aid);
   }
-  const mmNodes = node?.data?.mindmap?.nodes;
-  if (Array.isArray(mmNodes)) {
-    for (const inner of mmNodes) {
-      remapNodeAssetIds(inner, assetIdMap);
-    }
+  for (const inner of innerNodesOf(node)) {
+    remapNodeAssetIds(inner, assetIdMap);
   }
   return node;
 }
