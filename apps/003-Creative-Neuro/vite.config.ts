@@ -57,6 +57,7 @@ export default defineConfig({
       'tests/recentProjects.test.ts',
       'tests/leaveDraft.test.ts',
       'tests/workspaceRows.test.ts',
+      'tests/workspaceRowActions.test.ts',
       'tests/lazySingleton.test.ts',
       'tests/pageLifecycle.test.ts',
       'tests/pageTabContextAndDnd.test.ts',

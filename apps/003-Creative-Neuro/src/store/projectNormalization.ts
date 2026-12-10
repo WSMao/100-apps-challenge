@@ -17,10 +17,13 @@ const dictionary = <T>(value: unknown): Record<string, T> =>
 const stringIds = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [];
 
-/** Early builds named the seed project "Creative-Neuro …"; it is called "Demo" now. */
+/**
+ * Early builds named the seed project "Creative-Neuro …"; it is called "Demo" now. Only that old
+ * name is migrated: the Demo draft can be renamed like any draft (#175).
+ */
 function projectName(raw: Partial<ProjectRecord>): string {
   const name = typeof raw.name === 'string' ? raw.name : 'Untitled Project';
-  return name.startsWith('Creative-Neuro') || raw.id === 'proj-creative-neuro-demo' ? 'Demo' : name;
+  return name.startsWith('Creative-Neuro') ? 'Demo' : name;
 }
 
 const OPAQUE_TEXT_BACKGROUNDS = new Set(['#ffffff', '#f8fafc', 'white']);

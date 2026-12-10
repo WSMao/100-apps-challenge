@@ -1,17 +1,17 @@
 /**
  * Draft area inside the Workspace window (#139): drafts with their deletion countdown, shown as
- * Workspace rows (#174); save as file / delete.
+ * Workspace rows (#174) whose menu saves them as a file, duplicates or deletes them (#175).
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { FileDown, Trash2 } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { listDrafts } from '../../workspace/drafts.ts';
-import { getProjectFiles } from '../../workspace/projectFiles.ts';
-import { confirmIfOpenElsewhere, getProjectTabs } from '../../workspace/projectTabs.ts';
+import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { draftRow, openedAtOf, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { ProjectRow } from './ProjectRow.tsx';
+import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
+import { confirmAndDeleteDraft, rowMenuItems, saveRowDetails } from './rowActions.ts';
 
 interface DraftsPanelProps {
   isDark: boolean;
@@ -22,6 +22,7 @@ interface DraftsPanelProps {
 
 export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProjectId, onOpen }) => {
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
+  const { version, refreshAll } = useWorkspaceRefresh();
 
   const refresh = useCallback(() => {
     void (async () => {
@@ -32,26 +33,9 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
       setRows(await Promise.all(drafts.map(async (d) => draftRow(d, currentProjectId, await openedAtOf(db, d.id)))));
     })();
   }, [currentProjectId]);
-  useEffect(refresh, [refresh]);
-
-  const saveAsFile = async (projectId: string) => {
-    const files = await getProjectFiles();
-    await files.saveDraftAs(projectId);
-    refresh();
-  };
-
-  /** The draft open here can be deleted too (#172): the Workspace then asks what to open next. */
-  const remove = async (projectId: string, name: string) => {
-    const confirmed =
-      projectId === currentProjectId
-        ? window.confirm(`確定要刪除目前開啟的草稿「${name}」嗎？刪除後無法復原。`)
-        : await confirmIfOpenElsewhere(projectId, '這個草稿正在其他分頁開啟。確定要刪除嗎？');
-    if (confirmed) await (await getProjectTabs()).deleteProject(projectId);
-    refresh();
-  };
+  useEffect(refresh, [refresh, version]);
 
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
-  const iconButton = `p-1.5 rounded-lg cursor-pointer ${isDark ? 'hover:bg-slate-700 text-slate-300' : 'hover:bg-slate-200 text-slate-600'}`;
 
   return (
     <section data-testid="drafts-panel" aria-labelledby="drafts-panel-title" className="space-y-2">
@@ -72,47 +56,39 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
           aria-labelledby="drafts-panel-title"
           className={`divide-y rounded-2xl border overflow-hidden ${isDark ? 'divide-slate-800/60 border-slate-800/80' : 'divide-slate-200 border-slate-200'}`}
         >
-          {rows.map((row) => (
-            <ProjectRow
-              key={row.key}
-              row={row}
-              isDark={isDark}
-              testId={`draft-item-${row.projectId}`}
-              onOpen={(newTab) => onOpen(row.projectId!, newTab)}
-              actions={
-                <>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void saveAsFile(row.projectId!);
-                    }}
-                    onDoubleClick={(event) => event.stopPropagation()}
-                    title="存成檔案"
-                    aria-label={`將「${row.name}」存成檔案`}
-                    className={iconButton}
-                    data-testid={`draft-save-${row.projectId}`}
-                  >
-                    <FileDown className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void remove(row.projectId!, row.name);
-                    }}
-                    onDoubleClick={(event) => event.stopPropagation()}
-                    title="刪除草稿"
-                    aria-label={`刪除草稿「${row.name}」`}
-                    className="p-1.5 text-rose-400 hover:bg-rose-500/15 rounded-lg cursor-pointer"
-                    data-testid={`draft-delete-${row.projectId}`}
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </>
-              }
-            />
-          ))}
+          {rows.map((row) => {
+            const projectId = row.projectId!;
+            const testId = `draft-item-${projectId}`;
+            const ensureProjectId = async () => projectId;
+            const open = (newTab: boolean) => onOpen(projectId, newTab);
+            return (
+              <ProjectRow
+                key={row.key}
+                row={row}
+                isDark={isDark}
+                testId={testId}
+                onOpen={open}
+                menuItems={rowMenuItems({
+                  row,
+                  testId,
+                  open,
+                  ensureProjectId,
+                  refreshAll,
+                  remove: { label: 'Delete', run: () => confirmAndDeleteDraft(projectId, row.name, currentProjectId) },
+                })}
+                onSaveName={async (name) => {
+                  const saved = await saveRowDetails(ensureProjectId, { name });
+                  refreshAll();
+                  return saved;
+                }}
+                onSaveDescription={async (description) => {
+                  const saved = await saveRowDetails(ensureProjectId, { description });
+                  refreshAll();
+                  return saved;
+                }}
+              />
+            );
+          })}
         </ul>
       )}
     </section>

@@ -1,11 +1,11 @@
 /**
  * "最近開啟" in the Workspace window (#138): the 10 most recently opened projects, shown as Workspace
  * rows (#174). A local-file entry reopens its file (asking for permission when needed); a moved or
- * deleted file is flagged and can be removed from the list.
+ * deleted file is flagged. The row menu (#175) removes a file project from the list (the file stays
+ * on disk) or deletes a draft.
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { X } from 'lucide-react';
 import { db } from '../../db/index.ts';
 import { listRecentProjects, removeRecentProject } from '../../workspace/recentProjects.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
@@ -14,6 +14,8 @@ import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import { recentRow, savedPathOf, type WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import { ProjectRow } from './ProjectRow.tsx';
+import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
+import { confirmAndDeleteDraft, rowMenuItems, saveRowDetails } from './rowActions.ts';
 
 interface RecentProjectsPanelProps {
   isDark: boolean;
@@ -27,6 +29,7 @@ const resolvePathOf = (projectId: string) => async () =>
 export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark, currentProjectId, onOpened }) => {
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
   const [missing, setMissing] = useState<Set<string>>(new Set());
+  const { version, refreshAll } = useWorkspaceRefresh();
 
   const refresh = useCallback(() => {
     void (async () => {
@@ -36,7 +39,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
       setRows(list.map((r) => recentRow(r, currentProjectId)));
     })();
   }, [currentProjectId]);
-  useEffect(refresh, [refresh]);
+  useEffect(refresh, [refresh, version]);
 
   const open = async (projectId: string, newTab: boolean) => {
     if (newTab) {
@@ -54,11 +57,6 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
     const result = await (await getProjectFiles()).openRecent(projectId);
     if (result === 'missing') setMissing((prev) => new Set(prev).add(projectId));
     else if (result === 'opened') onOpened();
-  };
-
-  const remove = async (projectId: string) => {
-    await removeRecentProject(db, projectId);
-    refresh();
   };
 
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
@@ -80,34 +78,35 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
       >
         {rows.map((row) => {
           const projectId = row.projectId!;
-          const isMissing = missing.has(projectId);
+          const testId = `recent-item-${projectId}`;
+          const isDraft = row.location === 'draft';
+          const ensureProjectId = async () => projectId;
+          const saveDetails = async (details: { name?: string; description?: string }) => {
+            const saved = await saveRowDetails(ensureProjectId, details);
+            refreshAll();
+            return saved;
+          };
           return (
             <ProjectRow
               key={row.key}
               row={row}
               isDark={isDark}
-              testId={`recent-item-${projectId}`}
+              testId={testId}
               onOpen={(newTab) => void open(projectId, newTab)}
               resolvePath={row.location === 'file' ? resolvePathOf(projectId) : undefined}
-              warning={isMissing ? '找不到檔案（可能已被移動或刪除）' : undefined}
-              actions={
-                isMissing && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      void remove(projectId);
-                    }}
-                    onDoubleClick={(event) => event.stopPropagation()}
-                    aria-label={`從最近開啟移除「${row.name}」`}
-                    title="從最近開啟移除"
-                    className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/15 cursor-pointer"
-                    data-testid={`recent-remove-${projectId}`}
-                  >
-                    <X className="w-4 h-4" />
-                  </button>
-                )
-              }
+              warning={missing.has(projectId) ? '找不到檔案（可能已被移動或刪除）' : undefined}
+              menuItems={rowMenuItems({
+                row,
+                testId,
+                open: (newTab) => void open(projectId, newTab),
+                ensureProjectId,
+                refreshAll,
+                remove: isDraft
+                  ? { label: 'Delete', run: () => confirmAndDeleteDraft(projectId, row.name, currentProjectId) }
+                  : { label: 'Remove from 最近開啟', run: () => removeRecentProject(db, projectId) },
+              })}
+              onSaveName={isDraft ? (name) => saveDetails({ name }) : undefined}
+              onSaveDescription={(description) => saveDetails({ description })}
             />
           );
         })}

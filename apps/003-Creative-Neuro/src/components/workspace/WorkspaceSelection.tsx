@@ -1,6 +1,7 @@
 /**
  * Selection across all rows of the Workspace window (#174): one selected row at a time in Home,
- * 最近開啟 and 草稿 together; ↑/↓ move it in window order, Enter opens it in this tab.
+ * 最近開啟 and 草稿 together; ↑/↓ move it in window order, Enter opens it in this tab. Also the
+ * signal for every zone to re-read its rows after a row action (#175).
  */
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -11,6 +12,9 @@ interface WorkspaceSelection {
   select(key: string): void;
   /** How Enter opens the row; returns the unregister function. */
   registerOpen(key: string, open: () => void): () => void;
+  /** Bumped when a row action may have changed any zone. */
+  version: number;
+  refreshAll(): void;
 }
 
 const SelectionContext = createContext<WorkspaceSelection | null>(null);
@@ -23,6 +27,8 @@ export const WorkspaceSelectionProvider: React.FC<{
   children: React.ReactNode;
 }> = ({ containerRef, children }) => {
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
+  const refreshAll = useCallback(() => setVersion((v) => v + 1), []);
   const opens = useRef(new Map<string, () => void>());
   const selectedRef = useRef<string | null>(null);
   selectedRef.current = selectedKey;
@@ -64,7 +70,10 @@ export const WorkspaceSelectionProvider: React.FC<{
     return () => window.removeEventListener('keydown', onKeyDown, { capture: true });
   }, [containerRef]);
 
-  const value = useMemo(() => ({ selectedKey, select: setSelectedKey, registerOpen }), [selectedKey, registerOpen]);
+  const value = useMemo(
+    () => ({ selectedKey, select: setSelectedKey, registerOpen, version, refreshAll }),
+    [selectedKey, registerOpen, version, refreshAll]
+  );
   return <SelectionContext.Provider value={value}>{children}</SelectionContext.Provider>;
 };
 
@@ -78,4 +87,10 @@ export function useRowSelection(key: string, open: () => void) {
     selected: context?.selectedKey === key,
     select: () => context?.select(key),
   };
+}
+
+/** Every zone re-reads its rows when `version` changes; `refreshAll` after a row action. */
+export function useWorkspaceRefresh(): { version: number; refreshAll: () => void } {
+  const context = useContext(SelectionContext);
+  return { version: context?.version ?? 0, refreshAll: context?.refreshAll ?? (() => {}) };
 }
