@@ -1,0 +1,272 @@
+import Combine
+import CoreKit
+import Foundation
+
+@MainActor
+public final class VritingAppModel: ObservableObject {
+    public static let waveformBarCount = 20
+
+    @Published public private(set) var sessionState: DictationSessionState = .idle
+    @Published public private(set) var waveformSamples: [Float] = Array(repeating: 0.08, count: waveformBarCount)
+    @Published public private(set) var historyEntries: [HistoryEntry] = []
+    @Published public private(set) var promptPresets: [PromptPreset] = []
+    @Published public private(set) var preferences: UserPreferences = UserPreferences()
+    @Published public private(set) var playingEntryID: UUID?
+    @Published public private(set) var retryingEntryIDs: Set<UUID> = []
+    @Published public private(set) var copiedEntryID: UUID?
+    @Published public var isRecordingShortcut: Bool = false {
+        didSet {
+            onShortcutCaptureStateChange?(isRecordingShortcut)
+        }
+    }
+    @Published public var isAccessibilityTrusted: Bool = false
+    @Published public var isMicrophoneAuthorized: Bool = false
+    @Published public var lastErrorMessage: String?
+
+    public let isAPIKeyConfigured: Bool
+    public var onSessionStateChange: ((DictationSessionState) -> Void)?
+    public var onShortcutChange: ((GlobalShortcut) -> Void)?
+    public var onShortcutCaptureStateChange: ((Bool) -> Void)?
+    public var onMenuNeedsUpdate: (() -> Void)?
+    public var onPermissionsRefreshed: (() -> Void)?
+
+    private let coordinator: DictationSessionCoordinator
+    private let repository: VritingStorageRepository
+    private let clipboard: ClipboardAccessing
+    private let audioPlayer: AudioPlaying
+    private var copiedBadgeTask: Task<Void, Never>?
+
+    public init(
+        coordinator: DictationSessionCoordinator,
+        repository: VritingStorageRepository,
+        clipboard: ClipboardAccessing,
+        audioPlayer: AudioPlaying,
+        isAPIKeyConfigured: Bool
+    ) throws {
+        self.coordinator = coordinator
+        self.repository = repository
+        self.clipboard = clipboard
+        self.audioPlayer = audioPlayer
+        self.isAPIKeyConfigured = isAPIKeyConfigured
+
+        self.coordinator.onStateChange = { [weak self] newState in
+            self?.handleSessionStateChange(newState)
+        }
+        self.coordinator.onHistoryDidChange = { [weak self] in
+            self?.reloadHistory()
+        }
+        self.coordinator.onPreferencesDidChange = { [weak self] prefs in
+            self?.preferences = prefs
+            self?.onShortcutChange?(prefs.globalShortcut)
+        }
+
+        try reloadAll()
+    }
+
+    public var activePrompt: PromptPreset {
+        promptPresets.first(where: { $0.id == preferences.activePromptID })
+            ?? promptPresets.first(where: { $0.isBuiltIn })
+            ?? .builtInDefault
+    }
+
+    public var menuBarPresentation: MenuBarStatusPresentation {
+        MenuBarStatusPresentation(state: sessionState)
+    }
+
+    // MARK: - Reloading
+
+    public func reloadAll() throws {
+        promptPresets = try repository.fetchPromptPresets()
+        preferences = try repository.loadPreferences()
+        historyEntries = try repository.fetchHistoryEntries()
+    }
+
+    public func reloadHistory() {
+        do {
+            historyEntries = try repository.fetchHistoryEntries()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    // MARK: - Dictation Session Controls
+
+    public func toggleDictationSession() async {
+        await coordinator.toggleDictationSession()
+    }
+
+    public func cancelDictationSession() async {
+        await coordinator.cancelDictationSession()
+    }
+
+    public func retryFromPillOverlay(entryID: UUID) async {
+        await coordinator.retryFailedEntry(id: entryID, deliverViaTargetInsertion: true)
+    }
+
+    // MARK: - History Entry Actions
+
+    public func copyHistoryEntry(_ entry: HistoryEntry) {
+        guard let output = entry.structuredOutput else { return }
+        clipboard.writeString(output)
+        copiedEntryID = entry.id
+        copiedBadgeTask?.cancel()
+        copiedBadgeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            if self.copiedEntryID == entry.id {
+                self.copiedEntryID = nil
+            }
+        }
+    }
+
+    public func updateHistoryEntryOutput(id: UUID, newOutput: String) {
+        do {
+            _ = try repository.updateHistoryEntryOutput(id: id, structuredOutput: newOutput)
+            reloadHistory()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func deleteHistoryEntry(id: UUID) {
+        if playingEntryID == id {
+            audioPlayer.stop()
+            playingEntryID = nil
+        }
+        do {
+            try repository.deleteHistoryEntry(id: id)
+            reloadHistory()
+            if case let .failed(shownID, _) = sessionState, shownID == id {
+                Task { await coordinator.cancelDictationSession() }
+            }
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func togglePlayback(for entry: HistoryEntry) {
+        if playingEntryID == entry.id {
+            audioPlayer.stop()
+            playingEntryID = nil
+            return
+        }
+
+        guard let audioURL = entry.failedAudioFileURL else { return }
+        do {
+            try audioPlayer.play(url: audioURL) { [weak self] in
+                self?.playingEntryID = nil
+            }
+            playingEntryID = entry.id
+        } catch {
+            lastErrorMessage = "Unable to play audio: \(error.localizedDescription)"
+            playingEntryID = nil
+        }
+    }
+
+    public func retryHistoryEntry(_ id: UUID) async {
+        guard !retryingEntryIDs.contains(id) else { return }
+        if playingEntryID == id {
+            audioPlayer.stop()
+            playingEntryID = nil
+        }
+        retryingEntryIDs.insert(id)
+        defer { retryingEntryIDs.remove(id) }
+        await coordinator.retryFailedEntry(id: id, deliverViaTargetInsertion: false)
+    }
+
+    // MARK: - Prompt Presets & Preferences
+
+    public func selectActivePrompt(id: UUID) {
+        do {
+            try coordinator.selectActivePrompt(id: id)
+            preferences = try repository.loadPreferences()
+            onMenuNeedsUpdate?()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    @discardableResult
+    public func savePromptPreset(id: UUID?, name: String, instructions: String) throws -> PromptPreset {
+        let existing = id.flatMap { targetID in promptPresets.first(where: { $0.id == targetID }) }
+        let preset = PromptPreset(
+            id: existing?.id ?? UUID(),
+            name: name,
+            instructions: instructions,
+            isBuiltIn: existing?.isBuiltIn ?? false,
+            createdAt: existing?.createdAt ?? Date(),
+            updatedAt: Date()
+        )
+        try repository.savePromptPreset(preset)
+        promptPresets = try repository.fetchPromptPresets()
+        coordinator.refreshActivePromptFromStorage()
+        onMenuNeedsUpdate?()
+        return preset
+    }
+
+    public func deletePromptPreset(id: UUID) {
+        do {
+            try repository.deletePromptPreset(id: id)
+            promptPresets = try repository.fetchPromptPresets()
+            preferences = try repository.loadPreferences()
+            coordinator.refreshActivePromptFromStorage()
+            onMenuNeedsUpdate?()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    public func updateTargetLanguage(_ language: TargetLanguage) {
+        updatePreferences { $0.targetLanguage = language }
+    }
+
+    public func updateModelID(_ modelID: String) {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        updatePreferences { $0.modelID = trimmed }
+    }
+
+    public func updateRestorePreviousClipboard(_ restore: Bool) {
+        updatePreferences { $0.restorePreviousClipboard = restore }
+    }
+
+    public func updateGlobalShortcut(_ shortcut: GlobalShortcut) {
+        updatePreferences { $0.globalShortcut = shortcut }
+        onShortcutChange?(shortcut)
+    }
+
+    public func resetGlobalShortcutToDefault() {
+        updateGlobalShortcut(.fnKey)
+    }
+
+    // MARK: - Private
+
+    private func updatePreferences(_ mutate: (inout UserPreferences) -> Void) {
+        var updated = preferences
+        mutate(&updated)
+        do {
+            try repository.savePreferences(updated)
+            preferences = updated
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
+    }
+
+    private func handleSessionStateChange(_ newState: DictationSessionState) {
+        sessionState = newState
+        switch newState {
+        case let .recording(level, _):
+            var next = waveformSamples
+            if next.count >= Self.waveformBarCount {
+                next.removeFirst()
+            }
+            next.append(max(0.05, min(1.0, level)))
+            waveformSamples = next
+        case .idle:
+            waveformSamples = Array(repeating: 0.08, count: Self.waveformBarCount)
+        case .processing, .completed, .failed:
+            break
+        }
+        onSessionStateChange?(newState)
+    }
+}

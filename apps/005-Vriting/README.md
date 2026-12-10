@@ -1,8 +1,8 @@
 # 005-Vriting
 
-> 一鍵口述、結構化輸出：將雜亂跳躍的語音思緒即時轉化為條理分明的文字，直接貼入游標位置或存於剪貼簿與歷史紀錄。
+> 一鍵口述、結構化輸出：將雜亂跳躍的思緒直接說出來，由 AI 即時整理為條理分明的文字。再也沒有說錯或說不好的負擔，想到什麼就說什麼，隨時把當下珍貴的想法紀錄下來。
 
-[![Status](https://img.shields.io/badge/Status-Planning-amber.svg)]()
+[![Status](https://img.shields.io/badge/Status-Active-emerald.svg)]()
 [![Platform](https://img.shields.io/badge/Platform-macOS%20%7C%20iOS%20%7C%20Windows%20%7C%20Android-blue.svg)]()
 [![License](https://img.shields.io/badge/License-MIT-blue.svg)]()
 
@@ -38,8 +38,11 @@
 
 ```text
 apps/005-Vriting/
-├── apple/                  # Xcode Workspace (macOS App, iOS App + Keyboard Extension)
-│   ├── CoreKit/            # 共用 Swift Package：錄音、Gemini API、Prompt 管理、Storage 介面
+├── apple/                  # Xcode Workspace (macOS MVP + 預留 iOS 擴充)
+│   ├── CoreKit/            # 共用 Swift Package：錄音、Gemini API、Prompt 管理、SwiftData 儲存層
+│   ├── VritingMac/         # macOS Menu Bar App、全域熱鍵監聽、Pill Overlay 與 Target Insertion
+│   ├── Scripts/
+│   │   └── build-app.sh    # 打包 Vriting.app（注入本機 Secrets.xcconfig 的 GEMINI_API_KEY）
 │   └── Secrets.xcconfig.example
 ├── docs/                   # 產品規格 (PRD.md)、名詞表 (GLOSSARY.md) 與架構決策 (adr/)
 ├── app-manifest.json       # Challenge Showcase 資料驅動清單
@@ -49,10 +52,15 @@ apps/005-Vriting/
 
 ### 本機開發與建置 (Getting Started)
 
-> 目前專案處於架構設計與規格產出階段（Planning），待完成 `docs/PRD.md` 與 GitHub Issues 拆解後展開實作。
-
 ```text
 # 1. 複製本機設定範本並填入 Gemini API Key（嚴禁 Commit 真實金鑰）
 cp apps/005-Vriting/.env.example apps/005-Vriting/.env
 cp apps/005-Vriting/apple/Secrets.xcconfig.example apps/005-Vriting/apple/Secrets.xcconfig
+
+# 2. 執行單元與整合測試
+swift test --disable-sandbox --package-path apps/005-Vriting/apple/CoreKit
+swift test --disable-sandbox --package-path apps/005-Vriting/apple/VritingMac
+
+# 3. 建置並封裝 macOS Menu Bar App（產出 apps/005-Vriting/apple/build/Vriting.app）
+bash apps/005-Vriting/apple/Scripts/build-app.sh
 ```
