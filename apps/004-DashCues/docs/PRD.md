@@ -59,6 +59,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 1. [x] As a 使用者, I want ⌘N 與【新增】按鈕在目前選取列下方插入新項目（未選取則加在最後）, so that 新增位置符合脈絡。
 2. [x] As a 使用者, I want 切換 Sheet 後 ⌘N 仍然有效, so that 新增不會莫名失效。
 3. [x] As a 使用者, I want 【新增】按鈕與搜尋框放在同一排, so that 版面更精簡。
+4. [ ] As a 使用者, I want 主視窗支援 ⌘W 關閉視窗, so that 與一般 macOS 視窗的操作習慣一致。
 
 #### 標籤與排序
 1. [x] As a 使用者, I want 為項目加上多個標籤，標籤在同一 App 的快捷鍵與 Key-Value 間共用, so that 分類一致。
@@ -77,14 +78,20 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 #### 篩選 chip
 1. [x] As a 使用者, I want 空白時直接看到 App 清單（釘選優先），輸入文字即時篩選, so that 能快速找到 App。
 2. [x] As a 使用者, I want ↓ 進入列表、Enter 選取 App 與 Sheet 並成為 `[App]`、`[Sheet]` chip, so that 全程不離開鍵盤。
-3. [x] As a 使用者, I want 在搜尋框按 Enter 把輸入確定成 `["關鍵字"]` chip，在前面 chip 限制的範圍內逐層縮小, so that 搜尋由大到小。
-4. [x] As a 使用者, I want Esc 先清掉未確定文字、無文字時關閉面板，Backspace 逐字刪除後再刪最內層 chip, so that 退格與關閉各有明確行為。
-5. [x] As a 使用者, I want 不加任何 chip 直接輸入關鍵字做全域搜尋，結果依 App → Sheet → 項目分層並高亮命中文字, so that 不知道內容在哪也找得到。
+3. [ ] As a 使用者, I want 在 Sheet tab 上按 ↓ 直接進入下方項目而不加 `[Sheet]` chip（Enter 在 tab 上才加）, so that 瀏覽與確定範圍分開。
+4. [ ] As a 使用者, I want 輸入文字時即時顯示搜尋結果（含 App 名稱命中），清空後回到 App 清單, so that 不必先確定內容才能看到結果。
+5. [x] As a 使用者, I want 在搜尋框按 Enter 把輸入確定成 `["關鍵字"]` chip，在前面 chip 限制的範圍內逐層縮小, so that 搜尋由大到小。
+6. [ ] As a 使用者, I want Esc 由項目退回 Sheet tab、再退回搜尋框，搜尋框內 Esc 只清未確定文字, so that 逐層退回不會誤關面板。
+7. [ ] As a 使用者, I want 連續快速按兩次 Esc 從任何地方回到初始畫面（App 清單、空白搜尋框、清空 chip）, so that 能一次重來。
+8. [x] As a 使用者, I want Backspace 逐字刪除後再刪最內層 chip, so that 能一路退回空白。
+9. [ ] As a 使用者, I want ⌘F 把游標移到搜尋框, so that 與主視窗的搜尋快捷鍵一致。
+10. [x] As a 使用者, I want 不加任何 chip 直接輸入關鍵字做全域搜尋，結果依 App → Sheet → 項目分層並高亮命中文字, so that 不知道內容在哪也找得到。
 6. [x] As a 使用者, I want 搜尋比對 App 與 Sheet 名稱、Key、Value、標籤、快捷鍵名稱與按鍵, so that 想得到的線索都能用。
 
 #### 取用與跳轉
 1. [x] As a 使用者, I want 內容列表中 ⌘C 複製焦點欄位、Enter 展開預覽、滑鼠點選亦可, so that 兩種操作都能取用內容。
-2. [x] As a 使用者, I want ⌘Enter 或跳轉按鈕開啟主視窗並定位到該 App、Sheet 與項目, so that 需要編輯時一步到位。
+2. [ ] As a 使用者, I want 鍵盤聚焦到內容被截斷的項目時自動展開、離開時收起, so that 不必手動展開就能讀完整。
+3. [x] As a 使用者, I want ⌘Enter 或跳轉按鈕開啟主視窗並定位到該 App、Sheet 與項目, so that 需要編輯時一步到位。
 
 #### 自適應排版
 1. [x] As a 使用者, I want 快捷鍵 Sheet 依寬度自動分多欄，上下鍵同欄移動、左右鍵跳到相鄰欄同一列, so that 一眼看更多。
