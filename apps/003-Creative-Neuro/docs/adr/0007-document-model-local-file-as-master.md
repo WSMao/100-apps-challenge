@@ -12,3 +12,5 @@ Status: accepted
 **取捨**：File System Access API 只有 Chromium 系瀏覽器支援；Safari／Firefox 上 `file` 位置退化為「下載檔案」，草稿仍存在 IndexedDB。
 
 **補註（#129、#168）**：第 3 點「不做 Dexie schema 升級」指的是 `location` 欄位。#129 為了列表不讀專案內容，新增 schema v3 的 `summaries` 表（每個專案一列：名稱、修改時間、頁數、位置、檔名）。這仍不需要一次性升級腳本：列表時發現缺摘要的專案（v2 舊資料）就讀一次補上。專案與摘要在同一個 transaction 寫入；會寫到專案的 transaction 一律包含 `projectWriteTables()` 列出的所有表。
+
+**補註（#173）**：`file` 專案的名稱一律取自檔名（去掉 `.neuro.json`），讀檔時覆寫 JSON 內的名稱；草稿另存新檔時，專案名稱改為所選的檔名。這樣檔案是名稱的唯一來源，在磁碟上改檔名就等於改專案名稱，不會出現「檔名與專案名稱不一致」。代價是 App 內不能改 `file` 專案的名稱（瀏覽器的 File System Access API 不保證能改檔名）。

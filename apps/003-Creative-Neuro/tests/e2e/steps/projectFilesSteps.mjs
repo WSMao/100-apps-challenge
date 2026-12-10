@@ -65,7 +65,9 @@ export async function runStep62ProjectFiles(pageSend) {
   await waitFor(pageSend, fileHasMarker('e2e-saved.neuro.json', 'e2e-saved-marker'), 'the ⌘S file write');
   const location = await evaluate(pageSend, `${STORE}.getState().projectLocation.kind + ':' + ${STORE}.getState().projectLocation.fileName`);
   assert(location === 'file:e2e-saved.neuro.json', 'Project should now be a file project', location);
-  console.log('  ✓ ⌘S wrote the project to the chosen file and made it the master copy');
+  const savedName = await evaluate(pageSend, `${STORE}.getState().project.name`);
+  assert(savedName === 'e2e-saved', 'A saved project is named after its file (#173)', savedName);
+  console.log('  ✓ ⌘S wrote the project to the chosen file and made it the master copy, named after the file');
 
   // 62-B: later edits are written back automatically, without asking again.
   await evaluate(pageSend, addMarker('e2e-auto-marker'));
@@ -89,6 +91,8 @@ export async function runStep62ProjectFiles(pageSend) {
   await waitFor(pageSend, `${STORE}.getState().project.id === ${JSON.stringify(openedId)}`, 'the ⌘O project to open');
   const openedLocation = await evaluate(pageSend, `${STORE}.getState().projectLocation.fileName ?? null`);
   assert(openedLocation === 'e2e-opened.neuro.json', 'Opened project should be backed by the opened file', openedLocation);
+  const openedName = await evaluate(pageSend, `${STORE}.getState().project.name`);
+  assert(openedName === 'e2e-opened', 'An opened file names the project, not the name inside it (#173)', openedName);
   const url = await evaluate(pageSend, `new URL(location.href).searchParams.get('project')`);
   assert(url === openedId, 'The tab URL should point at the opened project', url);
   console.log('  ✓ ⌘O opened the local file in this tab (URL and lock follow)');

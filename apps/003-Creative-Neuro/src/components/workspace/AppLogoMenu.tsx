@@ -18,7 +18,7 @@ import { useProjectStore } from '../../store/projectStore.ts';
 import { getProjectTabs, useProjectTabStatus } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
-import { getProjectFiles } from '../../workspace/projectFiles.ts';
+import { getProjectFiles, projectNameFromFileName } from '../../workspace/projectFiles.ts';
 import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import {
   importProjectFromJson,
@@ -269,6 +269,8 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       if (fileName.endsWith('.neuro.json') || fileName.endsWith('.json')) {
         const text = await file.text();
         const importedProject = importProjectFromJson(text);
+        // A project read from a file is named after the file (#173).
+        importedProject.name = importedProject.project.name = projectNameFromFileName(file.name);
         if (!(await confirmLeavingCurrentProject())) return; // #137
         applyImportedProjectToStore(importedProject);
       } else {

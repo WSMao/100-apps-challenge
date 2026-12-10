@@ -132,8 +132,9 @@ describe('#138 recording and reopening', () => {
   });
 
   it('#168 ⌘ + click on a recent file re-reads the file for the new tab', async () => {
-    const onDisk = record('proj-on-disk', 'Renamed on disk');
-    const handle = new FakeFileHandle('renamed.neuro.json', exportProjectAsJson(onDisk), Date.now());
+    const onDisk = record('proj-on-disk', 'Name inside the file');
+    // The file was renamed on disk; its name is the project's name (#173).
+    const handle = new FakeFileHandle('Renamed on disk.neuro.json', exportProjectAsJson(onDisk), Date.now());
     await repositoryFor(db).save({ ...record('proj-on-disk', 'Old cached name'), location: { kind: 'file', fileName: handle.name, handle }, updatedAt: 1 });
 
     expect(await files.stageRecent('proj-on-disk')).toBe('proj-on-disk');

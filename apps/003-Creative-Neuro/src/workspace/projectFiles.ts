@@ -139,6 +139,11 @@ const fileSyncKey = (projectId: string) => `fileSync:${projectId}`;
 // Controller
 // ---------------------------------------------------------------------------
 
+/** A file project is named after its file (#173): `Ideas.neuro.json` → `Ideas`. */
+export function projectNameFromFileName(fileName: string): string {
+  return fileName.replace(/\.neuro\.json$/i, '').replace(/\.json$/i, '');
+}
+
 export function createProjectFiles(
   store: BoundProjectStore,
   database: CreativeNeuroDB,
@@ -256,7 +261,8 @@ export function createProjectFiles(
       if (isAbortError(error)) return 'cancelled';
       throw error;
     }
-    // Record the new location in the cache first, so the file write is the last thing to happen.
+    // Record the new name and location in the cache first, so the file write is the last thing to happen.
+    store.getState().setProjectDetails({ name: projectNameFromFileName(handle.name) });
     store.getState().setProjectLocation({ kind: 'file', fileName: handle.name, handle });
     await flushAutoSave(store, database);
     if (!(await writeFile(store.getState(), handle, { askPermission: true }))) return 'failed';
@@ -286,8 +292,9 @@ export function createProjectFiles(
       if (isAbortError(error)) return 'cancelled';
       throw error;
     }
-    if (!(await writeFile(record, handle, { askPermission: true }))) return 'failed';
-    await repo.save({ ...record, location: { kind: 'file', fileName: handle.name, handle } });
+    const named = { ...record, name: projectNameFromFileName(handle.name) };
+    if (!(await writeFile(named, handle, { askPermission: true }))) return 'failed';
+    await repo.save({ ...named, location: { kind: 'file', fileName: handle.name, handle } });
     env.notify('已儲存');
     return 'saved';
   };
@@ -395,6 +402,7 @@ export function createProjectFiles(
     if (!cacheIsNewer) await restoreAssetsFromPayload(payload, database);
     record = {
       ...record,
+      name: projectNameFromFileName(file.name), // #173: renamed on disk → renamed here
       location: handle ? { kind: 'file', fileName: handle.name, handle } : { kind: 'draft' },
     };
     await repo.save(record);
