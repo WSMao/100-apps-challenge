@@ -112,14 +112,18 @@ struct CoreKitEdgeCaseTests {
         #expect(extremeWav.count == 50)
     }
 
-    @Test("GeminiClient throws emptyResponse when candidate text is whitespace-only")
+    @Test("GeminiClient throws emptyResponse when model_output text is whitespace-only")
     func rejectsWhitespaceOnlyGeminiResponse() async {
         let stubID = UUID().uuidString
         defer { StubURLProtocol.unregister(id: stubID) }
 
         StubURLProtocol.register(id: stubID) { request in
             let body = """
-            { "candidates": [{ "content": { "parts": [{ "text": "   \\n  " }] } }] }
+            {
+              "steps": [
+                { "type": "model_output", "content": [{ "type": "text", "text": "   \\n  " }] }
+              ]
+            }
             """
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
             return (response, Data(body.utf8))
@@ -138,7 +142,7 @@ struct CoreKitEdgeCaseTests {
                 audio: CapturedAudio(data: Data([0, 1]), mimeType: "audio/wav", duration: 0.5),
                 preset: .builtInDefault,
                 targetLanguage: .auto,
-                modelID: "gemini-2.5-flash"
+                modelID: "gemini-4-hydrogen"
             )
         }
     }
@@ -220,7 +224,7 @@ struct CoreKitEdgeCaseTests {
             promptPresetID: nil,
             promptPresetName: "Default",
             targetLanguage: .auto,
-            modelID: "gemini-2.5-flash",
+            modelID: "gemini-4-hydrogen",
             audioFilePath: "",
             audioMimeType: "audio/wav",
             errorMessage: "Disk full"

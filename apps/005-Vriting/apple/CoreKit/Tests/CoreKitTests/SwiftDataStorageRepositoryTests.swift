@@ -16,9 +16,28 @@ struct SwiftDataStorageRepositoryTests {
 
         let prefs = try repo.loadPreferences()
         #expect(prefs.activePromptID == PromptPreset.builtInDefault.id)
-        #expect(prefs.modelID == "gemini-2.5-flash")
+        #expect(prefs.modelID == "gemini-4-hydrogen")
         #expect(prefs.restorePreviousClipboard == false)
         #expect(prefs.globalShortcut == .fnKey)
+    }
+
+    @Test("migrates deprecated saved modelID to gemini-4-hydrogen on load")
+    func migratesLegacySavedModelIDOnLoad() throws {
+        let repo = try SwiftDataStorageRepository.inMemory()
+        let legacyJSON = """
+        {
+          "activePromptID": "\(PromptPreset.builtInDefaultID.uuidString)",
+          "targetLanguage": "auto",
+          "modelID": "gemini-2.5-flash",
+          "restorePreviousClipboard": false,
+          "globalShortcut": { "fnKey": {} }
+        }
+        """
+        let decoded = try JSONDecoder().decode(UserPreferences.self, from: Data(legacyJSON.utf8))
+        try repo.savePreferences(decoded)
+
+        let loaded = try repo.loadPreferences()
+        #expect(loaded.modelID == "gemini-4-hydrogen")
     }
 
     @Test("saves and fetches HistoryEntries in newest-first chronological order")
@@ -32,7 +51,7 @@ struct SwiftDataStorageRepositoryTests {
             promptPresetID: PromptPreset.builtInDefault.id,
             promptPresetName: PromptPreset.builtInDefault.name,
             targetLanguage: .english,
-            modelID: "gemini-2.5-flash",
+            modelID: "gemini-4-hydrogen",
             structuredOutput: "First entry",
             deliveryMode: .pasted
         )
@@ -41,7 +60,7 @@ struct SwiftDataStorageRepositoryTests {
             promptPresetID: PromptPreset.builtInDefault.id,
             promptPresetName: PromptPreset.builtInDefault.name,
             targetLanguage: .traditionalChinese,
-            modelID: "gemini-2.5-flash",
+            modelID: "gemini-4-hydrogen",
             structuredOutput: "Second entry",
             deliveryMode: .copied
         )

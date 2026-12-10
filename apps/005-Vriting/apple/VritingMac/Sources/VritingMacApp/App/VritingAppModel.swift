@@ -223,7 +223,8 @@ public final class VritingAppModel: ObservableObject {
     public func updateModelID(_ modelID: String) {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        updatePreferences { $0.modelID = trimmed }
+        let normalized = UserPreferences.normalizedModelID(trimmed)
+        updatePreferences { $0.modelID = normalized }
     }
 
     public func updateRestorePreviousClipboard(_ restore: Bool) {

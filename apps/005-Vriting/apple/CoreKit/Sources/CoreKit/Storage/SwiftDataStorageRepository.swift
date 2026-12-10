@@ -330,7 +330,15 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         guard let stored = try context.fetch(descriptor).first else {
             return UserPreferences()
         }
-        return (try? JSONDecoder().decode(UserPreferences.self, from: stored.payloadData)) ?? UserPreferences()
+        guard var decoded = try? JSONDecoder().decode(UserPreferences.self, from: stored.payloadData) else {
+            return UserPreferences()
+        }
+        let normalized = UserPreferences.normalizedModelID(decoded.modelID)
+        if normalized != decoded.modelID {
+            decoded.modelID = normalized
+            try? savePreferences(decoded)
+        }
+        return decoded
     }
 
     public func savePreferences(_ preferences: UserPreferences) throws {

@@ -30,7 +30,7 @@
 
 ### 技術棧 (Tech Stack)
 - **Apple Platforms (`apple/`)**：Swift + SwiftUI，單一 Xcode Workspace 共用 `CoreKit`（先完成 macOS Menu Bar App MVP，後續共用擴充 iOS Host App + Keyboard Extension）
-- **AI Pipeline**：Google Gemini Multimodal API（預設 `gemini-2.5-flash`，直接傳送音訊進行理解與結構化輸出）
+- **AI Pipeline**：Google Gemini Multimodal Interactions API（預設 `gemini-4-hydrogen`，直接傳送音訊進行理解與結構化輸出）
 - **Local Storage**：SQLite / SwiftData（Local-First 抽象介面，預留未來對接 Supabase 跨平台同步）
 - **Future Platforms**：`windows/`、`android/`（共用 `docs/` 規格與雲端資料層）
 

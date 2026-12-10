@@ -8,9 +8,9 @@ public struct SettingsView: View {
     @State private var isCreatingPreset = false
 
     private static let suggestedModels = [
-        "gemini-2.5-flash",
-        "gemini-2.5-pro",
-        "gemini-2.0-flash"
+        "gemini-4-hydrogen",
+        "gemini-3.5-flash-lite",
+        "gemini-4-neon"
     ]
 
     public init(appModel: VritingAppModel) {
@@ -157,7 +157,7 @@ public struct SettingsView: View {
                         .font(.subheadline.weight(.medium))
 
                     HStack(spacing: 8) {
-                        TextField("gemini-2.5-flash", text: $modelIDDraft)
+                        TextField("gemini-4-hydrogen", text: $modelIDDraft)
                             .textFieldStyle(.roundedBorder)
                             .font(.system(.body, design: .monospaced))
                             .onSubmit {

@@ -382,7 +382,7 @@ struct DictationSessionCoordinatorTests {
             promptPresetID: PromptPreset.builtInDefaultID,
             promptPresetName: PromptPreset.builtInDefault.name,
             targetLanguage: .english,
-            modelID: "gemini-2.5-flash",
+            modelID: "gemini-4-hydrogen",
             structuredOutput: "Original output",
             deliveryMode: .pasted
         )
@@ -399,7 +399,7 @@ struct DictationSessionCoordinatorTests {
             promptPresetID: PromptPreset.builtInDefaultID,
             promptPresetName: PromptPreset.builtInDefault.name,
             targetLanguage: .english,
-            modelID: "gemini-2.5-flash",
+            modelID: "gemini-4-hydrogen",
             audioFilePath: audioURL.path,
             audioMimeType: "audio/wav",
             errorMessage: "Timeout"

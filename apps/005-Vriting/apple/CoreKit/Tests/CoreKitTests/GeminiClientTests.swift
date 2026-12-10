@@ -71,31 +71,41 @@ private func requestBodyData(_ request: URLRequest) -> Data? {
 
 @Suite("Slice 1 — GeminiClient (URLProtocol boundary)")
 struct GeminiClientTests {
-    @Test("sends inline base64 audio with x-goog-api-key to configured baseURL and parses Structured Output")
+    @Test("sends inline base64 audio to Interactions API with headers and parses model_output steps")
     func sendsAudioAndParsesStructuredOutput() async throws {
         let stubID = UUID().uuidString
         defer { StubURLProtocol.unregister(id: stubID) }
 
         var capturedURL: URL?
         var capturedAPIKey: String?
+        var capturedRevision: String?
         var capturedBodyJSON: [String: Any]?
 
         StubURLProtocol.register(id: stubID) { request in
             capturedURL = request.url
             capturedAPIKey = request.value(forHTTPHeaderField: "x-goog-api-key")
+            capturedRevision = request.value(forHTTPHeaderField: "Api-Revision")
             if let data = requestBodyData(request) {
                 capturedBodyJSON = try JSONSerialization.jsonObject(with: data) as? [String: Any]
             }
 
             let responseJSON = """
             {
-              "candidates": [
+              "id": "v1_interactions_test123",
+              "object": "interaction",
+              "model": "gemini-4-hydrogen",
+              "status": "completed",
+              "steps": [
                 {
-                  "content": {
-                    "parts": [
-                      { "text": "- Ship macOS MVP\\n- Verify Pill Overlay" }
-                    ]
-                  }
+                  "type": "thought",
+                  "signature": "sig_ignore_me",
+                  "summary": [{ "type": "text", "text": "Internal thought should not be returned" }]
+                },
+                {
+                  "type": "model_output",
+                  "content": [
+                    { "type": "text", "text": "- Ship macOS MVP\\n- Verify Pill Overlay" }
+                  ]
                 }
               ]
             }
@@ -122,19 +132,76 @@ struct GeminiClientTests {
             audio: audio,
             preset: .builtInDefault,
             targetLanguage: .english,
-            modelID: "gemini-2.5-flash"
+            modelID: "gemini-4-hydrogen"
         )
 
         #expect(output == "- Ship macOS MVP\n- Verify Pill Overlay")
-        #expect(capturedURL?.absoluteString == "https://proxy.vriting.example/v1beta/models/gemini-2.5-flash:generateContent")
+        #expect(capturedURL?.absoluteString == "https://proxy.vriting.example/v1/interactions")
         #expect(capturedAPIKey == "test-secret-key")
+        #expect(capturedRevision == GeminiClient.interactionsAPIRevision)
+        #expect(capturedBodyJSON?["model"] as? String == "gemini-4-hydrogen")
+        #expect(capturedBodyJSON?["store"] as? Bool == false)
+        #expect((capturedBodyJSON?["system_instruction"] as? String)?.isEmpty == false)
 
-        let contents = capturedBodyJSON?["contents"] as? [[String: Any]]
-        let parts = contents?.first?["parts"] as? [[String: Any]]
-        let inlinePart = parts?.first(where: { $0["inlineData"] != nil })
-        let inlineData = inlinePart?["inlineData"] as? [String: Any]
-        #expect(inlineData?["mimeType"] as? String == "audio/wav")
-        #expect(inlineData?["data"] as? String == Data("RIFF-fake-wav".utf8).base64EncodedString())
+        let generationConfig = capturedBodyJSON?["generation_config"] as? [String: Any]
+        #expect(generationConfig?["thinking_level"] as? String == "low")
+        #expect(generationConfig?["temperature"] == nil)
+
+        let inputItems = capturedBodyJSON?["input"] as? [[String: Any]]
+        let audioItem = inputItems?.first(where: { ($0["type"] as? String) == "audio" })
+        #expect(audioItem?["mime_type"] as? String == "audio/wav")
+        #expect(audioItem?["data"] as? String == Data("RIFF-fake-wav".utf8).base64EncodedString())
+    }
+
+    @Test("normalizes deprecated Gemini model IDs before calling Interactions API")
+    func normalizesDeprecatedModelIDs() async throws {
+        let stubID = UUID().uuidString
+        defer { StubURLProtocol.unregister(id: stubID) }
+
+        var capturedModels: [String] = []
+        StubURLProtocol.register(id: stubID) { request in
+            if let data = requestBodyData(request),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let model = json["model"] as? String {
+                capturedModels.append(model)
+            }
+            let responseJSON = """
+            {
+              "steps": [
+                { "type": "model_output", "content": [{ "type": "text", "text": "Normalized OK" }] }
+              ]
+            }
+            """
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(responseJSON.utf8))
+        }
+
+        let client = GeminiClient(
+            configuration: GeminiConfiguration(apiKey: "test-key"),
+            session: makeStubbedSession(stubID: stubID)
+        )
+        let audio = CapturedAudio(data: Data([1, 2, 3]), mimeType: "audio/wav", duration: 1.0)
+
+        _ = try await client.generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: "gemini-2.5-flash"
+        )
+        _ = try await client.generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: "gemini-2.0-flash"
+        )
+        _ = try await client.generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: "gemini-2.5-flash-lite"
+        )
+
+        #expect(capturedModels == ["gemini-4-hydrogen", "gemini-4-hydrogen", "gemini-3.5-flash-lite"])
     }
 
     @Test("surfaces descriptive error on HTTP 429 quota exceeded")
@@ -144,7 +211,7 @@ struct GeminiClientTests {
 
         StubURLProtocol.register(id: stubID) { request in
             let body = """
-            { "error": { "code": 429, "message": "Quota exceeded for gemini-2.5-flash" } }
+            { "error": { "code": 429, "message": "Quota exceeded for gemini-4-hydrogen" } }
             """
             let response = HTTPURLResponse(url: request.url!, statusCode: 429, httpVersion: nil, headerFields: nil)!
             return (response, Data(body.utf8))
@@ -156,12 +223,12 @@ struct GeminiClientTests {
         )
         let audio = CapturedAudio(data: Data([1, 2, 3]), mimeType: "audio/wav", duration: 1.0)
 
-        await #expect(throws: GeminiClientError.httpError(statusCode: 429, message: "Quota exceeded for gemini-2.5-flash")) {
+        await #expect(throws: GeminiClientError.httpError(statusCode: 429, message: "Quota exceeded for gemini-4-hydrogen")) {
             try await client.generateStructuredOutput(
                 audio: audio,
                 preset: .builtInDefault,
                 targetLanguage: .auto,
-                modelID: "gemini-2.5-flash"
+                modelID: "gemini-4-hydrogen"
             )
         }
     }
@@ -176,7 +243,7 @@ struct GeminiClientTests {
                 audio: audio,
                 preset: .builtInDefault,
                 targetLanguage: .auto,
-                modelID: "gemini-2.5-flash"
+                modelID: "gemini-4-hydrogen"
             )
         }
     }

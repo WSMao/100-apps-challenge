@@ -213,11 +213,11 @@ struct VritingAppModelTests {
         appModel.selectActivePrompt(id: created.id)
         #expect(appModel.activePrompt.id == created.id)
 
-        appModel.updateModelID("gemini-2.5-pro")
+        appModel.updateModelID("gemini-4-neon")
         appModel.updateTargetLanguage(.traditionalChinese)
         appModel.updateRestorePreviousClipboard(true)
         appModel.updateGlobalShortcut(.keyCombo(keyCode: 49, modifiers: [.option], keyLabel: "Space"))
-        #expect(appModel.preferences.modelID == "gemini-2.5-pro")
+        #expect(appModel.preferences.modelID == "gemini-4-neon")
         #expect(appModel.preferences.targetLanguage == .traditionalChinese)
         #expect(appModel.preferences.restorePreviousClipboard == true)
         #expect(appModel.preferences.globalShortcut.displayLabel == "⌥Space")

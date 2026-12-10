@@ -1,6 +1,8 @@
 import Foundation
 
 public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable {
+    public static let interactionsAPIRevision = "2026-05-20"
+
     private let configuration: GeminiConfiguration
     private let session: URLSession
 
@@ -20,36 +22,35 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
         }
 
         let trimmedModel = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedModel.isEmpty,
-              let encodedModel = trimmedModel.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)
-        else {
+        guard !trimmedModel.isEmpty else {
             throw GeminiClientError.invalidModelID
         }
+        let resolvedModel = UserPreferences.normalizedModelID(trimmedModel)
 
         let endpoint = configuration.baseURL
-            .appendingPathComponent("v1beta")
-            .appendingPathComponent("models")
-            .appendingPathComponent("\(encodedModel):generateContent")
+            .appendingPathComponent("v1")
+            .appendingPathComponent("interactions")
 
         let assembled = PromptAssembler.assemble(preset: preset, targetLanguage: targetLanguage)
-        let payload = GenerateContentRequest(
-            systemInstruction: .init(parts: [.text(assembled.systemInstruction)]),
-            contents: [
-                .init(
-                    role: "user",
-                    parts: [
-                        .text(assembled.userPrompt),
-                        .inlineData(mimeType: audio.mimeType, data: audio.data.base64EncodedString())
-                    ]
-                )
+        let generationConfig: CreateInteractionRequest.GenerationConfig? =
+            Self.supportsThinkingLevel(resolvedModel) ? .init(thinkingLevel: "low") : nil
+
+        let payload = CreateInteractionRequest(
+            model: resolvedModel,
+            store: false,
+            systemInstruction: assembled.systemInstruction,
+            input: [
+                .text(assembled.userPrompt),
+                .audio(mimeType: audio.mimeType, data: audio.data.base64EncodedString())
             ],
-            generationConfig: .init(temperature: 0.2)
+            generationConfig: generationConfig
         )
 
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue(configuration.apiKey, forHTTPHeaderField: "x-goog-api-key")
+        request.setValue(Self.interactionsAPIRevision, forHTTPHeaderField: "Api-Revision")
         request.httpBody = try JSONEncoder().encode(payload)
 
         let data: Data
@@ -72,17 +73,17 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
             throw GeminiClientError.httpError(statusCode: httpResponse.statusCode, message: message)
         }
 
-        let decoded: GenerateContentResponse
+        let decoded: InteractionResponse
         do {
-            decoded = try JSONDecoder().decode(GenerateContentResponse.self, from: data)
+            decoded = try JSONDecoder().decode(InteractionResponse.self, from: data)
         } catch {
             throw GeminiClientError.invalidResponsePayload
         }
 
-        let combinedText = decoded.candidates?
-            .first?
-            .content?
-            .parts?
+        let combinedText = decoded.steps?
+            .filter { $0.type == "model_output" }
+            .flatMap { $0.content ?? [] }
+            .filter { $0.type == "text" }
             .compactMap(\.text)
             .joined()
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -93,59 +94,73 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
 
         return combinedText
     }
+
+    private static func supportsThinkingLevel(_ modelID: String) -> Bool {
+        let lower = modelID.lowercased()
+        return lower.hasPrefix("gemini-4-") || lower.hasPrefix("gemini-3.")
+    }
 }
 
-// MARK: - Request / Response DTOs
+// MARK: - Interactions API Request / Response DTOs
 
-private struct GenerateContentRequest: Encodable {
-    struct Content: Encodable {
-        let role: String?
-        let parts: [Part]
-
-        init(role: String? = nil, parts: [Part]) {
-            self.role = role
-            self.parts = parts
-        }
-    }
-
-    struct InlineData: Encodable {
-        let mimeType: String
-        let data: String
-    }
-
-    struct Part: Encodable {
+private struct CreateInteractionRequest: Encodable {
+    struct InputItem: Encodable {
+        let type: String
         let text: String?
-        let inlineData: InlineData?
+        let mimeType: String?
+        let data: String?
 
-        static func text(_ value: String) -> Part {
-            Part(text: value, inlineData: nil)
+        enum CodingKeys: String, CodingKey {
+            case type
+            case text
+            case mimeType = "mime_type"
+            case data
         }
 
-        static func inlineData(mimeType: String, data: String) -> Part {
-            Part(text: nil, inlineData: InlineData(mimeType: mimeType, data: data))
+        static func text(_ value: String) -> InputItem {
+            InputItem(type: "text", text: value, mimeType: nil, data: nil)
+        }
+
+        static func audio(mimeType: String, data: String) -> InputItem {
+            InputItem(type: "audio", text: nil, mimeType: mimeType, data: data)
         }
     }
 
     struct GenerationConfig: Encodable {
-        let temperature: Double
+        let thinkingLevel: String
+
+        enum CodingKeys: String, CodingKey {
+            case thinkingLevel = "thinking_level"
+        }
     }
 
-    let systemInstruction: Content
-    let contents: [Content]
-    let generationConfig: GenerationConfig
+    let model: String
+    let store: Bool
+    let systemInstruction: String
+    let input: [InputItem]
+    let generationConfig: GenerationConfig?
+
+    enum CodingKeys: String, CodingKey {
+        case model
+        case store
+        case systemInstruction = "system_instruction"
+        case input
+        case generationConfig = "generation_config"
+    }
 }
 
-private struct GenerateContentResponse: Decodable {
-    struct Candidate: Decodable {
-        struct Content: Decodable {
-            struct Part: Decodable {
-                let text: String?
-            }
-            let parts: [Part]?
-        }
-        let content: Content?
+private struct InteractionResponse: Decodable {
+    struct ContentItem: Decodable {
+        let type: String
+        let text: String?
     }
-    let candidates: [Candidate]?
+
+    struct Step: Decodable {
+        let type: String
+        let content: [ContentItem]?
+    }
+
+    let steps: [Step]?
 }
 
 private struct GeminiErrorEnvelope: Decodable {
