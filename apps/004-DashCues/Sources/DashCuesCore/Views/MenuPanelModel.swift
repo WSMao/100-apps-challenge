@@ -27,6 +27,11 @@ final class MenuPanelModel: ObservableObject {
     /// Columns of the /apps grid as laid out by the view; used for up/down movement.
     var pickerColumns = 3
 
+    /// The panel's own global display settings (/sort, /view); never the per-Sheet settings of the data store.
+    let settings: PanelSettingsStore
+    let overlay: PanelOverlayController
+    private var settingsObservation: AnyCancellable?
+
     let store: ShortcutStore
     let onClose: () -> Void
     let onOpenDashboard: () -> Void
@@ -35,14 +40,22 @@ final class MenuPanelModel: ObservableObject {
 
     init(
         store: ShortcutStore,
+        settings: PanelSettingsStore? = nil,
         onOpenDashboard: @escaping () -> Void = {},
         onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
         onClose: @escaping () -> Void
     ) {
         self.store = store
+        let settings = settings ?? PanelSettingsStore(defaults: nil)
+        self.settings = settings
+        let overlay = PanelOverlayController(settings: settings)
+        self.overlay = overlay
         self.onOpenDashboard = onOpenDashboard
         self.onOpenWindow = onOpenWindow
         self.onClose = onClose
+        settingsObservation = Publishers.Merge(
+            settings.objectWillChange.map { _ in () }, overlay.objectWillChange.map { _ in () }
+        ).sink { [weak self] in self?.objectWillChange.send() }
     }
 
     // MARK: Derived state
@@ -63,7 +76,12 @@ final class MenuPanelModel: ObservableObject {
 
     var searchResults: PanelSearchResults {
         guard isSearching else { return PanelSearchResults() }
-        return PanelResultGenerator.results(chips: filter.chips, applications: store.pinnedApplications + store.otherApplications)
+        let applications = store.pinnedApplications + store.otherApplications
+        let results = PanelResultGenerator.results(chips: filter.chips, applications: applications)
+        return PanelOrdering.arrange(
+            results, libraries: Dictionary(applications.map { ($0.id, $0.tags) }, uniquingKeysWith: { first, _ in first }),
+            settings: settings.settings
+        )
     }
 
     var chipApplication: ShortcutApplication? { filter.appID.flatMap { store.application(id: $0) } }
@@ -133,6 +151,7 @@ final class MenuPanelModel: ObservableObject {
     /// Returns true when the key was handled (and must not reach the text field).
     func handle(keyCode: UInt16) -> Bool {
         if keyValueSearchFocused { return false }
+        if overlay.isOpen { return overlay.handle(keyCode: keyCode) }
         if let handled = handleCommandKey(keyCode) { return handled }
         switch keyCode {
         case 53:

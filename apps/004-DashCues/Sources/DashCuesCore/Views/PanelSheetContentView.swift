@@ -7,6 +7,8 @@ struct PanelSheetContentView: View {
     let application: ShortcutApplication
     let sheet: AppSheet
     let settings: PanelViewSettings
+    /// The panel's own display settings (sort, tag column, text size); Sheet-stored sort is ignored.
+    var display = PanelSettings()
     @ObservedObject var content: PanelContentNavigation
     /// Show the selection highlight (keyboard focus is in the content area).
     let isFocused: Bool
@@ -16,17 +18,18 @@ struct PanelSheetContentView: View {
         let title: String
         let keys: [String]
         let value: String
+        let tags: [String]
     }
 
     private var items: [Item] {
         switch sheet {
-        case .shortcuts:
-            return application.displayShortcuts(sheetID: sheet.id).map {
-                Item(id: $0.id, title: $0.title, keys: $0.keys, value: "")
+        case .shortcuts(let shortcutSheet):
+            return PanelOrdering.arrange(shortcutSheet.shortcuts, tags: \.tags, library: application.tags, settings: display).map {
+                Item(id: $0.id, title: $0.title, keys: $0.keys, value: "", tags: $0.tags)
             }
         case .keyValue(let cheatsheet):
-            return cheatsheet.displayEntries(library: application.tags).map {
-                Item(id: $0.id, title: $0.key, keys: [], value: $0.value)
+            return PanelOrdering.arrange(cheatsheet.entries, tags: \.tags, library: application.tags, settings: display).map {
+                Item(id: $0.id, title: $0.key, keys: [], value: $0.value, tags: $0.tags)
             }
         }
     }
@@ -58,6 +61,15 @@ struct PanelSheetContentView: View {
             .onChange(of: items.map(\.id)) { _ in configure(items: items, layout: layout) }
         }
         .accessibilityIdentifier("panel.sheet-content")
+    }
+
+    private var bodyFont: Font { .system(size: display.textSize.bodySize) }
+
+    private func tagChips(_ tags: [String]) -> some View {
+        HStack(spacing: 4) {
+            ForEach(tags, id: \.self) { TagChip(name: $0, onRemove: nil) }
+        }
+        .accessibilityIdentifier("panel.tag-column")
     }
 
     private func configure(items: [Item], layout: PanelContentLayout) {
@@ -94,12 +106,13 @@ struct PanelSheetContentView: View {
 
     private func shortcutCell(_ item: Item, selected: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(item.title).font(.callout).lineLimit(1)
+            Text(item.title).font(bodyFont).lineLimit(1)
             Spacer(minLength: 4)
+            if display.showTagColumn, !item.tags.isEmpty { tagChips(item.tags) }
             HStack(spacing: 3) {
                 ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
                     Text(key)
-                        .font(.system(.caption, design: .rounded).weight(.medium))
+                        .font(.system(size: display.textSize.captionSize, weight: .medium, design: .rounded))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
                         .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
@@ -121,16 +134,21 @@ struct PanelSheetContentView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     if layout.showValueColumn {
                         HStack(alignment: .top, spacing: 16) {
-                            Text(item.title).font(.callout.weight(.medium)).lineLimit(2)
+                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(2)
                                 .frame(width: 200, alignment: .leading)
-                            Text(item.value).font(.callout).foregroundStyle(.secondary)
+                            Text(item.value).font(bodyFont).foregroundStyle(.secondary)
                                 .lineLimit(2)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            if display.showTagColumn { tagChips(item.tags) }
                         }
                     } else {
-                        Text(item.title).font(.callout.weight(.medium)).lineLimit(1)
+                        HStack(spacing: 8) {
+                            Text(item.title).font(bodyFont.weight(.medium)).lineLimit(1)
+                            Spacer(minLength: 4)
+                            if display.showTagColumn { tagChips(item.tags) }
+                        }
                         if expanded {
-                            Text(item.value).font(.callout).foregroundStyle(.secondary)
+                            Text(item.value).font(bodyFont).foregroundStyle(.secondary)
                                 .textSelection(.enabled)
                                 .accessibilityIdentifier("panel.value-preview")
                         }

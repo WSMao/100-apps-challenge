@@ -33,6 +33,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         UserDefaults.standard.removeObject(forKey: "DashCues.selectedContentType")
                         UserDefaults.standard.removeObject(forKey: "DashCues.selectedCheatsheetIDs")
                         UserDefaults.standard.removeObject(forKey: "DashCues.recentContentSearches")
+                        UserDefaults.standard.removeObject(forKey: PanelSettingsStore.key)
                     }
                     defaults = .standard
                 }
@@ -59,6 +60,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 contentNavigation: contentNavigation,
                 pinnedWindowManager: pinnedWindowManager,
                 clipboardWriter: clipboardWriter,
+                panelSettings: MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) },
                 onOpenDashboard: { [weak self] in self?.openDashboard() },
                 onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) }
             )
@@ -169,6 +171,7 @@ private final class StatusBarController: NSObject {
     private let contentNavigation: SharedContentNavigation
     private let pinnedWindowManager: PinnedMapWindowManager
     private let clipboardWriter: (String) -> Bool
+    private let panelSettings: PanelSettingsStore
     private let onOpenDashboard: () -> Void
     private let onOpenDashboardAt: (String?, String?) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -182,6 +185,7 @@ private final class StatusBarController: NSObject {
         contentNavigation: SharedContentNavigation,
         pinnedWindowManager: PinnedMapWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
+        panelSettings: PanelSettingsStore,
         onOpenDashboard: @escaping () -> Void,
         onOpenDashboardAt: @escaping (String?, String?) -> Void
     ) {
@@ -189,6 +193,7 @@ private final class StatusBarController: NSObject {
         self.contentNavigation = contentNavigation
         self.pinnedWindowManager = pinnedWindowManager
         self.clipboardWriter = clipboardWriter
+        self.panelSettings = panelSettings
         self.onOpenDashboard = onOpenDashboard
         self.onOpenDashboardAt = onOpenDashboardAt
         super.init()
@@ -273,6 +278,7 @@ private final class StatusBarController: NSObject {
         let panel = MainActor.assumeIsolated { () -> MenuPanel in
             let model = MenuPanelModel(
                 store: store,
+                settings: panelSettings,
                 onOpenDashboard: { [weak self] in
                     self?.closePopover()
                     self?.onOpenDashboard()

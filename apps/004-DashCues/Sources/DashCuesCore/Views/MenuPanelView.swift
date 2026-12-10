@@ -25,7 +25,8 @@ struct MenuPanelView: View {
                 } else if model.isSearching {
                     PanelSearchResultsList(
                         results: model.searchResults, cursor: model.resultCursor,
-                        listFocused: model.filter.focus == .list
+                        listFocused: model.filter.focus == .list,
+                        display: model.settings.settings
                     )
                 } else if let application = model.chipApplication {
                     applicationContent(application)
@@ -34,6 +35,7 @@ struct MenuPanelView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { PanelSettingsOverlayView(overlay: model.overlay, settingsStore: model.settings) }
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityIdentifier("dashcues.menu-panel")
@@ -220,7 +222,8 @@ struct MenuPanelView: View {
             PanelSheetContentView(
                 application: application,
                 sheet: sheet,
-                settings: PanelViewSettings(),
+                settings: model.settings.settings.viewSettings,
+                display: model.settings.settings,
                 content: model.content,
                 isFocused: model.filter.focus == .list && model.filter.sheetID != nil
             )

@@ -34,7 +34,10 @@ extension MenuPanelModel {
             setPendingText("")
             isAppsPickerActive = true
             pickerHighlightID = pickerApplications.first?.id
-        case .sort, .view, .pin:
+        case .sort, .view:
+            setPendingText("")
+            overlay.open(command == .sort ? .sort : .view)
+        case .pin:
             break
         }
     }

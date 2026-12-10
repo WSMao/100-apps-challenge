@@ -87,7 +87,7 @@ final class MenuPanelCommandTests: XCTestCase {
         send(f, keyCode: slash, characters: "/")
         XCTAssertTrue(HostedWindow.waitUntil { f.model.filter.pendingText == "/" })
         XCTAssertTrue(f.model.isCommandMode)
-        XCTAssertEqual(f.model.commandMatches, [.window, .apps])
+        XCTAssertEqual(f.model.commandMatches, [.window, .apps, .sort, .view])
         send(f, keyCode: 0, characters: "a")
         XCTAssertTrue(HostedWindow.waitUntil { f.model.filter.pendingText == "/a" })
         XCTAssertEqual(f.model.commandMatches, [.apps])

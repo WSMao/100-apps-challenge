@@ -5,6 +5,10 @@ struct PanelSearchResultsList: View {
     let results: PanelSearchResults
     let cursor: PanelResultCursor
     let listFocused: Bool
+    var display = PanelSettings()
+
+    private var terms: [String] { display.highlightMatches ? results.terms : [] }
+    private var bodyFont: Font { .system(size: display.textSize.bodySize) }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -17,17 +21,17 @@ struct PanelSearchResultsList: View {
                             .accessibilityIdentifier("panel.results.empty")
                     }
                     ForEach(results.apps) { app in
-                        Text(SearchHighlight.attributed(app.name, terms: results.terms))
-                            .font(.headline)
+                        Text(SearchHighlight.attributed(app.name, terms: terms))
+                            .font(.system(size: display.textSize.bodySize + 3, weight: .semibold))
                             .padding(.top, 8)
                             .accessibilityIdentifier("panel.result-app.\(app.id)")
                         ForEach(app.sheets) { sheet in
                             Label {
-                                Text(SearchHighlight.attributed(sheet.name, terms: results.terms))
+                                Text(SearchHighlight.attributed(sheet.name, terms: terms))
                             } icon: {
                                 Image(systemName: sheet.kind == .shortcuts ? "keyboard" : "list.bullet.rectangle")
                             }
-                            .font(.subheadline.weight(.semibold))
+                            .font(.system(size: display.textSize.bodySize - 1, weight: .semibold))
                             .foregroundStyle(.secondary)
                             .padding(.leading, 8)
                             .accessibilityIdentifier("panel.result-sheet.\(sheet.id)")
@@ -53,17 +57,20 @@ struct PanelSearchResultsList: View {
             HStack(alignment: .firstTextBaseline, spacing: 12) {
                 ForEach(Array(item.fields.enumerated()), id: \.offset) { index, field in
                     let isFocusedField = focused && cursor.fieldIndex == index
-                    Text(SearchHighlight.attributed(field.text, terms: results.terms))
-                        .font(index == 0 ? .body.weight(.medium) : .body)
+                    Text(SearchHighlight.attributed(field.text, terms: terms))
+                        .font(index == 0 ? bodyFont.weight(.medium) : bodyFont)
                         .lineLimit(expanded ? nil : 1)
                         .padding(.horizontal, 4)
                         .background(isFocusedField ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 4))
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                if !item.matchedTags.isEmpty {
+                if display.showTagColumn ? !item.tags.isEmpty : !item.matchedTags.isEmpty {
                     HStack(spacing: 4) {
                         ForEach(item.tags, id: \.self) { tag in
-                            TagChip(name: tag, onRemove: nil, isSearchMatch: item.matchedTags.contains(tag))
+                            TagChip(
+                                name: tag, onRemove: nil,
+                                isSearchMatch: display.highlightMatches && item.matchedTags.contains(tag)
+                            )
                         }
                     }
                     .accessibilityIdentifier("panel.result-tags")
