@@ -19,6 +19,16 @@ final class MenuPanel: NSPanel {
         super.sendEvent(event)
     }
 
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.type == .keyDown,
+           event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command,
+           event.charactersIgnoringModifiers == "c",
+           MainActor.assumeIsolated({ model?.copyFocusedField() }) == true {
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func resignKey() {
         super.resignKey()
         if isVisible { onResignKey?() }
