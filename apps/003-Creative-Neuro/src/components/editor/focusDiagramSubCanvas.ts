@@ -24,6 +24,7 @@ import type {
   ElkSpacingPreset,
 } from '../../types/index.ts';
 import type { ResizeBounds } from '../canvas/nodes/ResizeHandles.tsx';
+import { messages } from '../../i18n/index.ts';
 
 export const SPACING_PRESETS: Record<
   ElkSpacingPreset,
@@ -170,7 +171,7 @@ export function addMindMapSubNode({
     locked: false,
     selected: true,
     data: {
-      label: kind === 'child' ? 'New Topic' : 'Sibling Topic',
+      label: kind === 'child' ? messages().focus.newTopic : messages().focus.siblingTopic,
       shapeType: 'rounded',
       locked: false,
     },

@@ -51,6 +51,7 @@ import {
 import { routeEditorWheel } from '../../utils/editorWheel.ts';
 import { reportWheelConsumer } from '../../utils/wheelDebug.ts';
 import type { FlowDirection, NeuroNode } from '../../types/index.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface MermaidEditorProps {
   /** Controlled mode value (optional, used in FocusDiagramModal) */
@@ -98,7 +99,7 @@ export function validateMermaidCode(code: string): SyntaxErrorDetail | null {
     if (squareOpen !== squareClose) {
       return {
         line: i + 1,
-        message: 'Unclosed square bracket "[" in node definition',
+        message: messages().mermaidEditor.unclosedBracket,
       };
     }
 
@@ -107,7 +108,7 @@ export function validateMermaidCode(code: string): SyntaxErrorDetail | null {
     if (parenOpen !== parenClose) {
       return {
         line: i + 1,
-        message: 'Unclosed parenthesis "(" in node definition',
+        message: messages().mermaidEditor.unclosedParen,
       };
     }
 
@@ -116,7 +117,7 @@ export function validateMermaidCode(code: string): SyntaxErrorDetail | null {
     if (curlyOpen !== curlyClose) {
       return {
         line: i + 1,
-        message: 'Unclosed curly brace "{" in node definition',
+        message: messages().mermaidEditor.unclosedBrace,
       };
     }
 
@@ -124,7 +125,7 @@ export function validateMermaidCode(code: string): SyntaxErrorDetail | null {
     if (/(?:-->|---|-.->|-.-|==>|===)\s*$/.test(line)) {
       return {
         line: i + 1,
-        message: 'Hanging connector arrow missing target node',
+        message: messages().mermaidEditor.hangingArrow,
       };
     }
   }
@@ -132,7 +133,7 @@ export function validateMermaidCode(code: string): SyntaxErrorDetail | null {
   if (openSubgraphs > 0) {
     return {
       line: lines.length,
-      message: `Missing "end" for ${openSubgraphs} open subgraph(s)`,
+      message: messages().mermaidEditor.missingEnd(openSubgraphs),
     };
   }
 
@@ -150,6 +151,7 @@ export function MermaidEditor({
   allowInvalidOnChange = false,
   debounceMs = 300,
 }: MermaidEditorProps) {
+  const m = useMessages();
   const containerRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
 
@@ -448,7 +450,7 @@ export function MermaidEditor({
           <div className="flex items-center gap-2">
             <Code2 className="w-4 h-4 text-indigo-400" />
             <span className="text-xs font-semibold text-slate-200 tracking-tight">
-              {diagramNodeId ? 'Diagram CodeMirror' : 'Mermaid DSL Sync'}
+              {diagramNodeId ? m.mermaidEditor.diagramTitle : m.mermaidEditor.syncTitle}
             </span>
             <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-indigo-500/20 text-indigo-400 border border-indigo-500/30">
               {direction}
@@ -459,7 +461,7 @@ export function MermaidEditor({
             <button
               type="button"
               onClick={handleFormat}
-              title="Re-format & Sync"
+              title={m.mermaidEditor.reformat}
               className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition"
             >
               <RefreshCw className="w-3.5 h-3.5" />
@@ -467,7 +469,7 @@ export function MermaidEditor({
             <button
               type="button"
               onClick={handleCopy}
-              title="Copy Code"
+              title={m.mermaidEditor.copy}
               className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition"
             >
               {copied ? (
@@ -480,7 +482,7 @@ export function MermaidEditor({
               <button
                 type="button"
                 onClick={onClose}
-                title="Close Editor"
+                title={m.mermaidEditor.close}
                 className="p-1.5 rounded hover:bg-slate-800 text-slate-400 hover:text-slate-200 transition"
               >
                 <Minimize2 className="w-3.5 h-3.5" />
@@ -496,11 +498,11 @@ export function MermaidEditor({
           <AlertCircle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
           <div className="flex-1">
             <span className="font-semibold text-red-300">
-              Line {displayError.line}:
+              {m.mermaidEditor.line(displayError.line)}
             </span>{' '}
             <span>{displayError.message}</span>
             <span className="block text-[11px] text-red-400/80 mt-0.5">
-              Canvas sync paused until syntax is resolved.
+              {m.mermaidEditor.paused}
             </span>
           </div>
         </div>
@@ -518,7 +520,7 @@ export function MermaidEditor({
             }`}
           />
           <span>
-            {displayError ? 'Syntax Issue' : 'Live Sync Active (300ms)'}
+            {displayError ? m.mermaidEditor.issue : m.mermaidEditor.live}
           </span>
         </div>
         {!isControlled && (

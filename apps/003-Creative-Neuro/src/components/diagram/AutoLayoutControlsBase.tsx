@@ -19,6 +19,7 @@ import type {
   EdgeRoutingType,
   ElkSpacingPreset,
 } from '../../types/index.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export const AUTO_LAYOUT_FLASH_MS = 1000;
 
@@ -62,9 +63,9 @@ const ROUTING_OPTIONS: ReadonlyArray<{
   label: string;
   title: string;
 }> = [
-  { id: 'smoothstep', label: 'Step', title: 'Right-angle steps (Smoothstep)' },
-  { id: 'bezier', label: 'Curve', title: 'Smooth curve (Bezier)' },
-  { id: 'straight', label: 'Line', title: 'Straight line' },
+  { id: 'smoothstep', get label() { return messages().connectorTypes.smoothstep; }, get title() { return messages().layout.stepTitle; } },
+  { id: 'bezier', get label() { return messages().connectorTypes.bezier; }, get title() { return messages().layout.curveTitle; } },
+  { id: 'straight', get label() { return messages().connectorTypes.straight; }, get title() { return messages().layout.lineTitle; } },
 ];
 
 const FLOATING_OPTIONS: ReadonlyArray<{
@@ -72,18 +73,18 @@ const FLOATING_OPTIONS: ReadonlyArray<{
   label: string;
   title: string;
 }> = [
-  { id: 'leave', label: 'Leave', title: 'Floating objects stay where they are and are treated as fixed obstacles' },
-  { id: 'gather', label: 'Gather', title: 'After layout, line up Floating objects together in one area' },
+  { id: 'leave', get label() { return messages().layout.leave; }, get title() { return messages().layout.leaveTitle; } },
+  { id: 'gather', get label() { return messages().layout.gather; }, get title() { return messages().layout.gatherTitle; } },
 ];
 
 const DIRECTION_OPTIONS: ReadonlyArray<{
   value: DiagramOrientation;
   label: string;
 }> = [
-  { value: 'TB', label: 'TB (Top to Bottom)' },
-  { value: 'LR', label: 'LR (Left to Right)' },
-  { value: 'BT', label: 'BT (Bottom to Top)' },
-  { value: 'RL', label: 'RL (Right to Left)' },
+  { value: 'TB', get label() { return messages().layout.dirTB; } },
+  { value: 'LR', get label() { return messages().layout.dirLR; } },
+  { value: 'BT', get label() { return messages().layout.dirBT; } },
+  { value: 'RL', get label() { return messages().layout.dirRL; } },
 ];
 
 export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
@@ -99,6 +100,7 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
   popoverTestId = 'diagram-auto-layout-popover',
   popoverClassName,
 }) => {
+  const m = useMessages();
   const [isFlashing, setIsFlashing] = useState(false);
   const [menuOpen, setMenuOpen] = useState(initialMenuOpen);
   const flashTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -177,8 +179,8 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
           onClick={handleAutoLayoutClick}
           title={
             settings.continuous
-              ? 'Auto Layout (Continuous Active — click to re-run ELK)'
-              : 'Auto Layout (ELK hierarchical layout)'
+              ? m.layout.runContinuous
+              : m.layout.run
           }
           className={`flex items-center gap-1 font-medium transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
             variant === 'focus' ? 'px-2.5 py-1 text-xs rounded-l-lg' : 'px-1.5 py-0.5 text-[10px] rounded-l'
@@ -191,7 +193,7 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
           }`}
         >
           <LayoutGrid className={variant === 'focus' ? 'w-3.5 h-3.5' : 'w-3 h-3'} />
-          <span>{variant === 'focus' ? 'Auto Layout' : 'Auto'}</span>
+          <span>{variant === 'focus' ? m.layout.autoLayout : m.layout.auto}</span>
         </button>
 
         <button
@@ -200,7 +202,7 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
           aria-expanded={menuOpen}
           disabled={isReading}
           onClick={handleToggleMenu}
-          title="Auto Layout Options (Line Jump, Connector, Spacing, Continuous, Direction)"
+          title={m.layout.optionsTitle}
           className={`flex items-center justify-center border-l transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed ${
             variant === 'focus' ? 'px-1.5 py-1.5 rounded-r-lg' : 'px-1 py-1 rounded-r'
           } ${
@@ -232,14 +234,14 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
         >
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-              Auto Layout Settings
+              {m.layout.settings}
             </span>
           </div>
 
           {/* Layout Direction */}
           <div className="space-y-1">
             <label className="block text-[11px] font-medium text-slate-400">
-              Layout Direction
+              {m.layout.direction}
             </label>
             <select
               value={settings.orientation || 'TB'}
@@ -264,7 +266,7 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
           {/* Spacing Preset */}
           <div className="space-y-1">
             <label className="block text-[11px] font-medium text-slate-400">
-              Spacing
+              {m.layout.spacing}
             </label>
             <select
               value={settings.spacing || 'normal'}
@@ -278,16 +280,16 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
                   : 'bg-slate-50 border-slate-200 text-slate-800 focus:border-indigo-500'
               }`}
             >
-              <option value="compact">Compact (36 / 60)</option>
-              <option value="normal">Normal (50 / 80)</option>
-              <option value="spacious">Spacious (80 / 130)</option>
+              <option value="compact">{m.layout.compact}</option>
+              <option value="normal">{m.layout.normal}</option>
+              <option value="spacious">{m.layout.spacious}</option>
             </select>
           </div>
 
           {/* Connector Routing Type */}
           <div className="space-y-1">
             <span className="block text-[11px] font-medium text-slate-400">
-              Connector
+              {m.layout.connector}
             </span>
             <div
               data-testid="focus-diagram-edge-routing"
@@ -324,7 +326,7 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
           {/* Floating (objects with no Connector attached) */}
           <div className="space-y-1">
             <span className="block text-[11px] font-medium text-slate-400">
-              Floating
+              {m.layout.floating}
             </span>
             <div
               data-testid="diagram-floating-layout"
@@ -376,8 +378,8 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
                   : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
               }`}
             >
-              <span>Line Jump</span>
-              <span>{settings.lineJump ? 'ON' : 'OFF'}</span>
+              <span>{m.layout.lineJump}</span>
+              <span>{settings.lineJump ? m.layout.on : m.layout.off}</span>
             </button>
 
             <label
@@ -387,7 +389,7 @@ export const AutoLayoutControlsBase: React.FC<AutoLayoutControlsBaseProps> = ({
                   : 'bg-slate-50 border-slate-200 text-slate-700 hover:border-indigo-400'
               }`}
             >
-              <span>Continuous</span>
+              <span>{m.layout.continuous}</span>
               <input
                 type="checkbox"
                 data-testid="focus-diagram-continuous-checkbox"

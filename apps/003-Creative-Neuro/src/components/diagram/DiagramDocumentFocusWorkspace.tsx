@@ -34,6 +34,7 @@ import {
   exitDiagramFocusView,
   type DiagramFocusViewContext,
 } from './diagramFocusViewport.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 export interface DiagramDocumentFocusWorkspaceProps {
   /** Full Focus path: `[topLevelDiagramId, ...nestedDiagramIds]` (the last id is the one shown). */
@@ -48,6 +49,7 @@ export interface DiagramDocumentFocusWorkspaceProps {
 export const DiagramDocumentFocusWorkspace: React.FC<
   DiagramDocumentFocusWorkspaceProps
 > = ({ diagramPath: diagramPathProp, diagramId: diagramIdProp, node, onClose }) => {
+  const m = useMessages();
   const diagramPath = diagramPathProp ?? [diagramIdProp ?? node.id];
   const diagramId = diagramPath[diagramPath.length - 1];
   const parentPath = diagramPath.length > 1 ? diagramPath.slice(0, -1) : null;
@@ -166,7 +168,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             }`}
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Canvas</span>
+            <span>{m.diagram.backToCanvas}</span>
           </button>
 
           <div className="flex items-center gap-2 min-w-0" data-testid="focus-diagram-breadcrumb">
@@ -231,12 +233,12 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             {doc.mode === 'reading' ? (
               <>
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>Reading</span>
+                <span>{m.diagram.reading}</span>
               </>
             ) : (
               <>
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>Edit</span>
+                <span>{m.diagram.edit}</span>
               </>
             )}
           </button>
@@ -247,7 +249,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             onClick={() =>
               fitDiagramViewport(diagramPath, canvasSize.w, canvasSize.h)
             }
-            title="Fit Diagram Content"
+            title={m.diagram.fitContent}
             className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition cursor-pointer ${
               isDark
                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
@@ -255,7 +257,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             }`}
           >
             <Scan className="w-3.5 h-3.5" />
-            <span>Fit</span>
+            <span>{m.diagram.fit}</span>
           </button>
 
           <DiagramAutoLayoutControls
@@ -279,7 +281,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>Done (Esc)</span>
+            <span>{m.diagram.done}</span>
           </button>
         </div>
       </header>

@@ -18,6 +18,7 @@ import {
   resolveNodeStyle,
   verticalAlignToFlex,
 } from '../canvas/nodes/nodeStyleUtils.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface InnerLabelEditorProps {
   isEditing: boolean;
@@ -168,6 +169,7 @@ export interface InnerFrameBodyProps extends InnerBodyBaseProps {
 
 /** Frame: dashed rounded container with a header title and Fold toggle, as on the Page FrameNode. */
 export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
+  const m = useMessages();
   const data = p.node.data;
   const isCollapsed = Boolean(data?.collapsed);
   const resolved = resolveNodeStyle(data, {
@@ -220,7 +222,7 @@ export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
           <button
             type="button"
             data-testid={`diagram-frame-fold-${p.node.id}`}
-            title="Unfold Frame"
+            title={m.canvas.unfoldFrame}
             onMouseDown={stopAll}
             onClick={(e) => {
               e.stopPropagation();
@@ -288,7 +290,7 @@ export const InnerFrameBody: React.FC<InnerFrameBodyProps> = (p) => {
           <button
             type="button"
             data-testid={`diagram-frame-fold-${p.node.id}`}
-            title="Fold Frame"
+            title={m.canvas.foldFrame}
             onMouseDown={stopAll}
             onClick={(e) => {
               e.stopPropagation();
@@ -324,6 +326,7 @@ export const InnerLineBody: React.FC<InnerLineBodyProps> = ({
   onEndpointMouseDown,
   onRotateMouseDown,
 }) => {
+  const m = useMessages();
   const data = node.data;
   const cy = H / 2;
   const lineStroke = data?.borderColor ?? data?.style?.borderColor ?? '#94a3b8';
@@ -394,20 +397,20 @@ export const InnerLineBody: React.FC<InnerLineBodyProps> = ({
           <>
             <div
               data-testid="diagram-line-handle-start"
-              title="Drag to extend/rotate (Shift locks direction)"
+              title={m.canvas.lineEnd}
               onMouseDown={(e) => onEndpointMouseDown(e, 'start')}
               className="nodrag nopan pointer-events-auto absolute -left-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
             />
             <div
               data-testid="diagram-line-handle-end"
-              title="Drag to extend/rotate (Shift locks direction)"
+              title={m.canvas.lineEnd}
               onMouseDown={(e) => onEndpointMouseDown(e, 'end')}
               className="nodrag nopan pointer-events-auto absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full bg-cyan-400 border-2 border-slate-950 shadow cursor-ew-resize z-30 hover:scale-125 transition-transform"
             />
             <div className="pointer-events-none absolute left-1/2 -top-5 -translate-x-1/2 w-px h-5 bg-cyan-400/70" />
             <div
               data-testid="diagram-line-handle-rotate"
-              title="Drag to rotate (Shift locks 0°, 30°, 45°, 60°, 90°)"
+              title={m.canvas.lineRotate}
               onMouseDown={onRotateMouseDown}
               className="nodrag nopan pointer-events-auto absolute left-1/2 -top-7 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-amber-400 border-2 border-slate-950 shadow cursor-grab active:cursor-grabbing z-30 hover:scale-125 transition-transform"
             />
@@ -423,10 +426,10 @@ const PLUS_DIRECTIONS: ReadonlyArray<{
   style: React.CSSProperties;
   title: string;
 }> = [
-  { id: 'top', style: { left: '50%', top: 0 }, title: 'Click to add up, or drag to connect' },
-  { id: 'right', style: { left: '100%', top: '50%' }, title: 'Click to add right, or drag to connect' },
-  { id: 'bottom', style: { left: '50%', top: '100%' }, title: 'Click to add down, or drag to connect' },
-  { id: 'left', style: { left: 0, top: '50%' }, title: 'Click to add left, or drag to connect' },
+  { id: 'top', style: { left: '50%', top: 0 }, get title() { return messages().canvas.addUp; } },
+  { id: 'right', style: { left: '100%', top: '50%' }, get title() { return messages().canvas.addRight; } },
+  { id: 'bottom', style: { left: '50%', top: '100%' }, get title() { return messages().canvas.addDown; } },
+  { id: 'left', style: { left: 0, top: '50%' }, get title() { return messages().canvas.addLeft; } },
 ];
 
 export interface InnerConnectorHandlesProps {

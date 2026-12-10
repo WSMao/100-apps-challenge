@@ -101,6 +101,7 @@ import {
   navigateSubNodesDirectionally,
   nudgeSubNodes,
 } from './focusDiagramSubCanvas.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 const subNodeTypes: NodeTypes = {
   shape: ShapeNode,
@@ -125,6 +126,7 @@ const FIT_VIEW_OPTIONS = { padding: 0.2 };
 const PRO_OPTIONS = { hideAttribution: true };
 
 export function FocusDiagramModal() {
+  const m = useMessages();
   const storeFocusedDiagramId = useProjectStore((s) => s.focusedDiagramId);
   const storeFocusedDiagramPath = useProjectStore((s) => s.focusedDiagramPath);
   // Subscribing to `nodes` keeps the nested Focus host fresh while its document is edited
@@ -168,7 +170,7 @@ export function FocusDiagramModal() {
     parentNode?.data?.mermaidCode ||
     'flowchart TD\n  Start([Start]) --> End([End])';
   const initialTitle =
-    parentNode?.data?.title || parentNode?.data?.label || 'Sub-Diagram';
+    parentNode?.data?.title || parentNode?.data?.label || m.focus.subDiagram;
   const isMindMapMode = Boolean(
     parentNode?.data?.diagramKind === 'mindmap' ||
       initialCode.trimStart().startsWith('mindmap')
@@ -331,7 +333,7 @@ export function FocusDiagramModal() {
       targetNode.data?.mermaidCode ||
       'flowchart TD\n  Start([Start]) --> End([End])';
     const nodeTitle =
-      targetNode.data?.title || targetNode.data?.label || 'Sub-Diagram';
+      targetNode.data?.title || targetNode.data?.label || m.focus.subDiagram;
     const orient =
       (targetNode.data?.diagramOrientation as FlowDirection) || 'TB';
     const rawRouting = targetNode.data?.customData?.edgeRouting as string | undefined;
@@ -797,7 +799,7 @@ export function FocusDiagramModal() {
           locked: false,
           selected: true,
           data: {
-            label: 'Floating Idea',
+            label: messages().focus.floatingIdea,
             shapeType: 'rounded',
             locked: false,
           },
@@ -999,7 +1001,7 @@ export function FocusDiagramModal() {
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Canvas</span>
+            <span>{m.diagram.backToCanvas}</span>
           </button>
 
           <div className="h-4 w-px bg-slate-800" />
@@ -1015,14 +1017,14 @@ export function FocusDiagramModal() {
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               className="bg-transparent font-semibold text-sm text-white border-b border-transparent hover:border-slate-700 focus:border-indigo-500 focus:outline-none px-1 py-0.5"
-              placeholder="Diagram Title"
+              placeholder={m.focus.diagramTitle}
             />
             {isMindMapMode && (
               <span
                 data-testid="focus-mindmap-badge"
                 className="text-[11px] font-medium px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30"
               >
-                MindMap Mode
+                {m.focus.mindmapMode}
               </span>
             )}
           </div>
@@ -1036,20 +1038,20 @@ export function FocusDiagramModal() {
                 data-testid="mindmap-add-child"
                 onClick={() => addMindMapNode('child')}
                 className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-emerald-600/20 hover:bg-emerald-600/30 text-emerald-300 border border-emerald-500/40 cursor-pointer"
-                title="Add Child Topic (Tab)"
+                title={m.focus.addChild}
               >
                 <Plus className="w-3 h-3" />
-                <span>Child</span>
+                <span>{m.focus.child}</span>
               </button>
               <button
                 type="button"
                 data-testid="mindmap-add-sibling"
                 onClick={() => addMindMapNode('sibling')}
                 className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 cursor-pointer"
-                title="Add Sibling Topic (Enter)"
+                title={m.focus.addSibling}
               >
                 <Plus className="w-3 h-3" />
-                <span>Sibling</span>
+                <span>{m.focus.sibling}</span>
               </button>
               {selectedSubNodes.length >= 1 && (
                 <button
@@ -1057,10 +1059,10 @@ export function FocusDiagramModal() {
                   data-testid="mindmap-detach"
                   onClick={handleDetachSelected}
                   className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 cursor-pointer"
-                  title="Detach selected node into Floating"
+                  title={m.focus.detachTitle}
                 >
                   <Unlink className="w-3 h-3" />
-                  <span>Detach</span>
+                  <span>{m.focus.detach}</span>
                 </button>
               )}
               {selectedSubNodes.length === 2 && (
@@ -1069,10 +1071,10 @@ export function FocusDiagramModal() {
                   data-testid="mindmap-swap"
                   onClick={handleSwapSelected}
                   className="flex items-center gap-1 px-2 py-1 text-[11px] font-medium rounded-md bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/40 cursor-pointer"
-                  title="Swap two selected nodes"
+                  title={m.focus.swapTitle}
                 >
                   <ArrowLeftRight className="w-3 h-3" />
-                  <span>Swap</span>
+                  <span>{m.focus.swap}</span>
                 </button>
               )}
               <button
@@ -1084,7 +1086,7 @@ export function FocusDiagramModal() {
                     ? 'bg-indigo-600/25 text-indigo-200 border-indigo-500/40'
                     : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
                 }`}
-                title="Toggle optional Mermaid syntax sync panel"
+                title={m.focus.toggleSyntax}
               >
                 <Code2 className="w-3 h-3" />
                 <span>Mermaid</span>
@@ -1102,7 +1104,7 @@ export function FocusDiagramModal() {
                   ? 'bg-indigo-600/25 text-indigo-200 border-indigo-500/40'
                   : 'bg-slate-800 text-slate-300 border-slate-700 hover:text-white'
               }`}
-              title="Toggle Mermaid Editor Panel"
+              title={m.diagram.toggleMermaid}
             >
               <Code2 className="w-3 h-3" />
               <span>Mermaid</span>
@@ -1111,12 +1113,12 @@ export function FocusDiagramModal() {
           {syntaxError ? (
             <span className="flex items-center gap-1 text-xs text-rose-400 bg-rose-500/10 px-2.5 py-1 rounded-md border border-rose-500/20">
               <AlertCircle className="w-3.5 h-3.5" />
-              <span>Syntax Error</span>
+              <span>{m.focus.syntaxError}</span>
             </span>
           ) : (
             <span className="flex items-center gap-1 text-xs text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-md border border-emerald-500/20">
               <Check className="w-3.5 h-3.5" />
-              <span>Synced ({nodes.length} nodes)</span>
+              <span>{m.focus.synced(nodes.length)}</span>
             </span>
           )}
 
@@ -1124,13 +1126,13 @@ export function FocusDiagramModal() {
           <div
             data-testid="focus-diagram-edge-routing"
             className="flex items-center bg-slate-800/90 border border-slate-700 rounded-lg p-0.5 gap-0.5"
-            title="Connector Type"
+            title={m.focus.connectorType}
           >
             {(
               [
-                { id: 'smoothstep', label: 'Step', title: 'Right-angle steps (Smoothstep)' },
-                { id: 'bezier', label: 'Curve', title: 'Smooth curve (Bezier)' },
-                { id: 'straight', label: 'Line', title: 'Straight line' },
+                { id: 'smoothstep', get label() { return messages().connectorTypes.smoothstep; }, get title() { return messages().layout.stepTitle; } },
+                { id: 'bezier', get label() { return messages().connectorTypes.bezier; }, get title() { return messages().layout.curveTitle; } },
+                { id: 'straight', get label() { return messages().connectorTypes.straight; }, get title() { return messages().layout.lineTitle; } },
               ] as const
             ).map((opt) => {
               const active = edgeRouting === opt.id;
@@ -1159,14 +1161,14 @@ export function FocusDiagramModal() {
             data-testid="focus-diagram-line-jump-toggle"
             aria-pressed={lineJump}
             onClick={handleLineJumpToggle}
-            title="Toggle Line Jump arcs for intersecting connectors in this Diagram"
+            title={m.focus.lineJumpTitle}
             className={`px-2.5 py-1 text-[11px] font-medium rounded-lg border transition cursor-pointer ${
               lineJump
                 ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/25'
                 : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-slate-200'
             }`}
           >
-            Line Jump
+            {m.layout.lineJump}
           </button>
 
           {/* ELK Spacing Preset Selector (nodeSpacing / layerSpacing) */}
@@ -1176,12 +1178,12 @@ export function FocusDiagramModal() {
             onChange={(e) =>
               handleSpacingChange(e.target.value as ElkSpacingPreset)
             }
-            title="ELK node and layer spacing (nodeSpacing / layerSpacing)"
+            title={m.focus.spacingTitle}
             className="text-xs bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-1 focus:outline-none focus:border-indigo-500 cursor-pointer"
           >
-            <option value="compact">Spacing: Compact (36/60)</option>
-            <option value="normal">Spacing: Normal (50/80)</option>
-            <option value="spacious">Spacing: Spacious (80/130)</option>
+            <option value="compact">{m.focus.spacingCompact}</option>
+            <option value="normal">{m.focus.spacingNormal}</option>
+            <option value="spacious">{m.focus.spacingSpacious}</option>
           </select>
 
           {/* ELK Auto-Layout Button & Continuous Checkbox */}
@@ -1190,15 +1192,15 @@ export function FocusDiagramModal() {
               type="button"
               data-testid="focus-diagram-auto-layout"
               onClick={handleAutoLayout}
-              title="Auto-arrange unlocked nodes using ELK hierarchical layout"
+              title={m.focus.autoLayoutTitle}
               className="flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg bg-indigo-950/80 hover:bg-indigo-900/80 text-indigo-300 border border-indigo-500/40 hover:border-indigo-500 transition cursor-pointer shadow-sm"
             >
               <Workflow className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Auto Layout</span>
+              <span>{m.layout.autoLayout}</span>
             </button>
             <label
               className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-slate-300 bg-slate-800/80 border border-slate-700 rounded-lg cursor-pointer select-none hover:border-indigo-500/50 transition"
-              title="Continuous Auto Layout: automatically re-balance unlocked nodes after manual drag"
+              title={m.focus.continuousTitle}
             >
               <input
                 type="checkbox"
@@ -1207,7 +1209,7 @@ export function FocusDiagramModal() {
                 onChange={(e) => handleToggleContinuous(e.target.checked)}
                 className="accent-indigo-500 cursor-pointer"
               />
-              <span>Continuous</span>
+              <span>{m.layout.continuous}</span>
             </label>
           </div>
 
@@ -1220,9 +1222,9 @@ export function FocusDiagramModal() {
               }
               className="text-xs bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-1 focus:outline-none focus:border-emerald-500 cursor-pointer"
             >
-              <option value="radial">Radial (Left-Right)</option>
-              <option value="right">Right</option>
-              <option value="down">Down</option>
+              <option value="radial">{m.focus.radial}</option>
+              <option value="right">{m.focus.right}</option>
+              <option value="down">{m.focus.down}</option>
             </select>
           ) : (
             <select
@@ -1231,10 +1233,10 @@ export function FocusDiagramModal() {
               onChange={(e) => handleDirectionChange(e.target.value as FlowDirection)}
               className="text-xs bg-slate-800 text-slate-200 border border-slate-700 rounded-md px-2 py-1 focus:outline-none focus:border-indigo-500 cursor-pointer"
             >
-              <option value="TB">TB (Top to Bottom)</option>
-              <option value="LR">LR (Left to Right)</option>
-              <option value="BT">BT (Bottom to Top)</option>
-              <option value="RL">RL (Right to Left)</option>
+              <option value="TB">{m.layout.dirTB}</option>
+              <option value="LR">{m.layout.dirLR}</option>
+              <option value="BT">{m.layout.dirBT}</option>
+              <option value="RL">{m.layout.dirRL}</option>
             </select>
           )}
 
@@ -1244,7 +1246,7 @@ export function FocusDiagramModal() {
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>Done (Esc)</span>
+            <span>{m.diagram.done}</span>
           </button>
         </div>
       </header>
@@ -1316,7 +1318,7 @@ export function FocusDiagramModal() {
           {/* Sub-canvas Quick Hint Overlay */}
           <div className="absolute bottom-4 left-4 pointer-events-none text-xs text-slate-400 bg-slate-900/90 px-3 py-1.5 rounded-lg border border-slate-800 shadow-md backdrop-blur flex items-center gap-2">
             <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-            <span>Right-drag to pan · Wheel to scroll · ⌘ + wheel to zoom · Left-drag to box-select</span>
+            <span>{m.focus.hint}</span>
           </div>
         </div>
 
