@@ -2,10 +2,22 @@ import AppKit
 import SwiftUI
 
 /// The borderless floating panel hosting `MenuPanelView`. Keys without ⌘/⌃/⌥ go to the model first;
-/// the panel closes itself when it loses key status.
+/// the panel closes itself when focus really leaves it (another window or app), but not when focus moves to
+/// a window it owns: an alert or sheet it presented, or a child window.
 final class MenuPanel: NSPanel {
     var model: MenuPanelModel?
     var onResignKey: (() -> Void)?
+    private var deactivationObserver: NSObjectProtocol?
+
+    deinit {
+        if let deactivationObserver { NotificationCenter.default.removeObserver(deactivationObserver) }
+    }
+
+    /// True while the panel presents its own sheet / alert, has a visible child window or the app runs a modal
+    /// window: key status moving there is not a loss of focus.
+    private var ownsFocusedWindow: Bool {
+        attachedSheet != nil || NSApp.modalWindow != nil || (childWindows ?? []).contains { $0.isVisible }
+    }
 
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
@@ -43,7 +55,7 @@ final class MenuPanel: NSPanel {
 
     override func resignKey() {
         super.resignKey()
-        if isVisible { onResignKey?() }
+        if isVisible, !ownsFocusedWindow { onResignKey?() }
     }
 
     @MainActor
@@ -62,6 +74,13 @@ final class MenuPanel: NSPanel {
         panel.collectionBehavior = [.moveToActiveSpace]
         panel.model = model
         panel.onResignKey = { [weak model] in model?.close() }
+        // Switching to another app is a real focus loss even while an own sheet keeps key status inside the app.
+        panel.deactivationObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+        ) { [weak panel] _ in
+            guard let panel, panel.isVisible else { return }
+            MainActor.assumeIsolated { panel.onResignKey?() }
+        }
         panel.contentViewController = NSHostingController(rootView: rootView)
         panel.setContentSize(size)
         return panel
