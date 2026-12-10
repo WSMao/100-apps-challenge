@@ -15,6 +15,7 @@ import type {
 } from '../../types/index.ts';
 import { normalizeProjectLocation } from '../../types/index.ts';
 import { createSeedProject } from '../seedData.ts';
+import { normalizeProjectRecord } from '../projectNormalization.ts';
 import type { StoreSet, StoreGet, ProjectRecord } from './types.ts';
 
 const initialSeed = createSeedProject();
@@ -31,162 +32,32 @@ export const createProjectStorageSlice = (
     edges?: Record<string, NeuroEdge>,
     boards?: Record<string, Board>
   ) => {
+    // Explicit collections override the record's own; one normalization for every path (#130).
+    const source = projectOrRecord as Partial<ProjectRecord>;
+    const record = normalizeProjectRecord({
+      ...source,
+      pages: pages ?? source.pages,
+      nodes: nodes ?? source.nodes,
+      edges: edges ?? source.edges,
+      boards: boards ?? source.boards,
+    });
+    const {
+      pages: recordPages,
+      nodes: recordNodes,
+      edges: recordEdges,
+      boards: recordBoards,
+      location,
+      ...project
+    } = record;
+
     set((state) => {
-      let resolvedPages: Record<string, Page> = {};
-      let resolvedNodes: Record<string, NeuroNode> = {};
-      let resolvedEdges: Record<string, NeuroEdge> = {};
-      let resolvedBoards: Record<string, Board> = {};
-
-      const hasExplicitCollections =
-        pages !== undefined ||
-        nodes !== undefined ||
-        edges !== undefined ||
-        boards !== undefined;
-
-      if (
-        !hasExplicitCollections &&
-        'pages' in projectOrRecord &&
-        projectOrRecord.pages &&
-        typeof projectOrRecord.pages === 'object' &&
-        !Array.isArray(projectOrRecord.pages)
-      ) {
-        const record = projectOrRecord as ProjectRecord;
-        resolvedPages = record.pages;
-        resolvedNodes =
-          record.nodes && typeof record.nodes === 'object' && !Array.isArray(record.nodes)
-            ? record.nodes
-            : {};
-        resolvedEdges =
-          record.edges && typeof record.edges === 'object' && !Array.isArray(record.edges)
-            ? record.edges
-            : {};
-        resolvedBoards =
-          record.boards && typeof record.boards === 'object' && !Array.isArray(record.boards)
-            ? record.boards
-            : {};
-
-        const pageKeys = Object.keys(resolvedPages);
-        const validPageIds =
-          Array.isArray(record.pageIds) && record.pageIds.length > 0
-            ? record.pageIds.filter((pid) => typeof pid === 'string')
-            : pageKeys;
-
-        const boardKeys = Object.keys(resolvedBoards);
-        const validBoardIds =
-          Array.isArray(record.boardIds) && record.boardIds.length > 0
-            ? record.boardIds.filter((bid) => typeof bid === 'string')
-            : boardKeys;
-
-        const rawRecordName = typeof record.name === 'string' ? record.name : 'Untitled Project';
-        const recordName =
-          rawRecordName === 'Creative-Neuro Showcase' ||
-          rawRecordName.startsWith('Creative-Neuro') ||
-          record.id === 'proj-creative-neuro-demo'
-            ? 'Demo'
-            : rawRecordName;
-
-        state.project = {
-          id: typeof record.id === 'string' && record.id ? record.id : `proj-${Date.now()}`,
-          name: recordName,
-          description: typeof record.description === 'string' ? record.description : '',
-          version: typeof record.version === 'string' ? record.version : '1.0.0',
-          activePageId:
-            record.activePageId && resolvedPages[record.activePageId]
-              ? record.activePageId
-              : validPageIds[0] || 'page-1',
-          pageIds: validPageIds,
-          activeBoardId: record.activeBoardId || validBoardIds[0] || 'board-1',
-          boardIds: validBoardIds,
-          createdAt: typeof record.createdAt === 'number' ? record.createdAt : Date.now(),
-          updatedAt: typeof record.updatedAt === 'number' ? record.updatedAt : Date.now(),
-        };
-        state.pages = resolvedPages;
-        state.nodes = resolvedNodes;
-        state.edges = resolvedEdges;
-        state.boards = resolvedBoards;
-        state.activePageId = state.project.activePageId;
-      } else {
-        const proj = projectOrRecord as Project;
-        resolvedPages =
-          pages && typeof pages === 'object' && !Array.isArray(pages)
-            ? pages
-            : proj?.pages && typeof proj.pages === 'object' && !Array.isArray(proj.pages)
-              ? proj.pages
-              : {};
-        resolvedNodes =
-          nodes && typeof nodes === 'object' && !Array.isArray(nodes) ? nodes : {};
-        resolvedEdges =
-          edges && typeof edges === 'object' && !Array.isArray(edges) ? edges : {};
-        resolvedBoards =
-          boards && typeof boards === 'object' && !Array.isArray(boards)
-            ? boards
-            : proj?.boards && typeof proj.boards === 'object' && !Array.isArray(proj.boards)
-              ? proj.boards
-              : {};
-
-        const pageKeys = Object.keys(resolvedPages);
-        const validPageIds =
-          Array.isArray(proj?.pageIds) && proj.pageIds.length > 0
-            ? proj.pageIds.filter((pid) => typeof pid === 'string')
-            : pageKeys;
-
-        const boardKeys = Object.keys(resolvedBoards);
-        const validBoardIds =
-          Array.isArray(proj?.boardIds) && proj.boardIds.length > 0
-            ? proj.boardIds.filter((bid) => typeof bid === 'string')
-            : boardKeys;
-
-        const rawProjName = typeof proj?.name === 'string' ? proj.name : 'Untitled Project';
-        const projName =
-          rawProjName === 'Creative-Neuro Showcase' ||
-          rawProjName.startsWith('Creative-Neuro') ||
-          proj?.id === 'proj-creative-neuro-demo'
-            ? 'Demo'
-            : rawProjName;
-
-        state.project = {
-          id: typeof proj?.id === 'string' && proj.id ? proj.id : `proj-${Date.now()}`,
-          name: projName,
-          description: typeof proj?.description === 'string' ? proj.description : '',
-          version: typeof proj?.version === 'string' ? proj.version : '1.0.0',
-          activePageId:
-            proj?.activePageId && resolvedPages[proj.activePageId]
-              ? proj.activePageId
-              : validPageIds[0] || 'page-1',
-          pageIds: validPageIds,
-          activeBoardId: proj?.activeBoardId || validBoardIds[0] || 'board-1',
-          boardIds: validBoardIds,
-          createdAt: typeof proj?.createdAt === 'number' ? proj.createdAt : Date.now(),
-          updatedAt: typeof proj?.updatedAt === 'number' ? proj.updatedAt : Date.now(),
-        };
-        state.pages = resolvedPages;
-        state.nodes = resolvedNodes;
-        state.edges = resolvedEdges;
-        state.boards = resolvedBoards;
-        state.activePageId = state.project.activePageId;
-      }
-
-      state.projectLocation = normalizeProjectLocation(
-        (projectOrRecord as Partial<ProjectRecord>).location
-      );
-
-      // Sanitize text nodes to guarantee transparent background and border
-      for (const node of Object.values(state.nodes)) {
-        if (node && node.type === 'text') {
-          if (!node.data) node.data = { label: '', locked: false };
-          if (
-            !node.data.backgroundColor ||
-            node.data.backgroundColor === '#ffffff' ||
-            node.data.backgroundColor === '#f8fafc' ||
-            node.data.backgroundColor === 'white' ||
-            node.id === 'mm-note'
-          ) {
-            node.data.backgroundColor = 'transparent';
-            node.data.borderColor = 'transparent';
-            node.data.borderWidth = 0;
-          }
-        }
-      }
+      state.project = project;
+      state.pages = recordPages;
+      state.nodes = recordNodes;
+      state.edges = recordEdges;
+      state.boards = recordBoards;
+      state.activePageId = project.activePageId;
+      state.projectLocation = normalizeProjectLocation(location);
 
       // Ephemeral UI State Sanitization
       state.toolMode = 'select';

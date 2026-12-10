@@ -14,12 +14,8 @@
 import Dexie, { type Table } from 'dexie';
 import { requestPersistentStorageOnce } from './persistentStorage.ts';
 import { reportSaveOutcome } from './storageHealth.ts';
+import { isRepairableProjectRecord, normalizeProjectRecord } from '../store/projectNormalization.ts';
 import type {
-  Project,
-  Board,
-  Page,
-  NeuroNode,
-  NeuroEdge,
   ProjectSummary,
 } from '../types/index.ts';
 import { normalizeProjectLocation } from '../types/index.ts';
@@ -488,117 +484,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 // ============================================================================
 
 /**
- * Validates and sanitizes a raw project record from storage.
- * Returns null if the record is fundamentally corrupted.
+ * Validates and normalizes a raw project record from storage (#130: the same normalization as
+ * `setProject`). Returns null when it cannot be repaired (no id, or no pages).
  */
 export function validateAndSanitizeProjectRecord(record: unknown): ProjectRecord | null {
-  if (!record || typeof record !== 'object') {
-    return null;
-  }
-  const r = record as Partial<ProjectRecord>;
-  if (typeof r.id !== 'string' || !r.id) {
-    return null;
-  }
-
-  // Check if pages is a valid dictionary object
-  const isPagesValidObject =
-    Boolean(r.pages) &&
-    typeof r.pages === 'object' &&
-    !Array.isArray(r.pages);
-
-  if (!isPagesValidObject) {
-    return null;
-  }
-
-  const sanitizedPages = r.pages as Record<string, Page>;
-  const pageKeys = Object.keys(sanitizedPages);
-  if (pageKeys.length === 0) {
-    return null;
-  }
-
-  // Check and sanitize nodes and edges
-  const isNodesValidObject =
-    Boolean(r.nodes) &&
-    typeof r.nodes === 'object' &&
-    !Array.isArray(r.nodes);
-  const sanitizedNodes = isNodesValidObject ? (r.nodes as Record<string, NeuroNode>) : {};
-
-  // Sanitize text nodes to guarantee transparent background and border
-  if (isNodesValidObject) {
-    for (const node of Object.values(sanitizedNodes)) {
-      if (node && node.type === 'text') {
-        if (!node.data) node.data = { label: '', locked: false };
-        const legacyLayoutMode = (node as any).layoutMode ?? (node.data as any).layoutMode;
-        if (node.locked === undefined) {
-          node.locked = legacyLayoutMode === 'fixed';
-        }
-        node.data.locked = Boolean(node.locked);
-        if (
-          !node.data.backgroundColor ||
-          node.data.backgroundColor === '#ffffff' ||
-          node.data.backgroundColor === '#f8fafc' ||
-          node.data.backgroundColor === 'white' ||
-          node.id === 'mm-note'
-        ) {
-          node.data.backgroundColor = 'transparent';
-          node.data.borderColor = 'transparent';
-          node.data.borderWidth = 0;
-        }
-      }
-    }
-  }
-
-  const isEdgesValidObject =
-    Boolean(r.edges) &&
-    typeof r.edges === 'object' &&
-    !Array.isArray(r.edges);
-  const sanitizedEdges = isEdgesValidObject ? (r.edges as Record<string, NeuroEdge>) : {};
-
-  const isBoardsValidObject =
-    Boolean(r.boards) &&
-    typeof r.boards === 'object' &&
-    !Array.isArray(r.boards);
-  const sanitizedBoards = isBoardsValidObject ? (r.boards as Record<string, Board>) : {};
-
-  // Ensure pageIds is a valid string array with length > 0
-  let pageIds = Array.isArray(r.pageIds)
-    ? r.pageIds.filter((pid): pid is string => typeof pid === 'string')
-    : [];
-  if (pageIds.length === 0) {
-    pageIds = pageKeys;
-  }
-
-  // Ensure activePageId points to an existing page
-  let activePageId = r.activePageId;
-  if (!activePageId || !sanitizedPages[activePageId]) {
-    activePageId = pageIds[0] || pageKeys[0];
-  }
-
-  const rawName = typeof r.name === 'string' ? r.name : 'Untitled Project';
-  const name =
-    rawName === 'Creative-Neuro Showcase' ||
-    rawName.startsWith('Creative-Neuro') ||
-    r.id === 'proj-creative-neuro-demo'
-      ? 'Demo'
-      : rawName;
-
-  return {
-    id: r.id,
-    name,
-    description: typeof r.description === 'string' ? r.description : '',
-    version: typeof r.version === 'string' ? r.version : '1.0.0',
-    activePageId,
-    pageIds,
-    activeBoardId: typeof r.activeBoardId === 'string' ? r.activeBoardId : 'board-1',
-    boardIds: Array.isArray(r.boardIds) && r.boardIds.length > 0 ? r.boardIds : ['board-1'],
-    boards: sanitizedBoards,
-    pages: sanitizedPages,
-    nodes: sanitizedNodes,
-    edges: sanitizedEdges,
-    location: normalizeProjectLocation(r.location),
-    createdAt: typeof r.createdAt === 'number' ? r.createdAt : Date.now(),
-    updatedAt: typeof r.updatedAt === 'number' ? r.updatedAt : Date.now(),
-  };
+  return isRepairableProjectRecord(record) ? normalizeProjectRecord(record) : null;
 }
 
 export async function seedDatabase(
