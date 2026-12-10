@@ -45,6 +45,7 @@ import {
   pressEscapeInDiagramFocus,
   registerDiagramFocusEnter,
 } from '../diagram/diagramFocusNavigation.ts';
+import { messages } from '../../i18n/index.ts';
 
 let lastMindMapFrameEnter: { nodeId: string; timestamp: number } | null = null;
 
@@ -806,16 +807,11 @@ function executePageCommand(
     case 'cycle-connector': {
       e.preventDefault?.();
       const cycleOrder: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
-      const labelMap: Record<EdgeRoutingType, string> = {
-        smoothstep: 'Step',
-        straight: 'Line',
-        bezier: 'Curve',
-      };
       const current = state.defaultEdgeRoutingType || 'smoothstep';
       const nextRouting = cycleOrder[(cycleOrder.indexOf(current) + 1) % cycleOrder.length];
       state.setDefaultEdgeRoutingType(nextRouting);
       state.setToolFeedback({
-        message: `Connector: ${labelMap[nextRouting]}`,
+        message: messages().app.connectorSwitched(messages().connectorTypes[nextRouting]),
         routingType: nextRouting,
         timestamp: Date.now(),
         ...(lastPointerPos ? { x: lastPointerPos.x, y: lastPointerPos.y } : {}),

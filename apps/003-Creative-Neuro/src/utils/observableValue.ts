@@ -30,5 +30,5 @@ export function observableValue<T>(initial: T): ObservableValue<T> {
 }
 
 export function useObservable<T>(value: ObservableValue<T>): T {
-  return useSyncExternalStore(value.subscribe, value.get);
+  return useSyncExternalStore(value.subscribe, value.get, value.get);
 }
