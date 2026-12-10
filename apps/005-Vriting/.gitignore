@@ -1,0 +1,14 @@
+# Local Secrets (Never commit)
+.env
+.env.*
+!.env.example
+*.local
+Secrets.xcconfig
+!Secrets.xcconfig.example
+
+# Xcode & Swift
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+*.xcuserstate

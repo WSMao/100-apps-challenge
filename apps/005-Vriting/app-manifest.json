@@ -1,0 +1,11 @@
+{
+  "id": "005",
+  "name": "Vriting",
+  "description": "跨平台 AI 語音轉結構化文字工具：按 Fn 鍵隨時口述雜亂思緒，由 Gemini 自動糾錯與結構化後貼入游標位置或存於歷史紀錄",
+  "tags": ["Swift", "SwiftUI", "macOS", "iOS", "Gemini API"],
+  "platform": "macOS / iOS / Cross-Platform",
+  "status": "planning",
+  "demoUrl": "",
+  "docUrl": "https://github.com/WSMao/100-apps-challenge/blob/005-Vriting/apps/005-Vriting/README.md",
+  "coverImage": "assets/cover.png"
+}
