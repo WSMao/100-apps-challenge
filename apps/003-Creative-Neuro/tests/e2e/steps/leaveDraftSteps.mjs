@@ -64,6 +64,15 @@ export async function runStep65LeaveDraft(pageSend, dialogEvents) {
   let { id, target } = await draftWithContent(pageSend, 'E2E leave cancel');
   await switchViaWorkspace(pageSend, target);
   await waitFor(pageSend, DIALOG, 'the leave-draft dialog');
+  // A real click reaches the dialog, not the Workspace window it was asked from.
+  const onTop = await evaluate(pageSend, `(() => {
+    const button = document.querySelector('[data-testid="leave-draft-cancel"]');
+    const rect = button.getBoundingClientRect();
+    const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+    return Boolean(hit?.closest('[data-testid="leave-draft-dialog"]'));
+  })()`);
+  assert(onTop, 'The leave-draft dialog should be above the Workspace window');
+  console.log('  ✓ The dialog shows above the Workspace window');
   await evaluate(pageSend, click('leave-draft-cancel'));
   await waitFor(pageSend, `!${DIALOG}`, 'the dialog to close');
   assert((await evaluate(pageSend, projectId)) === id, 'Cancel should stay on the draft');

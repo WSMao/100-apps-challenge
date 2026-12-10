@@ -1,6 +1,7 @@
 /**
  * "Save before leaving?" for a draft with content (#137, #171): save (⌘S flow), don't save (it stays a
- * draft), or cancel.
+ * draft), or cancel. It can be asked from any window (e.g. switching projects in the Workspace
+ * window, z-[999999]) and needs an answer, so it sits above every other layer (#210).
  */
 
 import React from 'react';
@@ -17,7 +18,7 @@ export const LeaveDraftDialog: React.FC = () => {
   const button = 'px-4 py-2 rounded-xl text-sm font-semibold cursor-pointer';
   return (
     <div
-      className="fixed inset-0 z-[1000] flex items-center justify-center bg-slate-950/50 backdrop-blur-sm"
+      className="fixed inset-0 z-[2000000] flex items-center justify-center bg-slate-950/50 backdrop-blur-sm"
       role="dialog"
       aria-modal="true"
       aria-labelledby="leave-draft-title"
