@@ -315,6 +315,8 @@ export const createProjectStorageSlice = (
   },
 
   deleteProject: async (projectId: string): Promise<boolean> => {
+    // The open project would be written back by this tab's auto-save: switch away first (#124).
+    if (projectId === get().project.id) return false;
     set((s) => {
       s.availableProjects = s.availableProjects.filter((p) => p.id !== projectId);
     });
