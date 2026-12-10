@@ -4,20 +4,79 @@
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * Why a `Runtime.evaluate` reply failed, or null. `pageSend` resolves to the whole CDP message, so a
+ * thrown exception is at `result.exceptionDetails` and a protocol error (e.g. the page navigated
+ * mid-call) at `error`. Checking `res.exceptionDetails` (as this helper once did) never fires and
+ * turns every failure into `undefined` (#212).
+ */
+export function cdpFailure(res) {
+  if (res?.error) return `CDP error: ${res.error.message ?? JSON.stringify(res.error)}`;
+  const details = res?.result?.exceptionDetails;
+  if (details) return `CDP Runtime.evaluate exception: ${details.exception?.description || details.text || JSON.stringify(details)}`;
+  return null;
+}
+
+/** Throws `label: <why>` when a `Runtime.evaluate` reply failed. */
+export function assertCdpOk(res, label) {
+  const failure = cdpFailure(res);
+  if (failure) throw new Error(`${label}: ${failure}`);
+}
+
 export async function evalExpr(pageSend, expression) {
   const res = await pageSend('Runtime.evaluate', {
     expression,
     awaitPromise: true,
     returnByValue: true,
   });
-  if (res.exceptionDetails) {
-    const msg =
-      res.exceptionDetails.exception?.description ||
-      res.exceptionDetails.text ||
-      JSON.stringify(res.exceptionDetails);
-    throw new Error(`CDP Runtime.evaluate exception: ${msg}`);
-  }
+  const failure = cdpFailure(res);
+  if (failure) throw new Error(failure);
   return res.result?.result?.value;
+}
+
+/**
+ * Polls `expression` until it is truthy and returns its value; throws after `timeoutMs`. Use instead
+ * of a fixed sleep before reading the result of async work (IndexedDB, a reset, a project switch).
+ * Errors while polling (a navigating page) are retried and reported on timeout.
+ */
+export async function waitForExpr(pageSend, expression, label, timeoutMs = 8000) {
+  const start = Date.now();
+  let lastError = null;
+  while (Date.now() - start < timeoutMs) {
+    try {
+      const value = await evalExpr(pageSend, expression);
+      if (value) return value;
+      lastError = null;
+    } catch (error) {
+      lastError = error; // e.g. the page is navigating; try again
+    }
+    await sleep(100);
+  }
+  throw new Error(`Timed out after ${timeoutMs}ms waiting for ${label}${lastError ? ` (last error: ${lastError.message})` : ''}`);
+}
+
+/**
+ * Page expression: the project record IndexedDB holds for the open project, or null. Lets a step
+ * wait until auto-save has written a change instead of sleeping a fixed time before a reload.
+ */
+export const storedProjectExpr = `(async () => {
+  const id = window.__CREATIVE_NEURO_STORE__.getState().project.id;
+  return await new Promise((resolve) => {
+    const open = indexedDB.open('CreativeNeuroDB');
+    open.onsuccess = () => {
+      const get = open.result.transaction('projects').objectStore('projects').get(id);
+      get.onsuccess = () => { resolve(get.result ?? null); open.result.close(); };
+      get.onerror = () => { resolve(null); open.result.close(); };
+    };
+    open.onerror = () => resolve(null);
+  });
+})()`;
+
+/** Reloads the page and waits until the new document has its store and `readyExpression` holds. */
+export async function reloadAndWait(pageSend, readyExpression, label, timeoutMs = 20000) {
+  const origin = await evalExpr(pageSend, 'performance.timeOrigin');
+  await pageSend('Page.reload', {});
+  await waitForExpr(pageSend, `performance.timeOrigin !== ${origin} && Boolean(window.__CREATIVE_NEURO_STORE__) && (${readyExpression})`, label, timeoutMs);
 }
 
 export async function dispatchKey(pageSend, { key, code, keyCode, modifiers = 0, text = undefined }) {

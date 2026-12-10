@@ -26,6 +26,7 @@ import {
 } from '../../src/engine/index.ts';
 import { createSeedProject } from '../../src/store/seedData.ts';
 import type { LineSegment, NeuroEdge, NeuroNode } from '../../src/types/index.ts';
+import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
 
 describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
   describe('1. 2D Vector Cross Product & Intersection Mathematics', () => {
@@ -221,9 +222,9 @@ describe('Engine 4: SVG Line Jump Geometry Unit Tests', () => {
         edges.push({ id: `v_edge_${i}`, source: `v_src_${i}`, target: `v_tgt_${i}` });
       }
 
-      const start = performance.now();
+      const start = cpuNow();
       const jumps = calculateLineJumps(edges, nodes, { jumpRadius: 6 });
-      const duration = performance.now() - start;
+      const duration = cpuNow() - start;
 
       assert.ok(jumps.size > 0);
       assert.ok(duration < 25, `Batch line jump took ${duration.toFixed(2)}ms (budget: < 25ms)`);

@@ -37,6 +37,7 @@ import type {
   NeuroNode,
   Point,
 } from '../../src/types/index.ts';
+import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
 
 describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
   /* ========================================================================
@@ -501,9 +502,9 @@ describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
         }
         assert.strictEqual(obstacles.length, 226);
 
-        const start = performance.now();
+        const start = cpuNow();
         const pos = findCollisionFreePosition(sourceNode, 'right', obstacles);
-        const duration = performance.now() - start;
+        const duration = cpuNow() - start;
 
         assert.ok(Number.isFinite(pos.x) && Number.isFinite(pos.y));
         assert.ok(duration < 30, `Search among 225 obstacles took ${duration.toFixed(2)}ms (budget: < 30ms)`);
@@ -545,9 +546,9 @@ describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
           });
         }
 
-        const start = performance.now();
+        const start = cpuNow();
         const pos = findCollisionFreePosition(sourceNode, 'bottom', obstacles);
-        const duration = performance.now() - start;
+        const duration = cpuNow() - start;
 
         assert.ok(duration < 30, `Scatter search took ${duration.toFixed(2)}ms`);
         assert.ok(Number.isFinite(pos.x) && Number.isFinite(pos.y));

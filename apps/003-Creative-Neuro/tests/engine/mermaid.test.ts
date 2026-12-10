@@ -23,6 +23,7 @@ import {
   reconcileMermaidAST,
 } from '../../src/engine/index.ts';
 import type { NeuroEdge, NeuroNode } from '../../src/types/index.ts';
+import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
 
 describe('Engine 1: Mermaid Parser, Serializer & Reconciliation Unit Tests', () => {
   describe('1. Grammar & Direction Headers', () => {
@@ -587,9 +588,9 @@ describe('Engine 1: Mermaid Parser, Serializer & Reconciliation Unit Tests', () 
 
       const ast = parseMermaid(lines.join('\n'));
 
-      const startTime = performance.now();
+      const startTime = cpuNow();
       const result = reconcileMermaidAST(ast, existingNodes, 'auto-elk');
-      const duration = performance.now() - startTime;
+      const duration = cpuNow() - startTime;
 
       assert.strictEqual(result.nodes.length, nodeCount);
       assert.ok(duration < 25, `Reconciliation took ${duration.toFixed(2)}ms (budget: < 25ms)`);

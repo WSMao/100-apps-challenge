@@ -10,7 +10,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, evalExpr, clickAt } from './cdpHelpers.mjs';
+import { sleep, evalExpr, waitForExpr, clickAt } from './cdpHelpers.mjs';
 import { decodePng, encodeCropPng, isCyan } from './pngPixels.mjs';
 
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
@@ -53,7 +53,10 @@ async function freshPage(pageSend, title) {
     `(() => { const st = ${STORE}.getState(); const id = st.addPage(${JSON.stringify(title)}); st.setActivePage(id);
       st.setViewport(id, { x: 0, y: 0, zoom: 1 }); st.setSelectedNodes([]); st.setSelectedEdges([]); })()`
   );
-  await sleep(300);
+  // Wait until the previous page is gone from the screen: with a fixed 300ms its Mermaid editor was
+  // sometimes still under the pointer and took the next wheel (#212).
+  await waitForExpr(pageSend, `document.querySelectorAll('.react-flow__node').length === 0`, 'the new empty page', 8000);
+  await sleep(100);
 }
 
 /**
@@ -271,7 +274,9 @@ export async function stepMindMap(pageSend, screenshotsDir, appRoot) {
 async function waitForApp(pageSend) {
   for (let i = 0; i < 40; i++) {
     await sleep(200);
-    if ((await evalExpr(pageSend, `document.querySelectorAll('.react-flow__node').length`)) > 0) return;
+    // The page is still navigating at first: evaluating may fail until the new document exists.
+    const count = await evalExpr(pageSend, `document.querySelectorAll('.react-flow__node').length`).catch(() => 0);
+    if (count > 0) return;
   }
   throw new Error('App did not render after navigation');
 }

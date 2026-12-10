@@ -22,6 +22,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertCdpOk, cdpFailure } from './steps/cdpHelpers.mjs';
 import {
   runStep16RightDragAndContextMenu,
   runStep17WheelAndZoomControls,
@@ -228,7 +229,20 @@ async function runE2EScenario() {
     });
     const sessionId = attachRes.result.sessionId;
 
-    const pageSend = (method, params = {}) => sendCdp(method, params, sessionId);
+    // An exception thrown by evaluated page code fails the suite here, for every caller: most checks
+    // read only `result.result.value`, so a failed assertion inside the page used to pass silently
+    // (#212). Protocol errors (`error`, e.g. evaluating while the page navigates) are left to the
+    // caller, so polling loops keep working.
+    const pageSend = async (method, params = {}) => {
+      const res = await sendCdp(method, params, sessionId);
+      // Only the page exception (not `error`): pass the reply without its protocol error.
+      const thrown = method === 'Runtime.evaluate' ? cdpFailure({ result: res?.result }) : null;
+      if (thrown) {
+        const firstLine = String(params.expression ?? '').trim().split('\n')[0].slice(0, 120);
+        throw new Error(`${thrown} (in: ${firstLine})`);
+      }
+      return res;
+    };
 
     // Downloads (e.g. the Export modal's PNG) go to a throwaway directory instead of ~/Downloads.
     const downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-neuro-e2e-downloads-'));
@@ -598,9 +612,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (flipAndLabelRes.exceptionDetails) {
-      throw new Error(`PR #78 Edge flip/transparent BG E2E failed: ${JSON.stringify(flipAndLabelRes.exceptionDetails)}`);
-    }
+    assertCdpOk(flipAndLabelRes, 'PR #78 Edge flip/transparent BG E2E failed');
     console.log('  ✓ Single-arrow flip & Transparent Label BG verified:', JSON.stringify(flipAndLabelRes.result?.result?.value));
 
     const barLockAndDragRes = await pageSend('Runtime.evaluate', {
@@ -642,9 +654,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (barLockAndDragRes.exceptionDetails) {
-      throw new Error(`Floating bar drag/lock E2E failed: ${JSON.stringify(barLockAndDragRes.exceptionDetails)}`);
-    }
+    assertCdpOk(barLockAndDragRes, 'Floating bar drag/lock E2E failed');
     console.log('  ✓ Floating Action Bar drag handle & label-toggle stability verified:', JSON.stringify(barLockAndDragRes.result?.result?.value));
 
     // Capture arrow options screenshot
@@ -1859,9 +1869,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (pageLifecycleRes.exceptionDetails) {
-      throw new Error(`Page lifecycle E2E failed: ${JSON.stringify(pageLifecycleRes.exceptionDetails)}`);
-    }
+    assertCdpOk(pageLifecycleRes, 'Page lifecycle E2E failed');
     console.log('  ✓ Page hide/reopen/delete lifecycle verified:', JSON.stringify(pageLifecycleRes.result?.result?.value));
 
     const tabScrollRes = await pageSend('Runtime.evaluate', {
@@ -1897,9 +1905,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (tabScrollRes.exceptionDetails) {
-      throw new Error(`PageTabs scroll E2E failed: ${JSON.stringify(tabScrollRes.exceptionDetails)}`);
-    }
+    assertCdpOk(tabScrollRes, 'PageTabs scroll E2E failed');
     console.log('  ✓ PageTabs horizontal scroll & Logo non-overlap verified:', JSON.stringify(tabScrollRes.result?.result?.value));
 
     // -------------------------------------------------------------------------
@@ -2015,11 +2021,19 @@ async function runE2EScenario() {
           // The draft open here was edited by earlier steps: answer the leave reminder (#137).
           for (let i = 0; i < 20 && !document.querySelector("[data-testid='leave-draft-dialog']"); i++) await sleep(50);
           document.querySelector("[data-testid='leave-draft-discard']")?.click();
-          await sleep(250);
+          // Importing is async (read the file, ask about leaving, write IndexedDB): wait for it instead
+          // of a fixed 250ms. This failure used to go unnoticed: the exception check looked in the
+          // wrong place of the CDP reply (#212).
+          const imported = () => {
+            const s = window.__CREATIVE_NEURO_STORE__.getState();
+            // A file project is named after its file (#173): e2e.neuro.json → "e2e".
+            return s.project.id === 'proj-e2e-imported' && s.project.name === 'e2e' && Boolean(s.nodes['node-imp-1']);
+          };
+          for (let i = 0; i < 80 && !imported(); i++) await sleep(100);
 
           const storeState = window.__CREATIVE_NEURO_STORE__.getState();
-          if (storeState.project.name !== 'E2E Imported Project' || !storeState.nodes['node-imp-1']) {
-            throw new Error('Imported project state was not applied to store');
+          if (!imported()) {
+            throw new Error('Imported project state was not applied to store: ' + JSON.stringify({ name: storeState.project.name, id: storeState.project.id, nodeIds: Object.keys(storeState.nodes).slice(0, 5) }));
           }
 
           return { importedProject: storeState.project.name, nodeLabel: storeState.nodes['node-imp-1'].data.label };
@@ -2028,9 +2042,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (importE2eRes.exceptionDetails) {
-      throw new Error(`.neuro.json import E2E failed: ${JSON.stringify(importE2eRes.exceptionDetails)}`);
-    }
+    assertCdpOk(importE2eRes, '.neuro.json import E2E failed');
     console.log('  ✓ .neuro.json import & PNG rejection verified:', JSON.stringify(importE2eRes.result?.result?.value));
 
     // Verify Image object import, universal resize handles, and double-click last-created type
@@ -2394,9 +2406,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (alignSetupRes.exceptionDetails) {
-      throw new Error(`Alignment UI E2E failed: ${JSON.stringify(alignSetupRes.exceptionDetails)}`);
-    }
+    assertCdpOk(alignSetupRes, 'Alignment UI E2E failed');
     const alignData = alignSetupRes.result?.result?.value;
     console.log('  ✓ Multi-object alignment bar & Lock exclusion verified:', JSON.stringify(alignData));
 
