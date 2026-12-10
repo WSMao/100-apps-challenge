@@ -338,6 +338,7 @@ struct DashboardView: View {
                 configureTableNavCallbacks(nav)
             }
             followPendingJump()
+            followPendingOpen()
             syncSidebarFocus(for: tableNav?.focusArea)
             if keyMonitor == nil {
                 keyMonitor = DashboardKeyMonitor.install { event in
@@ -441,6 +442,7 @@ struct DashboardView: View {
             }
         }
         .onChange(of: contentNavigation.pendingJump) { _ in followPendingJump() }
+        .onChange(of: contentNavigation.pendingOpen) { _ in followPendingOpen() }
         .confirmationDialog(
             "有未儲存的變更",
             isPresented: Binding(
@@ -723,6 +725,14 @@ struct DashboardView: View {
                 return false
             }
         }
+    }
+
+    private func followPendingOpen() {
+        guard let request = contentNavigation.pendingOpen else { return }
+        defer { contentNavigation.completeOpen(request) }
+        guard store.application(id: request.applicationID) != nil else { return }
+        searchText = ""
+        selectedApplicationID = request.applicationID
     }
 
     private func followPendingJump() {

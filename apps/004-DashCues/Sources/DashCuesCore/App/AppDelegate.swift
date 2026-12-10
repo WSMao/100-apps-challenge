@@ -59,7 +59,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 contentNavigation: contentNavigation,
                 pinnedWindowManager: pinnedWindowManager,
                 clipboardWriter: clipboardWriter,
-                onOpenDashboard: { [weak self] in self?.openDashboard() }
+                onOpenDashboard: { [weak self] in self?.openDashboard() },
+                onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) }
             )
             if environment["DASHCUES_UI_TESTING"] != "1" {
                 let manager = try GlobalHotKeyManager { [weak self] in
@@ -83,8 +84,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openDashboard() {
+    private func openDashboard(applicationID: String? = nil, sheetID: String? = nil) {
         guard let store, let contentNavigation, let clipboardWriter else { return }
+        // Posted before the window exists or while it is open: DashboardView applies it on appear / change.
+        if let applicationID {
+            contentNavigation.requestOpen(applicationID: applicationID, sheetID: sheetID)
+        }
         NSApp.setActivationPolicy(.regular)
         if dashboardWindowController == nil {
             dashboardWindowController = DashboardWindowController(
@@ -165,6 +170,7 @@ private final class StatusBarController: NSObject {
     private let pinnedWindowManager: PinnedMapWindowManager
     private let clipboardWriter: (String) -> Bool
     private let onOpenDashboard: () -> Void
+    private let onOpenDashboardAt: (String?, String?) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
     private var popoverPanel: MenuPanel?
@@ -176,13 +182,15 @@ private final class StatusBarController: NSObject {
         contentNavigation: SharedContentNavigation,
         pinnedWindowManager: PinnedMapWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
-        onOpenDashboard: @escaping () -> Void
+        onOpenDashboard: @escaping () -> Void,
+        onOpenDashboardAt: @escaping (String?, String?) -> Void
     ) {
         self.store = store
         self.contentNavigation = contentNavigation
         self.pinnedWindowManager = pinnedWindowManager
         self.clipboardWriter = clipboardWriter
         self.onOpenDashboard = onOpenDashboard
+        self.onOpenDashboardAt = onOpenDashboardAt
         super.init()
 
         if let button = statusItem.button {
@@ -269,6 +277,7 @@ private final class StatusBarController: NSObject {
                     self?.closePopover()
                     self?.onOpenDashboard()
                 },
+                onOpenWindow: { [weak self] appID, sheetID in self?.onOpenDashboardAt(appID, sheetID) },
                 onClose: { [weak self] in self?.closePopover() }
             )
             return MenuPanel.make(

@@ -12,6 +12,12 @@ struct KeyValueJump: Equatable {
     let entryID: String
 }
 
+/// Request to show an App in the main window (from the menu panel's /window).
+struct DashboardOpenRequest: Equatable {
+    let id = UUID()
+    let applicationID: String
+}
+
 struct ShortcutJump: Equatable {
     let applicationID: String
     let sheetID: String
@@ -27,6 +33,7 @@ final class SharedContentNavigation: ObservableObject {
     @Published private(set) var lastSelectedCheatsheetIDs: [String: String]
     @Published private(set) var pendingJump: KeyValueJump?
     @Published private(set) var pendingShortcutJump: ShortcutJump?
+    @Published private(set) var pendingOpen: DashboardOpenRequest?
 
     private let defaults: UserDefaults
     private var notificationObserver: NSObjectProtocol?
@@ -111,6 +118,18 @@ final class SharedContentNavigation: ObservableObject {
         )
     }
 
+    /// Asks the main window to show `applicationID`; the Sheet (if any) becomes that App's selected Sheet.
+    func requestOpen(applicationID: String, sheetID: String?) {
+        if let sheetID {
+            selectCheatsheet(sheetID, for: applicationID)
+        }
+        pendingOpen = DashboardOpenRequest(applicationID: applicationID)
+    }
+
+    func completeOpen(_ request: DashboardOpenRequest) {
+        if pendingOpen == request { pendingOpen = nil }
+    }
+
     func completeJump(_ jump: KeyValueJump) {
         if pendingJump == jump { pendingJump = nil }
     }
@@ -136,6 +155,7 @@ final class SharedContentNavigation: ObservableObject {
         lastSelectedCheatsheetIDs = [:]
         pendingJump = nil
         pendingShortcutJump = nil
+        pendingOpen = nil
     }
 }
 

@@ -18,7 +18,11 @@ struct MenuPanelView: View {
                 .padding(12)
             Divider()
             Group {
-                if let application = model.chipApplication {
+                if model.isCommandMode {
+                    SlashCommandListView(model: model)
+                } else if model.isAppsPickerActive {
+                    AppsPickerView(model: model)
+                } else if let application = model.chipApplication {
                     applicationContent(application)
                 } else {
                     applicationList

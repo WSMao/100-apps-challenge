@@ -11,14 +11,28 @@ final class MenuPanelModel: ObservableObject {
     @Published private(set) var browsedSheetID: String?
     /// Set by an embedded Key-Value search field that wants the keys for itself.
     var keyValueSearchFocused = false
+    // Slash-command state (logic lives in MenuPanelModel+Commands.swift).
+    @Published var commandHighlight = 0
+    @Published var isAppsPickerActive = false
+    @Published var pickerHighlightID: String?
+    /// Columns of the /apps grid as laid out by the view; used for up/down movement.
+    var pickerColumns = 3
 
-    private let store: ShortcutStore
-    private let onClose: () -> Void
+    let store: ShortcutStore
+    let onClose: () -> Void
     let onOpenDashboard: () -> Void
+    /// `/window`: open the main window at an App (and Sheet) — never carries keywords.
+    let onOpenWindow: (String?, String?) -> Void
 
-    init(store: ShortcutStore, onOpenDashboard: @escaping () -> Void = {}, onClose: @escaping () -> Void) {
+    init(
+        store: ShortcutStore,
+        onOpenDashboard: @escaping () -> Void = {},
+        onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
+        onClose: @escaping () -> Void
+    ) {
         self.store = store
         self.onOpenDashboard = onOpenDashboard
+        self.onOpenWindow = onOpenWindow
         self.onClose = onClose
     }
 
@@ -58,12 +72,20 @@ final class MenuPanelModel: ObservableObject {
         guard text != filter.pendingText else { return }
         filter.setPendingText(text)
         highlightedAppID = visibleApplications.first?.id
+        textChangedForCommands()
+    }
+
+    /// Turns the typed text into a keyword chip (Enter in the search field).
+    func commitKeyword(_ text: String) {
+        setPendingText(text)
+        filter.commit()
     }
 
     func focusSearchField() { filter.focusSearchField() }
 
     func selectApp(_ id: String) {
         guard let application = store.application(id: id) else { return }
+        isAppsPickerActive = false
         filter.selectApp(id)
         browsedSheetID = application.sheets.first?.id
         highlightedAppID = nil
@@ -83,6 +105,7 @@ final class MenuPanelModel: ObservableObject {
     /// Returns true when the key was handled (and must not reach the text field).
     func handle(keyCode: UInt16) -> Bool {
         if keyValueSearchFocused { return false }
+        if let handled = handleCommandKey(keyCode) { return handled }
         switch keyCode {
         case 53:
             if filter.escape() == .close { onClose() }
