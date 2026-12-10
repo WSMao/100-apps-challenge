@@ -27,8 +27,10 @@ import { ImageCaption } from './ImageCaption.tsx';
 import { useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
+import { useMessages } from '../../../i18n/index.ts';
 
 export function ImageNode({ id, data: rawData, selected, width, height }: NodeProps) {
+  const m = useMessages();
   const data = rawData as unknown as NeuroNode['data'];
   const storeWidth = useProjectStore((s) => s.nodes[id]?.width);
   const storeHeight = useProjectStore((s) => s.nodes[id]?.height);
@@ -197,7 +199,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           e.stopPropagation();
           handleQuickAdd('top');
         }}
-        title="Click to add up, or drag to connect"
+        title={m.canvas.addUp}
         style={{ left: '50%', top: 0, right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -211,7 +213,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           e.stopPropagation();
           handleQuickAdd('right');
         }}
-        title="Click to add right, or drag to connect"
+        title={m.canvas.addRight}
         style={{ left: '100%', top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -225,7 +227,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           e.stopPropagation();
           handleQuickAdd('bottom');
         }}
-        title="Click to add down, or drag to connect"
+        title={m.canvas.addDown}
         style={{ left: '50%', top: '100%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -239,7 +241,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           e.stopPropagation();
           handleQuickAdd('left');
         }}
-        title="Click to add left, or drag to connect"
+        title={m.canvas.addLeft}
         style={{ left: 0, top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -271,7 +273,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
                 textAlign: resolvedStyle.textAlign,
               }}
             >
-              {loadError ? 'Failed to load image' : 'No image selected'}
+              {loadError ? m.canvas.imageLoadFailed : m.canvas.noImage}
             </span>
             <div className="nodrag nopan flex items-center gap-1.5">
               <button
@@ -283,7 +285,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
                 className="px-2 py-1 rounded-md text-[11px] font-medium bg-indigo-600 text-white hover:bg-indigo-500 flex items-center gap-1 cursor-pointer"
               >
                 <Upload className="w-3 h-3" />
-                Upload
+                {m.canvas.upload}
               </button>
               <button
                 type="button"
@@ -319,7 +321,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
                   type="submit"
                   className="px-2 py-1 rounded text-[11px] bg-cyan-500 text-slate-950 font-semibold cursor-pointer"
                 >
-                  OK
+                  {m.canvas.ok}
                 </button>
               </form>
             )}

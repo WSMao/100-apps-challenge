@@ -10,6 +10,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { NeuroNodeData } from '../../../types/index.ts';
 import { resolveImageCaptionConfig } from './nodeStyleUtils.ts';
+import { useMessages } from '../../../i18n/index.ts';
 
 /** The caption to store after an inline edit, or `null` when nothing changed. */
 export function resolveCaptionCommit(draft: string, current: string): string | null {
@@ -38,6 +39,7 @@ export const ImageCaption: React.FC<ImageCaptionProps> = ({
   onCommit,
   editable = true,
 }) => {
+  const m = useMessages();
   const captionConfig = resolveImageCaptionConfig(data);
   const [isEditingCaption, setIsEditingCaption] = useState(false);
   const [captionDraft, setCaptionDraft] = useState(captionConfig.caption);
@@ -132,7 +134,7 @@ export const ImageCaption: React.FC<ImageCaptionProps> = ({
             color: captionConfig.color || (isDark ? '#f8fafc' : '#0f172a'),
           }}
           value={captionDraft}
-          placeholder="Add a caption..."
+          placeholder={m.canvas.captionPlaceholder}
           onChange={(e) => setCaptionDraft(e.target.value)}
           onMouseDown={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}

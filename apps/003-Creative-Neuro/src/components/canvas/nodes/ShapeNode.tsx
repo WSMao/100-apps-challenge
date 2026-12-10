@@ -32,6 +32,7 @@ import {
   nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
+import { messages, useMessages } from '../../../i18n/index.ts';
 
 export type NormalizedShape =
   | 'rectangle'
@@ -181,7 +182,7 @@ export function quickAddDirectionalNode(
       extent: targetNode.extent,
       locked: false,
       data: {
-        label: 'New Node',
+        label: messages().canvas.newNode,
         locked: false,
         shapeType: targetNode.data?.shapeType || 'rounded',
         backgroundColor: resolvedBg,
@@ -361,6 +362,7 @@ export function ShapeNode({
   width = 160,
   height = 60,
 }: NodeProps) {
+  const m = useMessages();
   const data = rawData as unknown as NeuroNode['data'];
   const subCanvas = useSubCanvasContext();
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
@@ -541,7 +543,7 @@ export function ShapeNode({
       {/* Connector Source Selection Badge */}
       {isConnectorSource && (
         <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500 text-slate-950 shadow-md whitespace-nowrap z-40 pointer-events-none">
-          Connecting source (click target node)
+          {m.canvas.connectingSource}
         </div>
       )}
 
