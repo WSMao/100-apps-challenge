@@ -1,5 +1,5 @@
 /**
- * Duplicate from a Workspace row (#175): a new draft "<name> 副本" with the same content. Images get
+ * Duplicate from a Workspace row (#175): a new draft "<name> copy" (in the interface language) with the same content. Images get
  * their own copies, so deleting either project (which deletes its images) leaves the other intact.
  */
 

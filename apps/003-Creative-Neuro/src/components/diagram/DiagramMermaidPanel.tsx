@@ -26,7 +26,7 @@ import {
   saveMermaidToLinkedFile,
 } from './mermaidFileAccess.ts';
 import { clampMermaidPanelWidth, resolveMermaidPanelWidth } from './mermaidPanelWidth.ts';
-import { useMessages } from '../../i18n/index.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface DiagramMermaidPanelProps {
   diagramId: string;
@@ -234,7 +234,7 @@ export const DiagramMermaidPanel: React.FC<DiagramMermaidPanelProps> = ({
   const promptForName = (): string | null => {
     const prompted =
       typeof window !== 'undefined' && typeof window.prompt === 'function'
-        ? window.prompt('Save Mermaid file as:', defaultFilename)
+        ? window.prompt(messages().defaults.saveMermaidAs, defaultFilename)
         : defaultFilename;
     if (!prompted) return null;
     return /\.(?:mmd|md|txt)$/i.test(prompted) ? prompted : `${prompted}.mmd`;

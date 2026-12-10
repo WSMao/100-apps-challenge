@@ -22,7 +22,7 @@ import { DiagramAutoLayoutControls } from './DiagramAutoLayoutControls.tsx';
 import { DiagramMermaidControls } from './DiagramMermaidControls.tsx';
 import { DiagramViewportCanvas } from './DiagramViewportCanvas.tsx';
 import { HEADER_HEIGHT, resolveDiagramContainerSurfaceStyle } from './diagramCanvasParts.tsx';
-import { useMessages } from '../../i18n/index.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 const pathKey = (p: string[]) => p.join('::');
 
@@ -76,7 +76,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
       : storeActiveDiagramSelection;
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(data.title || data.label || 'Untitled Diagram');
+  const [titleDraft, setTitleDraft] = useState(data.title || data.label || messages().defaults.untitledDiagram);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const editingActive = isEditingTitle || isEditingStore;
@@ -94,7 +94,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
   useEffect(() => {
     if (!editingActive) {
-      setTitleDraft(data.title || data.label || 'Untitled Diagram');
+      setTitleDraft(data.title || data.label || messages().defaults.untitledDiagram);
     }
   }, [data.title, data.label, editingActive]);
 
@@ -120,7 +120,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
 
   const commitTitle = () => {
     if (!editingActive) return;
-    const trimmed = titleDraft.trim() || 'Untitled Diagram';
+    const trimmed = titleDraft.trim() || messages().defaults.untitledDiagram;
     setIsEditingTitle(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -271,7 +271,7 @@ export const DiagramContainerBox: React.FC<DiagramContainerBoxProps> = ({
               }}
               className="text-xs font-semibold truncate flex-1 min-w-0"
             >
-              {data.title || data.label || 'Untitled Diagram'}
+              {data.title || data.label || messages().defaults.untitledDiagram}
             </span>
           )}
         </div>

@@ -2571,7 +2571,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     if (editingInnerId !== nodeId) return;
     const rawDraft = overrideDraft !== undefined ? overrideDraft : editingInnerDraft;
     updateMindMapInnerNode(mindmapPath, nodeId, {
-      data: { label: rawDraft.trim() || 'Untitled' },
+      data: { label: rawDraft.trim() || messages().defaults.untitled },
     });
     setEditingInnerId(null);
     if (activeMindMapSelection) {
@@ -5382,14 +5382,14 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
 
   const [isEditingTitle, setIsEditingTitle] = useState(false);
   const [showThemeMenu, setShowThemeMenu] = useState(false);
-  const [titleDraft, setTitleDraft] = useState(data.title || data.label || 'Untitled');
+  const [titleDraft, setTitleDraft] = useState(data.title || data.label || messages().defaults.untitled);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const editingActive = isEditingTitle || isEditingStore;
 
   useEffect(() => {
     if (!editingActive) {
-      setTitleDraft(data.title || data.label || 'Untitled');
+      setTitleDraft(data.title || data.label || messages().defaults.untitled);
     }
   }, [data.title, data.label, editingActive]);
 
@@ -5431,7 +5431,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
 
   const commitTitle = () => {
     if (!editingActive) return;
-    const trimmed = titleDraft.trim() || 'Untitled';
+    const trimmed = titleDraft.trim() || messages().defaults.untitled;
     setIsEditingTitle(false);
     if (isEditingStore) {
       setEditingNodeId(null);
@@ -5574,7 +5574,7 @@ export const MindMapContainerBox: React.FC<MindMapContainerBoxProps> = ({
               }}
               className="text-xs font-semibold truncate flex-1 min-w-0"
             >
-              {data.title || data.label || 'Untitled'}
+              {data.title || data.label || messages().defaults.untitled}
             </span>
           )}
         </div>

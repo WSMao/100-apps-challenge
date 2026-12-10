@@ -484,7 +484,7 @@ export const MindMapInnerDiagramContent: React.FC<{
             ))}
           </svg>
         ) : (
-          <span className="text-[11px] opacity-60">Empty Diagram</span>
+          <span className="text-[11px] opacity-60">{messages().defaults.emptyDiagram}</span>
         )}
       </div>
     </div>
@@ -584,7 +584,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
             position: { x: bBounds.x, y: bBounds.y },
             width: bBounds.width,
             height: bBounds.height,
-            data: { label: b.title || 'Boundary' },
+            data: { label: b.title || messages().defaults.boundary },
           });
         }
       }

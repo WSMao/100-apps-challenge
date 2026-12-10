@@ -439,7 +439,7 @@ export const createPageSlice = (
       .map((id) => current.edges[id])
       .filter((e): e is NonNullable<typeof e> => Boolean(e));
 
-    const sourceTitle = sourcePage.title || sourcePage.name || 'Untitled Page';
+    const sourceTitle = sourcePage.title || sourcePage.name || messages().pages.untitled;
     const targetBoardId =
       sourcePage.boardId ||
       current.project.activeBoardId ||

@@ -24,6 +24,7 @@ import {
   nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
+import { messages } from '../../../i18n/index.ts';
 
 export function TextNode({ id, data: rawData, selected, width, height }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
@@ -363,7 +364,7 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
           }}
           className="w-full whitespace-pre-wrap break-words leading-relaxed select-none"
         >
-          {text || 'Type text note...'}
+          {text || messages().defaults.textPlaceholder}
         </p>
       )}
 

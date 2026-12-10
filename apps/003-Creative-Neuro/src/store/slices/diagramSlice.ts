@@ -1022,7 +1022,7 @@ export const createDiagramSlice = (
       const path = normalizeDiagramPath(diagramIdOrPath);
       const resolved = resolveDiagramByPath(get().nodes, path);
       if (!resolved) {
-        return { ok: false, error: 'Diagram not found' };
+        return { ok: false, error: messages().defaults.diagramNotFound };
       }
 
       const sourceCode =

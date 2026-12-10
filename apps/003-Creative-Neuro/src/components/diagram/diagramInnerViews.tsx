@@ -151,7 +151,7 @@ export const InnerTextBody: React.FC<InnerBodyBaseProps> = (p) => {
           }}
           className="w-full whitespace-pre-wrap break-words leading-relaxed select-none"
         >
-          {data?.label || 'Type text note...'}
+          {data?.label || messages().defaults.textPlaceholder}
         </p>
       )}
     </div>

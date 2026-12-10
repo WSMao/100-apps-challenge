@@ -34,7 +34,7 @@ import {
   exitDiagramFocusView,
   type DiagramFocusViewContext,
 } from './diagramFocusViewport.ts';
-import { useMessages } from '../../i18n/index.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface DiagramDocumentFocusWorkspaceProps {
   /** Full Focus path: `[topLevelDiagramId, ...nestedDiagramIds]` (the last id is the one shown). */
@@ -64,7 +64,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   const doc: DiagramDocument =
     node.data?.diagram || createDefaultDiagramDocument();
   const initialTitle =
-    node.data?.title || node.data?.label || 'Untitled Diagram';
+    node.data?.title || node.data?.label || messages().defaults.untitledDiagram;
   const [titleDraft, setTitleDraft] = useState(initialTitle);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({
     w: 1024,
@@ -76,7 +76,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   const focusViewRef = useRef<DiagramFocusViewContext | null>(null);
 
   useEffect(() => {
-    setTitleDraft(node.data?.title || node.data?.label || 'Untitled Diagram');
+    setTitleDraft(node.data?.title || node.data?.label || messages().defaults.untitledDiagram);
   }, [node.data?.title, node.data?.label]);
 
   useEffect(() => {
@@ -131,7 +131,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   }, []);
 
   const commitTitle = (nextTitle: string) => {
-    const trimmed = nextTitle.trim() || 'Untitled Diagram';
+    const trimmed = nextTitle.trim() || messages().defaults.untitledDiagram;
     setTitleDraft(trimmed);
     if (parentPath) {
       updateDiagramInnerNode(parentPath, diagramId, { data: { title: trimmed, label: trimmed } });

@@ -10,6 +10,7 @@ import {
   resolveLanguage,
   setLanguagePreference,
   initLanguage,
+  refreshLanguage,
 } from '../src/i18n/index.ts';
 import { en } from '../src/i18n/en.ts';
 import { zhTW } from '../src/i18n/zh-TW.ts';
@@ -58,6 +59,18 @@ describe('#189 switching', () => {
   it('back to "system" follows the browser again', () => {
     setLanguagePreference('zh-TW');
     setLanguagePreference('system');
+    expect(messages()).toBe(en);
+  });
+
+  it('follows a choice another tab made, and the browser languages when on "system"', () => {
+    storage.set('creative-neuro:language', 'zh-TW'); // written by another tab
+    refreshLanguage();
+    expect(messages()).toBe(zhTW);
+
+    storage.set('creative-neuro:language', 'system');
+    refreshLanguage(['zh-HK']); // the browser language changed meanwhile
+    expect(messages()).toBe(zhTW);
+    refreshLanguage(['en-GB']);
     expect(messages()).toBe(en);
   });
 

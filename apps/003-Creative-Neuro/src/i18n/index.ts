@@ -49,7 +49,15 @@ const apply = () => {
 /** Reads the remembered choice (startup; tests pass their own storage and browser languages). */
 export function initLanguage(env: { storage: PreferenceStorage | null; browserLanguages: readonly string[] }): void {
   storage = env.storage;
-  browserLanguages = env.browserLanguages;
+  refreshLanguage(env.browserLanguages);
+}
+
+/**
+ * Re-reads the remembered choice (another tab may have changed it) and, when given, the browser's
+ * languages (they may have changed while "system" is chosen).
+ */
+export function refreshLanguage(languages: readonly string[] = browserLanguages): void {
+  browserLanguages = languages;
   let stored: unknown = null;
   try {
     stored = storage?.getItem(STORAGE_KEY) ?? null;
@@ -86,10 +94,14 @@ export function initBrowserLanguage(): void {
   } catch {
     local = null;
   }
-  initLanguage({
-    storage: local,
-    browserLanguages: typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : [],
+  const browserList = () => (typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : []);
+  initLanguage({ storage: local, browserLanguages: browserList() });
+  if (typeof window === 'undefined') return;
+  // Another tab changed the choice; the browser's languages changed (matters for "system").
+  window.addEventListener('storage', (event) => {
+    if (event.key === STORAGE_KEY) refreshLanguage();
   });
+  window.addEventListener('languagechange', () => refreshLanguage(browserList()));
 }
 
 /** A color swatch's name in the current language; swatches keep their English name as an id. */
