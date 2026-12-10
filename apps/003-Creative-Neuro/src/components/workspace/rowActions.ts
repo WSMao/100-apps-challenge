@@ -13,6 +13,7 @@ import { projectTabUrl } from '../../workspace/workspaceNavigation.ts';
 import type { WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import type { RowMenuItem } from './RowMenu.tsx';
 import type { ProjectDetails } from '../../types/projectRecord.ts';
+import { messages } from '../../i18n/index.ts';
 
 export interface RowActionContext {
   row: WorkspaceRow;
@@ -32,30 +33,31 @@ export async function confirmAndDeleteDraft(projectId: string, name: string, ope
   const tabs = await getProjectTabs();
   const question =
     projectId === openHereId
-      ? `Delete the open draft "${name}"? This cannot be undone.`
+      ? messages().workspace.confirmDeleteOpen(name)
       : (await tabs.isOpenElsewhere(projectId))
-      ? `"${name}" is open in another tab. Delete this draft? This cannot be undone.`
-      : `Delete the draft "${name}"? This cannot be undone.`;
+      ? messages().workspace.confirmDeleteElsewhere(name)
+      : messages().workspace.confirmDelete(name);
   if (window.confirm(question)) await tabs.deleteProject(projectId);
 }
 
 export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, remove }: RowActionContext): RowMenuItem[] {
+  const m = messages();
   const withProject = (action: (projectId: string) => Promise<void>) => () =>
-    void ensureProjectId().then((projectId) => (projectId ? action(projectId) : notify(`Cannot read "${row.name}"`)));
+    void ensureProjectId().then((projectId) => (projectId ? action(projectId) : notify(messages().workspace.cannotRead(row.name))));
 
   const items: RowMenuItem[] = [
-    { label: 'Open', onSelect: () => open(false), testId: `${testId}-menu-open` },
-    { label: 'Open in new tab', onSelect: () => open(true), testId: `${testId}-menu-open-new-tab` },
+    { label: m.workspace.menuOpen, onSelect: () => open(false), testId: `${testId}-menu-open` },
+    { label: m.workspace.menuOpenNewTab, onSelect: () => open(true), testId: `${testId}-menu-open-new-tab` },
     {
-      label: 'Copy link',
+      label: m.workspace.menuCopyLink,
       testId: `${testId}-menu-copy-link`,
       onSelect: withProject(async (projectId) => {
         await navigator.clipboard.writeText(projectTabUrl(new URL(window.location.href), projectId));
-        notify('Link copied');
+        notify(messages().workspace.linkCopied);
       }),
     },
     {
-      label: 'Save as',
+      label: m.workspace.menuSaveAs,
       testId: `${testId}-menu-save-as`,
       onSelect: withProject(async (projectId) => {
         await (await getProjectFiles()).saveAs(projectId);
@@ -63,10 +65,10 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       }),
     },
     {
-      label: 'Duplicate',
+      label: m.workspace.menuDuplicate,
       testId: `${testId}-menu-duplicate`,
       onSelect: withProject(async (projectId) => {
-        if (await duplicateProject(db, projectId, useProjectStore)) notify(`Created "${row.name} copy" (draft)`);
+        if (await duplicateProject(db, projectId, useProjectStore)) notify(messages().workspace.duplicated(row.name));
         refreshAll();
       }),
     },
@@ -97,6 +99,6 @@ export const detailsSaver =
 
 /** The Delete item of a draft row, wherever the draft is listed. */
 export const deleteDraftItem = (projectId: string, name: string, openHereId: string): NonNullable<RowActionContext['remove']> => ({
-  label: 'Delete',
+  label: messages().workspace.menuDelete,
   run: () => confirmAndDeleteDraft(projectId, name, openHereId),
 });

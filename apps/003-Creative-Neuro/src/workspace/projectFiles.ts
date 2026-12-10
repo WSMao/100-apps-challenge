@@ -30,6 +30,7 @@ import {
 } from '../utils/exportUtils.ts';
 import { getProjectTabs, type ProjectTabs } from './projectTabs.ts';
 import type { DirectoryHandleLike } from './homeFolder.ts';
+import { messages } from '../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Environment (browser boundary)
@@ -45,19 +46,20 @@ export interface FileHandleLike {
   isSameEntry?(other: FileHandleLike): Promise<boolean>;
 }
 
-const PICKER_TYPES = [
-  { description: 'Creative-Neuro project', accept: { 'application/json': ['.json'] } },
+/** The picker's file type, described in the current language (#189). */
+const pickerTypes = () => [
+  { description: messages().files.pickerDescription, accept: { 'application/json': ['.json'] } },
 ];
 
 export interface ProjectFilesEnv {
   showSaveFilePicker?: (options: {
     suggestedName: string;
-    types: typeof PICKER_TYPES;
+    types: ReturnType<typeof pickerTypes>;
     /** Where the picker opens (the Home folder, #140). */
     startIn?: DirectoryHandleLike;
   }) => Promise<FileHandleLike>;
   showOpenFilePicker?: (options: {
-    types: typeof PICKER_TYPES;
+    types: ReturnType<typeof pickerTypes>;
     multiple: false;
   }) => Promise<FileHandleLike[]>;
   /** Fallback file chooser (`<input type="file">`); resolves to null when cancelled. */
@@ -210,7 +212,7 @@ export function createProjectFiles(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       setStatus({ kind: 'error', fileName: handle.name, message });
-      env.notify(`Cannot write "${handle.name}": ${message}`);
+      env.notify(messages().files.cannotWrite(handle.name, message));
       return false;
     }
   };
@@ -244,7 +246,7 @@ export function createProjectFiles(
     try {
       return await env.showSaveFilePicker!({
         suggestedName: fileNameFor(name),
-        types: PICKER_TYPES,
+        types: pickerTypes(),
         startIn: await startIn(),
       });
     } catch (error) {
@@ -258,7 +260,7 @@ export function createProjectFiles(
     const state = store.getState();
     if (!env.showSaveFilePicker) {
       env.download(await exportProjectAsJsonWithAssets(state, database), fileNameFor(state.project.name));
-      env.notify('Project file downloaded');
+      env.notify(messages().files.downloaded);
       return 'downloaded';
     }
     const handle = await pickSaveHandle(state.project.name);
@@ -269,7 +271,7 @@ export function createProjectFiles(
     store.getState().setProjectLocation({ kind: 'file', fileName: handle.name, handle });
     await flushAutoSave(store, database);
     if (!(await writeFile(store.getState(), handle, { askPermission: true }))) return 'failed';
-    env.notify('Saved');
+    env.notify(messages().files.saved);
     return 'saved';
   };
 
@@ -280,7 +282,7 @@ export function createProjectFiles(
     if (!existing) return saveCurrentAs();
     cancelPending();
     const ok = await writeFile(state, existing, { askPermission: true });
-    if (ok) env.notify('Saved');
+    if (ok) env.notify(messages().files.saved);
     return ok ? 'saved' : 'failed';
   };
 
@@ -292,7 +294,7 @@ export function createProjectFiles(
 
     if (!env.showSaveFilePicker) {
       env.download(await exportProjectAsJsonWithAssets(record, database), fileNameFor(record.name));
-      env.notify('Project file downloaded');
+      env.notify(messages().files.downloaded);
       return 'downloaded';
     }
     const handle = await pickSaveHandle(record.name);
@@ -300,7 +302,7 @@ export function createProjectFiles(
     const named = { ...record, name: projectNameFromFileName(handle.name) };
     if (!(await writeFile(named, handle, { askPermission: true }))) return 'failed';
     await repo.save({ ...named, location: { kind: 'file', fileName: handle.name, handle } });
-    env.notify('Saved');
+    env.notify(messages().files.saved);
     return 'saved';
   };
 
@@ -324,7 +326,7 @@ export function createProjectFiles(
     const handle = location?.kind === 'file' ? (location.handle as FileHandleLike | undefined) : undefined;
     // The file is the master copy: a change that did not reach it is not saved (#178).
     if (handle && !(await writeFile(updated, handle, { askPermission: true }))) {
-      env.notify(`Cannot write "${handle.name}"; the change is kept only in this browser`);
+      env.notify(messages().files.keptInBrowser(handle.name));
       return false;
     }
     return true;
@@ -336,7 +338,7 @@ export function createProjectFiles(
       return file ? { file, handle: null } : null;
     }
     try {
-      const [handle] = await env.showOpenFilePicker({ types: PICKER_TYPES, multiple: false });
+      const [handle] = await env.showOpenFilePicker({ types: pickerTypes(), multiple: false });
       return { file: await handle.getFile(), handle };
     } catch (error) {
       if (isAbortError(error)) return null;
@@ -419,7 +421,7 @@ export function createProjectFiles(
       payload = importProjectFromJson(await file.text());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      env.notify(`Cannot open "${file.name}": ${message}`);
+      env.notify(messages().files.cannotOpen(file.name, message));
       return null;
     }
 
@@ -427,7 +429,7 @@ export function createProjectFiles(
     const cacheIsNewer = await cacheHasUnwrittenEdits(cached, file);
     let record: ProjectRecord | null = cacheIsNewer ? cached : validateAndSanitizeProjectRecord(payload);
     if (!record) {
-      env.notify(`Cannot open "${file.name}": not a valid Creative-Neuro project`);
+      env.notify(messages().files.notAProject(file.name));
       return null;
     }
     if (!cacheIsNewer) await restoreAssetsFromPayload(payload, database);

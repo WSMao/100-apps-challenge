@@ -13,6 +13,7 @@ import { useProjectStore } from '../../store/projectStore.ts';
 import { notify } from '../../workspace/notify.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { getProjectTabs } from '../../workspace/projectTabs.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 /** ⌘S saves (asking where for a draft), ⌘O opens a local `.neuro.json`. Works while typing too. */
 export const ProjectFileShortcuts: React.FC = () => {
@@ -31,7 +32,7 @@ export const ProjectFileShortcuts: React.FC = () => {
         .then((proceed) => (proceed ? getProjectFiles() : null))
         .then((files) => (files ? (key === 's' ? files.save() : files.open()) : null))
         .then((result) => {
-          if (result === 'not-ready') notify('This tab has no project open yet');
+          if (result === 'not-ready') notify(messages().files.noProjectYet);
         });
     };
     window.addEventListener('keydown', onKeyDown, { capture: true });
@@ -55,6 +56,7 @@ interface Notice {
  */
 export const SaveNotices: React.FC = () => {
   const fileStatus = useProjectFileStatus();
+  const m = useMessages();
   const saveProblem = useObservable(saveProblemState);
   const [unavailableDismissed, setUnavailableDismissed] = useState(false);
   const isDark = useProjectStore((s) => s.themeMode === 'dark');
@@ -67,9 +69,9 @@ export const SaveNotices: React.FC = () => {
       id: 'project-file-status',
       text:
         fileStatus.kind === 'needs-reconnect'
-          ? `Allow access again to write "${fileStatus.fileName}". Edits are kept in the browser meanwhile.`
-          : `Cannot write "${fileStatus.fileName}": ${fileStatus.message}`,
-      actionLabel: fileStatus.kind === 'needs-reconnect' ? 'Reconnect' : 'Retry',
+          ? m.files.needsReconnect(fileStatus.fileName)
+          : m.files.cannotWrite(fileStatus.fileName, fileStatus.message),
+      actionLabel: fileStatus.kind === 'needs-reconnect' ? m.files.reconnect : m.files.retry,
       onAction: () => void getProjectFiles().then((files) => files.reconnect()),
     });
   }
@@ -77,7 +79,7 @@ export const SaveNotices: React.FC = () => {
     notices.push({
       id: notice.id,
       text: notice.text,
-      actionLabel: 'Save as File (⌘S)',
+      actionLabel: m.files.saveAsFile,
       onAction: saveAsFile,
       onDismiss: notice.dismissible ? () => setUnavailableDismissed(true) : undefined,
     });
@@ -108,7 +110,7 @@ export const SaveNotices: React.FC = () => {
             <button
               type="button"
               onClick={notice.onDismiss}
-              aria-label="Dismiss"
+              aria-label={m.files.dismiss}
               className="shrink-0 p-1 rounded-lg hover:bg-amber-500/20 cursor-pointer"
               data-testid={`save-notice-dismiss-${notice.id}`}
             >

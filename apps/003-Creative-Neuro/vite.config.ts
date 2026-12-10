@@ -60,6 +60,7 @@ export default defineConfig({
       'tests/workspaceRowActions.test.ts',
       'tests/copyImageClipboard.test.ts',
       'tests/observableValue.test.ts',
+      'tests/i18n.test.ts',
       'tests/lazySingleton.test.ts',
       'tests/pageLifecycle.test.ts',
       'tests/pageTabContextAndDnd.test.ts',

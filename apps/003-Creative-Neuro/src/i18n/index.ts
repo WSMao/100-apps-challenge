@@ -1,0 +1,93 @@
+/**
+ * Interface language (#189): English and Traditional Chinese string tables. A component reads the
+ * current table with `useMessages()` (and re-renders when the language changes); other code calls
+ * `messages()` at the moment it shows text. The choice is "system" (the browser's languages) or an
+ * explicit language, remembered in this browser's localStorage. See ADR-0009.
+ */
+
+import { observableValue, useObservable } from '../utils/observableValue.ts';
+import { en, type Messages } from './en.ts';
+import { zhTW } from './zh-TW.ts';
+
+export type { Messages };
+export type Language = 'en' | 'zh-TW';
+export type LanguagePreference = 'system' | Language;
+
+const TABLES: Record<Language, Messages> = { en, 'zh-TW': zhTW };
+const STORAGE_KEY = 'creative-neuro:language';
+
+interface PreferenceStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+}
+
+/** Traditional Chinese for zh-TW / zh-Hant / zh-HK / zh-MO as the first preference; else English. */
+export function detectLanguage(browserLanguages: readonly string[]): Language {
+  const first = browserLanguages[0]?.toLowerCase() ?? '';
+  return /^zh-(tw|hk|mo|hant)\b/.test(first) ? 'zh-TW' : 'en';
+}
+
+export function resolveLanguage(preference: LanguagePreference, browserLanguages: readonly string[]): Language {
+  return preference === 'system' ? detectLanguage(browserLanguages) : preference;
+}
+
+const isPreference = (value: unknown): value is LanguagePreference =>
+  value === 'system' || value === 'en' || value === 'zh-TW';
+
+let storage: PreferenceStorage | null = null;
+let browserLanguages: readonly string[] = [];
+
+export const languagePreference = observableValue<LanguagePreference>('system');
+const language = observableValue<Language>('en');
+
+const apply = () => {
+  const next = resolveLanguage(languagePreference.get(), browserLanguages);
+  language.set(next);
+  if (typeof document !== 'undefined') document.documentElement.lang = next;
+};
+
+/** Reads the remembered choice (startup; tests pass their own storage and browser languages). */
+export function initLanguage(env: { storage: PreferenceStorage | null; browserLanguages: readonly string[] }): void {
+  storage = env.storage;
+  browserLanguages = env.browserLanguages;
+  let stored: unknown = null;
+  try {
+    stored = storage?.getItem(STORAGE_KEY) ?? null;
+  } catch {
+    stored = null; // storage blocked (private mode, sandboxed frame)
+  }
+  languagePreference.set(isPreference(stored) ? stored : 'system');
+  apply();
+}
+
+export function setLanguagePreference(preference: LanguagePreference): void {
+  languagePreference.set(preference);
+  try {
+    storage?.setItem(STORAGE_KEY, preference);
+  } catch {
+    // not remembered; still applies to this page
+  }
+  apply();
+}
+
+/** The current table, for code outside React components (toasts, confirm dialogs, pickers). */
+export const messages = (): Messages => TABLES[language.get()];
+
+/** The current table; the component re-renders when the language changes. */
+export function useMessages(): Messages {
+  return TABLES[useObservable(language)];
+}
+
+/** Startup wiring for the browser. */
+export function initBrowserLanguage(): void {
+  let local: PreferenceStorage | null = null;
+  try {
+    local = typeof localStorage !== 'undefined' ? localStorage : null;
+  } catch {
+    local = null;
+  }
+  initLanguage({
+    storage: local,
+    browserLanguages: typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : [],
+  });
+}

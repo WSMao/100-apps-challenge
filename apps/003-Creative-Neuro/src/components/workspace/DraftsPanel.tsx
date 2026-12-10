@@ -13,6 +13,7 @@ import { ProjectRow } from './ProjectRow.tsx';
 import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
 import { deleteDraftItem, detailsSaver, rowMenuItems } from './rowActions.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 interface DraftsPanelProps {
   isDark: boolean;
@@ -23,6 +24,7 @@ interface DraftsPanelProps {
 
 export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProjectId, onOpen }) => {
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
+  const m = useMessages();
   const { version, refreshAll } = useWorkspaceRefresh();
 
   const refresh = useCallback(() => {
@@ -42,14 +44,14 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
     <section data-testid="drafts-panel" aria-labelledby="drafts-panel-title" className="space-y-2">
       <div className="flex items-baseline justify-between px-1">
         <h4 id="drafts-panel-title" className="text-lg font-semibold">
-          Drafts
+          {m.workspace.drafts}
         </h4>
-        <span className={`text-sm ${muted}`}>Projects not saved as a file yet; deleted 7 days after they are closed</span>
+        <span className={`text-sm ${muted}`}>{m.workspace.draftsHint}</span>
       </div>
 
       {rows.length === 0 ? (
         <p className={`text-sm px-1 py-3 ${muted}`} data-testid="drafts-empty">
-          No drafts. Every project is saved as a file.
+          {m.workspace.draftsEmpty}
         </p>
       ) : (
         <ProjectRowList isDark={isDark} labelledBy="drafts-panel-title">

@@ -17,6 +17,7 @@ import { ProjectRow } from './ProjectRow.tsx';
 import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
 import { deleteDraftItem, detailsSaver, rowMenuItems } from './rowActions.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 interface RecentProjectsPanelProps {
   isDark: boolean;
@@ -29,6 +30,7 @@ const resolvePathOf = (projectId: string) => async () =>
 
 export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark, currentProjectId, onOpened }) => {
   const [rows, setRows] = useState<WorkspaceRow[]>([]);
+  const m = useMessages();
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const { version, refreshAll } = useWorkspaceRefresh();
 
@@ -65,11 +67,11 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
   return (
     <section data-testid="recent-projects-panel" aria-labelledby="recent-projects-title" className="space-y-2">
       <h4 id="recent-projects-title" className="text-lg font-semibold px-1">
-        Recent
+        {m.workspace.recent}
       </h4>
       {rows.length === 0 && (
         <p className={`text-sm px-1 py-2 ${muted}`} data-testid="recent-empty">
-          No recent projects yet. Projects you open or create appear here.
+          {m.workspace.recentEmpty}
         </p>
       )}
       {rows.length > 0 && (
@@ -88,7 +90,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
                 testId={testId}
                 onOpen={(newTab) => void open(projectId, newTab)}
                 resolvePath={row.location === 'file' ? resolvePathOf(projectId) : undefined}
-                warning={missing.has(projectId) ? 'File not found (moved or deleted?)' : undefined}
+                warning={missing.has(projectId) ? m.workspace.fileNotFound : undefined}
                 menuItems={rowMenuItems({
                   row,
                   testId,
@@ -97,7 +99,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
                   refreshAll,
                   remove: isDraft
                     ? deleteDraftItem(projectId, row.name, currentProjectId)
-                    : { label: 'Remove from Recent', run: () => removeRecentProject(db, projectId) },
+                    : { label: m.workspace.menuRemoveFromRecent, run: () => removeRecentProject(db, projectId) },
                 })}
                 onSaveName={isDraft ? (name) => saveDetails({ name }) : undefined}
                 onSaveDescription={(description) => saveDetails({ description })}

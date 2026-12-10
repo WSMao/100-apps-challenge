@@ -28,6 +28,7 @@ import {
   setupAutoSave,
   type CreativeNeuroDB,
 } from '../db/index.ts';
+import { messages } from '../i18n/index.ts';
 
 // ---------------------------------------------------------------------------
 // Environment (browser boundary)
@@ -216,7 +217,7 @@ export function createProjectTabs(
       startAutoSave();
       return;
     }
-    env.notify('This project was deleted in another tab');
+    env.notify(messages().files.deletedElsewhere);
     await openDefaultProject();
   };
 

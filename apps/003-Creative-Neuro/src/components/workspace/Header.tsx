@@ -31,6 +31,7 @@ import { SettingsModal } from './SettingsModal.tsx';
 import { PageTabs } from './PageTabs.tsx';
 import { AppLogoMenu } from './AppLogoMenu.tsx';
 import { PageAutoLayoutControls } from './PageAutoLayoutControls.tsx';
+import { useMessages } from '../../i18n/index.ts';
 
 registerExportStore(useProjectStore);
 
@@ -50,6 +51,7 @@ export const Header: React.FC<HeaderProps> = ({
   children,
 }) => {
   const project = useProjectStore((s) => s.project);
+  const m = useMessages();
   const boards = useProjectStore((s) => s.boards);
   const pages = useProjectStore((s) => s.pages);
   const nodes = useProjectStore((s) => s.nodes);
@@ -127,8 +129,8 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={undoAction}
               disabled={!canUndo}
-              title="Undo (Cmd/Ctrl+Z)"
-              aria-label="Undo"
+              title={m.header.undo}
+              aria-label={m.header.undoLabel}
               className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition"
               data-testid="undo-btn"
             >
@@ -138,8 +140,8 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={redoAction}
               disabled={!canRedo}
-              title="Redo (Cmd/Ctrl+Shift+Z)"
-              aria-label="Redo"
+              title={m.header.redo}
+              aria-label={m.header.redoLabel}
               className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition"
               data-testid="redo-btn"
             >
@@ -155,32 +157,32 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={handleResetDemo}
-            title="Reset workspace to default Seed Demo Project"
+            title={m.header.resetDemoTitle}
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/80 transition"
             data-testid="reset-seed-btn"
           >
             <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden lg:inline">Reset Demo</span>
+            <span className="hidden lg:inline">{m.header.resetDemo}</span>
           </button>
 
           {/* Export Modal Trigger */}
           <button
             type="button"
             onClick={handleTriggerExport}
-            title="Export to Mermaid, JSON, SVG, or Pako PNG"
+            title={m.header.exportTitle}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm shadow-indigo-500/20 transition cursor-pointer"
             data-testid="export-modal-trigger-btn"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export</span>
+            <span>{m.header.export}</span>
           </button>
 
           {/* UI-03: Settings Button - Positioned to the right of Export */}
           <button
             type="button"
             onClick={() => setIsSettingsOpen(true)}
-            title="Settings & Workspace Preferences"
-            aria-label="Settings"
+            title={m.header.settingsTitle}
+            aria-label={m.header.settingsLabel}
             className={`p-1.5 rounded-lg border transition cursor-pointer ${
               isDark
                 ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700/80'
