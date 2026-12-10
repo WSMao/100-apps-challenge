@@ -9,6 +9,8 @@ final class MenuPanelModel: ObservableObject {
     @Published private(set) var filter = PanelFilterState()
     @Published private(set) var highlightedAppID: String?
     @Published private(set) var browsedSheetID: String?
+    /// Selection and layout of the content area (grid navigation, Value expansion).
+    let content = PanelContentNavigation()
     /// Set by an embedded Key-Value search field that wants the keys for itself.
     var keyValueSearchFocused = false
 
@@ -57,6 +59,7 @@ final class MenuPanelModel: ObservableObject {
     func setPendingText(_ text: String) {
         guard text != filter.pendingText else { return }
         filter.setPendingText(text)
+        content.clearSelection()
         highlightedAppID = visibleApplications.first?.id
     }
 
@@ -90,21 +93,45 @@ final class MenuPanelModel: ObservableObject {
         case 51:
             guard filter.focus == .searchField, filter.pendingText.isEmpty, !filter.chips.isEmpty else { return false }
             filter.backspace()
+            if filter.sheetID == nil { content.clearSelection() }
             highlightedAppID = visibleApplications.first?.id
             if filter.appID == nil { browsedSheetID = nil }
             return true
         case 125: return moveDown()
         case 126: return moveUp()
-        case 123: return moveTab(by: -1)
-        case 124: return moveTab(by: 1)
-        case 36, 76: return confirm()
+        case 123: return moveContent(.left) || moveTab(by: -1)
+        case 124: return moveContent(.right) || moveTab(by: 1)
+        case 36, 76: return toggleContentValue() || confirm()
         default: return false
         }
     }
 
     private var isBrowsingTabs: Bool { filter.appID != nil && filter.sheetID == nil }
 
+    /// The content grid is navigable once a `[Sheet]` chip is confirmed.
+    private var contentActive: Bool { filter.sheetID != nil }
+
+    private func moveContent(_ direction: PanelGridDirection) -> Bool {
+        guard contentActive, filter.focus == .list else { return false }
+        _ = content.move(direction)
+        return true
+    }
+
+    private func toggleContentValue() -> Bool {
+        guard contentActive, filter.focus == .list else { return false }
+        if displayedSheet?.kind == .keyValue, !content.layout.showValueColumn { content.toggleExpanded() }
+        return true
+    }
+
     private func moveDown() -> Bool {
+        if contentActive {
+            if filter.focus == .searchField {
+                if content.enter() { filter.focusList() }
+            } else {
+                _ = content.move(.down)
+            }
+            return true
+        }
         if filter.focus == .searchField {
             if filter.appID == nil {
                 guard let first = visibleApplications.first else { return true }
@@ -125,6 +152,8 @@ final class MenuPanelModel: ObservableObject {
 
     private func moveUp() -> Bool {
         guard filter.focus == .list else { return false }
+        if contentActive, content.move(.up) { return true }
+        if contentActive { content.clearSelection() }
         if filter.appID == nil {
             let ids = visibleApplications.map(\.id)
             if let current = highlightedAppID.flatMap({ ids.firstIndex(of: $0) }), current > 0 {

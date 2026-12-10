@@ -200,36 +200,15 @@ struct MenuPanelView: View {
 
     @ViewBuilder
     private func sheetContent(_ application: ShortcutApplication) -> some View {
-        let sheet = model.displayedSheet
-        switch sheet?.kind ?? .shortcuts {
-        case .shortcuts:
-            ShortcutMapView(
+        if let sheet = model.displayedSheet {
+            PanelSheetContentView(
                 application: application,
-                isPinned: pinnedWindowManager.isPinned(applicationID: application.id),
-                onTogglePin: { pinnedWindowManager.toggle(application: application) },
-                sheetID: sheet?.id,
-                store: store,
-                onError: { errorMessage = $0; successMessage = nil }
+                sheet: sheet,
+                settings: PanelViewSettings(),
+                content: model.content,
+                isFocused: model.filter.focus == .list && model.filter.sheetID != nil
             )
-            .id(sheet?.id)
-        case .keyValue:
-            KeyValueCheatsheetView(
-                store: store,
-                contentNavigation: contentNavigation,
-                applicationID: application.id,
-                sheetID: sheet?.id,
-                onError: { errorMessage = $0; successMessage = nil },
-                onCopySuccess: { successMessage = $0 },
-                clipboardWriter: clipboardWriter,
-                isReadOnly: true,
-                onSearchFocusChanged: { model.keyValueSearchFocused = $0 },
-                onJumpToDashboard: { result in
-                    contentNavigation.requestJump(applicationID: application.id, result: result)
-                    model.onOpenDashboard()
-                }
-            )
-            .id(sheet?.id)
-            .padding(12)
+            .id(sheet.id)
         }
     }
 }
