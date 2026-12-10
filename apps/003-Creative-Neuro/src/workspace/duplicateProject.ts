@@ -3,13 +3,27 @@
  * their own copies, so deleting either project (which deletes its images) leaves the other intact.
  */
 
-import { getAsset, repositoryFor, saveAsset, type CreativeNeuroDB, type ProjectRecord } from '../db/index.ts';
+import {
+  flushAutoSave,
+  getAsset,
+  repositoryFor,
+  saveAsset,
+  type CreativeNeuroDB,
+  type ProjectRecord,
+} from '../db/index.ts';
+import type { BoundProjectStore } from '../store/projectStore.ts';
 import { collectAssetIdsFromNode, remapNodeAssetIds } from '../utils/pageClipboard.ts';
 
 const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 /** Resolves to the new draft's id; null when the project no longer exists. */
-export async function duplicateProject(database: CreativeNeuroDB, projectId: string): Promise<string | null> {
+export async function duplicateProject(
+  database: CreativeNeuroDB,
+  projectId: string,
+  /** This tab's store: the project open here is saved first, so its latest edit is copied (#178). */
+  store?: BoundProjectStore
+): Promise<string | null> {
+  if (store && store.getState().project.id === projectId) await flushAutoSave(store, database);
   const repo = repositoryFor(database);
   const source = await repo.load(projectId);
   if (!source) return null;

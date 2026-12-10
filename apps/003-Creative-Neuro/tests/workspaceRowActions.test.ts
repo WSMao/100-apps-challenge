@@ -173,4 +173,23 @@ describe('#175 Workspace row actions', () => {
     // Stored right away, so the Workspace lists it.
     expect(await repositoryFor(db).load(id)).toMatchObject({ name: 'Renamed draft', description: 'here' });
   });
+
+  it('#178 a description that could not be written to its file is reported as not saved', async () => {
+    const handle = new FakeFileHandle('Locked.neuro.json');
+    handle.permission = 'prompt';
+    handle.grantOnRequest = 'denied';
+    await repositoryFor(db).save(record('locked', { name: 'Locked', location: { kind: 'file', fileName: handle.name, handle } }));
+
+    expect(await files.updateDetails('locked', { description: 'not written' })).toBe(false);
+    expect(handle.writes).toBe(0);
+  });
+
+  it('#178 Duplicate of the project open here includes its latest, not yet auto-saved edit', async () => {
+    const id = useProjectStore.getState().project.id;
+    useProjectStore.getState().addNode({ type: 'shape', position: { x: 0, y: 0 }, data: { label: 'just typed' } });
+
+    const copyId = await duplicateProject(db, id, useProjectStore);
+    const copy = (await repositoryFor(db).load(copyId!))!;
+    expect(Object.values(copy.nodes).some((n) => n.data?.label === 'just typed')).toBe(true);
+  });
 });

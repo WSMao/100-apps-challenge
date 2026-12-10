@@ -124,7 +124,8 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
     if (result === 'opened') onOpened();
     else if (result === 'missing') notify(`找不到「${file.name}」`);
   };
-  const fileOf = (row: WorkspaceRow) => files.find((file) => file.name === row.fileName)!;
+  // Rows are rebuilt after `files` changes: a row of a file no longer listed does nothing (#178).
+  const fileOf = (row: WorkspaceRow) => files.find((file) => file.name === row.fileName);
 
   return (
     <section data-testid="home-panel" aria-labelledby="home-panel-title" className="space-y-2">
@@ -162,9 +163,15 @@ export const HomePanel: React.FC<{ isDark: boolean; currentProjectId: string; on
         >
           {rows.map((row) => {
             const testId = `home-file-${row.fileName}`;
-            const openRow = (newTab: boolean) => void open(fileOf(row), newTab);
+            const openRow = (newTab: boolean) => {
+              const file = fileOf(row);
+              if (file) void open(file, newTab);
+            };
             // Read the file into the browser first: it may have changed on disk since.
-            const ensureProjectId = async () => (await getProjectFiles()).stageFileHandle(fileOf(row).handle);
+            const ensureProjectId = async () => {
+              const file = fileOf(row);
+              return file ? (await getProjectFiles()).stageFileHandle(file.handle) : null;
+            };
             return (
               <ProjectRow
                 key={row.key}

@@ -325,7 +325,11 @@ export function createProjectFiles(
     const updated = { ...record, ...details, updatedAt: Date.now() };
     await repo.save(updated);
     const handle = location?.kind === 'file' ? (location.handle as FileHandleLike | undefined) : undefined;
-    if (handle) await writeFile(updated, handle, { askPermission: true });
+    // The file is the master copy: a change that did not reach it is not saved (#178).
+    if (handle && !(await writeFile(updated, handle, { askPermission: true }))) {
+      env.notify(`無法寫入「${handle.name}」，修改只留在這個瀏覽器`);
+      return false;
+    }
     return true;
   };
 

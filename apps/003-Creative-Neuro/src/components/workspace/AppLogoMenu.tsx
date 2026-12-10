@@ -107,13 +107,16 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   };
 
   /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
-  const switchProject = async (projectId: string) => {
-    if (projectId === currentProjectId) return;
-    if (!(await confirmLeavingCurrentProject())) return; // #137
+  /** Resolves to whether this tab now shows `projectId`. */
+  const switchProject = async (projectId: string): Promise<boolean> => {
+    if (projectId === currentProjectId) return true;
+    if (!(await confirmLeavingCurrentProject())) return false; // #137
     const tabs = await getProjectTabs();
     if ((await tabs.openProject(projectId)).status === 'not-found') {
       notify('找不到這個專案');
+      return false;
     }
+    return true;
   };
 
   /** 從檔案開啟 from the Workspace window (#141, #174). */
@@ -631,8 +634,8 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                         openProjectInNewTab(projectId); // #141
                         return;
                       }
-                      void switchProject(projectId);
-                      setIsWorkspaceModalOpen(false);
+                      // Close only once it opened: cancelled or not found keeps the window (#178).
+                      void switchProject(projectId).then((opened) => opened && setIsWorkspaceModalOpen(false));
                     }}
                   />
                 </div>

@@ -4,6 +4,7 @@
  */
 
 import { db } from '../../db/index.ts';
+import { useProjectStore } from '../../store/projectStore.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { duplicateProject } from '../../workspace/duplicateProject.ts';
@@ -64,7 +65,7 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       label: 'Duplicate',
       testId: `${testId}-menu-duplicate`,
       onSelect: withProject(async (projectId) => {
-        if (await duplicateProject(db, projectId)) notify(`已建立「${row.name} 副本」（草稿）`);
+        if (await duplicateProject(db, projectId, useProjectStore)) notify(`已建立「${row.name} 副本」（草稿）`);
         refreshAll();
       }),
     },

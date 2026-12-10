@@ -17,8 +17,6 @@ export interface DraftSummary extends ProjectSummary {
   expiresAt: number;
   /** Whole days left, rounded up; 0 once expired. */
   daysLeft: number;
-  /** When a tab last had it open; null when never recorded. */
-  openedAt: number | null;
 }
 
 type IsOpen = (projectId: string) => Promise<boolean>;
@@ -71,7 +69,6 @@ export async function listDrafts(
         open: await isOpen(summary.id),
         expiresAt,
         daysLeft: Math.max(0, Math.ceil((expiresAt - now) / DAY_MS)),
-        openedAt: openedAt || null,
       };
     })
   );

@@ -3,7 +3,7 @@
  * Workspace Top Application Bar (Header)
  *
  * Features:
- * - Project & Active Board title display with inline project rename
+ * - Project & Active Board title display (a draft is renamed in the Workspace window, #175)
  * - Undo / Redo controls (`Cmd+Z` / `Cmd+Shift+Z`) powered by Zundo temporal store
  * - Integrated Page Auto Layout control (button + Pop-out Menu, shared with Diagram; #115)
  * - Reset to Seed Demo button (restores rich 3-page seed dataset)
