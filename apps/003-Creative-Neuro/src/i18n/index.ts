@@ -91,3 +91,8 @@ export function initBrowserLanguage(): void {
     browserLanguages: typeof navigator !== 'undefined' ? navigator.languages ?? [navigator.language] : [],
   });
 }
+
+/** A color swatch's name in the current language; swatches keep their English name as an id. */
+export function colorName(table: Messages, englishName: string): string {
+  return (table.colors as Record<string, string>)[englishName] ?? englishName;
+}
