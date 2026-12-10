@@ -69,6 +69,7 @@ import { runStep63Drafts } from './steps/draftsSteps.mjs';
 import { runStep64SaveNotices } from './steps/saveNoticesSteps.mjs';
 import { runStep65LeaveDraft } from './steps/leaveDraftSteps.mjs';
 import { runStep66RecentProjects } from './steps/recentProjectsSteps.mjs';
+import { runStep67HomeFolder } from './steps/homeFolderSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2499,6 +2500,7 @@ async function runE2EScenario() {
     await runStep64SaveNotices(sendCdp, pageSend, appFileUrl);
     await runStep65LeaveDraft(pageSend, dialogEvents);
     await runStep66RecentProjects(pageSend);
+    await runStep67HomeFolder(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
