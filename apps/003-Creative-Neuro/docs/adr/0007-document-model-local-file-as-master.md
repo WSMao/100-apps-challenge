@@ -10,3 +10,5 @@ Status: accepted
 4. **儲存層介面（`ProjectRepository`）**：專案的 `load`／`save`／`list`／`delete` 經由這個介面，目前只有 IndexedDB 實作（`createIndexedDbProjectRepository`）。本機檔案與雲端後端實作同一介面接入，Store 不直接操作 Dexie 資料表。`settings`（如 `lastActiveProjectId`）與 `assets` 不屬於此介面。
 
 **取捨**：File System Access API 只有 Chromium 系瀏覽器支援；Safari／Firefox 上 `file` 位置退化為「下載檔案」，草稿仍存在 IndexedDB。
+
+**補註（#129、#168）**：第 3 點「不做 Dexie schema 升級」指的是 `location` 欄位。#129 為了列表不讀專案內容，新增 schema v3 的 `summaries` 表（每個專案一列：名稱、修改時間、頁數、位置、檔名）。這仍不需要一次性升級腳本：列表時發現缺摘要的專案（v2 舊資料）就讀一次補上。專案與摘要在同一個 transaction 寫入；會寫到專案的 transaction 一律包含 `projectWriteTables()` 列出的所有表。

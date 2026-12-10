@@ -93,7 +93,7 @@ describe('#128 sweeping unreferenced assets', () => {
     }
 
     const removed = await sweepUnreferencedAssets(db, {
-      referencedInMemory: new Set(['asset-only-in-memory']),
+      referencedInMemory: () => new Set(['asset-only-in-memory']),
       otherTabsOpen: async () => false,
     });
 
@@ -103,10 +103,43 @@ describe('#128 sweeping unreferenced assets', () => {
     }
   });
 
+  it('#168 keeps an image added to the open project while the sweep runs', async () => {
+    await repositoryFor(db).save(projectWith('p', []));
+    await saveAsset(asset('asset-pasted-meanwhile', 'p'));
+    const inThisTab = new Set<string>();
+    const get = db.projects.get.bind(db.projects);
+    db.projects.get = ((key: string) => {
+      inThisTab.add('asset-pasted-meanwhile'); // the user pastes an image while projects are scanned
+      return get(key);
+    }) as typeof db.projects.get;
+    try {
+      const removed = await sweepUnreferencedAssets(db, {
+        referencedInMemory: () => inThisTab,
+        otherTabsOpen: async () => false,
+      });
+      expect(removed).toEqual([]);
+    } finally {
+      db.projects.get = get;
+    }
+  });
+
+  it('#168 keeps recently created assets (their node may not be saved yet)', async () => {
+    await saveAsset({ ...asset('asset-just-added', 'p'), createdAt: Date.now() });
+    const removed = await sweepUnreferencedAssets(db, { referencedInMemory: () => new Set(), otherTabsOpen: async () => false });
+    expect(removed).toEqual([]);
+  });
+
+  it('#168 sweeps nothing when a stored project cannot be read (its images would look unused)', async () => {
+    await db.projects.put({ id: 'broken', pages: 'oops' } as unknown as ProjectRecord);
+    await saveAsset(asset('asset-of-broken-project', 'broken'));
+    const removed = await sweepUnreferencedAssets(db, { referencedInMemory: () => new Set(), otherTabsOpen: async () => false });
+    expect(removed).toEqual([]);
+  });
+
   it('does nothing while another tab is open (its undo may still bring an image back)', async () => {
     await saveAsset(asset('asset-orphan', 'p'));
     const removed = await sweepUnreferencedAssets(db, {
-      referencedInMemory: new Set(),
+      referencedInMemory: () => new Set(),
       otherTabsOpen: async () => true,
     });
     expect(removed).toEqual([]);

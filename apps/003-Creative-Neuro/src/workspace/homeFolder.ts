@@ -8,7 +8,7 @@ import type { CreativeNeuroDB } from '../db/index.ts';
 import type { FileHandleLike } from './projectFiles.ts';
 import { lazySingleton } from './lazySingleton.ts';
 
-interface DirectoryHandleLike {
+export interface DirectoryHandleLike {
   readonly name: string;
   values(): AsyncIterable<{ kind: string; name: string }>;
   queryPermission?(descriptor: { mode: 'readwrite' }): Promise<PermissionState | string>;
@@ -93,8 +93,12 @@ export function createHomeFolder(database: CreativeNeuroDB, env: HomeFolderEnv):
       for await (const entry of handle.values()) {
         if (entry.kind !== 'file' || !isProjectFile(entry.name)) continue;
         const fileHandle = entry as unknown as FileHandleLike;
-        const file = await fileHandle.getFile();
-        files.push({ name: entry.name, lastModified: file.lastModified, handle: fileHandle });
+        try {
+          const file = await fileHandle.getFile();
+          files.push({ name: entry.name, lastModified: file.lastModified, handle: fileHandle });
+        } catch {
+          // Unreadable (moved mid-listing, locked by another app): leave it out, keep the rest (#168).
+        }
       }
       return files.sort((a, b) => a.name.localeCompare(b.name));
     },

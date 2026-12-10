@@ -24,6 +24,17 @@ _Avoid_: Untitled、Temp Project
 `Project` 也在另一個瀏覽器分頁開啟中（以共享 Web Lock 偵測）。每個分頁以網址 `?project=<id>` 對應一個專案；同一專案可在多個分頁同時開啟與編輯，切到某個分頁時，若其他分頁存過就重新載入最新內容（見 ADR-0008）。過期草稿清除會略過開啟中的專案，刪除開啟中的專案前會先確認。
 _Avoid_: Locked（易與物件的 `Lock` 混淆；也不再表示被鎖住）
 
+**Home 資料夾**:
+使用者指定的一個本機資料夾（設定 → Home 資料夾）。Workspace 的 Home 區列出它第一層的 `.neuro.json`，每次開啟都從磁碟重新讀取；⌘S 另存新檔時檔案選擇器預設開在這裡。資料夾的授權在重新開啟瀏覽器後可能需要「重新連接 Home」。
+_Avoid_: Workspace 資料夾、Root
+
+**最近開啟**:
+這台瀏覽器最近開啟過的 10 個專案（草稿與本機檔案都算），所有分頁共用，最新的在前。本機檔案項目點擊時從檔案重新開啟；檔案被移走或刪除時標示「找不到檔案」並可移除。
+_Avoid_: History、最近使用
+
+**Project Listing**:
+列出專案時用的輕量資料（名稱、修改時間、頁數、位置、檔名），存在 IndexedDB 的 `summaries` 表，讓列表不必讀出專案內容。程式中型別名為 `ProjectSummary`，與 MindMap 的 `Summary` 無關。
+
 **Project Repository**:
 專案整份讀寫（`load`／`save`／`list`／`delete`）的儲存層介面。目前只有 IndexedDB 實作；本機檔案與未來的雲端後端以同一介面接入，Store 不直接操作 Dexie 資料表。
 

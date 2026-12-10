@@ -80,7 +80,7 @@ export const DraftsPanel: React.FC<DraftsPanelProps> = ({ isDark, currentProject
                     className={`text-xs mt-0.5 ${!d.open && d.daysLeft <= 1 ? 'text-rose-400' : muted}`}
                     data-testid={`draft-countdown-${d.id}`}
                   >
-                    {d.open ? '開啟中' : countdownLabel(d.daysLeft)}
+                    {d.open ? (isCurrent ? '開啟中' : '其他分頁開啟中') : countdownLabel(d.daysLeft)}
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5 shrink-0">

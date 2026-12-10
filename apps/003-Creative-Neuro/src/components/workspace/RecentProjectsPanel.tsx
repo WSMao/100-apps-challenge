@@ -26,7 +26,9 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
 
   const refresh = useCallback(() => {
     void (async () => {
-      const list = await listRecentProjects(db);
+      // Without the File System Access API local files can't be reopened: list drafts only (#133).
+      const canOpenFiles = typeof (window as { showOpenFilePicker?: unknown }).showOpenFilePicker === 'function';
+      const list = (await listRecentProjects(db)).filter((r) => canOpenFiles || r.locationKind !== 'file');
       const tabs = await getProjectTabs();
       const elsewhere = new Set<string>();
       for (const r of list) if (await tabs.isOpenElsewhere(r.id)) elsewhere.add(r.id);
@@ -38,7 +40,10 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
 
   const open = async (projectId: string, event: React.MouseEvent) => {
     if (opensInNewTab(event)) {
-      openProjectInNewTab(projectId); // ⌘/Ctrl + click (#141)
+      // ⌘/Ctrl + click (#141): a file project is re-read from its file first (#168).
+      const staged = await (await getProjectFiles()).stageRecent(projectId);
+      if (staged) openProjectInNewTab(staged);
+      else setMissing((prev) => new Set(prev).add(projectId));
       return;
     }
     if (projectId === currentProjectId) return;

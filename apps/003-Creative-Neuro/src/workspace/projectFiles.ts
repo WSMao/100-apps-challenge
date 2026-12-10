@@ -28,6 +28,7 @@ import {
   restoreAssetsFromPayload,
 } from '../utils/exportUtils.ts';
 import { getProjectTabs, type ProjectTabs } from './projectTabs.ts';
+import type { DirectoryHandleLike } from './homeFolder.ts';
 
 // ---------------------------------------------------------------------------
 // Environment (browser boundary)
@@ -50,7 +51,7 @@ export interface ProjectFilesEnv {
     suggestedName: string;
     types: typeof PICKER_TYPES;
     /** Where the picker opens (the Home folder, #140). */
-    startIn?: unknown;
+    startIn?: DirectoryHandleLike;
   }) => Promise<FileHandleLike>;
   showOpenFilePicker?: (options: {
     types: typeof PICKER_TYPES;
@@ -71,8 +72,8 @@ export type ProjectFileStatus =
 export type SaveResult = 'saved' | 'downloaded' | 'cancelled' | 'failed' | 'not-ready';
 export type SaveDraftResult = SaveResult;
 export type OpenResult = 'opened' | 'cancelled' | 'failed' | 'not-ready';
-/** `missing`: the project or its file is gone (moved or deleted). */
-export type RecentOpenResult = OpenResult | 'missing';
+/** Opening a known file (recent, Home). `missing`: the project or its file is gone (moved or deleted). */
+export type FileOpenResult = OpenResult | 'missing';
 
 export interface ProjectFiles {
   /** ⌘S */
@@ -80,11 +81,13 @@ export interface ProjectFiles {
   /** ⌘O */
   open(): Promise<OpenResult>;
   /** Reopens a recent project, from its local file when it has one (#138). */
-  openRecent(projectId: string): Promise<RecentOpenResult>;
+  openRecent(projectId: string): Promise<FileOpenResult>;
   /** Opens a local project file by its handle, e.g. from the Home folder (#140). */
-  openFileHandle(handle: FileHandleLike): Promise<RecentOpenResult>;
+  openFileHandle(handle: FileHandleLike): Promise<FileOpenResult>;
   /** Puts a local project file into IndexedDB for a new tab to open; its id, or null (#141). */
   stageFileHandle(handle: FileHandleLike): Promise<string | null>;
+  /** Readies a recent project for a new tab, re-reading its file; its id, or null when gone (#168). */
+  stageRecent(projectId: string): Promise<string | null>;
   /** Saves a draft from the draft area as a file, whether or not it is open in this tab (#139). */
   saveDraftAs(projectId: string): Promise<SaveDraftResult>;
   /** Re-grants write permission (must run from a user gesture) and writes the latest state. */
@@ -144,7 +147,7 @@ export function createProjectFiles(
   {
     debounceMs = 2000,
     startIn = async () => undefined,
-  }: { debounceMs?: number; startIn?: () => Promise<unknown> } = {}
+  }: { debounceMs?: number; startIn?: () => Promise<DirectoryHandleLike | undefined> } = {}
 ): ProjectFiles {
   const repo = repositoryFor(database);
   const listeners = new Set<() => void>();
@@ -320,7 +323,7 @@ export function createProjectFiles(
   };
 
   /** Reopens a project from the recent list: its file when it has one, else the browser copy (#138). */
-  const openRecent = async (projectId: string): Promise<RecentOpenResult> => {
+  const openRecent = async (projectId: string): Promise<FileOpenResult> => {
     if (!ownsProject()) return 'not-ready';
     const record = await repo.load(projectId);
     if (!record) return 'missing';
@@ -333,15 +336,31 @@ export function createProjectFiles(
     return openFileHandle(handle);
   };
 
-  /** Opens a local project file by its handle (asking for permission when needed). */
-  const openFileHandle = async (handle: FileHandleLike): Promise<RecentOpenResult> => {
-    if (!ownsProject()) return 'not-ready';
+  /** Asks for read/write access when it is not granted yet (needs a user gesture). */
+  const hasReadWritePermission = async (handle: FileHandleLike) => {
     const descriptor = { mode: 'readwrite' as const };
-    const permission =
-      (await handle.queryPermission?.(descriptor)) === 'granted'
-        ? 'granted'
-        : ((await handle.requestPermission?.(descriptor)) ?? 'granted');
-    if (permission !== 'granted') return 'cancelled';
+    if ((await handle.queryPermission?.(descriptor)) === 'granted') return true;
+    return ((await handle.requestPermission?.(descriptor)) ?? 'granted') === 'granted';
+  };
+
+  /**
+   * For ⌘ + click on a recent project (#168): a file project is re-read from its file (asking for
+   * permission) and staged for the new tab; a draft needs nothing. Null when the file is gone.
+   */
+  const stageRecent = async (projectId: string): Promise<string | null> => {
+    const record = await repo.load(projectId);
+    if (!record) return null;
+    const location = record.location;
+    const handle = location?.kind === 'file' ? (location.handle as FileHandleLike | undefined) : undefined;
+    if (!handle) return projectId;
+    if (!(await hasReadWritePermission(handle))) return null;
+    return stageFileHandle(handle);
+  };
+
+  /** Opens a local project file by its handle (asking for permission when needed). */
+  const openFileHandle = async (handle: FileHandleLike): Promise<FileOpenResult> => {
+    if (!ownsProject()) return 'not-ready';
+    if (!(await hasReadWritePermission(handle))) return 'cancelled';
     let file: File;
     try {
       file = await handle.getFile();
@@ -422,6 +441,7 @@ export function createProjectFiles(
     openRecent,
     openFileHandle,
     stageFileHandle,
+    stageRecent,
     saveDraftAs,
     async reconnect() {
       cancelPending();

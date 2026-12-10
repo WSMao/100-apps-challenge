@@ -225,8 +225,11 @@ export function createIndexedDbProjectRepository(
       return raw ? validateAndSanitizeProjectRecord(raw) : null;
     },
     async save(record) {
-      await database.projects.put(record);
-      await database.summaries.put(summaryOf(record));
+      // Project and summary together, or a failed second write would leave the list stale (#168).
+      await database.transaction('rw', [database.projects, database.summaries], async () => {
+        await database.projects.put(record);
+        await database.summaries.put(summaryOf(record));
+      });
       emitProjectChange(database, { kind: 'saved', projectId: record.id });
     },
     /** Reads summaries only; projects stored without one (older versions) get it built once. */
@@ -251,8 +254,10 @@ export function createIndexedDbProjectRepository(
       return [...listed.values()];
     },
     async delete(projectId) {
-      await database.projects.delete(projectId);
-      await database.summaries.delete(projectId);
+      await database.transaction('rw', [database.projects, database.summaries], async () => {
+        await database.projects.delete(projectId);
+        await database.summaries.delete(projectId);
+      });
       emitProjectChange(database, { kind: 'deleted', projectId });
     },
   };
