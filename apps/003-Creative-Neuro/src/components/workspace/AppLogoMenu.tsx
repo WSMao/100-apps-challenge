@@ -15,7 +15,7 @@ import {
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
-import { getProjectTabs } from '../../workspace/projectTabs.ts';
+import { getProjectTabs, useProjectTabStatus } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
@@ -92,7 +92,9 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const isDark = themeMode === 'dark';
 
   const availableProjects = useProjectStore((s) => s.availableProjects);
-  const currentProjectId = useProjectStore((s) => s.project.id);
+  // The project open in this tab; none right after it was deleted here (#172).
+  const tabStatus = useProjectTabStatus();
+  const currentProjectId = tabStatus.kind === 'editing' ? tabStatus.projectId : '';
 
   const createProject = async (name: string) => {
     if (!(await confirmLeavingCurrentProject())) return; // #137
@@ -114,6 +116,25 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     if (!(await confirmLeavingCurrentProject())) return; // #137
     const result = await (await getProjectFiles()).open();
     if (result === 'opened') setIsWorkspaceModalOpen(false);
+  };
+
+  /**
+   * After the open project was deleted (#172) this tab has none: closing the Workspace without
+   * choosing starts a new empty draft, and cancelling 新增專案 goes back to the Workspace.
+   */
+  const hasNoProject = async () => (await getProjectTabs()).getStatus().kind === 'no-project';
+
+  const closeWorkspace = async () => {
+    setIsWorkspaceModalOpen(false);
+    if (await hasNoProject()) {
+      const { finalName } = resolveProjectName('', useProjectStore.getState().availableProjects.map((p) => p.name));
+      await createProject(finalName ?? 'untitled');
+    }
+  };
+
+  const closeNewProjectModal = async () => {
+    setIsNewProjectModalOpen(false);
+    if (await hasNoProject()) setIsWorkspaceModalOpen(true);
   };
 
   const addPage = useProjectStore((s) => s.addPage);
@@ -421,7 +442,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
         createPortal(
           <div
             className="fixed inset-0 z-[999999] flex flex-col items-center justify-start pt-24 pb-8 px-4 bg-black/60 backdrop-blur-sm select-none overflow-y-auto"
-            onClick={() => setIsNewProjectModalOpen(false)}
+            onClick={() => void closeNewProjectModal()}
           >
             <div
               className={`w-full max-w-lg rounded-2xl shadow-2xl border overflow-hidden p-6 sm:p-7 space-y-4 transition-all ${
@@ -439,7 +460,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsNewProjectModalOpen(false)}
+                  onClick={() => void closeNewProjectModal()}
                   className={`p-1.5 rounded-lg transition cursor-pointer ${
                     isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'
                   }`}
@@ -489,7 +510,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                 <div className="flex justify-end gap-2.5 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsNewProjectModalOpen(false)}
+                    onClick={() => void closeNewProjectModal()}
                     className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition ${
                       isDark
                         ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
@@ -520,7 +541,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
         createPortal(
           <div
             className="fixed inset-0 z-[999999] flex flex-col items-center justify-start pt-20 pb-8 px-4 overflow-y-auto bg-black/60 backdrop-blur-sm select-none"
-            onClick={() => setIsWorkspaceModalOpen(false)}
+            onClick={() => void closeWorkspace()}
           >
             <div
               className={`w-full max-w-3xl rounded-3xl shadow-2xl border overflow-hidden p-6 sm:p-8 space-y-5 max-h-[calc(100vh-110px)] flex flex-col transition-all ${
@@ -549,7 +570,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   
                   <button
                     type="button"
-                    onClick={() => setIsWorkspaceModalOpen(false)}
+                    onClick={() => void closeWorkspace()}
                     className={`p-2 rounded-xl transition cursor-pointer ${
                       isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
                     }`}
@@ -611,7 +632,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setIsWorkspaceModalOpen(false)}
+                  onClick={() => void closeWorkspace()}
                   className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium cursor-pointer transition ${
                     isDark
                       ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white'
