@@ -24,7 +24,7 @@ _Avoid_: Entry, row, record, pair
 
 **Shortcut (快捷鍵)**:
 The key combination of an Item in a shortcuts Sheet, such as ⇧⌘K.
-_Avoid_: Hotkey (that is the global key that opens the Dashboard), keybinding
+_Avoid_: Hotkey (that is the global key that opens the Panel), keybinding
 
 **標籤 (tag)**:
 A user-defined name attached to an Item to classify it; tags are drawn from one pool shared across the whole App. User-facing text always says 「標籤」; in code the term is `tag` (`tags`, `showsTagColumn`, `tagWidth`, ...).
@@ -36,30 +36,30 @@ _Avoid_: Order, filter, group by
 
 ### The two places you work
 
-**Dashboard (儀表板)**:
+**Panel (面板)**:
 The large, search-first panel opened from the status-bar icon or the global hotkey; it finds and takes content (browse, search, copy, pin) but never edits it. It keeps its own 面板設定 separate from each Sheet's stored settings. In code `MenuPanel`.
-_Avoid_: Menu panel, popover (the retired fixed-size predecessor), dropdown
+_Avoid_: Dashboard (it suggests a read-only status view, and once meant the Editor), menu panel, popover (the retired fixed-size predecessor), dropdown
 
 **Editor (編輯器)**:
-The window opened by `/window` or by double-clicking the status-bar icon, where Apps, Sheets and Items are created, edited, sorted and backed up. In code `DashboardView` (the name predates this vocabulary).
-_Avoid_: Main window, dashboard (that word now means the Dashboard above)
+The window opened by `/window` or by double-clicking the status-bar icon, where Apps, Sheets and Items are created, edited, sorted and backed up. In code `DashboardView` (the name predates this vocabulary and is a candidate to rename `EditorView`).
+_Avoid_: Main window, Dashboard (retired; it once named this window in code)
 
 **面板設定 (panel settings)**:
-The Dashboard's own display preferences (sort, view, theme), shared by its content and by pinned windows and never written back to a Sheet. In code `PanelSettings`.
+The Panel's own display preferences (sort, view, theme), shared by its content and by pinned windows and never written back to a Sheet. In code `PanelSettings`.
 _Avoid_: Sheet settings (those belong to the Editor)
 
 **主題 (theme)**:
-The Dashboard's appearance: follow the system, light, or dark. Chosen with `/settings`.
+The Panel's appearance: follow the system, light, or dark. Chosen with `/settings`.
 _Avoid_: Skin, color mode
 
-### Searching in the Dashboard
+### Searching in the Panel
 
 **Filter chip (篩選 chip)**:
-One scoping step shown inside the Dashboard's search box, written `[App]`, `[Sheet]` or `["keyword"]`; chips narrow results from the outside in (at most one App, one Sheet, any number of keywords). Added by selecting an App, confirming a Sheet Tab with Enter, or committing typed text; removed innermost-first with Backspace. UI term for filtering is 「篩選」; in code `FilterChip` / `PanelFilterState`.
+One scoping step shown inside the Panel's search box, written `[App]`, `[Sheet]` or `["keyword"]`; chips narrow results from the outside in (at most one App, one Sheet, any number of keywords). Added by selecting an App, confirming a Sheet Tab with Enter, or committing typed text; removed innermost-first with Backspace. UI term for filtering is 「篩選」; in code `FilterChip` / `PanelFilterState`.
 _Avoid_: Token, tag (a 標籤 classifies an Item, a chip scopes a search), facet
 
 **指令 (slash command)**:
-An action typed into the Dashboard's search box by entering `/` on empty pending text (`/window`, `/apps`, `/sort`, `/view`, `/settings`, `/pin`). Distinct from a filter: it acts on the current view instead of scoping it.
+An action typed into the Panel's search box by entering `/` on empty pending text (`/window`, `/apps`, `/sort`, `/view`, `/settings`, `/pin`). Distinct from a filter: it acts on the current view instead of scoping it.
 _Avoid_: Command palette, macro
 
 **釘選視窗 (pinned window)**:

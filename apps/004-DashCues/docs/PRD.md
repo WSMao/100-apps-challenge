@@ -13,7 +13,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 
 ## Solution
 
-每個 App 擁有多個 Sheet（快捷鍵或 Key-Value）。編輯器用於整理與編輯；儀表板用於「查找與取用」：以搜尋框為中心，用篩選 chip 逐層縮小範圍（App → Sheet → 關鍵字），用斜線指令切換檢視與釘選，所有操作都能只靠鍵盤完成。任何篩選結果都能釘成浮動視窗，內容隨資料即時更新。
+每個 App 擁有多個 Sheet（快捷鍵或 Key-Value）。編輯器用於整理與編輯；面板用於「查找與取用」：以搜尋框為中心，用篩選 chip 逐層縮小範圍（App → Sheet → 關鍵字），用斜線指令切換檢視與釘選，所有操作都能只靠鍵盤完成。任何篩選結果都能釘成浮動視窗，內容隨資料即時更新。
 
 ## User Stories
 
@@ -68,7 +68,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 4. [x] As a 使用者, I want 每個 Sheet 以「無／標籤」排序，標籤排序依第一個標籤分組並以框線呈現、未分類在最後, so that 能依主題瀏覽。
 5. [x] As a 使用者, I want 搜尋同時比對標籤，結果顯示標籤欄並高亮命中的標籤與文字, so that 看得出為什麼被找到。
 
-### Phase 3: 搜尋框優先的儀表板（已完成，Spec #201）
+### Phase 3: 搜尋框優先的面板（已完成，Spec #201）
 
 #### 開啟與版面
 1. [x] As a 使用者, I want 點圖示與按全域快捷鍵都開啟同一個大面板（約螢幕可視範圍的 70%×70%）, so that 一次看到更多內容。
@@ -122,7 +122,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 ## Implementation Decisions
 
 - **Sheet 模型：** Sheet 屬於 App，有穩定識別、名稱、類型與手動排序；快捷鍵與 Key-Value 各自保留對應的資料格式。標籤庫以 App 為單位，兩種 Sheet 共用。
-- **編輯器與儀表板分工：** 編輯器負責整理與編輯；儀表板只負責查找、取用與釘選，不在面板內編輯資料。
+- **編輯器與面板分工：** 編輯器負責整理與編輯；面板只負責查找、取用與釘選，不在面板內編輯資料。
 - **面板狀態模型：** 篩選狀態（chip 列表、未確定文字、焦點區域）是與畫面無關的純值型別。Enter 的意義依焦點位置決定：搜尋框內確定關鍵字，列表內選取該項目。
 - **面板主題：** `/settings` 設定的主題（system／light／dark）存在同一份面板設定；顏色集中成一個主題 token 型別，由有效外觀解析後注入各畫面。
 - **面板設定：** `/sort`、`/view` 是面板自己持久化的全域偏好，不寫回各 Sheet 儲存的排序與欄位設定。
@@ -139,13 +139,13 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 
 ## Out of Scope
 
-- 在儀表板內編輯、新增、刪除項目。
+- 在面板內編輯、新增、刪除項目。
 - 將 `/sort`、`/view` 設定同步回各 Sheet 的儲存設定。
 - 釘選視窗跨重新啟動保存。
-- 儀表板的 XCUITest（尚未補）。
+- 面板的 XCUITest（尚未補）。
 
 ## Further Notes
 
 - 領域用語見 `GLOSSARY.md`；架構決策見 `docs/adr/`。
 - Phase 3 的視覺樣式（chip、高亮、浮層、釘選視窗 tab 列）與真正的編輯器跳轉尚待實機確認。
-- 已知後續項目：儀表板的 XCUITest、`TableKeyboardNavigation.isPinnedWindow` 殘留、`MenuPanelModel` 職責偏多。
+- 已知後續項目：面板的 XCUITest、`TableKeyboardNavigation.isPinnedWindow` 殘留、`MenuPanelModel` 職責偏多。
