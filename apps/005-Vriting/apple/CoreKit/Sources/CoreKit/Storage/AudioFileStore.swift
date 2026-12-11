@@ -28,6 +28,20 @@ public final class AudioFileStore: FailedAudioStoring, @unchecked Sendable {
             .appendingPathComponent("FailedAudio", isDirectory: true)
     }
 
+    public static func failedAudioDirectory(inContainerURL containerURL: URL) -> URL {
+        containerURL
+            .appendingPathComponent("Vriting", isDirectory: true)
+            .appendingPathComponent("FailedAudio", isDirectory: true)
+    }
+
+    public static func appGroupDirectory(
+        identifier: String = VritingAppGroup.defaultIdentifier,
+        fileManager: FileManager = .default
+    ) throws -> URL {
+        let containerURL = try VritingAppGroup.resolveContainerURL(identifier: identifier, fileManager: fileManager)
+        return failedAudioDirectory(inContainerURL: containerURL)
+    }
+
     public func persistAudio(_ audio: CapturedAudio, for entryID: UUID) throws -> URL {
         let ext = fileExtension(for: audio.mimeType)
         let destination = baseDirectory.appendingPathComponent("\(entryID.uuidString).\(ext)")

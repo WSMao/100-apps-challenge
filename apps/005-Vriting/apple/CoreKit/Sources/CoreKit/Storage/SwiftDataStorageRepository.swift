@@ -143,10 +143,58 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         return try SwiftDataStorageRepository(container: container, audioFileStore: audioFileStore)
     }
 
+    public static func storeURL(inContainerURL containerURL: URL) -> URL {
+        containerURL
+            .appendingPathComponent("Vriting", isDirectory: true)
+            .appendingPathComponent("VritingStore.sqlite")
+    }
+
+    public static func onDisk(
+        inContainerURL containerURL: URL,
+        fileManager: FileManager = .default,
+        audioFileStore: FailedAudioStoring? = nil
+    ) throws -> SwiftDataStorageRepository {
+        let resolvedURL = storeURL(inContainerURL: containerURL)
+        try fileManager.createDirectory(
+            at: resolvedURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        let resolvedAudioStore: FailedAudioStoring
+        if let audioFileStore {
+            resolvedAudioStore = audioFileStore
+        } else {
+            resolvedAudioStore = try AudioFileStore(
+                baseDirectory: AudioFileStore.failedAudioDirectory(inContainerURL: containerURL),
+                fileManager: fileManager
+            )
+        }
+        return try onDisk(storeURL: resolvedURL, audioFileStore: resolvedAudioStore)
+    }
+
+    public static func onDisk(
+        appGroupIdentifier: String = VritingAppGroup.defaultIdentifier,
+        fileManager: FileManager = .default,
+        audioFileStore: FailedAudioStoring? = nil
+    ) throws -> SwiftDataStorageRepository {
+        let containerURL = try VritingAppGroup.resolveContainerURL(
+            identifier: appGroupIdentifier,
+            fileManager: fileManager
+        )
+        return try onDisk(
+            inContainerURL: containerURL,
+            fileManager: fileManager,
+            audioFileStore: audioFileStore
+        )
+    }
+
     public static func onDisk(storeURL: URL? = nil, audioFileStore: FailedAudioStoring? = nil) throws -> SwiftDataStorageRepository {
         let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self])
         let resolvedURL: URL
         if let storeURL {
+            try FileManager.default.createDirectory(
+                at: storeURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             resolvedURL = storeURL
         } else {
             let appSupport = try FileManager.default.url(

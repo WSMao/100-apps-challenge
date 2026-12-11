@@ -7,4 +7,7 @@
    <FileRef
       location = "group:VritingMac">
    </FileRef>
+   <FileRef
+      location = "group:VritingiOS/VritingiOS.xcodeproj">
+   </FileRef>
 </Workspace>

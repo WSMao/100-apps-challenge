@@ -51,6 +51,44 @@ public final class DictationSessionCoordinator {
         }
     }
 
+    public func startDictationSession(presetID: UUID? = nil) async {
+        switch state {
+        case .idle, .completed, .noSpeechDetected, .failed:
+            if let presetID {
+                try? selectActivePrompt(id: presetID)
+            }
+            await startRecording()
+        case .recording, .processing:
+            break
+        }
+    }
+
+    public func stopDictationSession() async {
+        if case .recording = state {
+            await stopAndProcess()
+        }
+    }
+
+    public func reportPreCaptureFailure(_ errorMessage: String) {
+        switch state {
+        case .idle, .completed, .noSpeechDetected, .failed:
+            autoDismissTask?.cancel()
+            autoDismissTask = nil
+            state = .failed(historyEntryID: nil, errorMessage: errorMessage)
+        case .recording, .processing:
+            break
+        }
+    }
+
+    public func handleCaptureInterruption(
+        errorMessage: String = AudioCaptureError.interrupted.localizedDescription
+    ) {
+        guard case .recording = state else { return }
+        autoDismissTask?.cancel()
+        autoDismissTask = nil
+        state = .failed(historyEntryID: nil, errorMessage: errorMessage)
+    }
+
     public func cancelDictationSession() async {
         autoDismissTask?.cancel()
         autoDismissTask = nil

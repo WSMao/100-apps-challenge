@@ -1,0 +1,585 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		AA0000010000000000000001 /* VritingiOSApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000001 /* VritingiOSApp.swift */; };
+		AA0000010000000000000002 /* IOSClipboardAdapter.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000002 /* IOSClipboardAdapter.swift */; };
+		AA0000010000000000000003 /* IOSPermissionsProvider.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000003 /* IOSPermissionsProvider.swift */; };
+		AA0000010000000000000004 /* ContentTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000004 /* ContentTabView.swift */; };
+		AA0000010000000000000005 /* DictationHomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000005 /* DictationHomeView.swift */; };
+		AA0000010000000000000006 /* DictationHUDView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000006 /* DictationHUDView.swift */; };
+		AA0000010000000000000007 /* LiveWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000007 /* LiveWaveformView.swift */; };
+		AA0000010000000000000008 /* HistoryListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000008 /* HistoryListView.swift */; };
+		AA0000010000000000000009 /* PromptPresetsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000010000000000000009 /* PromptPresetsView.swift */; };
+		AA000001000000000000000A /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000001000000000000000A /* SettingsView.swift */; };
+		AA000001000000000000000B /* PermissionsOnboardingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB000001000000000000000B /* PermissionsOnboardingView.swift */; };
+		AA000001000000000000000C /* CoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000010000000000000001 /* CoreKit */; };
+		AA000001000000000000000D /* VritingKeyboard.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = BB00000200000000000000FF /* VritingKeyboard.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+
+		AA0000020000000000000001 /* KeyboardViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000001 /* KeyboardViewController.swift */; };
+		AA0000020000000000000002 /* KeyboardRootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000020000000000000002 /* KeyboardRootView.swift */; };
+		AA0000020000000000000003 /* CoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000020000000000000001 /* CoreKit */; };
+
+		AA0000030000000000000001 /* VritingiOSIntegrationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB0000030000000000000001 /* VritingiOSIntegrationTests.swift */; };
+		AA0000030000000000000002 /* CoreKit in Frameworks */ = {isa = PBXBuildFile; productRef = DD0000030000000000000001 /* CoreKit */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		CC0000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000020000000000000001;
+			remoteInfo = VritingKeyboard;
+		};
+		CC0000010000000000000002 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = FF0000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = EE0000010000000000000001;
+			remoteInfo = VritingiOS;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		EE0000010000000000000004 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				AA000001000000000000000D /* VritingKeyboard.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		BB0000000000000000000001 /* VritingiOS.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = VritingiOS.xcconfig; sourceTree = "<group>"; };
+
+		BB0000010000000000000001 /* VritingiOSApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VritingiOSApp.swift; sourceTree = "<group>"; };
+		BB0000010000000000000002 /* IOSClipboardAdapter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSClipboardAdapter.swift; sourceTree = "<group>"; };
+		BB0000010000000000000003 /* IOSPermissionsProvider.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IOSPermissionsProvider.swift; sourceTree = "<group>"; };
+		BB0000010000000000000004 /* ContentTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContentTabView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000005 /* DictationHomeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHomeView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000006 /* DictationHUDView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DictationHUDView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000007 /* LiveWaveformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveWaveformView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000008 /* HistoryListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HistoryListView.swift; sourceTree = "<group>"; };
+		BB0000010000000000000009 /* PromptPresetsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptPresetsView.swift; sourceTree = "<group>"; };
+		BB000001000000000000000A /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		BB000001000000000000000B /* PermissionsOnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PermissionsOnboardingView.swift; sourceTree = "<group>"; };
+		BB00000100000000000000F1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BB00000100000000000000F2 /* VritingiOS.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VritingiOS.entitlements; sourceTree = "<group>"; };
+		BB00000100000000000000FF /* VritingiOS.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VritingiOS.app; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		BB0000020000000000000001 /* KeyboardViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardViewController.swift; sourceTree = "<group>"; };
+		BB0000020000000000000002 /* KeyboardRootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardRootView.swift; sourceTree = "<group>"; };
+		BB00000200000000000000F1 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		BB00000200000000000000F2 /* VritingKeyboard.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = VritingKeyboard.entitlements; sourceTree = "<group>"; };
+		BB00000200000000000000FF /* VritingKeyboard.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = VritingKeyboard.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+
+		BB0000030000000000000001 /* VritingiOSIntegrationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VritingiOSIntegrationTests.swift; sourceTree = "<group>"; };
+		BB00000300000000000000FF /* VritingiOSTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VritingiOSTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		EE0000010000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA000001000000000000000C /* CoreKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000020000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000020000000000000003 /* CoreKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000030000000000000003 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000030000000000000002 /* CoreKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		110000000000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				110000000000000000000002 /* Config */,
+				110000010000000000000001 /* VritingiOS */,
+				110000020000000000000001 /* VritingKeyboard */,
+				110000030000000000000001 /* VritingiOSTests */,
+				110000090000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		110000000000000000000002 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000000000000000000001 /* VritingiOS.xcconfig */,
+			);
+			path = Config;
+			sourceTree = "<group>";
+		};
+		110000010000000000000001 /* VritingiOS */ = {
+			isa = PBXGroup;
+			children = (
+				110000010000000000000002 /* App */,
+				110000010000000000000003 /* Views */,
+				BB00000100000000000000F1 /* Info.plist */,
+				BB00000100000000000000F2 /* VritingiOS.entitlements */,
+			);
+			path = VritingiOS;
+			sourceTree = "<group>";
+		};
+		110000010000000000000002 /* App */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000001 /* VritingiOSApp.swift */,
+				BB0000010000000000000002 /* IOSClipboardAdapter.swift */,
+				BB0000010000000000000003 /* IOSPermissionsProvider.swift */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		110000010000000000000003 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000010000000000000004 /* ContentTabView.swift */,
+				BB0000010000000000000005 /* DictationHomeView.swift */,
+				BB0000010000000000000006 /* DictationHUDView.swift */,
+				BB0000010000000000000007 /* LiveWaveformView.swift */,
+				BB0000010000000000000008 /* HistoryListView.swift */,
+				BB0000010000000000000009 /* PromptPresetsView.swift */,
+				BB000001000000000000000A /* SettingsView.swift */,
+				BB000001000000000000000B /* PermissionsOnboardingView.swift */,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		110000020000000000000001 /* VritingKeyboard */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000020000000000000001 /* KeyboardViewController.swift */,
+				BB0000020000000000000002 /* KeyboardRootView.swift */,
+				BB00000200000000000000F1 /* Info.plist */,
+				BB00000200000000000000F2 /* VritingKeyboard.entitlements */,
+			);
+			path = VritingKeyboard;
+			sourceTree = "<group>";
+		};
+		110000030000000000000001 /* VritingiOSTests */ = {
+			isa = PBXGroup;
+			children = (
+				BB0000030000000000000001 /* VritingiOSIntegrationTests.swift */,
+			);
+			path = VritingiOSTests;
+			sourceTree = "<group>";
+		};
+		110000090000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				BB00000100000000000000FF /* VritingiOS.app */,
+				BB00000200000000000000FF /* VritingKeyboard.appex */,
+				BB00000300000000000000FF /* VritingiOSTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		EE0000010000000000000001 /* VritingiOS */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 220000010000000000000001 /* Build configuration list for PBXNativeTarget "VritingiOS" */;
+			buildPhases = (
+				EE0000010000000000000002 /* Sources */,
+				EE0000010000000000000003 /* Frameworks */,
+				EE0000010000000000000004 /* Embed Foundation Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CC0000020000000000000001 /* PBXTargetDependency */,
+			);
+			name = VritingiOS;
+			packageProductDependencies = (
+				DD0000010000000000000001 /* CoreKit */,
+			);
+			productName = VritingiOS;
+			productReference = BB00000100000000000000FF /* VritingiOS.app */;
+			productType = "com.apple.product-type.application";
+		};
+		EE0000020000000000000001 /* VritingKeyboard */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 220000020000000000000001 /* Build configuration list for PBXNativeTarget "VritingKeyboard" */;
+			buildPhases = (
+				EE0000020000000000000002 /* Sources */,
+				EE0000020000000000000003 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VritingKeyboard;
+			packageProductDependencies = (
+				DD0000020000000000000001 /* CoreKit */,
+			);
+			productName = VritingKeyboard;
+			productReference = BB00000200000000000000FF /* VritingKeyboard.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		EE0000030000000000000001 /* VritingiOSTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 220000030000000000000001 /* Build configuration list for PBXNativeTarget "VritingiOSTests" */;
+			buildPhases = (
+				EE0000030000000000000002 /* Sources */,
+				EE0000030000000000000003 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				CC0000020000000000000002 /* PBXTargetDependency */,
+			);
+			name = VritingiOSTests;
+			packageProductDependencies = (
+				DD0000030000000000000001 /* CoreKit */,
+			);
+			productName = VritingiOSTests;
+			productReference = BB00000300000000000000FF /* VritingiOSTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		FF0000000000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+			};
+			buildConfigurationList = 220000000000000000000001 /* Build configuration list for PBXProject "VritingiOS" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 110000000000000000000001;
+			packageReferences = (
+				DD0000000000000000000001 /* XCLocalSwiftPackageReference "../CoreKit" */,
+			);
+			productRefGroup = 110000090000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				EE0000010000000000000001 /* VritingiOS */,
+				EE0000020000000000000001 /* VritingKeyboard */,
+				EE0000030000000000000001 /* VritingiOSTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		EE0000010000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000010000000000000001 /* VritingiOSApp.swift in Sources */,
+				AA0000010000000000000002 /* IOSClipboardAdapter.swift in Sources */,
+				AA0000010000000000000003 /* IOSPermissionsProvider.swift in Sources */,
+				AA0000010000000000000004 /* ContentTabView.swift in Sources */,
+				AA0000010000000000000005 /* DictationHomeView.swift in Sources */,
+				AA0000010000000000000006 /* DictationHUDView.swift in Sources */,
+				AA0000010000000000000007 /* LiveWaveformView.swift in Sources */,
+				AA0000010000000000000008 /* HistoryListView.swift in Sources */,
+				AA0000010000000000000009 /* PromptPresetsView.swift in Sources */,
+				AA000001000000000000000A /* SettingsView.swift in Sources */,
+				AA000001000000000000000B /* PermissionsOnboardingView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000020000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000020000000000000001 /* KeyboardViewController.swift in Sources */,
+				AA0000020000000000000002 /* KeyboardRootView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		EE0000030000000000000002 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				AA0000030000000000000001 /* VritingiOSIntegrationTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		CC0000020000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000020000000000000001 /* VritingKeyboard */;
+			targetProxy = CC0000010000000000000001 /* PBXContainerItemProxy */;
+		};
+		CC0000020000000000000002 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = EE0000010000000000000001 /* VritingiOS */;
+			targetProxy = CC0000010000000000000002 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		330000000000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BB0000000000000000000001 /* VritingiOS.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.2.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		330000000000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = BB0000000000000000000001 /* VritingiOS.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 0.2.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 5.0;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		330000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = VritingiOS/VritingiOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_LANGUAGE = en;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VritingiOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wsmao.vriting.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		330000010000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = VritingiOS/VritingiOS.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_LANGUAGE = en;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VritingiOS/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wsmao.vriting.ios;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		330000020000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = VritingKeyboard/VritingKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_LANGUAGE = en;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VritingKeyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wsmao.vriting.ios.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		330000020000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				CODE_SIGN_ENTITLEMENTS = VritingKeyboard/VritingKeyboard.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				DEVELOPMENT_LANGUAGE = en;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VritingKeyboard/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wsmao.vriting.ios.keyboard;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		330000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wsmao.vriting.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VritingiOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/VritingiOS";
+			};
+			name = Debug;
+		};
+		330000030000000000000002 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.wsmao.vriting.ios.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VritingiOS.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/VritingiOS";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		220000000000000000000001 /* Build configuration list for PBXProject "VritingiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000000000000000000001 /* Debug */,
+				330000000000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		220000010000000000000001 /* Build configuration list for PBXNativeTarget "VritingiOS" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000010000000000000001 /* Debug */,
+				330000010000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		220000020000000000000001 /* Build configuration list for PBXNativeTarget "VritingKeyboard" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000020000000000000001 /* Debug */,
+				330000020000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		220000030000000000000001 /* Build configuration list for PBXNativeTarget "VritingiOSTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				330000030000000000000001 /* Debug */,
+				330000030000000000000002 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		DD0000000000000000000001 /* XCLocalSwiftPackageReference "../CoreKit" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../CoreKit;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		DD0000010000000000000001 /* CoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DD0000000000000000000001 /* XCLocalSwiftPackageReference "../CoreKit" */;
+			productName = CoreKit;
+		};
+		DD0000020000000000000001 /* CoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DD0000000000000000000001 /* XCLocalSwiftPackageReference "../CoreKit" */;
+			productName = CoreKit;
+		};
+		DD0000030000000000000001 /* CoreKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DD0000000000000000000001 /* XCLocalSwiftPackageReference "../CoreKit" */;
+			productName = CoreKit;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = FF0000000000000000000001 /* Project object */;
+}
