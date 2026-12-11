@@ -4,22 +4,33 @@ import Foundation
 @MainActor
 public final class AVAudioPlayerService: NSObject, AudioPlaying, AVAudioPlayerDelegate {
     public private(set) var playingURL: URL?
+    private let audioSession: AudioSessionConfiguring
     private var player: AVAudioPlayer?
     private var onFinishHandler: (@MainActor () -> Void)?
+    private var isPlaybackSessionActive = false
 
-    public override init() {
+    public init(audioSession: AudioSessionConfiguring? = nil) {
+        self.audioSession = audioSession ?? PlatformAudioSessionConfigurator.makeDefault()
         super.init()
     }
 
     public func play(url: URL, onFinish: @escaping @MainActor () -> Void) throws {
         stop()
-        let audioPlayer = try AVAudioPlayer(contentsOf: url)
-        audioPlayer.delegate = self
-        audioPlayer.prepareToPlay()
-        audioPlayer.play()
-        self.player = audioPlayer
-        self.playingURL = url
-        self.onFinishHandler = onFinish
+        try audioSession.activateForPlayback()
+        isPlaybackSessionActive = true
+
+        do {
+            let audioPlayer = try AVAudioPlayer(contentsOf: url)
+            audioPlayer.delegate = self
+            audioPlayer.prepareToPlay()
+            audioPlayer.play()
+            self.player = audioPlayer
+            self.playingURL = url
+            self.onFinishHandler = onFinish
+        } catch {
+            deactivatePlaybackSessionIfNeeded()
+            throw error
+        }
     }
 
     public func stop() {
@@ -27,16 +38,36 @@ public final class AVAudioPlayerService: NSObject, AudioPlaying, AVAudioPlayerDe
         player = nil
         playingURL = nil
         onFinishHandler = nil
+        deactivatePlaybackSessionIfNeeded()
     }
 
     public nonisolated func audioPlayerDidFinishPlaying(_ player: AVAudioPlayer, successfully flag: Bool) {
         Task { @MainActor [weak self] in
-            guard let self else { return }
+            guard let self, self.player === player else { return }
             let callback = self.onFinishHandler
             self.player = nil
             self.playingURL = nil
             self.onFinishHandler = nil
+            self.deactivatePlaybackSessionIfNeeded()
             callback?()
         }
+    }
+
+    public nonisolated func audioPlayerDecodeErrorDidOccur(_ player: AVAudioPlayer, error: (any Error)?) {
+        Task { @MainActor [weak self] in
+            guard let self, self.player === player else { return }
+            let callback = self.onFinishHandler
+            self.player = nil
+            self.playingURL = nil
+            self.onFinishHandler = nil
+            self.deactivatePlaybackSessionIfNeeded()
+            callback?()
+        }
+    }
+
+    private func deactivatePlaybackSessionIfNeeded() {
+        guard isPlaybackSessionActive else { return }
+        isPlaybackSessionActive = false
+        audioSession.deactivateAfterPlayback()
     }
 }

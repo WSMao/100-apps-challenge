@@ -1,0 +1,6 @@
+// Local secrets override (gitignored).
+// Copy apple/Secrets.xcconfig.example to apple/Secrets.xcconfig and set GEMINI_API_KEY.
+GEMINI_API_KEY =
+VRITING_API_BASE_URL =
+
+#include? "../../Secrets.xcconfig"
