@@ -37,6 +37,14 @@ public protocol AudioCapturing: AnyObject {
 }
 
 @MainActor
+public protocol BackgroundAudioStandbyControlling: AnyObject {
+    var isBackgroundStandbyActive: Bool { get }
+    var onBackgroundStandbyChanged: (@MainActor (Bool) -> Void)? { get set }
+    func enableBackgroundStandby() throws
+    func disableBackgroundStandby()
+}
+
+@MainActor
 public protocol AudioPlaying: AnyObject {
     var playingURL: URL? { get }
     func play(url: URL, onFinish: @escaping @MainActor () -> Void) throws

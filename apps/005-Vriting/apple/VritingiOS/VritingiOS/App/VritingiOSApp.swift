@@ -1,5 +1,34 @@
 import CoreKit
 import SwiftUI
+import UIKit
+
+@MainActor
+private final class IOSBackgroundTaskExecutor: BackgroundTaskExecuting {
+    private var activeTasks: [Int: UIBackgroundTaskIdentifier] = [:]
+    private var nextID = 1
+
+    func beginTask(named name: String, onExpiration: @escaping @MainActor () -> Void) -> Int {
+        let localID = nextID
+        nextID += 1
+        let identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            Task { @MainActor [weak self] in
+                onExpiration()
+                self?.endTask(localID)
+            }
+        }
+        if identifier != .invalid {
+            activeTasks[localID] = identifier
+        }
+        return localID
+    }
+
+    func endTask(_ identifier: Int) {
+        guard let bgTask = activeTasks.removeValue(forKey: identifier), bgTask != .invalid else {
+            return
+        }
+        UIApplication.shared.endBackgroundTask(bgTask)
+    }
+}
 
 @MainActor
 private enum VritingiOSBootstrap {
@@ -25,6 +54,8 @@ private enum VritingiOSBootstrap {
                 audioPlayer: audioPlayer,
                 permissionsChecker: permissions,
                 handoffCoordinator: handoffCoordinator,
+                backgroundStandby: audioCapture,
+                backgroundTaskExecutor: IOSBackgroundTaskExecutor(),
                 isAPIKeyConfigured: runtime.gemini.isConfigured,
                 autoDismissNanoseconds: 1_800_000_000
             )
@@ -82,10 +113,14 @@ struct VritingiOSApp: App {
                         model.reloadHistory()
                         model.publishHandoffSnapshot()
                     case .background:
-                        if model.sessionState.isRecording {
+                        if model.sessionState.isRecording,
+                           !model.isBackgroundMicReady,
+                           !model.isExtensionTriggeredSession {
                             Task {
                                 await model.cancelDictation()
                             }
+                        } else {
+                            model.publishHandoffSnapshot()
                         }
                     case .inactive:
                         break

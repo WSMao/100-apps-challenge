@@ -448,4 +448,130 @@ struct VritingiOSAppModelTests {
         #expect(fixture.model.historyEntries.count == 1)
         #expect(fixture.model.historyEntries[0].structuredOutput == "Structured mobile note")
     }
+
+    @Test("Stay-in-App remote keyboard commands run dictation in background, guard with background task, and keep standby ready")
+    func remoteKeyboardCommandsAndBackgroundStandby() async throws {
+        @MainActor
+        final class MockStandbyController: BackgroundAudioStandbyControlling {
+            var isBackgroundStandbyActive = false
+            var onBackgroundStandbyChanged: (@MainActor (Bool) -> Void)?
+            private(set) var enableCount = 0
+            private(set) var disableCount = 0
+
+            func enableBackgroundStandby() throws {
+                enableCount += 1
+                isBackgroundStandbyActive = true
+                onBackgroundStandbyChanged?(true)
+            }
+
+            func disableBackgroundStandby() {
+                disableCount += 1
+                isBackgroundStandbyActive = false
+                onBackgroundStandbyChanged?(false)
+            }
+        }
+
+        @MainActor
+        final class MockBackgroundTaskExecutor: BackgroundTaskExecuting {
+            private(set) var begunNames: [String] = []
+            private(set) var endedIDs: [Int] = []
+            private var nextID = 10
+
+            func beginTask(named name: String, onExpiration: @escaping @MainActor () -> Void) -> Int {
+                begunNames.append(name)
+                let id = nextID
+                nextID += 1
+                return id
+            }
+
+            func endTask(_ identifier: Int) {
+                endedIDs.append(identifier)
+            }
+        }
+
+        @MainActor
+        final class MockAppGroupStore: AppGroupHandoffStore {
+            var isAvailable = true
+            var snapshot = HandoffSnapshot.empty
+            var hostHeartbeatAt: Date?
+            var command: KeyboardCommand?
+
+            func loadSnapshot() -> HandoffSnapshot { snapshot }
+            func saveSnapshot(_ snapshot: HandoffSnapshot) throws { self.snapshot = snapshot.bounded() }
+            func consumePendingInsertion() -> PendingInsertionToken? {
+                let token = snapshot.pendingInsertion
+                snapshot.pendingInsertion = nil
+                return token
+            }
+            func enqueueKeyboardCommand(_ command: KeyboardCommand) throws { self.command = command }
+            func consumeKeyboardCommand() -> KeyboardCommand? {
+                let next = command
+                command = nil
+                return next
+            }
+            func recordHostHeartbeat(_ date: Date?) { hostHeartbeatAt = date }
+        }
+
+        @MainActor
+        final class StubNotifier: CrossProcessNotifying {
+            private(set) var postCount = 0
+            func postNotification() { postCount += 1 }
+            func startObserving(_ handler: @escaping @MainActor () -> Void) {}
+            func stopObserving() {}
+        }
+
+        let store = MockAppGroupStore()
+        let hostHandoff = HostHandoffCoordinator(
+            handoffStore: store,
+            notifier: StubNotifier(),
+            incomingNotifier: StubNotifier()
+        )
+        let standby = MockStandbyController()
+        let bgExecutor = MockBackgroundTaskExecutor()
+        let audioStore = MockIOSAudioFileStore()
+        let repository = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = MockIOSAudioCapture()
+        let generator = MockIOSGenerator()
+        generator.results = [.success("Dictated without leaving app")]
+        let clipboard = MockIOSClipboard()
+        let player = MockIOSAudioPlayer()
+        let permissions = MockIOSPermissionsChecker()
+        permissions.status.microphone = .granted
+
+        let model = try VritingiOSAppModel(
+            audioCapture: capture,
+            generator: generator,
+            repository: repository,
+            audioFileStore: audioStore,
+            clipboard: clipboard,
+            audioPlayer: player,
+            permissionsChecker: permissions,
+            handoffCoordinator: hostHandoff,
+            backgroundStandby: standby,
+            backgroundTaskExecutor: bgExecutor,
+            isAPIKeyConfigured: true,
+            autoDismissNanoseconds: 0
+        )
+
+        #expect(await model.enableBackgroundMicStandby() == true)
+        #expect(model.isBackgroundMicReady == true)
+        #expect(store.snapshot.isBackgroundMicReady == true)
+        #expect(store.hostHeartbeatAt != nil)
+
+        await model.handleKeyboardCommand(KeyboardCommand(kind: .startDictation, presetID: PromptPreset.builtInDefaultID))
+        #expect(model.sessionState.isRecording == true)
+        #expect(model.isExtensionTriggeredSession == true)
+
+        await model.handleKeyboardCommand(KeyboardCommand(kind: .stopDictation))
+        #expect(bgExecutor.begunNames == ["VritingBackgroundGemini"])
+        #expect(bgExecutor.endedIDs == [10])
+        #expect(store.snapshot.pendingInsertion?.structuredOutput == "Dictated without leaving app")
+        #expect(clipboard.writtenStrings == ["Dictated without leaving app"])
+        #expect(model.isBackgroundMicReady == true)
+
+        model.disableBackgroundMicStandby()
+        #expect(standby.disableCount == 1)
+        #expect(model.isBackgroundMicReady == false)
+        #expect(store.hostHeartbeatAt == nil)
+    }
 }

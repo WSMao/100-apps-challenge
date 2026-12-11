@@ -29,9 +29,10 @@
 ### iOS（Host App + Keyboard Extension）
 1. **權限與鍵盤啟用**：首次開啟 `VritingiOS` 時依引導授予麥克風權限，並至 iOS「設定 → 一般 → 鍵盤 → 鍵盤 → 新增鍵盤」加入 **Vriting**，同時開啟「允許完整取用（Allow Full Access）」以啟用 App Group Handoff 與鍵盤跳轉錄音。
 2. **Host App 內聽寫與管理**：透過底部四個分頁（`Dictate`、`History`、`Prompts`、`Settings`）直接啟動 Dictation HUD、搜尋/複製/播放與重試失敗的 History Entry、管理 Prompt Preset，並調整輸出語言、模型與剪貼簿同步選項。
-3. **透過 `VritingKeyboard` 在任意 App 輸入**：
+3. **透過 `VritingKeyboard` 在任意 App 輸入（Stay-in-App 模式）**：
    - 於任意輸入框切換至 Vriting 鍵盤，可直接在鍵盤頂部切換 Active Prompt 或點選最近 History Entry 立即插入。
-   - 點擊鍵盤主按鈕透過 `vriting://` Deep-Link 啟動 Host App 進行錄音與 AI 整理；完成後返回原 App，鍵盤即自動透過 Target Insertion 將待插入的 Structured Output 寫入游標位置（並提供地球鍵、空白、退格與換行等輔助按鍵）。
+   - 由於 iOS 禁止 Keyboard Extension 直接開啟麥克風，首次點擊鍵盤按鈕（空心麥克風圖示）會透過 `vriting://` Deep-Link 開啟一次 Host App 啟動背景音訊待命（`UIBackgroundModes: audio`），或在 Host App `Dictate` 分頁預先點選 **Activate Stay-in-App Keyboard Mic**。
+   - 待命啟動後回到原本的 App，鍵盤圖示即會變成實心麥克風（`Stay in App`）：之後只需點一次開始錄音、再點一次停止並整理，不需離開當前 App 就會自動透過 `textDocumentProxy` 插入並寫入剪貼簿。
 
 ---
 

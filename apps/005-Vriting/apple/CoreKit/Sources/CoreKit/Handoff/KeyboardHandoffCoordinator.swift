@@ -13,6 +13,8 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
     private let incomingNotifier: CrossProcessNotifying
     private let outgoingNotifier: CrossProcessNotifying
     private let hasFullAccessProvider: () -> Bool
+    private let nowProvider: () -> Date
+    private let heartbeatFreshnessSeconds: TimeInterval
     private var documentProxyProvider: (() -> TextDocumentInserting?)?
 
     public init(
@@ -20,6 +22,8 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
         urlOpener: URLOpening,
         notifier: CrossProcessNotifying? = nil,
         outgoingNotifier: CrossProcessNotifying? = nil,
+        heartbeatFreshnessSeconds: TimeInterval = 35,
+        nowProvider: @escaping () -> Date = Date.init,
         hasFullAccessProvider: @escaping () -> Bool
     ) {
         let resolvedStore = handoffStore ?? UserDefaultsAppGroupHandoffStore()
@@ -27,6 +31,8 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
         self.urlOpener = urlOpener
         self.incomingNotifier = notifier ?? DarwinNotificationCenter(notificationName: VritingAppGroup.hostToKeyboardNotificationName)
         self.outgoingNotifier = outgoingNotifier ?? notifier ?? DarwinNotificationCenter(notificationName: VritingAppGroup.keyboardToHostNotificationName)
+        self.heartbeatFreshnessSeconds = heartbeatFreshnessSeconds
+        self.nowProvider = nowProvider
         self.hasFullAccessProvider = hasFullAccessProvider
 
         let fullAccess = hasFullAccessProvider() && resolvedStore.isAvailable
@@ -39,6 +45,17 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
 
     public var showsFullAccessBanner: Bool {
         !hasFullAccess
+    }
+
+    public var isBackgroundMicReady: Bool {
+        guard hasFullAccess, handoffStore.isAvailable, snapshot.isBackgroundMicReady else {
+            return false
+        }
+        let heartbeat = handoffStore.hostHeartbeatAt ?? snapshot.hostHeartbeatAt
+        if let heartbeat {
+            return nowProvider().timeIntervalSince(heartbeat) <= heartbeatFreshnessSeconds
+        }
+        return true
     }
 
     public func refresh() {
@@ -99,14 +116,64 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
             return false
         }
 
-        let url = VritingDeepLink.dictateURL(presetID: snapshot.activePromptID, source: "keyboard")
-        let opened = urlOpener.open(url)
-        if !opened {
-            statusBannerMessage = "Unable to open Vriting Host App. Open Vriting directly or verify Full Access."
-        } else {
-            statusBannerMessage = nil
+        switch snapshot.sessionStatus {
+        case .recording:
+            return enqueueCommand(
+                KeyboardCommand(kind: .stopDictation, createdAt: nowProvider()),
+                banner: "Structuring Output..."
+            )
+
+        case .processing:
+            return false
+
+        case .idle, .completed, .failed:
+            if isBackgroundMicReady {
+                return enqueueCommand(
+                    KeyboardCommand(
+                        kind: .startDictation,
+                        presetID: snapshot.activePromptID,
+                        createdAt: nowProvider()
+                    ),
+                    banner: "Starting Dictation..."
+                )
+            }
+
+            let url = VritingDeepLink.dictateURL(presetID: snapshot.activePromptID, source: "keyboard")
+            let opened = urlOpener.open(url)
+            if !opened {
+                statusBannerMessage = "Unable to open Vriting Host App. Open Vriting directly to activate background mic."
+            } else {
+                statusBannerMessage = nil
+            }
+            return opened
         }
-        return opened
+    }
+
+    @discardableResult
+    public func toggleOrStartDictation() -> Bool {
+        triggerDictation()
+    }
+
+    @discardableResult
+    public func cancelRemoteDictation() -> Bool {
+        refresh()
+        guard hasFullAccess else { return false }
+        return enqueueCommand(
+            KeyboardCommand(kind: .cancelDictation, createdAt: nowProvider()),
+            banner: "Cancelling..."
+        )
+    }
+
+    private func enqueueCommand(_ command: KeyboardCommand, banner: String) -> Bool {
+        do {
+            try handoffStore.enqueueKeyboardCommand(command)
+            outgoingNotifier.postNotification()
+            statusBannerMessage = banner
+            return true
+        } catch {
+            statusBannerMessage = error.localizedDescription
+            return false
+        }
     }
 
     public func selectActivePrompt(id: UUID) {

@@ -14,6 +14,8 @@ struct DictationHomeView: View {
 
                     heroDictationCard
 
+                    backgroundStandbyCard
+
                     if model.permissions.needsAttention {
                         PermissionsOnboardingView(model: model)
                     }
@@ -96,6 +98,45 @@ struct DictationHomeView: View {
         }
         .padding(20)
         .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 20))
+    }
+
+    private var backgroundStandbyCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label(
+                    model.isBackgroundMicReady ? "Stay-in-App Keyboard Mic Active" : "Stay-in-App Keyboard Mic",
+                    systemImage: model.isBackgroundMicReady ? "waveform.badge.mic" : "keyboard.badge.ellipsis"
+                )
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(model.isBackgroundMicReady ? .green : .primary)
+
+                Spacer()
+
+                Button {
+                    if model.isBackgroundMicReady {
+                        model.disableBackgroundMicStandby()
+                    } else {
+                        Task { _ = await model.enableBackgroundMicStandby() }
+                    }
+                } label: {
+                    Text(model.isBackgroundMicReady ? "Turn Off" : "Activate")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(model.isBackgroundMicReady ? .secondary : .accentColor)
+                .controlSize(.small)
+            }
+
+            Text(
+                model.isBackgroundMicReady
+                    ? "Vriting is ready in the background. Tap Dictate on Vriting Keyboard in any app without switching apps (auto-sleeps after 10 min idle)."
+                    : "Activate once to keep the mic ready in the background so Vriting Keyboard can start, stop, and insert text without leaving your active app."
+            )
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 16))
     }
 
     private func latestOutputCard(entry: HistoryEntry, output: String) -> some View {

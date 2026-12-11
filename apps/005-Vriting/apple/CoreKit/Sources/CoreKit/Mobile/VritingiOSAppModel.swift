@@ -18,6 +18,7 @@ public final class VritingiOSAppModel: ObservableObject {
     @Published public private(set) var permissions: IOSPermissionsSnapshot = IOSPermissionsSnapshot()
     @Published public private(set) var isExtensionTriggeredSession: Bool = false
     @Published public private(set) var returnToAppOutput: String?
+    @Published public private(set) var isBackgroundMicReady: Bool = false
     @Published public var lastErrorMessage: String?
 
     public let isAPIKeyConfigured: Bool
@@ -30,7 +31,13 @@ public final class VritingiOSAppModel: ObservableObject {
     private let audioPlayer: AudioPlaying
     private let permissionsChecker: IOSPermissionsChecking
     private let handoffCoordinator: HostHandoffCoordinator?
+    private let backgroundStandby: BackgroundAudioStandbyControlling?
+    private let backgroundTaskExecutor: BackgroundTaskExecuting
+    private let heartbeatIntervalNanoseconds: UInt64
+    private let standbyIdleTimeoutNanoseconds: UInt64
     private var copiedBadgeTask: Task<Void, Never>?
+    private var heartbeatTask: Task<Void, Never>?
+    private var standbyIdleTask: Task<Void, Never>?
     private var smoothedAudioLevel: Float = 0
     private var lastPublishedPresentationKey: String = ""
     private var pendingCompletionSync = false
@@ -44,6 +51,10 @@ public final class VritingiOSAppModel: ObservableObject {
         audioPlayer: AudioPlaying,
         permissionsChecker: IOSPermissionsChecking,
         handoffCoordinator: HostHandoffCoordinator? = nil,
+        backgroundStandby: BackgroundAudioStandbyControlling? = nil,
+        backgroundTaskExecutor: BackgroundTaskExecuting? = nil,
+        heartbeatIntervalNanoseconds: UInt64 = 10_000_000_000,
+        standbyIdleTimeoutNanoseconds: UInt64 = 600_000_000_000,
         isAPIKeyConfigured: Bool,
         autoDismissNanoseconds: UInt64 = 1_600_000_000
     ) throws {
@@ -52,6 +63,11 @@ public final class VritingiOSAppModel: ObservableObject {
         self.audioPlayer = audioPlayer
         self.permissionsChecker = permissionsChecker
         self.handoffCoordinator = handoffCoordinator
+        let resolvedStandby = backgroundStandby ?? (audioCapture as? BackgroundAudioStandbyControlling)
+        self.backgroundStandby = resolvedStandby
+        self.backgroundTaskExecutor = backgroundTaskExecutor ?? NoOpBackgroundTaskExecutor()
+        self.heartbeatIntervalNanoseconds = heartbeatIntervalNanoseconds
+        self.standbyIdleTimeoutNanoseconds = standbyIdleTimeoutNanoseconds
         self.isAPIKeyConfigured = isAPIKeyConfigured
 
         var mirrorPreferenceProvider: () -> Bool = { true }
@@ -84,11 +100,14 @@ public final class VritingiOSAppModel: ObservableObject {
             if fromExtension {
                 self.pendingCompletionSync = true
                 self.returnToAppOutput = output
+                let heartbeat: Date? = self.isBackgroundMicReady ? Date() : nil
                 self.handoffCoordinator?.queuePendingInsertion(
                     structuredOutput: output,
                     activePrompt: self.activePrompt,
                     prompts: self.promptPresets,
-                    historyEntries: self.historyEntries
+                    historyEntries: self.historyEntries,
+                    isBackgroundMicReady: self.isBackgroundMicReady,
+                    hostHeartbeatAt: heartbeat
                 )
             }
             return fromExtension
@@ -116,10 +135,26 @@ public final class VritingiOSAppModel: ObservableObject {
         syncActivePromptFromExtensionIfNeeded()
         publishHandoffSnapshot()
 
-        handoffCoordinator?.startObservingExtensionChanges { [weak self] in
-            self?.syncActivePromptFromExtensionIfNeeded()
-            self?.clearReturnPromptIfConsumed()
+        resolvedStandby?.onBackgroundStandbyChanged = { [weak self] active in
+            self?.handleStandbyStateChanged(active)
         }
+
+        handoffCoordinator?.startObservingExtensionChanges { [weak self] in
+            guard let self else { return }
+            self.syncActivePromptFromExtensionIfNeeded()
+            if let command = self.handoffCoordinator?.consumeKeyboardCommand() {
+                Task { @MainActor [weak self] in
+                    await self?.handleKeyboardCommand(command)
+                }
+            }
+            self.clearReturnPromptIfConsumed()
+        }
+    }
+
+    deinit {
+        copiedBadgeTask?.cancel()
+        heartbeatTask?.cancel()
+        standbyIdleTask?.cancel()
     }
 
     public var activePrompt: PromptPreset {
@@ -374,16 +409,86 @@ public final class VritingiOSAppModel: ObservableObject {
             resolvedPresetID = nil
         }
 
+        if !isBackgroundMicReady {
+            _ = await enableBackgroundMicStandby()
+        }
+
         await startDictation(presetID: resolvedPresetID, fromKeyboardExtension: true)
         return true
     }
 
+    @discardableResult
+    public func enableBackgroundMicStandby() async -> Bool {
+        refreshPermissions()
+        if permissions.microphone == .notDetermined {
+            await requestMicrophonePermission()
+        }
+        guard permissions.microphone == .granted else {
+            lastErrorMessage = "Microphone access is required to keep Stay-in-App Keyboard Mic ready."
+            return false
+        }
+        guard let backgroundStandby else {
+            return false
+        }
+
+        do {
+            try backgroundStandby.enableBackgroundStandby()
+            isBackgroundMicReady = true
+            startHeartbeatLoop()
+            resetStandbyIdleTimerIfNeeded()
+            publishHandoffSnapshot()
+            onSnapshotNeedsPublish?()
+            return true
+        } catch {
+            lastErrorMessage = error.localizedDescription
+            isBackgroundMicReady = false
+            return false
+        }
+    }
+
+    public func disableBackgroundMicStandby() {
+        heartbeatTask?.cancel()
+        heartbeatTask = nil
+        standbyIdleTask?.cancel()
+        standbyIdleTask = nil
+        backgroundStandby?.disableBackgroundStandby()
+        isBackgroundMicReady = false
+        handoffCoordinator?.recordHostHeartbeat(nil)
+        publishHandoffSnapshot()
+        onSnapshotNeedsPublish?()
+    }
+
+    public func handleKeyboardCommand(_ command: KeyboardCommand) async {
+        resetStandbyIdleTimerIfNeeded()
+        switch command.kind {
+        case .startDictation:
+            let resolvedPresetID = command.presetID.flatMap { targetID in
+                promptPresets.contains(where: { $0.id == targetID }) ? targetID : nil
+            }
+            await startDictation(presetID: resolvedPresetID, fromKeyboardExtension: true)
+
+        case .stopDictation:
+            let bgTask = backgroundTaskExecutor.beginTask(named: "VritingBackgroundGemini") {}
+            await stopDictation()
+            backgroundTaskExecutor.endTask(bgTask)
+
+        case .cancelDictation:
+            await cancelDictation()
+        }
+    }
+
     public func publishHandoffSnapshot() {
+        let heartbeat: Date? = isBackgroundMicReady ? Date() : nil
+        if isBackgroundMicReady {
+            handoffCoordinator?.recordHostHeartbeat(heartbeat)
+        }
         handoffCoordinator?.publishSnapshot(
             sessionState: sessionState,
             activePrompt: activePrompt,
             prompts: promptPresets,
-            historyEntries: historyEntries
+            historyEntries: historyEntries,
+            isBackgroundMicReady: isBackgroundMicReady,
+            hostHeartbeatAt: heartbeat
         )
     }
 
@@ -468,6 +573,7 @@ public final class VritingiOSAppModel: ObservableObject {
         case .failed, .completed, .noSpeechDetected:
             pendingCompletionSync = false
             isHUDPresented = true
+            resetStandbyIdleTimerIfNeeded()
         case .idle:
             pendingCompletionSync = false
             smoothedAudioLevel = 0
@@ -480,6 +586,54 @@ public final class VritingiOSAppModel: ObservableObject {
             lastPublishedPresentationKey = newState.presentationKey
             publishHandoffSnapshot()
             onSnapshotNeedsPublish?()
+        }
+    }
+
+    private func handleStandbyStateChanged(_ active: Bool) {
+        guard isBackgroundMicReady != active else { return }
+        isBackgroundMicReady = active
+        if active {
+            startHeartbeatLoop()
+            resetStandbyIdleTimerIfNeeded()
+        } else {
+            heartbeatTask?.cancel()
+            heartbeatTask = nil
+            standbyIdleTask?.cancel()
+            standbyIdleTask = nil
+            handoffCoordinator?.recordHostHeartbeat(nil)
+        }
+        publishHandoffSnapshot()
+        onSnapshotNeedsPublish?()
+    }
+
+    private func startHeartbeatLoop() {
+        heartbeatTask?.cancel()
+        let interval = heartbeatIntervalNanoseconds
+        guard interval > 0 else { return }
+        heartbeatTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: interval)
+                guard !Task.isCancelled, let self, self.isBackgroundMicReady else { break }
+                self.handoffCoordinator?.recordHostHeartbeat(Date())
+            }
+        }
+    }
+
+    private func resetStandbyIdleTimerIfNeeded() {
+        standbyIdleTask?.cancel()
+        guard isBackgroundMicReady, standbyIdleTimeoutNanoseconds > 0 else {
+            standbyIdleTask = nil
+            return
+        }
+        let timeout = standbyIdleTimeoutNanoseconds
+        standbyIdleTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: timeout)
+            guard !Task.isCancelled, let self, self.isBackgroundMicReady else { return }
+            guard !self.sessionState.isRecording && !self.sessionState.isProcessing else {
+                self.resetStandbyIdleTimerIfNeeded()
+                return
+            }
+            self.disableBackgroundMicStandby()
         }
     }
 }

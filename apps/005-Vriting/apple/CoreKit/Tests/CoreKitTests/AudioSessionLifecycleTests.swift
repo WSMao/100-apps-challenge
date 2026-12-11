@@ -429,4 +429,58 @@ struct AudioSessionLifecycleTests {
         #expect(interruptionCount == 1)
     }
     #endif
+
+    @Test("AVAudioEngineCaptureService background standby keeps engine/session alive across captures and tears down on interruption")
+    func backgroundStandbyLifecycleAndInterruption() async throws {
+        let session = MockAudioSessionConfigurator()
+        let center = NotificationCenter()
+        let notificationName = Notification.Name("TestStandbyInterruption")
+        var handles: [StubCaptureEngineHandle] = []
+
+        let capture = AVAudioEngineCaptureService(
+            audioSession: session,
+            notificationCenter: center,
+            interruptionNotificationName: notificationName,
+            isInterruptionBegan: { ($0.userInfo?["type"] as? String) == "began" },
+            engineStarter: { _, _, _ in
+                let handle = StubCaptureEngineHandle()
+                handles.append(handle)
+                return handle
+            }
+        )
+
+        var standbyStates: [Bool] = []
+        capture.onBackgroundStandbyChanged = { active in
+            standbyStates.append(active)
+        }
+
+        try capture.enableBackgroundStandby()
+        #expect(capture.isBackgroundStandbyActive == true)
+        #expect(standbyStates == [true])
+        #expect(handles.count == 1)
+        #expect(session.events == [.activateForRecording])
+
+        // Start + cancel in standby must keep underlying engine & audio session alive
+        try capture.startCapture { _ in }
+        await capture.cancelCapture()
+        #expect(handles.count == 1)
+        #expect(handles[0].stopCount == 0)
+        #expect(session.events == [.activateForRecording])
+        #expect(capture.isBackgroundStandbyActive == true)
+
+        // Start + stop empty capture throws noSpeechDetected/emptyAudio while keeping standby active
+        try capture.startCapture { _ in }
+        await #expect(throws: AudioCaptureError.emptyAudio) {
+            _ = try await capture.stopCapture()
+        }
+        #expect(handles[0].stopCount == 0)
+        #expect(capture.isBackgroundStandbyActive == true)
+
+        // Interruption tears down standby engine & deactivates audio session cleanly
+        center.post(name: notificationName, object: nil, userInfo: ["type": "began"])
+        #expect(handles[0].stopCount == 1)
+        #expect(capture.isBackgroundStandbyActive == false)
+        #expect(standbyStates == [true, false])
+        #expect(session.events == [.activateForRecording, .deactivateAfterRecording])
+    }
 }

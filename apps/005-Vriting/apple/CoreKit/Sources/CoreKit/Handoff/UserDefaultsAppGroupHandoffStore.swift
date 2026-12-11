@@ -4,6 +4,8 @@ import Foundation
 public final class UserDefaultsAppGroupHandoffStore: AppGroupHandoffStore {
     public static let snapshotStorageKey = "vriting.handoff.snapshot.v1"
     public static let keyboardFullAccessHeartbeatKey = "vriting.handoff.keyboardFullAccessAt.v1"
+    public static let keyboardCommandStorageKey = "vriting.handoff.keyboardCommand.v1"
+    public static let hostHeartbeatStorageKey = "vriting.handoff.hostHeartbeatAt.v1"
 
     private let userDefaults: UserDefaults?
     private let encoder = JSONEncoder()
@@ -61,5 +63,44 @@ public final class UserDefaultsAppGroupHandoffStore: AppGroupHandoffStore {
         snapshot.updatedAt = Date()
         try? saveSnapshot(snapshot)
         return token
+    }
+
+    public var hostHeartbeatAt: Date? {
+        guard let userDefaults,
+              let interval = userDefaults.object(forKey: Self.hostHeartbeatStorageKey) as? TimeInterval
+        else {
+            return nil
+        }
+        return Date(timeIntervalSince1970: interval)
+    }
+
+    public func recordHostHeartbeat(_ date: Date?) {
+        guard let userDefaults else { return }
+        if let date {
+            userDefaults.set(date.timeIntervalSince1970, forKey: Self.hostHeartbeatStorageKey)
+        } else {
+            userDefaults.removeObject(forKey: Self.hostHeartbeatStorageKey)
+        }
+    }
+
+    public func enqueueKeyboardCommand(_ command: KeyboardCommand) throws {
+        guard let userDefaults else {
+            throw HandoffStoreError.appGroupUnavailable
+        }
+        guard let data = try? encoder.encode(command) else {
+            throw HandoffStoreError.encodingFailed
+        }
+        userDefaults.set(data, forKey: Self.keyboardCommandStorageKey)
+    }
+
+    public func consumeKeyboardCommand() -> KeyboardCommand? {
+        guard let userDefaults,
+              let data = userDefaults.data(forKey: Self.keyboardCommandStorageKey),
+              let command = try? decoder.decode(KeyboardCommand.self, from: data)
+        else {
+            return nil
+        }
+        userDefaults.removeObject(forKey: Self.keyboardCommandStorageKey)
+        return command
     }
 }

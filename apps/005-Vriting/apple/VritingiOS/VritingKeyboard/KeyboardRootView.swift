@@ -6,6 +6,7 @@ struct KeyboardRootView: View {
     @ObservedObject var appearance: KeyboardAppearanceModel
 
     let onNextKeyboard: () -> Void
+    let onCancelDictation: () -> Void
     let onInsertHistory: (HandoffHistorySummary) -> Void
     let onSpace: () -> Void
     let onBackspace: () -> Void
@@ -142,45 +143,117 @@ struct KeyboardRootView: View {
     }
 
     private var dictatePrimaryButton: some View {
-        Button {
-            _ = coordinator.triggerDictation()
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: "mic.fill")
-                    .font(.title3.weight(.semibold))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(dictateButtonTitle)
-                        .font(.subheadline.weight(.semibold))
-                    Text(coordinator.snapshot.activePromptName)
-                        .font(.caption2)
-                        .opacity(0.88)
-                        .lineLimit(1)
+        HStack(spacing: 8) {
+            Button {
+                _ = coordinator.triggerDictation()
+            } label: {
+                HStack(spacing: 10) {
+                    if coordinator.snapshot.sessionStatus == .processing {
+                        ProgressView()
+                            .tint(.white)
+                    } else {
+                        Image(systemName: dictateButtonIcon)
+                            .font(.title3.weight(.semibold))
+                    }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(dictateButtonTitle)
+                            .font(.subheadline.weight(.semibold))
+                        Text(dictateButtonSubtitle)
+                            .font(.caption2)
+                            .opacity(0.88)
+                            .lineLimit(1)
+                    }
+                    Spacer()
+                    Image(systemName: dictateTrailingIcon)
+                        .font(.subheadline)
                 }
-                Spacer()
-                Image(systemName: "arrow.up.forward.app")
-                    .font(.subheadline)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(
+                    dictateButtonColor,
+                    in: RoundedRectangle(cornerRadius: 14)
+                )
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-            .frame(maxWidth: .infinity)
-            .background(
-                coordinator.showsFullAccessBanner ? Color.gray : Color.accentColor,
-                in: RoundedRectangle(cornerRadius: 14)
-            )
+            .buttonStyle(.plain)
+            .disabled(coordinator.snapshot.sessionStatus == .processing)
+            .accessibilityLabel("Start Vriting Dictation Session")
+
+            if coordinator.snapshot.sessionStatus == .recording {
+                Button(action: onCancelDictation) {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 52)
+                        .background(Color.secondary.opacity(0.65), in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Cancel Dictation")
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Start Vriting Dictation Session")
+    }
+
+    private var dictateButtonIcon: String {
+        switch coordinator.snapshot.sessionStatus {
+        case .recording:
+            return "stop.circle.fill"
+        case .processing:
+            return "sparkles"
+        case .idle, .completed, .failed:
+            return coordinator.isBackgroundMicReady ? "mic.fill" : "mic"
+        }
+    }
+
+    private var dictateTrailingIcon: String {
+        switch coordinator.snapshot.sessionStatus {
+        case .recording:
+            return "checkmark.circle"
+        case .processing:
+            return "ellipsis"
+        case .idle, .completed, .failed:
+            return coordinator.isBackgroundMicReady ? "bolt.fill" : "arrow.up.forward.app"
+        }
+    }
+
+    private var dictateButtonColor: Color {
+        if coordinator.showsFullAccessBanner {
+            return .gray
+        }
+        switch coordinator.snapshot.sessionStatus {
+        case .recording:
+            return .red
+        case .processing:
+            return Color.accentColor.opacity(0.7)
+        case .idle, .completed, .failed:
+            return Color.accentColor
+        }
     }
 
     private var dictateButtonTitle: String {
         switch coordinator.snapshot.sessionStatus {
         case .recording:
-            return "Dictation Recording..."
+            return "Listening — Tap to Stop & Insert"
         case .processing:
-            return "Structuring Output..."
+            return "Processing..."
         case .idle, .completed, .failed:
-            return "Tap to Dictate with Vriting"
+            return coordinator.isBackgroundMicReady
+                ? "Tap to Dictate"
+                : "Tap to Activate Vriting Mic"
+        }
+    }
+
+    private var dictateButtonSubtitle: String {
+        let prompt = coordinator.snapshot.activePromptName
+        switch coordinator.snapshot.sessionStatus {
+        case .recording:
+            return "\(prompt) · Recording in background"
+        case .processing:
+            return "\(prompt) · Formatting Structured Output"
+        case .idle, .completed, .failed:
+            return coordinator.isBackgroundMicReady
+                ? "\(prompt) · Stay in App"
+                : "\(prompt) · Opens Vriting once"
         }
     }
 

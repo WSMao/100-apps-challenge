@@ -278,4 +278,101 @@ struct KeyboardHandoffCoordinatorTests {
         #expect(proxy.insertedTexts == ["Hello iOS"])
         #expect(outgoing.postCount == 1)
     }
+
+    @Test("Stay-in-App warm mic enqueues start/stop/cancel commands without app switch and falls back on stale heartbeat")
+    func stayInAppRemoteCommandsAndHeartbeatFreshness() throws {
+        let suiteName = "com.wsmao.vriting.kb.stayinapp.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UserDefaultsAppGroupHandoffStore(userDefaults: defaults)
+        let opener = MockURLOpener()
+        let incoming = MockKeyboardNotifier()
+        let outgoing = MockKeyboardNotifier()
+        var currentDate = Date(timeIntervalSince1970: 1_000_000)
+
+        let customPromptID = UUID()
+        store.recordHostHeartbeat(currentDate)
+        try store.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .idle,
+                activePromptID: customPromptID,
+                activePromptName: "Slack",
+                availablePrompts: [HandoffPromptSummary(id: customPromptID, name: "Slack")],
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: currentDate,
+                updatedAt: currentDate
+            )
+        )
+
+        let coordinator = KeyboardHandoffCoordinator(
+            handoffStore: store,
+            urlOpener: opener,
+            notifier: incoming,
+            outgoingNotifier: outgoing,
+            heartbeatFreshnessSeconds: 35,
+            nowProvider: { currentDate },
+            hasFullAccessProvider: { true }
+        )
+
+        #expect(coordinator.isBackgroundMicReady == true)
+
+        // First tap starts dictation via App Group command without opening Host App
+        #expect(coordinator.triggerDictation() == true)
+        #expect(opener.openedURLs.isEmpty)
+        #expect(outgoing.postCount == 1)
+        let startCmd = store.consumeKeyboardCommand()
+        #expect(startCmd?.kind == .startDictation)
+        #expect(startCmd?.presetID == customPromptID)
+
+        // Host transitions snapshot to .recording; second tap enqueues .stopDictation without opening Host App
+        try store.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .recording,
+                activePromptID: customPromptID,
+                activePromptName: "Slack",
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: currentDate,
+                updatedAt: currentDate
+            )
+        )
+        #expect(coordinator.triggerDictation() == true)
+        #expect(opener.openedURLs.isEmpty)
+        #expect(outgoing.postCount == 2)
+        #expect(store.consumeKeyboardCommand()?.kind == .stopDictation)
+
+        // Remote cancel works cleanly
+        #expect(coordinator.cancelRemoteDictation() == true)
+        #expect(store.consumeKeyboardCommand()?.kind == .cancelDictation)
+
+        // Host completes in background -> Darwin notification auto-inserts once into active text field
+        let proxy = MockTextDocumentProxy()
+        coordinator.startObserving(documentProxyProvider: { proxy })
+        try store.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .completed,
+                activePromptID: customPromptID,
+                activePromptName: "Slack",
+                pendingInsertion: PendingInsertionToken(
+                    structuredOutput: "Structured in background!",
+                    promptPresetName: "Slack"
+                ),
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: currentDate,
+                updatedAt: currentDate
+            )
+        )
+        incoming.fire()
+        #expect(proxy.insertedTexts == ["Structured in background!"])
+        incoming.fire()
+        #expect(proxy.insertedTexts == ["Structured in background!"])
+
+        // Stale heartbeat (>35s) marks background mic unready and falls back to URL deep-link once
+        currentDate = currentDate.addingTimeInterval(40)
+        coordinator.refresh()
+        #expect(coordinator.isBackgroundMicReady == false)
+        #expect(coordinator.triggerDictation() == true)
+        #expect(opener.openedURLs.count == 1)
+        #expect(VritingDeepLink.parse(opener.openedURLs[0]) == .dictate(presetID: customPromptID, source: "keyboard"))
+    }
 }

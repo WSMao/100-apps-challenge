@@ -26,6 +26,40 @@ private final class SampleBufferAccumulator: @unchecked Sendable {
     }
 }
 
+private final class CaptureGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var isCapturing = false
+    private var levelHandler: (@Sendable (Float) -> Void)?
+
+    var active: Bool {
+        lock.lock()
+        let value = isCapturing
+        lock.unlock()
+        return value
+    }
+
+    func beginCapture(onLevelUpdate: @escaping @Sendable (Float) -> Void) {
+        lock.lock()
+        isCapturing = true
+        levelHandler = onLevelUpdate
+        lock.unlock()
+    }
+
+    func endCapture() {
+        lock.lock()
+        isCapturing = false
+        levelHandler = nil
+        lock.unlock()
+    }
+
+    func currentLevelHandlerIfCapturing() -> (@Sendable (Float) -> Void)? {
+        lock.lock()
+        let handler = isCapturing ? levelHandler : nil
+        lock.unlock()
+        return handler
+    }
+}
+
 @MainActor
 protocol AudioCaptureEngineHandle: AnyObject {
     func stopAndRemoveTap()
@@ -66,7 +100,7 @@ private final class InterruptionObserverToken: @unchecked Sendable {
 }
 
 @MainActor
-public final class AVAudioEngineCaptureService: AudioCapturing {
+public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioStandbyControlling {
     private let targetSampleRate: Double = 16_000
     private let audioSession: AudioSessionConfiguring
     private let notificationCenter: NotificationCenter
@@ -78,9 +112,12 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
     private var interruptionObserver: InterruptionObserverToken?
     private var captureGeneration: UInt64 = 0
     private let accumulator = SampleBufferAccumulator()
+    private let captureGate = CaptureGate()
     private var startedAt: Date?
     private var wasInterrupted = false
 
+    public private(set) var isBackgroundStandbyActive = false
+    public var onBackgroundStandbyChanged: (@MainActor (Bool) -> Void)?
     public var onInterruption: (@MainActor () -> Void)?
 
     public init(
@@ -108,34 +145,65 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
         self.engineStarter = engineStarter
     }
 
+    public func enableBackgroundStandby() throws {
+        if isBackgroundStandbyActive, activeEngine != nil {
+            return
+        }
+        if activeEngine == nil {
+            try startUnderlyingEngine()
+        }
+        isBackgroundStandbyActive = true
+        onBackgroundStandbyChanged?(true)
+    }
+
+    public func disableBackgroundStandby() {
+        let wasCapturing = captureGate.active
+        let hadStandby = isBackgroundStandbyActive
+        captureGate.endCapture()
+        startedAt = nil
+        accumulator.reset()
+        isBackgroundStandbyActive = false
+        if !wasCapturing {
+            wasInterrupted = false
+        }
+        tearDownUnderlyingEngineIfNeeded()
+        if hadStandby {
+            onBackgroundStandbyChanged?(false)
+        }
+    }
+
     public func startCapture(onLevelUpdate: @escaping @Sendable (Float) -> Void) throws {
+        guard !captureGate.active else {
+            throw AudioCaptureError.alreadyRecording
+        }
+
+        if isBackgroundStandbyActive, activeEngine != nil {
+            wasInterrupted = false
+            accumulator.reset()
+            startedAt = Date()
+            captureGate.beginCapture(onLevelUpdate: onLevelUpdate)
+            return
+        }
+
         guard activeEngine == nil else {
             throw AudioCaptureError.alreadyRecording
         }
 
         wasInterrupted = false
-        try audioSession.activateForRecording()
         accumulator.reset()
-
-        let accumulator = self.accumulator
-        let startedEngine: AudioCaptureEngineHandle
+        startedAt = Date()
+        captureGate.beginCapture(onLevelUpdate: onLevelUpdate)
         do {
-            startedEngine = try engineStarter(targetSampleRate, onLevelUpdate) { samples in
-                accumulator.append(samples)
-            }
+            try startUnderlyingEngine()
         } catch {
-            audioSession.deactivateAfterRecording()
+            captureGate.endCapture()
+            startedAt = nil
             throw error
         }
-
-        self.activeEngine = startedEngine
-        self.startedAt = Date()
-        captureGeneration &+= 1
-        registerInterruptionObserverIfNeeded(forGeneration: captureGeneration)
     }
 
     public func stopCapture() async throws -> CapturedAudio {
-        guard let audioEngine = activeEngine else {
+        guard captureGate.active, activeEngine != nil else {
             if wasInterrupted {
                 wasInterrupted = false
                 throw AudioCaptureError.interrupted
@@ -143,11 +211,10 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
             throw AudioCaptureError.notRecording
         }
 
-        captureGeneration &+= 1
-        interruptionObserver = nil
-        audioEngine.stopAndRemoveTap()
-        activeEngine = nil
-        audioSession.deactivateAfterRecording()
+        captureGate.endCapture()
+        if !isBackgroundStandbyActive {
+            tearDownUnderlyingEngineIfNeeded()
+        }
 
         let duration = startedAt.map { Date().timeIntervalSince($0) } ?? 0
         startedAt = nil
@@ -165,16 +232,49 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
     }
 
     public func cancelCapture() async {
+        captureGate.endCapture()
+        wasInterrupted = false
+        startedAt = nil
+        accumulator.reset()
+        if !isBackgroundStandbyActive {
+            tearDownUnderlyingEngineIfNeeded()
+        }
+    }
+
+    private func startUnderlyingEngine() throws {
+        try audioSession.activateForRecording()
+        let gate = self.captureGate
+        let accumulator = self.accumulator
+        let startedEngine: AudioCaptureEngineHandle
+        do {
+            startedEngine = try engineStarter(
+                targetSampleRate,
+                { level in
+                    gate.currentLevelHandlerIfCapturing()?(level)
+                },
+                { samples in
+                    guard gate.active else { return }
+                    accumulator.append(samples)
+                }
+            )
+        } catch {
+            audioSession.deactivateAfterRecording()
+            throw error
+        }
+
+        self.activeEngine = startedEngine
+        captureGeneration &+= 1
+        registerInterruptionObserverIfNeeded(forGeneration: captureGeneration)
+    }
+
+    private func tearDownUnderlyingEngineIfNeeded() {
         captureGeneration &+= 1
         interruptionObserver = nil
-        wasInterrupted = false
         if let audioEngine = activeEngine {
             audioEngine.stopAndRemoveTap()
             activeEngine = nil
             audioSession.deactivateAfterRecording()
         }
-        startedAt = nil
-        accumulator.reset()
     }
 
     // MARK: - Interruption Handling
@@ -199,15 +299,26 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
 
     private func handleInterruptionBegan(expectedGeneration: UInt64) {
         guard captureGeneration == expectedGeneration, let audioEngine = activeEngine else { return }
+        let wasCapturing = captureGate.active
+        let hadStandby = isBackgroundStandbyActive
+
         captureGeneration &+= 1
         interruptionObserver = nil
+        captureGate.endCapture()
         audioEngine.stopAndRemoveTap()
         activeEngine = nil
         startedAt = nil
         accumulator.reset()
-        wasInterrupted = true
+        isBackgroundStandbyActive = false
+        wasInterrupted = wasCapturing
         audioSession.deactivateAfterRecording()
-        onInterruption?()
+
+        if hadStandby {
+            onBackgroundStandbyChanged?(false)
+        }
+        if wasCapturing {
+            onInterruption?()
+        }
     }
 
     // MARK: - Platform Defaults

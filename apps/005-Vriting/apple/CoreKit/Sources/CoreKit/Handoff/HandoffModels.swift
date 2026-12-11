@@ -63,6 +63,31 @@ public struct HandoffHistorySummary: Identifiable, Codable, Equatable, Hashable,
     }
 }
 
+public enum KeyboardCommandKind: String, Codable, Equatable, Sendable {
+    case startDictation
+    case stopDictation
+    case cancelDictation
+}
+
+public struct KeyboardCommand: Identifiable, Codable, Equatable, Sendable {
+    public let id: UUID
+    public let kind: KeyboardCommandKind
+    public let presetID: UUID?
+    public let createdAt: Date
+
+    public init(
+        id: UUID = UUID(),
+        kind: KeyboardCommandKind,
+        presetID: UUID? = nil,
+        createdAt: Date = Date()
+    ) {
+        self.id = id
+        self.kind = kind
+        self.presetID = presetID
+        self.createdAt = createdAt
+    }
+}
+
 public struct PendingInsertionToken: Codable, Equatable, Sendable {
     public let id: UUID
     public let structuredOutput: String
@@ -96,6 +121,8 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
     public var pendingInsertion: PendingInsertionToken?
     public var recentHistory: [HandoffHistorySummary]
     public var lastErrorMessage: String?
+    public var isBackgroundMicReady: Bool
+    public var hostHeartbeatAt: Date?
     public var updatedAt: Date
 
     public init(
@@ -106,6 +133,8 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
         pendingInsertion: PendingInsertionToken? = nil,
         recentHistory: [HandoffHistorySummary] = [],
         lastErrorMessage: String? = nil,
+        isBackgroundMicReady: Bool = false,
+        hostHeartbeatAt: Date? = nil,
         updatedAt: Date = Date()
     ) {
         self.sessionStatus = sessionStatus
@@ -115,7 +144,36 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
         self.pendingInsertion = pendingInsertion
         self.recentHistory = recentHistory
         self.lastErrorMessage = lastErrorMessage
+        self.isBackgroundMicReady = isBackgroundMicReady
+        self.hostHeartbeatAt = hostHeartbeatAt
         self.updatedAt = updatedAt
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case sessionStatus
+        case activePromptID
+        case activePromptName
+        case availablePrompts
+        case pendingInsertion
+        case recentHistory
+        case lastErrorMessage
+        case isBackgroundMicReady
+        case hostHeartbeatAt
+        case updatedAt
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.sessionStatus = try container.decodeIfPresent(HandoffSessionStatus.self, forKey: .sessionStatus) ?? .idle
+        self.activePromptID = try container.decodeIfPresent(UUID.self, forKey: .activePromptID) ?? PromptPreset.builtInDefaultID
+        self.activePromptName = try container.decodeIfPresent(String.self, forKey: .activePromptName) ?? PromptPreset.builtInDefault.name
+        self.availablePrompts = try container.decodeIfPresent([HandoffPromptSummary].self, forKey: .availablePrompts) ?? [HandoffPromptSummary(preset: .builtInDefault)]
+        self.pendingInsertion = try container.decodeIfPresent(PendingInsertionToken.self, forKey: .pendingInsertion)
+        self.recentHistory = try container.decodeIfPresent([HandoffHistorySummary].self, forKey: .recentHistory) ?? []
+        self.lastErrorMessage = try container.decodeIfPresent(String.self, forKey: .lastErrorMessage)
+        self.isBackgroundMicReady = try container.decodeIfPresent(Bool.self, forKey: .isBackgroundMicReady) ?? false
+        self.hostHeartbeatAt = try container.decodeIfPresent(Date.self, forKey: .hostHeartbeatAt)
+        self.updatedAt = try container.decodeIfPresent(Date.self, forKey: .updatedAt) ?? Date(timeIntervalSince1970: 0)
     }
 
     public static var empty: HandoffSnapshot {
@@ -160,6 +218,8 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
             pendingInsertion: cappedPending,
             recentHistory: cappedHistory,
             lastErrorMessage: lastErrorMessage.map { String($0.prefix(240)) },
+            isBackgroundMicReady: isBackgroundMicReady,
+            hostHeartbeatAt: hostHeartbeatAt,
             updatedAt: updatedAt
         )
     }
@@ -170,6 +230,8 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
         prompts: [PromptPreset],
         historyEntries: [HistoryEntry],
         pendingInsertion: PendingInsertionToken?,
+        isBackgroundMicReady: Bool = false,
+        hostHeartbeatAt: Date? = nil,
         updatedAt: Date = Date()
     ) -> HandoffSnapshot {
         let status: HandoffSessionStatus
@@ -199,6 +261,8 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
             pendingInsertion: pendingInsertion,
             recentHistory: historySummaries,
             lastErrorMessage: errorMessage,
+            isBackgroundMicReady: isBackgroundMicReady,
+            hostHeartbeatAt: hostHeartbeatAt,
             updatedAt: updatedAt
         ).bounded()
     }

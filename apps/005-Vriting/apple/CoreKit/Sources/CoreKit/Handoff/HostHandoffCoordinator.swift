@@ -35,7 +35,9 @@ public final class HostHandoffCoordinator {
         prompts: [PromptPreset],
         historyEntries: [HistoryEntry],
         pendingInsertionOverride: PendingInsertionToken? = nil,
-        preserveExistingPendingInsertion: Bool = true
+        preserveExistingPendingInsertion: Bool = true,
+        isBackgroundMicReady: Bool = false,
+        hostHeartbeatAt: Date? = nil
     ) {
         guard handoffStore.isAvailable else { return }
 
@@ -48,12 +50,15 @@ public final class HostHandoffCoordinator {
             resolvedPending = nil
         }
 
+        let resolvedHeartbeat = hostHeartbeatAt ?? handoffStore.hostHeartbeatAt
         let snapshot = HandoffSnapshot.from(
             sessionState: sessionState,
             activePrompt: activePrompt,
             prompts: prompts,
             historyEntries: historyEntries,
-            pendingInsertion: resolvedPending
+            pendingInsertion: resolvedPending,
+            isBackgroundMicReady: isBackgroundMicReady,
+            hostHeartbeatAt: resolvedHeartbeat
         )
         try? handoffStore.saveSnapshot(snapshot)
         outgoingNotifier.postNotification()
@@ -63,7 +68,9 @@ public final class HostHandoffCoordinator {
         structuredOutput: String,
         activePrompt: PromptPreset,
         prompts: [PromptPreset],
-        historyEntries: [HistoryEntry]
+        historyEntries: [HistoryEntry],
+        isBackgroundMicReady: Bool = false,
+        hostHeartbeatAt: Date? = nil
     ) {
         let token = PendingInsertionToken(
             structuredOutput: structuredOutput,
@@ -75,8 +82,20 @@ public final class HostHandoffCoordinator {
             prompts: prompts,
             historyEntries: historyEntries,
             pendingInsertionOverride: token,
-            preserveExistingPendingInsertion: false
+            preserveExistingPendingInsertion: false,
+            isBackgroundMicReady: isBackgroundMicReady,
+            hostHeartbeatAt: hostHeartbeatAt
         )
+    }
+
+    public func consumeKeyboardCommand() -> KeyboardCommand? {
+        guard handoffStore.isAvailable else { return nil }
+        return handoffStore.consumeKeyboardCommand()
+    }
+
+    public func recordHostHeartbeat(_ date: Date?) {
+        guard handoffStore.isAvailable else { return }
+        handoffStore.recordHostHeartbeat(date)
     }
 
     public func startObservingExtensionChanges(_ handler: @escaping @MainActor () -> Void) {

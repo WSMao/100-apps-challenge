@@ -22,34 +22,30 @@ final class TextDocumentProxyAdapter: TextDocumentInserting {
 @MainActor
 final class ResponderChainURLOpener: URLOpening {
     private weak var rootResponder: UIResponder?
+    private let extensionContextProvider: () -> NSExtensionContext?
 
-    init(rootResponder: UIResponder) {
+    init(
+        rootResponder: UIResponder,
+        extensionContextProvider: @escaping () -> NSExtensionContext?
+    ) {
         self.rootResponder = rootResponder
+        self.extensionContextProvider = extensionContextProvider
     }
 
     @discardableResult
     func open(_ url: URL) -> Bool {
         var responder: UIResponder? = rootResponder
-        let modernSelector = sel_registerName("openURL:options:completionHandler:")
-        let legacySelector = sel_registerName("openURL:")
-
         while let current = responder {
             if let application = current as? UIApplication {
                 application.open(url, options: [:], completionHandler: nil)
                 return true
             }
-            if current.responds(to: modernSelector) {
-                typealias OpenURLFunc = @convention(c) (AnyObject, Selector, NSURL, NSDictionary, Any?) -> Void
-                if let method = class_getMethodImplementation(type(of: current), modernSelector) {
-                    let function = unsafeBitCast(method, to: OpenURLFunc.self)
-                    function(current, modernSelector, url as NSURL, NSDictionary(), nil)
-                    return true
-                }
-            } else if current.responds(to: legacySelector) {
-                _ = current.perform(legacySelector, with: url)
-                return true
-            }
             responder = current.next
+        }
+
+        if let context = extensionContextProvider() {
+            context.open(url, completionHandler: nil)
+            return true
         }
         return false
     }
@@ -70,7 +66,12 @@ final class KeyboardViewController: UIInputViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
 
-        let urlOpener = ResponderChainURLOpener(rootResponder: self)
+        let urlOpener = ResponderChainURLOpener(
+            rootResponder: self,
+            extensionContextProvider: { [weak self] in
+                self?.extensionContext
+            }
+        )
         self.proxyAdapter = TextDocumentProxyAdapter(proxyProvider: { [weak self] in
             self?.textDocumentProxy
         })
@@ -92,6 +93,9 @@ final class KeyboardViewController: UIInputViewController {
             appearance: appearanceModel,
             onNextKeyboard: { [weak self] in
                 self?.advanceToNextInputMode()
+            },
+            onCancelDictation: { [weak self] in
+                _ = self?.coordinator.cancelRemoteDictation()
             },
             onInsertHistory: { [weak self] summary in
                 guard let self else { return }

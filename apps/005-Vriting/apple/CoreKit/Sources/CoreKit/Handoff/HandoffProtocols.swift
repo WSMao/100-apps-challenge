@@ -18,15 +18,23 @@ public enum HandoffStoreError: Error, Equatable, LocalizedError, Sendable {
 public protocol AppGroupHandoffStore: AnyObject {
     var isAvailable: Bool { get }
     var hasConfirmedKeyboardFullAccess: Bool { get }
+    var hostHeartbeatAt: Date? { get }
     func loadSnapshot() -> HandoffSnapshot
     func saveSnapshot(_ snapshot: HandoffSnapshot) throws
     func consumePendingInsertion() -> PendingInsertionToken?
     func recordKeyboardFullAccessConfirmed()
+    func enqueueKeyboardCommand(_ command: KeyboardCommand) throws
+    func consumeKeyboardCommand() -> KeyboardCommand?
+    func recordHostHeartbeat(_ date: Date?)
 }
 
 public extension AppGroupHandoffStore {
     var hasConfirmedKeyboardFullAccess: Bool { false }
+    var hostHeartbeatAt: Date? { nil }
     func recordKeyboardFullAccessConfirmed() {}
+    func enqueueKeyboardCommand(_ command: KeyboardCommand) throws {}
+    func consumeKeyboardCommand() -> KeyboardCommand? { nil }
+    func recordHostHeartbeat(_ date: Date?) {}
 }
 
 @MainActor

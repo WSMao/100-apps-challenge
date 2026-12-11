@@ -33,7 +33,7 @@ public final class IOSAudioSessionConfigurator: AudioSessionConfiguring {
             try session.setCategory(
                 .playAndRecord,
                 mode: .measurement,
-                options: [.defaultToSpeaker, .allowBluetoothHFP, .duckOthers]
+                options: [.defaultToSpeaker, .allowBluetoothHFP, .mixWithOthers]
             )
             try session.setActive(true, options: [])
         } catch {
