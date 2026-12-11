@@ -230,7 +230,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
               requestAnimationFrame(() => {
                 if (textareaRef.current) {
                   textareaRef.current.focus({ preventScroll: true });
-                  textareaRef.current.setSelectionRange(newText.length, newText.length);
+                  // #216: keys typed before this frame are already in the field; keep the caret after them.
+                  const end = textareaRef.current.value.length;
+                  textareaRef.current.setSelectionRange(end, end);
                 }
               });
               return;
@@ -251,7 +253,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
                 requestAnimationFrame(() => {
                   if (textareaRef.current) {
                     textareaRef.current.focus({ preventScroll: true });
-                    textareaRef.current.setSelectionRange(1, 1);
+                    // #216: keys typed before this frame are already in the field; keep the caret after them.
+                    const end = textareaRef.current.value.length;
+                    textareaRef.current.setSelectionRange(end, end);
                   }
                 });
                 return;
