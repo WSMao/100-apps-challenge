@@ -1,0 +1,192 @@
+import AppKit
+import CoreKit
+import Foundation
+import SwiftUI
+import Testing
+@testable import VritingMacApp
+
+@MainActor
+private final class EdgeStubCapture: AudioCapturing {
+    func startCapture(onLevelUpdate: @escaping @Sendable (Float) -> Void) throws {}
+    func stopCapture() async throws -> CapturedAudio {
+        CapturedAudio(data: Data("RIFF".utf8), mimeType: "audio/wav", duration: 1)
+    }
+    func cancelCapture() async {}
+}
+
+@MainActor
+private final class EdgeStubPlayer: AudioPlaying {
+    var playingURL: URL?
+    private(set) var stopCalls = 0
+    func play(url: URL, onFinish: @escaping @MainActor () -> Void) throws { playingURL = url }
+    func stop() {
+        stopCalls += 1
+        playingURL = nil
+    }
+}
+
+@MainActor
+private final class EdgeStubClipboard: ClipboardAccessing {
+    var changeCount = 0
+    func snapshot() -> ClipboardSnapshot { ClipboardSnapshot(items: []) }
+    func writeString(_ text: String) { changeCount += 1 }
+    func restore(_ snapshot: ClipboardSnapshot) { changeCount += 1 }
+}
+
+@MainActor
+private final class EdgeStubInserter: TargetInserting {
+    func deliver(structuredOutput: String, restorePreviousClipboard: Bool) async -> DeliveryMode { .pasted }
+}
+
+private final class EdgeStubGenerator: StructuredOutputGenerating, @unchecked Sendable {
+    func generateStructuredOutput(audio: CapturedAudio, preset: PromptPreset, targetLanguage: TargetLanguage, modelID: String) async throws -> String {
+        throw GeminiClientError.networkFailure("Simulated failure")
+    }
+}
+
+@Suite("Mac Edge Cases — Hosted Views, Key Mapping & Lifecycle")
+@MainActor
+struct VritingMacEdgeCaseTests {
+    @Test("KeyCodeDisplayMapper maps common macOS keys and modifier flags")
+    func keyCodeAndModifierMapping() {
+        #expect(KeyCodeDisplayMapper.label(for: 49) == "Space")
+        #expect(KeyCodeDisplayMapper.label(for: 53) == "Esc")
+        #expect(KeyCodeDisplayMapper.label(for: 0) == "A")
+        #expect(KeyCodeDisplayMapper.label(for: 96) == "F5")
+        #expect(KeyCodeDisplayMapper.isFunctionKey(96) == true)
+        #expect(KeyCodeDisplayMapper.isFunctionKey(122) == true)
+        #expect(KeyCodeDisplayMapper.isFunctionKey(111) == true)
+        #expect(KeyCodeDisplayMapper.isFunctionKey(0) == false)
+        #expect(KeyCodeDisplayMapper.isFunctionKey(49) == false)
+
+        let mods = KeyCodeDisplayMapper.modifiers(from: [.command, .shift])
+        #expect(mods == [.command, .shift])
+        #expect(mods.symbols == "⇧⌘")
+    }
+
+    @Test("MenuBarStatusPresentation distinguishes saved vs unsaved failed states")
+    func menuBarFailedPresentationDistinguishesSavedAudio() {
+        let withSavedAudio = MenuBarStatusPresentation(state: .failed(historyEntryID: UUID(), errorMessage: "Timeout"))
+        let withoutSavedAudio = MenuBarStatusPresentation(state: .failed(historyEntryID: nil, errorMessage: "Mic denied"))
+        let noSpeech = MenuBarStatusPresentation(state: .noSpeechDetected)
+
+        #expect(withSavedAudio.statusTitle == "Failed — Audio Saved")
+        #expect(withoutSavedAudio.statusTitle == "Failed")
+        #expect(noSpeech.statusTitle == "No Speech Detected")
+    }
+
+    @Test("deleting a currently playing failed HistoryEntry stops audio playback immediately")
+    func deletingPlayingEntryStopsPlayback() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-edge-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let player = EdgeStubPlayer()
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: EdgeStubCapture(),
+            generator: EdgeStubGenerator(),
+            targetInserter: EdgeStubInserter(),
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: EdgeStubClipboard(),
+            audioPlayer: player,
+            isAPIKeyConfigured: true
+        )
+
+        await appModel.toggleDictationSession()
+        await appModel.toggleDictationSession()
+        let failed = try #require(appModel.historyEntries.first)
+
+        appModel.togglePlayback(for: failed)
+        #expect(appModel.playingEntryID == failed.id)
+
+        appModel.deleteHistoryEntry(id: failed.id)
+        #expect(appModel.playingEntryID == nil)
+        #expect(player.stopCalls >= 1)
+    }
+
+    @Test("hosted MainWindowView and PillOverlayView compute valid non-zero layouts across states")
+    func hostedSwiftUIViewsRenderCleanly() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-host-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: EdgeStubCapture(),
+            generator: EdgeStubGenerator(),
+            targetInserter: EdgeStubInserter(),
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: EdgeStubClipboard(),
+            audioPlayer: EdgeStubPlayer(),
+            isAPIKeyConfigured: false
+        )
+
+        let mainHost = NSHostingView(rootView: MainWindowView(appModel: appModel))
+        mainHost.layoutSubtreeIfNeeded()
+        #expect(mainHost.fittingSize.width >= 620)
+        #expect(mainHost.fittingSize.height >= 500)
+
+        #expect(PillOverlayView.mainPillHeight == 48)
+        let pillHost = NSHostingView(rootView: PillOverlayView(appModel: appModel, onSizeChange: { _ in }))
+
+        // Recording state (includes docked top Prompt ear + main 48pt pill)
+        await appModel.toggleDictationSession()
+        pillHost.layoutSubtreeIfNeeded()
+        #expect(pillHost.fittingSize.width > 120)
+        #expect(pillHost.fittingSize.height >= 48)
+
+        // Failed state (single-line 48pt pill + padding)
+        await appModel.toggleDictationSession()
+        pillHost.layoutSubtreeIfNeeded()
+        #expect(pillHost.fittingSize.width > 160)
+        #expect(pillHost.fittingSize.height >= 48)
+
+        await appModel.cancelDictationSession()
+    }
+
+    @Test("VritingAppModel deallocates cleanly without retain cycles")
+    func appModelDeallocatesCleanly() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-leak-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+
+        weak var weakModel: VritingAppModel?
+        do {
+            let coordinator = try DictationSessionCoordinator(
+                audioCapture: EdgeStubCapture(),
+                generator: EdgeStubGenerator(),
+                targetInserter: EdgeStubInserter(),
+                repository: repo,
+                audioFileStore: audioStore,
+                autoDismissNanoseconds: 0
+            )
+            let model = try VritingAppModel(
+                coordinator: coordinator,
+                repository: repo,
+                clipboard: EdgeStubClipboard(),
+                audioPlayer: EdgeStubPlayer(),
+                isAPIKeyConfigured: true
+            )
+            weakModel = model
+            await model.toggleDictationSession()
+            await model.cancelDictationSession()
+        }
+
+        #expect(weakModel == nil)
+    }
+}

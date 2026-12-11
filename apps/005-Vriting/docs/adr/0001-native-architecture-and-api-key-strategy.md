@@ -23,7 +23,7 @@
 - 透過 Repository / Storage Adapter 抽離儲存介面，未來四端同步時統一對接 **Supabase（Auth + Postgres）**，避免綁死單一平台雲端（如 iCloud / CloudKit）。
 
 ### 3. 語音轉結構化管線
-- 錄音完成後直接傳送音訊至 **Google Gemini Multimodal API**（預設 `gemini-2.5-flash`，設定頁可調整模型），一步完成語音辨識、語意糾錯與結構化輸出。
+- 錄音完成後直接傳送音訊至 **Google Gemini Multimodal Interactions API**（預設 `gemini-4-hydrogen`，設定頁可調整模型），一步完成語音辨識、語意糾錯與結構化輸出。
 
 ### 4. API Key 管理策略（方案 A 優先，保留方案 B 遷移路徑）
 - **MVP 採用方案 A（本機 `Secrets.xcconfig` 編譯注入）**：

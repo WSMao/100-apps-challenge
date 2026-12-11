@@ -1,0 +1,414 @@
+import Foundation
+import Testing
+@testable import CoreKit
+
+@MainActor
+final class StubAudioCapture: AudioCapturing {
+    var capturedAudio = CapturedAudio(data: Data("RIFF-sample".utf8), mimeType: "audio/wav", duration: 1.5)
+    var startError: Error?
+    private(set) var startCount = 0
+    private(set) var stopCount = 0
+    private(set) var cancelCount = 0
+    private var levelHandler: (@Sendable (Float) -> Void)?
+
+    func startCapture(onLevelUpdate: @escaping @Sendable (Float) -> Void) throws {
+        if let startError { throw startError }
+        startCount += 1
+        levelHandler = onLevelUpdate
+    }
+
+    func emitLevel(_ level: Float) {
+        levelHandler?(level)
+    }
+
+    func stopCapture() async throws -> CapturedAudio {
+        stopCount += 1
+        levelHandler = nil
+        return capturedAudio
+    }
+
+    func cancelCapture() async {
+        cancelCount += 1
+        levelHandler = nil
+    }
+}
+
+final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable {
+    struct RequestRecord: Equatable, Sendable {
+        let audio: CapturedAudio
+        let presetID: UUID
+        let presetName: String
+        let targetLanguage: TargetLanguage
+        let modelID: String
+    }
+
+    private let lock = NSLock()
+    private var queuedResults: [Result<String, Error>] = []
+    private(set) var requests: [RequestRecord] = []
+
+    func enqueue(_ result: Result<String, Error>) {
+        lock.lock()
+        queuedResults.append(result)
+        lock.unlock()
+    }
+
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) async throws -> String {
+        let next: Result<String, Error> = lock.withLock {
+            requests.append(RequestRecord(
+                audio: audio,
+                presetID: preset.id,
+                presetName: preset.name,
+                targetLanguage: targetLanguage,
+                modelID: modelID
+            ))
+            return queuedResults.isEmpty ? .success("Structured result") : queuedResults.removeFirst()
+        }
+        return try next.get()
+    }
+}
+
+@MainActor
+final class StubTargetInserter: TargetInserting {
+    var modeToReturn: DeliveryMode = .pasted
+    private(set) var deliveries: [(output: String, restoreClipboard: Bool)] = []
+
+    func deliver(structuredOutput: String, restorePreviousClipboard: Bool) async -> DeliveryMode {
+        deliveries.append((structuredOutput, restorePreviousClipboard))
+        return modeToReturn
+    }
+}
+
+@Suite("Slice 4 — DictationSessionCoordinator (End-to-End State Machine, Retry, History & Prompts)")
+@MainActor
+struct DictationSessionCoordinatorTests {
+    private func makeTempAudioStore() throws -> (AudioFileStore, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-tests-\(UUID().uuidString)", isDirectory: true)
+        let store = try AudioFileStore(baseDirectory: dir)
+        return (store, dir)
+    }
+
+    @Test("runs idle -> recording -> processing -> completed -> auto-dismiss idle and saves HistoryEntry")
+    func endToEndHappyPath() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("- Action item 1\n- Action item 2"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .pasted
+
+        var observedStates: [DictationSessionState] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onStateChange = { state in
+            observedStates.append(state)
+        }
+
+        // 1. First toggle starts recording
+        await coordinator.toggleDictationSession()
+        #expect(capture.startCount == 1)
+        #expect(coordinator.state == .recording(audioLevel: 0, activePrompt: .builtInDefault))
+
+        // Live audio level update
+        capture.emitLevel(0.75)
+        await Task.yield()
+        #expect(coordinator.state == .recording(audioLevel: 0.75, activePrompt: .builtInDefault))
+
+        // 2. Second toggle stops recording, calls Gemini, delivers, saves HistoryEntry, and auto-dismisses
+        await coordinator.toggleDictationSession()
+        #expect(capture.stopCount == 1)
+        #expect(inserter.deliveries.count == 1)
+        #expect(inserter.deliveries[0].output == "- Action item 1\n- Action item 2")
+        #expect(inserter.deliveries[0].restoreClipboard == false)
+        #expect(coordinator.state == .idle)
+
+        let sawProcessing = observedStates.contains { $0.isProcessing }
+        let sawCompleted = observedStates.contains {
+            if case .completed(.pasted, "- Action item 1\n- Action item 2") = $0 { return true }
+            return false
+        }
+        #expect(sawProcessing)
+        #expect(sawCompleted)
+
+        let history = try repo.fetchHistoryEntries()
+        #expect(history.count == 1)
+        #expect(history[0].structuredOutput == "- Action item 1\n- Action item 2")
+        #expect(history[0].deliveryMode == .pasted)
+    }
+
+    @Test("saves HistoryEntry even when Target Insertion falls back to clipboard copy")
+    func savesHistoryEntryOnClipboardFallback() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("Copied output"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .copied
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        await coordinator.toggleDictationSession()
+        await coordinator.toggleDictationSession()
+
+        let history = try repo.fetchHistoryEntries()
+        #expect(history.count == 1)
+        #expect(history[0].structuredOutput == "Copied output")
+        #expect(history[0].deliveryMode == .copied)
+    }
+
+    @Test("cancelling during recording aborts without calling Gemini or saving HistoryEntry")
+    func cancelAbortsCleanly() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        let inserter = StubTargetInserter()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        await coordinator.toggleDictationSession()
+        #expect(coordinator.state.isRecording)
+
+        await coordinator.cancelDictationSession()
+        #expect(coordinator.state == .idle)
+        #expect(capture.cancelCount == 1)
+        #expect(generator.requests.isEmpty)
+        #expect(inserter.deliveries.isEmpty)
+        #expect(try repo.fetchHistoryEntries().isEmpty)
+    }
+
+    @Test("switching Active Prompt during recording sends the newly selected preset on stop")
+    func switchesActivePromptMidRecording() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let aiPromptPreset = PromptPreset(
+            name: "AI Coding Prompt",
+            instructions: "Structure the speech into a crisp engineering prompt with Context, Goal, and Constraints."
+        )
+        try repo.savePromptPreset(aiPromptPreset)
+
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("## Goal\nBuild Vriting"))
+        let inserter = StubTargetInserter()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        await coordinator.toggleDictationSession()
+        try coordinator.selectActivePrompt(id: aiPromptPreset.id)
+
+        if case let .recording(_, activePrompt) = coordinator.state {
+            #expect(activePrompt.id == aiPromptPreset.id)
+        } else {
+            Issue.record("Expected recording state with updated active prompt")
+        }
+
+        await coordinator.toggleDictationSession()
+
+        #expect(generator.requests.count == 1)
+        #expect(generator.requests[0].presetID == aiPromptPreset.id)
+        #expect(generator.requests[0].presetName == "AI Coding Prompt")
+    }
+
+    @Test("persists raw audio as failed HistoryEntry on API failure and replaces it in-place when retry succeeds")
+    func failedAudioPersistenceAndInPlaceRetry() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.failure(GeminiClientError.httpError(statusCode: 503, message: "Service unavailable")))
+        generator.enqueue(.success("Recovered structured output"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .pasted
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        // 1. Trigger dictation that fails
+        await coordinator.toggleDictationSession()
+        await coordinator.toggleDictationSession()
+
+        guard case let .failed(maybeFailedID, errorMsg) = coordinator.state,
+              let failedID = maybeFailedID
+        else {
+            Issue.record("Expected failed state with persisted HistoryEntry ID, got \(coordinator.state)")
+            return
+        }
+        #expect(errorMsg.contains("503"))
+
+        let entriesAfterFailure = try repo.fetchHistoryEntries()
+        #expect(entriesAfterFailure.count == 1)
+        #expect(entriesAfterFailure[0].id == failedID)
+        #expect(entriesAfterFailure[0].isFailed == true)
+
+        let audioURL = try #require(entriesAfterFailure[0].failedAudioFileURL)
+        #expect(FileManager.default.fileExists(atPath: audioURL.path))
+
+        // 2. Retry from History (deliverViaTargetInsertion: false) replaces entry in-place
+        await coordinator.retryFailedEntry(id: failedID, deliverViaTargetInsertion: false)
+
+        let entriesAfterRetry = try repo.fetchHistoryEntries()
+        #expect(entriesAfterRetry.count == 1)
+        #expect(entriesAfterRetry[0].id == failedID)
+        #expect(entriesAfterRetry[0].isFailed == false)
+        #expect(entriesAfterRetry[0].structuredOutput == "Recovered structured output")
+        #expect(inserter.deliveries.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: audioURL.path))
+    }
+
+    @Test("retry from Pill Overlay also delivers via Target Insertion and dismisses overlay")
+    func retryFromPillOverlayDeliversOutput() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Offline")))
+        generator.enqueue(.success("Immediate retry output"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .copied
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        await coordinator.toggleDictationSession()
+        await coordinator.toggleDictationSession()
+
+        guard case let .failed(maybeFailedID, _) = coordinator.state,
+              let failedID = maybeFailedID
+        else {
+            Issue.record("Expected failed state with persisted HistoryEntry ID")
+            return
+        }
+
+        await coordinator.retryFailedEntry(id: failedID, deliverViaTargetInsertion: true)
+
+        #expect(inserter.deliveries.count == 1)
+        #expect(inserter.deliveries[0].output == "Immediate retry output")
+        #expect(coordinator.state == .idle)
+
+        let entries = try repo.fetchHistoryEntries()
+        #expect(entries.count == 1)
+        #expect(entries[0].structuredOutput == "Immediate retry output")
+        #expect(entries[0].deliveryMode == .copied)
+    }
+
+    @Test("deleting active custom preset falls back Active Prompt to built-in default and protects built-in deletion")
+    func promptPresetManagementAndFallback() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let custom = PromptPreset(name: "Meeting Notes", instructions: "Summarize into meeting action items.")
+        try repo.savePromptPreset(custom)
+
+        var prefs = try repo.loadPreferences()
+        prefs.activePromptID = custom.id
+        try repo.savePreferences(prefs)
+
+        try repo.deletePromptPreset(id: custom.id)
+
+        let reloadedPrefs = try repo.loadPreferences()
+        #expect(reloadedPrefs.activePromptID == PromptPreset.builtInDefaultID)
+
+        #expect(throws: StorageRepositoryError.cannotDeleteBuiltInPreset) {
+            try repo.deletePromptPreset(id: PromptPreset.builtInDefaultID)
+        }
+    }
+
+    @Test("editing and deleting History Entries persists changes and cleans up failed audio files")
+    func editAndDeleteHistoryEntries() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let entry = HistoryEntry.completed(
+            promptPresetID: PromptPreset.builtInDefaultID,
+            promptPresetName: PromptPreset.builtInDefault.name,
+            targetLanguage: .english,
+            modelID: "gemini-4-hydrogen",
+            structuredOutput: "Original output",
+            deliveryMode: .pasted
+        )
+        try repo.saveHistoryEntry(entry)
+
+        let updated = try repo.updateHistoryEntryOutput(id: entry.id, structuredOutput: "Manually edited output")
+        #expect(updated.structuredOutput == "Manually edited output")
+        #expect(try repo.fetchHistoryEntry(id: entry.id)?.structuredOutput == "Manually edited output")
+
+        let failedID = UUID()
+        let audioURL = try audioStore.persistAudio(CapturedAudio(data: Data([1, 2, 3, 4]), mimeType: "audio/wav", duration: 1), for: failedID)
+        let failedEntry = HistoryEntry.failed(
+            id: failedID,
+            promptPresetID: PromptPreset.builtInDefaultID,
+            promptPresetName: PromptPreset.builtInDefault.name,
+            targetLanguage: .english,
+            modelID: "gemini-4-hydrogen",
+            audioFilePath: audioURL.path,
+            audioMimeType: "audio/wav",
+            errorMessage: "Timeout"
+        )
+        try repo.saveHistoryEntry(failedEntry)
+        #expect(FileManager.default.fileExists(atPath: audioURL.path))
+
+        try repo.deleteHistoryEntry(id: failedID)
+        #expect(try repo.fetchHistoryEntry(id: failedID) == nil)
+        #expect(!FileManager.default.fileExists(atPath: audioURL.path))
+    }
+}

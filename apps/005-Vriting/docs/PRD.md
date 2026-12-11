@@ -48,7 +48,7 @@ Vriting 透過全域快捷鍵（預設單按 `Fn`）在任何應用程式中啟�
 3. [ ] As a macOS user, I want failed History Entries in the History list to provide Play (listen to raw audio) and Retry actions (revealed on hover alongside Delete), replacing the entry in-place with the returned Structured Output once retry succeeds, so that I can recover from failures at my convenience.
 
 #### AI Pipeline & Configuration
-1. [ ] As a macOS user, I want Vriting to send my audio directly to the Gemini Multimodal API (`gemini-2.5-flash` by default) together with the Active Prompt and language preference, so that speech recognition, error correction, and structuring happen in a single low-latency step.
+1. [ ] As a macOS user, I want Vriting to send my audio directly to the Gemini Multimodal Interactions API (`gemini-4-hydrogen` by default) together with the Active Prompt and language preference, so that speech recognition, error correction, and structuring happen in a single low-latency step.
 2. [ ] As a developer/user, I want to customize the Gemini model ID in Settings while keeping the developer-provided API key injected at build time via a gitignored configuration, so that personal MVP testing requires no user-facing key setup.
 
 ### Phase 2: iOS Host App & Keyboard Extension (Planned)

@@ -1,0 +1,50 @@
+import Foundation
+
+public enum StorageRepositoryError: Error, Equatable, LocalizedError, Sendable {
+    case entryNotFound(UUID)
+    case presetNotFound(UUID)
+    case cannotDeleteBuiltInPreset
+    case invalidPresetName
+
+    public var errorDescription: String? {
+        switch self {
+        case let .entryNotFound(id):
+            return "History Entry \(id) was not found."
+        case let .presetNotFound(id):
+            return "Prompt Preset \(id) was not found."
+        case .cannotDeleteBuiltInPreset:
+            return "The built-in default Prompt Preset cannot be deleted."
+        case .invalidPresetName:
+            return "Prompt Preset name cannot be empty."
+        }
+    }
+}
+
+@MainActor
+public protocol VritingStorageRepository: AnyObject {
+    // History Entries
+    func fetchHistoryEntries() throws -> [HistoryEntry]
+    func fetchHistoryEntry(id: UUID) throws -> HistoryEntry?
+    func saveHistoryEntry(_ entry: HistoryEntry) throws
+    func updateHistoryEntryOutput(id: UUID, structuredOutput: String) throws -> HistoryEntry
+    func promoteFailedHistoryEntry(
+        id: UUID,
+        structuredOutput: String,
+        deliveryMode: DeliveryMode?,
+        promptPresetID: UUID?,
+        promptPresetName: String,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) throws -> HistoryEntry
+    func updateFailedHistoryEntryError(id: UUID, errorMessage: String) throws -> HistoryEntry
+    func deleteHistoryEntry(id: UUID) throws
+
+    // Prompt Presets
+    func fetchPromptPresets() throws -> [PromptPreset]
+    func savePromptPreset(_ preset: PromptPreset) throws
+    func deletePromptPreset(id: UUID) throws
+
+    // User Preferences
+    func loadPreferences() throws -> UserPreferences
+    func savePreferences(_ preferences: UserPreferences) throws
+}

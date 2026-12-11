@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleDevelopmentRegion</key>
+    <string>en</string>
+    <key>CFBundleExecutable</key>
+    <string>Vriting</string>
+    <key>CFBundleIdentifier</key>
+    <string>com.wsmao.vriting.macos</string>
+    <key>CFBundleInfoDictionaryVersion</key>
+    <string>6.0</string>
+    <key>CFBundleName</key>
+    <string>Vriting</string>
+    <key>CFBundleDisplayName</key>
+    <string>Vriting</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Vriting needs microphone access to capture your Dictation Session audio and convert it into Structured Output.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Vriting uses Accessibility and keyboard events to insert Structured Output at your active cursor.</string>
+    <key>GEMINI_API_KEY</key>
+    <string>$(GEMINI_API_KEY)</string>
+    <key>VRITING_API_BASE_URL</key>
+    <string></string>
+</dict>
+</plist>

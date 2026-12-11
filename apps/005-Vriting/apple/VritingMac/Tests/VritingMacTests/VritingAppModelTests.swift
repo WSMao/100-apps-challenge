@@ -1,0 +1,280 @@
+import AppKit
+import CoreKit
+import Foundation
+import Testing
+@testable import VritingMacApp
+
+@MainActor
+private final class MockAudioCapture: AudioCapturing {
+    var audioToReturn = CapturedAudio(data: Data("RIFF-mac-test".utf8), mimeType: "audio/wav", duration: 1.0)
+    private var levelCallback: (@Sendable (Float) -> Void)?
+
+    func startCapture(onLevelUpdate: @escaping @Sendable (Float) -> Void) throws {
+        levelCallback = onLevelUpdate
+    }
+
+    func emitLevel(_ level: Float) {
+        levelCallback?(level)
+    }
+
+    func stopCapture() async throws -> CapturedAudio {
+        levelCallback = nil
+        return audioToReturn
+    }
+
+    func cancelCapture() async {
+        levelCallback = nil
+    }
+}
+
+@MainActor
+private final class MockAudioPlayer: AudioPlaying {
+    private(set) var playingURL: URL?
+    private(set) var playCallCount = 0
+    private(set) var stopCallCount = 0
+    private var finishCallback: (@MainActor () -> Void)?
+
+    func play(url: URL, onFinish: @escaping @MainActor () -> Void) throws {
+        playCallCount += 1
+        playingURL = url
+        finishCallback = onFinish
+    }
+
+    func stop() {
+        stopCallCount += 1
+        playingURL = nil
+        finishCallback = nil
+    }
+
+    func finishPlayback() {
+        playingURL = nil
+        let cb = finishCallback
+        finishCallback = nil
+        cb?()
+    }
+}
+
+@MainActor
+private final class MockClipboard: ClipboardAccessing {
+    private(set) var changeCount = 0
+    var lastWritten: String?
+    func snapshot() -> ClipboardSnapshot { ClipboardSnapshot(items: []) }
+    func writeString(_ text: String) {
+        lastWritten = text
+        changeCount += 1
+    }
+    func restore(_ snapshot: ClipboardSnapshot) {
+        changeCount += 1
+    }
+}
+
+@MainActor
+private final class MockTargetInserter: TargetInserting {
+    var mode: DeliveryMode = .pasted
+    func deliver(structuredOutput: String, restorePreviousClipboard: Bool) async -> DeliveryMode {
+        mode
+    }
+}
+
+final class MockGenerator: StructuredOutputGenerating, @unchecked Sendable {
+    private let lock = NSLock()
+    private var results: [Result<String, Error>] = []
+
+    func enqueue(_ result: Result<String, Error>) {
+        lock.withLock { results.append(result) }
+    }
+
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) async throws -> String {
+        let next: Result<String, Error> = lock.withLock {
+            results.isEmpty ? .success("Mock output") : results.removeFirst()
+        }
+        return try next.get()
+    }
+}
+
+@Suite("Slice 5 — VritingAppModel, Menu Bar Status & Runtime Configuration")
+@MainActor
+struct VritingAppModelTests {
+    @Test("MenuBarStatusPresentation maps each DictationSessionState to clear icon and status label")
+    func menuBarStatusReflectsSessionState() {
+        let idle = MenuBarStatusPresentation(state: .idle)
+        let recording = MenuBarStatusPresentation(state: .recording(audioLevel: 0.4, activePrompt: .builtInDefault))
+        let processing = MenuBarStatusPresentation(state: .processing(activePrompt: .builtInDefault))
+        let failed = MenuBarStatusPresentation(state: .failed(historyEntryID: UUID(), errorMessage: "Network down"))
+
+        #expect(idle.symbolName != recording.symbolName)
+        #expect(recording.statusTitle.contains("Recording"))
+        #expect(processing.statusTitle.contains("Processing"))
+        #expect(failed.statusTitle.contains("Failed"))
+        #expect(recording.canCancel == true)
+        #expect(idle.canCancel == false)
+    }
+
+    @Test("RuntimeConfiguration resolves build-time Info.plist key or environment fallback and ignores placeholder")
+    func resolvesAPIKeySecurely() {
+        let fromPlist = RuntimeConfiguration.resolve(
+            infoDictionary: ["GEMINI_API_KEY": "real-key-123"],
+            environment: [:]
+        )
+        #expect(fromPlist.gemini.isConfigured == true)
+        #expect(fromPlist.gemini.apiKey == "real-key-123")
+
+        let placeholder = RuntimeConfiguration.resolve(
+            infoDictionary: ["GEMINI_API_KEY": "your_gemini_api_key_here"],
+            environment: [:]
+        )
+        #expect(placeholder.gemini.isConfigured == false)
+
+        let unexpandedBuildVar = RuntimeConfiguration.resolve(
+            infoDictionary: ["GEMINI_API_KEY": "$(GEMINI_API_KEY)"],
+            environment: ["GEMINI_API_KEY": "env-key-456"]
+        )
+        #expect(unexpandedBuildVar.gemini.isConfigured == true)
+        #expect(unexpandedBuildVar.gemini.apiKey == "env-key-456")
+    }
+
+    @Test("app model supports History copy, edit, failed audio play/stop, delete, and Prompt Preset CRUD")
+    func managesHistoryAudioPlaybackAndPromptPresets() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = MockAudioCapture()
+        let generator = MockGenerator()
+        let inserter = MockTargetInserter()
+        let clipboard = MockClipboard()
+        let player = MockAudioPlayer()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: clipboard,
+            audioPlayer: player,
+            isAPIKeyConfigured: true
+        )
+
+        // 1. Trigger a failed session to verify failed audio play/stop and retry
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Offline")))
+        await appModel.toggleDictationSession()
+        capture.emitLevel(0.6)
+        await Task.yield()
+        #expect((appModel.waveformSamples.last ?? 0) >= 0.45)
+
+        await appModel.toggleDictationSession()
+        #expect(appModel.historyEntries.count == 1)
+        let failedEntry = appModel.historyEntries[0]
+        #expect(failedEntry.isFailed == true)
+
+        // Play and stop raw audio
+        appModel.togglePlayback(for: failedEntry)
+        #expect(player.playCallCount == 1)
+        #expect(appModel.playingEntryID == failedEntry.id)
+
+        appModel.togglePlayback(for: failedEntry)
+        #expect(player.stopCallCount >= 1)
+        #expect(appModel.playingEntryID == nil)
+
+        // Retry failed entry in-place
+        generator.enqueue(.success("Retried structured text"))
+        await appModel.retryHistoryEntry(failedEntry.id)
+        #expect(appModel.historyEntries.count == 1)
+        #expect(appModel.historyEntries[0].structuredOutput == "Retried structured text")
+
+        // Copy & Edit completed entry
+        appModel.copyHistoryEntry(appModel.historyEntries[0])
+        #expect(clipboard.lastWritten == "Retried structured text")
+
+        appModel.updateHistoryEntryOutput(id: failedEntry.id, newOutput: "Edited text")
+        #expect(appModel.historyEntries[0].structuredOutput == "Edited text")
+
+        // Create, select, edit, and delete a custom Prompt Preset
+        let created = try appModel.savePromptPreset(
+            id: nil,
+            name: "Slack Update",
+            instructions: "Turn into concise team bullet points."
+        )
+        #expect(appModel.promptPresets.contains(where: { $0.id == created.id }))
+
+        appModel.selectActivePrompt(id: created.id)
+        #expect(appModel.activePrompt.id == created.id)
+
+        var menuUpdateCount = 0
+        appModel.onMenuNeedsUpdate = { menuUpdateCount += 1 }
+        appModel.updateModelID("gemini-4-neon")
+        appModel.updateTargetLanguage(.traditionalChinese)
+        #expect(menuUpdateCount == 1)
+        appModel.updateRestorePreviousClipboard(true)
+        appModel.updateGlobalShortcut(.keyCombo(keyCode: 49, modifiers: [.option], keyLabel: "Space"))
+        #expect(appModel.preferences.modelID == "gemini-4-neon")
+        #expect(appModel.preferences.targetLanguage == .traditionalChinese)
+        #expect(appModel.preferences.restorePreviousClipboard == true)
+        #expect(appModel.preferences.globalShortcut.displayLabel == "⌥Space")
+
+        appModel.deletePromptPreset(id: created.id)
+        #expect(appModel.activePrompt.id == PromptPreset.builtInDefaultID)
+
+        // Delete History Entry
+        appModel.deleteHistoryEntry(id: failedEntry.id)
+        #expect(appModel.historyEntries.isEmpty)
+    }
+}
+
+@Suite("Slice 6 — PillOverlayPanel Non-Activating Focus Safety & Positioning")
+@MainActor
+struct PillOverlayPanelTests {
+    @Test("PillOverlayPanel is borderless, floating, and strictly non-activating so it never steals cursor focus")
+    func panelIsNonActivatingAndFloating() {
+        let panel = PillOverlayPanel(contentRect: NSRect(x: 0, y: 0, width: 320, height: 56))
+
+        #expect(panel.styleMask.contains(.nonactivatingPanel))
+        #expect(panel.styleMask.contains(.borderless))
+        #expect(panel.canBecomeKey == false)
+        #expect(panel.canBecomeMain == false)
+        #expect(panel.isFloatingPanel == true)
+        #expect(panel.isOpaque == false)
+        #expect(panel.acceptsMouseMovedEvents == true)
+    }
+
+    @Test("bottom-center positioning locks origin.y across variable widths and expanded upward menu heights")
+    func computesBottomCenterFrameCorrectly() {
+        let visibleFrame = NSRect(x: 0, y: 64, width: 1440, height: 811)
+
+        let narrow = PillOverlayLayout.bottomCenterFrame(
+            panelSize: NSSize(width: 200, height: 70),
+            inVisibleFrame: visibleFrame,
+            bottomMargin: 28
+        )
+        let wide = PillOverlayLayout.bottomCenterFrame(
+            panelSize: NSSize(width: 380, height: 70),
+            inVisibleFrame: visibleFrame,
+            bottomMargin: 28
+        )
+        let expandedMenu = PillOverlayLayout.bottomCenterFrame(
+            panelSize: NSSize(width: 260, height: 240),
+            inVisibleFrame: visibleFrame,
+            bottomMargin: 28
+        )
+
+        #expect(narrow.origin.x == 620)
+        #expect(wide.origin.x == 530)
+        #expect(expandedMenu.origin.x == 590)
+        #expect(narrow.origin.y == 92)
+        #expect(wide.origin.y == 92)
+        #expect(expandedMenu.origin.y == 92)
+    }
+}

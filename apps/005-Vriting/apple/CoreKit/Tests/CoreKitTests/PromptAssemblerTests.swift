@@ -1,0 +1,54 @@
+import Foundation
+import Testing
+@testable import CoreKit
+
+@Suite("Slice 1 — Prompt Assembler")
+struct PromptAssemblerTests {
+    @Test("assembles built-in default preset with target language directive")
+    func assemblesBuiltInDefaultWithLanguage() {
+        let preset = PromptPreset.builtInDefault
+        let assembled = PromptAssembler.assemble(preset: preset, targetLanguage: .traditionalChinese)
+
+        #expect(assembled.systemInstruction.contains(preset.instructions))
+        #expect(assembled.systemInstruction.contains("Traditional Chinese"))
+        #expect(assembled.systemInstruction.contains("NEVER output Simplified Chinese"))
+        #expect(assembled.userPrompt.contains("Traditional Chinese"))
+        #expect(assembled.userPrompt.contains("NEVER output Simplified Chinese"))
+        #expect(assembled.userPrompt.contains("ONLY"))
+    }
+
+    @Test("auto target language instructs model to preserve spoken language")
+    func autoLanguagePreservesSpokenLanguage() {
+        let preset = PromptPreset(
+            name: "Email Draft",
+            instructions: "Rewrite into a concise professional email."
+        )
+        let assembled = PromptAssembler.assemble(preset: preset, targetLanguage: .auto)
+
+        #expect(assembled.systemInstruction.contains("concise professional email"))
+        #expect(assembled.systemInstruction.lowercased().contains("same language"))
+        #expect(assembled.userPrompt.lowercased().contains("same language"))
+    }
+
+    @Test("defaultForSystemLocale selects Traditional Chinese for zh-Hant/TW/HK locales")
+    func defaultsTargetLanguageFromSystemLocale() {
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-Hant-TW"]) == .traditionalChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-TW"]) == .traditionalChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-HK"]) == .traditionalChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["zh-Hans-CN"]) == .simplifiedChinese)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["en-US"]) == .auto)
+        #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: []) == .auto)
+    }
+
+    @Test("instructs model to return [[NO_SPEECH]] sentinel on silence and detects sentinel outputs")
+    func noSpeechSentinelInstructionsAndDetection() {
+        let assembled = PromptAssembler.assemble(preset: .builtInDefault, targetLanguage: .traditionalChinese)
+        #expect(assembled.systemInstruction.contains(PromptAssembler.noSpeechSentinel))
+        #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
+
+        #expect(PromptAssembler.isNoSpeechOutput("[[NO_SPEECH]]") == true)
+        #expect(PromptAssembler.isNoSpeechOutput("  `[[no_speech]]` \n ") == true)
+        #expect(PromptAssembler.isNoSpeechOutput("   ") == true)
+        #expect(PromptAssembler.isNoSpeechOutput("- 正常輸出") == false)
+    }
+}
