@@ -137,4 +137,14 @@ enum MenuPanelGeometry {
         return CGSize(width: axis(visible.width, minimum.width, maximum.width),
                       height: axis(visible.height, minimum.height, maximum.height))
     }
+
+    /// Bottom-left origin: horizontally centered on the visible frame, top edge just under the menu bar
+    /// (`belowMenuBarY` is the status item's bottom edge), and kept inside the padded visible frame.
+    static func origin(size: CGSize, in visible: CGRect, belowMenuBarY: CGFloat, padding: CGFloat = 8) -> CGPoint {
+        let inner = visible.insetBy(dx: padding, dy: padding)
+        let x = visible.midX - size.width / 2
+        let y = belowMenuBarY - size.height - padding
+        return CGPoint(x: min(max(x, inner.minX), max(inner.maxX - size.width, inner.minX)),
+                       y: min(max(y, inner.minY), max(inner.maxY - size.height, inner.minY)))
+    }
 }

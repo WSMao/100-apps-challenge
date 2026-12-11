@@ -161,4 +161,22 @@ final class PanelFilterStateTests: XCTestCase {
         let medium = MenuPanelGeometry.panelSize(in: CGSize(width: 800, height: 500))
         XCTAssertEqual(medium, CGSize(width: 640, height: 420), "Minimum size applies when it still fits.")
     }
+
+    func testPanelIsHorizontallyCenteredOnTheVisibleFrame() {
+        let visible = CGRect(x: 100, y: 0, width: 1600, height: 1000)   // a second display offset to the right
+        let size = CGSize(width: 1120, height: 700)
+        let origin = MenuPanelGeometry.origin(size: size, in: visible, belowMenuBarY: 1000)
+        XCTAssertEqual(origin.x, visible.midX - size.width / 2, accuracy: 0.5, "Centered, not under the status icon.")
+    }
+
+    func testPanelStaysBelowTheMenuBarAndInsideTheVisibleFrame() {
+        let visible = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+        let size = CGSize(width: 1120, height: 700)
+        let origin = MenuPanelGeometry.origin(size: size, in: visible, belowMenuBarY: 1000, padding: 8)
+        XCTAssertEqual(origin.y, 1000 - 700 - 8, accuracy: 0.5, "Top edge sits just under the menu bar.")
+        let low = MenuPanelGeometry.origin(size: size, in: visible, belowMenuBarY: 400, padding: 8)
+        XCTAssertGreaterThanOrEqual(low.y, visible.minY + 8, "Never pushed below the visible frame.")
+        let wide = MenuPanelGeometry.origin(size: CGSize(width: 1590, height: 700), in: visible, belowMenuBarY: 1000, padding: 8)
+        XCTAssertGreaterThanOrEqual(wide.x, visible.minX + 8)
+    }
 }
