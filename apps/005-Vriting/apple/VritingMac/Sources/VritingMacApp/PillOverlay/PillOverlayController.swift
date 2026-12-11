@@ -34,7 +34,7 @@ public final class PillOverlayController {
         case .idle:
             lastPresentationKey = nil
             panel.orderOut(nil)
-        case .recording, .processing, .completed, .failed:
+        case .recording, .processing, .completed, .noSpeechDetected, .failed:
             let key = state.presentationKey
             if key == lastPresentationKey && panel.isVisible {
                 return

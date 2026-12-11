@@ -39,4 +39,16 @@ struct PromptAssemblerTests {
         #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: ["en-US"]) == .auto)
         #expect(TargetLanguage.defaultForSystemLocale(preferredLanguages: []) == .auto)
     }
+
+    @Test("instructs model to return [[NO_SPEECH]] sentinel on silence and detects sentinel outputs")
+    func noSpeechSentinelInstructionsAndDetection() {
+        let assembled = PromptAssembler.assemble(preset: .builtInDefault, targetLanguage: .traditionalChinese)
+        #expect(assembled.systemInstruction.contains(PromptAssembler.noSpeechSentinel))
+        #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
+
+        #expect(PromptAssembler.isNoSpeechOutput("[[NO_SPEECH]]") == true)
+        #expect(PromptAssembler.isNoSpeechOutput("  `[[no_speech]]` \n ") == true)
+        #expect(PromptAssembler.isNoSpeechOutput("   ") == true)
+        #expect(PromptAssembler.isNoSpeechOutput("- 正常輸出") == false)
+    }
 }

@@ -89,6 +89,7 @@ public struct MainWindowView: View {
         case .recording: return .red
         case .processing: return .blue
         case .completed: return .green
+        case .noSpeechDetected: return .secondary
         case .failed: return .orange
         case .idle: return .accentColor
         }

@@ -292,4 +292,110 @@ struct CoreKitEdgeCaseTests {
         await firstStopTask.value
         #expect(generator.requests.count == 1)
     }
+
+    @Test("AudioMetering maps conversational dBFS levels responsively and splits sub-windows")
+    func audioMeteringSubWindowsAndDecibels() {
+        #expect(AudioMetering.normalizedLevel(fromRMS: 0) == 0)
+        #expect(AudioMetering.normalizedLevel(fromRMS: 0.0001) == 0)
+        #expect(AudioMetering.normalizedLevel(fromRMS: 0.015) > 0.35)
+        #expect(AudioMetering.normalizedLevel(fromRMS: 0.25) > 0.99)
+        #expect(AudioMetering.normalizedLevel(fromRMS: 0.3) == 1.0)
+
+        // 100ms @ 48kHz = 4800 samples, with a 25ms speech spike in window #2
+        var samples = [Float](repeating: 0.0005, count: 4800)
+        for index in 1200..<2400 {
+            samples[index] = 0.03
+        }
+        let levels = samples.withUnsafeBufferPointer {
+            AudioMetering.subWindowNormalizedLevels(samples: $0, sampleRate: 48_000)
+        }
+        #expect(levels.count == 4)
+        #expect(levels[0] < 0.1)
+        #expect(levels[1] > 0.5)
+        #expect(levels[2] < 0.1)
+    }
+
+    @Test("AudioMetering.hasSpeechActivity rejects silence or too-short clips and accepts speech")
+    func hasSpeechActivityGate() {
+        let silent = [Float](repeating: 0.001, count: 16_000)
+        #expect(AudioMetering.hasSpeechActivity(samples: silent, sampleRate: 16_000) == false)
+
+        let tooShort = [Float](repeating: 0.05, count: 800) // 0.05s < 0.2s
+        #expect(AudioMetering.hasSpeechActivity(samples: tooShort, sampleRate: 16_000) == false)
+
+        var briefSpeech = [Float](repeating: 0.0005, count: 8_000) // 0.5s total
+        for index in 1_000..<2_000 {
+            briefSpeech[index] = 0.02
+        }
+        #expect(AudioMetering.hasSpeechActivity(samples: briefSpeech, sampleRate: 16_000) == true)
+    }
+
+    @Test("DictationSessionCoordinator skips Gemini and History when local capture detects no speech")
+    func localNoSpeechSkipsGeminiAndHistory() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        let inserter = StubTargetInserter()
+
+        final class NoSpeechCapture: AudioCapturing {
+            func startCapture(onLevelUpdate: @escaping @Sendable (Float) -> Void) throws {}
+            func stopCapture() async throws -> CapturedAudio { throw AudioCaptureError.noSpeechDetected }
+            func cancelCapture() async {}
+        }
+
+        var observedStates: [DictationSessionState] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: NoSpeechCapture(),
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onStateChange = { observedStates.append($0) }
+        _ = capture
+
+        await coordinator.toggleDictationSession()
+        await coordinator.toggleDictationSession()
+
+        #expect(observedStates.contains(.noSpeechDetected))
+        #expect(coordinator.state == .idle)
+        #expect(generator.requests.isEmpty)
+        #expect(inserter.deliveries.isEmpty)
+        #expect(try repo.fetchHistoryEntries().isEmpty)
+    }
+
+    @Test("DictationSessionCoordinator treats [[NO_SPEECH]] sentinel from Gemini as noSpeechDetected")
+    func geminiNoSpeechSentinelSkipsDeliveryAndHistory() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("[[NO_SPEECH]]"))
+        let inserter = StubTargetInserter()
+
+        var observedStates: [DictationSessionState] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: StubAudioCapture(),
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onStateChange = { observedStates.append($0) }
+
+        await coordinator.toggleDictationSession()
+        await coordinator.toggleDictationSession()
+
+        #expect(observedStates.contains(.noSpeechDetected))
+        #expect(coordinator.state == .idle)
+        #expect(generator.requests.count == 1)
+        #expect(inserter.deliveries.isEmpty)
+        #expect(try repo.fetchHistoryEntries().isEmpty)
+    }
 }

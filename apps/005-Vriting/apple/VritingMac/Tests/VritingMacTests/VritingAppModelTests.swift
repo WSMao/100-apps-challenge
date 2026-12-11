@@ -173,7 +173,7 @@ struct VritingAppModelTests {
         await appModel.toggleDictationSession()
         capture.emitLevel(0.6)
         await Task.yield()
-        #expect(appModel.waveformSamples.last == 0.6)
+        #expect((appModel.waveformSamples.last ?? 0) >= 0.45)
 
         await appModel.toggleDictationSession()
         #expect(appModel.historyEntries.count == 1)

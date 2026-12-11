@@ -68,9 +68,11 @@ struct VritingMacEdgeCaseTests {
     func menuBarFailedPresentationDistinguishesSavedAudio() {
         let withSavedAudio = MenuBarStatusPresentation(state: .failed(historyEntryID: UUID(), errorMessage: "Timeout"))
         let withoutSavedAudio = MenuBarStatusPresentation(state: .failed(historyEntryID: nil, errorMessage: "Mic denied"))
+        let noSpeech = MenuBarStatusPresentation(state: .noSpeechDetected)
 
         #expect(withSavedAudio.statusTitle == "Failed — Audio Saved")
         #expect(withoutSavedAudio.statusTitle == "Failed")
+        #expect(noSpeech.statusTitle == "No Speech Detected")
     }
 
     @Test("deleting a currently playing failed HistoryEntry stops audio playback immediately")

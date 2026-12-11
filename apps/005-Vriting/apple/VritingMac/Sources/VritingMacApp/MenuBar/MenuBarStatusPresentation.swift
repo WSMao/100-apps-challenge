@@ -34,6 +34,12 @@ public struct MenuBarStatusPresentation: Equatable, Sendable {
             self.primaryActionTitle = "Start Dictation Session"
             self.canCancel = false
             self.isHighlighted = false
+        case .noSpeechDetected:
+            self.symbolName = "waveform.slash"
+            self.statusTitle = "No Speech Detected"
+            self.primaryActionTitle = "Start Dictation Session"
+            self.canCancel = false
+            self.isHighlighted = false
         case let .failed(historyEntryID, _):
             self.symbolName = "exclamationmark.triangle.fill"
             self.statusTitle = historyEntryID != nil ? "Failed — Audio Saved" : "Failed"

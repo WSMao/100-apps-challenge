@@ -41,7 +41,7 @@ public final class DictationSessionCoordinator {
 
     public func toggleDictationSession() async {
         switch state {
-        case .idle, .completed, .failed:
+        case .idle, .completed, .noSpeechDetected, .failed:
             await startRecording()
         case .recording:
             await stopAndProcess()
@@ -59,7 +59,7 @@ public final class DictationSessionCoordinator {
         case .recording:
             await audioCapture.cancelCapture()
             state = .idle
-        case .completed, .failed:
+        case .completed, .noSpeechDetected, .failed:
             state = .idle
         case .idle, .processing:
             break
@@ -134,6 +134,16 @@ public final class DictationSessionCoordinator {
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID
             )
+
+            if PromptAssembler.isNoSpeechOutput(output) {
+                let message = "No speech detected in saved audio."
+                _ = try? repository.updateFailedHistoryEntryError(id: id, errorMessage: message)
+                onHistoryDidChange?()
+                if deliverViaTargetInsertion {
+                    state = .failed(historyEntryID: id, errorMessage: message)
+                }
+                return
+            }
 
             let deliveryMode: DeliveryMode?
             if deliverViaTargetInsertion {
@@ -212,6 +222,10 @@ public final class DictationSessionCoordinator {
         let audio: CapturedAudio
         do {
             audio = try await audioCapture.stopCapture()
+        } catch AudioCaptureError.noSpeechDetected, AudioCaptureError.emptyAudio {
+            state = .noSpeechDetected
+            await completeAutoDismiss()
+            return
         } catch {
             state = .failed(historyEntryID: nil, errorMessage: error.localizedDescription)
             return
@@ -224,6 +238,12 @@ public final class DictationSessionCoordinator {
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID
             )
+
+            if PromptAssembler.isNoSpeechOutput(structuredOutput) {
+                state = .noSpeechDetected
+                await completeAutoDismiss()
+                return
+            }
 
             let deliveryMode = await targetInserter.deliver(
                 structuredOutput: structuredOutput,
@@ -275,6 +295,8 @@ public final class DictationSessionCoordinator {
         if autoDismissNanoseconds == 0 {
             if case .completed = state {
                 state = .idle
+            } else if case .noSpeechDetected = state {
+                state = .idle
             }
             return
         }
@@ -285,6 +307,8 @@ public final class DictationSessionCoordinator {
             try? await Task.sleep(nanoseconds: delay)
             guard !Task.isCancelled, let self else { return }
             if case .completed = self.state {
+                self.state = .idle
+            } else if case .noSpeechDetected = self.state {
                 self.state = .idle
             }
         }

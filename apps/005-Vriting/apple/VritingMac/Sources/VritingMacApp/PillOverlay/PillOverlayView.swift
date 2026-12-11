@@ -48,6 +48,9 @@ public struct PillOverlayView: View {
             case let .completed(mode, _):
                 completedContent(mode: mode)
 
+            case .noSpeechDetected:
+                noSpeechContent
+
             case let .failed(entryID, errorMessage):
                 failedContent(entryID: entryID, errorMessage: errorMessage)
             }
@@ -152,6 +155,18 @@ public struct PillOverlayView: View {
     }
 
     @ViewBuilder
+    private var noSpeechContent: some View {
+        Image(systemName: "waveform.slash")
+            .foregroundStyle(Color.white.opacity(0.75))
+            .font(.system(size: 15))
+
+        Text("No speech detected")
+            .font(.system(size: 13, weight: .medium))
+            .foregroundStyle(Color.white.opacity(0.88))
+            .accessibilityIdentifier("pill-overlay-no-speech")
+    }
+
+    @ViewBuilder
     private func failedContent(entryID: UUID?, errorMessage: String) -> some View {
         Image(systemName: "exclamationmark.triangle.fill")
             .foregroundStyle(Color.orange)
@@ -241,6 +256,8 @@ public struct PillOverlayView: View {
             return Color.blue.opacity(0.55)
         case .completed:
             return Color.green.opacity(0.55)
+        case .noSpeechDetected:
+            return Color.white.opacity(0.25)
         case .failed:
             return Color.orange.opacity(0.65)
         case .idle:
@@ -257,8 +274,8 @@ private struct LiveWaveformView: View {
             ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
                 Capsule(style: .continuous)
                     .fill(Color.white.opacity(0.92))
-                    .frame(width: 3, height: max(4, CGFloat(sample) * 24))
-                    .animation(.easeOut(duration: 0.08), value: sample)
+                    .frame(width: 3, height: max(4, CGFloat(sample) * 26))
+                    .animation(.easeOut(duration: 0.04), value: sample)
             }
         }
     }

@@ -5,6 +5,7 @@ public enum AudioCaptureError: Error, Equatable, LocalizedError, Sendable {
     case alreadyRecording
     case notRecording
     case emptyAudio
+    case noSpeechDetected
     case engineFailure(String)
 
     public var errorDescription: String? {
@@ -17,6 +18,8 @@ public enum AudioCaptureError: Error, Equatable, LocalizedError, Sendable {
             return "No active recording to stop."
         case .emptyAudio:
             return "No audio was captured during the Dictation Session."
+        case .noSpeechDetected:
+            return "No speech detected."
         case let .engineFailure(message):
             return "Audio engine error: \(message)"
         }

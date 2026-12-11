@@ -62,18 +62,16 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
         let sampleRateRatio = targetSampleRate / inputFormat.sampleRate
 
         inputNode.installTap(onBus: 0, bufferSize: 1024, format: inputFormat) { buffer, _ in
-            // Compute normalized RMS level for live waveform display
+            // Compute sub-window dBFS levels for responsive live waveform display
             if let channelData = buffer.floatChannelData?[0], buffer.frameLength > 0 {
-                let count = Int(buffer.frameLength)
-                var sumOfSquares: Float = 0
-                for i in 0..<count {
-                    let s = channelData[i]
-                    sumOfSquares += s * s
+                let sampleBuffer = UnsafeBufferPointer(start: channelData, count: Int(buffer.frameLength))
+                let levels = AudioMetering.subWindowNormalizedLevels(
+                    samples: sampleBuffer,
+                    sampleRate: inputFormat.sampleRate
+                )
+                for level in levels {
+                    onLevelUpdate(level)
                 }
-                let rms = sqrt(sumOfSquares / Float(count))
-                // Map speech RMS (~0.01..0.25) smoothly into [0, 1]
-                let normalized = min(1.0, max(0.0, rms * 5.5))
-                onLevelUpdate(normalized)
             }
 
             let outputCapacity = AVAudioFrameCount(max(1, Int(ceil(Double(buffer.frameLength) * sampleRateRatio)) + 16))
@@ -128,6 +126,9 @@ public final class AVAudioEngineCaptureService: AudioCapturing {
         let samples = accumulator.drain()
         guard !samples.isEmpty else {
             throw AudioCaptureError.emptyAudio
+        }
+        guard AudioMetering.hasSpeechActivity(samples: samples, sampleRate: targetSampleRate) else {
+            throw AudioCaptureError.noSpeechDetected
         }
 
         let wavData = WAVEncoder.encodePCM16Mono(samples: samples, sampleRate: UInt32(targetSampleRate))

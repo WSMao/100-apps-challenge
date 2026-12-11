@@ -35,6 +35,7 @@ public final class VritingAppModel: ObservableObject {
     private let clipboard: ClipboardAccessing
     private let audioPlayer: AudioPlaying
     private var copiedBadgeTask: Task<Void, Never>?
+    private var smoothedAudioLevel: Float = 0
 
     public init(
         coordinator: DictationSessionCoordinator,
@@ -258,13 +259,20 @@ public final class VritingAppModel: ObservableObject {
         sessionState = newState
         switch newState {
         case let .recording(level, _):
+            let clamped = max(0.0, min(1.0, level))
+            if clamped > smoothedAudioLevel {
+                smoothedAudioLevel = smoothedAudioLevel * 0.2 + clamped * 0.8
+            } else {
+                smoothedAudioLevel = smoothedAudioLevel * 0.65 + clamped * 0.35
+            }
             var next = waveformSamples
             if next.count >= Self.waveformBarCount {
                 next.removeFirst()
             }
-            next.append(max(0.05, min(1.0, level)))
+            next.append(max(0.06, smoothedAudioLevel))
             waveformSamples = next
-        case .idle:
+        case .idle, .noSpeechDetected:
+            smoothedAudioLevel = 0
             waveformSamples = Array(repeating: 0.08, count: Self.waveformBarCount)
         case .processing, .completed, .failed:
             break

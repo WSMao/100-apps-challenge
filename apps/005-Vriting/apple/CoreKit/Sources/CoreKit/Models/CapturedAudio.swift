@@ -17,6 +17,7 @@ public enum DictationSessionState: Equatable, Sendable {
     case recording(audioLevel: Float, activePrompt: PromptPreset)
     case processing(activePrompt: PromptPreset)
     case completed(deliveryMode: DeliveryMode, structuredOutput: String)
+    case noSpeechDetected
     case failed(historyEntryID: UUID?, errorMessage: String)
 
     public var isRecording: Bool {
@@ -40,6 +41,8 @@ public enum DictationSessionState: Equatable, Sendable {
             return "processing:\(activePrompt.id.uuidString):\(activePrompt.name)"
         case let .completed(deliveryMode, _):
             return "completed:\(deliveryMode.rawValue)"
+        case .noSpeechDetected:
+            return "noSpeechDetected"
         case let .failed(historyEntryID, errorMessage):
             return "failed:\(historyEntryID?.uuidString ?? "none"):\(errorMessage)"
         }
