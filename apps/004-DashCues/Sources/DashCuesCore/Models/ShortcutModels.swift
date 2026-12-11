@@ -828,13 +828,13 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
         for index in sheets.indices {
             switch sheets[index] {
             case .shortcuts(var sheet):
-                for item in sheet.shortcuts.indices {
-                    sheet.shortcuts[item].tags = TagList.normalized(sheet.shortcuts[item].tags.compactMap { mapping[TagList.key($0)] })
+                for index in sheet.shortcuts.indices {
+                    sheet.shortcuts[index].tags = TagList.normalized(sheet.shortcuts[index].tags.compactMap { mapping[TagList.key($0)] })
                 }
                 sheets[index] = .shortcuts(sheet)
             case .keyValue(var sheet):
-                for item in sheet.items.indices {
-                    sheet.items[item].tags = TagList.normalized(sheet.items[item].tags.compactMap { mapping[TagList.key($0)] })
+                for index in sheet.items.indices {
+                    sheet.items[index].tags = TagList.normalized(sheet.items[index].tags.compactMap { mapping[TagList.key($0)] })
                 }
                 sheets[index] = .keyValue(sheet)
             }

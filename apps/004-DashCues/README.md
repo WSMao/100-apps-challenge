@@ -61,6 +61,7 @@
 - **System Integration**: AppKit (`NSPanel`, 檔案面板) + Carbon (global hotkey)
 - **Build**: Swift Package Manager
 - **Storage**: Local JSON (`~/Library/Application Support/DashCues/shortcuts.json`)
+  - Key-Value 的項目（Item）在程式裡叫 `items`，但存檔與備份的 JSON 鍵仍是 `entries`，這樣舊資料與舊備份不需遷移即可讀取；`StoredItemsKeyTests` 鎖住這個鍵。
 - **Validation**: Standard SwiftPM XCTest (`swift test`) + macOS XCUITest (`./Scripts/run-ui-tests.sh test`)
 
 ### 架構概要 (Architecture Overview)
