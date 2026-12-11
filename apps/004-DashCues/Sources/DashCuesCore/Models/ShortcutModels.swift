@@ -367,17 +367,34 @@ struct ShortcutSheet: Codable, Identifiable, Equatable {
     var shortcuts: [ShortcutItem]
     /// How shortcuts are arranged for viewing; stored per sheet, 無 by default. Never changes the stored order.
     var sort: KeyValueSort
+    /// Whether keyboard recording in the Editor preserves letter case; stored per sheet, false by default.
+    var caseSensitiveRecording: Bool
 
     init(
         id: String = UUID().uuidString,
         name: String = ShortcutSheet.defaultName,
         shortcuts: [ShortcutItem] = [],
-        sort: KeyValueSort = .none
+        sort: KeyValueSort = .none,
+        caseSensitiveRecording: Bool = false
     ) {
         self.id = id
         self.name = name
         self.shortcuts = shortcuts
         self.sort = sort
+        self.caseSensitiveRecording = caseSensitiveRecording
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, shortcuts, sort, caseSensitiveRecording
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        shortcuts = try container.decode([ShortcutItem].self, forKey: .shortcuts)
+        sort = (try? container.decodeIfPresent(KeyValueSort.self, forKey: .sort)) ?? .none
+        caseSensitiveRecording = (try? container.decodeIfPresent(Bool.self, forKey: .caseSensitiveRecording)) ?? false
     }
 }
 
@@ -414,7 +431,7 @@ enum AppSheet: Codable, Identifiable, Equatable {
 
     // Same stored key as `KeyValueCheatsheet`: Key-Value items stay under "entries" (#230).
     private enum CodingKeys: String, CodingKey {
-        case type, id, name, shortcuts, items = "entries", columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
+        case type, id, name, shortcuts, items = "entries", columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort, caseSensitiveRecording
     }
 
     init(from decoder: Decoder) throws {
@@ -424,8 +441,13 @@ enum AppSheet: Codable, Identifiable, Equatable {
         switch try container.decode(SheetKind.self, forKey: .type) {
         case .shortcuts:
             let sort = (try? container.decode(KeyValueSort.self, forKey: .sort)) ?? .none
+            let caseSensitiveRecording = (try? container.decode(Bool.self, forKey: .caseSensitiveRecording)) ?? false
             self = .shortcuts(ShortcutSheet(
-                id: id, name: name, shortcuts: try container.decode([ShortcutItem].self, forKey: .shortcuts), sort: sort
+                id: id,
+                name: name,
+                shortcuts: try container.decode([ShortcutItem].self, forKey: .shortcuts),
+                sort: sort,
+                caseSensitiveRecording: caseSensitiveRecording
             ))
         case .keyValue:
             let rawOrder = try? container.decode([KeyValueColumn].self, forKey: .columnOrder)
@@ -458,6 +480,7 @@ enum AppSheet: Codable, Identifiable, Equatable {
         case .shortcuts(let sheet):
             try container.encode(sheet.shortcuts, forKey: .shortcuts)
             try container.encode(sheet.sort, forKey: .sort)
+            try container.encode(sheet.caseSensitiveRecording, forKey: .caseSensitiveRecording)
         case .keyValue(let sheet):
             try container.encode(sheet.items, forKey: .items)
             try container.encode(sheet.columnOrder, forKey: .columnOrder)

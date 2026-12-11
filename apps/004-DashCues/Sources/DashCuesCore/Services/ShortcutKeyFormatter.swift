@@ -61,14 +61,39 @@ enum ShortcutKeyFormatter {
         }
     }
 
-    static func keys(keyCode: UInt16, flags: NSEvent.ModifierFlags, characters: String?) -> [String] {
-        modifierSymbols(flags) + [keyName(keyCode: keyCode, characters: characters)]
+    static func keys(
+        keyCode: UInt16,
+        flags: NSEvent.ModifierFlags,
+        characters: String?,
+        caseSensitive: Bool = false
+    ) -> [String] {
+        modifierSymbols(flags) + [keyName(keyCode: keyCode, flags: flags, characters: characters, caseSensitive: caseSensitive)]
     }
 
-    private static func keyName(keyCode: UInt16, characters: String?) -> String {
+    private static func keyName(
+        keyCode: UInt16,
+        flags: NSEvent.ModifierFlags,
+        characters: String?,
+        caseSensitive: Bool
+    ) -> String {
         let name = HotKeyLabel.keyName(UInt32(keyCode))
-        if name.hasPrefix("Key "), let first = characters?.uppercased().first {
-            return String(first)
+        if name.hasPrefix("Key ") {
+            if let first = characters?.first {
+                let text = String(first)
+                return caseSensitive ? text : text.uppercased()
+            }
+            return name
+        }
+        guard caseSensitive else { return name }
+        if name.count == 1, let scalar = name.unicodeScalars.first, (65...90).contains(scalar.value) {
+            if flags.contains(.shift) || flags.contains(.capsLock) {
+                return name
+            }
+            if let characters, characters.count == 1, let charScalar = characters.unicodeScalars.first {
+                if (65...90).contains(charScalar.value) { return name }
+                if (97...122).contains(charScalar.value) { return name.lowercased() }
+            }
+            return name.lowercased()
         }
         return name
     }

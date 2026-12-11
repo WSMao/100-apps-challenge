@@ -60,7 +60,7 @@ enum ShortcutMappingParser {
 - 修飾鍵請依照 `⌃`、`⌥`、`⇧`、`⌘` 之順序排列，滑鼠動作請置於最後。
 """
 
-    static func parse(_ rawText: String) throws -> [ShortcutItem] {
+    static func parse(_ rawText: String, caseSensitive: Bool = false) throws -> [ShortcutItem] {
         var text = rawText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return [] }
 
@@ -114,13 +114,13 @@ enum ShortcutMappingParser {
 
             var keys: [String] = []
             if let keyArray = dict["keys"] as? [String] {
-                keys = keyArray.map(normalizeKeySymbol)
+                keys = keyArray.map { normalizeKeySymbol($0, caseSensitive: caseSensitive) }
             } else if let keyStr = dict["keys"] as? String {
-                keys = parseKeyString(keyStr)
+                keys = parseKeyString(keyStr, caseSensitive: caseSensitive)
             } else if let keyArray = dict["shortcut"] as? [String] {
-                keys = keyArray.map(normalizeKeySymbol)
+                keys = keyArray.map { normalizeKeySymbol($0, caseSensitive: caseSensitive) }
             } else if let keyStr = dict["shortcut"] as? String {
-                keys = parseKeyString(keyStr)
+                keys = parseKeyString(keyStr, caseSensitive: caseSensitive)
             }
 
             let item = ShortcutItem(
@@ -141,7 +141,7 @@ enum ShortcutMappingParser {
         return results
     }
 
-    static func normalizeKeySymbol(_ symbol: String) -> String {
+    static func normalizeKeySymbol(_ symbol: String, caseSensitive: Bool = false) -> String {
         let trimmed = symbol.trimmingCharacters(in: .whitespacesAndNewlines)
         let lower = trimmed.lowercased()
         switch lower {
@@ -191,23 +191,23 @@ enum ShortcutMappingParser {
             if lower.hasPrefix("f"), let num = Int(lower.dropFirst()), num >= 1 && num <= 24 {
                 return "F\(num)"
             }
-            return trimmed.count == 1 ? trimmed.uppercased() : trimmed
+            return caseSensitive ? trimmed : trimmed.uppercased()
         }
     }
 
-    static func parseKeyString(_ str: String) -> [String] {
+    static func parseKeyString(_ str: String, caseSensitive: Bool = false) -> [String] {
         let separators = CharacterSet(charactersIn: "+ -")
         let components = str.components(separatedBy: separators).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        return components.map(normalizeKeySymbol)
+        return components.map { normalizeKeySymbol($0, caseSensitive: caseSensitive) }
     }
 
-    static func parseKeysInput(_ input: String) -> [String] {
+    static func parseKeysInput(_ input: String, caseSensitive: Bool = true) -> [String] {
         let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
         if let data = trimmed.data(using: .utf8),
            let array = try? JSONSerialization.jsonObject(with: data) as? [String] {
-            return array.map(normalizeKeySymbol).filter { !$0.isEmpty }
+            return array.map { normalizeKeySymbol($0, caseSensitive: caseSensitive) }.filter { !$0.isEmpty }
         }
 
         var cleaned = trimmed
@@ -227,7 +227,7 @@ enum ShortcutMappingParser {
                     token.removeLast()
                 }
             }
-            let normalized = normalizeKeySymbol(token)
+            let normalized = normalizeKeySymbol(token, caseSensitive: caseSensitive)
             if !normalized.isEmpty {
                 result.append(normalized)
             }

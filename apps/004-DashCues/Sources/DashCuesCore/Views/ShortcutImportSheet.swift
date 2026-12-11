@@ -20,6 +20,7 @@ struct ShortcutImportSheet: View {
     @State private var isHoveringClose: Bool = false
     @State private var showingUnsavedCloseAlert: Bool = false
     @State private var showingNewSheetDialog: Bool = false
+    @State private var caseSensitive: Bool = false
 
     private var shortcutsSheets: [ShortcutSheet] {
         let app = store.application(id: application.id) ?? application
@@ -213,6 +214,11 @@ struct ShortcutImportSheet: View {
 
                 Spacer()
 
+                Toggle("區分大小寫", isOn: $caseSensitive)
+                    .toggleStyle(.checkbox)
+                    .help("勾選時依輸入保留大小寫；未勾選時一律轉為大寫")
+                    .testAnchor("import.case-sensitive")
+
                 Button {
                     generatePreview()
                 } label: {
@@ -237,7 +243,7 @@ struct ShortcutImportSheet: View {
 
     private func generatePreview() {
         do {
-            let parsed = try ShortcutMappingParser.parse(inputText)
+            let parsed = try ShortcutMappingParser.parse(inputText, caseSensitive: caseSensitive)
             previewShortcuts = parsed
             parseError = nil
         } catch {
@@ -299,7 +305,7 @@ struct ShortcutImportSheet: View {
                 ScrollView {
                     VStack(spacing: 8) {
                         ForEach($previewShortcuts) { $shortcut in
-                            PreviewShortcutRow(item: $shortcut) {
+                            PreviewShortcutRow(item: $shortcut, caseSensitive: caseSensitive) {
                                 previewShortcuts.removeAll { $0.id == shortcut.id }
                             }
                         }
@@ -397,6 +403,7 @@ struct ShortcutImportSheet: View {
 
 private struct PreviewShortcutRow: View {
     @Binding var item: ShortcutItem
+    let caseSensitive: Bool
     let onDelete: () -> Void
 
     @State private var isRecordingKeys = false
@@ -429,7 +436,7 @@ private struct PreviewShortcutRow: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else {
-                            ForEach(item.keys, id: \.self) { key in
+                            ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
                                 Text(ShortcutKeyFormatter.displaySymbol(for: key))
                                     .font(.system(.caption, design: .rounded).weight(.medium))
                                     .padding(.horizontal, 6)
@@ -446,7 +453,7 @@ private struct PreviewShortcutRow: View {
                 }
                 .buttonStyle(.plain)
                 .help(isRecordingKeys ? "按下鍵盤按鍵來錄製，或按 Esc 取消" : "點擊錄製快捷鍵")
-                .accessibilityIdentifier("import.row-keys.\(item.id)")
+                .testAnchor("import.row-keys.\(item.id)")
 
                 // Delete Button
                 Button(role: .destructive, action: onDelete) {
@@ -552,7 +559,12 @@ private struct PreviewShortcutRow: View {
                 teardownMonitor()
                 return nil
             }
-            let recorded = ShortcutKeyFormatter.keys(keyCode: event.keyCode, flags: event.modifierFlags, characters: event.characters)
+            let recorded = ShortcutKeyFormatter.keys(
+                keyCode: event.keyCode,
+                flags: event.modifierFlags,
+                characters: event.charactersIgnoringModifiers,
+                caseSensitive: caseSensitive
+            )
             item.keys = recorded
             isRecordingKeys = false
             teardownMonitor()
@@ -574,19 +586,5 @@ private struct PreviewShortcutRow: View {
         }
         newTagText = ""
         showingAddTag = false
-    }
-}
-
-private extension View {
-    func testAnchor(_ identifier: String) -> some View {
-        self
-            .accessibilityIdentifier(identifier)
-            .background(
-                ViewAnchor {
-                    $0.setAccessibilityElement(false)
-                    $0.setAccessibilityIdentifier(identifier)
-                }
-                .accessibilityHidden(true)
-            )
     }
 }
