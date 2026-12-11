@@ -610,7 +610,9 @@ export function ShapeNode({
                 requestAnimationFrame(() => {
                   if (inputRef.current) {
                     inputRef.current.focus({ preventScroll: true });
-                    inputRef.current.setSelectionRange(newLabel.length, newLabel.length);
+                    // #216: keys typed before this frame are already in the field; keep the caret after them.
+                    const end = inputRef.current.value.length;
+                    inputRef.current.setSelectionRange(end, end);
                   }
                 });
                 return;
@@ -631,7 +633,9 @@ export function ShapeNode({
                   requestAnimationFrame(() => {
                     if (inputRef.current) {
                       inputRef.current.focus({ preventScroll: true });
-                      inputRef.current.setSelectionRange(1, 1);
+                      // #216: keys typed before this frame are already in the field; keep the caret after them.
+                      const end = inputRef.current.value.length;
+                      inputRef.current.setSelectionRange(end, end);
                     }
                   });
                   return;
