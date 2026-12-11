@@ -247,21 +247,34 @@ struct PillOverlayPanelTests {
         #expect(panel.canBecomeMain == false)
         #expect(panel.isFloatingPanel == true)
         #expect(panel.isOpaque == false)
+        #expect(panel.acceptsMouseMovedEvents == true)
     }
 
-    @Test("bottom-center positioning places Pill Overlay horizontally centered above the visible bottom margin")
+    @Test("bottom-center positioning locks origin.y across variable widths and expanded upward menu heights")
     func computesBottomCenterFrameCorrectly() {
         let visibleFrame = NSRect(x: 0, y: 64, width: 1440, height: 811)
-        let panelSize = NSSize(width: 340, height: 56)
 
-        let frame = PillOverlayLayout.bottomCenterFrame(
-            panelSize: panelSize,
+        let narrow = PillOverlayLayout.bottomCenterFrame(
+            panelSize: NSSize(width: 200, height: 70),
+            inVisibleFrame: visibleFrame,
+            bottomMargin: 28
+        )
+        let wide = PillOverlayLayout.bottomCenterFrame(
+            panelSize: NSSize(width: 380, height: 70),
+            inVisibleFrame: visibleFrame,
+            bottomMargin: 28
+        )
+        let expandedMenu = PillOverlayLayout.bottomCenterFrame(
+            panelSize: NSSize(width: 260, height: 240),
             inVisibleFrame: visibleFrame,
             bottomMargin: 28
         )
 
-        #expect(frame.origin.x == 550)
-        #expect(frame.origin.y == 92)
-        #expect(frame.size == panelSize)
+        #expect(narrow.origin.x == 620)
+        #expect(wide.origin.x == 530)
+        #expect(expandedMenu.origin.x == 590)
+        #expect(narrow.origin.y == 92)
+        #expect(wide.origin.y == 92)
+        #expect(expandedMenu.origin.y == 92)
     }
 }

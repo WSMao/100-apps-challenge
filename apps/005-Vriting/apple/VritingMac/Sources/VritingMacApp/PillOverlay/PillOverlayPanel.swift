@@ -41,6 +41,7 @@ public final class PillOverlayPanel: NSPanel {
         hidesOnDeactivate = false
         isMovableByWindowBackground = false
         becomesKeyOnlyIfNeeded = true
+        acceptsMouseMovedEvents = true
     }
 
     public override var canBecomeKey: Bool { false }

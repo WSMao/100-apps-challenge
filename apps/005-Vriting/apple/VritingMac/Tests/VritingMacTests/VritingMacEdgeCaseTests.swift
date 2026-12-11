@@ -139,11 +139,20 @@ struct VritingMacEdgeCaseTests {
         #expect(mainHost.fittingSize.width >= 620)
         #expect(mainHost.fittingSize.height >= 500)
 
-        let pillHost = NSHostingView(rootView: PillOverlayView(appModel: appModel, onSizeChange: {}))
+        #expect(PillOverlayView.mainPillHeight == 48)
+        let pillHost = NSHostingView(rootView: PillOverlayView(appModel: appModel, onSizeChange: { _ in }))
+
+        // Recording state (includes docked top Prompt ear + main 48pt pill)
         await appModel.toggleDictationSession()
         pillHost.layoutSubtreeIfNeeded()
-        #expect(pillHost.fittingSize.width > 100)
-        #expect(pillHost.fittingSize.height > 30)
+        #expect(pillHost.fittingSize.width > 120)
+        #expect(pillHost.fittingSize.height >= 48)
+
+        // Failed state (single-line 48pt pill + padding)
+        await appModel.toggleDictationSession()
+        pillHost.layoutSubtreeIfNeeded()
+        #expect(pillHost.fittingSize.width > 160)
+        #expect(pillHost.fittingSize.height >= 48)
 
         await appModel.cancelDictationSession()
     }

@@ -1,34 +1,193 @@
+import AppKit
 import CoreKit
 import SwiftUI
 
-public struct PillOverlayView: View {
-    @ObservedObject private var appModel: VritingAppModel
-    @State private var showPromptSwitcher = false
-    private let onSizeChange: () -> Void
+private struct PillContentSizeKey: PreferenceKey {
+    static let defaultValue: CGSize = .zero
 
-    public init(appModel: VritingAppModel, onSizeChange: @escaping () -> Void) {
+    static func reduce(value: inout CGSize, nextValue: () -> CGSize) {
+        let next = nextValue()
+        if next.width > 0 && next.height > 0 {
+            value = next
+        }
+    }
+}
+
+public struct PillOverlayView: View {
+    public static let mainPillHeight: CGFloat = 48
+
+    @ObservedObject private var appModel: VritingAppModel
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var showPromptSwitcher = false
+    @State private var isEarHovered = false
+    private let onSizeChange: (CGSize) -> Void
+
+    public init(appModel: VritingAppModel, onSizeChange: @escaping (CGSize) -> Void) {
         self.appModel = appModel
         self.onSizeChange = onSizeChange
     }
 
     public var body: some View {
-        VStack(spacing: 8) {
+        VStack(alignment: .center, spacing: 0) {
             if showPromptSwitcher, case .recording = appModel.sessionState {
-                promptSwitcherTray
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
+                upwardPromptMenu
+                    .padding(.bottom, 6)
+            }
+
+            if case let .recording(_, activePrompt) = appModel.sessionState {
+                dockedPromptEar(activePrompt: activePrompt)
+                    .padding(.bottom, -2)
+                    .zIndex(0)
             }
 
             mainPill
+                .zIndex(1)
         }
-        .padding(8)
-        .onChange(of: showPromptSwitcher) { _, _ in
-            onSizeChange()
+        .padding(.horizontal, 12)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .preference(key: PillContentSizeKey.self, value: proxy.size)
+            }
+        )
+        .onPreferenceChange(PillContentSizeKey.self) { newSize in
+            onSizeChange(newSize)
         }
         .onChange(of: appModel.sessionState.presentationKey) { _, _ in
             if !appModel.sessionState.isRecording {
                 showPromptSwitcher = false
+                isEarHovered = false
             }
-            onSizeChange()
+        }
+    }
+
+    @ViewBuilder
+    private func dockedPromptEar(activePrompt: PromptPreset) -> some View {
+        let highlighted = isEarHovered || showPromptSwitcher
+        let restTextColor = colorScheme == .dark ? Color.white.opacity(0.62) : Color.black.opacity(0.72)
+        let restShadowColor = colorScheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.75)
+
+        Button {
+            withAnimation(.easeOut(duration: 0.14)) {
+                showPromptSwitcher.toggle()
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(activePrompt.name)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .lineLimit(1)
+                    .frame(maxWidth: 180)
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 8.5, weight: .semibold))
+                    .rotationEffect(.degrees(showPromptSwitcher ? 180 : 0))
+                    .opacity(highlighted ? 0.95 : 0.65)
+            }
+            .padding(.horizontal, 11)
+            .padding(.top, 3)
+            .padding(.bottom, 5)
+            .foregroundStyle(highlighted ? Color.white : restTextColor)
+            .shadow(color: highlighted ? .clear : restShadowColor, radius: 2, x: 0, y: 1)
+            .background(
+                Capsule(style: .continuous)
+                    .fill(highlighted ? Color(red: 0.20, green: 0.36, blue: 0.76).opacity(0.84) : Color.clear)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                highlighted ? Color(red: 0.43, green: 0.65, blue: 1.0).opacity(0.78) : Color.clear,
+                                lineWidth: 1
+                            )
+                    )
+            )
+            .shadow(
+                color: highlighted ? Color(red: 0.35, green: 0.59, blue: 1.0).opacity(0.32) : .clear,
+                radius: 8,
+                x: 0,
+                y: 0
+            )
+            .animation(.easeOut(duration: 0.15), value: highlighted)
+            .background(
+                AlwaysActiveHoverTracker { hovering in
+                    isEarHovered = hovering
+                }
+            )
+        }
+        .buttonStyle(.plain)
+        .help("Switch Active Prompt before submitting")
+        .accessibilityIdentifier("pill-overlay-prompt-switcher")
+    }
+
+    private var upwardPromptMenu: some View {
+        let needsScroll = appModel.promptPresets.count > 6
+        return VStack(alignment: .leading, spacing: 4) {
+            Text("Active Prompt")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Color.white.opacity(0.5))
+                .padding(.horizontal, 8)
+                .padding(.top, 4)
+
+            Group {
+                if needsScroll {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        promptMenuRows
+                    }
+                    .frame(maxHeight: 190)
+                } else {
+                    promptMenuRows
+                }
+            }
+        }
+        .padding(6)
+        .frame(width: 236)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.ultraThinMaterial)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color.black.opacity(0.86))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
+                )
+        )
+        .shadow(color: .black.opacity(0.42), radius: 14, x: 0, y: 6)
+        .accessibilityIdentifier("pill-overlay-prompt-menu")
+    }
+
+    private var promptMenuRows: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(appModel.promptPresets) { preset in
+                let isSelected = preset.id == appModel.activePrompt.id
+                Button {
+                    appModel.selectActivePrompt(id: preset.id)
+                    withAnimation(.easeOut(duration: 0.12)) {
+                        showPromptSwitcher = false
+                    }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(preset.name)
+                            .font(.system(size: 12, weight: isSelected ? .semibold : .regular))
+                            .lineLimit(1)
+                        Spacer()
+                        if isSelected {
+                            Image(systemName: "checkmark")
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(Color(red: 0.49, green: 0.78, blue: 1.0))
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(isSelected ? Color.accentColor.opacity(0.32) : Color.clear)
+                    )
+                    .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.85))
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 
@@ -39,11 +198,11 @@ public struct PillOverlayView: View {
             case .idle:
                 EmptyView()
 
-            case let .recording(_, activePrompt):
-                recordingContent(activePrompt: activePrompt)
+            case .recording:
+                recordingContent
 
-            case let .processing(activePrompt):
-                processingContent(activePrompt: activePrompt)
+            case .processing:
+                processingContent
 
             case let .completed(mode, _):
                 completedContent(mode: mode)
@@ -56,90 +215,64 @@ public struct PillOverlayView: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 10)
+        .frame(height: Self.mainPillHeight)
+        .fixedSize(horizontal: true, vertical: true)
         .background(
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
                 .overlay(
                     Capsule(style: .continuous)
-                        .fill(Color.black.opacity(0.72))
+                        .fill(Color.black.opacity(0.76))
                 )
                 .overlay(
                     Capsule(style: .continuous)
                         .strokeBorder(borderColor, lineWidth: 1)
                 )
         )
-        .shadow(color: .black.opacity(0.32), radius: 14, x: 0, y: 6)
+        .shadow(color: .black.opacity(0.34), radius: 14, x: 0, y: 6)
         .foregroundStyle(.white)
     }
 
     @ViewBuilder
-    private func recordingContent(activePrompt: PromptPreset) -> some View {
-        Circle()
-            .fill(Color.red)
-            .frame(width: 9, height: 9)
-            .accessibilityLabel("Recording")
-
-        LiveWaveformView(samples: appModel.waveformSamples)
-            .frame(width: 112, height: 24)
-
-        Button {
-            withAnimation(.easeOut(duration: 0.14)) {
-                showPromptSwitcher.toggle()
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "sparkles")
-                    .font(.caption2)
-                Text(activePrompt.name)
-                    .font(.caption.weight(.medium))
-                    .lineLimit(1)
-                Image(systemName: showPromptSwitcher ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 9, weight: .semibold))
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(Capsule().fill(Color.white.opacity(0.14)))
-        }
-        .buttonStyle(.plain)
-        .help("Switch Active Prompt before submitting")
-        .accessibilityIdentifier("pill-overlay-prompt-switcher")
-
-        Button {
-            Task { await appModel.toggleDictationSession() }
-        } label: {
-            Image(systemName: "arrow.up.circle.fill")
-                .font(.system(size: 18))
-                .foregroundStyle(.white)
-        }
-        .buttonStyle(.plain)
-        .help("Stop and structure (\(appModel.preferences.globalShortcut.displayLabel))")
-        .accessibilityIdentifier("pill-overlay-submit")
-
+    private var recordingContent: some View {
         Button {
             Task { await appModel.cancelDictationSession() }
         } label: {
-            Image(systemName: "xmark.circle.fill")
-                .font(.system(size: 16))
-                .foregroundStyle(Color.white.opacity(0.65))
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.white.opacity(0.78))
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.white.opacity(0.12)))
         }
         .buttonStyle(.plain)
         .help("Cancel Dictation Session (Esc)")
         .accessibilityIdentifier("pill-overlay-cancel")
+
+        LiveWaveformView(samples: appModel.waveformSamples)
+            .frame(width: 124, height: 26)
+
+        Button {
+            Task { await appModel.toggleDictationSession() }
+        } label: {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(.black)
+                .frame(width: 24, height: 24)
+                .background(Circle().fill(Color.white))
+        }
+        .buttonStyle(.plain)
+        .help("Stop and structure (\(appModel.preferences.globalShortcut.displayLabel))")
+        .accessibilityIdentifier("pill-overlay-submit")
     }
 
     @ViewBuilder
-    private func processingContent(activePrompt: PromptPreset) -> some View {
+    private var processingContent: some View {
         ProgressView()
             .controlSize(.small)
             .tint(.white)
 
         Text("AI Processing…")
             .font(.system(size: 13, weight: .semibold))
-
-        Text(activePrompt.name)
-            .font(.caption)
-            .foregroundStyle(Color.white.opacity(0.7))
             .lineLimit(1)
     }
 
@@ -151,6 +284,7 @@ public struct PillOverlayView: View {
 
         Text(mode.confirmationLabel)
             .font(.system(size: 13, weight: .semibold))
+            .lineLimit(1)
             .accessibilityIdentifier("pill-overlay-confirmation")
     }
 
@@ -163,6 +297,7 @@ public struct PillOverlayView: View {
         Text("No speech detected")
             .font(.system(size: 13, weight: .medium))
             .foregroundStyle(Color.white.opacity(0.88))
+            .lineLimit(1)
             .accessibilityIdentifier("pill-overlay-no-speech")
     }
 
@@ -170,17 +305,12 @@ public struct PillOverlayView: View {
     private func failedContent(entryID: UUID?, errorMessage: String) -> some View {
         Image(systemName: "exclamationmark.triangle.fill")
             .foregroundStyle(Color.orange)
-            .font(.system(size: 15))
+            .font(.system(size: 14))
 
-        VStack(alignment: .leading, spacing: 1) {
-            Text(entryID != nil ? "Request failed — audio saved" : "Dictation failed")
-                .font(.caption.weight(.semibold))
-            Text(errorMessage)
-                .font(.caption2)
-                .foregroundStyle(Color.white.opacity(0.75))
-                .lineLimit(1)
-                .frame(maxWidth: 220, alignment: .leading)
-        }
+        Text(entryID != nil ? "Failed — audio saved" : "Dictation failed")
+            .font(.system(size: 12.5, weight: .semibold))
+            .lineLimit(1)
+            .help(errorMessage)
 
         if let entryID {
             Button("Retry") {
@@ -195,69 +325,26 @@ public struct PillOverlayView: View {
         Button {
             Task { await appModel.cancelDictationSession() }
         } label: {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(Color.white.opacity(0.7))
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(Color.white.opacity(0.72))
+                .frame(width: 22, height: 22)
+                .background(Circle().fill(Color.white.opacity(0.10)))
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("pill-overlay-dismiss")
     }
 
-    private var promptSwitcherTray: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                ForEach(appModel.promptPresets) { preset in
-                    let isSelected = preset.id == appModel.activePrompt.id
-                    Button {
-                        appModel.selectActivePrompt(id: preset.id)
-                        withAnimation(.easeOut(duration: 0.12)) {
-                            showPromptSwitcher = false
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            if isSelected {
-                                Image(systemName: "checkmark")
-                                    .font(.system(size: 10, weight: .bold))
-                            }
-                            Text(preset.name)
-                                .font(.caption.weight(isSelected ? .semibold : .regular))
-                                .lineLimit(1)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(
-                            Capsule()
-                                .fill(isSelected ? Color.accentColor : Color.white.opacity(0.14))
-                        )
-                        .foregroundStyle(.white)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 6)
-        }
-        .frame(maxWidth: 460)
-        .background(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(Color.black.opacity(0.84))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
-                )
-        )
-        .shadow(color: .black.opacity(0.28), radius: 10, x: 0, y: 4)
-    }
-
     private var borderColor: Color {
         switch appModel.sessionState {
         case .recording:
-            return Color.red.opacity(0.55)
+            return Color.white.opacity(0.22)
         case .processing:
             return Color.blue.opacity(0.55)
         case .completed:
             return Color.green.opacity(0.55)
         case .noSpeechDetected:
-            return Color.white.opacity(0.25)
+            return Color.white.opacity(0.24)
         case .failed:
             return Color.orange.opacity(0.65)
         case .idle:
@@ -273,10 +360,57 @@ private struct LiveWaveformView: View {
         HStack(alignment: .center, spacing: 3) {
             ForEach(Array(samples.enumerated()), id: \.offset) { _, sample in
                 Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.92))
+                    .fill(Color.white.opacity(0.94))
                     .frame(width: 3, height: max(4, CGFloat(sample) * 26))
                     .animation(.easeOut(duration: 0.04), value: sample)
             }
         }
+    }
+}
+
+private struct AlwaysActiveHoverTracker: NSViewRepresentable {
+    let onHoverChanged: (Bool) -> Void
+
+    func makeNSView(context: Context) -> HoverTrackingNSView {
+        let view = HoverTrackingNSView()
+        view.onHoverChanged = onHoverChanged
+        return view
+    }
+
+    func updateNSView(_ nsView: HoverTrackingNSView, context: Context) {
+        nsView.onHoverChanged = onHoverChanged
+    }
+}
+
+private final class HoverTrackingNSView: NSView {
+    var onHoverChanged: ((Bool) -> Void)?
+    private var trackingArea: NSTrackingArea?
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        // Never intercept mouse clicks intended for the underlying SwiftUI Button.
+        nil
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let existing = trackingArea {
+            removeTrackingArea(existing)
+        }
+        let area = NSTrackingArea(
+            rect: bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        trackingArea = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        onHoverChanged?(true)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        onHoverChanged?(false)
     }
 }

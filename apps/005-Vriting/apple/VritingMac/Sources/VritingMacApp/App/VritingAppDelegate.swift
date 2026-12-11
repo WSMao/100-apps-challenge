@@ -111,6 +111,8 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
             self.menuBarController = menuBar
             self.pillOverlayController = pillController
             self.hotkeyMonitor = monitor
+
+            requestMissingPermissionsOnLaunch(model: model, monitor: monitor)
         } catch {
             let alert = NSAlert()
             alert.alertStyle = .critical
@@ -153,6 +155,24 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
                         self.accessibilityWatchTask = nil
                         return
                     }
+                }
+            }
+        }
+    }
+
+    private func requestMissingPermissionsOnLaunch(model: VritingAppModel, monitor: CGEventTapHotkeyMonitor) {
+        Task { @MainActor [weak self, weak model, weak monitor] in
+            guard let self, let model else { return }
+
+            if MacPermissionsChecker.isMicrophoneNotDetermined() {
+                let granted = await MacPermissionsChecker.requestMicrophoneAccess()
+                model.isMicrophoneAuthorized = granted
+            }
+
+            if !MacPermissionsChecker.isAccessibilityTrusted() {
+                MacPermissionsChecker.promptAccessibilityPermission()
+                if let monitor, !monitor.isRunning {
+                    self.startAccessibilityWatch(for: monitor, model: model)
                 }
             }
         }

@@ -19,6 +19,10 @@ public enum MacPermissionsChecker {
         AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
 
+    public static func isMicrophoneNotDetermined() -> Bool {
+        AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined
+    }
+
     public static func requestMicrophoneAccess() async -> Bool {
         let status = AVCaptureDevice.authorizationStatus(for: .audio)
         switch status {
