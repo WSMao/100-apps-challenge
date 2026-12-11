@@ -39,6 +39,9 @@ struct PanelSettings: Codable, Equatable {
     var highlightMatches = true
     var textSize = PanelTextSize.medium
     var theme = PanelThemeSetting.system
+    /// Per-Sheet Key / tag column widths of Key-Value Sheets, keyed by Sheet id. The one setting kept per Sheet,
+    /// yet still in the Panel's own preferences (ADR 0001). Ids of deleted Sheets may linger harmlessly.
+    private(set) var columnWidths: [String: PanelColumnWidths] = [:]
 
     init() {}
 
@@ -53,6 +56,14 @@ struct PanelSettings: Codable, Equatable {
         highlightMatches = try c.decodeIfPresent(Bool.self, forKey: .highlightMatches) ?? highlightMatches
         textSize = try c.decodeIfPresent(PanelTextSize.self, forKey: .textSize) ?? textSize
         theme = try c.decodeIfPresent(PanelThemeSetting.self, forKey: .theme) ?? theme
+        columnWidths = try c.decodeIfPresent([String: PanelColumnWidths].self, forKey: .columnWidths) ?? columnWidths
+    }
+
+    func columnWidths(for sheetID: String) -> PanelColumnWidths { columnWidths[sheetID] ?? .standard }
+
+    /// `nil` (or the standard widths) resets the Sheet to the defaults and leaves no entry behind.
+    mutating func setColumnWidths(_ widths: PanelColumnWidths?, for sheetID: String) {
+        if let widths, widths != .standard { columnWidths[sheetID] = widths } else { columnWidths[sheetID] = nil }
     }
 
     var viewSettings: PanelViewSettings {
