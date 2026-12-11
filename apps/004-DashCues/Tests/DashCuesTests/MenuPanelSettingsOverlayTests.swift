@@ -43,7 +43,7 @@ final class MenuPanelSettingsOverlayTests: XCTestCase {
         if sheetID == nil {
             sheetID = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: gitID)
             for (key, tag) in [("alpha", "B"), ("beta", "A"), ("gamma", "B")] {
-                try store.saveKeyValueEntry(KeyValueEntry(key: key, value: "zq \(key)", tags: [tag]), cheatsheetID: sheetID!, applicationID: gitID)
+                try store.saveKeyValueItem(KeyValueItem(key: key, value: "zq \(key)", tags: [tag]), cheatsheetID: sheetID!, applicationID: gitID)
             }
         }
         let suite = existing?.1 ?? "DashCues.SelfTest.\(UUID())"

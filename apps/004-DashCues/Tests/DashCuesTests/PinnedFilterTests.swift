@@ -3,22 +3,22 @@ import XCTest
 
 /// 釘選視窗的純邏輯:PinnedFilter(canPin、標題、鍵值)與即時結果計算。
 final class PinnedFilterTests: XCTestCase {
-    private func apps(extraEntry: Bool = false) -> [ShortcutApplication] {
-        var entries = [
-            KeyValueEntry(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),
-            KeyValueEntry(id: "e2", key: "status", value: "git status -sb"),
+    private func apps(extraItem: Bool = false) -> [ShortcutApplication] {
+        var items = [
+            KeyValueItem(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),
+            KeyValueItem(id: "e2", key: "status", value: "git status -sb"),
         ]
-        if extraEntry { entries.append(KeyValueEntry(id: "e3", key: "worktree list", value: "git worktree list")) }
+        if extraItem { items.append(KeyValueItem(id: "e3", key: "worktree list", value: "git worktree list")) }
         return [
             ShortcutApplication(id: "git", name: "Git", sheets: [
-                .keyValue(KeyValueCheatsheet(id: "git-kv", name: "常用指令", entries: entries)),
+                .keyValue(KeyValueCheatsheet(id: "git-kv", name: "常用指令", items: items)),
                 .shortcuts(ShortcutSheet(id: "git-keys", name: "快捷鍵", shortcuts: [
                     ShortcutItem(id: "s1", title: "Commit", keys: ["⌘", "K"]),
                 ])),
             ]),
             ShortcutApplication(id: "vim", name: "Vim", sheets: [
-                .keyValue(KeyValueCheatsheet(id: "vim-kv", name: "Motions", entries: [
-                    KeyValueEntry(id: "v1", key: "dd", value: "delete line"),
+                .keyValue(KeyValueCheatsheet(id: "vim-kv", name: "Motions", items: [
+                    KeyValueItem(id: "v1", key: "dd", value: "delete line"),
                 ])),
             ]),
         ]
@@ -89,7 +89,7 @@ final class PinnedFilterTests: XCTestCase {
     func testResultsAreRecomputedFromCurrentDataNotASnapshot() {
         let f = PinnedFilter(chips: [.app("git"), .sheet("git-kv"), .keyword("worktree")])!
         XCTAssertEqual(ids(f.results(applications: apps())), ["e1"])
-        XCTAssertEqual(ids(f.results(applications: apps(extraEntry: true))), ["e1", "e3"])
+        XCTAssertEqual(ids(f.results(applications: apps(extraItem: true))), ["e1", "e3"])
         XCTAssertTrue(f.results(applications: []).isEmpty)
     }
 }

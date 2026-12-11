@@ -16,15 +16,15 @@ enum SheetSearchStateMachineSelfTest {
         let kv1ID = try store.createSheet(kind: .keyValue, name: "Environment Variables", applicationID: appID)
         let kv2ID = try store.createSheet(kind: .keyValue, name: "Database URLs", applicationID: appID)
 
-        // Populate entries with keyword "production"
+        // Populate items with keyword "production"
         try store.saveShortcut(ShortcutItem(title: "Deploy to production", keys: ["⌘", "P"], tags: ["deploy"]), applicationID: appID, sheetID: sc1ID)
         try store.saveShortcut(ShortcutItem(title: "Build release", keys: ["⌘", "B"], tags: ["production"]), applicationID: appID, sheetID: sc2ID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "production_token", value: "secret_xyz"), cheatsheetID: kv1ID, applicationID: appID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "DB_HOST", value: "production.db.internal"), cheatsheetID: kv2ID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(key: "production_token", value: "secret_xyz"), cheatsheetID: kv1ID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(key: "DB_HOST", value: "production.db.internal"), cheatsheetID: kv2ID, applicationID: appID)
 
-        // Non-matching entries
+        // Non-matching items
         try store.saveShortcut(ShortcutItem(title: "Local dev test", keys: ["⌘", "T"]), applicationID: appID, sheetID: sc1ID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "dev_port", value: "3000"), cheatsheetID: kv1ID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(key: "dev_port", value: "3000"), cheatsheetID: kv1ID, applicationID: appID)
 
         let app = try unwrap(store.application(id: appID))
 
@@ -36,14 +36,14 @@ enum SheetSearchStateMachineSelfTest {
         let expectedOrder = ["快捷鍵", "Advanced Shortcuts", "Environment Variables", "Database URLs"]
         try check(sections.map(\.sheetName) == expectedOrder, "Sections must preserve sheet order in application.")
 
-        // Verify Key-Value sections contain exact matching key/value entries
+        // Verify Key-Value sections contain exact matching key/value items
         let kv1Section = try unwrap(sections.first { $0.sheetID == kv1ID })
         try check(kv1Section.kind == .keyValue, "kv1Section kind must be .keyValue.")
-        try check(kv1Section.keyValueEntries.count == 1, "kv1Section must have 1 matching entry.")
-        try check(kv1Section.keyValueEntries[0].entry.key == "production_token", "kv1Section entry key must match.")
+        try check(kv1Section.keyValueItems.count == 1, "kv1Section must have 1 matching item.")
+        try check(kv1Section.keyValueItems[0].item.key == "production_token", "kv1Section item key must match.")
 
         let kv2Section = try unwrap(sections.first { $0.sheetID == kv2ID })
-        try check(kv2Section.keyValueEntries[0].entry.value == "production.db.internal", "kv2Section entry value must match.")
+        try check(kv2Section.keyValueItems[0].item.value == "production.db.internal", "kv2Section item value must match.")
 
         // Verify Shortcut sections contain exact matching shortcuts
         let sc1Section = try unwrap(sections.first { $0.sheetID == sc1ID })
@@ -92,7 +92,7 @@ enum SheetSearchStateMachineSelfTest {
         var focusedSearchResultIndex = 0
         let searchTargets = sections.flatMap { sec -> [String] in
             if sec.kind == .keyValue {
-                return sec.keyValueEntries.map { "kv-\($0.entry.id)" }
+                return sec.keyValueItems.map { "kv-\($0.item.id)" }
             } else {
                 return sec.shortcuts.map { "sc-\($0.item.id)" }
             }
@@ -133,12 +133,12 @@ enum SheetSearchStateMachineSelfTest {
         testKVTableNav.focusArea = .table
         testKVTableNav.selectedRowIndex = 0
         testKVTableNav.anchorRowIndex = 0
-        if let first = testKVTableNav.entries.first {
-            testKVTableNav.selectedEntryIDs = [first.id]
+        if let first = testKVTableNav.items.first {
+            testKVTableNav.selectedItemIDs = [first.id]
         }
         try check(testKVTableNav.focusArea == .table, "Down arrow on empty search must focus Key-Value table.")
         try check(testKVTableNav.selectedRowIndex == 0, "First Key-Value row must be focused.")
-        try check(!testKVTableNav.selectedEntryIDs.isEmpty, "First Key-Value row must be selected.")
+        try check(!testKVTableNav.selectedItemIDs.isEmpty, "First Key-Value row must be selected.")
 
         // Case 3: When query is empty and current sheet is Shortcuts
         let testShortcutModel = ShortcutListModel(store: store, applicationID: appID, sheetID: sc1ID)
@@ -169,14 +169,14 @@ enum SheetSearchStateMachineSelfTest {
         tableNav.selectSheet(id: sc1ID)
         try check(contentNav.selectedSheet(for: appID, in: app.sheets)?.id == sc1ID, "Initial sheet must be sc1.")
 
-        // Jump to Key-Value entry in kv2
-        let targetKVEntry = kv2Section.keyValueEntries[0].entry
-        let targetCheatsheet = kv2Section.keyValueEntries[0].cheatsheet
+        // Jump to Key-Value item in kv2
+        let targetKVItem = kv2Section.keyValueItems[0].item
+        let targetCheatsheet = kv2Section.keyValueItems[0].cheatsheet
 
-        // Simulate clicking jump icon on targetKVEntry
-        let kvIdx = targetCheatsheet.entries.firstIndex(where: { $0.id == targetKVEntry.id }) ?? 0
+        // Simulate clicking jump icon on targetKVItem
+        let kvIdx = targetCheatsheet.items.firstIndex(where: { $0.id == targetKVItem.id }) ?? 0
         contentNav.selectSheet(.keyValue(targetCheatsheet), for: appID)
-        tableNav.selectSheet(id: targetCheatsheet.id, entryID: targetKVEntry.id, rowIndex: kvIdx)
+        tableNav.selectSheet(id: targetCheatsheet.id, itemID: targetKVItem.id, rowIndex: kvIdx)
         queryText = ""
         searchState = .inactive
         contentNav.requestJump(
@@ -184,17 +184,17 @@ enum SheetSearchStateMachineSelfTest {
             result: KeyValueSearchResult(
                 cheatsheetID: targetCheatsheet.id,
                 cheatsheetName: targetCheatsheet.name,
-                entry: targetKVEntry
+                item: targetKVItem
             )
         )
 
         try check(contentNav.selectedSheet(for: appID, in: app.sheets)?.id == kv2ID, "Jump must select target KV sheet kv2.")
         try check(tableNav.selectedSheetID == kv2ID, "TableNav selectedSheetID must be kv2.")
         try check(tableNav.selectedRowIndex == kvIdx, "TableNav selectedRowIndex must match jumped item index.")
-        try check(tableNav.selectedEntryIDs == [targetKVEntry.id], "Target KV entry must be highlighted in selection.")
+        try check(tableNav.selectedItemIDs == [targetKVItem.id], "Target KV item must be highlighted in selection.")
         try check(tableNav.focusArea == .table, "TableNav focusArea must be .table after jump.")
         try check(queryText.isEmpty, "Search text must be cleared on jump.")
-        try check(contentNav.pendingJump?.entryID == targetKVEntry.id, "Pending jump must be registered for smooth scrolling.")
+        try check(contentNav.pendingJump?.itemID == targetKVItem.id, "Pending jump must be registered for smooth scrolling.")
 
         // Jump to Shortcut in sc2
         let targetShortcut = sc2Section.shortcuts[0].item
@@ -279,10 +279,10 @@ enum SheetSearchStateMachineSelfTest {
         try check(!zeroResultsFocused, "Down arrow with 0 search results must not trap focus.")
 
         // Jump highlight clearing verification:
-        var jumpHighlightID: String? = targetKVEntry.id
-        try check(jumpHighlightID == targetKVEntry.id, "Jump highlight must initially be set to jumped item.")
+        var jumpHighlightID: String? = targetKVItem.id
+        try check(jumpHighlightID == targetKVItem.id, "Jump highlight must initially be set to jumped item.")
         // Moving selection away clears highlight:
-        let newSelection = Set(["different-entry-id"])
+        let newSelection = Set(["different-item-id"])
         if let current = jumpHighlightID, !newSelection.contains(current) {
             jumpHighlightID = nil
         }

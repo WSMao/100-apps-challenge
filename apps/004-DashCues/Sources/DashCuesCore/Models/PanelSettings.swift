@@ -99,9 +99,9 @@ enum PanelOrdering {
         var ordered = items
         if settings.sortByTag {
             // Group by the existing Key-Value grouping rules (first tag, library order, 未分類 last).
-            let entries = items.enumerated().map { KeyValueEntry(id: String($0.offset), key: "", value: "", tags: tags($0.element)) }
-            ordered = KeyValueGrouping.groups(entries: entries, library: library)
-                .flatMap(\.entries)
+            let proxies = items.enumerated().map { KeyValueItem(id: String($0.offset), key: "", value: "", tags: tags($0.element)) }
+            ordered = KeyValueGrouping.groups(items: proxies, library: library)
+                .flatMap(\.items)
                 .compactMap { Int($0.id) }
                 .map { items[$0] }
         }

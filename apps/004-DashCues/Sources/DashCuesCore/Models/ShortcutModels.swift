@@ -26,7 +26,7 @@ struct TagEdit: Equatable {
     var name: String
 }
 
-struct KeyValueEntry: Codable, Identifiable, Equatable {
+struct KeyValueItem: Codable, Identifiable, Equatable {
     var id: String
     var key: String
     var value: String
@@ -80,7 +80,7 @@ enum KeyValueColumn: String, Codable, Equatable, CaseIterable {
     }
 }
 
-/// How a Key-Value sheet's entries are arranged for viewing; never changes the stored order.
+/// How a Key-Value sheet's items are arranged for viewing; never changes the stored order.
 enum KeyValueSort: String, Codable, Equatable, CaseIterable {
     case none
     case tag
@@ -98,44 +98,44 @@ enum KeyValueSort: String, Codable, Equatable, CaseIterable {
     static let reorderDisabledHint = "切換為無才能排序"
 }
 
-/// One 標籤 group of a sorted Key-Value sheet; `tag` is nil for entries without any tag.
+/// One 標籤 group of a sorted Key-Value sheet; `tag` is nil for items without any tag.
 struct KeyValueGroup: Identifiable, Equatable {
     static let unclassifiedTitle = "未分類"
 
     let tag: String?
-    var entries: [KeyValueEntry]
+    var items: [KeyValueItem]
 
     var id: String { tag.map { "tag:\($0)" } ?? "unclassified" }
     var title: String { tag ?? Self.unclassifiedTitle }
 }
 
 enum KeyValueGrouping {
-    /// Groups entries by their first tag in the order of the app's tag library; entries without
+    /// Groups items by their first tag in the order of the app's tag library; items without
     /// a tag go to a final 「未分類」 group. Empty groups are omitted.
-    static func groups(entries: [KeyValueEntry], library: [String]) -> [KeyValueGroup] {
+    static func groups(items: [KeyValueItem], library: [String]) -> [KeyValueGroup] {
         var order = library
-        var buckets: [String: [KeyValueEntry]] = [:]
-        var unclassified: [KeyValueEntry] = []
-        for entry in entries {
-            guard let first = entry.tags.first else {
-                unclassified.append(entry)
+        var buckets: [String: [KeyValueItem]] = [:]
+        var unclassified: [KeyValueItem] = []
+        for item in items {
+            guard let first = item.tags.first else {
+                unclassified.append(item)
                 continue
             }
             let key = TagList.key(first)
             if !order.contains(where: { TagList.key($0) == key }) { order.append(first) }
-            buckets[key, default: []].append(entry)
+            buckets[key, default: []].append(item)
         }
         var result = order.compactMap { name -> KeyValueGroup? in
             guard let bucket = buckets[TagList.key(name)] else { return nil }
-            return KeyValueGroup(tag: name, entries: bucket)
+            return KeyValueGroup(tag: name, items: bucket)
         }
-        if !unclassified.isEmpty { result.append(KeyValueGroup(tag: nil, entries: unclassified)) }
+        if !unclassified.isEmpty { result.append(KeyValueGroup(tag: nil, items: unclassified)) }
         return result
     }
 
-    /// The tag a new entry inserted below `anchorID` takes so it lands in the anchor's group.
-    static func tagsForNewEntry(after anchorID: String?, in entries: [KeyValueEntry]) -> [String] {
-        guard let anchorID, let first = entries.first(where: { $0.id == anchorID })?.tags.first else { return [] }
+    /// The tag a new item inserted below `anchorID` takes so it lands in the anchor's group.
+    static func tagsForNewItem(after anchorID: String?, in items: [KeyValueItem]) -> [String] {
+        guard let anchorID, let first = items.first(where: { $0.id == anchorID })?.tags.first else { return [] }
         return [first]
     }
 }
@@ -152,10 +152,10 @@ struct ShortcutGroup: Identifiable, Equatable {
 enum ShortcutGrouping {
     /// Same rules as Key-Value grouping: first tag, tag-library order, 「未分類」 last, empty groups omitted.
     static func groups(items: [ShortcutItem], library: [String]) -> [ShortcutGroup] {
-        let entries = items.map { KeyValueEntry(id: $0.id, key: "", value: "", tags: $0.tags) }
+        let proxies = items.map { KeyValueItem(id: $0.id, key: "", value: "", tags: $0.tags) }
         let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return KeyValueGrouping.groups(entries: entries, library: library).map { group in
-            ShortcutGroup(tag: group.tag, items: group.entries.compactMap { byID[$0.id] })
+        return KeyValueGrouping.groups(items: proxies, library: library).map { group in
+            ShortcutGroup(tag: group.tag, items: group.items.compactMap { byID[$0.id] })
         }
     }
 
@@ -176,7 +176,7 @@ struct KeyValueTableLayout: Codable, Equatable {
     var tagWidth: Double?
     /// Whether the 標籤 column is shown; stored per Key-Value sheet, off by default.
     var showsTagColumn: Bool
-    /// How entries are arranged for viewing; stored per Key-Value sheet, 無 by default.
+    /// How items are arranged for viewing; stored per Key-Value sheet, 無 by default.
     var sort: KeyValueSort
 
     init(
@@ -266,7 +266,7 @@ struct KeyValueTableLayout: Codable, Equatable {
 struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
     var id: String
     var name: String
-    var entries: [KeyValueEntry]
+    var items: [KeyValueItem]
     var columnOrder: [KeyValueColumn]
     var keyWidth: Double?
     var valueWidth: Double?
@@ -277,7 +277,7 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
     init(
         id: String = UUID().uuidString,
         name: String,
-        entries: [KeyValueEntry] = [],
+        items: [KeyValueItem] = [],
         columnOrder: [KeyValueColumn] = KeyValueTableLayout.defaultOrder,
         keyWidth: Double? = nil,
         valueWidth: Double? = nil,
@@ -288,7 +288,7 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         self.sort = sort
         self.id = id
         self.name = name
-        self.entries = entries
+        self.items = items
         self.columnOrder = KeyValueTableLayout.normalized(columnOrder)
         self.keyWidth = keyWidth
         self.valueWidth = valueWidth
@@ -296,15 +296,17 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         self.showsTagColumn = showsTagColumn
     }
 
+    // `items` is stored under the key "entries" that earlier versions wrote (#230): renaming the
+    // JSON key would hide existing data files and backups.
     private enum CodingKeys: String, CodingKey {
-        case id, name, entries, columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
+        case id, name, items = "entries", columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         id = try container.decode(String.self, forKey: .id)
         name = try container.decode(String.self, forKey: .name)
-        entries = try container.decode([KeyValueEntry].self, forKey: .entries)
+        items = try container.decode([KeyValueItem].self, forKey: .items)
         let rawOrder = try? container.decode([KeyValueColumn].self, forKey: .columnOrder)
         columnOrder = KeyValueTableLayout.normalized(rawOrder ?? KeyValueTableLayout.defaultOrder)
         keyWidth = try? container.decode(Double.self, forKey: .keyWidth)
@@ -318,7 +320,7 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(id, forKey: .id)
         try container.encode(name, forKey: .name)
-        try container.encode(entries, forKey: .entries)
+        try container.encode(items, forKey: .items)
         try container.encode(columnOrder, forKey: .columnOrder)
         try container.encodeIfPresent(keyWidth, forKey: .keyWidth)
         try container.encodeIfPresent(valueWidth, forKey: .valueWidth)
@@ -327,11 +329,11 @@ struct KeyValueCheatsheet: Codable, Identifiable, Equatable {
         try container.encode(sort, forKey: .sort)
     }
 
-    /// Entries in the order they are shown: grouped by 標籤 when sorted, otherwise as stored.
-    func displayEntries(library: [String]) -> [KeyValueEntry] {
+    /// Items in the order they are shown: grouped by 標籤 when sorted, otherwise as stored.
+    func displayItems(library: [String]) -> [KeyValueItem] {
         switch sort {
-        case .none: entries
-        case .tag: KeyValueGrouping.groups(entries: entries, library: library).flatMap(\.entries)
+        case .none: items
+        case .tag: KeyValueGrouping.groups(items: items, library: library).flatMap(\.items)
         }
     }
 
@@ -410,8 +412,9 @@ enum AppSheet: Codable, Identifiable, Equatable {
         }
     }
 
+    // Same stored key as `KeyValueCheatsheet`: Key-Value items stay under "entries" (#230).
     private enum CodingKeys: String, CodingKey {
-        case type, id, name, shortcuts, entries, columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
+        case type, id, name, shortcuts, items = "entries", columnOrder, keyWidth, valueWidth, tagWidth, showsTagColumn, sort
     }
 
     init(from decoder: Decoder) throws {
@@ -435,7 +438,7 @@ enum AppSheet: Codable, Identifiable, Equatable {
             self = .keyValue(KeyValueCheatsheet(
                 id: id,
                 name: name,
-                entries: try container.decode([KeyValueEntry].self, forKey: .entries),
+                items: try container.decode([KeyValueItem].self, forKey: .items),
                 columnOrder: columnOrder,
                 keyWidth: keyWidth,
                 valueWidth: valueWidth,
@@ -456,7 +459,7 @@ enum AppSheet: Codable, Identifiable, Equatable {
             try container.encode(sheet.shortcuts, forKey: .shortcuts)
             try container.encode(sheet.sort, forKey: .sort)
         case .keyValue(let sheet):
-            try container.encode(sheet.entries, forKey: .entries)
+            try container.encode(sheet.items, forKey: .items)
             try container.encode(sheet.columnOrder, forKey: .columnOrder)
             try container.encodeIfPresent(sheet.keyWidth, forKey: .keyWidth)
             try container.encodeIfPresent(sheet.valueWidth, forKey: .valueWidth)
@@ -528,10 +531,10 @@ enum SheetSelection {
 struct KeyValueSearchResult: Identifiable, Equatable {
     let cheatsheetID: String
     let cheatsheetName: String
-    let entry: KeyValueEntry
+    let item: KeyValueItem
 
     var id: String {
-        "\(cheatsheetID):\(entry.id)"
+        "\(cheatsheetID):\(item.id)"
     }
 }
 
@@ -540,7 +543,7 @@ struct SheetSearchResultSection: Identifiable {
     let sheetID: String
     let sheetName: String
     let kind: SheetKind
-    var keyValueEntries: [(cheatsheet: KeyValueCheatsheet, entry: KeyValueEntry)]
+    var keyValueItems: [(cheatsheet: KeyValueCheatsheet, item: KeyValueItem)]
     var shortcuts: [(sheet: ShortcutSheet, item: ShortcutItem)]
 }
 
@@ -730,7 +733,7 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
     }
 
     var allKeyValueTags: [String] {
-        keyValueCheatsheets.flatMap { $0.entries.flatMap(\.tags) }
+        keyValueCheatsheets.flatMap { $0.items.flatMap(\.tags) }
     }
 
     var allShortcuts: [ShortcutItem] {
@@ -830,8 +833,8 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
                 }
                 sheets[index] = .shortcuts(sheet)
             case .keyValue(var sheet):
-                for item in sheet.entries.indices {
-                    sheet.entries[item].tags = TagList.normalized(sheet.entries[item].tags.compactMap { mapping[TagList.key($0)] })
+                for item in sheet.items.indices {
+                    sheet.items[item].tags = TagList.normalized(sheet.items[item].tags.compactMap { mapping[TagList.key($0)] })
                 }
                 sheets[index] = .keyValue(sheet)
             }
@@ -881,7 +884,7 @@ enum ShortcutStoreError: LocalizedError {
     case invalidCheatsheetName
     case duplicateCheatsheetName
     case cheatsheetNotFound
-    case invalidKeyValueEntry
+    case invalidKeyValueItem
 
     var errorDescription: String? {
         switch self {
@@ -909,7 +912,7 @@ enum ShortcutStoreError: LocalizedError {
             "此 App 已有同名工作表。"
         case .cheatsheetNotFound:
             "找不到指定的工作表。"
-        case .invalidKeyValueEntry:
+        case .invalidKeyValueItem:
             "Key 與 Value 不可同時空白。"
         }
     }

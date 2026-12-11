@@ -78,8 +78,8 @@ enum IntegratedVerificationSelfTest {
             applicationID: migratedApp.id,
             sheetID: s2ID
         )
-        try integratedStore.saveKeyValueEntry(
-            KeyValueEntry(key: "PORT", value: "5432"),
+        try integratedStore.saveKeyValueItem(
+            KeyValueItem(key: "PORT", value: "5432"),
             cheatsheetID: kv2ID,
             applicationID: migratedApp.id
         )
@@ -94,7 +94,7 @@ enum IntegratedVerificationSelfTest {
         )
 
         // 4. Cross-sheet search across key-value sheets
-        let searchResults = integratedStore.searchKeyValueEntries("5432", applicationID: migratedApp.id)
+        let searchResults = integratedStore.searchKeyValueItems("5432", applicationID: migratedApp.id)
         try check(searchResults.count == 1, "Expected 1 search result for '5432'.")
         try check(searchResults[0].cheatsheetID == kv2ID, "Search result should reference Database sheet.")
         try check(searchResults[0].cheatsheetName == "Database", "Search result name mismatch.")

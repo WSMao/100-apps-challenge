@@ -577,8 +577,8 @@ struct EditorView: View {
                             }
                         },
                         onCopySuccess: { successMessage = $0 },
-                        onJumpToKeyValue: { cheatsheet, entry in
-                            jumpToKeyValue(cheatsheet: cheatsheet, entry: entry, in: application)
+                        onJumpToKeyValue: { cheatsheet, item in
+                            jumpToKeyValue(cheatsheet: cheatsheet, item: item, in: application)
                         },
                         onJumpToShortcut: { sheet, item in
                             jumpToShortcut(sheet: sheet, item: item, in: application)
@@ -622,14 +622,14 @@ struct EditorView: View {
         .padding(24)
     }
 
-    private func jumpToKeyValue(cheatsheet: KeyValueCheatsheet, entry: KeyValueEntry, in application: ShortcutApplication) {
+    private func jumpToKeyValue(cheatsheet: KeyValueCheatsheet, item: KeyValueItem, in application: ShortcutApplication) {
         let trimmed = sheetSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             RecentSearchStore.shared.record(query: trimmed, for: application.id)
         }
-        let idx = cheatsheet.entries.firstIndex(where: { $0.id == entry.id }) ?? 0
+        let idx = cheatsheet.items.firstIndex(where: { $0.id == item.id }) ?? 0
         contentNavigation.selectSheet(.keyValue(cheatsheet), for: application.id)
-        tableNav?.selectSheet(id: cheatsheet.id, entryID: entry.id, rowIndex: idx)
+        tableNav?.selectSheet(id: cheatsheet.id, itemID: item.id, rowIndex: idx)
         sheetSearchText = ""
         searchResultsFocused = false
         sheetSearchState = .inactive
@@ -638,7 +638,7 @@ struct EditorView: View {
             result: KeyValueSearchResult(
                 cheatsheetID: cheatsheet.id,
                 cheatsheetName: cheatsheet.name,
-                entry: entry
+                item: item
             )
         )
     }
@@ -649,7 +649,7 @@ struct EditorView: View {
             RecentSearchStore.shared.record(query: trimmed, for: application.id)
         }
         contentNavigation.selectSheet(.shortcuts(sheet), for: application.id)
-        tableNav?.selectSheet(id: sheet.id, entryID: item.id)
+        tableNav?.selectSheet(id: sheet.id, itemID: item.id)
         tableNav?.focusArea = .table
         sheetSearchText = ""
         searchResultsFocused = false
@@ -693,7 +693,7 @@ struct EditorView: View {
         let trimmed = sheetSearchText.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
             let sections = store.searchAllSheets(query: trimmed, in: application)
-            let hasResults = sections.contains { !$0.keyValueEntries.isEmpty || !$0.shortcuts.isEmpty }
+            let hasResults = sections.contains { !$0.keyValueItems.isEmpty || !$0.shortcuts.isEmpty }
             if hasResults {
                 searchResultsFocused = true
                 return true
@@ -713,14 +713,14 @@ struct EditorView: View {
                 _ = tableNav?.onMoveFocusToShortcuts?()
                 return true
             case .keyValue(let sheet):
-                guard !sheet.entries.isEmpty else { return false }
+                guard !sheet.items.isEmpty else { return false }
                 searchResultsFocused = false
                 tableNav?.focusArea = .table
                 tableNav?.selectedRowIndex = 0
                 tableNav?.anchorRowIndex = 0
                 tableNav?.selectedColumn = tableNav?.visibleColumns.first ?? .key
-                if let first = tableNav?.entries.first {
-                    tableNav?.selectedEntryIDs = [first.id]
+                if let first = tableNav?.items.first {
+                    tableNav?.selectedItemIDs = [first.id]
                 }
                 return true
             case .none:

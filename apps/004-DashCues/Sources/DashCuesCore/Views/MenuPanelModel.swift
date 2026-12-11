@@ -40,8 +40,8 @@ final class MenuPanelModel: ObservableObject {
     let onOpenEditor: () -> Void
     /// `/window`: open the Editor at an App (and Sheet) — never carries keywords.
     let onOpenWindow: (String?, String?) -> Void
-    /// ⌘Enter / jump button on a search result: show that entry in the Editor.
-    let onJumpToEntry: (PanelResultItem) -> Void
+    /// ⌘Enter / jump button on a search result: show that item in the Editor.
+    let onJumpToItem: (PanelResultItem) -> Void
     /// `/pin` and ⌘P: pin the current chips as a floating window.
     let onPin: (PinnedFilter) -> Void
 
@@ -51,7 +51,7 @@ final class MenuPanelModel: ObservableObject {
         onOpenEditor: @escaping () -> Void = {},
         onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
         onPin: @escaping (PinnedFilter) -> Void = { _ in },
-        onJumpToEntry: @escaping (PanelResultItem) -> Void = { _ in },
+        onJumpToItem: @escaping (PanelResultItem) -> Void = { _ in },
         clipboardWriter: @escaping (String) -> Bool = SystemClipboardWriter.write,
         doubleEscapeWindow: TimeInterval = DoubleEscapeDetector.defaultWindow,
         now: @escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime },
@@ -65,7 +65,7 @@ final class MenuPanelModel: ObservableObject {
         self.onOpenEditor = onOpenEditor
         self.onOpenWindow = onOpenWindow
         self.onPin = onPin
-        self.onJumpToEntry = onJumpToEntry
+        self.onJumpToItem = onJumpToItem
         self.clipboard = FieldClipboard(write: clipboardWriter)
         self.onClose = onClose
         self.escapeDetector = DoubleEscapeDetector(window: doubleEscapeWindow)
@@ -246,7 +246,7 @@ final class MenuPanelModel: ObservableObject {
         resultCursor.click(itemID: itemID, field: field, alreadySelected: alreadySelected, in: searchResults.items)
     }
 
-    /// ⌘Enter: opens the Editor at the focused search result's App, Sheet and entry, then closes the panel.
+    /// ⌘Enter: opens the Editor at the focused search result's App, Sheet and item, then closes the panel.
     @discardableResult
     func jumpToFocusedResult() -> Bool {
         guard isSearching, filter.focus == .list, !overlay.isOpen,
@@ -258,7 +258,7 @@ final class MenuPanelModel: ObservableObject {
     /// Jump button on a result row.
     func jump(to item: PanelResultItem) {
         onClose()
-        onJumpToEntry(item)
+        onJumpToItem(item)
     }
 
     func clearCopyFeedback() { copyFeedback = nil }

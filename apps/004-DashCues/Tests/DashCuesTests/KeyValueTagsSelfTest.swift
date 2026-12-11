@@ -23,9 +23,9 @@ enum KeyValueTagsSelfTest {
     }
 
     private static func runDecodingChecks() throws {
-        // Legacy entries and sheets decode without tags and with the tag column off.
-        let entry = try JSONDecoder().decode(KeyValueEntry.self, from: Data(#"{"id":"e","key":"k","value":"v"}"#.utf8))
-        try check(entry.tags.isEmpty, "Legacy entry should have no tags.")
+        // Legacy items and sheets decode without tags and with the tag column off.
+        let item = try JSONDecoder().decode(KeyValueItem.self, from: Data(#"{"id":"e","key":"k","value":"v"}"#.utf8))
+        try check(item.tags.isEmpty, "Legacy item should have no tags.")
         let sheet = try JSONDecoder().decode(
             AppSheet.self,
             from: Data(#"{"type":"keyValue","id":"s","name":"S","entries":[{"id":"e","key":"k","value":"v"}]}"#.utf8)
@@ -33,17 +33,17 @@ enum KeyValueTagsSelfTest {
         guard case .keyValue(let legacy) = sheet else { throw Failure(description: "Legacy sheet kind.") }
         try check(!legacy.showsTagColumn && legacy.tagWidth == nil, "Legacy sheet should hide the tag column.")
         try check(legacy.columnOrder == [.key, .value], "Legacy column order should be unchanged.")
-        try check(legacy.entries[0].tags.isEmpty, "Legacy sheet entry should have no tags.")
+        try check(legacy.items[0].tags.isEmpty, "Legacy sheet item should have no tags.")
 
         // Round trip keeps tags (normalized) and the toggle.
-        var modern = KeyValueCheatsheet(name: "M", entries: [KeyValueEntry(id: "a", key: "k", value: "v", tags: ["A", "a", " B "])])
+        var modern = KeyValueCheatsheet(name: "M", items: [KeyValueItem(id: "a", key: "k", value: "v", tags: ["A", "a", " B "])])
         modern.showsTagColumn = true
         modern.tagWidth = 150
         let data = try JSONEncoder().encode(AppSheet.keyValue(modern))
         guard case .keyValue(let decoded) = try JSONDecoder().decode(AppSheet.self, from: data) else {
             throw Failure(description: "Round trip kind.")
         }
-        try check(decoded.entries[0].tags == ["A", "B"], "Tags should round trip normalized.")
+        try check(decoded.items[0].tags == ["A", "B"], "Tags should round trip normalized.")
         try check(decoded.showsTagColumn && decoded.tagWidth == 150, "Toggle and width should round trip.")
     }
 
@@ -57,14 +57,14 @@ enum KeyValueTagsSelfTest {
 
         try check(sheet(sheetID)?.showsTagColumn == false, "New sheet should hide the tag column by default.")
 
-        // Several tags per entry; spelling follows the app library; library grows.
+        // Several tags per item; spelling follows the app library; library grows.
         try store.saveShortcut(ShortcutItem(title: "T", keys: ["A"], tags: ["Git"]), applicationID: appID)
-        let entry = KeyValueEntry(id: "e1", key: "k", value: "v", tags: ["git", "Docker", "Docker"])
-        try store.saveKeyValueEntry(entry, cheatsheetID: sheetID, applicationID: appID)
-        try check(sheet(sheetID)?.entries.first?.tags == ["Git", "Docker"], "Tags should use library spelling and be unique.")
+        let item = KeyValueItem(id: "e1", key: "k", value: "v", tags: ["git", "Docker", "Docker"])
+        try store.saveKeyValueItem(item, cheatsheetID: sheetID, applicationID: appID)
+        try check(sheet(sheetID)?.items.first?.tags == ["Git", "Docker"], "Tags should use library spelling and be unique.")
         try check(app()?.tags.contains("Docker") == true, "Saved tag should join the app library.")
 
-        // Library rename / delete propagate to Key-Value entries.
+        // Library rename / delete propagate to Key-Value items.
         let current = app()
         func apply(_ edits: [TagEdit]) throws {
             try store.updateApplicationDetails(
@@ -73,9 +73,9 @@ enum KeyValueTagsSelfTest {
             )
         }
         try apply([TagEdit(original: "Git", name: "Version Control"), TagEdit(original: "Docker", name: "Docker")])
-        try check(sheet(sheetID)?.entries.first?.tags == ["Version Control", "Docker"], "Rename did not update tags.")
+        try check(sheet(sheetID)?.items.first?.tags == ["Version Control", "Docker"], "Rename did not update tags.")
         try apply([TagEdit(original: "Version Control", name: "Version Control")])
-        try check(sheet(sheetID)?.entries.first?.tags == ["Version Control"], "Delete did not remove the tag.")
+        try check(sheet(sheetID)?.items.first?.tags == ["Version Control"], "Delete did not remove the tag.")
 
         // Toggle, width and order are stored per sheet.
         try store.updateKeyValueLayout(
@@ -89,12 +89,12 @@ enum KeyValueTagsSelfTest {
         // Persistence and backup round trip keep tags and the toggle.
         let reopened = try ShortcutStore(storageURL: url)
         let reopenedSheet = reopened.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheetID }
-        try check(reopenedSheet?.showsTagColumn == true && reopenedSheet?.entries.first?.tags == ["Version Control"], "Reopen lost tag data.")
+        try check(reopenedSheet?.showsTagColumn == true && reopenedSheet?.items.first?.tags == ["Version Control"], "Reopen lost tag data.")
         let backup = directory.appendingPathComponent("backup.json")
         try store.exportBackup(to: backup)
         try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, showsTagColumn: false)
         try store.restoreBackup(from: backup)
-        try check(sheet(sheetID)?.showsTagColumn == true && sheet(sheetID)?.entries.first?.tags == ["Version Control"], "Backup restore lost tag data.")
+        try check(sheet(sheetID)?.showsTagColumn == true && sheet(sheetID)?.items.first?.tags == ["Version Control"], "Backup restore lost tag data.")
     }
 
     private static func runLayoutChecks() throws {
@@ -127,7 +127,7 @@ enum KeyValueTagsSelfTest {
         let appID = try store.addApplication(name: "Session Tags", bundleIdentifier: "com.example.sl", symbolName: "app")
         let sheetID = try store.createKeyValueCheatsheet(name: "Cmds", applicationID: appID)
         try store.saveShortcut(ShortcutItem(title: "S", keys: ["A"], tags: ["One", "Two"]), applicationID: appID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e", key: "k", value: "v"), cheatsheetID: sheetID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(id: "e", key: "k", value: "v"), cheatsheetID: sheetID, applicationID: appID)
         return (KeyValueEditSession(store: store), store, appID, sheetID)
     }
 
@@ -135,19 +135,19 @@ enum KeyValueTagsSelfTest {
     private static func runSessionChecks() throws {
         let (session, store, appID, sheetID) = try makeSession()
         func tags() -> [String] {
-            store.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheetID }?.entries.first?.tags ?? []
+            store.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheetID }?.items.first?.tags ?? []
         }
-        let entry = KeyValueEntry(id: "e", key: "k", value: "v")
+        let item = KeyValueItem(id: "e", key: "k", value: "v")
 
         // Column off: tags cannot be edited.
-        session.begin(entry: entry, column: .key, cheatsheetID: sheetID, applicationID: appID)
+        session.begin(item: item, column: .key, cheatsheetID: sheetID, applicationID: appID)
         try check(!session.canEditTags, "Tags must not be editable while the column is hidden.")
         try check(!session.addTag("One") && session.draftTags.isEmpty, "Adding a tag while hidden must be ignored.")
         session.cancel()
 
         // Column on: add several library tags, reject unknown, remove.
         try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, showsTagColumn: true)
-        session.begin(entry: entry, column: .tag, cheatsheetID: sheetID, applicationID: appID)
+        session.begin(item: item, column: .tag, cheatsheetID: sheetID, applicationID: appID)
         try check(session.canEditTags && session.focusColumn == .tag, "Tag column should be editable and focusable when shown.")
         try check(session.addTag("one") && session.addTag("Two"), "Library tags should be addable.")
         try check(!session.addTag("Nope"), "Tags outside the app library must be rejected.")
@@ -159,11 +159,11 @@ enum KeyValueTagsSelfTest {
         try check(session.save() && tags() == ["Two"], "Saving did not persist tags.")
 
         // Cancel restores; hiding the column mid-edit keeps saved tags intact.
-        session.begin(entry: KeyValueEntry(id: "e", key: "k", value: "v", tags: ["Two"]), column: .key, cheatsheetID: sheetID, applicationID: appID)
+        session.begin(item: KeyValueItem(id: "e", key: "k", value: "v", tags: ["Two"]), column: .key, cheatsheetID: sheetID, applicationID: appID)
         _ = session.addTag("One")
         session.cancel()
         try check(tags() == ["Two"], "Cancel should discard tag edits.")
-        session.begin(entry: KeyValueEntry(id: "e", key: "k", value: "v", tags: ["Two"]), column: .key, cheatsheetID: sheetID, applicationID: appID)
+        session.begin(item: KeyValueItem(id: "e", key: "k", value: "v", tags: ["Two"]), column: .key, cheatsheetID: sheetID, applicationID: appID)
         _ = session.addTag("One")
         try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, showsTagColumn: false)
         session.draftKey = "k2"
@@ -207,11 +207,11 @@ enum KeyValueTagsSelfTest {
         try check(nav.selectedColumn == .value, "Shift-Tab from a first tag column should wrap to the last column.")
 
         // Copy and edit on the tag column.
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e", key: "k", value: "v", tags: ["One", "Two"]), cheatsheetID: sheetID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(id: "e", key: "k", value: "v", tags: ["One", "Two"]), cheatsheetID: sheetID, applicationID: appID)
         nav.selectedRowIndex = 0
         nav.selectedColumn = .tag
         try check(nav.handleCopy() && copied == "One, Two", "Copy on the tag column should copy the joined tags.")
-        try check(nav.handleEnter() && session.editingEntryID == "e" && session.focusColumn == .tag, "Enter on the tag column should edit tags.")
+        try check(nav.handleEnter() && session.editingItemID == "e" && session.focusColumn == .tag, "Enter on the tag column should edit tags.")
         session.cancel()
     }
 

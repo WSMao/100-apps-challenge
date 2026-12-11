@@ -31,34 +31,34 @@ final class KeyValueCheatsheetUITests: XCTestCase {
     func testMainWindowCanCreateAndManageKeyValueCheatsheet() throws {
         createCheatsheet(named: "Commands")
 
-        app.buttons["key-value.add-first-entry"].click()
-        typeMultiline("Build", into: "key-value.entry-key")
-        typeMultiline("First line\nSecond line", into: "key-value.entry-value")
+        app.buttons["key-value.add-first-item"].click()
+        typeMultiline("Build", into: "key-value.item-key")
+        typeMultiline("First line\nSecond line", into: "key-value.item-value")
         app.typeKey(.return, modifierFlags: [])
         let keyCell = keyCells.firstMatch
         XCTAssertTrue(keyCell.waitForExistence(timeout: 5))
         XCTAssertEqual(valueCells.firstMatch.label, "First line\nSecond line")
 
         valueCells.firstMatch.doubleClick()
-        let valueEditor = element("key-value.entry-value")
+        let valueEditor = element("key-value.item-value")
         XCTAssertTrue(valueEditor.waitForExistence(timeout: 5))
         app.typeKey("a", modifierFlags: .command)
         valueEditor.typeText("Updated value")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts["Updated value"].waitForExistence(timeout: 5))
 
-        app.buttons["key-value.add-entry"].click()
-        typeMultiline(" build ", into: "key-value.entry-key")
-        typeMultiline("Duplicate keys are allowed", into: "key-value.entry-value")
+        app.buttons["key-value.add-item"].click()
+        typeMultiline(" build ", into: "key-value.item-key")
+        typeMultiline("Duplicate keys are allowed", into: "key-value.item-value")
         XCTAssertTrue(app.staticTexts["key-value.duplicate-key-warning"].waitForExistence(timeout: 5))
         app.typeKey(.return, modifierFlags: [])
         XCTAssertEqual(keyCells.count, 2)
 
-        let deleteEntry = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "key-value.delete-entry.")
+        let deleteItem = app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "key-value.delete-item.")
         ).firstMatch
-        XCTAssertTrue(deleteEntry.waitForExistence(timeout: 5))
-        deleteEntry.click()
+        XCTAssertTrue(deleteItem.waitForExistence(timeout: 5))
+        deleteItem.click()
         app.buttons["刪除"].click()
         XCTAssertTrue(keyCells.firstMatch.waitForExistence(timeout: 5))
         XCTAssertEqual(keyCells.count, 1)
@@ -68,7 +68,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         createCheatsheet(named: "Commands")
         let key = "Build\nTarget"
         let value = "Long response\n" + String(repeating: "A", count: 180)
-        addEntry(key: key, value: value)
+        addItem(key: key, value: value)
 
         XCTAssertTrue(app.staticTexts["Key"].exists && app.staticTexts["Value"].exists)
         let keyCell = keyCells.firstMatch
@@ -87,53 +87,53 @@ final class KeyValueCheatsheetUITests: XCTestCase {
 
     func testDoubleClickEditsClickedColumnWithoutTogglingAndEscRestores() throws {
         createCheatsheet(named: "Commands")
-        addEntry(key: "Build", value: "swift build")
+        addItem(key: "Build", value: "swift build")
 
         let keyCell = keyCells.firstMatch
         let collapsedHeight = keyCell.frame.height
         valueCells.firstMatch.doubleClick()
-        let valueEditor = element("key-value.entry-value")
+        let valueEditor = element("key-value.item-value")
         XCTAssertTrue(valueEditor.waitForExistence(timeout: 5))
         XCTAssertEqual(valueEditor.value as? String, "swift build")
 
         valueEditor.typeText(" --verbose")
         app.typeKey(.escape, modifierFlags: [])
-        XCTAssertFalse(element("key-value.entry-value").exists)
+        XCTAssertFalse(element("key-value.item-value").exists)
         XCTAssertEqual(valueCells.firstMatch.label, "swift build")
         XCTAssertEqual(keyCells.firstMatch.frame.height, collapsedHeight, accuracy: 1)
     }
 
-    func testShiftEnterInsertsNewlineAndBlankEntryIsRejected() throws {
+    func testShiftEnterInsertsNewlineAndBlankItemIsRejected() throws {
         createCheatsheet(named: "Commands")
-        addEntry(key: "Build", value: "one")
+        addItem(key: "Build", value: "one")
 
         keyCells.firstMatch.doubleClick()
         app.typeKey("a", modifierFlags: .command)
         app.typeKey(.delete, modifierFlags: [])
-        element("key-value.entry-value").click()
+        element("key-value.item-value").click()
         app.typeKey("a", modifierFlags: .command)
         app.typeKey(.delete, modifierFlags: [])
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(app.staticTexts["key-value.validation-message"].waitForExistence(timeout: 5))
 
-        typeMultiline("first\nsecond", into: "key-value.entry-value")
+        typeMultiline("first\nsecond", into: "key-value.item-value")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertEqual(valueCells.firstMatch.label, "first\nsecond")
     }
 
     func testUnsavedEditPromptsBeforeSwitchingSheetAndCanBeDiscarded() throws {
         createCheatsheet(named: "Commands")
-        addEntry(key: "Build", value: "swift build")
+        addItem(key: "Build", value: "swift build")
         createCheatsheet(named: "Prompts")
         selectCheatsheet(named: "Commands")
 
         valueCells.firstMatch.doubleClick()
-        element("key-value.entry-value").typeText(" changed")
+        element("key-value.item-value").typeText(" changed")
         shortcutSheetTab.click()
         XCTAssertTrue(app.buttons["繼續編輯"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["儲存"].exists)
         app.buttons["繼續編輯"].click()
-        XCTAssertTrue(element("key-value.entry-value").exists)
+        XCTAssertTrue(element("key-value.item-value").exists)
 
         shortcutSheetTab.click()
         app.buttons["捨棄"].click()
@@ -144,21 +144,21 @@ final class KeyValueCheatsheetUITests: XCTestCase {
 
     func testCopyShowsCheckFeedbackAndDoesNotExpandOrEdit() throws {
         createCheatsheet(named: "Commands")
-        addEntry(key: "Build", value: "swift build")
+        addItem(key: "Build", value: "swift build")
         let copy = copyButton(containing: "copy-value")
         XCTAssertEqual(copy.label, "複製 Value")
         let collapsedHeight = valueCells.firstMatch.frame.height
         copy.click()
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "swift build")
         XCTAssertEqual(copyButton(containing: "copy-value").label, "已複製 Value")
-        XCTAssertFalse(element("key-value.entry-value").exists)
+        XCTAssertFalse(element("key-value.item-value").exists)
         XCTAssertEqual(valueCells.firstMatch.frame.height, collapsedHeight, accuracy: 1)
     }
 
-    func testEntryOrderCanBeDraggedAndPersistsAfterRelaunch() throws {
+    func testItemOrderCanBeDraggedAndPersistsAfterRelaunch() throws {
         createCheatsheet(named: "Commands")
-        addEntry(key: "First", value: "One")
-        addEntry(key: "Second", value: "Two")
+        addItem(key: "First", value: "One")
+        addItem(key: "Second", value: "Two")
 
         let previews = keyCells
         XCTAssertEqual(previews.count, 2)
@@ -186,7 +186,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         createCheatsheet(named: "Prompts")
         let key = "Prompt\nTitle"
         let value = "First line\nSecond line\n"
-        addEntry(key: key, value: value)
+        addItem(key: key, value: value)
 
         copyButton(containing: "copy-key").click()
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), key)
@@ -200,22 +200,22 @@ final class KeyValueCheatsheetUITests: XCTestCase {
     func testClipboardFailureIsShownAsAnError() throws {
         relaunch(clipboardFailure: true)
         createCheatsheet(named: "Commands")
-        addEntry(key: "Build", value: "Compile the project")
+        addItem(key: "Build", value: "Compile the project")
         copyButton(containing: "copy-key").click()
 
         let error = app.alerts["無法完成操作"]
         XCTAssertTrue(error.waitForExistence(timeout: 5))
         XCTAssertTrue(error.staticTexts["無法複製 Key 到剪貼簿。"].exists)
         XCTAssertFalse(app.staticTexts["key-value.copy-feedback"].exists)
-        XCTAssertFalse(element("key-value.entry-key").exists)
+        XCTAssertFalse(element("key-value.item-key").exists)
     }
 
     func testSearchAcrossCheatsheetsExpandsResultAndJumpsToItsSheet() throws {
         createCheatsheet(named: "Commands")
-        addEntry(key: "Open", value: "Launch the terminal")
+        addItem(key: "Open", value: "Launch the terminal")
 
         createCheatsheet(named: "Prompts")
-        addEntry(key: "Desired output", value: "Write in a concise tone")
+        addItem(key: "Desired output", value: "Write in a concise tone")
 
         let searchField = app.textFields["key-value.search"]
         XCTAssertTrue(searchField.waitForExistence(timeout: 5))
@@ -249,9 +249,9 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         XCTAssertEqual(valueCells.firstMatch.label, "Write in a concise tone")
     }
 
-    private var entryPreviews: XCUIElementQuery {
+    private var itemPreviews: XCUIElementQuery {
         app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "key-value.entry-preview.")
+            NSPredicate(format: "identifier BEGINSWITH %@", "key-value.item-preview.")
         )
     }
 
@@ -314,17 +314,17 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         XCTAssertTrue(createdTab.waitForExistence(timeout: 5))
     }
 
-    private func addEntry(key: String, value: String) {
-        let addButton = element("key-value.add-entry")
+    private func addItem(key: String, value: String) {
+        let addButton = element("key-value.add-item")
         if addButton.waitForExistence(timeout: 3) {
             addButton.click()
         } else {
-            let firstButton = element("key-value.add-first-entry")
+            let firstButton = element("key-value.add-first-item")
             XCTAssertTrue(firstButton.waitForExistence(timeout: 3))
             firstButton.click()
         }
-        typeMultiline(key, into: "key-value.entry-key")
-        typeMultiline(value, into: "key-value.entry-value")
+        typeMultiline(key, into: "key-value.item-key")
+        typeMultiline(value, into: "key-value.item-value")
         app.typeKey(.return, modifierFlags: [])
         XCTAssertTrue(keyCells.firstMatch.waitForExistence(timeout: 5))
     }
@@ -361,7 +361,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
     }
 
-    /// The first Key-Value tab: the per-sheet tab when one exists, otherwise the "create" entry tab.
+    /// The first Key-Value tab: the per-sheet tab when one exists, otherwise the "create" item tab.
     private var keyValueTab: XCUIElement {
         app.buttons.matching(NSPredicate(
             format: "identifier == 'editor.tab.key-value' OR identifier BEGINSWITH 'editor.sheet-tab.key-value.'"
@@ -378,7 +378,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         XCTAssertEqual(shortcutSheetTab.value as? String, "已選取")
 
         createCheatsheet(named: "Commands")
-        addEntry(key: "Build", value: "swift build")
+        addItem(key: "Build", value: "swift build")
         XCTAssertTrue(keyValueTab.label.contains("Commands"))
         XCTAssertEqual(keyValueTab.value as? String, "已選取")
         XCTAssertEqual(shortcutSheetTab.value as? String, "未選取")
@@ -398,8 +398,8 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         createCheatsheet(named: "SheetFour")
         createCheatsheet(named: "SheetFive")
 
-        addEntry(key: "TruncKey", value: "Line 1\nLine 2 expanded")
-        addEntry(key: "ShortKey", value: "8080")
+        addItem(key: "TruncKey", value: "Line 1\nLine 2 expanded")
+        addItem(key: "ShortKey", value: "8080")
 
         let overflowMenu = element("editor.tab-overflow-menu")
         XCTAssertTrue(overflowMenu.waitForExistence(timeout: 5))
@@ -485,7 +485,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
 
         // Enter edits selected field; digits while editing are typed into field, not intercepted
         app.typeKey(.return, modifierFlags: [])
-        let valueEditor = element("key-value.entry-value")
+        let valueEditor = element("key-value.item-value")
         XCTAssertTrue(valueEditor.waitForExistence(timeout: 5))
         valueEditor.typeText("1")
         XCTAssertEqual(sheetFiveTab.value as? String, "已選取")

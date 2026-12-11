@@ -49,8 +49,8 @@ final class KeyboardScrollRevealTests: XCTestCase {
         try store.setPinned(true, applicationID: appID)
         let sheetID = try store.createSheet(kind: .keyValue, name: "Wide", applicationID: appID)
         for i in 0..<30 {
-            try store.saveKeyValueEntry(
-                KeyValueEntry(id: "e\(i)", key: "key \(i)", value: "value \(i)"),
+            try store.saveKeyValueItem(
+                KeyValueItem(id: "e\(i)", key: "key \(i)", value: "value \(i)"),
                 cheatsheetID: sheetID, applicationID: appID
             )
         }

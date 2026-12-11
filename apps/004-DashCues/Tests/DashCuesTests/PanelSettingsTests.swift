@@ -65,7 +65,7 @@ final class PanelSettingsTests: XCTestCase {
     // MARK: Ordering
 
     private let library = ["B", "A"]
-    private func item(_ id: String, _ tags: [String]) -> KeyValueEntry { KeyValueEntry(id: id, key: id, value: "", tags: tags) }
+    private func item(_ id: String, _ tags: [String]) -> KeyValueItem { KeyValueItem(id: id, key: id, value: "", tags: tags) }
 
     func testDefaultOrderKeepsInputOrder() {
         let items = [item("1", ["A"]), item("2", ["B"]), item("3", [])]

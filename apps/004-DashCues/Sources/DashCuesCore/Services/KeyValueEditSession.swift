@@ -8,11 +8,11 @@ final class KeyValueEditSession: ObservableObject {
     enum Column { case key, value, tag }
     enum LeaveResolution { case save, discard, continueEditing }
 
-    @Published private(set) var editingEntryID: String?
+    @Published private(set) var editingItemID: String?
     @Published private(set) var focusColumn: Column = .key
     @Published private(set) var focusRequestToken = 0
-    @Published private(set) var isNewEntry = false
-    /// For a new entry: the row it will be inserted below (nil appends at the end).
+    @Published private(set) var isNewItem = false
+    /// For a new item: the row it will be inserted below (nil appends at the end).
     @Published private(set) var insertionAnchorID: String?
     @Published private(set) var validationMessage: String?
     @Published private(set) var isPromptingToLeave = false
@@ -30,7 +30,7 @@ final class KeyValueEditSession: ObservableObject {
     }
 
     private let store: ShortcutStore
-    private var original = KeyValueEntry(id: "", key: "", value: "")
+    private var original = KeyValueItem(id: "", key: "", value: "")
     private var cheatsheetID = ""
     private var applicationID = ""
     private var pendingLeave: (() -> Void)?
@@ -39,7 +39,7 @@ final class KeyValueEditSession: ObservableObject {
         self.store = store
     }
 
-    var isEditing: Bool { editingEntryID != nil }
+    var isEditing: Bool { editingItemID != nil }
 
     var hasUnsavedChanges: Bool {
         isEditing && (draftKey != original.key || draftValue != original.value || draftTags != original.tags)
@@ -51,7 +51,7 @@ final class KeyValueEditSession: ObservableObject {
             draftKey,
             cheatsheetID: cheatsheetID,
             applicationID: applicationID,
-            excludingEntryID: original.id
+            excludingItemID: original.id
         )
     }
 
@@ -80,7 +80,7 @@ final class KeyValueEditSession: ObservableObject {
     }
 
     /// Applies typed text as a tag: the library's spelling when it already exists (ignoring case), otherwise
-    /// a new tag that joins the shared app library when the entry is saved. Returns false for blank or
+    /// a new tag that joins the shared app library when the item is saved. Returns false for blank or
     /// duplicate input, or when tags are not editable.
     @discardableResult
     func addOrCreateTag(_ text: String) -> Bool {
@@ -111,18 +111,18 @@ final class KeyValueEditSession: ObservableObject {
         }
     }
 
-    func begin(entry: KeyValueEntry, column: Column, cheatsheetID: String, applicationID: String) {
-        if editingEntryID == entry.id {
+    func begin(item: KeyValueItem, column: Column, cheatsheetID: String, applicationID: String) {
+        if editingItemID == item.id {
             focus(column)
             return
         }
         guard !hasUnsavedChanges else {
             promptToLeave { [weak self] in
-                self?.begin(entry: entry, column: column, cheatsheetID: cheatsheetID, applicationID: applicationID)
+                self?.begin(item: item, column: column, cheatsheetID: cheatsheetID, applicationID: applicationID)
             }
             return
         }
-        start(entry: entry, column: column, isNew: false, cheatsheetID: cheatsheetID, applicationID: applicationID)
+        start(item: item, column: column, isNew: false, cheatsheetID: cheatsheetID, applicationID: applicationID)
     }
 
     @discardableResult
@@ -132,7 +132,7 @@ final class KeyValueEditSession: ObservableObject {
         insertingAfter anchorID: String? = nil,
         initialTags: [String] = []
     ) -> String? {
-        let entry = KeyValueEntry(key: "", value: "", tags: initialTags)
+        let item = KeyValueItem(key: "", value: "", tags: initialTags)
         guard !hasUnsavedChanges else {
             promptToLeave { [weak self] in
                 _ = self?.beginNew(
@@ -142,33 +142,33 @@ final class KeyValueEditSession: ObservableObject {
             }
             return nil
         }
-        start(entry: entry, column: .key, isNew: true, cheatsheetID: cheatsheetID, applicationID: applicationID)
+        start(item: item, column: .key, isNew: true, cheatsheetID: cheatsheetID, applicationID: applicationID)
         insertionAnchorID = anchorID
-        return entry.id
+        return item.id
     }
 
     /// Returns true when the edit was saved (or had nothing to save); false keeps editing.
     @discardableResult
     func save() -> Bool {
         guard isEditing else { return true }
-        var entry = original
-        entry.key = draftKey
-        entry.value = draftValue
-        entry.tags = canEditTags ? draftTags : original.tags
-        guard !entry.isBlank else {
-            validationMessage = ShortcutStoreError.invalidKeyValueEntry.localizedDescription
+        var item = original
+        item.key = draftKey
+        item.value = draftValue
+        item.tags = canEditTags ? draftTags : original.tags
+        guard !item.isBlank else {
+            validationMessage = ShortcutStoreError.invalidKeyValueItem.localizedDescription
             return false
         }
-        guard isNewEntry || hasUnsavedChanges else {
+        guard isNewItem || hasUnsavedChanges else {
             finish()
             return true
         }
         do {
-            try store.saveKeyValueEntry(
-                entry,
+            try store.saveKeyValueItem(
+                item,
                 cheatsheetID: cheatsheetID,
                 applicationID: applicationID,
-                insertingAfter: isNewEntry ? insertionAnchorID : nil
+                insertingAfter: isNewItem ? insertionAnchorID : nil
             )
         } catch {
             validationMessage = error.localizedDescription
@@ -216,24 +216,24 @@ final class KeyValueEditSession: ObservableObject {
         isPromptingToLeave = true
     }
 
-    private func start(entry: KeyValueEntry, column: Column, isNew: Bool, cheatsheetID: String, applicationID: String) {
+    private func start(item: KeyValueItem, column: Column, isNew: Bool, cheatsheetID: String, applicationID: String) {
         finish()
-        original = entry
+        original = item
         self.cheatsheetID = cheatsheetID
         self.applicationID = applicationID
-        isNewEntry = isNew
-        draftKey = entry.key
-        draftValue = entry.value
-        draftTags = entry.tags
+        isNewItem = isNew
+        draftKey = item.key
+        draftValue = item.value
+        draftTags = item.tags
         focusColumn = column
         focusRequestToken &+= 1
-        editingEntryID = entry.id
+        editingItemID = item.id
         validationMessage = nil
     }
 
     private func finish() {
-        editingEntryID = nil
-        isNewEntry = false
+        editingItemID = nil
+        isNewItem = false
         insertionAnchorID = nil
         validationMessage = nil
         draftKey = ""

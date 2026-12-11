@@ -61,22 +61,22 @@ final class ShortcutStore: ObservableObject {
         applications.first { $0.id == id }
     }
 
-    func searchKeyValueEntries(_ query: String, applicationID: String) -> [KeyValueSearchResult] {
+    func searchKeyValueItems(_ query: String, applicationID: String) -> [KeyValueSearchResult] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, let application = application(id: applicationID) else { return [] }
 
         return application.keyValueCheatsheets.flatMap { cheatsheet in
-            cheatsheet.entries.compactMap { entry in
-                guard entry.key.localizedCaseInsensitiveContains(query)
-                        || entry.value.localizedCaseInsensitiveContains(query)
-                        || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(query) })
+            cheatsheet.items.compactMap { item in
+                guard item.key.localizedCaseInsensitiveContains(query)
+                        || item.value.localizedCaseInsensitiveContains(query)
+                        || item.tags.contains(where: { $0.localizedCaseInsensitiveContains(query) })
                 else {
                     return nil
                 }
                 return KeyValueSearchResult(
                     cheatsheetID: cheatsheet.id,
                     cheatsheetName: cheatsheet.name,
-                    entry: entry
+                    item: item
                 )
             }
         }
@@ -91,10 +91,10 @@ final class ShortcutStore: ObservableObject {
         for sheet in application.sheets {
             switch sheet {
             case .keyValue(let cheatsheet):
-                let matches = cheatsheet.entries.filter { entry in
-                    entry.key.localizedCaseInsensitiveContains(trimmed)
-                        || entry.value.localizedCaseInsensitiveContains(trimmed)
-                        || entry.tags.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
+                let matches = cheatsheet.items.filter { item in
+                    item.key.localizedCaseInsensitiveContains(trimmed)
+                        || item.value.localizedCaseInsensitiveContains(trimmed)
+                        || item.tags.contains(where: { $0.localizedCaseInsensitiveContains(trimmed) })
                 }
                 if !matches.isEmpty {
                     sections.append(
@@ -103,7 +103,7 @@ final class ShortcutStore: ObservableObject {
                             sheetID: cheatsheet.id,
                             sheetName: cheatsheet.name,
                             kind: .keyValue,
-                            keyValueEntries: matches.map { (cheatsheet, $0) },
+                            keyValueItems: matches.map { (cheatsheet, $0) },
                             shortcuts: []
                         )
                     )
@@ -121,7 +121,7 @@ final class ShortcutStore: ObservableObject {
                             sheetID: shortcutSheet.id,
                             sheetName: shortcutSheet.name,
                             kind: .shortcuts,
-                            keyValueEntries: [],
+                            keyValueItems: [],
                             shortcuts: matches.map { (shortcutSheet, $0) }
                         )
                     )
@@ -318,45 +318,45 @@ final class ShortcutStore: ObservableObject {
         }
     }
 
-    func saveKeyValueEntry(
-        _ entry: KeyValueEntry,
+    func saveKeyValueItem(
+        _ item: KeyValueItem,
         cheatsheetID: String,
         applicationID: String,
         insertingAfter anchorID: String? = nil
     ) throws {
-        guard !entry.isBlank else { throw ShortcutStoreError.invalidKeyValueEntry }
+        guard !item.isBlank else { throw ShortcutStoreError.invalidKeyValueItem }
         guard let app = application(id: applicationID) else { throw ShortcutStoreError.applicationNotFound }
-        var entry = entry
-        entry.tags = app.canonicalTags(entry.tags)
+        var item = item
+        item.tags = app.canonicalTags(item.tags)
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
-            if let index = cheatsheet.entries.firstIndex(where: { $0.id == entry.id }) {
-                cheatsheet.entries[index] = entry
+            if let index = cheatsheet.items.firstIndex(where: { $0.id == item.id }) {
+                cheatsheet.items[index] = item
             } else {
-                cheatsheet.entries.insert(entry) { $0.id == anchorID }
+                cheatsheet.items.insert(item) { $0.id == anchorID }
             }
         }
         try updateApplication(applicationID) { $0.syncTags() }
     }
 
-    func deleteKeyValueEntry(id: String, cheatsheetID: String, applicationID: String) throws {
-        try deleteKeyValueEntries(ids: [id], cheatsheetID: cheatsheetID, applicationID: applicationID)
+    func deleteKeyValueItem(id: String, cheatsheetID: String, applicationID: String) throws {
+        try deleteKeyValueItems(ids: [id], cheatsheetID: cheatsheetID, applicationID: applicationID)
     }
 
-    func deleteKeyValueEntries(ids: Set<String>, cheatsheetID: String, applicationID: String) throws {
+    func deleteKeyValueItems(ids: Set<String>, cheatsheetID: String, applicationID: String) throws {
         guard !ids.isEmpty else { return }
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
-            cheatsheet.entries.removeAll { ids.contains($0.id) }
+            cheatsheet.items.removeAll { ids.contains($0.id) }
         }
     }
 
-    func moveKeyValueEntries(
+    func moveKeyValueItems(
         fromOffsets: IndexSet,
         toOffset: Int,
         cheatsheetID: String,
         applicationID: String
     ) throws {
         try updateKeyValueCheatsheet(cheatsheetID, applicationID: applicationID) { cheatsheet in
-            cheatsheet.entries.move(fromOffsets: fromOffsets, toOffset: toOffset)
+            cheatsheet.items.move(fromOffsets: fromOffsets, toOffset: toOffset)
         }
     }
 
@@ -408,7 +408,7 @@ final class ShortcutStore: ObservableObject {
         _ key: String,
         cheatsheetID: String,
         applicationID: String,
-        excludingEntryID: String? = nil
+        excludingItemID: String? = nil
     ) -> Bool {
         let normalizedKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedKey.isEmpty,
@@ -416,10 +416,10 @@ final class ShortcutStore: ObservableObject {
         else {
             return false
         }
-        return cheatsheet.entries.contains { entry in
-            entry.id != excludingEntryID
-                && !entry.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && entry.key.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedKey
+        return cheatsheet.items.contains { item in
+            item.id != excludingItemID
+                && !item.key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                && item.key.trimmingCharacters(in: .whitespacesAndNewlines) == normalizedKey
         }
     }
 
@@ -540,8 +540,8 @@ final class ShortcutStore: ObservableObject {
                       && application.keyValueCheatsheets.allSatisfy { cheatsheet in
                           !cheatsheet.id.isEmpty
                               && !cheatsheet.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                              && Set(cheatsheet.entries.map(\.id)).count == cheatsheet.entries.count
-                              && cheatsheet.entries.allSatisfy {
+                              && Set(cheatsheet.items.map(\.id)).count == cheatsheet.items.count
+                              && cheatsheet.items.allSatisfy {
                               !$0.id.isEmpty && !$0.isBlank
                               }
                       }

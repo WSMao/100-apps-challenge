@@ -18,18 +18,18 @@ enum CrossSheetSearchSelfTest {
         let bKV = try store.createSheet(kind: .keyValue, name: "B KV", applicationID: appBID)
         let bShortcuts = try unwrap(store.application(id: appBID)?.sheets.first { $0.kind == .shortcuts }?.id)
 
-        // Populate entries and shortcuts with the keyword "alpha"
-        try store.saveKeyValueEntry(KeyValueEntry(key: "alpha-key-1", value: "val1"), cheatsheetID: aKV1, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "other-key", value: "alpha-val-2"), cheatsheetID: aKV2, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "beta-key", value: "beta-val"), cheatsheetID: aKV1, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "alpha-b-key", value: "b-val"), cheatsheetID: bKV, applicationID: appBID)
+        // Populate items and shortcuts with the keyword "alpha"
+        try store.saveKeyValueItem(KeyValueItem(key: "alpha-key-1", value: "val1"), cheatsheetID: aKV1, applicationID: appAID)
+        try store.saveKeyValueItem(KeyValueItem(key: "other-key", value: "alpha-val-2"), cheatsheetID: aKV2, applicationID: appAID)
+        try store.saveKeyValueItem(KeyValueItem(key: "beta-key", value: "beta-val"), cheatsheetID: aKV1, applicationID: appAID)
+        try store.saveKeyValueItem(KeyValueItem(key: "alpha-b-key", value: "b-val"), cheatsheetID: bKV, applicationID: appBID)
 
         try store.saveShortcut(ShortcutItem(title: "alpha-shortcut-1", keys: ["⌘", "1"], tags: ["TagA"]), applicationID: appAID, sheetID: aShortcuts1)
         try store.saveShortcut(ShortcutItem(title: "second", keys: ["⌘", "2"], tags: ["alpha-tag"]), applicationID: appAID, sheetID: aShortcuts2)
         try store.saveShortcut(ShortcutItem(title: "alpha-shortcut-b", keys: ["⌘", "B"]), applicationID: appBID, sheetID: bShortcuts)
 
         // 1. Key-Value search: live search across all same-type sheets in current app
-        let kvResults = store.searchKeyValueEntries("alpha", applicationID: appAID)
+        let kvResults = store.searchKeyValueItems("alpha", applicationID: appAID)
         try check(kvResults.count == 2, "KV search must return matches from all KV sheets in App A (expected 2, got \(kvResults.count)).")
         try check(Set(kvResults.map(\.cheatsheetName)) == ["KV 1", "KV 2"], "KV search results must identify source sheet names.")
         try check(!kvResults.contains { $0.cheatsheetID == bKV }, "KV search must be isolated to current app.")
@@ -42,14 +42,14 @@ enum CrossSheetSearchSelfTest {
         try check(Set(shortcutModel.rows.compactMap { shortcutModel.sheetName(for: $0.id) }) == ["快捷鍵", "Shortcuts 2"], "Shortcut search results must identify source sheet names.")
 
         // 2b. Tag names are searchable across all KV sheets (case-insensitive), and results stay isolated per app
-        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-1", value: "x", tags: ["Zebra"]), cheatsheetID: aKV1, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-2", value: "y", tags: ["zebra-crossing"]), cheatsheetID: aKV2, applicationID: appAID)
-        try store.saveKeyValueEntry(KeyValueEntry(key: "plain-b", value: "z", tags: ["Zebra"]), cheatsheetID: bKV, applicationID: appBID)
-        let tagResults = store.searchKeyValueEntries("ZEBRA", applicationID: appAID)
-        try check(Set(tagResults.map(\.entry.key)) == ["plain-1", "plain-2"], "KV search must match tag names across sheets within the app.")
+        try store.saveKeyValueItem(KeyValueItem(key: "plain-1", value: "x", tags: ["Zebra"]), cheatsheetID: aKV1, applicationID: appAID)
+        try store.saveKeyValueItem(KeyValueItem(key: "plain-2", value: "y", tags: ["zebra-crossing"]), cheatsheetID: aKV2, applicationID: appAID)
+        try store.saveKeyValueItem(KeyValueItem(key: "plain-b", value: "z", tags: ["Zebra"]), cheatsheetID: bKV, applicationID: appBID)
+        let tagResults = store.searchKeyValueItems("ZEBRA", applicationID: appAID)
+        try check(Set(tagResults.map(\.item.key)) == ["plain-1", "plain-2"], "KV search must match tag names across sheets within the app.")
         let appA = try unwrap(store.application(id: appAID))
         let sections = store.searchAllSheets(query: "zebra", in: appA)
-        try check(Set(sections.flatMap { $0.keyValueEntries.map(\.1.key) }) == ["plain-1", "plain-2"], "Cross-sheet search must match tag names.")
+        try check(Set(sections.flatMap { $0.keyValueItems.map(\.1.key) }) == ["plain-1", "plain-2"], "Cross-sheet search must match tag names.")
 
         // 3. Jumping without forcing expansion
         let jumpTarget = kvResults[0]
@@ -61,7 +61,7 @@ enum CrossSheetSearchSelfTest {
         }
         onJump(jumpTarget)
         try check(selectedSheetID == aKV1, "Jump must select target sheet.")
-        try check(!expandedIDs.contains(jumpTarget.entry.id), "Jump must not force entry expansion.")
+        try check(!expandedIDs.contains(jumpTarget.item.id), "Jump must not force item expansion.")
 
         // 4. Switching sheets clears search input
         var searchInput = "alpha"

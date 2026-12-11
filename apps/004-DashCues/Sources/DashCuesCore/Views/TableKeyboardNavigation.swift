@@ -135,7 +135,7 @@ final class TableKeyboardNavigation: ObservableObject {
     @Published var selectedColumn: KeyValueColumn = .key
     @Published var isTextEditing: Bool = false
     @Published var expandedRowIDs = Set<String>()
-    @Published var selectedEntryIDs = Set<String>()
+    @Published var selectedItemIDs = Set<String>()
     @Published var anchorRowIndex: Int?
     var onDeleteRequested: (() -> Void)?
     /// Cmd-N: returns true when a new row was started.
@@ -191,9 +191,9 @@ final class TableKeyboardNavigation: ObservableObject {
         return nil
     }
 
-    /// The current sheet's entries in the order they are shown (grouped when Sort is 標籤).
-    var entries: [KeyValueEntry] {
-        currentKeyValueCheatsheet?.displayEntries(library: application?.tags ?? []) ?? []
+    /// The current sheet's items in the order they are shown (grouped when Sort is 標籤).
+    var items: [KeyValueItem] {
+        currentKeyValueCheatsheet?.displayItems(library: application?.tags ?? []) ?? []
     }
 
     /// The columns currently shown in the table, in display order.
@@ -221,21 +221,21 @@ final class TableKeyboardNavigation: ObservableObject {
         sheets.firstIndex(where: { $0.id == selectedSheetID }) ?? 0
     }
 
-    func selectSheet(id: String, entryID: String? = nil, rowIndex: Int? = nil) {
+    func selectSheet(id: String, itemID: String? = nil, rowIndex: Int? = nil) {
         guard sheets.contains(where: { $0.id == id }) else { return }
         selectedSheetID = id
         selectedRowIndex = rowIndex ?? 0
         selectedColumn = visibleColumns.first ?? .key
-        if let entryID {
-            selectedEntryIDs = [entryID]
+        if let itemID {
+            selectedItemIDs = [itemID]
             anchorRowIndex = rowIndex ?? 0
             focusArea = .table
         } else {
-            selectedEntryIDs = []
+            selectedItemIDs = []
             anchorRowIndex = nil
             if focusArea == .table {
                 if let current = currentSheet {
-                    if current.kind == .keyValue && entries.isEmpty {
+                    if current.kind == .keyValue && items.isEmpty {
                         focusArea = .tabs
                     } else if current.kind == .shortcuts && (currentShortcutSheet?.shortcuts.isEmpty ?? true) {
                         focusArea = .tabs
@@ -259,24 +259,24 @@ final class TableKeyboardNavigation: ObservableObject {
         return true
     }
 
-    func isRowTruncatable(_ entry: KeyValueEntry) -> Bool {
-        if entry.key.contains(where: \.isNewline) || entry.value.contains(where: \.isNewline) {
+    func isRowTruncatable(_ item: KeyValueItem) -> Bool {
+        if item.key.contains(where: \.isNewline) || item.value.contains(where: \.isNewline) {
             return true
         }
         if let measured = measuredTruncatableRowIDs {
-            return measured.contains(entry.id)
+            return measured.contains(item.id)
         }
-        return entry.key.count > 24 || entry.value.count > 24
+        return item.key.count > 24 || item.value.count > 24
     }
 
     func updateAutoExpansion() {
-        guard focusArea == .table, selectedRowIndex < entries.count else {
+        guard focusArea == .table, selectedRowIndex < items.count else {
             if !expandedRowIDs.isEmpty {
                 expandedRowIDs.removeAll()
             }
             return
         }
-        let current = entries[selectedRowIndex]
+        let current = items[selectedRowIndex]
         if isRowTruncatable(current) {
             if expandedRowIDs != [current.id] {
                 expandedRowIDs = [current.id]
@@ -337,7 +337,7 @@ final class TableKeyboardNavigation: ObservableObject {
         switch focusArea {
         case .table:
             focusArea = .tabs
-            selectedEntryIDs = []
+            selectedItemIDs = []
             anchorRowIndex = nil
             onLeaveShortcuts?()
             return true
@@ -375,27 +375,27 @@ final class TableKeyboardNavigation: ObservableObject {
                 focusArea = .table
                 return true
             }
-            if entries.isEmpty {
+            if items.isEmpty {
                 return false
             }
             focusArea = .table
             selectedRowIndex = 0
             anchorRowIndex = 0
             selectedColumn = visibleColumns.first ?? .key
-            selectedEntryIDs = entries.first.map { [$0.id] } ?? []
+            selectedItemIDs = items.first.map { [$0.id] } ?? []
             return true
         case .table:
-            guard selectedRowIndex + 1 < entries.count else { return true }
+            guard selectedRowIndex + 1 < items.count else { return true }
             selectedRowIndex += 1
             if extend {
                 let anchor = anchorRowIndex ?? (selectedRowIndex - 1)
                 anchorRowIndex = anchor
                 let low = min(anchor, selectedRowIndex)
                 let high = max(anchor, selectedRowIndex)
-                selectedEntryIDs = Set(entries[low...high].map(\.id))
+                selectedItemIDs = Set(items[low...high].map(\.id))
             } else {
                 anchorRowIndex = selectedRowIndex
-                selectedEntryIDs = [entries[selectedRowIndex].id]
+                selectedItemIDs = [items[selectedRowIndex].id]
             }
             return true
         }
@@ -421,16 +421,16 @@ final class TableKeyboardNavigation: ObservableObject {
                     anchorRowIndex = anchor
                     let low = min(anchor, selectedRowIndex)
                     let high = max(anchor, selectedRowIndex)
-                    selectedEntryIDs = Set(entries[low...high].map(\.id))
+                    selectedItemIDs = Set(items[low...high].map(\.id))
                 } else {
                     anchorRowIndex = selectedRowIndex
-                    selectedEntryIDs = [entries[selectedRowIndex].id]
+                    selectedItemIDs = [items[selectedRowIndex].id]
                 }
                 return true
             } else {
                 if !extend {
                     focusArea = .tabs
-                    selectedEntryIDs = []
+                    selectedItemIDs = []
                     anchorRowIndex = nil
                 }
                 return true
@@ -452,13 +452,13 @@ final class TableKeyboardNavigation: ObservableObject {
 
     // Cmd-C
     func handleCopy() -> Bool {
-        guard !isTextEditing, editSession?.isEditing != true, focusArea == .table, selectedRowIndex < entries.count else { return false }
-        let entry = entries[selectedRowIndex]
+        guard !isTextEditing, editSession?.isEditing != true, focusArea == .table, selectedRowIndex < items.count else { return false }
+        let item = items[selectedRowIndex]
         let text: String
         switch selectedColumn {
-        case .key: text = entry.key
-        case .value: text = entry.value
-        case .tag: text = entry.tags.joined(separator: ", ")
+        case .key: text = item.key
+        case .value: text = item.value
+        case .tag: text = item.tags.joined(separator: ", ")
         }
         let fieldName = selectedColumn.title
         let success = clipboardWriter(text)
@@ -468,20 +468,20 @@ final class TableKeyboardNavigation: ObservableObject {
 
     // Enter
     func handleEnter() -> Bool {
-        guard !isFieldEditorFocused, focusArea == .table, selectedRowIndex < entries.count else { return false }
+        guard !isFieldEditorFocused, focusArea == .table, selectedRowIndex < items.count else { return false }
         if editSession == nil {
-            let entryID = entries[selectedRowIndex].id
-            if expandedRowIDs.contains(entryID) {
-                expandedRowIDs.remove(entryID)
+            let itemID = items[selectedRowIndex].id
+            if expandedRowIDs.contains(itemID) {
+                expandedRowIDs.remove(itemID)
             } else {
-                expandedRowIDs.insert(entryID)
+                expandedRowIDs.insert(itemID)
             }
             return true
         }
         guard let sheet = currentKeyValueCheatsheet, let editSession else { return false }
-        let entry = entries[selectedRowIndex]
+        let item = items[selectedRowIndex]
         let editCol = KeyValueEditSession.Column(selectedColumn)
-        editSession.begin(entry: entry, column: editCol, cheatsheetID: sheet.id, applicationID: applicationID)
+        editSession.begin(item: item, column: editCol, cheatsheetID: sheet.id, applicationID: applicationID)
         return true
     }
 
@@ -532,8 +532,8 @@ final class TableKeyboardNavigation: ObservableObject {
 
         // Cmd-A (Select All rows in table)
         if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "a" {
-            if focusArea == .table && !entries.isEmpty && editSession?.isEditing != true {
-                selectedEntryIDs = Set(entries.map(\.id))
+            if focusArea == .table && !items.isEmpty && editSession?.isEditing != true {
+                selectedItemIDs = Set(items.map(\.id))
                 return true
             }
         }
@@ -556,7 +556,7 @@ final class TableKeyboardNavigation: ObservableObject {
 
         // Delete / Backspace (keyCode 51, 117)
         if flags == [] && (event.keyCode == 51 || event.keyCode == 117) {
-            if focusArea == .table && !selectedEntryIDs.isEmpty && editSession?.isEditing != true {
+            if focusArea == .table && !selectedItemIDs.isEmpty && editSession?.isEditing != true {
                 onDeleteRequested?()
                 return true
             }

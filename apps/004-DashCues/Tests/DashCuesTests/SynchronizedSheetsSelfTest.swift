@@ -20,8 +20,8 @@ enum SynchronizedSheetsSelfTest {
         let kv2 = try store.createSheet(kind: .keyValue, name: "KV Sheet 2", applicationID: appID)
         _ = try unwrap(store.application(id: appID)?.sheets.first { $0.kind == .shortcuts }?.id)
 
-        let e1 = KeyValueEntry(id: "e1", key: "SyncKey", value: "SyncVal")
-        try store.saveKeyValueEntry(e1, cheatsheetID: kv1, applicationID: appID)
+        let e1 = KeyValueItem(id: "e1", key: "SyncKey", value: "SyncVal")
+        try store.saveKeyValueItem(e1, cheatsheetID: kv1, applicationID: appID)
 
         // 1. Synchronized sheet selection across surfaces
         guard let app = store.application(id: appID) else {

@@ -31,7 +31,7 @@ struct PanelResultField: Equatable {
     let text: String
 }
 
-/// One matched Key-Value entry or shortcut, with the text of its copyable fields.
+/// One matched Key-Value item or shortcut, with the text of its copyable fields.
 struct PanelResultItem: Identifiable, Equatable {
     enum Kind: Equatable { case keyValue, shortcut }
 
@@ -124,7 +124,7 @@ enum PanelResultGenerator {
         }
         switch sheet {
         case .keyValue(let cheatsheet):
-            return cheatsheet.entries.compactMap {
+            return cheatsheet.items.compactMap {
                 make(id: $0.id, kind: .keyValue,
                      fields: [PanelResultField(name: "Key", text: $0.key), PanelResultField(name: "Value", text: $0.value)],
                      tags: $0.tags, notes: "")

@@ -14,19 +14,19 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         let editSession = KeyValueEditSession(store: store)
         let appID = try store.addApplication(name: "TestApp", bundleIdentifier: "com.test", symbolName: "star")
         let sheetID = try store.createSheet(kind: .keyValue, name: "Sheet", applicationID: appID)
-        let entry = KeyValueEntry(key: "MyKey", value: "First line")
-        try store.saveKeyValueEntry(entry, cheatsheetID: sheetID, applicationID: appID)
+        let item = KeyValueItem(key: "MyKey", value: "First line")
+        try store.saveKeyValueItem(item, cheatsheetID: sheetID, applicationID: appID)
 
-        editSession.begin(entry: entry, column: .value, cheatsheetID: sheetID, applicationID: appID)
+        editSession.begin(item: item, column: .value, cheatsheetID: sheetID, applicationID: appID)
 
         var expanded = Set<String>()
         let table = KeyValueTableView(
             cheatsheetID: sheetID,
             applicationID: appID,
-            entries: [entry],
+            items: [item],
             layout: KeyValueTableLayout(keyWidth: 200, valueWidth: 300),
             session: editSession,
-            expandedEntryIDs: Binding(get: { expanded }, set: { expanded = $0 }),
+            expandedItemIDs: Binding(get: { expanded }, set: { expanded = $0 }),
             onCopy: { _, _ in true },
             onMove: { _, _, _ in }
         )
@@ -39,7 +39,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
 
         for _ in 0..<5 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
-        let valField = try XCTUnwrap(findTextField(in: win.contentView, identifier: "key-value.entry-value"))
+        let valField = try XCTUnwrap(findTextField(in: win.contentView, identifier: "key-value.item-value"))
         if valField.currentEditor() == nil {
             win.makeFirstResponder(valField)
             for _ in 0..<3 { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
@@ -172,17 +172,17 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         pumpRunLoop()
 
         // 1. Trigger "新增項目" on empty sheet and verify KeyValueTableView + InlineEditTextField mount immediately
-        let newEntryID = editSession.beginNew(cheatsheetID: sheetID, applicationID: appID)
-        XCTAssertNotNil(newEntryID)
+        let newItemID = editSession.beginNew(cheatsheetID: sheetID, applicationID: appID)
+        XCTAssertNotNil(newItemID)
         pumpRunLoop()
 
         let keyField = try XCTUnwrap(
-            findTextField(in: window.contentView, identifier: "key-value.entry-key"),
-            "Expected key-value.entry-key NSTextField to be mounted after beginNew on empty sheet."
+            findTextField(in: window.contentView, identifier: "key-value.item-key"),
+            "Expected key-value.item-key NSTextField to be mounted after beginNew on empty sheet."
         )
         let valueField = try XCTUnwrap(
-            findTextField(in: window.contentView, identifier: "key-value.entry-value"),
-            "Expected key-value.entry-value NSTextField to be mounted after beginNew on empty sheet."
+            findTextField(in: window.contentView, identifier: "key-value.item-value"),
+            "Expected key-value.item-value NSTextField to be mounted after beginNew on empty sheet."
         )
 
         // Ensure keyField acquires field editor
@@ -243,7 +243,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             "Multiline InlineTextEditor should grow horizontally to fit long line without clipping"
         )
 
-        // 4. Press Enter (insertNewline:) to save and verify entry is persisted and edit session closes cleanly
+        // 4. Press Enter (insertNewline:) to save and verify item is persisted and edit session closes cleanly
         let handledEnter = valueField.delegate?.control?(
             valueField,
             textView: valueEditor,
@@ -256,10 +256,10 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         XCTAssertEqual(editSession.draftKey, "", "Teardown must not write stale text back into draftKey")
         XCTAssertEqual(editSession.draftValue, "", "Teardown must not write stale text back into draftValue")
 
-        let savedEntries = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetID })?.entries ?? []
-        XCTAssertEqual(savedEntries.count, 1)
-        XCTAssertEqual(savedEntries.first?.key, "API_URL")
-        XCTAssertEqual(savedEntries.first?.value, "https://one.example.com\n\(longSecondLine)")
+        let savedItems = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetID })?.items ?? []
+        XCTAssertEqual(savedItems.count, 1)
+        XCTAssertEqual(savedItems.first?.key, "API_URL")
+        XCTAssertEqual(savedItems.first?.value, "https://one.example.com\n\(longSecondLine)")
     }
 
     @MainActor
@@ -285,13 +285,13 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         let kv2 = try store.createSheet(kind: .keyValue, name: "Deployment Environments", applicationID: appID)
         let kv3 = try store.createSheet(kind: .keyValue, name: "Prompt Templates", applicationID: appID)
 
-        try store.saveKeyValueEntry(
-            KeyValueEntry(id: "e-trunc", key: "LONG_PROMPT", value: "Line 1\nLine 2 with extra details"),
+        try store.saveKeyValueItem(
+            KeyValueItem(id: "e-trunc", key: "LONG_PROMPT", value: "Line 1\nLine 2 with extra details"),
             cheatsheetID: kv3,
             applicationID: appID
         )
-        try store.saveKeyValueEntry(
-            KeyValueEntry(id: "e-short", key: "PORT", value: "8080"),
+        try store.saveKeyValueItem(
+            KeyValueItem(id: "e-short", key: "PORT", value: "8080"),
             cheatsheetID: kv3,
             applicationID: appID
         )
@@ -444,7 +444,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         XCTAssertTrue(HostedWindow.waitUntil { editSession.isEditing })
 
         XCTAssertTrue(editSession.isEditing)
-        XCTAssertEqual(editSession.editingEntryID, "e-short")
+        XCTAssertEqual(editSession.editingItemID, "e-short")
         XCTAssertEqual(editSession.focusColumn, .value)
 
         // Digits while editing must NOT switch sheets
@@ -499,7 +499,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         )
         XCTAssertTrue(
             hasAccessibilityIdentifier(in: window.contentView, identifier: "sheet.search-jump.key-value.e-trunc"),
-            "Matching key-value entry must provide a jump icon button"
+            "Matching key-value item must provide a jump icon button"
         )
 
         // Test State Machine (US 56):
@@ -573,8 +573,8 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             applicationID: appID,
             sheetID: scSheetID
         )
-        try store.saveKeyValueEntry(
-            KeyValueEntry(key: "prod_db", value: "postgres://prod.internal"),
+        try store.saveKeyValueItem(
+            KeyValueItem(key: "prod_db", value: "postgres://prod.internal"),
             cheatsheetID: kvSheetID,
             applicationID: appID
         )
