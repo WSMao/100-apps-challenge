@@ -77,6 +77,7 @@ import { runStep70WorkspaceRowMenu } from './steps/workspaceRowMenuSteps.mjs';
 import { runStep71CopyImage } from './steps/copyImageSteps.mjs';
 import { runStep72Language } from './steps/languageSteps.mjs';
 import { runStep73TypeToEditCaret } from './steps/typeToEditCaretSteps.mjs';
+import { runStep74SelectedShapeWrap } from './steps/selectedShapeWrapSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2523,6 +2524,7 @@ async function runE2EScenario() {
     await runStep71CopyImage(pageSend);
     await runStep72Language(pageSend, screenshotsDir);
     await runStep73TypeToEditCaret(pageSend);
+    await runStep74SelectedShapeWrap(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
