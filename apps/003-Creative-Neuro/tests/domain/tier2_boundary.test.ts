@@ -32,6 +32,7 @@ import {
   restoreProjectFromFile,
 } from './helpers/testDriver.ts';
 import type { NeuroNode, NeuroEdge } from './helpers/contracts.ts';
+import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
 
 describe('Tier 2: Boundary & Corner Cases', () => {
   let ws: TestWorkspace;
@@ -93,9 +94,9 @@ describe('Tier 2: Boundary & Corner Cases', () => {
         { id: 'e3', source: 'C', target: 'A' }, // Feedback cycle
       ];
 
-      const start = performance.now();
+      const start = cpuNow();
       const layout = await calculateElkLayout(nodes, edges);
-      const elapsed = performance.now() - start;
+      const elapsed = cpuNow() - start;
 
       expect(elapsed).toBeLessThan(1000); // Must resolve rapidly
       expect(layout.nodes).toHaveLength(3);
@@ -153,9 +154,9 @@ describe('Tier 2: Boundary & Corner Cases', () => {
         }
       }
 
-      const start = performance.now();
+      const start = cpuNow();
       const layout = await calculateElkLayout(stressNodes, stressEdges);
-      const elapsed = performance.now() - start;
+      const elapsed = cpuNow() - start;
 
       expect(layout.nodes).toHaveLength(100);
       expect(elapsed).toBeLessThan(2000); // Sub-2s for 100 nodes

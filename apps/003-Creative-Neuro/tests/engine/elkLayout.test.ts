@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateElkLayout, normalizeDirection } from '../../src/engine/index.ts';
 import type { NeuroEdge, NeuroNode } from '../../src/types/index.ts';
+import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
 
 describe('Engine 2: ELKjs Hybrid Layout Engine Unit Tests', () => {
   describe('1. Directional Layout Mapping', () => {
@@ -289,9 +290,9 @@ describe('Engine 2: ELKjs Hybrid Layout Engine Unit Tests', () => {
         edges.push({ id: `e_${i}`, source: `n_${i}`, target: `n_${i + 1}` });
       }
 
-      const start = performance.now();
+      const start = cpuNow();
       const res = await calculateElkLayout(nodes, edges, { direction: 'DOWN' });
-      const duration = performance.now() - start;
+      const duration = cpuNow() - start;
 
       assert.strictEqual(res.nodes.length, 60);
       // Typically ~20–40ms; 100ms still catches a real regression (several times slower) without

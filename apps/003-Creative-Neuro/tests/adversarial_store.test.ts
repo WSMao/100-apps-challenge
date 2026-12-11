@@ -16,6 +16,7 @@ import {
   createSeedProject,
 } from '../src/store/seedData.ts';
 import type { NeuroNode, NeuroEdge, Point } from '../src/types/index.ts';
+import { cpuNow } from './helpers/cpuClock.ts';
 
 // Helper: Verify structural invariants across the entire store
 function verifyStoreInvariants(state = useProjectStore.getState()): {
@@ -333,14 +334,17 @@ describe('Empirical Adversarial Stress Tests: Layer 1 State Store', () => {
   });
 
   describe('3. High-Throughput Stress Testing (1,000+ Mutations)', () => {
-    it('survives rapid generation of 500 nodes and 500 edges with zero corruption within budget', () => {
+    // The budget is CPU time of this test's process, not wall time: the full suite runs ~95 test
+    // files in parallel on the same cores, which stretched wall time from ~1.1s to over 4s and made
+    // a 4s wall-clock budget fail at random (#212). Wall time is still bounded by the timeout below.
+    it('survives rapid generation of 500 nodes and 500 edges with zero corruption within budget', { timeout: 30_000 }, () => {
       const store = useProjectStore.getState();
       store.setActivePage(SEED_PAGE_IDS.mindmap);
 
       const createdNodes: string[] = [];
       const createdEdges: string[] = [];
 
-      const startTime = performance.now();
+      const startCpu = cpuNow();
 
       // Create 500 nodes
       for (let i = 0; i < 500; i++) {
@@ -360,8 +364,8 @@ describe('Empirical Adversarial Stress Tests: Layer 1 State Store', () => {
         createdEdges.push(eid);
       }
 
-      const elapsed = performance.now() - startTime;
-      expect(elapsed).toBeLessThan(4000); // Must complete within 4 seconds
+      const cpuMs = cpuNow() - startCpu;
+      expect(cpuMs).toBeLessThan(4000); // ~1s on a developer machine
 
       let state = useProjectStore.getState();
       expect(Object.keys(state.nodes).length).toBeGreaterThanOrEqual(500);

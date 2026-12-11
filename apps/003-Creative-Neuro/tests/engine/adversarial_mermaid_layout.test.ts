@@ -19,6 +19,7 @@ import {
   normalizeDirection,
 } from '../../src/engine/index.ts';
 import type { NeuroEdge, NeuroNode } from '../../src/types/index.ts';
+import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
 
 describe('Adversarial Stress Suite: Mermaid Parser, Serializer, Reconciliation & ELK Layout', () => {
   // =========================================================================
@@ -124,9 +125,9 @@ describe('Adversarial Stress Suite: Mermaid Parser, Serializer, Reconciliation &
       assert.strictEqual(nodes.length, 8);
       assert.strictEqual(edges.length, 3);
 
-      const startTime = performance.now();
+      const startTime = cpuNow();
       const layoutResult = await calculateElkLayout(nodes, edges, { direction: 'DOWN' });
-      const duration = performance.now() - startTime;
+      const duration = cpuNow() - startTime;
 
       assert.ok(duration < 50, `Layout executed within 50ms (actual: ${duration.toFixed(2)}ms)`);
       assert.strictEqual(layoutResult.nodes.length, 8);
@@ -235,9 +236,9 @@ describe('Adversarial Stress Suite: Mermaid Parser, Serializer, Reconciliation &
       edges.push({ id: 'chord_7', source: 'N5', target: 'N5' }); // self loop
       edges.push({ id: 'chord_8', source: 'N4', target: 'N8' });
 
-      const startTime = performance.now();
+      const startTime = cpuNow();
       const res = await calculateElkLayout(nodes, edges, { direction: 'DOWN' });
-      const duration = performance.now() - startTime;
+      const duration = cpuNow() - startTime;
 
       // Assert terminates rapidly (< 25ms)
       assert.ok(duration < 25, `Layout of 10-node dense cycle completed in ${duration.toFixed(2)}ms (< 25ms)`);
@@ -273,9 +274,9 @@ describe('Adversarial Stress Suite: Mermaid Parser, Serializer, Reconciliation &
         edges.push({ id: `e_rev_${i}`, source: `T${i}`, target: `T${(i + nodeCount - 3) % nodeCount}` });
       }
 
-      const startTime = performance.now();
+      const startTime = cpuNow();
       const res = await calculateElkLayout(nodes, edges, { direction: 'RIGHT' });
-      const duration = performance.now() - startTime;
+      const duration = cpuNow() - startTime;
 
       assert.ok(duration < 30, `20-node tournament layout executed in ${duration.toFixed(2)}ms (< 30ms)`);
       assert.strictEqual(res.nodes.length, nodeCount);
@@ -436,9 +437,9 @@ describe('Adversarial Stress Suite: Mermaid Parser, Serializer, Reconciliation &
       const longLabel = 'X'.repeat(5000);
       const massiveCode = `flowchart TB\n A["${longLabel}"] --> B["${longLabel}"]\n`;
 
-      const startTime = performance.now();
+      const startTime = cpuNow();
       const ast = parseMermaid(massiveCode);
-      const parseTime = performance.now() - startTime;
+      const parseTime = cpuNow() - startTime;
 
       assert.ok(parseTime < 20, `Parsed 10k character token in ${parseTime.toFixed(2)}ms (< 20ms)`);
       assert.strictEqual(ast.nodes.length, 2);

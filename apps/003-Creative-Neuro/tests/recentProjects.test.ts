@@ -66,12 +66,21 @@ describe('#138 recent projects list', () => {
     for (let i = 1; i <= 11; i++) await repo.save(record(`p${i}`, `Project ${i}`));
     for (let i = 1; i <= 10; i++) await recordRecentProject(db, `p${i}`, i);
     await repo.delete('p10');
-    await listRecentProjects(db); // notices p10 is gone
     await recordRecentProject(db, 'p11', 11);
     expect(await listRecentProjects(db)).toHaveLength(RECENT_PROJECT_LIMIT);
   });
 
-  it('shows the file name of file projects and drops projects that no longer exist', async () => {
+  it('#212 a project listed before its first save stays in Recent once it is saved', async () => {
+    // A new draft is recorded when it opens, but its summary is written by the first auto-save; the
+    // Workspace can list Recent in between (e.g. switching projects right after creating one).
+    await recordRecentProject(db, 'new-draft', 1);
+    expect(await listRecentProjects(db)).toEqual([]);
+
+    await repositoryFor(db).save(record('new-draft', 'New draft'));
+    expect((await listRecentProjects(db)).map((r) => r.id)).toEqual(['new-draft']);
+  });
+
+  it('shows the file name of file projects and skips projects that no longer exist', async () => {
     const repo = repositoryFor(db);
     await repo.save(record('file', 'File project', { kind: 'file', fileName: 'plan.neuro.json' }));
     await repo.save(record('gone', 'Deleted later'));

@@ -11,7 +11,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
-import { sleep, evalExpr, clickAt } from './cdpHelpers.mjs';
+import { sleep, evalExpr, clickAt, waitForExpr, storedProjectExpr, reloadAndWait } from './cdpHelpers.mjs';
 
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
 
@@ -147,10 +147,13 @@ export async function runStep60PageAutoLayout(pageSend, screenshotsDir) {
   assert(pasted.count === 3, 'MindMap objects pasted', pasted);
   assert(pasted.c1.x > pasted.root.x && pasted.c2.x > pasted.root.x, 'Continuous Page (LR) decides placement: children right of the root, not the MindMap (top-to-bottom) layout', pasted);
 
-  // 7. Persistence: settings survive a real reload
-  await sleep(1500);
-  await pageSend('Page.reload', {});
-  await sleep(2500);
+  // 7. Persistence: settings survive a real reload. Wait for auto-save to store them and for the
+  // reloaded app, instead of fixed 1.5s / 2.5s sleeps (#212).
+  await waitForExpr(pageSend, `(async () => {
+      const p = (await ${storedProjectExpr})?.pages?.[${JSON.stringify(pid)}];
+      return p?.layoutDirection === 'LR' && p?.continuousLayout === true && p?.connectorRouting === 'straight';
+    })()`, 'auto-save of the page settings', 15000);
+  await reloadAndWait(pageSend, `Boolean(${STORE}.getState().pages[${JSON.stringify(pid)}])`, 'the page after reload');
   const restored = await evalExpr(
     pageSend,
     `(() => { const s = ${STORE}.getState(); const p = s.pages[${JSON.stringify(pid)}];

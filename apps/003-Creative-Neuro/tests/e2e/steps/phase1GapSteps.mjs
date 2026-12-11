@@ -1,6 +1,9 @@
 import {
   sleep,
   evalExpr,
+  waitForExpr,
+  storedProjectExpr,
+  reloadAndWait,
   dispatchKey,
   pressModKey,
   dragMouse,
@@ -528,22 +531,34 @@ export async function runStep21InlineTextEditAndDelete(pageSend) {
       await sleep(150);
       const ta = nodeEl?.querySelector('textarea');
       if (!ta) throw new Error('Missing textarea on selected TextNode');
-      const taHeight = ta.getBoundingClientRect().height;
-      if (taHeight >= 32) throw new Error('Expected 1-line textarea height < 32px, got ' + taHeight);
+      // Layout height (offsetHeight), not the on-screen rect: the canvas zoom scales the rect, and the
+      // check is about one line of text (#212).
+      const live = () => window.__CREATIVE_NEURO_STORE__.getState();
+      const zoom = live().pages[live().project.activePageId]?.viewport?.zoom;
+      const taHeight = ta.offsetHeight;
+      if (taHeight >= 32) throw new Error('Expected 1-line textarea height < 32px, got ' + taHeight + ' (on screen ' + ta.getBoundingClientRect().height + ', zoom ' + zoom + ')');
 
       // Resize TextNode taller -> input container grows with it
-      store.updateNodeDimensions(tId, { width: 240, height: 160 });
+      // The same change a resize handle sends (the store has no updateNodeDimensions any more; this
+      // check never ran while evalExpr swallowed exceptions, #212).
+      store.onNodesChange([{ type: 'dimensions', id: tId, dimensions: { width: 240, height: 160 }, resizing: true, setAttributes: true }]);
+      store.onNodesChange([{ type: 'dimensions', id: tId, dimensions: { width: 240, height: 160 }, resizing: false, setAttributes: true }]);
       await sleep(150);
       const inputContainer = nodeEl?.querySelector("[data-testid='text-node-input-container']");
       if (!inputContainer) throw new Error('Missing text-node-input-container');
-      const containerHeight = inputContainer.getBoundingClientRect().height;
+      const containerHeight = inputContainer.offsetHeight;
       if (containerHeight < 120) throw new Error('Expected input container to grow with resized TextNode (>=120px), got ' + containerHeight);
 
       store.deleteNodes([tId]);
       await sleep(100);
 
       // Verify C-key connector cycling toast appears near pointer position
+      // C picks the Connect tool; pressed again while connecting, it cycles the connector type and
+      // shows the toast (the check still expected the toast on the first press; it never ran while
+      // evalExpr swallowed exceptions, #212).
+      const toolBefore = live().toolMode;
       window.dispatchEvent(new PointerEvent('pointermove', { clientX: 420, clientY: 310, bubbles: true }));
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
       await sleep(120);
       const toastEl = document.querySelector("[data-testid='tool-feedback-toast']");
@@ -555,7 +570,10 @@ export async function runStep21InlineTextEditAndDelete(pageSend) {
       // Cycle back to smoothstep so default state is preserved
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'c', code: 'KeyC', bubbles: true }));
+      live().setToolMode(toolBefore);
       await sleep(50);
+      const routingAfter = live().defaultEdgeRoutingType || 'smoothstep';
+      if (routingAfter !== 'smoothstep') throw new Error('Expected the connector type back to smoothstep, got ' + routingAfter);
 
       // Verify Shape empty label renders blank (no 'Empty Node' fallback)
       const emptyShapeId = store.addNode({
@@ -794,13 +812,15 @@ export async function runStep23ThemeAndLogoDropdown(pageSend) {
 
   // 4. Reset Demo
   await evalExpr(pageSend, `document.querySelector("[data-testid='reset-seed-btn']")?.click()`);
-  await sleep(300);
-  const afterReset = await evalExpr(pageSend, `
-    (() => {
+  // Reset Demo is async (asks about leaving, then rebuilds IndexedDB); a fixed 300ms wait read the
+  // empty new project under load (#212).
+  const resetState = `(() => {
       const s = window.__CREATIVE_NEURO_STORE__.getState();
       return { pageCount: Object.keys(s.pages).length, nodeCount: Object.keys(s.nodes).length };
-    })()
-  `);
+    })()`;
+  const resetWait = await waitForExpr(pageSend, `(() => { const r = ${resetState}; return r.pageCount === 3 && r.nodeCount >= 1; })()`, 'Reset Demo', 10000)
+    .then(() => null, (error) => error.message);
+  const afterReset = { ...(await evalExpr(pageSend, resetState)), ...(resetWait ? { wait: resetWait } : {}) };
   if (afterReset.pageCount !== 3 || afterReset.nodeCount < 1) {
     throw new Error(`Reset Demo did not restore 3-page seed project: ${JSON.stringify(afterReset)}`);
   }
@@ -1217,14 +1237,16 @@ export async function runStep29Issue73FrameNesting(pageSend) {
     throw new Error(`Pre-reload geometry: children must be fully inside Outer Frame: ${JSON.stringify(preReloadInside)}`);
   }
 
-  // Wait for IndexedDB auto-save, then reload page and verify persistence & visibility
-  await sleep(600);
-  await pageSend('Page.reload', {});
-  for (let i = 0; i < 20; i++) {
-    await sleep(250);
-    const ready = await evalExpr(pageSend, `Boolean(window.__CREATIVE_NEURO_STORE__ && document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]'))`);
-    if (ready) break;
-  }
+  // Wait until auto-save has written the nesting to IndexedDB, then reload and wait for the canvas.
+  // A fixed 600ms before and 5s after the reload were not enough under load: the store was not there
+  // yet and the read below threw (it showed as "reading 'shapeParent'" while evalExpr swallowed
+  // exceptions, #212).
+  await waitForExpr(pageSend, `(async () => {
+      const record = await ${storedProjectExpr};
+      const n = record?.nodes ?? {};
+      return n['${ids.shapeId}']?.parentId === '${ids.innerId}' && n['${ids.innerId}']?.parentId === '${ids.outerId}' && n['${ids.diagramId}']?.parentId === '${ids.outerId}';
+    })()`, 'auto-save of the nesting', 15000);
+  await reloadAndWait(pageSend, `Boolean(document.querySelector('.react-flow__node[data-id="${ids.shapeId}"]'))`, 'the canvas after reload');
 
   const afterReload = await evalExpr(pageSend, `
     (() => {
