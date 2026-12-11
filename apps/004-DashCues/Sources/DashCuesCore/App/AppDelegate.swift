@@ -300,13 +300,12 @@ private final class StatusBarController: NSObject {
         guard let buttonWindow = button.window else { return }
         let buttonFrameOnScreen = buttonWindow.convertToScreen(button.frame)
         let targetScreen = buttonWindow.screen ?? NSScreen.main ?? NSScreen.screens.first
-        let visibleFrame = (targetScreen?.visibleFrame ?? .zero).insetBy(dx: panelPadding, dy: panelPadding)
-        var origin = NSPoint(
-            x: buttonFrameOnScreen.midX - (size.width / 2),
-            y: buttonFrameOnScreen.minY - size.height - panelPadding
+        let origin = MenuPanelGeometry.origin(
+            size: size,
+            in: targetScreen?.visibleFrame ?? .zero,
+            belowMenuBarY: buttonFrameOnScreen.minY,
+            padding: panelPadding
         )
-        origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - size.width)
-        origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - size.height)
         panel.setFrameOrigin(origin)
     }
 }
