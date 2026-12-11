@@ -38,7 +38,7 @@ _Avoid_: Order, filter, group by
 
 **Panel (面板)**:
 The large, search-first panel opened from the status-bar icon or the global hotkey; it finds and takes content (browse, search, copy, pin) but never edits it. It keeps its own 面板設定 separate from each Sheet's stored settings. In code `MenuPanel`.
-_Avoid_: Dashboard (it suggests a read-only status view, and once meant the Editor), menu panel, popover (the retired fixed-size predecessor), dropdown
+_Avoid_: Dashboard (it suggests a read-only status view, and once meant the Editor), menu panel, popover (the retired fixed-size predecessor; only SwiftUI `.popover` bubbles remain), dropdown
 
 **Editor (編輯器)**:
 The window opened by `/window` or by double-clicking the status-bar icon, where Apps, Sheets and Items are created, edited, sorted and backed up. In code `EditorView`.

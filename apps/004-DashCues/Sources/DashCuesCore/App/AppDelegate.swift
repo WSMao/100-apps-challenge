@@ -66,7 +66,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
             )
             if environment["DASHCUES_UI_TESTING"] != "1" {
                 let manager = try GlobalHotKeyManager { [weak self] in
-                    self?.statusBarController?.showPopover()
+                    self?.statusBarController?.showPanel()
                 }
                 hotKeyManager = manager
                 do {
@@ -168,7 +168,7 @@ private final class StatusBarController: NSObject {
     private let onJumpToEntry: (PanelResultItem) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
-    private var popoverPanel: MenuPanel?
+    private var menuPanel: MenuPanel?
     private let panelPadding: CGFloat = 8
     private var pendingSingleClickWorkItem: DispatchWorkItem?
 
@@ -217,14 +217,14 @@ private final class StatusBarController: NSObject {
 
     @objc private func handleStatusItemClick(_ sender: Any?) {
         guard let event = NSApp.currentEvent else {
-            togglePopover()
+            togglePanel()
             return
         }
 
         if event.type == .rightMouseUp {
             pendingSingleClickWorkItem?.cancel()
             pendingSingleClickWorkItem = nil
-            closePopover()
+            closePanel()
             statusItem.menu = contextMenu
             statusItem.button?.performClick(nil)
             statusItem.menu = nil
@@ -235,24 +235,24 @@ private final class StatusBarController: NSObject {
         if event.clickCount >= 2 {
             pendingSingleClickWorkItem?.cancel()
             pendingSingleClickWorkItem = nil
-            closePopover()
+            closePanel()
             onOpenEditor()
             return
         }
 
         pendingSingleClickWorkItem?.cancel()
         let workItem = DispatchWorkItem { [weak self] in
-            self?.togglePopover()
+            self?.togglePanel()
         }
         pendingSingleClickWorkItem = workItem
         DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval, execute: workItem)
     }
 
-    private func togglePopover() {
-        if popoverPanel?.isVisible == true {
-            closePopover()
+    private func togglePanel() {
+        if menuPanel?.isVisible == true {
+            closePanel()
         } else {
-            showPopover()
+            showPanel()
         }
     }
 
@@ -260,26 +260,26 @@ private final class StatusBarController: NSObject {
         NSApp.terminate(nil)
     }
 
-    func showPopover() {
+    func showPanel() {
         guard let button = statusItem.button else { return }
         NSApp.activate(ignoringOtherApps: true)
         let screen = button.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
         let size = MenuPanelGeometry.panelSize(in: screen?.visibleFrame.size ?? CGSize(width: 1280, height: 800), padding: panelPadding)
         // A fresh model and panel on every open: the panel always starts with an empty search box.
-        popoverPanel?.orderOut(nil)
+        menuPanel?.orderOut(nil)
         let panel = MainActor.assumeIsolated { () -> MenuPanel in
             let model = MenuPanelModel(
                 store: store,
                 settings: panelSettings,
                 onOpenEditor: { [weak self] in
-                    self?.closePopover()
+                    self?.closePanel()
                     self?.onOpenEditor()
                 },
                 onOpenWindow: { [weak self] appID, sheetID in self?.onOpenEditorAt(appID, sheetID) },
                 onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
                 onJumpToEntry: { [weak self] item in self?.onJumpToEntry(item) },
                 clipboardWriter: clipboardWriter,
-                onClose: { [weak self] in self?.closePopover() }
+                onClose: { [weak self] in self?.closePanel() }
             )
             return MenuPanel.make(
                 model: model,
@@ -287,13 +287,13 @@ private final class StatusBarController: NSObject {
                 size: size
             )
         }
-        popoverPanel = panel
+        menuPanel = panel
         position(panel: panel, size: size, relativeTo: button)
         panel.makeKeyAndOrderFront(nil)
     }
 
-    private func closePopover() {
-        popoverPanel?.orderOut(nil)
+    private func closePanel() {
+        menuPanel?.orderOut(nil)
     }
 
     private func position(panel: NSPanel, size: NSSize, relativeTo button: NSStatusBarButton) {

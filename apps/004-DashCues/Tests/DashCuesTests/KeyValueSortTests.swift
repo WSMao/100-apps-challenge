@@ -270,7 +270,7 @@ final class KeyValueSortTests: XCTestCase {
         XCTAssertEqual(sortMenuCount(in: main.window.contentView), 1,
                        "Editor must show exactly one Sort menu.")
 
-        // Popover and pinned windows host the read-only Key-Value view.
+        // The Panel and pinned windows host the read-only Key-Value view.
         let readOnly = KeyValueCheatsheetView(
             store: store, contentNavigation: contentNav, applicationID: appID, sheetID: kv,
             onError: { _ in }, onCopySuccess: { _ in }, clipboardWriter: { _ in true }, isReadOnly: true
@@ -280,7 +280,7 @@ final class KeyValueSortTests: XCTestCase {
         XCTAssertTrue(HostedWindow.waitUntil { sortMenuCount(in: compact.window.contentView) >= 1 })
         HostedWindow.drain(0.2)
         XCTAssertEqual(sortMenuCount(in: compact.window.contentView), 1,
-                       "Popover / pinned window must show exactly one Sort menu.")
+                       "Panel / pinned window must show exactly one Sort menu.")
     }
 
     /// The Sort menu is a pop-up button whose selected item reads 「排序：…」.
