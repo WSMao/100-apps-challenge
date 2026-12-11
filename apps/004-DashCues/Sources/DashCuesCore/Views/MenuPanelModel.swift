@@ -183,12 +183,16 @@ final class MenuPanelModel: ObservableObject {
         commandHighlight = 0
     }
 
-    /// Single Esc: one layer back (preview, item, Sheet tab, search field); in the field it only clears text.
+    /// Single Esc: one layer back (preview, item, Sheet tab, search field); in the field it clears text, and on the initial screen it closes the panel.
     private func stepBack() {
         if resultCursor.expanded { return resultCursor.collapse() }
         if contentActive, filter.focus == .list, content.expandedIndex != nil { return content.collapse() }
         if filter.focus == .searchField {
-            if !filter.pendingText.isEmpty { setPendingText("") }
+            if !filter.pendingText.isEmpty {
+                setPendingText("")
+            } else if filter.chips.isEmpty {
+                onClose()  // Already on the initial screen: nowhere further back, so Esc leaves the panel.
+            }
             return
         }
         if isSearching {

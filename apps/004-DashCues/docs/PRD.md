@@ -81,7 +81,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 3. [x] As a 使用者, I want 在 Sheet tab 上按 ↓ 直接進入下方項目而不加 `[Sheet]` chip（Enter 在 tab 上才加）, so that 瀏覽與確定範圍分開。
 4. [x] As a 使用者, I want 輸入文字時即時顯示搜尋結果（含 App 名稱命中），清空後回到 App 清單, so that 不必先確定內容才能看到結果。
 5. [x] As a 使用者, I want 在搜尋框按 Enter 把輸入確定成 `["關鍵字"]` chip，在前面 chip 限制的範圍內逐層縮小, so that 搜尋由大到小。
-6. [x] As a 使用者, I want Esc 由項目退回 Sheet tab、再退回搜尋框，搜尋框內 Esc 只清未確定文字, so that 逐層退回不會誤關面板。
+6. [x] As a 使用者, I want Esc 由項目退回 Sheet tab、再退回搜尋框，搜尋框內 Esc 先清未確定文字，在初始畫面再按 Esc 才關閉面板, so that 逐層退回不會誤關面板。
 7. [x] As a 使用者, I want 連續快速按兩次 Esc 從任何地方回到初始畫面（App 清單、空白搜尋框、清空 chip）, so that 能一次重來。
 8. [x] As a 使用者, I want Backspace 逐字刪除後再刪最內層 chip, so that 能一路退回空白。
 9. [x] As a 使用者, I want ⌘F 把游標移到搜尋框, so that 與主視窗的搜尋快捷鍵一致。

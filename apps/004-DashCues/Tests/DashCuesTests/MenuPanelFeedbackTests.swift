@@ -208,14 +208,15 @@ final class MenuPanelFeedbackTests: XCTestCase {
     }
 
     @MainActor
-    func testEscInSearchFieldOnlyClearsPendingText() throws {
+    func testEscInSearchFieldClearsPendingTextThenClosesOnInitialScreen() throws {
         try setUpPanel()
         defer { tearDownPanel() }
         model.setPendingText("g")
         send(esc)
         XCTAssertEqual(model.filter.pendingText, "")
-        send(esc)
-        XCTAssertEqual(closed.value, 0)
+        XCTAssertEqual(closed.value, 0, "The first Esc only clears the text.")
+        send(esc, advance: 1)
+        XCTAssertEqual(closed.value, 1, "Nothing left to clear: Esc leaves the panel.")
         XCTAssertEqual(model.filter.chips, [])
     }
 
@@ -256,12 +257,34 @@ final class MenuPanelFeedbackTests: XCTestCase {
     }
 
     @MainActor
-    func testEscOnInitialScreenDoesNothing() throws {
+    func testEscOnInitialScreenClosesPanel() throws {
         try setUpPanel()
         defer { tearDownPanel() }
         send(esc)
-        send(esc, advance: 0.05)
+        XCTAssertEqual(closed.value, 1)
+    }
+
+    @MainActor
+    func testEscAfterDoubleEscResetClosesPanel() throws {
+        try setUpPanel()
+        defer { tearDownPanel() }
+        browseGitSheet()
+        send(esc, advance: 1)
+        send(esc, advance: 0.1)
         XCTAssertEqual(model.filter, PanelFilterState())
+        XCTAssertEqual(closed.value, 0, "The reset itself does not close.")
+        send(esc, advance: 0.1)
+        XCTAssertEqual(closed.value, 1, "One more Esc leaves from the initial screen.")
+    }
+
+    @MainActor
+    func testEscWithChipsInSearchFieldKeepsPanelOpen() throws {
+        try setUpPanel()
+        defer { tearDownPanel() }
+        browseGitSheet()
+        send(esc, advance: 1)
+        send(esc, advance: 1)
+        XCTAssertFalse(model.filter.chips.isEmpty)
         XCTAssertEqual(closed.value, 0)
     }
 
