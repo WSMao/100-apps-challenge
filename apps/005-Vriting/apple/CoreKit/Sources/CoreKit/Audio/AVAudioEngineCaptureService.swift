@@ -62,7 +62,12 @@ private final class CaptureGate: @unchecked Sendable {
 
 @MainActor
 protocol AudioCaptureEngineHandle: AnyObject {
+    var notificationObject: AnyObject? { get }
     func stopAndRemoveTap()
+}
+
+extension AudioCaptureEngineHandle {
+    var notificationObject: AnyObject? { nil }
 }
 
 typealias AudioCaptureEngineStarter = @MainActor (
@@ -78,6 +83,8 @@ private final class LiveAVAudioEngineHandle: AudioCaptureEngineHandle {
     init(engine: AVAudioEngine) {
         self.engine = engine
     }
+
+    var notificationObject: AnyObject? { engine }
 
     func stopAndRemoveTap() {
         engine.inputNode.removeTap(onBus: 0)
@@ -105,11 +112,13 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
     private let audioSession: AudioSessionConfiguring
     private let notificationCenter: NotificationCenter
     private let interruptionNotificationName: Notification.Name?
+    private let configChangeNotificationName: Notification.Name?
     private let isInterruptionBegan: @Sendable (Notification) -> Bool
     private let engineStarter: AudioCaptureEngineStarter
 
     private var activeEngine: AudioCaptureEngineHandle?
     private var interruptionObserver: InterruptionObserverToken?
+    private var configChangeObserver: InterruptionObserverToken?
     private var captureGeneration: UInt64 = 0
     private let accumulator = SampleBufferAccumulator()
     private let captureGate = CaptureGate()
@@ -127,6 +136,7 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
         self.audioSession = audioSession ?? PlatformAudioSessionConfigurator.makeDefault()
         self.notificationCenter = notificationCenter
         self.interruptionNotificationName = Self.defaultInterruptionNotificationName
+        self.configChangeNotificationName = Self.defaultConfigChangeNotificationName
         self.isInterruptionBegan = Self.defaultIsInterruptionBegan
         self.engineStarter = Self.defaultEngineStarter
     }
@@ -135,12 +145,14 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
         audioSession: AudioSessionConfiguring,
         notificationCenter: NotificationCenter = .default,
         interruptionNotificationName: Notification.Name? = AVAudioEngineCaptureService.defaultInterruptionNotificationName,
+        configChangeNotificationName: Notification.Name? = nil,
         isInterruptionBegan: @escaping @Sendable (Notification) -> Bool = AVAudioEngineCaptureService.defaultIsInterruptionBegan,
         engineStarter: @escaping AudioCaptureEngineStarter
     ) {
         self.audioSession = audioSession
         self.notificationCenter = notificationCenter
         self.interruptionNotificationName = interruptionNotificationName
+        self.configChangeNotificationName = configChangeNotificationName
         self.isInterruptionBegan = isInterruptionBegan
         self.engineStarter = engineStarter
     }
@@ -264,12 +276,15 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
 
         self.activeEngine = startedEngine
         captureGeneration &+= 1
-        registerInterruptionObserverIfNeeded(forGeneration: captureGeneration)
+        let gen = captureGeneration
+        registerInterruptionObserverIfNeeded(forGeneration: gen)
+        registerConfigChangeObserverIfNeeded(forGeneration: gen, observedObject: startedEngine.notificationObject)
     }
 
     private func tearDownUnderlyingEngineIfNeeded() {
         captureGeneration &+= 1
         interruptionObserver = nil
+        configChangeObserver = nil
         if let audioEngine = activeEngine {
             audioEngine.stopAndRemoveTap()
             activeEngine = nil
@@ -277,7 +292,7 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
         }
     }
 
-    // MARK: - Interruption Handling
+    // MARK: - Interruption & Route Change Handling
 
     private func registerInterruptionObserverIfNeeded(forGeneration generation: UInt64) {
         guard let name = interruptionNotificationName else { return }
@@ -297,6 +312,47 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
         interruptionObserver = InterruptionObserverToken(notificationCenter: notificationCenter, token: token)
     }
 
+    private func registerConfigChangeObserverIfNeeded(forGeneration generation: UInt64, observedObject: AnyObject?) {
+        guard let name = configChangeNotificationName else { return }
+        let token = notificationCenter.addObserver(forName: name, object: observedObject, queue: nil) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.handleConfigurationChange(expectedGeneration: generation)
+            }
+        }
+        configChangeObserver = InterruptionObserverToken(notificationCenter: notificationCenter, token: token)
+    }
+
+    private func handleConfigurationChange(expectedGeneration: UInt64) {
+        guard captureGeneration == expectedGeneration, let oldEngine = activeEngine else { return }
+        let shouldPreserveStandby = isBackgroundStandbyActive || captureGate.active
+        guard shouldPreserveStandby else { return }
+
+        captureGeneration &+= 1
+        interruptionObserver = nil
+        configChangeObserver = nil
+        oldEngine.stopAndRemoveTap()
+        activeEngine = nil
+        audioSession.deactivateAfterRecording()
+
+        do {
+            try startUnderlyingEngine()
+        } catch {
+            let wasCapturing = captureGate.active
+            captureGate.endCapture()
+            startedAt = nil
+            accumulator.reset()
+            let hadStandby = isBackgroundStandbyActive
+            isBackgroundStandbyActive = false
+            wasInterrupted = wasCapturing
+            if hadStandby {
+                onBackgroundStandbyChanged?(false)
+            }
+            if wasCapturing {
+                onInterruption?()
+            }
+        }
+    }
+
     private func handleInterruptionBegan(expectedGeneration: UInt64) {
         guard captureGeneration == expectedGeneration, let audioEngine = activeEngine else { return }
         let wasCapturing = captureGate.active
@@ -304,6 +360,7 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
 
         captureGeneration &+= 1
         interruptionObserver = nil
+        configChangeObserver = nil
         captureGate.endCapture()
         audioEngine.stopAndRemoveTap()
         activeEngine = nil
@@ -325,6 +382,7 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
 
     #if os(iOS)
     nonisolated static let defaultInterruptionNotificationName: Notification.Name? = AVAudioSession.interruptionNotification
+    nonisolated static let defaultConfigChangeNotificationName: Notification.Name? = .AVAudioEngineConfigurationChange
 
     nonisolated static let defaultIsInterruptionBegan: @Sendable (Notification) -> Bool = { notification in
         let rawValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey]
@@ -336,6 +394,7 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
     }
     #else
     nonisolated static let defaultInterruptionNotificationName: Notification.Name? = nil
+    nonisolated static let defaultConfigChangeNotificationName: Notification.Name? = nil
 
     nonisolated static let defaultIsInterruptionBegan: @Sendable (Notification) -> Bool = { _ in
         false
@@ -403,6 +462,28 @@ public final class AVAudioEngineCaptureService: AudioCapturing, BackgroundAudioS
                 onConvertedSamples(slice)
             }
         }
+
+        #if os(iOS)
+        // Attach a silent zero-output source node so CoreAudio keeps the background
+        // hardware context alive while remaining completely muted and mixable.
+        let outputFormat = audioEngine.outputNode.outputFormat(forBus: 0)
+        if let silentFormat = (outputFormat.sampleRate > 0 && outputFormat.channelCount > 0)
+            ? outputFormat
+            : AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1) {
+            let silentSource = AVAudioSourceNode(format: silentFormat) { _, _, _, audioBufferList in
+                let ablPointer = UnsafeMutableAudioBufferListPointer(audioBufferList)
+                for buffer in ablPointer {
+                    if let mData = buffer.mData {
+                        memset(mData, 0, Int(buffer.mDataByteSize))
+                    }
+                }
+                return noErr
+            }
+            audioEngine.attach(silentSource)
+            audioEngine.connect(silentSource, to: audioEngine.mainMixerNode, format: silentFormat)
+            audioEngine.mainMixerNode.outputVolume = 0
+        }
+        #endif
 
         do {
             audioEngine.prepare()

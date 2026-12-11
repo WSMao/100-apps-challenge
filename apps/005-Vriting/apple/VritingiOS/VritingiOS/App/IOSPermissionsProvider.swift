@@ -61,6 +61,6 @@ final class IOSPermissionsProvider: IOSPermissionsChecking {
         guard FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier) != nil else {
             return false
         }
-        return UserDefaultsAppGroupHandoffStore(appGroupIdentifier: appGroupIdentifier).hasConfirmedKeyboardFullAccess
+        return AppGroupHandoffStoreFactory.makeDefault(appGroupIdentifier: appGroupIdentifier).hasConfirmedKeyboardFullAccess
     }
 }

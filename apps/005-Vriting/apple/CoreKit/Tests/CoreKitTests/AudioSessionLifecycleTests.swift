@@ -483,4 +483,45 @@ struct AudioSessionLifecycleTests {
         #expect(standbyStates == [true, false])
         #expect(session.events == [.activateForRecording, .deactivateAfterRecording])
     }
+
+    @Test("AVAudioEngineCaptureService rebuilds engine cleanly on configuration change without dropping active capture or standby")
+    func configurationChangeRebuildsStandbyAndRecordingEngine() async throws {
+        let session = MockAudioSessionConfigurator()
+        let center = NotificationCenter()
+        let interruptionName = Notification.Name("TestConfigInterruption")
+        let configChangeName = Notification.Name("TestEngineConfigChange")
+        var handles: [StubCaptureEngineHandle] = []
+
+        let capture = AVAudioEngineCaptureService(
+            audioSession: session,
+            notificationCenter: center,
+            interruptionNotificationName: interruptionName,
+            configChangeNotificationName: configChangeName,
+            isInterruptionBegan: { ($0.userInfo?["type"] as? String) == "began" },
+            engineStarter: { _, _, _ in
+                let handle = StubCaptureEngineHandle()
+                handles.append(handle)
+                return handle
+            }
+        )
+
+        try capture.enableBackgroundStandby()
+        try capture.startCapture { _ in }
+        #expect(handles.count == 1)
+        #expect(capture.isBackgroundStandbyActive == true)
+
+        center.post(name: configChangeName, object: nil)
+        for _ in 0..<50 where handles.count < 2 {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+
+        #expect(handles.count == 2)
+        #expect(handles[0].stopCount == 1)
+        #expect(handles[1].stopCount == 0)
+        #expect(capture.isBackgroundStandbyActive == true)
+
+        await capture.cancelCapture()
+        capture.disableBackgroundStandby()
+        #expect(handles[1].stopCount == 1)
+    }
 }

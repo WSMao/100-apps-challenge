@@ -76,7 +76,7 @@ final class KeyboardViewController: UIInputViewController {
             self?.textDocumentProxy
         })
         self.coordinator = KeyboardHandoffCoordinator(
-            handoffStore: UserDefaultsAppGroupHandoffStore(appGroupIdentifier: VritingAppGroup.defaultIdentifier),
+            handoffStore: AppGroupHandoffStoreFactory.makeDefault(appGroupIdentifier: VritingAppGroup.defaultIdentifier),
             urlOpener: urlOpener,
             hasFullAccessProvider: { [weak self] in
                 self?.hasFullAccess ?? false

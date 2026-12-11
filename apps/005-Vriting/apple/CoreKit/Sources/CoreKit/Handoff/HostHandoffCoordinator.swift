@@ -60,7 +60,11 @@ public final class HostHandoffCoordinator {
             isBackgroundMicReady: isBackgroundMicReady,
             hostHeartbeatAt: resolvedHeartbeat
         )
-        try? handoffStore.saveSnapshot(snapshot)
+        if pendingInsertionOverride == nil && preserveExistingPendingInsertion {
+            try? handoffStore.saveHostStateSnapshot(snapshot)
+        } else {
+            try? handoffStore.saveSnapshot(snapshot)
+        }
         outgoingNotifier.postNotification()
     }
 

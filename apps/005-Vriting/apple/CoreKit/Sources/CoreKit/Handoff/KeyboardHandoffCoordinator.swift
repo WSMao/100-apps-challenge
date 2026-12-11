@@ -3,10 +3,17 @@ import Foundation
 
 @MainActor
 public final class KeyboardHandoffCoordinator: ObservableObject {
+    private static let transientCommandBanners: Set<String> = [
+        "Starting Dictation...",
+        "Structuring Output...",
+        "Cancelling..."
+    ]
+
     @Published public private(set) var snapshot: HandoffSnapshot
     @Published public private(set) var hasFullAccess: Bool
     @Published public private(set) var statusBannerMessage: String?
     @Published public private(set) var lastInsertedTokenID: UUID?
+    @Published public private(set) var awaitingCommandKind: KeyboardCommandKind?
 
     private let handoffStore: AppGroupHandoffStore
     private let urlOpener: URLOpening
@@ -15,10 +22,14 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
     private let hasFullAccessProvider: () -> Bool
     private let nowProvider: () -> Date
     private let heartbeatFreshnessSeconds: TimeInterval
-    private let commandAckTimeoutNanoseconds: UInt64
+    private let startCommandAckTimeoutNanoseconds: UInt64
+    private let stopCommandAckTimeoutNanoseconds: UInt64
+    private let activePollIntervalNanoseconds: UInt64
     private var documentProxyProvider: (() -> TextDocumentInserting?)?
+    private var isObserving = false
     private var pendingCommandWatchdogTask: Task<Void, Never>?
-    private var awaitingCommand: (kind: KeyboardCommandKind, issuedAt: Date)?
+    private var activePollTask: Task<Void, Never>?
+    private var awaitingCommandIssuedAt: Date?
 
     public init(
         handoffStore: AppGroupHandoffStore? = nil,
@@ -26,7 +37,8 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
         notifier: CrossProcessNotifying? = nil,
         outgoingNotifier: CrossProcessNotifying? = nil,
         heartbeatFreshnessSeconds: TimeInterval = 35,
-        commandAckTimeoutNanoseconds: UInt64 = 700_000_000,
+        commandAckTimeoutNanoseconds: UInt64? = nil,
+        activePollIntervalNanoseconds: UInt64 = 300_000_000,
         nowProvider: @escaping () -> Date = Date.init,
         hasFullAccessProvider: @escaping () -> Bool
     ) {
@@ -36,7 +48,9 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
         self.incomingNotifier = notifier ?? DarwinNotificationCenter(notificationName: VritingAppGroup.hostToKeyboardNotificationName)
         self.outgoingNotifier = outgoingNotifier ?? notifier ?? DarwinNotificationCenter(notificationName: VritingAppGroup.keyboardToHostNotificationName)
         self.heartbeatFreshnessSeconds = heartbeatFreshnessSeconds
-        self.commandAckTimeoutNanoseconds = commandAckTimeoutNanoseconds
+        self.startCommandAckTimeoutNanoseconds = commandAckTimeoutNanoseconds ?? 1_200_000_000
+        self.stopCommandAckTimeoutNanoseconds = commandAckTimeoutNanoseconds ?? 2_500_000_000
+        self.activePollIntervalNanoseconds = activePollIntervalNanoseconds
         self.nowProvider = nowProvider
         self.hasFullAccessProvider = hasFullAccessProvider
 
@@ -50,6 +64,14 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
 
     deinit {
         pendingCommandWatchdogTask?.cancel()
+        activePollTask?.cancel()
+    }
+
+    public var effectiveSessionStatus: HandoffSessionStatus {
+        if awaitingCommandKind == .stopDictation, snapshot.sessionStatus == .recording {
+            return .processing
+        }
+        return snapshot.sessionStatus
     }
 
     public var showsFullAccessBanner: Bool {
@@ -75,10 +97,13 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
         }
         snapshot = fullAccess ? handoffStore.loadSnapshot() : .empty
         reconcileAwaitingCommandWithSnapshot()
+        reconcileStatusBannerWithSnapshot()
+        updateActivePollingIfNeeded()
     }
 
     public func startObserving(documentProxyProvider: @escaping () -> TextDocumentInserting?) {
         self.documentProxyProvider = documentProxyProvider
+        self.isObserving = true
         incomingNotifier.startObserving { [weak self] in
             guard let self else { return }
             self.refresh()
@@ -86,13 +111,15 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
                 _ = self.insertPendingOutputIfAvailable(into: proxy)
             }
         }
+        updateActivePollingIfNeeded()
     }
 
     public func stopObserving() {
+        isObserving = false
         incomingNotifier.stopObserving()
-        pendingCommandWatchdogTask?.cancel()
-        pendingCommandWatchdogTask = nil
-        awaitingCommand = nil
+        clearCommandWatchdog()
+        activePollTask?.cancel()
+        activePollTask = nil
         documentProxyProvider = nil
     }
 
@@ -129,7 +156,7 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
             return false
         }
 
-        switch snapshot.sessionStatus {
+        switch effectiveSessionStatus {
         case .recording:
             return enqueueCommand(
                 KeyboardCommand(kind: .stopDictation, createdAt: nowProvider()),
@@ -139,7 +166,7 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
         case .processing:
             return false
 
-        case .idle, .completed, .failed:
+        case .idle, .noSpeechDetected, .completed, .failed:
             if isBackgroundMicReady {
                 return enqueueCommand(
                     KeyboardCommand(
@@ -176,6 +203,7 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
             outgoingNotifier.postNotification()
             statusBannerMessage = banner
             armCommandAckWatchdog(for: command.kind)
+            updateActivePollingIfNeeded()
             return true
         } catch {
             statusBannerMessage = error.localizedDescription
@@ -198,10 +226,18 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
     private func armCommandAckWatchdog(for kind: KeyboardCommandKind) {
         pendingCommandWatchdogTask?.cancel()
         let issuedAt = nowProvider()
-        awaitingCommand = (kind, issuedAt)
+        awaitingCommandKind = kind
+        awaitingCommandIssuedAt = issuedAt
 
-        guard commandAckTimeoutNanoseconds > 0 else { return }
-        let timeout = commandAckTimeoutNanoseconds
+        let timeout: UInt64
+        switch kind {
+        case .startDictation:
+            timeout = startCommandAckTimeoutNanoseconds
+        case .stopDictation, .cancelDictation:
+            timeout = stopCommandAckTimeoutNanoseconds
+        }
+
+        guard timeout > 0 else { return }
         pendingCommandWatchdogTask = Task { @MainActor [weak self] in
             try? await Task.sleep(nanoseconds: timeout)
             guard !Task.isCancelled, let self else { return }
@@ -210,55 +246,103 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
     }
 
     private func reconcileAwaitingCommandWithSnapshot() {
-        guard let awaiting = awaitingCommand else { return }
+        guard let kind = awaitingCommandKind else { return }
+        let issuedAt = awaitingCommandIssuedAt ?? .distantPast
         let acked: Bool
-        switch awaiting.kind {
+        switch kind {
         case .startDictation:
             acked = snapshot.sessionStatus == .recording
                 || snapshot.sessionStatus == .processing
-                || ((snapshot.sessionStatus == .failed || snapshot.sessionStatus == .completed) && snapshot.updatedAt > awaiting.issuedAt)
+                || snapshot.sessionStatus == .noSpeechDetected
+                || ((snapshot.sessionStatus == .failed || snapshot.sessionStatus == .completed) && snapshot.updatedAt > issuedAt)
         case .stopDictation:
             acked = snapshot.sessionStatus != .recording
         case .cancelDictation:
-            acked = snapshot.sessionStatus == .idle
+            acked = snapshot.sessionStatus == .idle || snapshot.sessionStatus == .noSpeechDetected
         }
         guard acked else { return }
         clearCommandWatchdog()
-        if awaiting.kind == .startDictation, statusBannerMessage == "Starting Dictation..." {
-            statusBannerMessage = nil
+    }
+
+    private func reconcileStatusBannerWithSnapshot() {
+        switch snapshot.sessionStatus {
+        case .noSpeechDetected:
+            statusBannerMessage = "No speech detected — try speaking closer to the mic"
+        case .failed:
+            statusBannerMessage = snapshot.lastErrorMessage ?? "Dictation failed — open Vriting to retry"
+        case .recording, .processing:
+            self.statusBannerMessage = nil
+        case .idle, .completed:
+            if awaitingCommandKind == nil,
+               let statusBannerMessage,
+               Self.transientCommandBanners.contains(statusBannerMessage) {
+                self.statusBannerMessage = nil
+            }
         }
     }
 
     private func handleCommandAckTimeout(expectedKind: KeyboardCommandKind) {
         refresh()
-        guard let awaiting = awaitingCommand, awaiting.kind == expectedKind else {
+        guard awaitingCommandKind == expectedKind else {
             return
         }
         clearCommandWatchdog()
         _ = handoffStore.consumeKeyboardCommand()
         handoffStore.recordHostHeartbeat(nil)
 
-        var updated = snapshot
-        updated.isBackgroundMicReady = false
-        updated.hostHeartbeatAt = nil
+        snapshot.isBackgroundMicReady = false
+        snapshot.hostHeartbeatAt = nil
         switch expectedKind {
         case .startDictation:
-            snapshot = updated
-            try? handoffStore.saveSnapshot(updated)
+            updateActivePollingIfNeeded()
             _ = openHostAppForDictation()
 
         case .stopDictation, .cancelDictation:
-            updated.sessionStatus = .idle
-            snapshot = updated
-            try? handoffStore.saveSnapshot(updated)
-            statusBannerMessage = "Vriting closed in background. Tap to reactivate mic."
+            snapshot.sessionStatus = .idle
+            statusBannerMessage = "Vriting stopped responding in background. Tap to reactivate mic."
+            updateActivePollingIfNeeded()
         }
     }
 
     private func clearCommandWatchdog() {
         pendingCommandWatchdogTask?.cancel()
         pendingCommandWatchdogTask = nil
-        awaitingCommand = nil
+        awaitingCommandKind = nil
+        awaitingCommandIssuedAt = nil
+    }
+
+    private func updateActivePollingIfNeeded() {
+        let shouldPoll = isObserving && (
+            awaitingCommandKind != nil
+                || snapshot.sessionStatus == .recording
+                || snapshot.sessionStatus == .processing
+        )
+        guard shouldPoll else {
+            activePollTask?.cancel()
+            activePollTask = nil
+            return
+        }
+        guard activePollTask == nil, activePollIntervalNanoseconds > 0 else {
+            return
+        }
+        let interval = activePollIntervalNanoseconds
+        activePollTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: interval)
+                guard !Task.isCancelled, let self, self.isObserving else { break }
+                self.refresh()
+                if let proxy = self.documentProxyProvider?() {
+                    _ = self.insertPendingOutputIfAvailable(into: proxy)
+                }
+                let keepPolling = self.awaitingCommandKind != nil
+                    || self.snapshot.sessionStatus == .recording
+                    || self.snapshot.sessionStatus == .processing
+                if !keepPolling {
+                    self.activePollTask = nil
+                    break
+                }
+            }
+        }
     }
 
     public func selectActivePrompt(id: UUID) {
@@ -269,14 +353,13 @@ public final class KeyboardHandoffCoordinator: ObservableObject {
             return
         }
 
-        var updated = snapshot
-        updated.activePromptID = target.id
-        updated.activePromptName = target.name
-        updated.updatedAt = Date()
-
+        let now = Date()
         do {
-            try handoffStore.saveSnapshot(updated)
-            snapshot = updated.bounded()
+            try handoffStore.recordKeyboardPromptSelection(id: target.id, name: target.name, updatedAt: now)
+            snapshot.activePromptID = target.id
+            snapshot.activePromptName = target.name
+            snapshot.updatedAt = now
+            snapshot = snapshot.bounded()
             outgoingNotifier.postNotification()
         } catch {
             statusBannerMessage = error.localizedDescription

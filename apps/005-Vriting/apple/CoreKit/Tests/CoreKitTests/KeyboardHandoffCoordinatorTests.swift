@@ -492,4 +492,96 @@ struct KeyboardHandoffCoordinatorTests {
         #expect(coordinator.isBackgroundMicReady == false)
         #expect(store.hostHeartbeatAt == nil)
     }
+
+    @Test("Tapping Stop switches effectiveSessionStatus to processing immediately, clears Structuring Output on transitions, and active polling inserts missed notifications")
+    func processingStateSyncBannerClearingAndActivePolling() async throws {
+        let tempContainer = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vriting-kb-sync-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempContainer) }
+
+        let hostStore = try FileBackedAppGroupHandoffStore(containerURL: tempContainer)
+        let keyboardStore = try FileBackedAppGroupHandoffStore(containerURL: tempContainer)
+        let opener = MockURLOpener()
+        let incoming = MockKeyboardNotifier()
+        let outgoing = MockKeyboardNotifier()
+        let proxy = MockTextDocumentProxy()
+        let now = Date()
+
+        hostStore.recordHostHeartbeat(now)
+        try hostStore.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .recording,
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now
+            )
+        )
+
+        let coordinator = KeyboardHandoffCoordinator(
+            handoffStore: keyboardStore,
+            urlOpener: opener,
+            notifier: incoming,
+            outgoingNotifier: outgoing,
+            heartbeatFreshnessSeconds: 35,
+            commandAckTimeoutNanoseconds: 5_000_000_000,
+            activePollIntervalNanoseconds: 25_000_000,
+            nowProvider: { now },
+            hasFullAccessProvider: { true }
+        )
+        coordinator.startObserving(documentProxyProvider: { proxy })
+
+        // Tapping stop immediately presents .processing instead of leaving button on recording/Tap to Dictate
+        #expect(coordinator.triggerDictation() == true)
+        #expect(coordinator.effectiveSessionStatus == .processing)
+
+        // When Host updates file-backed snapshot to .noSpeechDetected WITHOUT firing Darwin notification,
+        // active polling picks it up, clears "Structuring Output...", and surfaces no-speech feedback
+        try hostStore.saveHostStateSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .noSpeechDetected,
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now.addingTimeInterval(0.05)
+            )
+        )
+
+        for _ in 0..<80 where coordinator.effectiveSessionStatus != .noSpeechDetected {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(coordinator.effectiveSessionStatus == .noSpeechDetected)
+        #expect(coordinator.statusBannerMessage != "Structuring Output...")
+        #expect(coordinator.statusBannerMessage?.contains("No speech detected") == true)
+
+        // Simulate new recording -> stop -> silent completion without Darwin notification; active polling auto-inserts
+        try hostStore.saveHostStateSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .recording,
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now.addingTimeInterval(0.1)
+            )
+        )
+        coordinator.refresh()
+        #expect(coordinator.statusBannerMessage == nil)
+
+        #expect(coordinator.triggerDictation() == true)
+        #expect(coordinator.effectiveSessionStatus == .processing)
+
+        try hostStore.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .completed,
+                pendingInsertion: PendingInsertionToken(structuredOutput: "Polled structured output", promptPresetName: "Default"),
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now.addingTimeInterval(0.2)
+            )
+        )
+
+        for _ in 0..<80 where proxy.insertedTexts.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(proxy.insertedTexts == ["Polled structured output"])
+        #expect(coordinator.statusBannerMessage == "Inserted Structured Output")
+        coordinator.stopObserving()
+    }
 }

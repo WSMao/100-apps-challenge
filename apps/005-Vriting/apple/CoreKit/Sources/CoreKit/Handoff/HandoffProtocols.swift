@@ -21,8 +21,10 @@ public protocol AppGroupHandoffStore: AnyObject {
     var hostHeartbeatAt: Date? { get }
     func loadSnapshot() -> HandoffSnapshot
     func saveSnapshot(_ snapshot: HandoffSnapshot) throws
+    func saveHostStateSnapshot(_ snapshot: HandoffSnapshot) throws
     func consumePendingInsertion() -> PendingInsertionToken?
     func recordKeyboardFullAccessConfirmed()
+    func recordKeyboardPromptSelection(id: UUID, name: String, updatedAt: Date) throws
     func enqueueKeyboardCommand(_ command: KeyboardCommand) throws
     func consumeKeyboardCommand() -> KeyboardCommand?
     func recordHostHeartbeat(_ date: Date?)
@@ -31,7 +33,17 @@ public protocol AppGroupHandoffStore: AnyObject {
 public extension AppGroupHandoffStore {
     var hasConfirmedKeyboardFullAccess: Bool { false }
     var hostHeartbeatAt: Date? { nil }
+    func saveHostStateSnapshot(_ snapshot: HandoffSnapshot) throws {
+        try saveSnapshot(snapshot)
+    }
     func recordKeyboardFullAccessConfirmed() {}
+    func recordKeyboardPromptSelection(id: UUID, name: String, updatedAt: Date) throws {
+        var current = loadSnapshot()
+        current.activePromptID = id
+        current.activePromptName = name
+        current.updatedAt = updatedAt
+        try saveSnapshot(current)
+    }
     func enqueueKeyboardCommand(_ command: KeyboardCommand) throws {}
     func consumeKeyboardCommand() -> KeyboardCommand? { nil }
     func recordHostHeartbeat(_ date: Date?) {}

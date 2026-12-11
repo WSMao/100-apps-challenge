@@ -8,17 +8,29 @@ private final class IOSPreviousAppReturner: PreviousAppReturning {
     @discardableResult
     func returnToPreviousApp() -> Bool {
         #if DEBUG
-        var candidates: [AnyObject] = [UIApplication.shared]
         let scenes = UIApplication.shared.connectedScenes
             .compactMap { $0 as? UIWindowScene }
             .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
-        candidates.append(contentsOf: scenes)
 
-        for candidate in candidates {
-            if triggerSystemNavigationAction(on: candidate) {
-                return true
+        var candidates: [AnyObject] = [UIApplication.shared]
+        candidates.append(contentsOf: scenes)
+        for scene in scenes {
+            if let statusBarManager = scene.statusBarManager {
+                candidates.append(statusBarManager)
             }
         }
+
+        for candidate in candidates {
+            if let action = findSystemNavigationAction(on: candidate, scenes: scenes) {
+                let invoked = invokeNavigationAction(action)
+                print("[VritingAutoReturn] Found action on \(type(of: candidate)), invoked=\(invoked)")
+                if invoked {
+                    return true
+                }
+            }
+        }
+
+        print("[VritingAutoReturn] No _systemNavigationAction found across \(candidates.count) candidate(s) (scenes=\(scenes.count))")
         return false
         #else
         return false
@@ -26,15 +38,36 @@ private final class IOSPreviousAppReturner: PreviousAppReturning {
     }
 
     #if DEBUG
-    private func triggerSystemNavigationAction(on holder: AnyObject) -> Bool {
-        guard let ivar = class_getInstanceVariable(type(of: holder), "_systemNavigationAction"),
-              let encodingPtr = ivar_getTypeEncoding(ivar),
-              String(cString: encodingPtr).hasPrefix("@"),
-              let action = object_getIvar(holder, ivar) as? NSObject
-        else {
-            return false
+    private func findSystemNavigationAction(on holder: AnyObject, scenes: [UIWindowScene]) -> NSObject? {
+        let getterSelector = NSSelectorFromString("_systemNavigationAction")
+        if holder.responds(to: getterSelector),
+           let action = holder.perform(getterSelector)?.takeUnretainedValue() as? NSObject {
+            return action
         }
 
+        let forSceneSelector = NSSelectorFromString("_systemNavigationActionForScene:")
+        if holder === UIApplication.shared, holder.responds(to: forSceneSelector) {
+            for scene in scenes {
+                if let action = holder.perform(forSceneSelector, with: scene)?.takeUnretainedValue() as? NSObject {
+                    return action
+                }
+            }
+        }
+
+        var currentClass: AnyClass? = type(of: holder)
+        while let cls = currentClass {
+            if let ivar = class_getInstanceVariable(cls, "_systemNavigationAction"),
+               let encodingPtr = ivar_getTypeEncoding(ivar),
+               String(cString: encodingPtr).hasPrefix("@"),
+               let action = object_getIvar(holder, ivar) as? NSObject {
+                return action
+            }
+            currentClass = class_getSuperclass(cls)
+        }
+        return nil
+    }
+
+    private func invokeNavigationAction(_ action: NSObject) -> Bool {
         let destinationsSelector = NSSelectorFromString("destinations")
         let sendResponseSelector = NSSelectorFromString("sendResponseForDestination:")
         guard action.responds(to: destinationsSelector),
@@ -43,6 +76,7 @@ private final class IOSPreviousAppReturner: PreviousAppReturning {
               let firstDestination = destinations.first?.uintValue,
               let method = class_getMethodImplementation(type(of: action), sendResponseSelector)
         else {
+            print("[VritingAutoReturn] Action \(type(of: action)) missing destinations or sendResponseForDestination:")
             return false
         }
 
@@ -91,7 +125,7 @@ private enum VritingiOSBootstrap {
         let audioPlayer = AVAudioPlayerService()
         let geminiClient = GeminiClient(configuration: runtime.gemini)
         let handoffCoordinator = HostHandoffCoordinator(
-            handoffStore: UserDefaultsAppGroupHandoffStore(appGroupIdentifier: VritingAppGroup.defaultIdentifier)
+            handoffStore: AppGroupHandoffStoreFactory.makeDefault(appGroupIdentifier: VritingAppGroup.defaultIdentifier)
         )
 
         do {

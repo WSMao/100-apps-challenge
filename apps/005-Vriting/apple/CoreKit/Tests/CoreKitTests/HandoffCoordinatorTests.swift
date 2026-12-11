@@ -428,4 +428,60 @@ struct HandoffCoordinatorTests {
         #expect(!afterDelete.availablePrompts.contains(where: { $0.id == customPreset.id }))
         #expect(afterDelete.activePromptID == PromptPreset.builtInDefaultID)
     }
+
+    @Test("FileBackedAppGroupHandoffStore isolates snapshot, pending insertion, command, heartbeat, and prompt override atomically across processes")
+    func fileBackedHandoffStoreCrossInstanceIsolation() throws {
+        let tempContainer = FileManager.default.temporaryDirectory
+            .appendingPathComponent("vriting-file-handoff-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempContainer) }
+
+        let hostStore = try FileBackedAppGroupHandoffStore(containerURL: tempContainer)
+        let keyboardStore = try FileBackedAppGroupHandoffStore(containerURL: tempContainer)
+
+        let baseTime = Date(timeIntervalSince1970: 1_750_000_000)
+        let emailID = UUID()
+        let hostCoordinator = HostHandoffCoordinator(
+            handoffStore: hostStore,
+            notifier: MockCrossProcessNotifier(),
+            incomingNotifier: MockCrossProcessNotifier()
+        )
+
+        hostCoordinator.recordHostHeartbeat(baseTime)
+        hostCoordinator.queuePendingInsertion(
+            structuredOutput: "Saved pending output",
+            activePrompt: .builtInDefault,
+            prompts: [.builtInDefault, PromptPreset(id: emailID, name: "Email", instructions: "Email")],
+            historyEntries: [],
+            isBackgroundMicReady: true,
+            hostHeartbeatAt: baseTime
+        )
+
+        // Host publishing regular state afterwards must NOT clobber pending insertion in file-backed store
+        hostCoordinator.publishSnapshot(
+            sessionState: .idle,
+            activePrompt: .builtInDefault,
+            prompts: [.builtInDefault, PromptPreset(id: emailID, name: "Email", instructions: "Email")],
+            historyEntries: [],
+            isBackgroundMicReady: true,
+            hostHeartbeatAt: baseTime
+        )
+
+        // Keyboard records Full Access, selects newer Active Prompt, enqueues command, and consumes pending insertion once
+        keyboardStore.recordKeyboardFullAccessConfirmed()
+        #expect(hostStore.hasConfirmedKeyboardFullAccess == true)
+
+        try keyboardStore.recordKeyboardPromptSelection(
+            id: emailID,
+            name: "Email",
+            updatedAt: Date().addingTimeInterval(60)
+        )
+        #expect(hostStore.loadSnapshot().activePromptID == emailID)
+
+        try keyboardStore.enqueueKeyboardCommand(KeyboardCommand(kind: .startDictation, presetID: emailID))
+        #expect(hostStore.consumeKeyboardCommand()?.kind == .startDictation)
+        #expect(hostStore.consumeKeyboardCommand() == nil)
+
+        #expect(keyboardStore.consumePendingInsertion()?.structuredOutput == "Saved pending output")
+        #expect(keyboardStore.consumePendingInsertion() == nil)
+    }
 }

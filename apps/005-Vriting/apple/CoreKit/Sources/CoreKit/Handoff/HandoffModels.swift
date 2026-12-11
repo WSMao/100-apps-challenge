@@ -4,6 +4,7 @@ public enum HandoffSessionStatus: String, Codable, Equatable, Sendable {
     case idle
     case recording
     case processing
+    case noSpeechDetected
     case completed
     case failed
 }
@@ -237,8 +238,10 @@ public struct HandoffSnapshot: Codable, Equatable, Sendable {
         let status: HandoffSessionStatus
         var errorMessage: String?
         switch sessionState {
-        case .idle, .noSpeechDetected:
+        case .idle:
             status = .idle
+        case .noSpeechDetected:
+            status = .noSpeechDetected
         case .recording:
             status = .recording
         case .processing:

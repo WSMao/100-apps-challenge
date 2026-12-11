@@ -52,7 +52,7 @@ struct KeyboardRootView: View {
             if let status = coordinator.statusBannerMessage {
                 Text(status)
                     .font(.caption2.weight(.medium))
-                    .foregroundStyle(secondaryText)
+                    .foregroundStyle(statusBannerColor)
                     .lineLimit(1)
                     .padding(.horizontal, 8)
             }
@@ -148,7 +148,7 @@ struct KeyboardRootView: View {
                 _ = coordinator.triggerDictation()
             } label: {
                 HStack(spacing: 10) {
-                    if coordinator.snapshot.sessionStatus == .processing {
+                    if coordinator.effectiveSessionStatus == .processing {
                         ProgressView()
                             .tint(.white)
                     } else {
@@ -177,10 +177,10 @@ struct KeyboardRootView: View {
                 )
             }
             .buttonStyle(.plain)
-            .disabled(coordinator.snapshot.sessionStatus == .processing)
+            .disabled(coordinator.effectiveSessionStatus == .processing)
             .accessibilityLabel("Start Vriting Dictation Session")
 
-            if coordinator.snapshot.sessionStatus == .recording {
+            if coordinator.effectiveSessionStatus == .recording {
                 Button(action: onCancelDictation) {
                     Image(systemName: "xmark")
                         .font(.body.weight(.semibold))
@@ -194,24 +194,35 @@ struct KeyboardRootView: View {
         }
     }
 
+    private var statusBannerColor: Color {
+        switch coordinator.effectiveSessionStatus {
+        case .failed:
+            return .red
+        case .noSpeechDetected:
+            return .orange
+        case .idle, .recording, .processing, .completed:
+            return secondaryText
+        }
+    }
+
     private var dictateButtonIcon: String {
-        switch coordinator.snapshot.sessionStatus {
+        switch coordinator.effectiveSessionStatus {
         case .recording:
             return "stop.circle.fill"
         case .processing:
             return "sparkles"
-        case .idle, .completed, .failed:
+        case .idle, .noSpeechDetected, .completed, .failed:
             return coordinator.isBackgroundMicReady ? "mic.fill" : "mic"
         }
     }
 
     private var dictateTrailingIcon: String {
-        switch coordinator.snapshot.sessionStatus {
+        switch coordinator.effectiveSessionStatus {
         case .recording:
             return "checkmark.circle"
         case .processing:
             return "ellipsis"
-        case .idle, .completed, .failed:
+        case .idle, .noSpeechDetected, .completed, .failed:
             return coordinator.isBackgroundMicReady ? "bolt.fill" : "arrow.up.forward.app"
         }
     }
@@ -220,23 +231,23 @@ struct KeyboardRootView: View {
         if coordinator.showsFullAccessBanner {
             return .gray
         }
-        switch coordinator.snapshot.sessionStatus {
+        switch coordinator.effectiveSessionStatus {
         case .recording:
             return .red
         case .processing:
             return Color.accentColor.opacity(0.7)
-        case .idle, .completed, .failed:
+        case .idle, .noSpeechDetected, .completed, .failed:
             return Color.accentColor
         }
     }
 
     private var dictateButtonTitle: String {
-        switch coordinator.snapshot.sessionStatus {
+        switch coordinator.effectiveSessionStatus {
         case .recording:
             return "Listening — Tap to Stop & Insert"
         case .processing:
             return "Processing..."
-        case .idle, .completed, .failed:
+        case .idle, .noSpeechDetected, .completed, .failed:
             return coordinator.isBackgroundMicReady
                 ? "Tap to Dictate"
                 : "Tap to Activate Vriting Mic"
@@ -245,12 +256,12 @@ struct KeyboardRootView: View {
 
     private var dictateButtonSubtitle: String {
         let prompt = coordinator.snapshot.activePromptName
-        switch coordinator.snapshot.sessionStatus {
+        switch coordinator.effectiveSessionStatus {
         case .recording:
             return "\(prompt) · Recording in background"
         case .processing:
             return "\(prompt) · Formatting Structured Output"
-        case .idle, .completed, .failed:
+        case .idle, .noSpeechDetected, .completed, .failed:
             return coordinator.isBackgroundMicReady
                 ? "\(prompt) · Stay in App"
                 : "\(prompt) · Opens Vriting once"
