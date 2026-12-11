@@ -7,7 +7,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusBarController: StatusBarController?
     private var pinnedFilterManager: PinnedFilterWindowManager?
     private var hotKeyManager: GlobalHotKeyManager?
-    private var dashboardWindowController: DashboardWindowController?
+    private var editorWindowController: EditorWindowController?
     private var contentNavigation: SharedContentNavigation?
     private var clipboardWriter: ((String) -> Bool)?
 
@@ -60,9 +60,9 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 pinnedFilterManager: pinnedFilterManager,
                 clipboardWriter: clipboardWriter,
                 panelSettings: panelSettings,
-                onOpenDashboard: { [weak self] in self?.openDashboard() },
-                onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) },
-                onJumpToEntry: { [weak self] item in self?.openDashboard(showing: item) }
+                onOpenEditor: { [weak self] in self?.openEditor() },
+                onOpenEditorAt: { [weak self] appID, sheetID in self?.openEditor(applicationID: appID, sheetID: sheetID) },
+                onJumpToEntry: { [weak self] item in self?.openEditor(showing: item) }
             )
             if environment["DASHCUES_UI_TESTING"] != "1" {
                 let manager = try GlobalHotKeyManager { [weak self] in
@@ -76,7 +76,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
             if environment["DASHCUES_UI_TESTING"] == "1" {
-                openDashboard()
+                openEditor()
             }
         } catch {
             if ProcessInfo.processInfo.environment["DASHCUES_UI_TESTING"] != "1" {
@@ -86,22 +86,22 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Opens the main window on a menu-panel search result: its App, Sheet and the entry / shortcut itself.
-    private func openDashboard(showing item: PanelResultItem) {
+    /// Opens the Editor on a Panel search result: its App, Sheet and the entry / shortcut itself.
+    private func openEditor(showing item: PanelResultItem) {
         guard let store, let contentNavigation else { return }
         guard contentNavigation.requestJump(to: item, store: store) else { return }
-        openDashboard()
+        openEditor()
     }
 
-    private func openDashboard(applicationID: String? = nil, sheetID: String? = nil) {
+    private func openEditor(applicationID: String? = nil, sheetID: String? = nil) {
         guard let store, let contentNavigation, let clipboardWriter else { return }
-        // Posted before the window exists or while it is open: DashboardView applies it on appear / change.
+        // Posted before the window exists or while it is open: EditorView applies it on appear / change.
         if let applicationID {
             contentNavigation.requestOpen(applicationID: applicationID, sheetID: sheetID)
         }
         NSApp.setActivationPolicy(.regular)
-        if dashboardWindowController == nil {
-            dashboardWindowController = DashboardWindowController(
+        if editorWindowController == nil {
+            editorWindowController = EditorWindowController(
                 store: store,
                 contentNavigation: contentNavigation,
                 onHotKeyChanged: { [weak self] configuration in
@@ -110,13 +110,13 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 clipboardWriter: clipboardWriter,
                 onClose: { [weak self] in
-                    self?.dashboardWindowController = nil
+                    self?.editorWindowController = nil
                     NSApp.setActivationPolicy(.accessory)
                 }
             )
         }
-        dashboardWindowController?.showWindow(nil)
-        dashboardWindowController?.window?.makeKeyAndOrderFront(nil)
+        editorWindowController?.showWindow(nil)
+        editorWindowController?.window?.makeKeyAndOrderFront(nil)
         NSRunningApplication.current.activate(options: .activateIgnoringOtherApps)
     }
 
@@ -140,7 +140,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var windowMenuActions: WindowMenuActions?
 
     private func setupMainMenu() {
-        let actions = WindowMenuActions(dashboardWindow: { [weak self] in self?.dashboardWindowController?.window })
+        let actions = WindowMenuActions(editorWindow: { [weak self] in self?.editorWindowController?.window })
         windowMenuActions = actions
         NSApp.mainMenu = MainMenu.make(windowActions: actions)
     }
@@ -163,8 +163,8 @@ private final class StatusBarController: NSObject {
     private let pinnedFilterManager: PinnedFilterWindowManager
     private let clipboardWriter: (String) -> Bool
     private let panelSettings: PanelSettingsStore
-    private let onOpenDashboard: () -> Void
-    private let onOpenDashboardAt: (String?, String?) -> Void
+    private let onOpenEditor: () -> Void
+    private let onOpenEditorAt: (String?, String?) -> Void
     private let onJumpToEntry: (PanelResultItem) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
@@ -177,16 +177,16 @@ private final class StatusBarController: NSObject {
         pinnedFilterManager: PinnedFilterWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
         panelSettings: PanelSettingsStore,
-        onOpenDashboard: @escaping () -> Void,
-        onOpenDashboardAt: @escaping (String?, String?) -> Void,
+        onOpenEditor: @escaping () -> Void,
+        onOpenEditorAt: @escaping (String?, String?) -> Void,
         onJumpToEntry: @escaping (PanelResultItem) -> Void
     ) {
         self.store = store
         self.pinnedFilterManager = pinnedFilterManager
         self.clipboardWriter = clipboardWriter
         self.panelSettings = panelSettings
-        self.onOpenDashboard = onOpenDashboard
-        self.onOpenDashboardAt = onOpenDashboardAt
+        self.onOpenEditor = onOpenEditor
+        self.onOpenEditorAt = onOpenEditorAt
         self.onJumpToEntry = onJumpToEntry
         super.init()
 
@@ -236,7 +236,7 @@ private final class StatusBarController: NSObject {
             pendingSingleClickWorkItem?.cancel()
             pendingSingleClickWorkItem = nil
             closePopover()
-            onOpenDashboard()
+            onOpenEditor()
             return
         }
 
@@ -271,11 +271,11 @@ private final class StatusBarController: NSObject {
             let model = MenuPanelModel(
                 store: store,
                 settings: panelSettings,
-                onOpenDashboard: { [weak self] in
+                onOpenEditor: { [weak self] in
                     self?.closePopover()
-                    self?.onOpenDashboard()
+                    self?.onOpenEditor()
                 },
-                onOpenWindow: { [weak self] appID, sheetID in self?.onOpenDashboardAt(appID, sheetID) },
+                onOpenWindow: { [weak self] appID, sheetID in self?.onOpenEditorAt(appID, sheetID) },
                 onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
                 onJumpToEntry: { [weak self] item in self?.onJumpToEntry(item) },
                 clipboardWriter: clipboardWriter,
@@ -311,7 +311,7 @@ private final class StatusBarController: NSObject {
     }
 }
 
-private final class DashboardWindowController: NSWindowController, NSWindowDelegate {
+private final class EditorWindowController: NSWindowController, NSWindowDelegate {
     private let onClose: () -> Void
     private let editSession: KeyValueEditSession
 
@@ -336,7 +336,7 @@ private final class DashboardWindowController: NSWindowController, NSWindowDeleg
             window.setFrameAutosaveName("DashCuesDashboard")
         }
         window.contentViewController = NSHostingController(
-            rootView: DashboardView(
+            rootView: EditorView(
                 store: store,
                 contentNavigation: contentNavigation,
                 editSession: editSession,

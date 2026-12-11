@@ -164,7 +164,7 @@ final class CmdNInsertTests: XCTestCase {
     // MARK: Hosted window
 
     @MainActor
-    func testHostedDashboardCmdNInsertsBelowSelectedKeyValueRow() throws {
+    func testHostedEditorCmdNInsertsBelowSelectedKeyValueRow() throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
         let suite = "DashCues.CmdN.\(UUID().uuidString)"
@@ -181,19 +181,19 @@ final class CmdNInsertTests: XCTestCase {
         }
         contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
 
-        let dashboard = DashboardView(
+        let editorView = EditorView(
             store: store, contentNavigation: contentNav, editSession: editSession,
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let hosted = HostedWindow(rootView: dashboard)
+        let hosted = HostedWindow(rootView: editorView)
         defer { hosted.teardown() }
         let window = hosted.window
-        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
+        XCTAssertTrue(hosted.waitUntilEditorReady(), "Editor must install its key monitor and focus the sidebar.")
 
         // Populated sheet: select first row via keyboard, then Cmd+N inserts below it.
         // Each step waits for the UI state it produces instead of sleeping a fixed time.
         hosted.sendKeyDown(keyCode: 124) // sidebar -> tabs
-        XCTAssertTrue(HostedWindow.waitUntil { Self.hasIdentifier("dashboard.tab-focused", in: window.contentView) })
+        XCTAssertTrue(HostedWindow.waitUntil { Self.hasIdentifier("editor.tab-focused", in: window.contentView) })
         hosted.sendKeyDown(keyCode: 125) // tabs -> first row
         XCTAssertTrue(HostedWindow.waitUntil { Self.hasIdentifier("key-value.cell-focused", in: window.contentView) })
         hosted.sendKeyDown(keyCode: 45, characters: "n", modifiers: .command)
@@ -211,7 +211,7 @@ final class CmdNInsertTests: XCTestCase {
     /// Regression: switching directly from one Key-Value sheet to another rebuilds the view (`.id(sheetID)`);
     /// the old view's `onDisappear` used to clear the Cmd+N callback the new view had just installed.
     @MainActor
-    func testHostedDashboardCmdNWorksAfterSwitchingBetweenKeyValueSheets() throws {
+    func testHostedEditorCmdNWorksAfterSwitchingBetweenKeyValueSheets() throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
         let suite = "DashCues.CmdN.Switch.\(UUID().uuidString)"
@@ -229,13 +229,13 @@ final class CmdNInsertTests: XCTestCase {
         }
         contentNav.selectSheet(try sheet(first), for: appID)
 
-        let dashboard = DashboardView(
+        let editorView = EditorView(
             store: store, contentNavigation: contentNav, editSession: editSession,
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let hosted = HostedWindow(rootView: dashboard)
+        let hosted = HostedWindow(rootView: editorView)
         defer { hosted.teardown() }
-        XCTAssertTrue(hosted.waitUntilDashboardReady())
+        XCTAssertTrue(hosted.waitUntilEditorReady())
 
         for target in [second, first, second] {
             contentNav.selectSheet(try sheet(target), for: appID)

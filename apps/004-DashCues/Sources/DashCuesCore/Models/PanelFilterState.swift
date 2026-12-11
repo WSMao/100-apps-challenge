@@ -1,7 +1,7 @@
 import CoreGraphics
 import Foundation
 
-/// One scoping step of the menu panel's search box: `[App]`, `[Sheet]` or a committed keyword.
+/// One scoping step of the Panel's search box: `[App]`, `[Sheet]` or a committed keyword.
 /// Chips are always ordered app, sheet, then keywords (innermost last).
 enum FilterChip: Hashable {
     case app(String)
@@ -9,7 +9,7 @@ enum FilterChip: Hashable {
     case keyword(String)
 }
 
-/// Where keyboard focus is inside the menu panel.
+/// Where keyboard focus is inside the Panel.
 enum PanelFocusArea: Equatable {
     case searchField
     case list
@@ -42,7 +42,7 @@ struct DoubleEscapeDetector {
     }
 }
 
-/// View-independent state of the menu panel's search box: chips, uncommitted text and focus area.
+/// View-independent state of the Panel's search box: chips, uncommitted text and focus area.
 struct PanelFilterState: Equatable {
     private(set) var chips: [FilterChip] = []
     private(set) var pendingText = ""

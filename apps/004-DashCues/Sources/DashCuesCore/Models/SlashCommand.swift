@@ -1,6 +1,6 @@
 import Foundation
 
-/// Commands of the menu panel's command mode (typing `/` into an empty search box).
+/// Commands of the Panel's command mode (typing `/` into an empty search box).
 enum SlashCommand: String, CaseIterable, Equatable {
     case window, apps, sort, view, pin, settings
 
@@ -14,7 +14,7 @@ enum SlashCommand: String, CaseIterable, Equatable {
 
     var title: String {
         switch self {
-        case .window: return "開啟主視窗"
+        case .window: return "開啟編輯器"
         case .apps: return "選擇 App"
         case .sort: return "排序"
         case .view: return "檢視"

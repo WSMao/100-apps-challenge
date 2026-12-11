@@ -28,14 +28,14 @@ struct SheetNameEditor: View {
             Text(kind == .shortcuts ? "新增快捷鍵工作表" : "新增 Key-Value 工作表").font(.headline)
             TextField("工作表名稱", text: $name)
                 .focused($isNameFocused)
-                .accessibilityIdentifier("dashboard.sheet-name")
+                .accessibilityIdentifier("editor.sheet-name")
                 .onChange(of: name) { _ in errorMessage = nil }
                 .onSubmit { submit() }
             if let errorMessage {
                 Text(errorMessage)
                     .font(.caption)
                     .foregroundStyle(.red)
-                    .accessibilityIdentifier("dashboard.sheet-name-error")
+                    .accessibilityIdentifier("editor.sheet-name-error")
             }
             HStack {
                 Spacer()
@@ -44,7 +44,7 @@ struct SheetNameEditor: View {
                     submit()
                 }
                 .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("dashboard.save-sheet-name")
+                .accessibilityIdentifier("editor.save-sheet-name")
             }
         }
         .padding(20)

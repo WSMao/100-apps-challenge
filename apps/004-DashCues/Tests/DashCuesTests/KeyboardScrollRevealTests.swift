@@ -61,17 +61,17 @@ final class KeyboardScrollRevealTests: XCTestCase {
         )
         contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == sheetID }), for: appID)
 
-        let dashboard = DashboardView(
+        let editorView = EditorView(
             store: store, contentNavigation: contentNav, editSession: session,
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let hosted = HostedWindow(rootView: dashboard, size: NSSize(width: 760, height: 420))
+        let hosted = HostedWindow(rootView: editorView, size: NSSize(width: 760, height: 420))
         defer { hosted.teardown() }
-        XCTAssertTrue(hosted.waitUntilDashboardReady())
+        XCTAssertTrue(hosted.waitUntilEditorReady())
         let window = hosted.window
 
         hosted.sendKeyDown(keyCode: 124) // sidebar -> tabs
-        XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("dashboard.tab-focused", in: window.contentView) })
+        XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("editor.tab-focused", in: window.contentView) })
         hosted.sendKeyDown(keyCode: 125) // tabs -> first row
         XCTAssertTrue(HostedWindow.waitUntil { self.focusedCell(in: window.contentView) != nil })
         let scroll = try XCTUnwrap(tableScrollView(in: window.contentView), "The table's scroll view must exist.")

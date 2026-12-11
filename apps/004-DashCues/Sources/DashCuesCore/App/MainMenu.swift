@@ -1,21 +1,21 @@
 import AppKit
 
-/// Target of the "關閉視窗" (⌘W) menu item: closes only the main dashboard window, through `performClose`
-/// so the window's own "unsaved edits" prompt still applies. The menu panel, pinned windows and the app
+/// Target of the "關閉視窗" (⌘W) menu item: closes only the Editor, through `performClose`
+/// so the window's own "unsaved edits" prompt still applies. The Panel, pinned windows and the app
 /// itself (which stays in the menu bar) are not affected.
 @MainActor
 final class WindowMenuActions: NSObject {
-    private let dashboardWindow: () -> NSWindow?
+    private let editorWindow: () -> NSWindow?
     private let keyWindow: () -> NSWindow?
 
-    init(dashboardWindow: @escaping () -> NSWindow?, keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow }) {
-        self.dashboardWindow = dashboardWindow
+    init(editorWindow: @escaping () -> NSWindow?, keyWindow: @escaping () -> NSWindow? = { NSApp.keyWindow }) {
+        self.editorWindow = editorWindow
         self.keyWindow = keyWindow
     }
 
-    @objc func closeDashboardWindow(_ sender: Any?) {
-        guard let window = dashboardWindow() else { return }
-        // ⌘W typed while the menu panel or a pinned window has focus must leave the dashboard alone.
+    @objc func closeEditorWindow(_ sender: Any?) {
+        guard let window = editorWindow() else { return }
+        // ⌘W typed while the Panel or a pinned window has focus must leave the Editor alone.
         if let key = keyWindow(), key !== window, key is MenuPanel || key is PinnedFilterPanel { return }
         window.performClose(sender)
     }
@@ -48,7 +48,7 @@ enum MainMenu {
 
         let windowMenuItem = NSMenuItem()
         let windowMenu = NSMenu(title: windowMenuTitle)
-        let close = NSMenuItem(title: closeWindowTitle, action: #selector(WindowMenuActions.closeDashboardWindow(_:)), keyEquivalent: "w")
+        let close = NSMenuItem(title: closeWindowTitle, action: #selector(WindowMenuActions.closeEditorWindow(_:)), keyEquivalent: "w")
         close.target = windowActions
         windowMenu.addItem(close)
         windowMenuItem.submenu = windowMenu

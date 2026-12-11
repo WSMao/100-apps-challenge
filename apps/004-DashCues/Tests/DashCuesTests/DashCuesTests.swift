@@ -263,13 +263,13 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
     }
 
     @MainActor
-    func testHostedDashboardTabOverflowAndKeyboardNavigationJourney() throws {
+    func testHostedEditorTabOverflowAndKeyboardNavigationJourney() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("dashcues-dash-nav-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
 
         let store = try ShortcutStore(storageURL: directory.appendingPathComponent("shortcuts.json"))
-        let defaultsSuite = "DashCues.DashboardNavTest.\(UUID().uuidString)"
+        let defaultsSuite = "DashCues.EditorNavTest.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: defaultsSuite))
         defer { defaults.removePersistentDomain(forName: defaultsSuite) }
 
@@ -297,7 +297,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         )
         _ = (kv1, kv2)
 
-        let dashboard = DashboardView(
+        let editorView = EditorView(
             store: store,
             contentNavigation: contentNav,
             editSession: editSession,
@@ -308,12 +308,12 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             }
         )
 
-        let hosted = HostedWindow(rootView: dashboard, size: NSSize(width: 640, height: 520))
+        let hosted = HostedWindow(rootView: editorView, size: NSSize(width: 640, height: 520))
         defer { hosted.teardown() }
         let window = hosted.window
-        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
-        XCTAssertTrue(HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-overflow-menu") },
-                      "Dashboard must finish its first layout.")
+        XCTAssertTrue(hosted.waitUntilEditorReady(), "Editor must install its key monitor and focus the sidebar.")
+        XCTAssertTrue(HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-overflow-menu") },
+                      "Editor must finish its first layout.")
 
         // 1. In a narrow 640pt window, 4 sheets ("快捷鍵", "Database Config", "Deployment Environments", "Prompt Templates")
         // cannot all fit in the header tab bar: overflow menu must be present and fewer than 4 tab pills visible.
@@ -323,7 +323,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
 
         let visibleTabCountInNarrow = countAccessibilityIdentifiers(
             in: window.contentView,
-            prefix: "dashboard.sheet-tab."
+            prefix: "editor.sheet-tab."
         )
         XCTAssertLessThan(
             visibleTabCountInNarrow,
@@ -331,11 +331,11 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             "Narrow 640pt window must hide overflowing tabs into the overflow menu instead of showing all 4 tabs"
         )
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-overflow-menu"),
+            hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-overflow-menu"),
             "Overflow menu button must be rendered when tabs do not fit in narrow window"
         )
         XCTAssertFalse(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.sheet-tab.key-value.\(kv3)"),
+            hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.sheet-tab.key-value.\(kv3)"),
             "4th sheet should initially be hidden in the overflow menu in a narrow window"
         )
 
@@ -351,14 +351,14 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             "Pressing '4' in navigation mode from a shortcuts sheet must select the 4th sheet (even when hidden)"
         )
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.sheet-tab.key-value.\(kv3)"),
+            hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.sheet-tab.key-value.\(kv3)"),
             "Selecting hidden sheet 4 must make its tab visible on the tab bar"
         )
 
         // 3. Right arrow from sidebar focuses selected tab; Down arrow enters table row 0 col 0; Tab cycles col; Cmd-C copies
         sendKeyDown(to: window, keyCode: 124, characters: "") // Right arrow: sidebar -> tabs
         XCTAssertTrue(
-            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused") },
             "Right arrow from sidebar must focus the selected sheet tab"
         )
         sendKeyDown(to: window, keyCode: 125, characters: "") // Down arrow: tabs -> table (row 0, key)
@@ -389,12 +389,12 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         )
         sendKeyDown(to: window, keyCode: 53, characters: "") // Esc -> returns to tabs
         XCTAssertTrue(
-            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused") },
             "Esc in table must return focus to tab bar"
         )
         sendKeyDown(to: window, keyCode: 53, characters: "") // Esc on tabs -> returns to sidebar
         XCTAssertTrue(
-            HostedWindow.waitUntil { !hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
+            HostedWindow.waitUntil { !hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused") },
             "Esc on tab bar must return focus to sidebar"
         )
         XCTAssertTrue(
@@ -419,14 +419,14 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         // Ctrl-Tab leaves table back to tabs; Left arrow in tabs selects previous hidden sheet (kv2) and makes it visible
         sendKeyDown(to: window, keyCode: 48, characters: "\t", modifiers: .control)
         XCTAssertTrue(
-            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused") },
+            HostedWindow.waitUntil { hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused") },
             "Ctrl-Tab must leave table and return focus to tab bar"
         )
         sendKeyDown(to: window, keyCode: 123, characters: "") // Left arrow in tabs -> kv2
         XCTAssertTrue(HostedWindow.waitUntil { contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id == kv2 })
         XCTAssertEqual(contentNav.selectedSheet(for: appID, in: initialApp.sheets)?.id, kv2)
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.sheet-tab.key-value.\(kv2)"),
+            hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.sheet-tab.key-value.\(kv2)"),
             "Selecting hidden sheet kv2 via Left arrow in tabs must make its tab visible"
         )
         sendKeyDown(to: window, keyCode: 124, characters: "") // Right arrow in tabs -> back to kv3
@@ -579,17 +579,17 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             applicationID: appID
         )
 
-        let dashboard = DashboardView(
+        let editorView = EditorView(
             store: store,
             contentNavigation: contentNav,
             editSession: editSession,
             onHotKeyChanged: { _ in }
         )
 
-        let hosted = HostedWindow(rootView: dashboard, size: NSSize(width: 700, height: 520))
+        let hosted = HostedWindow(rootView: editorView, size: NSSize(width: 700, height: 520))
         defer { hosted.teardown() }
         let window = hosted.window
-        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
+        XCTAssertTrue(hosted.waitUntilEditorReady(), "Editor must install its key monitor and focus the sidebar.")
 
         // 1. Press Cmd-F to focus search bar into editing state
         window.makeFirstResponder(nil)
@@ -737,7 +737,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
         pumpRunLoop(seconds: 0.15)
 
         XCTAssertTrue(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+            hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused"),
             "Pressing number key from search results must select and focus corresponding Sheet tab"
         )
         XCTAssertFalse(
@@ -828,7 +828,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             pumpRunLoop(seconds: 0.1)
 
             XCTAssertTrue(
-                hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+                hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused"),
                 "Esc in search bar must focus sheet tab bar"
             )
             XCTAssertFalse(
@@ -907,7 +907,7 @@ final class DashCuesUnitAndIntegrationTests: XCTestCase {
             "Digit key pressed in input mode must never switch tabs"
         )
         XCTAssertFalse(
-            hasAccessibilityIdentifier(in: window.contentView, identifier: "dashboard.tab-focused"),
+            hasAccessibilityIdentifier(in: window.contentView, identifier: "editor.tab-focused"),
             "Tab bar must not be focused when typing numbers in input box"
         )
     }

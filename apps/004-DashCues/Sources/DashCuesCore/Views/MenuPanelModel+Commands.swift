@@ -1,6 +1,6 @@
 import Foundation
 
-/// Slash-command behaviour of the menu panel: command list, /window and the /apps picker.
+/// Slash-command behaviour of the Panel: command list, /window and the /apps picker.
 extension MenuPanelModel {
     var isCommandMode: Bool { SlashCommandParser.isCommandMode(filter.pendingText) }
 

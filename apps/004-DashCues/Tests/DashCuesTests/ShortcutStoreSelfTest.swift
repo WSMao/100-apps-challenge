@@ -453,7 +453,7 @@ enum ShortcutStoreSelfTest {
         try check(SheetSelection.afterDeleting(selected: "b", from: ["a", "b"], remaining: ["b", "a"]) == "b", "Surviving selection changed.")
         try check(SheetSelection.afterDeleting(selected: nil, from: ["a", "b"], remaining: ["b"]) == nil, "Unselected state changed.")
 
-        // Dashboard sheet selection follows the stored sheet, falling back to the first sheet.
+        // Editor sheet selection follows the stored sheet, falling back to the first sheet.
         let suiteName = "DashCues.SelfTest.Sheets.\(UUID().uuidString)"
         guard let suite = UserDefaults(suiteName: suiteName) else { throw ShortcutStoreSelfTestError.failed("No defaults.") }
         defer { suite.removePersistentDomain(forName: suiteName) }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Search-first menu panel: search field with filter chips, then the App list, or (with an App chip)
+/// Search-first Panel: search field with filter chips, then the App list, or (with an App chip)
 /// the App's Sheet tabs and content.
 struct MenuPanelView: View {
     @ObservedObject var store: ShortcutStore
@@ -58,7 +58,7 @@ private struct MenuPanelContent: View {
         .background(Color(hex: p.panel))
         .clipShape(RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: p.border), lineWidth: 1))
-        .accessibilityIdentifier("dashcues.menu-panel")
+        .accessibilityIdentifier("dashcues.Panel")
         .onChange(of: model.pinHint) { hint in
             guard let hint else { return }
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {

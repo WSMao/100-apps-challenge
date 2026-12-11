@@ -1,6 +1,6 @@
 import Foundation
 
-/// Writes a result field to the clipboard and words the 「已複製」 feedback; shared by the menu panel
+/// Writes a result field to the clipboard and words the 「已複製」 feedback; shared by the Panel
 /// and pinned windows. The writer is injected so tests (and UI-test failure mode) can replace it.
 struct FieldClipboard {
     let write: (String) -> Bool

@@ -178,7 +178,7 @@ final class KeyValueSortTests: XCTestCase {
     // MARK: Hosted window
 
     @MainActor
-    func testHostedDashboardCmdNInsertsBelowSelectedRowWithinItsGroup() throws {
+    func testHostedEditorCmdNInsertsBelowSelectedRowWithinItsGroup() throws {
         let (store, _, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
         let suite = "DashCues.Sort.\(UUID().uuidString)"
@@ -196,16 +196,16 @@ final class KeyValueSortTests: XCTestCase {
         try store.updateKeyValueLayout(cheatsheetID: kv, applicationID: appID, sort: .tag)
         contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
 
-        let dashboard = DashboardView(
+        let editorView = EditorView(
             store: store, contentNavigation: contentNav, editSession: editSession,
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let hosted = HostedWindow(rootView: dashboard)
+        let hosted = HostedWindow(rootView: editorView)
         defer { hosted.teardown() }
         let window = hosted.window
-        XCTAssertTrue(hosted.waitUntilDashboardReady(), "Dashboard must install its key monitor and focus the sidebar.")
+        XCTAssertTrue(hosted.waitUntilEditorReady(), "Editor must install its key monitor and focus the sidebar.")
         hosted.sendKeyDown(keyCode: 124) // sidebar -> tabs
-        XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("dashboard.tab-focused", in: window.contentView) })
+        XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("editor.tab-focused", in: window.contentView) })
         hosted.sendKeyDown(keyCode: 125) // tabs -> first displayed row (e2, the Git group)
         XCTAssertTrue(HostedWindow.waitUntil { CmdNInsertTests.hasIdentifier("key-value.cell-focused", in: window.contentView) })
         hosted.sendKeyDown(keyCode: 45, characters: "n", modifiers: .command)
@@ -257,18 +257,18 @@ final class KeyValueSortTests: XCTestCase {
         try store.saveKeyValueEntry(entry("e1", ["Docker"]), cheatsheetID: kv, applicationID: appID)
         contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
 
-        // Main window.
-        let dashboard = DashboardView(
+        // Editor.
+        let editorView = EditorView(
             store: store, contentNavigation: contentNav, editSession: KeyValueEditSession(store: store),
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        let main = HostedWindow(rootView: dashboard)
+        let main = HostedWindow(rootView: editorView)
         defer { main.teardown() }
-        XCTAssertTrue(main.waitUntilDashboardReady())
+        XCTAssertTrue(main.waitUntilEditorReady())
         XCTAssertTrue(HostedWindow.waitUntil { sortMenuCount(in: main.window.contentView) >= 1 })
         HostedWindow.drain(0.2)
         XCTAssertEqual(sortMenuCount(in: main.window.contentView), 1,
-                       "Main window must show exactly one Sort menu.")
+                       "Editor must show exactly one Sort menu.")
 
         // Popover and pinned windows host the read-only Key-Value view.
         let readOnly = KeyValueCheatsheetView(

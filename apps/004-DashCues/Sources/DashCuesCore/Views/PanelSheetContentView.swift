@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Read-only, width-adaptive content of one Sheet inside the menu panel: Shortcut Sheets as columns
+/// Read-only, width-adaptive content of one Sheet inside the Panel: Shortcut Sheets as columns
 /// (filled top to bottom), Key-Value Sheets as Key | Value or Keys only. Layout decisions come from
 /// `PanelLayoutDecision`; selection lives in `PanelContentNavigation`.
 struct PanelSheetContentView: View {

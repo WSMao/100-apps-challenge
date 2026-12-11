@@ -518,7 +518,7 @@ final class TableKeyboardNavigation: ObservableObject {
             }
         }
 
-        // Cmd-N (main window only; an existing but empty sheet responds, "no sheet" and pinned windows do not)
+        // Cmd-N (Editor only; an existing but empty sheet responds, "no sheet" and pinned windows do not)
         if flags == .command && event.charactersIgnoringModifiers?.lowercased() == "n" {
             guard !isPinnedWindow, currentKeyValueCheatsheet != nil,
                   !(window is NSPanel), editSession?.isEditing != true else { return false }

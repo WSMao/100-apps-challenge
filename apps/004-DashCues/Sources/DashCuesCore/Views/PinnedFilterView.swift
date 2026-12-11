@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// Content of a pinned filter window: read-only and live. Keyword pins list hierarchical results; App / Sheet pins
-/// show the Sheet with the menu panel's adaptive layout. Both follow the panel's /sort and /view settings.
+/// show the Sheet with the Panel's adaptive layout. Both follow the panel's /sort and /view settings.
 struct PinnedFilterView: View {
     @ObservedObject var store: ShortcutStore
     @ObservedObject var model: PinnedFilterModel

@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import DashCuesCore
 
-/// 新選單面板的鍵盤流程(真實 MenuPanel + MenuPanelView,事件經 NSApp.sendEvent)。
+/// 新面板的鍵盤流程(真實 MenuPanel + MenuPanelView,事件經 NSApp.sendEvent)。
 final class MenuPanelKeyboardTests: XCTestCase {
     private struct Fixture {
         let panel: MenuPanel

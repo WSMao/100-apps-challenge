@@ -16,7 +16,7 @@ struct KeyValueCheatsheetView: View {
     var recentSearchStore: RecentSearchStore? = nil
     var showsSearchBar: Bool = true
     var onSearchFocusChanged: (Bool) -> Void = { _ in }
-    var onJumpToDashboard: ((KeyValueSearchResult) -> Void)?
+    var onJumpToEditor: ((KeyValueSearchResult) -> Void)?
 
     @FocusState private var searchFocused: Bool
     @State private var historySession: SearchHistorySession?
@@ -355,7 +355,7 @@ struct KeyValueCheatsheetView: View {
                                 ),
                                 onCopy: { _ = copy($0, field: $1) },
                                 onJump: isReadOnly
-                                    ? onJumpToDashboard.map { action in { action(result) } }
+                                    ? onJumpToEditor.map { action in { action(result) } }
                                     : { jump(to: result) }
                             )
                         }
@@ -539,7 +539,7 @@ struct KeyValueCheatsheetView: View {
         }
     }
 
-    /// Routes Cmd-N from the main window's table navigation to the same add action as the toolbar button.
+    /// Routes Cmd-N from the Editor's table navigation to the same add action as the toolbar button.
     private func installAddShortcut() {
         guard !isReadOnly, let navigation else { return }
         navigation.addRequestOwner = addRequestToken

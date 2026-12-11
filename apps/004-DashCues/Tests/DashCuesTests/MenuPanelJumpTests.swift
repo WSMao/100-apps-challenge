@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import DashCuesCore
 
-/// 從搜尋結果跳到主視窗中的該筆資料(⌘Enter / 跳轉按鈕),含主視窗實際消化跳轉請求。
+/// 從搜尋結果跳到編輯器中的該筆資料(⌘Enter / 跳轉按鈕),含編輯器實際消化跳轉請求。
 final class MenuPanelJumpTests: XCTestCase {
     private struct World {
         let store: ShortcutStore
@@ -138,15 +138,15 @@ final class MenuPanelJumpTests: XCTestCase {
         XCTAssertEqual(rec.closed, 1)
     }
 
-    // MARK: Main window consumes the request
+    // MARK: Editor consumes the request
 
     @MainActor
-    private func hostDashboard(_ w: World, nav: SharedContentNavigation) -> HostedWindow {
-        let dashboard = DashboardView(
+    private func hostEditor(_ w: World, nav: SharedContentNavigation) -> HostedWindow {
+        let editorView = EditorView(
             store: w.store, contentNavigation: nav, editSession: KeyValueEditSession(store: w.store),
             onHotKeyChanged: { _ in }, clipboardWriter: { _ in true }
         )
-        return HostedWindow(rootView: dashboard)
+        return HostedWindow(rootView: editorView)
     }
 
     @MainActor
@@ -154,8 +154,8 @@ final class MenuPanelJumpTests: XCTestCase {
         let w = try makeWorld(); defer { try? FileManager.default.removeItem(at: w.dir) }
         let (d, suite) = defaults(); defer { d.removePersistentDomain(forName: suite) }
         let nav = SharedContentNavigation(defaults: d)
-        let hosted = hostDashboard(w, nav: nav); defer { hosted.teardown() }
-        XCTAssertTrue(hosted.waitUntilDashboardReady())
+        let hosted = hostEditor(w, nav: nav); defer { hosted.teardown() }
+        XCTAssertTrue(hosted.waitUntilEditorReady())
         let initial = w.store.applications.first?.id
         let target = w.store.applications.first { $0.id != initial }!.id
         XCTAssertNotEqual(target, initial)
@@ -164,7 +164,7 @@ final class MenuPanelJumpTests: XCTestCase {
         try w.store.saveShortcut(ShortcutItem(id: "jump-me", title: "Jump me", keys: ["⌘", "J"]), applicationID: target, sheetID: sheet.id)
         nav.requestShortcutJump(applicationID: target, sheetID: sheet.id, shortcutID: "jump-me")
         XCTAssertTrue(HostedWindow.waitUntil { nav.pendingShortcutJump == nil },
-                      "The main window must switch to the App and consume the shortcut jump.")
+                      "The Editor must switch to the App and consume the shortcut jump.")
     }
 
     @MainActor
@@ -172,8 +172,8 @@ final class MenuPanelJumpTests: XCTestCase {
         let w = try makeWorld(); defer { try? FileManager.default.removeItem(at: w.dir) }
         let (d, suite) = defaults(); defer { d.removePersistentDomain(forName: suite) }
         let nav = SharedContentNavigation(defaults: d)
-        let hosted = hostDashboard(w, nav: nav); defer { hosted.teardown() }
-        XCTAssertTrue(hosted.waitUntilDashboardReady())
+        let hosted = hostEditor(w, nav: nav); defer { hosted.teardown() }
+        XCTAssertTrue(hosted.waitUntilEditorReady())
         XCTAssertTrue(nav.requestJump(to: try resultItem(w, id: "kv1"), store: w.store))
         XCTAssertTrue(HostedWindow.waitUntil { nav.pendingJump == nil && nav.pendingOpen == nil })
     }

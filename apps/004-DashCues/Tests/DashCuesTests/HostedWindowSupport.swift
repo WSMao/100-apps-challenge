@@ -5,7 +5,7 @@ import XCTest
 
 /// Shared harness for tests that host SwiftUI views in a real NSWindow.
 ///
-/// `teardown()` must run (use `defer`) so that SwiftUI sees `onDisappear` and the dashboard's
+/// `teardown()` must run (use `defer`) so that SwiftUI sees `onDisappear` and the Editor's
 /// local key monitor is removed. Merely ordering the window out leaves the monitor live, and a
 /// stale monitor then consumes keys for a previous test's store and navigation state.
 @MainActor
@@ -48,11 +48,11 @@ final class HostedWindow {
         return condition()
     }
 
-    /// A hosted `DashboardView` accepts keys once it installed its key monitor and moved focus to the
+    /// A hosted `EditorView` accepts keys once it installed its key monitor and moved focus to the
     /// sidebar list; keys sent earlier are routed before that async focus change and get lost.
-    func waitUntilDashboardReady(timeout: TimeInterval = 5) -> Bool {
+    func waitUntilEditorReady(timeout: TimeInterval = 5) -> Bool {
         HostedWindow.waitUntil(timeout: timeout) {
-            DashboardKeyMonitor.liveCount >= 1 && window.firstResponder is NSTableView
+            EditorKeyMonitor.liveCount >= 1 && window.firstResponder is NSTableView
         }
     }
 
