@@ -1,7 +1,7 @@
 import XCTest
 @testable import DashCuesCore
 
-/// 選單面板的結果產生器:chips + Apps → App → Sheet → 項目階層。
+/// 面板的結果產生器:chips + Apps → App → Sheet → 項目階層。
 final class PanelResultGeneratorTests: XCTestCase {
     private let gitSheet = KeyValueCheatsheet(id: "git-kv", name: "常用指令", entries: [
         KeyValueEntry(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),

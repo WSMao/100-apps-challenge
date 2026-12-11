@@ -287,24 +287,24 @@ final class KeyValueCheatsheetUITests: XCTestCase {
     }
 
     private func createCheatsheet(named name: String) {
-        let addSheet = element("dashboard.add-sheet")
+        let addSheet = element("editor.add-sheet")
         if addSheet.waitForExistence(timeout: 5) {
             addSheet.click()
             let addKV = app.menuItems["Key-Value 工作表…"].exists
                 ? app.menuItems["Key-Value 工作表…"]
-                : app.menuItems["dashboard.add-key-value-sheet"]
+                : app.menuItems["editor.add-key-value-sheet"]
             XCTAssertTrue(addKV.waitForExistence(timeout: 5))
             addKV.click()
         } else {
-            let emptyKV = element("dashboard.empty-create-key-value-sheet")
+            let emptyKV = element("editor.empty-create-key-value-sheet")
             XCTAssertTrue(emptyKV.waitForExistence(timeout: 5))
             emptyKV.click()
         }
-        let nameField = app.textFields["dashboard.sheet-name"]
+        let nameField = app.textFields["editor.sheet-name"]
         XCTAssertTrue(nameField.waitForExistence(timeout: 5))
         nameField.click()
         nameField.typeText(name)
-        let saveButton = element("dashboard.save-sheet-name")
+        let saveButton = element("editor.save-sheet-name")
         if saveButton.exists {
             saveButton.click()
         } else {
@@ -335,7 +335,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
             tab.click()
             return
         }
-        let overflow = app.buttons["dashboard.tab-overflow-menu"]
+        let overflow = app.buttons["editor.tab-overflow-menu"]
         if overflow.exists {
             overflow.click()
             let item = app.menuItems[name]
@@ -364,12 +364,12 @@ final class KeyValueCheatsheetUITests: XCTestCase {
     /// The first Key-Value tab: the per-sheet tab when one exists, otherwise the "create" entry tab.
     private var keyValueTab: XCUIElement {
         app.buttons.matching(NSPredicate(
-            format: "identifier == 'dashboard.tab.key-value' OR identifier BEGINSWITH 'dashboard.sheet-tab.key-value.'"
+            format: "identifier == 'editor.tab.key-value' OR identifier BEGINSWITH 'editor.sheet-tab.key-value.'"
         )).firstMatch
     }
 
     private var shortcutSheetTab: XCUIElement {
-        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'dashboard.sheet-tab.shortcuts.'")).firstMatch
+        app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'editor.sheet-tab.shortcuts.'")).firstMatch
     }
 
     func testMainWindowShowsSelectableSheetTabsNextToLogo() throws {
@@ -401,7 +401,7 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         addEntry(key: "TruncKey", value: "Line 1\nLine 2 expanded")
         addEntry(key: "ShortKey", value: "8080")
 
-        let overflowMenu = element("dashboard.tab-overflow-menu")
+        let overflowMenu = element("editor.tab-overflow-menu")
         XCTAssertTrue(overflowMenu.waitForExistence(timeout: 5))
 
         // Select first sheet ("快捷鍵") so "SheetFive" (5th sheet) moves into the overflow menu
@@ -438,9 +438,9 @@ final class KeyValueCheatsheetUITests: XCTestCase {
         app.typeKey(.delete, modifierFlags: [])
 
         // Focus sidebar app list, then Right arrow focuses selected tab; Left/Right navigate tabs
-        element("dashboard.application.com.apple.finder").click()
+        element("editor.application.com.apple.finder").click()
         app.typeKey(.rightArrow, modifierFlags: [])
-        let tabFocused = element("dashboard.tab-focused")
+        let tabFocused = element("editor.tab-focused")
         XCTAssertTrue(tabFocused.waitForExistence(timeout: 5))
 
         app.typeKey(.leftArrow, modifierFlags: [])
@@ -515,11 +515,11 @@ final class FilePickerUITests: XCTestCase {
         defer { app.terminate(); try? FileManager.default.removeItem(at: dir) }
         XCTAssertTrue(app.windows.firstMatch.waitForExistence(timeout: 10))
 
-        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'dashboard.application.'")).firstMatch
+        let row = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'editor.application.'")).firstMatch
         try XCTSkipUnless(row.waitForExistence(timeout: 5), "No application available to edit.")
         row.click()
-        app.descendants(matching: .any).matching(identifier: "dashboard.add-sheet").firstMatch.click()
-        app.descendants(matching: .any).matching(identifier: "dashboard.edit-app").firstMatch.click()
+        app.descendants(matching: .any).matching(identifier: "editor.add-sheet").firstMatch.click()
+        app.descendants(matching: .any).matching(identifier: "editor.edit-app").firstMatch.click()
 
         for id in ["app-editor.custom-icon", "app-editor.choose-app"] {
             for _ in 0..<2 { // reopen to cover repeated presentation

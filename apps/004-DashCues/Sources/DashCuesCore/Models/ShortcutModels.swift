@@ -507,7 +507,7 @@ extension AppSheet {
     }
 }
 
-/// One row of the app editor's sheet list: the sheet to keep, in its new order and name.
+/// One row of the app Editor's sheet list: the sheet to keep, in its new order and name.
 struct SheetEdit: Equatable {
     var id: String
     var name: String

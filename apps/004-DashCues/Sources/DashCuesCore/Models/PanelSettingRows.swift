@@ -1,6 +1,6 @@
 import Foundation
 
-/// The two settings overlays of the menu panel.
+/// The two settings overlays of the Panel.
 enum PanelOverlayKind: Equatable {
     case sort, view, settings
 

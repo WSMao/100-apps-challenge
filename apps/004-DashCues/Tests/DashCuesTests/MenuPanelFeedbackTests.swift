@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import DashCuesCore
 
-/// PR-feedback behaviour of the menu panel (#202/#203/#204): live search, tab Down, Cmd+F, Esc stepping.
+/// PR-feedback behaviour of the Panel (#202/#203/#204): live search, tab Down, Cmd+F, Esc stepping.
 final class MenuPanelFeedbackTests: XCTestCase {
     private final class Clock { var now: TimeInterval = 100 }
     private final class Counter { var value = 0 }

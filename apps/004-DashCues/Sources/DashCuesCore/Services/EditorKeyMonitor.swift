@@ -1,9 +1,9 @@
 import AppKit
 
-/// Installs and removes the dashboard's local keyDown monitor and counts the live ones, so a
+/// Installs and removes the Editor's local keyDown monitor and counts the live ones, so a
 /// monitor that outlives its window (and keeps consuming keys for stale state) is detectable.
 @MainActor
-enum DashboardKeyMonitor {
+enum EditorKeyMonitor {
     private(set) static var liveCount = 0
 
     static func install(_ handler: @escaping (NSEvent) -> NSEvent?) -> Any? {

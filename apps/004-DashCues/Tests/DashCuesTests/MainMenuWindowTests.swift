@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import DashCuesCore
 
-/// Main-menu "視窗 > 關閉視窗" (⌘W) closes the dashboard window only (#213).
+/// Main-menu "視窗 > 關閉視窗" (⌘W) closes the Editor only (#213).
 @MainActor
 final class MainMenuWindowTests: XCTestCase {
     private final class Delegate: NSObject, NSWindowDelegate {
@@ -14,8 +14,8 @@ final class MainMenuWindowTests: XCTestCase {
     /// NSMenuItem.target is weak: keep the actions alive for the test.
     private var actions: WindowMenuActions?
 
-    private func menu(dashboard: NSWindow?, key: NSWindow? = nil) -> NSMenu {
-        let actions = WindowMenuActions(dashboardWindow: { dashboard }, keyWindow: { key })
+    private func menu(editor: NSWindow?, key: NSWindow? = nil) -> NSMenu {
+        let actions = WindowMenuActions(editorWindow: { editor }, keyWindow: { key })
         self.actions = actions
         return MainMenu.make(windowActions: actions)
     }
@@ -34,36 +34,36 @@ final class MainMenuWindowTests: XCTestCase {
     }
 
     func testWindowMenuHasCloseWindowWithCommandW() throws {
-        let mainMenu = menu(dashboard: nil)
+        let mainMenu = menu(editor: nil)
         let item = try closeItem(mainMenu)
         XCTAssertEqual(item.keyEquivalent, "w")
         XCTAssertEqual(item.keyEquivalentModifierMask, .command)
     }
 
-    func testCloseWindowClosesTheDashboardThroughPerformClose() throws {
-        let dashboard = makeWindow()
+    func testCloseWindowClosesTheEditorThroughPerformClose() throws {
+        let editor = makeWindow()
         let delegate = Delegate()
-        dashboard.delegate = delegate
-        defer { dashboard.delegate = nil; dashboard.close() }
-        let item = try closeItem(menu(dashboard: dashboard, key: dashboard))
+        editor.delegate = delegate
+        defer { editor.delegate = nil; editor.close() }
+        let item = try closeItem(menu(editor: editor, key: editor))
         _ = item.target?.perform(item.action, with: item)
         XCTAssertEqual(delegate.asked, 1, "performClose asks the window delegate (unsaved-edit prompt).")
-        XCTAssertFalse(dashboard.isVisible)
+        XCTAssertFalse(editor.isVisible)
     }
 
     func testDelegateCanVetoTheClose() throws {
-        let dashboard = makeWindow()
+        let editor = makeWindow()
         let delegate = Delegate()
         delegate.shouldClose = false
-        dashboard.delegate = delegate
-        defer { dashboard.delegate = nil; dashboard.close() }
-        let item = try closeItem(menu(dashboard: dashboard, key: dashboard))
+        editor.delegate = delegate
+        defer { editor.delegate = nil; editor.close() }
+        let item = try closeItem(menu(editor: editor, key: editor))
         _ = item.target?.perform(item.action, with: item)
-        XCTAssertTrue(dashboard.isVisible, "An unsaved-edit prompt that cancels keeps the window.")
+        XCTAssertTrue(editor.isVisible, "An unsaved-edit prompt that cancels keeps the window.")
     }
 
     func testCloseWindowLeavesMenuPanelAndPinnedWindowsAlone() throws {
-        let dashboard = makeWindow()
+        let editor = makeWindow()
         let pinned = PinnedFilterPanel(contentRect: NSRect(x: 0, y: 0, width: 200, height: 200),
                                        styleMask: [.titled, .closable], backing: .buffered, defer: false)
         pinned.isReleasedWhenClosed = false
@@ -72,19 +72,19 @@ final class MainMenuWindowTests: XCTestCase {
                               styleMask: [.borderless], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.makeKeyAndOrderFront(nil)
-        defer { dashboard.close(); pinned.close(); panel.close() }
+        defer { editor.close(); pinned.close(); panel.close() }
 
         for key in [pinned as NSWindow, panel] {
-            let item = try closeItem(menu(dashboard: dashboard, key: key))
+            let item = try closeItem(menu(editor: editor, key: key))
             _ = item.target?.perform(item.action, with: item)
-            XCTAssertTrue(dashboard.isVisible, "⌘W while another DashCues window has focus does nothing.")
+            XCTAssertTrue(editor.isVisible, "⌘W while another DashCues window has focus does nothing.")
             XCTAssertTrue(pinned.isVisible)
             XCTAssertTrue(panel.isVisible)
         }
     }
 
-    func testCloseWindowWithoutDashboardIsANoOp() throws {
-        let item = try closeItem(menu(dashboard: nil))
+    func testCloseWindowWithoutEditorIsANoOp() throws {
+        let item = try closeItem(menu(editor: nil))
         _ = item.target?.perform(item.action, with: item)
     }
 }

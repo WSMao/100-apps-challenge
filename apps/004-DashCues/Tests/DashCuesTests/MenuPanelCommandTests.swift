@@ -179,7 +179,7 @@ final class MenuPanelCommandTests: XCTestCase {
     }
 
     @MainActor
-    func testSharedNavigationPublishesDashboardOpenRequest() {
+    func testSharedNavigationPublishesEditorOpenRequest() {
         let suite = "DashCues.SelfTest.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

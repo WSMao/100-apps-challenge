@@ -5,7 +5,7 @@ import Foundation
 /// State of one pinned filter window. Content is recomputed from the store and the panel's own
 /// settings (/sort, /view) on every read, so data and setting changes show up immediately.
 /// With a keyword chip the window lists hierarchical results; without one it shows the App's / Sheet's
-/// content with the same adaptive layout as the menu panel.
+/// content with the same adaptive layout as the Panel.
 @MainActor
 final class PinnedFilterModel: ObservableObject {
     let filter: PinnedFilter

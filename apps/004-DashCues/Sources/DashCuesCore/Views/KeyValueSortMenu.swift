@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Sort menu (無 / 標籤) for one Key-Value sheet. The choice lives in the store, so the main
-/// window, popover and pinned window always show the same value.
+/// Editor, Panel and pinned window always show the same value.
 struct KeyValueSortMenu: View {
     @ObservedObject var store: ShortcutStore
     let applicationID: String

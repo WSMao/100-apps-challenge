@@ -1,7 +1,7 @@
 import XCTest
 @testable import DashCuesCore
 
-/// 選單面板的 Filter 狀態模型:事件序列 → chip 列表 / 未確定文字 / 焦點。
+/// 面板的 Filter 狀態模型:事件序列 → chip 列表 / 未確定文字 / 焦點。
 final class PanelFilterStateTests: XCTestCase {
     func testStartsEmptyWithFocusInSearchField() {
         let state = PanelFilterState()

@@ -24,7 +24,7 @@ enum PanelTextSize: String, Codable, CaseIterable, Equatable {
     var captionSize: Double { bodySize - 2 }
 }
 
-/// The menu panel's own global display settings (set with /sort and /view). Independent of the
+/// The Panel's own global display settings (set with /sort and /view). Independent of the
 /// per-Sheet sort and column settings stored with the data.
 struct PanelSettings: Codable, Equatable {
     static let maxFixedColumns = 4

@@ -2,7 +2,7 @@
 import AppKit
 import Foundation
 
-/// TDD verification for synchronized sheet browsing in popover and pinned window.
+/// TDD verification for synchronized sheet browsing in the Panel and pinned window.
 enum SynchronizedSheetsSelfTest {
     @MainActor
     static func run(store: ShortcutStore) throws {

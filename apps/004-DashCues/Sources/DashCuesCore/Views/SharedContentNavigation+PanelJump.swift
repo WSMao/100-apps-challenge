@@ -1,7 +1,7 @@
 import Foundation
 
 extension SharedContentNavigation {
-    /// Asks the main window to show a menu-panel search result: its App, Sheet and the matching entry / shortcut.
+    /// Asks the Editor to show a Panel search result: its App, Sheet and the matching entry / shortcut.
     /// Returns false (and posts nothing) when the App or Sheet no longer exists.
     @discardableResult
     func requestJump(to item: PanelResultItem, store: ShortcutStore) -> Bool {

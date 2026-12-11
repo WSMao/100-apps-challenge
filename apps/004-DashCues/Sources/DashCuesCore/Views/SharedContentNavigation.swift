@@ -1,7 +1,7 @@
 import Combine
 import Foundation
 
-enum DashboardContentType: String {
+enum EditorContentType: String {
     case shortcuts
     case keyValue
 }
@@ -12,8 +12,8 @@ struct KeyValueJump: Equatable {
     let entryID: String
 }
 
-/// Request to show an App in the main window (from the menu panel's /window).
-struct DashboardOpenRequest: Equatable {
+/// Request to show an App in the Editor (from the Panel's /window).
+struct EditorOpenRequest: Equatable {
     let id = UUID()
     let applicationID: String
 }
@@ -29,11 +29,11 @@ final class SharedContentNavigation: ObservableObject {
     private static let selectedContentKey = "DashCues.selectedContentType"
     private static let selectedCheatsheetsKey = "DashCues.selectedCheatsheetIDs"
 
-    @Published private(set) var selectedContentType: DashboardContentType
+    @Published private(set) var selectedContentType: EditorContentType
     @Published private(set) var lastSelectedCheatsheetIDs: [String: String]
     @Published private(set) var pendingJump: KeyValueJump?
     @Published private(set) var pendingShortcutJump: ShortcutJump?
-    @Published private(set) var pendingOpen: DashboardOpenRequest?
+    @Published private(set) var pendingOpen: EditorOpenRequest?
 
     private let defaults: UserDefaults
     private var notificationObserver: NSObjectProtocol?
@@ -41,7 +41,7 @@ final class SharedContentNavigation: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         selectedContentType = defaults.string(forKey: Self.selectedContentKey)
-            .flatMap(DashboardContentType.init(rawValue:)) ?? .shortcuts
+            .flatMap(EditorContentType.init(rawValue:)) ?? .shortcuts
         lastSelectedCheatsheetIDs = defaults.dictionary(forKey: Self.selectedCheatsheetsKey) as? [String: String] ?? [:]
 
         notificationObserver = NotificationCenter.default.addObserver(
@@ -61,13 +61,13 @@ final class SharedContentNavigation: ObservableObject {
             lastSelectedCheatsheetIDs = newIDs
         }
         if let newTypeRaw = defaults.string(forKey: Self.selectedContentKey),
-           let newType = DashboardContentType(rawValue: newTypeRaw),
+           let newType = EditorContentType(rawValue: newTypeRaw),
            newType != selectedContentType {
             selectedContentType = newType
         }
     }
 
-    func selectContentType(_ contentType: DashboardContentType) {
+    func selectContentType(_ contentType: EditorContentType) {
         guard selectedContentType != contentType else { return }
         selectedContentType = contentType
         defaults.set(contentType.rawValue, forKey: Self.selectedContentKey)
@@ -82,7 +82,7 @@ final class SharedContentNavigation: ObservableObject {
         return availableIDs.first
     }
 
-    /// The sheet shown in the dashboard: the stored selection, else the first sheet of the current content type, else the first sheet.
+    /// The sheet shown in the editor: the stored selection, else the first sheet of the current content type, else the first sheet.
     func selectedSheet(for applicationID: String, in sheets: [AppSheet]) -> AppSheet? {
         reloadFromDefaultsIfNeeded()
         if let id = lastSelectedCheatsheetIDs[applicationID], let sheet = sheets.first(where: { $0.id == id }) {
@@ -118,15 +118,15 @@ final class SharedContentNavigation: ObservableObject {
         )
     }
 
-    /// Asks the main window to show `applicationID`; the Sheet (if any) becomes that App's selected Sheet.
+    /// Asks the Editor to show `applicationID`; the Sheet (if any) becomes that App's selected Sheet.
     func requestOpen(applicationID: String, sheetID: String?) {
         if let sheetID {
             selectCheatsheet(sheetID, for: applicationID)
         }
-        pendingOpen = DashboardOpenRequest(applicationID: applicationID)
+        pendingOpen = EditorOpenRequest(applicationID: applicationID)
     }
 
-    func completeOpen(_ request: DashboardOpenRequest) {
+    func completeOpen(_ request: EditorOpenRequest) {
         if pendingOpen == request { pendingOpen = nil }
     }
 

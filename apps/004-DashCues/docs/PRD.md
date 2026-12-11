@@ -13,7 +13,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 
 ## Solution
 
-每個 App 擁有多個 Sheet（快捷鍵或 Key-Value）。主視窗用於整理與編輯；選單列面板用於「查找與取用」：以搜尋框為中心，用篩選 chip 逐層縮小範圍（App → Sheet → 關鍵字），用斜線指令切換檢視與釘選，所有操作都能只靠鍵盤完成。任何篩選結果都能釘成浮動視窗，內容隨資料即時更新。
+每個 App 擁有多個 Sheet（快捷鍵或 Key-Value）。編輯器用於整理與編輯；面板用於「查找與取用」：以搜尋框為中心，用篩選 chip 逐層縮小範圍（App → Sheet → 關鍵字），用斜線指令切換檢視與釘選，所有操作都能只靠鍵盤完成。任何篩選結果都能釘成浮動視窗，內容隨資料即時更新。
 
 ## User Stories
 
@@ -34,7 +34,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 #### Tab Bar 與視窗同步
 1. [x] As a 使用者, I want Sheet tab 列在寬度不足時收進 overflow 選單，且選中的 Sheet 始終可見, so that 版面穩定。
 2. [x] As a 使用者, I want 導覽模式下按數字鍵 1–9 直達對應 Sheet, so that 切換更快。
-3. [x] As a 使用者, I want 主視窗與其他視窗記住並同步各 App 目前的 Sheet, so that 行為一致。
+3. [x] As a 使用者, I want 編輯器與其他視窗記住並同步各 App 目前的 Sheet, so that 行為一致。
 
 #### Key-Value 表格
 1. [x] As a 使用者, I want Key-Value 以可調欄寬與欄序的雙欄表格顯示，並記住每個 Sheet 的設定, so that 表格符合我的閱讀習慣。
@@ -59,7 +59,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 1. [x] As a 使用者, I want ⌘N 與【新增】按鈕在目前選取列下方插入新項目（未選取則加在最後）, so that 新增位置符合脈絡。
 2. [x] As a 使用者, I want 切換 Sheet 後 ⌘N 仍然有效, so that 新增不會莫名失效。
 3. [x] As a 使用者, I want 【新增】按鈕與搜尋框放在同一排, so that 版面更精簡。
-4. [x] As a 使用者, I want 主視窗支援 ⌘W 關閉視窗, so that 與一般 macOS 視窗的操作習慣一致。
+4. [x] As a 使用者, I want 編輯器支援 ⌘W 關閉視窗, so that 與一般 macOS 視窗的操作習慣一致。
 
 #### 標籤與排序
 1. [x] As a 使用者, I want 為項目加上多個標籤，標籤在同一 App 的快捷鍵與 Key-Value 間共用, so that 分類一致。
@@ -68,7 +68,7 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 4. [x] As a 使用者, I want 每個 Sheet 以「無／標籤」排序，標籤排序依第一個標籤分組並以框線呈現、未分類在最後, so that 能依主題瀏覽。
 5. [x] As a 使用者, I want 搜尋同時比對標籤，結果顯示標籤欄並高亮命中的標籤與文字, so that 看得出為什麼被找到。
 
-### Phase 3: 搜尋框優先的選單面板（已完成，Spec #201）
+### Phase 3: 搜尋框優先的面板（已完成，Spec #201）
 
 #### 開啟與版面
 1. [x] As a 使用者, I want 點圖示與按全域快捷鍵都開啟同一個大面板（約螢幕可視範圍的 70%×70%）, so that 一次看到更多內容。
@@ -84,14 +84,14 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 6. [x] As a 使用者, I want Esc 由項目退回 Sheet tab、再退回搜尋框，搜尋框內 Esc 先清未確定文字，在初始畫面再按 Esc 才關閉面板, so that 逐層退回不會誤關面板。
 7. [x] As a 使用者, I want 連續快速按兩次 Esc 從任何地方回到初始畫面（App 清單、空白搜尋框、清空 chip）, so that 能一次重來。
 8. [x] As a 使用者, I want Backspace 逐字刪除後再刪最內層 chip, so that 能一路退回空白。
-9. [x] As a 使用者, I want ⌘F 把游標移到搜尋框, so that 與主視窗的搜尋快捷鍵一致。
+9. [x] As a 使用者, I want ⌘F 把游標移到搜尋框, so that 與編輯器的搜尋快捷鍵一致。
 10. [x] As a 使用者, I want 不加任何 chip 直接輸入關鍵字做全域搜尋，結果依 App → Sheet → 項目分層並高亮命中文字, so that 不知道內容在哪也找得到。
 6. [x] As a 使用者, I want 搜尋比對 App 與 Sheet 名稱、Key、Value、標籤、快捷鍵名稱與按鍵, so that 想得到的線索都能用。
 
 #### 取用與跳轉
 1. [x] As a 使用者, I want 內容列表中 ⌘C 複製焦點欄位、Enter 展開預覽、滑鼠點選亦可, so that 兩種操作都能取用內容。
 2. [ ] As a 使用者, I want 鍵盤聚焦到內容被截斷的項目時自動展開、離開時收起, so that 不必手動展開就能讀完整。
-3. [x] As a 使用者, I want ⌘Enter 或跳轉按鈕開啟主視窗並定位到該 App、Sheet 與項目, so that 需要編輯時一步到位。
+3. [x] As a 使用者, I want ⌘Enter 或跳轉按鈕開啟編輯器並定位到該 App、Sheet 與項目, so that 需要編輯時一步到位。
 
 #### 自適應排版
 1. [x] As a 使用者, I want 快捷鍵 Sheet 依寬度自動分多欄，上下鍵同欄移動、左右鍵跳到相鄰欄同一列, so that 一眼看更多。
@@ -99,11 +99,11 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 
 #### 斜線指令
 1. [x] As a 使用者, I want 在空白輸入時打 `/`（已有 chip 也可以）列出指令並可篩選, so that 不必記指令名稱。
-2. [x] As a 使用者, I want `/window` 打開主視窗並跳到目前的 App 與 Sheet（不帶關鍵字）, so that 需要完整功能時一個指令就到。
+2. [x] As a 使用者, I want `/window` 打開編輯器並跳到目前的 App 與 Sheet（不帶關鍵字）, so that 需要完整功能時一個指令就到。
 3. [x] As a 使用者, I want `/apps` 用較大的多欄網格顯示 App，選取後保留既有 chip, so that App 很多時更快找到。
 4. [x] As a 使用者, I want `/sort` 設定按標籤排序與順向／反向, so that 面板內也能依主題瀏覽。
 5. [x] As a 使用者, I want `/view` 設定只看 Key、欄數、標籤欄、命中高亮與文字大小, so that 依螢幕與習慣調整顯示。
-6. [x] As a 使用者, I want `/sort` 與 `/view` 是面板自己的全域設定、關閉後仍保留、且不改動各 Sheet 儲存的設定, so that 主視窗的資料與排序不被動到。
+6. [x] As a 使用者, I want `/sort` 與 `/view` 是面板自己的全域設定、關閉後仍保留、且不改動各 Sheet 儲存的設定, so that 編輯器的資料與排序不被動到。
 7. [x] As a 使用者, I want `/settings` 用 ↑↓ 選擇、Enter 套用面板主題（跟隨系統／淺色／深色），Esc 只關閉浮層, so that 不碰滑鼠就能換主題。
 8. [x] As a 使用者, I want 主題設定預設跟隨系統外觀、關閉後仍保留，且舊版已儲存的面板設定仍可讀取, so that 升級後不用重設。
 
@@ -122,13 +122,13 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 ## Implementation Decisions
 
 - **Sheet 模型：** Sheet 屬於 App，有穩定識別、名稱、類型與手動排序；快捷鍵與 Key-Value 各自保留對應的資料格式。標籤庫以 App 為單位，兩種 Sheet 共用。
-- **主視窗與選單面板分工：** 主視窗負責整理與編輯；選單面板只負責查找、取用與釘選，不在面板內編輯資料。
+- **編輯器與面板分工：** 編輯器負責整理與編輯；面板只負責查找、取用與釘選，不在面板內編輯資料。
 - **面板狀態模型：** 篩選狀態（chip 列表、未確定文字、焦點區域）是與畫面無關的純值型別。Enter 的意義依焦點位置決定：搜尋框內確定關鍵字，列表內選取該項目。
 - **面板主題：** `/settings` 設定的主題（system／light／dark）存在同一份面板設定；顏色集中成一個主題 token 型別，由有效外觀解析後注入各畫面。
 - **面板設定：** `/sort`、`/view` 是面板自己持久化的全域偏好，不寫回各 Sheet 儲存的排序與欄位設定。
 - **釘選視窗：** 保存篩選條件而非快照，從資料即時重新篩選；以篩選條件作為視窗識別，相同條件只開一個。
 - **排版決策：** 欄數與是否顯示 Value 欄由純函式依寬度、Sheet 類型與檢視設定決定。
-- **主視窗銜接：** 指令與跳轉透過共用的導覽狀態請求主視窗切換到指定 App、Sheet，必要時定位到項目。
+- **編輯器銜接：** 指令與跳轉透過共用的導覽狀態請求編輯器切換到指定 App、Sheet，必要時定位到項目。
 
 ## Testing Decisions
 
@@ -139,13 +139,13 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 
 ## Out of Scope
 
-- 在選單面板內編輯、新增、刪除項目。
+- 在面板內編輯、新增、刪除項目。
 - 將 `/sort`、`/view` 設定同步回各 Sheet 的儲存設定。
 - 釘選視窗跨重新啟動保存。
-- 選單面板的 XCUITest（尚未補）。
+- 面板的 XCUITest（尚未補）。
 
 ## Further Notes
 
 - 領域用語見 `GLOSSARY.md`；架構決策見 `docs/adr/`。
-- Phase 3 的視覺樣式（chip、高亮、浮層、釘選視窗 tab 列）與真正的主視窗跳轉尚待實機確認。
-- 已知後續項目：選單面板的 XCUITest、`TableKeyboardNavigation.isPinnedWindow` 殘留、`MenuPanelModel` 職責偏多。
+- Phase 3 的視覺樣式（chip、高亮、浮層、釘選視窗 tab 列）與真正的編輯器跳轉尚待實機確認。
+- 已知後續項目：面板的 XCUITest、`TableKeyboardNavigation.isPinnedWindow` 殘留、`MenuPanelModel` 職責偏多。

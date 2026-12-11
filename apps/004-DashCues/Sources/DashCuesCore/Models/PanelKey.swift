@@ -1,6 +1,6 @@
 import Foundation
 
-/// Hardware key codes the menu panel and pinned windows route themselves.
+/// Hardware key codes the Panel and pinned windows route themselves.
 enum PanelKey {
     static let returnKey: UInt16 = 36
     static let keypadEnter: UInt16 = 76

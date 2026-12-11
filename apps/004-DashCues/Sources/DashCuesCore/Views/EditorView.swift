@@ -3,7 +3,7 @@ import Combine
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct DashboardView: View {
+struct EditorView: View {
     @ObservedObject var store: ShortcutStore
     @ObservedObject var contentNavigation: SharedContentNavigation
     @ObservedObject var editSession: KeyValueEditSession
@@ -158,7 +158,7 @@ struct DashboardView: View {
                         }
                     )
                     .tag(application.id)
-                    .accessibilityIdentifier("dashboard.application.\(application.id)")
+                    .accessibilityIdentifier("editor.application.\(application.id)")
                 }
                 .onMove(perform: searchText.isEmpty ? { source, destination in
                     performStoreAction {
@@ -280,7 +280,7 @@ struct DashboardView: View {
                         NSSound.beep()
                         importWindowManager.bringToFront()
                     }
-                    .accessibilityIdentifier("dashboard.modal-barrier")
+                    .accessibilityIdentifier("editor.modal-barrier")
             }
         }
         .alert("無法完成操作", isPresented: Binding(
@@ -342,7 +342,7 @@ struct DashboardView: View {
             followPendingOpen()
             syncSidebarFocus(for: tableNav?.focusArea)
             if keyMonitor == nil {
-                keyMonitor = DashboardKeyMonitor.install { event in
+                keyMonitor = EditorKeyMonitor.install { event in
                     let window = event.window ?? NSApplication.shared.keyWindow
                     guard let window,
                           !(window is NSPanel),
@@ -420,7 +420,7 @@ struct DashboardView: View {
         }
         .onDisappear {
             if let keyMonitor {
-                DashboardKeyMonitor.remove(keyMonitor)
+                EditorKeyMonitor.remove(keyMonitor)
                 self.keyMonitor = nil
             }
         }
@@ -744,7 +744,7 @@ struct DashboardView: View {
         selectedApplicationID = jump.applicationID
     }
 
-    /// Shows the App of a pending shortcut jump (e.g. from the menu panel); the shortcut list scrolls to the row
+    /// Shows the App of a pending shortcut jump (e.g. from the Panel); the shortcut list scrolls to the row
     /// and completes the request once it is on screen.
     private func followPendingShortcutJump() {
         guard let jump = contentNavigation.pendingShortcutJump,
@@ -765,24 +765,24 @@ struct DashboardView: View {
                 Button("匯入快捷鍵…") {
                     openImportDialog(application)
                 }
-                .accessibilityIdentifier("dashboard.import-shortcuts")
+                .accessibilityIdentifier("editor.import-shortcuts")
                 Divider()
             }
             Button("新增快捷鍵工作表…") { requestSheet(.shortcuts, in: application) }
-                .accessibilityIdentifier("dashboard.add-shortcuts-sheet")
+                .accessibilityIdentifier("editor.add-shortcuts-sheet")
             Button("新增 Key-Value 工作表…") { requestSheet(.keyValue, in: application) }
-                .accessibilityIdentifier("dashboard.add-key-value-sheet")
+                .accessibilityIdentifier("editor.add-key-value-sheet")
             Divider()
             Button("編輯 App…") {
                 appEditorRequest = .edit(application)
             }
-            .accessibilityIdentifier("dashboard.edit-app")
+            .accessibilityIdentifier("editor.edit-app")
         } label: {
             Image(systemName: "ellipsis.circle")
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .accessibilityIdentifier("dashboard.add-sheet")
+        .accessibilityIdentifier("editor.add-sheet")
     }
 
     private func openImportDialog(_ application: ShortcutApplication) {
@@ -824,13 +824,13 @@ struct DashboardView: View {
                 .foregroundStyle(.secondary)
             HStack {
                 Button("新增快捷鍵工作表") { requestSheet(.shortcuts, in: application) }
-                    .accessibilityIdentifier("dashboard.empty-create-shortcuts-sheet")
+                    .accessibilityIdentifier("editor.empty-create-shortcuts-sheet")
                 Button("新增 Key-Value 工作表") { requestSheet(.keyValue, in: application) }
-                    .accessibilityIdentifier("dashboard.empty-create-key-value-sheet")
+                    .accessibilityIdentifier("editor.empty-create-key-value-sheet")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .accessibilityIdentifier("dashboard.empty-sheets")
+        .accessibilityIdentifier("editor.empty-sheets")
     }
 
     private func contentTabs(for application: ShortcutApplication) -> some View {
@@ -850,7 +850,7 @@ struct DashboardView: View {
                         systemImage: sheet.kind == .shortcuts ? "keyboard" : "list.bullet.rectangle",
                         isSelected: sheet.id == selectedID,
                         isKeyboardFocused: isTabBarFocused && sheet.id == selectedID,
-                        identifier: "dashboard.sheet-tab.\(sheet.kind == .shortcuts ? "shortcuts" : "key-value").\(sheet.id)"
+                        identifier: "editor.sheet-tab.\(sheet.kind == .shortcuts ? "shortcuts" : "key-value").\(sheet.id)"
                     ) {
                         editSession.requestLeave {
                             NSApp.keyWindow?.makeFirstResponder(nil)
@@ -872,16 +872,16 @@ struct DashboardView: View {
                                     systemImage: sheet.kind == .shortcuts ? "keyboard" : "list.bullet.rectangle"
                                 )
                             }
-                            .accessibilityIdentifier("dashboard.overflow-sheet.\(sheet.id)")
+                            .accessibilityIdentifier("editor.overflow-sheet.\(sheet.id)")
                         }
                     }
                     .menuStyle(.borderlessButton)
                     .fixedSize()
-                    .accessibilityIdentifier("dashboard.tab-overflow-menu")
+                    .accessibilityIdentifier("editor.tab-overflow-menu")
                     .background(
                         ViewAnchor {
                             $0.setAccessibilityElement(false)
-                            $0.setAccessibilityIdentifier("dashboard.tab-overflow-menu")
+                            $0.setAccessibilityIdentifier("editor.tab-overflow-menu")
                         }
                         .accessibilityHidden(true)
                     )
@@ -1085,7 +1085,7 @@ private struct ApplicationRowView: View {
             }
             .buttonStyle(.plain)
             .help(application.isPinned ? "取消釘選" : "釘選此 App")
-            .accessibilityIdentifier("dashboard.app-pin-button.\(application.id)")
+            .accessibilityIdentifier("editor.app-pin-button.\(application.id)")
         }
         .contentShape(Rectangle())
         .onHover { isHovering = $0 }
@@ -1146,11 +1146,11 @@ private struct SheetTabButton: View {
                             .stroke(Color.clear, lineWidth: 0)
                             .accessibilityElement()
                             .accessibilityLabel(title)
-                            .accessibilityIdentifier("dashboard.tab-focused")
+                            .accessibilityIdentifier("editor.tab-focused")
                             .background(
                                 ViewAnchor {
                                     $0.setAccessibilityElement(false)
-                                    $0.setAccessibilityIdentifier("dashboard.tab-focused")
+                                    $0.setAccessibilityIdentifier("editor.tab-focused")
                                 }
                                 .accessibilityHidden(true)
                             )

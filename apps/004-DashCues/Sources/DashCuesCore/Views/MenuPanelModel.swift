@@ -2,7 +2,7 @@ import Combine
 import AppKit
 import Foundation
 
-/// Drives the status-bar menu panel: owns the pure `PanelFilterState` plus list/tab highlighting,
+/// Drives the status-bar Panel: owns the pure `PanelFilterState` plus list/tab highlighting,
 /// and is the single keyboard router for the panel. Browsing state (highlighted App, browsed tab)
 /// is panel-local and never written to `SharedContentNavigation`.
 @MainActor
@@ -37,10 +37,10 @@ final class MenuPanelModel: ObservableObject {
 
     let store: ShortcutStore
     let onClose: () -> Void
-    let onOpenDashboard: () -> Void
-    /// `/window`: open the main window at an App (and Sheet) — never carries keywords.
+    let onOpenEditor: () -> Void
+    /// `/window`: open the Editor at an App (and Sheet) — never carries keywords.
     let onOpenWindow: (String?, String?) -> Void
-    /// ⌘Enter / jump button on a search result: show that entry in the main window.
+    /// ⌘Enter / jump button on a search result: show that entry in the Editor.
     let onJumpToEntry: (PanelResultItem) -> Void
     /// `/pin` and ⌘P: pin the current chips as a floating window.
     let onPin: (PinnedFilter) -> Void
@@ -48,7 +48,7 @@ final class MenuPanelModel: ObservableObject {
     init(
         store: ShortcutStore,
         settings: PanelSettingsStore? = nil,
-        onOpenDashboard: @escaping () -> Void = {},
+        onOpenEditor: @escaping () -> Void = {},
         onOpenWindow: @escaping (String?, String?) -> Void = { _, _ in },
         onPin: @escaping (PinnedFilter) -> Void = { _ in },
         onJumpToEntry: @escaping (PanelResultItem) -> Void = { _ in },
@@ -62,7 +62,7 @@ final class MenuPanelModel: ObservableObject {
         self.settings = settings
         let overlay = PanelOverlayController(settings: settings)
         self.overlay = overlay
-        self.onOpenDashboard = onOpenDashboard
+        self.onOpenEditor = onOpenEditor
         self.onOpenWindow = onOpenWindow
         self.onPin = onPin
         self.onJumpToEntry = onJumpToEntry
@@ -246,7 +246,7 @@ final class MenuPanelModel: ObservableObject {
         resultCursor.click(itemID: itemID, field: field, alreadySelected: alreadySelected, in: searchResults.items)
     }
 
-    /// ⌘Enter: opens the main window at the focused search result's App, Sheet and entry, then closes the panel.
+    /// ⌘Enter: opens the Editor at the focused search result's App, Sheet and entry, then closes the panel.
     @discardableResult
     func jumpToFocusedResult() -> Bool {
         guard isSearching, filter.focus == .list, !overlay.isOpen,

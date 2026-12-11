@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Hierarchical App → Sheet → item results for the menu panel's keyword chips, drawn as nested boxes:
+/// Hierarchical App → Sheet → item results for the Panel's keyword chips, drawn as nested boxes:
 /// App box (header strip) > Sheet box (kind icon, name, kind tag) > Key | Value rows with hairlines.
 struct PanelSearchResultsList: View {
     let results: PanelSearchResults
@@ -144,8 +144,8 @@ struct PanelSearchResultsList: View {
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(Color(hex: palette.subtext))
-                        .help("在主視窗中顯示 (⌘Enter)")
-                        .accessibilityLabel("在主視窗中顯示")
+                        .help("在編輯器中顯示 (⌘Enter)")
+                        .accessibilityLabel("在編輯器中顯示")
                         .accessibilityIdentifier("panel.result-jump.\(item.itemID)")
                     }
                 }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// Shared match helpers used by both the main-window search results and the menu panel.
+/// Shared match helpers used by both the Editor search results and the Panel.
 enum SearchHighlight {
     /// Trimmed, non-empty terms.
     static func normalized(_ terms: [String]) -> [String] {
