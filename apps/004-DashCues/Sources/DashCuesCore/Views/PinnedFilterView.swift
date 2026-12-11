@@ -67,7 +67,8 @@ private struct PinnedFilterContent: View {
                     display: model.settings.settings,
                     content: model.content,
                     isFocused: true,
-                    onClick: { index, field in model.clickContentCell(index: index, field: field) }
+                    onClick: { index, field in model.clickContentCell(index: index, field: field) },
+                    onColumnWidthsChange: { widths in model.settings.update { $0.setColumnWidths(widths, for: sheet.id) } }
                 )
                 .id(sheet.id)
             }

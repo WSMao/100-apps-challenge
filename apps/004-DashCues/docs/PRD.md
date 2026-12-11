@@ -113,6 +113,13 @@ DashCues 是常駐在 macOS 選單列的參考內容助手：把每個 App 的�
 3. [x] As a 使用者, I want App 有 Logo 時標題顯示 Logo、沒有時才顯示綠色 `APP` 標籤；Sheet 標題顯示類型圖示與標籤（快捷鍵／Key-Value）, so that 快速辨識來源與類型。
 4. [ ] As a 使用者, I want 快捷鍵的每個按鍵畫成鍵帽、Key-Value 的值維持等寬字, so that 內容易讀。（僅以截圖目視確認，無自動化測試）
 
+#### 欄寬與欄標題（Spec #232）
+1. [x] As a 使用者, I want 拖曳 Key｜Value 與 Value｜標籤欄線調整欄寬，並有上下限（Key 15–60%、標籤 8–30%、Value 至少 20%）, so that 依內容長短調整版面。
+2. [x] As a 使用者, I want 每個 Sheet 各自記住欄寬、關閉面板後仍保留，且不寫回 Sheet、不影響編輯器欄寬、舊的面板設定仍可讀取, so that 不同 Sheet 互不影響。
+3. [x] As a 使用者, I want 雙擊欄線把該 Sheet 的欄寬恢復預設（Key 34%、標籤 14%）, so that 調亂了能一步還原。
+4. [x] As a 使用者, I want KEY｜VALUE｜標籤欄標題列固定在內容上方（只看 Key 時只顯示 KEY、標籤欄未開時不顯示標籤），釘選視窗的單一 Key-Value Sheet 也一樣, so that 捲動時仍知道每欄是什麼。
+5. [ ] As a 使用者, I want 欄線平常低調、滑鼠移上或拖曳時以強調色高亮並顯示百分比、拖曳手感順暢、標題列捲動時固定, so that 調整時有明確回饋。（僅以截圖目視確認，滑鼠拖曳與 hover 無自動化測試）
+
 #### 釘選視窗
 1. [x] As a 使用者, I want `/pin` 或 ⌘P 把目前的篩選釘成浮動視窗，Key-Value 與快捷鍵都適用, so that 常用內容常駐畫面。
 2. [x] As a 使用者, I want 釘選視窗記住篩選條件、資料變動時即時重新篩選、標題顯示篩選、內容唯讀可 ⌘C, so that 內容永遠是最新的。

@@ -15,6 +15,15 @@ final class PanelContentNavigation: ObservableObject {
     private(set) var itemCount = 0
     private var sheetID: String?
 
+    /// What the Key-Value column header currently shows (nil = no header); reported by the content view, read by tests.
+    private(set) var columnHeaderLabels: [String]?
+    private(set) var columnHandleLines: [PanelColumnLine] = []
+
+    func reportColumnHeader(labels: [String]?, lines: [PanelColumnLine]) {
+        columnHeaderLabels = labels
+        columnHandleLines = lines
+    }
+
     private var grid: PanelGrid { PanelGrid(itemCount: itemCount, columns: layout.columns) }
 
     /// Called by the content views whenever the Sheet, its item count or the layout changes.
