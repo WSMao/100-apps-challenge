@@ -1,6 +1,57 @@
 import CoreKit
+import ObjectiveC.runtime
 import SwiftUI
 import UIKit
+
+@MainActor
+private final class IOSPreviousAppReturner: PreviousAppReturning {
+    @discardableResult
+    func returnToPreviousApp() -> Bool {
+        #if DEBUG
+        var candidates: [AnyObject] = [UIApplication.shared]
+        let scenes = UIApplication.shared.connectedScenes
+            .compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive || $0.activationState == .foregroundInactive }
+        candidates.append(contentsOf: scenes)
+
+        for candidate in candidates {
+            if triggerSystemNavigationAction(on: candidate) {
+                return true
+            }
+        }
+        return false
+        #else
+        return false
+        #endif
+    }
+
+    #if DEBUG
+    private func triggerSystemNavigationAction(on holder: AnyObject) -> Bool {
+        guard let ivar = class_getInstanceVariable(type(of: holder), "_systemNavigationAction"),
+              let encodingPtr = ivar_getTypeEncoding(ivar),
+              String(cString: encodingPtr).hasPrefix("@"),
+              let action = object_getIvar(holder, ivar) as? NSObject
+        else {
+            return false
+        }
+
+        let destinationsSelector = NSSelectorFromString("destinations")
+        let sendResponseSelector = NSSelectorFromString("sendResponseForDestination:")
+        guard action.responds(to: destinationsSelector),
+              action.responds(to: sendResponseSelector),
+              let destinations = action.perform(destinationsSelector)?.takeUnretainedValue() as? [NSNumber],
+              let firstDestination = destinations.first?.uintValue,
+              let method = class_getMethodImplementation(type(of: action), sendResponseSelector)
+        else {
+            return false
+        }
+
+        typealias SendResponseFunc = @convention(c) (AnyObject, Selector, UInt) -> ObjCBool
+        let sendResponse = unsafeBitCast(method, to: SendResponseFunc.self)
+        return sendResponse(action, sendResponseSelector, firstDestination).boolValue
+    }
+    #endif
+}
 
 @MainActor
 private final class IOSBackgroundTaskExecutor: BackgroundTaskExecuting {
@@ -56,6 +107,7 @@ private enum VritingiOSBootstrap {
                 handoffCoordinator: handoffCoordinator,
                 backgroundStandby: audioCapture,
                 backgroundTaskExecutor: IOSBackgroundTaskExecutor(),
+                previousAppReturner: IOSPreviousAppReturner(),
                 isAPIKeyConfigured: runtime.gemini.isConfigured,
                 autoDismissNanoseconds: 1_800_000_000
             )
@@ -103,6 +155,9 @@ struct VritingiOSApp: App {
                     Task {
                         _ = await model.handleIncomingURL(url)
                     }
+                }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) { _ in
+                    model.disableBackgroundMicStandby()
                 }
                 .onChange(of: scenePhase) { _, newPhase in
                     switch newPhase {

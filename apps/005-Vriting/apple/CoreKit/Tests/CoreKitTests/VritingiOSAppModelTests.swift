@@ -574,4 +574,81 @@ struct VritingiOSAppModelTests {
         #expect(model.isBackgroundMicReady == false)
         #expect(store.hostHeartbeatAt == nil)
     }
+
+    @Test("Opening vriting://dictate starts standby + recording, invokes auto-returner, and toggles manual return banner")
+    func deepLinkInvokesAutoReturnerAndTogglesManualBanner() async throws {
+        @MainActor
+        final class MockStandby: BackgroundAudioStandbyControlling {
+            var isBackgroundStandbyActive = false
+            var onBackgroundStandbyChanged: (@MainActor (Bool) -> Void)?
+            func enableBackgroundStandby() throws { isBackgroundStandbyActive = true }
+            func disableBackgroundStandby() { isBackgroundStandbyActive = false }
+        }
+
+        @MainActor
+        final class MockReturner: PreviousAppReturning {
+            var shouldSucceed: Bool
+            private(set) var callCount = 0
+
+            init(shouldSucceed: Bool) {
+                self.shouldSucceed = shouldSucceed
+            }
+
+            func returnToPreviousApp() -> Bool {
+                callCount += 1
+                return shouldSucceed
+            }
+        }
+
+        let audioStore = MockIOSAudioFileStore()
+        let repository = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let permissions = MockIOSPermissionsChecker()
+        permissions.status.microphone = .granted
+
+        let succeedingReturner = MockReturner(shouldSucceed: true)
+        let modelAuto = try VritingiOSAppModel(
+            audioCapture: MockIOSAudioCapture(),
+            generator: MockIOSGenerator(),
+            repository: repository,
+            audioFileStore: audioStore,
+            clipboard: MockIOSClipboard(),
+            audioPlayer: MockIOSAudioPlayer(),
+            permissionsChecker: permissions,
+            backgroundStandby: MockStandby(),
+            previousAppReturner: succeedingReturner,
+            autoReturnDelayNanoseconds: 0,
+            isAPIKeyConfigured: true,
+            autoDismissNanoseconds: 0
+        )
+
+        #expect(await modelAuto.handleIncomingURL(VritingDeepLink.dictateURL()) == true)
+        #expect(succeedingReturner.callCount == 1)
+        #expect(modelAuto.isBackgroundMicReady == true)
+        #expect(modelAuto.sessionState.isRecording == true)
+        #expect(modelAuto.showsManualReturnBanner == false)
+        await modelAuto.cancelDictation()
+
+        let fallingBackReturner = MockReturner(shouldSucceed: false)
+        let modelManual = try VritingiOSAppModel(
+            audioCapture: MockIOSAudioCapture(),
+            generator: MockIOSGenerator(),
+            repository: try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore),
+            audioFileStore: audioStore,
+            clipboard: MockIOSClipboard(),
+            audioPlayer: MockIOSAudioPlayer(),
+            permissionsChecker: permissions,
+            backgroundStandby: MockStandby(),
+            previousAppReturner: fallingBackReturner,
+            autoReturnDelayNanoseconds: 0,
+            isAPIKeyConfigured: true,
+            autoDismissNanoseconds: 0
+        )
+
+        #expect(await modelManual.handleIncomingURL(VritingDeepLink.dictateURL()) == true)
+        #expect(fallingBackReturner.callCount == 1)
+        #expect(modelManual.isBackgroundMicReady == true)
+        #expect(modelManual.sessionState.isRecording == true)
+        #expect(modelManual.showsManualReturnBanner == true)
+        await modelManual.cancelDictation()
+    }
 }

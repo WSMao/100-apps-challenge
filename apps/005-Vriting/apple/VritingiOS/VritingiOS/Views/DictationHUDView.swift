@@ -88,6 +88,20 @@ struct DictationHUDView: View {
             switch model.sessionState {
             case .recording:
                 VStack(spacing: 16) {
+                    if model.showsManualReturnBanner || (model.isExtensionTriggeredSession && model.isBackgroundMicReady) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.uturn.backward.circle.fill")
+                                .foregroundStyle(Color.accentColor)
+                            Text("Background mic is live — tap the top-left Back button to return to your app, then tap Stop on Vriting Keyboard.")
+                                .font(.caption)
+                                .foregroundStyle(.primary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+                    }
+
                     Label("Listening...", systemImage: "waveform")
                         .font(.headline)
                         .foregroundStyle(.red)

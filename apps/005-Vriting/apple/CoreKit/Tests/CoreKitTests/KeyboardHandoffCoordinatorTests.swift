@@ -375,4 +375,121 @@ struct KeyboardHandoffCoordinatorTests {
         #expect(opener.openedURLs.count == 1)
         #expect(VritingDeepLink.parse(opener.openedURLs[0]) == .dictate(presetID: customPromptID, source: "keyboard"))
     }
+
+    @Test("Command ACK watchdog falls back to opening Host App when background Host App was killed")
+    func commandAckWatchdogFallsBackWhenHostKilled() async throws {
+        let suiteName = "com.wsmao.vriting.kb.watchdog.dead.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UserDefaultsAppGroupHandoffStore(userDefaults: defaults)
+        let opener = MockURLOpener()
+        let incoming = MockKeyboardNotifier()
+        let outgoing = MockKeyboardNotifier()
+        let now = Date()
+        let customPromptID = UUID()
+
+        // Host App died recently so its 35s heartbeat is still fresh in App Group
+        store.recordHostHeartbeat(now)
+        try store.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .idle,
+                activePromptID: customPromptID,
+                activePromptName: "Email",
+                availablePrompts: [HandoffPromptSummary(id: customPromptID, name: "Email")],
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now
+            )
+        )
+
+        let coordinator = KeyboardHandoffCoordinator(
+            handoffStore: store,
+            urlOpener: opener,
+            notifier: incoming,
+            outgoingNotifier: outgoing,
+            heartbeatFreshnessSeconds: 35,
+            commandAckTimeoutNanoseconds: 40_000_000,
+            nowProvider: { now },
+            hasFullAccessProvider: { true }
+        )
+
+        // Tap sends remote start without immediate URL open
+        #expect(coordinator.triggerDictation() == true)
+        #expect(opener.openedURLs.isEmpty)
+
+        // Wait deterministically for ACK watchdog to fire when Host App does not respond
+        for _ in 0..<100 where opener.openedURLs.isEmpty {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+
+        // Watchdog clears stale heartbeat/command and immediately launches vriting://dictate
+        #expect(opener.openedURLs.count == 1)
+        let openedURL = try #require(opener.openedURLs.first)
+        #expect(VritingDeepLink.parse(openedURL) == .dictate(presetID: customPromptID, source: "keyboard"))
+        #expect(store.hostHeartbeatAt == nil)
+        #expect(store.consumeKeyboardCommand() == nil)
+        #expect(coordinator.isBackgroundMicReady == false)
+    }
+
+    @Test("Command ACK watchdog cancels cleanly when live Host App acknowledges recording and recovers dead stop")
+    func commandAckWatchdogCancelsOnLiveAckAndRecoversDeadStop() async throws {
+        let suiteName = "com.wsmao.vriting.kb.watchdog.live.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = UserDefaultsAppGroupHandoffStore(userDefaults: defaults)
+        let opener = MockURLOpener()
+        let incoming = MockKeyboardNotifier()
+        let outgoing = MockKeyboardNotifier()
+        let now = Date()
+
+        store.recordHostHeartbeat(now)
+        try store.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .idle,
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now
+            )
+        )
+
+        let coordinator = KeyboardHandoffCoordinator(
+            handoffStore: store,
+            urlOpener: opener,
+            notifier: incoming,
+            outgoingNotifier: outgoing,
+            heartbeatFreshnessSeconds: 35,
+            commandAckTimeoutNanoseconds: 60_000_000,
+            nowProvider: { now },
+            hasFullAccessProvider: { true }
+        )
+        coordinator.startObserving(documentProxyProvider: { nil })
+
+        // 1. Live Host App responds with .recording before timeout
+        #expect(coordinator.triggerDictation() == true)
+        try store.saveSnapshot(
+            HandoffSnapshot(
+                sessionStatus: .recording,
+                isBackgroundMicReady: true,
+                hostHeartbeatAt: now,
+                updatedAt: now.addingTimeInterval(0.01)
+            )
+        )
+        incoming.fire()
+
+        try await Task.sleep(nanoseconds: 140_000_000)
+        #expect(opener.openedURLs.isEmpty)
+        #expect(coordinator.isBackgroundMicReady == true)
+
+        // 2. Host App dies before user taps Stop -> watchdog resets stuck .recording state to idle
+        #expect(coordinator.triggerDictation() == true)
+        for _ in 0..<100 where coordinator.snapshot.sessionStatus == .recording {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        #expect(opener.openedURLs.isEmpty)
+        #expect(coordinator.snapshot.sessionStatus == .idle)
+        #expect(coordinator.isBackgroundMicReady == false)
+        #expect(store.hostHeartbeatAt == nil)
+    }
 }

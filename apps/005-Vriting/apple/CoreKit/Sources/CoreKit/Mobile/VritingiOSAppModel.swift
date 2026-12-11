@@ -19,6 +19,7 @@ public final class VritingiOSAppModel: ObservableObject {
     @Published public private(set) var isExtensionTriggeredSession: Bool = false
     @Published public private(set) var returnToAppOutput: String?
     @Published public private(set) var isBackgroundMicReady: Bool = false
+    @Published public private(set) var showsManualReturnBanner: Bool = false
     @Published public var lastErrorMessage: String?
 
     public let isAPIKeyConfigured: Bool
@@ -33,8 +34,10 @@ public final class VritingiOSAppModel: ObservableObject {
     private let handoffCoordinator: HostHandoffCoordinator?
     private let backgroundStandby: BackgroundAudioStandbyControlling?
     private let backgroundTaskExecutor: BackgroundTaskExecuting
+    private let previousAppReturner: PreviousAppReturning
     private let heartbeatIntervalNanoseconds: UInt64
     private let standbyIdleTimeoutNanoseconds: UInt64
+    private let autoReturnDelayNanoseconds: UInt64
     private var copiedBadgeTask: Task<Void, Never>?
     private var heartbeatTask: Task<Void, Never>?
     private var standbyIdleTask: Task<Void, Never>?
@@ -53,8 +56,10 @@ public final class VritingiOSAppModel: ObservableObject {
         handoffCoordinator: HostHandoffCoordinator? = nil,
         backgroundStandby: BackgroundAudioStandbyControlling? = nil,
         backgroundTaskExecutor: BackgroundTaskExecuting? = nil,
+        previousAppReturner: PreviousAppReturning? = nil,
         heartbeatIntervalNanoseconds: UInt64 = 10_000_000_000,
         standbyIdleTimeoutNanoseconds: UInt64 = 600_000_000_000,
+        autoReturnDelayNanoseconds: UInt64 = 150_000_000,
         isAPIKeyConfigured: Bool,
         autoDismissNanoseconds: UInt64 = 1_600_000_000
     ) throws {
@@ -66,8 +71,10 @@ public final class VritingiOSAppModel: ObservableObject {
         let resolvedStandby = backgroundStandby ?? (audioCapture as? BackgroundAudioStandbyControlling)
         self.backgroundStandby = resolvedStandby
         self.backgroundTaskExecutor = backgroundTaskExecutor ?? NoOpBackgroundTaskExecutor()
+        self.previousAppReturner = previousAppReturner ?? NoOpPreviousAppReturner()
         self.heartbeatIntervalNanoseconds = heartbeatIntervalNanoseconds
         self.standbyIdleTimeoutNanoseconds = standbyIdleTimeoutNanoseconds
+        self.autoReturnDelayNanoseconds = autoReturnDelayNanoseconds
         self.isAPIKeyConfigured = isAPIKeyConfigured
 
         var mirrorPreferenceProvider: () -> Bool = { true }
@@ -200,6 +207,7 @@ public final class VritingiOSAppModel: ObservableObject {
 
         isExtensionTriggeredSession = fromKeyboardExtension
         returnToAppOutput = nil
+        showsManualReturnBanner = false
         isHUDPresented = true
 
         refreshPermissions()
@@ -232,6 +240,7 @@ public final class VritingiOSAppModel: ObservableObject {
         await coordinator.cancelDictationSession()
         isExtensionTriggeredSession = false
         returnToAppOutput = nil
+        showsManualReturnBanner = false
         isHUDPresented = false
     }
 
@@ -248,6 +257,7 @@ public final class VritingiOSAppModel: ObservableObject {
         if !sessionState.isProcessing {
             isExtensionTriggeredSession = false
             returnToAppOutput = nil
+            showsManualReturnBanner = false
             isHUDPresented = false
             if case .failed = sessionState {
                 Task { await coordinator.cancelDictationSession() }
@@ -414,6 +424,15 @@ public final class VritingiOSAppModel: ObservableObject {
         }
 
         await startDictation(presetID: resolvedPresetID, fromKeyboardExtension: true)
+        if sessionState.isRecording {
+            if autoReturnDelayNanoseconds > 0 {
+                try? await Task.sleep(nanoseconds: autoReturnDelayNanoseconds)
+            }
+            if sessionState.isRecording {
+                let returned = previousAppReturner.returnToPreviousApp()
+                showsManualReturnBanner = !returned
+            }
+        }
         return true
     }
 

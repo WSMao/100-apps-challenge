@@ -32,6 +32,7 @@
 3. **透過 `VritingKeyboard` 在任意 App 輸入（Stay-in-App 模式）**：
    - 於任意輸入框切換至 Vriting 鍵盤，可直接在鍵盤頂部切換 Active Prompt 或點選最近 History Entry 立即插入。
    - 由於 iOS 禁止 Keyboard Extension 直接開啟麥克風，首次點擊鍵盤按鈕（空心麥克風圖示）會透過 `vriting://` Deep-Link 開啟一次 Host App 啟動背景音訊待命（`UIBackgroundModes: audio`），或在 Host App `Dictate` 分頁預先點選 **Activate Stay-in-App Keyboard Mic**。
+   - **自動喚醒與返回導引**：若先前已在多工手動滑掉關閉 Vriting，再次點擊鍵盤後超過 0.7 秒無背景回應會自動清除過期心跳並立即喚醒 Vriting；於 `#if DEBUG` 本機版啟動待命後會嘗試自動跳回原 App，若因新版 iOS 限制無法自動跳回則顯示提示引導點擊系統左上角返回鍵回到原 App（詳見 `docs/adr/0002-ios-keyboard-background-standby-and-auto-return.md`）。
    - 待命啟動後回到原本的 App，鍵盤圖示即會變成實心麥克風（`Stay in App`）：之後只需點一次開始錄音、再點一次停止並整理，不需離開當前 App 就會自動透過 `textDocumentProxy` 插入並寫入剪貼簿。
 
 ---
