@@ -41,8 +41,8 @@ The large, search-first panel opened from the status-bar icon or the global hotk
 _Avoid_: Dashboard (it suggests a read-only status view, and once meant the Editor), menu panel, popover (the retired fixed-size predecessor), dropdown
 
 **Editor (編輯器)**:
-The window opened by `/window` or by double-clicking the status-bar icon, where Apps, Sheets and Items are created, edited, sorted and backed up. In code `DashboardView` (the name predates this vocabulary and is a candidate to rename `EditorView`).
-_Avoid_: Main window, Dashboard (retired; it once named this window in code)
+The window opened by `/window` or by double-clicking the status-bar icon, where Apps, Sheets and Items are created, edited, sorted and backed up. In code `EditorView`.
+_Avoid_: Main window, Dashboard (retired; it once named this window, and its code, before `EditorView`)
 
 **面板設定 (panel settings)**:
 The Panel's own display preferences (sort, view, theme), shared by its content and by pinned windows and never written back to a Sheet. In code `PanelSettings`.

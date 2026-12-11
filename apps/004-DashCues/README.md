@@ -67,10 +67,10 @@
 
 ```text
 Layer 5: App Entry & Window Flow
-  - AppDelegate, Status Bar, Dashboard Window
+  - AppDelegate, Status Bar, Editor Window
     ▲
 Layer 4: UI Views
-  - MenuPanelView, DashboardView, ShortcutListView
+  - MenuPanelView (Panel), EditorView (Editor), ShortcutListView
     ▲
 Layer 3: UI Models & Interaction
   - ShortcutListModel, search/filter/sort interactions
