@@ -3,6 +3,7 @@ import SwiftUI
 /// The command list shown below the search field in command mode.
 struct SlashCommandListView: View {
     @ObservedObject var model: MenuPanelModel
+    @Environment(\.panelTheme) private var theme
 
     var body: some View {
         let commands = model.commandMatches
@@ -14,23 +15,27 @@ struct SlashCommandListView: View {
                     } label: {
                         HStack(spacing: 10) {
                             Image(systemName: command.symbolName).frame(width: 22)
+                                .foregroundStyle(Color(hex: theme.palette.blue))
                             Text("/\(command.name)").font(.body.monospaced().weight(.medium))
-                            Text(command.title).foregroundStyle(.secondary)
+                                .foregroundStyle(Color(hex: theme.palette.accent))
+                            Text(command.title).foregroundStyle(Color(hex: theme.palette.subtext))
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 8)
                         .background(
-                            index == model.commandHighlight ? Color.accentColor.opacity(0.18) : .clear,
+                            index == model.commandHighlight ? Color(hex: theme.palette.appHeader) : .clear,
                             in: RoundedRectangle(cornerRadius: 6)
                         )
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                            index == model.commandHighlight ? Color(hex: theme.palette.appBorder) : .clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("panel.command.\(command.name)")
                 }
                 if commands.isEmpty {
-                    Text("沒有符合的指令").foregroundStyle(.secondary).padding(12)
+                    Text("沒有符合的指令").foregroundStyle(Color(hex: theme.palette.subtext)).padding(12)
                 }
             }
             .padding(12)
@@ -42,6 +47,7 @@ struct SlashCommandListView: View {
 /// `/apps`: the Apps in a larger, multi-column grid for fast picking.
 struct AppsPickerView: View {
     @ObservedObject var model: MenuPanelModel
+    @Environment(\.panelTheme) private var theme
     private let minimumCellWidth: CGFloat = 190
     private let spacing: CGFloat = 8
 
@@ -53,7 +59,7 @@ struct AppsPickerView: View {
                 ScrollView {
                     if apps.isEmpty {
                         Text(model.filter.appID != nil ? "已選擇 App,沒有可選項" : "沒有符合的 App")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(hex: theme.palette.subtext))
                             .padding(16)
                             .accessibilityIdentifier("panel.apps-picker.empty")
                     } else {
@@ -84,15 +90,17 @@ struct AppsPickerView: View {
         } label: {
             HStack(spacing: 10) {
                 ApplicationIconView(application: app, size: 28)
-                Text(app.name).font(.body).lineLimit(1)
+                Text(app.name).font(.body).lineLimit(1).foregroundStyle(Color(hex: theme.palette.text))
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 10)
             .background(
-                model.pickerHighlightID == app.id ? Color.accentColor.opacity(0.18) : Color(nsColor: .controlBackgroundColor),
+                Color(hex: model.pickerHighlightID == app.id ? theme.palette.appHeader : theme.palette.inner),
                 in: RoundedRectangle(cornerRadius: 8)
             )
+            .overlay(RoundedRectangle(cornerRadius: 8).stroke(
+                Color(hex: model.pickerHighlightID == app.id ? theme.palette.appBorder : theme.palette.border), lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

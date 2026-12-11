@@ -2,13 +2,13 @@ import Foundation
 
 /// Commands of the menu panel's command mode (typing `/` into an empty search box).
 enum SlashCommand: String, CaseIterable, Equatable {
-    case window, apps, sort, view, pin
+    case window, apps, sort, view, pin, settings
 
     var name: String { rawValue }
 
     var isAvailable: Bool {
         switch self {
-        case .window, .apps, .sort, .view, .pin: return true
+        case .window, .apps, .sort, .view, .pin, .settings: return true
         }
     }
 
@@ -19,6 +19,7 @@ enum SlashCommand: String, CaseIterable, Equatable {
         case .sort: return "排序"
         case .view: return "檢視"
         case .pin: return "釘選"
+        case .settings: return "設定"
         }
     }
 
@@ -29,6 +30,7 @@ enum SlashCommand: String, CaseIterable, Equatable {
         case .sort: return "arrow.up.arrow.down"
         case .view: return "rectangle.grid.1x2"
         case .pin: return "pin"
+        case .settings: return "gearshape"
         }
     }
 }

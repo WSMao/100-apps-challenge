@@ -71,8 +71,9 @@ final class MenuPanel: NSPanel {
             styleMask: [.borderless], backing: .buffered, defer: false
         )
         panel.isReleasedWhenClosed = false
-        panel.isOpaque = true
-        panel.backgroundColor = .windowBackgroundColor
+        // Transparent window: the themed root view draws the rounded, bordered panel itself.
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
         panel.hasShadow = true
         panel.hidesOnDeactivate = false
         panel.isMovable = false

@@ -91,7 +91,7 @@ final class MenuPanelSettingsOverlayTests: XCTestCase {
         let f = try makeFixture(); defer { f.teardown() }
         send(f, keyCode: 44, characters: "/")
         XCTAssertTrue(HostedWindow.waitUntil { f.model.isCommandMode })
-        XCTAssertEqual(f.model.commandMatches, [.window, .apps, .sort, .view, .pin])
+        XCTAssertEqual(f.model.commandMatches, [.window, .apps, .sort, .view, .pin, .settings])
         send(f, keyCode: esc)
         open(f, "sort")
         XCTAssertEqual(f.model.overlay.kind, .sort)

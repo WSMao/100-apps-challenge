@@ -10,6 +10,7 @@ struct PanelSheetContentView: View {
     /// The panel's own display settings (sort, tag column, text size); Sheet-stored sort is ignored.
     var display = PanelSettings()
     @ObservedObject var content: PanelContentNavigation
+    @Environment(\.panelTheme) private var theme
     /// Show the selection highlight (keyboard focus is in the content area).
     let isFocused: Bool
 
@@ -28,7 +29,7 @@ struct PanelSheetContentView: View {
                 ScrollView {
                     Group {
                         if items.isEmpty {
-                            Text("這個 Sheet 還沒有內容").foregroundStyle(.secondary).padding(12)
+                            Text("這個 Sheet 還沒有內容").foregroundStyle(Color(hex: theme.palette.subtext)).padding(12)
                         } else if sheet.kind == .shortcuts {
                             shortcutColumns(items, layout: layout)
                         } else {
@@ -65,7 +66,7 @@ struct PanelSheetContentView: View {
     private func isSelected(_ index: Int) -> Bool { isFocused && content.selectedIndex == index }
 
     private func background(_ selected: Bool) -> some View {
-        RoundedRectangle(cornerRadius: 6).fill(selected ? Color.accentColor.opacity(0.2) : .clear)
+        RoundedRectangle(cornerRadius: 6).fill(selected ? Color(hex: theme.palette.accent).opacity(0.14) : .clear)
     }
 
     // MARK: Shortcut Sheets
@@ -92,7 +93,7 @@ struct PanelSheetContentView: View {
 
     private func fieldBackground(_ index: Int, cellSelected: Bool, field: Int) -> some View {
         RoundedRectangle(cornerRadius: 4)
-            .fill(cellSelected && content.fieldIndex == field ? Color.accentColor.opacity(0.25) : .clear)
+            .fill(cellSelected && content.fieldIndex == field ? Color(hex: theme.palette.accent).opacity(0.25) : .clear)
     }
 
     private func shortcutCell(_ item: PanelContentItem, index: Int, selected: Bool) -> some View {
@@ -108,11 +109,7 @@ struct PanelSheetContentView: View {
                 if display.showTagColumn, !item.tags.isEmpty { tagChips(item.tags) }
                 HStack(spacing: 3) {
                     ForEach(Array(item.keys.enumerated()), id: \.offset) { _, key in
-                        Text(key)
-                            .font(.system(size: display.textSize.captionSize, weight: .medium, design: .rounded))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 3)
-                            .background(.quaternary, in: RoundedRectangle(cornerRadius: 5))
+                        Keycap(text: key, size: display.textSize.captionSize)
                     }
                 }
                 .padding(2)
@@ -123,13 +120,13 @@ struct PanelSheetContentView: View {
             if expanded {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("\(item.title)　\(item.keys.joined(separator: " "))").font(bodyFont.weight(.medium))
-                    if !item.notes.isEmpty { Text(item.notes).foregroundStyle(.secondary) }
+                    if !item.notes.isEmpty { Text(item.notes).foregroundStyle(Color(hex: theme.palette.subtext)) }
                     if !item.tags.isEmpty { tagChips(item.tags) }
                 }
                 .textSelection(.enabled)
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .background(Color(hex: theme.palette.sheetHeader), in: RoundedRectangle(cornerRadius: 6))
                 .accessibilityIdentifier("panel.shortcut-preview")
             }
         }
@@ -144,7 +141,7 @@ struct PanelSheetContentView: View {
     // MARK: Key-Value Sheets
 
     private func keyValueRows(_ items: [PanelContentItem], layout: PanelContentLayout) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                 let expanded = content.expandedIndex == index
                 let selected = isSelected(index)
@@ -157,7 +154,7 @@ struct PanelSheetContentView: View {
                                 .frame(width: 200, alignment: .leading)
                                 .contentShape(Rectangle())
                                 .onTapGesture { onClick?(index, 0) }
-                            Text(item.value).font(bodyFont).foregroundStyle(.secondary)
+                            Text(item.value).font(.system(size: display.textSize.bodySize - 1, design: .monospaced)).foregroundStyle(Color(hex: theme.palette.mono))
                                 .lineLimit(PanelTruncation.lineLimit(base: 2, focused: selected, expanded: expanded))
                                 .padding(.horizontal, 2)
                                 .background(fieldBackground(index, cellSelected: selected, field: 1))
@@ -177,7 +174,7 @@ struct PanelSheetContentView: View {
                             if display.showTagColumn { tagChips(item.tags) }
                         }
                         if expanded {
-                            Text(item.value).font(bodyFont).foregroundStyle(.secondary)
+                            Text(item.value).font(.system(size: display.textSize.bodySize - 1, design: .monospaced)).foregroundStyle(Color(hex: theme.palette.mono))
                                 .textSelection(.enabled)
                                 .padding(.horizontal, 2)
                                 .background(fieldBackground(index, cellSelected: selected, field: 1))
@@ -191,6 +188,9 @@ struct PanelSheetContentView: View {
                 .padding(.horizontal, 8)
                 .padding(.vertical, 5)
                 .background(background(selected))
+                .overlay(alignment: .top) {
+                    if index > 0 { Rectangle().fill(Color(hex: theme.palette.rowLine)).frame(height: 1) }
+                }
                 .contentShape(Rectangle())
                 .onTapGesture { onClick?(index, nil) }
                 .id(item.id)

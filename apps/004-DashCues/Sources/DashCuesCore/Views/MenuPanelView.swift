@@ -5,15 +5,24 @@ import SwiftUI
 struct MenuPanelView: View {
     @ObservedObject var store: ShortcutStore
     @ObservedObject var model: MenuPanelModel
+
+    var body: some View {
+        MenuPanelContent(store: store, model: model).panelThemed(model.settings)
+    }
+}
+
+private struct MenuPanelContent: View {
+    @ObservedObject var store: ShortcutStore
+    @ObservedObject var model: MenuPanelModel
+    @Environment(\.panelTheme) private var theme
     @FocusState private var searchFieldFocused: Bool
     @State private var errorMessage: String?
     @State private var successMessage: String?
 
     var body: some View {
-        VStack(spacing: 0) {
+        let p = theme.palette
+        return VStack(spacing: 0) {
             searchBar
-                .padding(12)
-            Divider()
             if let hint = model.pinHint {
                 Text(hint)
                     .font(.callout)
@@ -33,6 +42,7 @@ struct MenuPanelView: View {
                         results: model.searchResults, cursor: model.resultCursor,
                         listFocused: model.filter.focus == .list,
                         display: model.settings.settings,
+                        applicationLookup: { id in store.applications.first { $0.id == id } },
                         onClick: { id, field in model.clickResult(itemID: id, field: field) },
                         onJump: { model.jump(to: $0) }
                     )
@@ -45,7 +55,9 @@ struct MenuPanelView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay { PanelSettingsOverlayView(overlay: model.overlay, settingsStore: model.settings) }
         }
-        .background(Color(nsColor: .windowBackgroundColor))
+        .background(Color(hex: p.panel))
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Color(hex: p.border), lineWidth: 1))
         .accessibilityIdentifier("dashcues.menu-panel")
         .onChange(of: model.pinHint) { hint in
             guard let hint else { return }
@@ -84,15 +96,20 @@ struct MenuPanelView: View {
     // MARK: Search bar
 
     private var searchBar: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+        let p = theme.palette
+        return HStack(spacing: 10) {
+            Text("›")
+                .font(.system(size: 18, design: .monospaced))
+                .foregroundStyle(Color(hex: p.accent))
             ForEach(Array(model.filter.chips.enumerated()), id: \.offset) { _, chip in
                 Text(model.chipTitle(chip))
-                    .font(.callout.weight(.medium))
+                    .font(.system(size: 13, design: .monospaced))
                     .lineLimit(1)
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color.accentColor.opacity(0.18), in: Capsule())
+                    .foregroundStyle(Color(hex: p.accent))
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Color(hex: p.accentBackground), in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color(hex: p.accentBorder), lineWidth: 1))
                     .accessibilityIdentifier("panel.chip")
             }
             TextField(
@@ -100,17 +117,15 @@ struct MenuPanelView: View {
                 text: Binding(get: { model.filter.pendingText }, set: { model.setPendingText($0) })
             )
             .textFieldStyle(.plain)
-            .font(.title3)
+            .font(.system(size: 17, design: .monospaced))
+            .foregroundStyle(Color(hex: p.text))
             .focused($searchFieldFocused)
             .accessibilityIdentifier("panel.search-field")
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(searchFieldFocused ? Color.orange : Color(nsColor: .separatorColor), lineWidth: searchFieldFocused ? 2 : 1)
-        )
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
+        .background(Color(hex: p.bar))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color(hex: p.border)).frame(height: 1) }
         .onChange(of: searchFieldFocused) { focused in
             if focused { model.focusSearchField() }
         }
@@ -134,13 +149,13 @@ struct MenuPanelView: View {
                     }
                     let others = apps.filter { !$0.isPinned }
                     if !others.isEmpty {
-                        if !pinned.isEmpty { Divider().padding(.vertical, 4) }
+                        if !pinned.isEmpty { Rectangle().fill(Color(hex: theme.palette.border)).frame(height: 1).padding(.vertical, 4) }
                         sectionTitle("其他應用程式")
                         ForEach(others) { applicationRow($0).id($0.id) }
                     }
                     if apps.isEmpty {
                         Text("沒有符合的 App")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(hex: theme.palette.subtext))
                             .padding(12)
                     }
                 }
@@ -155,7 +170,7 @@ struct MenuPanelView: View {
     private func sectionTitle(_ title: String) -> some View {
         Text(title)
             .font(.caption.weight(.semibold))
-            .foregroundStyle(.secondary)
+            .foregroundStyle(Color(hex: theme.palette.subtext))
             .padding(.horizontal, 10)
             .padding(.top, 5)
             .padding(.bottom, 2)
@@ -168,15 +183,16 @@ struct MenuPanelView: View {
         } label: {
             HStack(spacing: 8) {
                 ApplicationIconView(application: application, size: 20)
-                Text(application.name).lineLimit(1)
+                Text(application.name).lineLimit(1).foregroundStyle(Color(hex: theme.palette.text))
                 Spacer(minLength: 0)
                 Text("\(application.shortcuts.count)")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(Color(hex: theme.palette.subtext))
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 7)
-            .background(highlighted ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .background(highlighted ? Color(hex: theme.palette.appHeader) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(highlighted ? Color(hex: theme.palette.appBorder) : .clear, lineWidth: 1))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -190,7 +206,7 @@ struct MenuPanelView: View {
             sheetTabs(for: application)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
-            Divider()
+            Rectangle().fill(Color(hex: theme.palette.border)).frame(height: 1)
             sheetContent(application)
         }
     }
@@ -208,18 +224,18 @@ struct MenuPanelView: View {
                     Button {
                         if model.filter.sheetID == nil { model.confirmSheet(sheet.id) }
                     } label: {
-                        Label(sheet.name, systemImage: sheet.kind == .shortcuts ? "keyboard" : "list.bullet.rectangle")
+                        Label(sheet.name, systemImage: sheet.kind.panelSymbolName)
                             .font(.callout.weight(isSelected ? .medium : .regular))
                             .lineLimit(1)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
+                            .foregroundStyle(Color(hex: isSelected ? theme.palette.text : theme.palette.subtext))
                             .background(
-                                isSelected
-                                    ? (tabsFocused ? Color.accentColor.opacity(0.25) : Color(nsColor: .unemphasizedSelectedContentBackgroundColor))
-                                    : .clear,
+                                isSelected ? Color(hex: tabsFocused ? theme.palette.accentBackground : theme.palette.sheetHeader) : .clear,
                                 in: RoundedRectangle(cornerRadius: 6)
                             )
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                                isSelected ? Color(hex: tabsFocused ? theme.palette.accentBorder : theme.palette.border) : .clear, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("panel.sheet-tab.\(sheet.id)")

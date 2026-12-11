@@ -38,6 +38,22 @@ struct PanelSettings: Codable, Equatable {
     var showTagColumn = false
     var highlightMatches = true
     var textSize = PanelTextSize.medium
+    var theme = PanelThemeSetting.system
+
+    init() {}
+
+    /// Tolerant decoding: settings stored by older versions lack newer fields, which keep their defaults.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        sortByTag = try c.decodeIfPresent(Bool.self, forKey: .sortByTag) ?? sortByTag
+        reversed = try c.decodeIfPresent(Bool.self, forKey: .reversed) ?? reversed
+        keyOnly = try c.decodeIfPresent(Bool.self, forKey: .keyOnly) ?? keyOnly
+        fixedColumns = try c.decodeIfPresent(Int.self, forKey: .fixedColumns) ?? fixedColumns
+        showTagColumn = try c.decodeIfPresent(Bool.self, forKey: .showTagColumn) ?? showTagColumn
+        highlightMatches = try c.decodeIfPresent(Bool.self, forKey: .highlightMatches) ?? highlightMatches
+        textSize = try c.decodeIfPresent(PanelTextSize.self, forKey: .textSize) ?? textSize
+        theme = try c.decodeIfPresent(PanelThemeSetting.self, forKey: .theme) ?? theme
+    }
 
     var viewSettings: PanelViewSettings {
         PanelViewSettings(keyOnly: keyOnly, fixedColumns: fixedColumns)

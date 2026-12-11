@@ -6,6 +6,16 @@ import SwiftUI
 struct PinnedFilterView: View {
     @ObservedObject var store: ShortcutStore
     @ObservedObject var model: PinnedFilterModel
+
+    var body: some View {
+        PinnedFilterContent(store: store, model: model).panelThemed(model.settings)
+    }
+}
+
+private struct PinnedFilterContent: View {
+    @ObservedObject var store: ShortcutStore
+    @ObservedObject var model: PinnedFilterModel
+    @Environment(\.panelTheme) private var theme
     @State private var toast: String?
 
     var body: some View {
@@ -14,6 +24,7 @@ struct PinnedFilterView: View {
                 PanelSearchResultsList(
                     results: model.results, cursor: model.cursor, listFocused: true,
                     display: model.settings.settings,
+                    applicationLookup: { id in store.applications.first { $0.id == id } },
                     onClick: { id, field in model.clickResult(itemID: id, field: field) }
                 )
             } else {
@@ -21,6 +32,7 @@ struct PinnedFilterView: View {
             }
         }
         .frame(minWidth: 320, minHeight: 240)
+        .background(Color(hex: theme.palette.panel))
         .accessibilityIdentifier("pinned.filter-window")
         .onChange(of: model.copyFeedback) { message in
             if let message {
@@ -46,7 +58,7 @@ struct PinnedFilterView: View {
             VStack(spacing: 0) {
                 if !model.tabSheets.isEmpty {
                     tabs(selectedID: sheet.id)
-                    Divider()
+                    Rectangle().fill(Color(hex: theme.palette.border)).frame(height: 1)
                 }
                 PanelSheetContentView(
                     application: application,
@@ -60,7 +72,7 @@ struct PinnedFilterView: View {
                 .id(sheet.id)
             }
         } else {
-            Text("找不到內容").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Text("找不到內容").foregroundStyle(Color(hex: theme.palette.subtext)).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
@@ -70,14 +82,16 @@ struct PinnedFilterView: View {
                 ForEach(model.tabSheets) { sheet in
                     let isSelected = sheet.id == selectedID
                     Button { model.browseSheet(sheet.id) } label: {
-                        Label(sheet.name, systemImage: sheet.kind == .shortcuts ? "keyboard" : "list.bullet.rectangle")
+                        Label(sheet.name, systemImage: sheet.kind.panelSymbolName)
                             .font(.callout.weight(isSelected ? .medium : .regular))
                             .lineLimit(1)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 5)
-                            .foregroundStyle(isSelected ? Color.primary : Color.secondary)
-                            .background(isSelected ? Color(nsColor: .unemphasizedSelectedContentBackgroundColor) : .clear,
+                            .foregroundStyle(Color(hex: isSelected ? theme.palette.text : theme.palette.subtext))
+                            .background(isSelected ? Color(hex: theme.palette.sheetHeader) : .clear,
                                         in: RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(
+                                isSelected ? Color(hex: theme.palette.border) : .clear, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("pinned.sheet-tab.\(sheet.id)")

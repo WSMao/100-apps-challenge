@@ -16,7 +16,9 @@ final class PanelOverlayController: ObservableObject {
 
     func open(_ kind: PanelOverlayKind) {
         self.kind = kind
-        highlight = 0
+        highlight = kind == .settings
+            ? max(rows.firstIndex { $0.isOn(settings.settings) } ?? 0, 0)
+            : 0
     }
 
     func close() { kind = nil }
@@ -50,35 +52,37 @@ final class PanelOverlayController: ObservableObject {
 struct PanelSettingsOverlayView: View {
     @ObservedObject var overlay: PanelOverlayController
     @ObservedObject var settingsStore: PanelSettingsStore
+    @Environment(\.panelTheme) private var theme
 
     var body: some View {
         if let kind = overlay.kind {
             ZStack {
-                Color.black.opacity(0.15)
+                Color.black.opacity(theme.isDark ? 0.35 : 0.15)
                     .contentShape(Rectangle())
                     .onTapGesture { overlay.close() }
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text("/\(kind.commandName) · \(kind.title)").font(.headline)
+                            .foregroundStyle(Color(hex: theme.palette.accent))
                         Spacer()
                         Button { overlay.close() } label: { Image(systemName: "xmark.circle.fill") }
                             .buttonStyle(.plain)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(hex: theme.palette.subtext))
                             .accessibilityIdentifier("panel.overlay.close")
                     }
                     .padding(.bottom, 4)
                     ForEach(Array(overlay.rows.enumerated()), id: \.element) { index, row in
                         rowView(row, highlighted: index == overlay.highlight)
                     }
-                    Text("↑↓ 移動 · 空白鍵/Enter 切換 · ←→ 調整 · Esc 關閉")
+                    Text(kind == .settings ? "↑↓ 選擇 · Enter 套用 · Esc 關閉" : "↑↓ 移動 · 空白鍵/Enter 切換 · ←→ 調整 · Esc 關閉")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(hex: theme.palette.subtext))
                         .padding(.top, 6)
                 }
                 .padding(14)
                 .frame(width: 340)
-                .background(Color(nsColor: .windowBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(nsColor: .separatorColor)))
+                .background(Color(hex: theme.palette.panel), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color(hex: theme.palette.appBorder), lineWidth: 1))
                 .shadow(radius: 12)
                 .accessibilityIdentifier("panel.overlay.\(kind.commandName)")
             }
@@ -93,21 +97,24 @@ struct PanelSettingsOverlayView: View {
             HStack(spacing: 8) {
                 if row.isCheckbox {
                     Image(systemName: row.isOn(settings) ? "checkmark.square.fill" : "square")
-                        .foregroundStyle(row.isOn(settings) ? Color.accentColor : .secondary)
+                        .foregroundStyle(Color(hex: row.isOn(settings) ? theme.palette.accent : theme.palette.subtext))
+                } else if row.theme != nil {
+                    Image(systemName: row.isOn(settings) ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(Color(hex: row.isOn(settings) ? theme.palette.accent : theme.palette.subtext))
                 }
                 Text(row.title)
                 Spacer(minLength: 0)
-                if !row.isCheckbox {
-                    Text(row.valueText(settings)).foregroundStyle(.secondary)
+                if !row.isCheckbox, row.theme == nil {
+                    Text(row.valueText(settings)).foregroundStyle(Color(hex: theme.palette.subtext))
                 }
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 6)
-            .background(highlighted ? Color.accentColor.opacity(0.18) : .clear, in: RoundedRectangle(cornerRadius: 6))
+            .background(highlighted ? Color(hex: theme.palette.appHeader) : .clear, in: RoundedRectangle(cornerRadius: 6))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("panel.setting.\(row.rawValue)")
-        .accessibilityValue(row.isCheckbox ? (row.isOn(settings) ? "已勾選" : "未勾選") : row.valueText(settings))
+        .accessibilityValue(row.isCheckbox || row.theme != nil ? (row.isOn(settings) ? "已勾選" : "未勾選") : row.valueText(settings))
     }
 }

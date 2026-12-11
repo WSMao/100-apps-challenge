@@ -2,15 +2,22 @@ import Foundation
 
 /// The two settings overlays of the menu panel.
 enum PanelOverlayKind: Equatable {
-    case sort, view
+    case sort, view, settings
 
     /// The slash command that opens this overlay (also used in accessibility identifiers).
-    var commandName: String { self == .sort ? "sort" : "view" }
+    var commandName: String {
+        switch self {
+        case .sort: return "sort"
+        case .view: return "view"
+        case .settings: return "settings"
+        }
+    }
 
     var title: String {
         switch self {
         case .sort: return "排序"
         case .view: return "檢視"
+        case .settings: return "設定"
         }
     }
 
@@ -18,6 +25,7 @@ enum PanelOverlayKind: Equatable {
         switch self {
         case .sort: return [.sortByTag, .sortOrder]
         case .view: return [.keyOnly, .columns, .showTagColumn, .highlightMatches, .textSize]
+        case .settings: return [.themeSystem, .themeLight, .themeDark]
         }
     }
 }
@@ -25,6 +33,7 @@ enum PanelOverlayKind: Equatable {
 /// One option of a settings overlay: how it reads and how Space/Enter (activate) and ←/→ (adjust) change it.
 enum PanelSettingRow: String, CaseIterable, Equatable {
     case sortByTag, sortOrder, keyOnly, columns, showTagColumn, highlightMatches, textSize
+    case themeSystem, themeLight, themeDark
 
     var title: String {
         switch self {
@@ -35,6 +44,19 @@ enum PanelSettingRow: String, CaseIterable, Equatable {
         case .showTagColumn: return "顯示標籤欄"
         case .highlightMatches: return "命中高亮"
         case .textSize: return "文字大小"
+        case .themeSystem: return PanelThemeSetting.system.title
+        case .themeLight: return PanelThemeSetting.light.title
+        case .themeDark: return PanelThemeSetting.dark.title
+        }
+    }
+
+    /// The theme this row selects, for the /settings overlay's radio rows.
+    var theme: PanelThemeSetting? {
+        switch self {
+        case .themeSystem: return .system
+        case .themeLight: return .light
+        case .themeDark: return .dark
+        default: return nil
         }
     }
 
@@ -42,7 +64,7 @@ enum PanelSettingRow: String, CaseIterable, Equatable {
     var isCheckbox: Bool {
         switch self {
         case .sortByTag, .keyOnly, .showTagColumn, .highlightMatches: return true
-        case .sortOrder, .columns, .textSize: return false
+        case .sortOrder, .columns, .textSize, .themeSystem, .themeLight, .themeDark: return false
         }
     }
 
@@ -52,6 +74,7 @@ enum PanelSettingRow: String, CaseIterable, Equatable {
         case .keyOnly: return settings.keyOnly
         case .showTagColumn: return settings.showTagColumn
         case .highlightMatches: return settings.highlightMatches
+        case .themeSystem, .themeLight, .themeDark: return theme == settings.theme
         default: return false
         }
     }
@@ -73,6 +96,7 @@ enum PanelSettingRow: String, CaseIterable, Equatable {
         case .showTagColumn: settings.showTagColumn.toggle()
         case .highlightMatches: settings.highlightMatches.toggle()
         case .sortOrder: settings.reversed.toggle()
+        case .themeSystem, .themeLight, .themeDark: if let theme { settings.theme = theme }
         case .columns: settings.fixedColumns = (settings.fixedColumns + 1) % (PanelSettings.maxFixedColumns + 1)
         case .textSize:
             let all = PanelTextSize.allCases

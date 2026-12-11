@@ -46,6 +46,8 @@ struct PanelResultItem: Identifiable, Equatable {
     /// Tags containing a keyword: non-empty exactly when a tag is (one of) the reason(s) the item matched.
     let matchedTags: [String]
     let notes: String
+    /// Separate key caps of a shortcut (empty for Key-Value items).
+    var keys: [String] = []
 }
 
 struct PanelResultSheet: Identifiable, Equatable {
@@ -106,7 +108,7 @@ enum PanelResultGenerator {
 
     private static func items(in sheet: AppSheet, app: ShortcutApplication, keywords: [String]) -> [PanelResultItem] {
         func contains(_ text: String, _ keyword: String) -> Bool { text.localizedCaseInsensitiveContains(keyword) }
-        func make(id: String, kind: PanelResultItem.Kind, fields: [PanelResultField], tags: [String], notes: String) -> PanelResultItem? {
+        func make(id: String, kind: PanelResultItem.Kind, fields: [PanelResultField], tags: [String], notes: String, keys: [String] = []) -> PanelResultItem? {
             let matches = keywords.allSatisfy { keyword in
                 contains(app.name, keyword) || contains(sheet.name, keyword)
                     || fields.contains { contains($0.text, keyword) }
@@ -117,7 +119,7 @@ enum PanelResultGenerator {
                 id: "\(app.id)|\(sheet.id)|\(id)", appID: app.id, sheetID: sheet.id, itemID: id, kind: kind,
                 fields: fields, tags: tags,
                 matchedTags: tags.filter { SearchHighlight.tagMatches($0, terms: keywords) },
-                notes: notes
+                notes: notes, keys: keys
             )
         }
         switch sheet {
@@ -131,7 +133,7 @@ enum PanelResultGenerator {
             return shortcutSheet.shortcuts.compactMap {
                 make(id: $0.id, kind: .shortcut,
                      fields: [PanelResultField(name: "標題", text: $0.title), PanelResultField(name: "按鍵", text: $0.keys.joined())],
-                     tags: $0.tags, notes: $0.notes)
+                     tags: $0.tags, notes: $0.notes, keys: $0.keys)
             }
         }
     }

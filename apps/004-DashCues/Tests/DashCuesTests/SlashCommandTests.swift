@@ -12,7 +12,7 @@ final class SlashCommandTests: XCTestCase {
     }
 
     func testBareSlashListsAllAvailableCommands() {
-        XCTAssertEqual(SlashCommandParser.matches(for: "/"), [.window, .apps, .sort, .view, .pin])
+        XCTAssertEqual(SlashCommandParser.matches(for: "/"), [.window, .apps, .sort, .view, .pin, .settings])
     }
 
     func testTypingFiltersByPrefixCaseInsensitively() {
@@ -26,7 +26,7 @@ final class SlashCommandTests: XCTestCase {
     }
 
     func testCommandNamesAreRegisteredForLaterTickets() {
-        XCTAssertEqual(Set(SlashCommand.allCases.map(\.name)), ["window", "apps", "sort", "view", "pin"])
+        XCTAssertEqual(Set(SlashCommand.allCases.map(\.name)), ["window", "apps", "sort", "view", "pin", "settings"])
         XCTAssertTrue(SlashCommand.sort.isAvailable, "#206 enables /sort and /view.")
         XCTAssertTrue(SlashCommand.pin.isAvailable, "#207 enables /pin.")
         XCTAssertEqual(SlashCommandParser.matches(for: "/sort"), [.sort])
