@@ -94,14 +94,6 @@ enum SynchronizedSheetsSelfTest {
         let backupData = try Data(contentsOf: backupURL)
         let json = String(data: backupData, encoding: .utf8) ?? ""
         try check(!json.contains("DashCues.selectedCheatsheetIDs"), "Backup should not include user navigation preferences.")
-
-        // 5. PinnedMapWindowManager exists and can toggle application
-        let manager = PinnedMapWindowManager(store: store, contentNavigation: contentNav1, clipboardWriter: clipboard)
-        try check(!manager.isPinned(applicationID: appID), "App should not be pinned initially.")
-        manager.toggle(application: app)
-        try check(manager.isPinned(applicationID: appID), "App should be pinned after toggle.")
-        manager.toggle(application: app)
-        try check(!manager.isPinned(applicationID: appID), "App should be unpinned after second toggle.")
     }
 
     private static func check(_ condition: Bool, _ message: String) throws {

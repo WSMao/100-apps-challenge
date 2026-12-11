@@ -5,7 +5,7 @@ import SwiftUI
 public final class AppDelegate: NSObject, NSApplicationDelegate {
     private var store: ShortcutStore?
     private var statusBarController: StatusBarController?
-    private var pinnedWindowManager: PinnedMapWindowManager?
+    private var pinnedFilterManager: PinnedFilterWindowManager?
     private var hotKeyManager: GlobalHotKeyManager?
     private var dashboardWindowController: DashboardWindowController?
     private var contentNavigation: SharedContentNavigation?
@@ -33,6 +33,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                         UserDefaults.standard.removeObject(forKey: "DashCues.selectedContentType")
                         UserDefaults.standard.removeObject(forKey: "DashCues.selectedCheatsheetIDs")
                         UserDefaults.standard.removeObject(forKey: "DashCues.recentContentSearches")
+                        UserDefaults.standard.removeObject(forKey: PanelSettingsStore.key)
                     }
                     defaults = .standard
                 }
@@ -45,21 +46,23 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                     && environment["DASHCUES_UI_TEST_CLIPBOARD_FAILURE"] == "1"
                     ? { _ in false }
                     : SystemClipboardWriter.write
-            let pinnedWindowManager = PinnedMapWindowManager(
-                store: store,
-                contentNavigation: contentNavigation,
-                clipboardWriter: clipboardWriter
-            )
+            // One settings store for the panel and the pinned windows, so /sort and /view apply to both.
+            let panelSettings = MainActor.assumeIsolated { PanelSettingsStore(defaults: defaults) }
+            let pinnedFilterManager = MainActor.assumeIsolated {
+                PinnedFilterWindowManager(store: store, settings: panelSettings, clipboardWriter: clipboardWriter)
+            }
             self.store = store
-            self.pinnedWindowManager = pinnedWindowManager
+            self.pinnedFilterManager = pinnedFilterManager
             self.contentNavigation = contentNavigation
             self.clipboardWriter = clipboardWriter
             statusBarController = StatusBarController(
                 store: store,
-                contentNavigation: contentNavigation,
-                pinnedWindowManager: pinnedWindowManager,
+                pinnedFilterManager: pinnedFilterManager,
                 clipboardWriter: clipboardWriter,
-                onOpenDashboard: { [weak self] in self?.openDashboard() }
+                panelSettings: panelSettings,
+                onOpenDashboard: { [weak self] in self?.openDashboard() },
+                onOpenDashboardAt: { [weak self] appID, sheetID in self?.openDashboard(applicationID: appID, sheetID: sheetID) },
+                onJumpToEntry: { [weak self] item in self?.openDashboard(showing: item) }
             )
             if environment["DASHCUES_UI_TESTING"] != "1" {
                 let manager = try GlobalHotKeyManager { [weak self] in
@@ -83,8 +86,19 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func openDashboard() {
+    /// Opens the main window on a menu-panel search result: its App, Sheet and the entry / shortcut itself.
+    private func openDashboard(showing item: PanelResultItem) {
+        guard let store, let contentNavigation else { return }
+        guard contentNavigation.requestJump(to: item, store: store) else { return }
+        openDashboard()
+    }
+
+    private func openDashboard(applicationID: String? = nil, sheetID: String? = nil) {
         guard let store, let contentNavigation, let clipboardWriter else { return }
+        // Posted before the window exists or while it is open: DashboardView applies it on appear / change.
+        if let applicationID {
+            contentNavigation.requestOpen(applicationID: applicationID, sheetID: sheetID)
+        }
         NSApp.setActivationPolicy(.regular)
         if dashboardWindowController == nil {
             dashboardWindowController = DashboardWindowController(
@@ -123,27 +137,12 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.runModal()
     }
 
+    private var windowMenuActions: WindowMenuActions?
+
     private func setupMainMenu() {
-        let mainMenu = NSMenu()
-        let appMenuItem = NSMenuItem()
-        let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "結束 DashCues", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        appMenuItem.submenu = appMenu
-        mainMenu.addItem(appMenuItem)
-
-        let editMenuItem = NSMenuItem()
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        editMenu.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        editMenuItem.submenu = editMenu
-        mainMenu.addItem(editMenuItem)
-
-        NSApp.mainMenu = mainMenu
+        let actions = WindowMenuActions(dashboardWindow: { [weak self] in self?.dashboardWindowController?.window })
+        windowMenuActions = actions
+        NSApp.mainMenu = MainMenu.make(windowActions: actions)
     }
 }
 
@@ -161,29 +160,34 @@ private enum AppDelegateError: LocalizedError {
 
 private final class StatusBarController: NSObject {
     private let store: ShortcutStore
-    private let contentNavigation: SharedContentNavigation
-    private let pinnedWindowManager: PinnedMapWindowManager
+    private let pinnedFilterManager: PinnedFilterWindowManager
     private let clipboardWriter: (String) -> Bool
+    private let panelSettings: PanelSettingsStore
     private let onOpenDashboard: () -> Void
+    private let onOpenDashboardAt: (String?, String?) -> Void
+    private let onJumpToEntry: (PanelResultItem) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
-    private var popoverPanel: PopoverPanel?
-    private let panelSize = NSSize(width: 620, height: 480)
+    private var popoverPanel: MenuPanel?
     private let panelPadding: CGFloat = 8
     private var pendingSingleClickWorkItem: DispatchWorkItem?
 
     init(
         store: ShortcutStore,
-        contentNavigation: SharedContentNavigation,
-        pinnedWindowManager: PinnedMapWindowManager,
+        pinnedFilterManager: PinnedFilterWindowManager,
         clipboardWriter: @escaping (String) -> Bool,
-        onOpenDashboard: @escaping () -> Void
+        panelSettings: PanelSettingsStore,
+        onOpenDashboard: @escaping () -> Void,
+        onOpenDashboardAt: @escaping (String?, String?) -> Void,
+        onJumpToEntry: @escaping (PanelResultItem) -> Void
     ) {
         self.store = store
-        self.contentNavigation = contentNavigation
-        self.pinnedWindowManager = pinnedWindowManager
+        self.pinnedFilterManager = pinnedFilterManager
         self.clipboardWriter = clipboardWriter
+        self.panelSettings = panelSettings
         self.onOpenDashboard = onOpenDashboard
+        self.onOpenDashboardAt = onOpenDashboardAt
+        self.onJumpToEntry = onJumpToEntry
         super.init()
 
         if let button = statusItem.button {
@@ -259,31 +263,32 @@ private final class StatusBarController: NSObject {
     func showPopover() {
         guard let button = statusItem.button else { return }
         NSApp.activate(ignoringOtherApps: true)
-        let panel = popoverPanel ?? makePopoverPanel()
-        popoverPanel = panel
-        let navigation = MainActor.assumeIsolated {
-            PopoverNavigation(
+        let screen = button.window?.screen ?? NSScreen.main ?? NSScreen.screens.first
+        let size = MenuPanelGeometry.panelSize(in: screen?.visibleFrame.size ?? CGSize(width: 1280, height: 800), padding: panelPadding)
+        // A fresh model and panel on every open: the panel always starts with an empty search box.
+        popoverPanel?.orderOut(nil)
+        let panel = MainActor.assumeIsolated { () -> MenuPanel in
+            let model = MenuPanelModel(
                 store: store,
-                contentNavigation: contentNavigation,
+                settings: panelSettings,
                 onOpenDashboard: { [weak self] in
                     self?.closePopover()
                     self?.onOpenDashboard()
                 },
+                onOpenWindow: { [weak self] appID, sheetID in self?.onOpenDashboardAt(appID, sheetID) },
+                onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
+                onJumpToEntry: { [weak self] item in self?.onJumpToEntry(item) },
+                clipboardWriter: clipboardWriter,
                 onClose: { [weak self] in self?.closePopover() }
             )
-        }
-        panel.navigation = navigation
-        panel.contentViewController = NSHostingController(
-            rootView: ShortcutPopoverView(
-                store: store,
-                pinnedWindowManager: pinnedWindowManager,
-                navigation: navigation,
-                contentNavigation: contentNavigation,
-                clipboardWriter: clipboardWriter
+            return MenuPanel.make(
+                model: model,
+                rootView: MenuPanelView(store: store, model: model),
+                size: size
             )
-        )
-
-        position(panel: panel, relativeTo: button)
+        }
+        popoverPanel = panel
+        position(panel: panel, size: size, relativeTo: button)
         panel.makeKeyAndOrderFront(nil)
     }
 
@@ -291,60 +296,18 @@ private final class StatusBarController: NSObject {
         popoverPanel?.orderOut(nil)
     }
 
-    private func makePopoverPanel() -> PopoverPanel {
-        let panel = PopoverPanel(
-            contentRect: NSRect(origin: .zero, size: panelSize),
-            styleMask: [.borderless],
-            backing: .buffered,
-            defer: false
-        )
-        panel.isOpaque = true
-        panel.backgroundColor = .windowBackgroundColor
-        panel.hasShadow = true
-        panel.hidesOnDeactivate = false
-        panel.isMovable = false
-        panel.level = .statusBar
-        panel.collectionBehavior = [.moveToActiveSpace]
-        panel.delegate = self
-        return panel
-    }
-
-    private func position(panel: NSPanel, relativeTo button: NSStatusBarButton) {
+    private func position(panel: NSPanel, size: NSSize, relativeTo button: NSStatusBarButton) {
         guard let buttonWindow = button.window else { return }
         let buttonFrameOnScreen = buttonWindow.convertToScreen(button.frame)
         let targetScreen = buttonWindow.screen ?? NSScreen.main ?? NSScreen.screens.first
         let visibleFrame = (targetScreen?.visibleFrame ?? .zero).insetBy(dx: panelPadding, dy: panelPadding)
         var origin = NSPoint(
-            x: buttonFrameOnScreen.midX - (panelSize.width / 2),
-            y: buttonFrameOnScreen.minY - panelSize.height - panelPadding
+            x: buttonFrameOnScreen.midX - (size.width / 2),
+            y: buttonFrameOnScreen.minY - size.height - panelPadding
         )
-        origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - panelSize.width)
-        origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - panelSize.height)
+        origin.x = min(max(origin.x, visibleFrame.minX), visibleFrame.maxX - size.width)
+        origin.y = min(max(origin.y, visibleFrame.minY), visibleFrame.maxY - size.height)
         panel.setFrameOrigin(origin)
-    }
-}
-
-extension StatusBarController: NSWindowDelegate {
-    func windowDidResignKey(_ notification: Notification) {
-        guard let panel = popoverPanel else { return }
-        guard notification.object as? NSWindow === panel else { return }
-        closePopover()
-    }
-}
-
-private final class PopoverPanel: NSPanel {
-    var navigation: PopoverNavigation?
-
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-
-    override func sendEvent(_ event: NSEvent) {
-        if event.type == .keyDown,
-           event.modifierFlags.intersection([.command, .control, .option]).isEmpty,
-           MainActor.assumeIsolated({ navigation?.handle(keyCode: event.keyCode) }) == true {
-            return
-        }
-        super.sendEvent(event)
     }
 }
 

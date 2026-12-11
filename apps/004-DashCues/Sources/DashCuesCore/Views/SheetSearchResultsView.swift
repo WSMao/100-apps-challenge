@@ -563,23 +563,13 @@ struct SheetSearchResultsView: View {
 
     /// `text` with every case-insensitive occurrence of the search query marked, so the match is easy to spot.
     private func highlighted(_ text: String) -> AttributedString {
-        var result = AttributedString(text)
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return result }
-        var searchStart = result.startIndex
-        while searchStart < result.endIndex,
-              let range = result[searchStart...].range(of: trimmed, options: .caseInsensitive) {
-            result[range].backgroundColor = Color.yellow.opacity(0.45)
-            searchStart = range.upperBound
-        }
-        return result
+        SearchHighlight.attributed(text, terms: [query])
     }
 
     private static let tagColumnWidth: CGFloat = 160
 
     private func tagMatchesQuery(_ tag: String) -> Bool {
-        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        return !trimmed.isEmpty && tag.localizedCaseInsensitiveContains(trimmed)
+        SearchHighlight.tagMatches(tag, terms: [query])
     }
 
     private func identifiableView(identifier: String, value: String? = nil) -> some View {
