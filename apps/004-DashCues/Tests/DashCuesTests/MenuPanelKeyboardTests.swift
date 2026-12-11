@@ -156,11 +156,11 @@ final class MenuPanelSearchKeyboardTests: XCTestCase {
         let vim = try store.addApplication(name: "Vim", bundleIdentifier: "com.example.vim", symbolName: "terminal")
         let gitSheet = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: git)
         let vimSheet = try store.createSheet(kind: .keyValue, name: "Motions", applicationID: vim)
-        try store.saveKeyValueEntry(
-            KeyValueEntry(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),
+        try store.saveKeyValueItem(
+            KeyValueItem(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),
             cheatsheetID: gitSheet, applicationID: git)
-        try store.saveKeyValueEntry(
-            KeyValueEntry(id: "v1", key: "yy", value: "yank worktree line"),
+        try store.saveKeyValueItem(
+            KeyValueItem(id: "v1", key: "yy", value: "yank worktree line"),
             cheatsheetID: vimSheet, applicationID: vim)
         suite = "DashCues.SelfTest.\(UUID())"
         defaults = UserDefaults(suiteName: suite)!

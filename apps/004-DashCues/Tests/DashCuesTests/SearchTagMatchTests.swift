@@ -6,14 +6,14 @@ import XCTest
 /// 搜尋結果要讓人看得出「因為標籤而被找到」:有標籤時顯示標籤欄,命中的標籤高亮。
 final class SearchTagMatchTests: XCTestCase {
     @MainActor
-    private func makeResults(query: String, entries: [KeyValueEntry]) throws -> (HostedWindow, () -> Void) {
+    private func makeResults(query: String, items: [KeyValueItem]) throws -> (HostedWindow, () -> Void) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dashcues-tagsearch-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let store = try ShortcutStore(storageURL: dir.appendingPathComponent("shortcuts.json"))
         let appID = try store.addApplication(name: "Tags", bundleIdentifier: "com.example.tags", symbolName: "terminal")
         let sheetID = try store.createSheet(kind: .keyValue, name: "Sheet", applicationID: appID)
-        for entry in entries {
-            try store.saveKeyValueEntry(entry, cheatsheetID: sheetID, applicationID: appID)
+        for item in items {
+            try store.saveKeyValueItem(item, cheatsheetID: sheetID, applicationID: appID)
         }
         let application = try XCTUnwrap(store.application(id: appID))
         let view = SheetSearchResultsView(
@@ -26,9 +26,9 @@ final class SearchTagMatchTests: XCTestCase {
 
     @MainActor
     func testTagMatchShowsTagColumnWithRowTags() throws {
-        let (hosted, cleanup) = try makeResults(query: "工作", entries: [
-            KeyValueEntry(id: "e1", key: "VPN 位址", value: "10.0.0.1", tags: ["工作"]),
-            KeyValueEntry(id: "e2", key: "週報", value: "連結", tags: ["個人"]),
+        let (hosted, cleanup) = try makeResults(query: "工作", items: [
+            KeyValueItem(id: "e1", key: "VPN 位址", value: "10.0.0.1", tags: ["工作"]),
+            KeyValueItem(id: "e2", key: "週報", value: "連結", tags: ["個人"]),
         ])
         defer { cleanup() }
         XCTAssertTrue(HostedWindow.waitUntil {
@@ -38,8 +38,8 @@ final class SearchTagMatchTests: XCTestCase {
 
     @MainActor
     func testNoTagColumnWhenNoResultHasTags() throws {
-        let (hosted, cleanup) = try makeResults(query: "VPN", entries: [
-            KeyValueEntry(id: "e1", key: "VPN 位址", value: "10.0.0.1"),
+        let (hosted, cleanup) = try makeResults(query: "VPN", items: [
+            KeyValueItem(id: "e1", key: "VPN 位址", value: "10.0.0.1"),
         ])
         defer { cleanup() }
         XCTAssertTrue(HostedWindow.waitUntil {

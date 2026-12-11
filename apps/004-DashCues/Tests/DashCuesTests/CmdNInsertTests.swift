@@ -33,16 +33,16 @@ final class CmdNInsertTests: XCTestCase {
     // MARK: EditSession (Key-Value)
 
     @MainActor
-    func testEditSessionInsertsNewEntryBelowAnchorOrAtEnd() throws {
+    func testEditSessionInsertsNewItemBelowAnchorOrAtEnd() throws {
         let (store, dir) = try makeStore()
         defer { try? FileManager.default.removeItem(at: dir) }
         let appID = try store.addApplication(name: "A", bundleIdentifier: "com.example.a", symbolName: "app")
         let sheetID = try store.createSheet(kind: .keyValue, name: "KV", applicationID: appID)
         for id in ["a", "b", "c"] {
-            try store.saveKeyValueEntry(KeyValueEntry(id: id, key: id, value: id), cheatsheetID: sheetID, applicationID: appID)
+            try store.saveKeyValueItem(KeyValueItem(id: id, key: id, value: id), cheatsheetID: sheetID, applicationID: appID)
         }
         func ids() -> [String] {
-            store.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheetID }?.entries.map(\.id) ?? []
+            store.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheetID }?.items.map(\.id) ?? []
         }
         let session = KeyValueEditSession(store: store)
 
@@ -147,7 +147,7 @@ final class CmdNInsertTests: XCTestCase {
         XCTAssertEqual(noSheetCalls, 0)
         calls = 0
 
-        try store.saveKeyValueEntry(KeyValueEntry(id: "a", key: "a", value: "a"), cheatsheetID: sheetID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(id: "a", key: "a", value: "a"), cheatsheetID: sheetID, applicationID: appID)
         XCTAssertTrue(nav.consumes(keyDown: cmdN()))
         XCTAssertEqual(calls, 1)
 
@@ -177,7 +177,7 @@ final class CmdNInsertTests: XCTestCase {
         try store.setPinned(true, applicationID: appID)
         let kv = try store.createSheet(kind: .keyValue, name: "Cmds", applicationID: appID)
         for id in ["e1", "e2", "e3"] {
-            try store.saveKeyValueEntry(KeyValueEntry(id: id, key: id, value: id), cheatsheetID: kv, applicationID: appID)
+            try store.saveKeyValueItem(KeyValueItem(id: id, key: id, value: id), cheatsheetID: kv, applicationID: appID)
         }
         contentNav.selectSheet(try XCTUnwrap(store.application(id: appID)?.sheets.first { $0.id == kv }), for: appID)
 
@@ -199,12 +199,12 @@ final class CmdNInsertTests: XCTestCase {
         hosted.sendKeyDown(keyCode: 45, characters: "n", modifiers: .command)
         XCTAssertTrue(HostedWindow.waitUntil { editSession.isEditing })
         XCTAssertTrue(editSession.isEditing)
-        XCTAssertTrue(editSession.isNewEntry)
+        XCTAssertTrue(editSession.isNewItem)
         XCTAssertEqual(editSession.insertionAnchorID, "e1")
         XCTAssertEqual(editSession.focusColumn, .key)
         editSession.draftKey = "fresh"
         XCTAssertTrue(editSession.save())
-        let keys = store.application(id: appID)?.keyValueCheatsheets.first { $0.id == kv }?.entries.map(\.key)
+        let keys = store.application(id: appID)?.keyValueCheatsheets.first { $0.id == kv }?.items.map(\.key)
         XCTAssertEqual(keys, ["e1", "fresh", "e2", "e3"])
     }
 

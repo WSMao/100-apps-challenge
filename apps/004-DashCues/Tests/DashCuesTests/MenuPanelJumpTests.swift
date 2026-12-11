@@ -22,7 +22,7 @@ final class MenuPanelJumpTests: XCTestCase {
         let appA = try store.addApplication(name: "Alpha", bundleIdentifier: "com.example.alpha", symbolName: "terminal")
         let appB = try store.addApplication(name: "Beta", bundleIdentifier: "com.example.beta", symbolName: "terminal")
         let kvB = try store.createSheet(kind: .keyValue, name: "Cmds", applicationID: appB)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "kv1", key: "zebra", value: "stripes"), cheatsheetID: kvB, applicationID: appB)
+        try store.saveKeyValueItem(KeyValueItem(id: "kv1", key: "zebra", value: "stripes"), cheatsheetID: kvB, applicationID: appB)
         let keysB = try store.createSheet(kind: .shortcuts, name: "Keys", applicationID: appB)
         try store.saveShortcut(ShortcutItem(id: "sc1", title: "Zoom zebra", keys: ["⌘", "Z"]), applicationID: appB, sheetID: keysB)
         return World(store: store, dir: dir, appA: appA, appB: appB, kvB: kvB, keysB: keysB)
@@ -42,13 +42,13 @@ final class MenuPanelJumpTests: XCTestCase {
     }
 
     @MainActor
-    func testRequestJumpToKeyValueItemOpensAppSheetAndEntry() throws {
+    func testRequestJumpToKeyValueItemOpensAppSheetAndItem() throws {
         let w = try makeWorld(); defer { try? FileManager.default.removeItem(at: w.dir) }
         let (d, suite) = defaults(); defer { d.removePersistentDomain(forName: suite) }
         let nav = SharedContentNavigation(defaults: d)
         XCTAssertTrue(nav.requestJump(to: try resultItem(w, id: "kv1"), store: w.store))
         XCTAssertEqual(nav.pendingOpen?.applicationID, w.appB)
-        XCTAssertEqual(nav.pendingJump, KeyValueJump(applicationID: w.appB, cheatsheetID: w.kvB, entryID: "kv1"))
+        XCTAssertEqual(nav.pendingJump, KeyValueJump(applicationID: w.appB, cheatsheetID: w.kvB, itemID: "kv1"))
         XCTAssertEqual(nav.lastSelectedCheatsheetIDs[w.appB], w.kvB)
         XCTAssertEqual(nav.selectedContentType, .keyValue)
     }
@@ -82,7 +82,7 @@ final class MenuPanelJumpTests: XCTestCase {
 
     @MainActor
     private func makePanel(_ w: World, rec: Recorder) -> (MenuPanel, MenuPanelModel) {
-        let model = MenuPanelModel(store: w.store, onJumpToEntry: { rec.jumped.append($0) }, onClose: { rec.closed += 1 })
+        let model = MenuPanelModel(store: w.store, onJumpToItem: { rec.jumped.append($0) }, onClose: { rec.closed += 1 })
         let panel = MenuPanel.make(model: model, rootView: MenuPanelView(store: w.store, model: model),
                                    size: NSSize(width: 700, height: 500))
         panel.makeKeyAndOrderFront(nil)

@@ -13,10 +13,10 @@ final class KeyValueTagInputTests: XCTestCase {
         if showsTagColumn {
             try store.updateKeyValueLayout(cheatsheetID: sheetID, applicationID: appID, showsTagColumn: true)
         }
-        let entry = KeyValueEntry(id: "e1", key: "k", value: "v")
-        try store.saveKeyValueEntry(entry, cheatsheetID: sheetID, applicationID: appID)
+        let item = KeyValueItem(id: "e1", key: "k", value: "v")
+        try store.saveKeyValueItem(item, cheatsheetID: sheetID, applicationID: appID)
         let session = KeyValueEditSession(store: store)
-        session.begin(entry: entry, column: .tag, cheatsheetID: sheetID, applicationID: appID)
+        session.begin(item: item, column: .tag, cheatsheetID: sheetID, applicationID: appID)
         return (store, session, appID, sheetID, dir)
     }
 
@@ -31,7 +31,7 @@ final class KeyValueTagInputTests: XCTestCase {
         XCTAssertTrue(session.save())
 
         let app = try XCTUnwrap(store.application(id: appID))
-        XCTAssertEqual(app.keyValueCheatsheets.first { $0.id == sheetID }?.entries.first?.tags, ["Docker"])
+        XCTAssertEqual(app.keyValueCheatsheets.first { $0.id == sheetID }?.items.first?.tags, ["Docker"])
         XCTAssertTrue(app.tags.contains("Docker"), "The shared library (also used by shortcut sheets) gains the new tag.")
     }
 
@@ -52,7 +52,7 @@ final class KeyValueTagInputTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         XCTAssertFalse(session.addOrCreateTag("   "))
         XCTAssertTrue(session.addOrCreateTag("Work"))
-        XCTAssertFalse(session.addOrCreateTag("work"), "A tag already on the entry is not added twice.")
+        XCTAssertFalse(session.addOrCreateTag("work"), "A tag already on the item is not added twice.")
         XCTAssertEqual(session.draftTags, ["Work"])
 
         let (_, hidden, _, _, dir2) = try makeFixture(showsTagColumn: false)

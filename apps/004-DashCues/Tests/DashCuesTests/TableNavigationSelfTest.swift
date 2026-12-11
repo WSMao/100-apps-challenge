@@ -80,10 +80,10 @@ enum TableNavigationSelfTest {
         )
 
         // Setup TableKeyboardNavigation controller
-        let e1 = KeyValueEntry(id: "e1", key: "Short", value: "A very long text that can be truncated")
-        let e2 = KeyValueEntry(id: "e2", key: "Key2", value: "Val2")
-        try store.saveKeyValueEntry(e1, cheatsheetID: sheetIDs[0], applicationID: appID)
-        try store.saveKeyValueEntry(e2, cheatsheetID: sheetIDs[0], applicationID: appID)
+        let e1 = KeyValueItem(id: "e1", key: "Short", value: "A very long text that can be truncated")
+        let e2 = KeyValueItem(id: "e2", key: "Key2", value: "Val2")
+        try store.saveKeyValueItem(e1, cheatsheetID: sheetIDs[0], applicationID: appID)
+        try store.saveKeyValueItem(e2, cheatsheetID: sheetIDs[0], applicationID: appID)
 
         let session = KeyValueEditSession(store: store)
         var copiedText: String?
@@ -178,7 +178,7 @@ enum TableNavigationSelfTest {
 
         // Enter begins editing
         try check(nav.handleEnter(), "Enter should begin editing selected cell.")
-        try check(session.isEditing && session.editingEntryID == "e1" && session.focusColumn == .value, "Enter did not begin edit session.")
+        try check(session.isEditing && session.editingItemID == "e1" && session.focusColumn == .value, "Enter did not begin edit session.")
         try check(nav.isFieldEditorFocused, "Active edit session must mark field editor as focused to prevent navigation key hijacking.")
         session.cancel()
         try check(!nav.isFieldEditorFocused, "Cancelling edit session should clear field editor focus state.")
@@ -216,20 +216,20 @@ enum TableNavigationSelfTest {
         try check(nav.focusArea == .sidebar, "Esc from tabs must return to sidebar.")
 
         // Multi-selection and batch deletion test
-        let e3 = KeyValueEntry(id: "e3", key: "Key3", value: "Val3")
-        try store.saveKeyValueEntry(e3, cheatsheetID: sheetIDs[0], applicationID: appID)
+        let e3 = KeyValueItem(id: "e3", key: "Key3", value: "Val3")
+        try store.saveKeyValueItem(e3, cheatsheetID: sheetIDs[0], applicationID: appID)
 
         nav.selectSheet(id: sheetIDs[0])
         nav.focusArea = .table
         nav.selectedRowIndex = 0
         try check(nav.handleDownArrow(extend: false), "Down arrow should move to row 1.")
-        try check(nav.selectedEntryIDs == ["e2"], "Down arrow without shift should select single row.")
+        try check(nav.selectedItemIDs == ["e2"], "Down arrow without shift should select single row.")
 
         try check(nav.handleDownArrow(extend: true), "Shift-Down arrow should extend selection to row 2.")
-        try check(nav.selectedEntryIDs == ["e2", "e3"], "Shift-Down arrow must multi-select rows e2 and e3.")
+        try check(nav.selectedItemIDs == ["e2", "e3"], "Shift-Down arrow must multi-select rows e2 and e3.")
 
         try check(nav.handleUpArrow(extend: true), "Shift-Up arrow should adjust range selection.")
-        try check(nav.selectedEntryIDs == ["e2"], "Shift-Up arrow should contract range back to anchor.")
+        try check(nav.selectedItemIDs == ["e2"], "Shift-Up arrow should contract range back to anchor.")
 
         // Test delete request callback on Delete key
         var deleteRequested = false
@@ -252,26 +252,26 @@ enum TableNavigationSelfTest {
         }
 
         // Test store batch delete
-        try store.deleteKeyValueEntries(ids: ["e2", "e3"], cheatsheetID: sheetIDs[0], applicationID: appID)
-        let remainingEntries = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetIDs[0] })?.entries ?? []
-        try check(remainingEntries.count == 1 && remainingEntries[0].id == "e1", "Batch delete failed to remove all selected entries.")
+        try store.deleteKeyValueItems(ids: ["e2", "e3"], cheatsheetID: sheetIDs[0], applicationID: appID)
+        let remainingItems = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetIDs[0] })?.items ?? []
+        try check(remainingItems.count == 1 && remainingItems[0].id == "e1", "Batch delete failed to remove all selected items.")
 
         // Test move with DropInsertionEdge
-        let itemA = KeyValueEntry(id: "mA", key: "A", value: "1")
-        let itemB = KeyValueEntry(id: "mB", key: "B", value: "2")
-        let itemC = KeyValueEntry(id: "mC", key: "C", value: "3")
-        try store.saveKeyValueEntry(itemA, cheatsheetID: sheetIDs[1], applicationID: appID)
-        try store.saveKeyValueEntry(itemB, cheatsheetID: sheetIDs[1], applicationID: appID)
-        try store.saveKeyValueEntry(itemC, cheatsheetID: sheetIDs[1], applicationID: appID)
+        let itemA = KeyValueItem(id: "mA", key: "A", value: "1")
+        let itemB = KeyValueItem(id: "mB", key: "B", value: "2")
+        let itemC = KeyValueItem(id: "mC", key: "C", value: "3")
+        try store.saveKeyValueItem(itemA, cheatsheetID: sheetIDs[1], applicationID: appID)
+        try store.saveKeyValueItem(itemB, cheatsheetID: sheetIDs[1], applicationID: appID)
+        try store.saveKeyValueItem(itemC, cheatsheetID: sheetIDs[1], applicationID: appID)
 
         // Move itemA (0) to below itemB (1) with edge .bottom -> destination 2
-        try store.moveKeyValueEntries(fromOffsets: IndexSet(integer: 0), toOffset: 2, cheatsheetID: sheetIDs[1], applicationID: appID)
-        let moved1 = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetIDs[1] })?.entries.map(\.id) ?? []
+        try store.moveKeyValueItems(fromOffsets: IndexSet(integer: 0), toOffset: 2, cheatsheetID: sheetIDs[1], applicationID: appID)
+        let moved1 = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetIDs[1] })?.items.map(\.id) ?? []
         try check(moved1 == ["mB", "mA", "mC"], "Moving itemA below itemB failed.")
 
         // Move itemC (2) to above itemA (1) with edge .top -> destination 1
-        try store.moveKeyValueEntries(fromOffsets: IndexSet(integer: 2), toOffset: 1, cheatsheetID: sheetIDs[1], applicationID: appID)
-        let moved2 = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetIDs[1] })?.entries.map(\.id) ?? []
+        try store.moveKeyValueItems(fromOffsets: IndexSet(integer: 2), toOffset: 1, cheatsheetID: sheetIDs[1], applicationID: appID)
+        let moved2 = store.application(id: appID)?.keyValueCheatsheets.first(where: { $0.id == sheetIDs[1] })?.items.map(\.id) ?? []
         try check(moved2 == ["mB", "mC", "mA"], "Moving itemC above itemA failed.")
 
         // Test User Story 29: Down arrow on "快捷鍵" sheet moves focus directly into first item of shortcuts list

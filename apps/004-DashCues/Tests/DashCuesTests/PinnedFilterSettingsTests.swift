@@ -31,7 +31,7 @@ final class PinnedFilterSettingsTests: XCTestCase {
         let gitID = try store.addApplication(name: "Git", bundleIdentifier: "com.example.git", symbolName: "terminal")
         let kvID = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: gitID)
         for (id, key) in [("e1", "alpha"), ("e2", "beta"), ("e3", "gamma")] {
-            try store.saveKeyValueEntry(KeyValueEntry(id: id, key: key, value: "value of \(key)"), cheatsheetID: kvID, applicationID: gitID)
+            try store.saveKeyValueItem(KeyValueItem(id: id, key: key, value: "value of \(key)"), cheatsheetID: kvID, applicationID: gitID)
         }
         let keysID = try store.createSheet(kind: .shortcuts, name: "按鍵表", applicationID: gitID)
         try store.saveShortcut(ShortcutItem(id: "s1", title: "Commit", keys: ["⌘", "K"], notes: "stage first"), applicationID: gitID, sheetID: keysID)

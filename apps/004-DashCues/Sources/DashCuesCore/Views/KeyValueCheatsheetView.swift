@@ -27,13 +27,13 @@ struct KeyValueCheatsheetView: View {
     private var activeRecentSearchStore: RecentSearchStore {
         recentSearchStore ?? .shared
     }
-    @State private var entryPendingDelete: KeyValueEntry?
+    @State private var itemPendingDelete: KeyValueItem?
     @State private var cheatsheetPendingDelete: KeyValueCheatsheet?
-    @State private var expandedEntryIDs = Set<String>()
+    @State private var expandedItemIDs = Set<String>()
     @State private var expandedSearchResultIDs = Set<String>()
     @State private var searchText = ""
     @State private var isApplyingHistoryPreview = false
-    @State private var pendingScrollEntryID: String?
+    @State private var pendingScrollItemID: String?
     @State private var jumpHighlightID: String? = nil
     @State private var sessionChangeToken = 0
     @State private var navigationChangeToken = 0
@@ -97,7 +97,7 @@ struct KeyValueCheatsheetView: View {
                 if !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     searchResults
                 } else if let selectedCheatsheet {
-                    entryList(selectedCheatsheet)
+                    itemList(selectedCheatsheet)
                 }
             }
         }
@@ -159,7 +159,7 @@ struct KeyValueCheatsheetView: View {
             followPendingJump()
         }
         .onChange(of: contentNavigation.pendingJump) { _ in followPendingJump() }
-        .onChange(of: navigation?.selectedEntryIDs) { newSel in
+        .onChange(of: navigation?.selectedItemIDs) { newSel in
             if let id = jumpHighlightID, let newSel, !newSel.contains(id) {
                 jumpHighlightID = nil
             }
@@ -192,8 +192,8 @@ struct KeyValueCheatsheetView: View {
         }
         .onReceive(navigationPublisher) { _ in
             navigationChangeToken &+= 1
-            if let expanded = navigation?.expandedRowIDs, expanded != expandedEntryIDs {
-                expandedEntryIDs = expanded
+            if let expanded = navigation?.expandedRowIDs, expanded != expandedItemIDs {
+                expandedItemIDs = expanded
             }
         }
         .onChange(of: cheatsheets.map(\.id)) { ids in
@@ -233,24 +233,24 @@ struct KeyValueCheatsheetView: View {
         .confirmationDialog(
             "刪除這個項目？",
             isPresented: Binding(
-                get: { entryPendingDelete != nil },
-                set: { if !$0 { entryPendingDelete = nil } }
+                get: { itemPendingDelete != nil },
+                set: { if !$0 { itemPendingDelete = nil } }
             ),
             titleVisibility: .visible
         ) {
             Button("刪除", role: .destructive) {
-                guard let entry = entryPendingDelete, let selectedCheatsheetID else { return }
-                entryPendingDelete = nil
-                if editSession?.editingEntryID == entry.id { editSession?.cancel() }
+                guard let item = itemPendingDelete, let selectedCheatsheetID else { return }
+                itemPendingDelete = nil
+                if editSession?.editingItemID == item.id { editSession?.cancel() }
                 performStoreAction {
-                    try store.deleteKeyValueEntry(
-                        id: entry.id,
+                    try store.deleteKeyValueItem(
+                        id: item.id,
                         cheatsheetID: selectedCheatsheetID,
                         applicationID: applicationID
                     )
                 }
             }
-            Button("取消", role: .cancel) { entryPendingDelete = nil }
+            Button("取消", role: .cancel) { itemPendingDelete = nil }
         } message: {
             Text("此項目會被永久刪除。")
         }
@@ -314,17 +314,17 @@ struct KeyValueCheatsheetView: View {
                     .accessibilityValue(cheatsheet.showsTagColumn ? "顯示中" : "已隱藏")
                     .accessibilityIdentifier("key-value.toggle-tag-column")
                 }
-                Button { addEntry() } label: {
+                Button { addItem() } label: {
                     Label("新增項目", systemImage: "plus")
                 }
                 .disabled(selectedCheatsheet == nil)
-                .accessibilityIdentifier("key-value.add-entry")
+                .accessibilityIdentifier("key-value.add-item")
             }
         }
     }
 
     private var searchResults: some View {
-        let results = store.searchKeyValueEntries(searchText, applicationID: applicationID)
+        let results = store.searchKeyValueItems(searchText, applicationID: applicationID)
         return Group {
             if results.isEmpty {
                 VStack(spacing: 8) {
@@ -370,25 +370,25 @@ struct KeyValueCheatsheetView: View {
         .frame(maxHeight: .infinity)
     }
 
-    private func entryList(_ cheatsheet: KeyValueCheatsheet) -> some View {
+    private func itemList(_ cheatsheet: KeyValueCheatsheet) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let editSession, !isReadOnly, !cheatsheet.entries.isEmpty || editSession.isNewEntry {
+            if let editSession, !isReadOnly, !cheatsheet.items.isEmpty || editSession.isNewItem {
                 ScrollViewReader { proxy in
                     KeyValueTableView(
                         cheatsheetID: cheatsheet.id,
                         applicationID: applicationID,
-                        entries: cheatsheet.displayEntries(library: tagLibrary),
+                        items: cheatsheet.displayItems(library: tagLibrary),
                         groups: cheatsheet.sort == .tag
-                            ? KeyValueGrouping.groups(entries: cheatsheet.entries, library: tagLibrary)
+                            ? KeyValueGrouping.groups(items: cheatsheet.items, library: tagLibrary)
                             : nil,
                         layout: cheatsheet.layout,
                         session: editSession,
-                        expandedEntryIDs: $expandedEntryIDs,
+                        expandedItemIDs: $expandedItemIDs,
                         onCopy: copy,
-                        onDelete: { entryPendingDelete = $0 },
-                        onDeleteEntries: { ids in
+                        onDelete: { itemPendingDelete = $0 },
+                        onDeleteItems: { ids in
                             performStoreAction {
-                                try store.deleteKeyValueEntries(
+                                try store.deleteKeyValueItems(
                                     ids: ids,
                                     cheatsheetID: cheatsheet.id,
                                     applicationID: applicationID
@@ -396,7 +396,7 @@ struct KeyValueCheatsheetView: View {
                             }
                         },
                         onMove: { dragged, target, edge in
-                            moveEntry(dragged, to: target, edge: edge, in: cheatsheet)
+                            moveItem(dragged, to: target, edge: edge, in: cheatsheet)
                         },
                         onUpdateLayout: { newLayout in
                             updateLayout(newLayout, in: cheatsheet)
@@ -404,20 +404,20 @@ struct KeyValueCheatsheetView: View {
                         navigation: navigation,
                         isReadOnly: isReadOnly,
                         jumpHighlightID: jumpHighlightID,
-                        scrollToEntryID: pendingScrollEntryID
+                        scrollToItemID: pendingScrollItemID
                     )
-                    .onAppear { scrollToPendingEntry(using: proxy) }
-                    .onChange(of: pendingScrollEntryID) { _ in scrollToPendingEntry(using: proxy) }
+                    .onAppear { scrollToPendingItem(using: proxy) }
+                    .onChange(of: pendingScrollItemID) { _ in scrollToPendingItem(using: proxy) }
                 }
-            } else if cheatsheet.entries.isEmpty {
+            } else if cheatsheet.items.isEmpty {
                 VStack(spacing: 10) {
                     Label("此清單尚無項目", systemImage: "text.alignleft")
                         .font(.headline)
                     Text(isReadOnly ? "此清單尚無參考項目。" : "新增 Key 與 Value 來建立第一個參考項目。")
                         .foregroundStyle(.secondary)
                     if !isReadOnly {
-                        Button("新增項目") { addEntry() }
-                            .accessibilityIdentifier("key-value.add-first-entry")
+                        Button("新增項目") { addItem() }
+                            .accessibilityIdentifier("key-value.add-first-item")
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -426,13 +426,13 @@ struct KeyValueCheatsheetView: View {
                     ScrollView {
                         LazyVStack(spacing: 8) {
                             if cheatsheet.sort == .tag {
-                                ForEach(KeyValueGrouping.groups(entries: cheatsheet.entries, library: tagLibrary)) { group in
+                                ForEach(KeyValueGrouping.groups(items: cheatsheet.items, library: tagLibrary)) { group in
                                     VStack(alignment: .leading, spacing: 8) {
                                         Text(group.title)
                                             .font(.subheadline.weight(.semibold))
                                             .accessibilityIdentifier("key-value.group-title.\(group.title)")
-                                        ForEach(group.entries) { entry in
-                                            entryRow(entry, in: cheatsheet)
+                                        ForEach(group.items) { item in
+                                            itemRow(item, in: cheatsheet)
                                         }
                                     }
                                     .padding(8)
@@ -441,60 +441,60 @@ struct KeyValueCheatsheetView: View {
                                     .accessibilityIdentifier("key-value.group.\(group.title)")
                                 }
                             } else {
-                                ForEach(cheatsheet.entries) { entry in
-                                    entryRow(entry, in: cheatsheet)
+                                ForEach(cheatsheet.items) { item in
+                                    itemRow(item, in: cheatsheet)
                                 }
                             }
                         }
                         .padding(8)
                     }
-                    .accessibilityIdentifier("key-value.entries")
+                    .accessibilityIdentifier("key-value.items")
                     .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
                     .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color(nsColor: .separatorColor)))
-                    .onAppear { scrollToPendingEntry(using: proxy) }
-                    .onChange(of: pendingScrollEntryID) { _ in scrollToPendingEntry(using: proxy) }
+                    .onAppear { scrollToPendingItem(using: proxy) }
+                    .onChange(of: pendingScrollItemID) { _ in scrollToPendingItem(using: proxy) }
                 }
             }
         }
         .frame(maxHeight: .infinity)
     }
 
-    private func entryRow(_ entry: KeyValueEntry, in cheatsheet: KeyValueCheatsheet) -> some View {
-        let index = cheatsheet.displayEntries(library: tagLibrary).firstIndex { $0.id == entry.id } ?? 0
-        return KeyValueEntryRow(
-            entry: entry,
+    private func itemRow(_ item: KeyValueItem, in cheatsheet: KeyValueCheatsheet) -> some View {
+        let index = cheatsheet.displayItems(library: tagLibrary).firstIndex { $0.id == item.id } ?? 0
+        return KeyValueItemRow(
+            item: item,
             isReadOnly: isReadOnly,
             allowsReorder: cheatsheet.sort.allowsReordering,
             showsTags: cheatsheet.showsTagColumn,
             isFocused: navigation?.focusArea == .table && navigation?.selectedRowIndex == index,
             isExpanded: Binding(
-                get: { expandedEntryIDs.contains(entry.id) },
+                get: { expandedItemIDs.contains(item.id) },
                 set: { expanded in
                     if expanded {
-                        expandedEntryIDs.insert(entry.id)
-                        navigation?.expandedRowIDs.insert(entry.id)
+                        expandedItemIDs.insert(item.id)
+                        navigation?.expandedRowIDs.insert(item.id)
                     } else {
-                        expandedEntryIDs.remove(entry.id)
-                        navigation?.expandedRowIDs.remove(entry.id)
+                        expandedItemIDs.remove(item.id)
+                        navigation?.expandedRowIDs.remove(item.id)
                     }
                 }
             ),
             onEdit: {},
             onDelete: {
                 performStoreAction {
-                    try store.deleteKeyValueEntry(
-                        id: entry.id,
+                    try store.deleteKeyValueItem(
+                        id: item.id,
                         cheatsheetID: cheatsheet.id,
                         applicationID: applicationID
                     )
                 }
             },
             onCopy: { _ = copy($0, field: $1) },
-            onMove: { draggedEntryID in
-                moveEntry(draggedEntryID, to: entry.id, in: cheatsheet)
+            onMove: { draggedItemID in
+                moveItem(draggedItemID, to: item.id, in: cheatsheet)
             }
         )
-        .id(entry.id)
+        .id(item.id)
     }
 
     private func jump(to result: KeyValueSearchResult) {
@@ -502,13 +502,13 @@ struct KeyValueCheatsheetView: View {
         contentNavigation.selectCheatsheet(result.cheatsheetID, for: applicationID)
         contentNavigation.selectContentType(.keyValue)
         if let sheet = cheatsheets.first(where: { $0.id == result.cheatsheetID }),
-           let idx = sheet.entries.firstIndex(where: { $0.id == result.entry.id }) {
-            navigation?.selectSheet(id: result.cheatsheetID, entryID: result.entry.id, rowIndex: idx)
+           let idx = sheet.items.firstIndex(where: { $0.id == result.item.id }) {
+            navigation?.selectSheet(id: result.cheatsheetID, itemID: result.item.id, rowIndex: idx)
         } else {
             navigation?.selectSheet(id: result.cheatsheetID)
         }
-        pendingScrollEntryID = result.entry.id
-        jumpHighlightID = result.entry.id
+        pendingScrollItemID = result.item.id
+        jumpHighlightID = result.item.id
         searchText = ""
     }
 
@@ -516,25 +516,25 @@ struct KeyValueCheatsheetView: View {
         guard !isReadOnly, let jump = contentNavigation.pendingJump,
               jump.applicationID == applicationID,
               let sheet = cheatsheets.first(where: { $0.id == jump.cheatsheetID }),
-              let idx = sheet.entries.firstIndex(where: { $0.id == jump.entryID }) else { return }
+              let idx = sheet.items.firstIndex(where: { $0.id == jump.itemID }) else { return }
         activeRecentSearchStore.record(query: searchText, for: applicationID)
         contentNavigation.selectCheatsheet(jump.cheatsheetID, for: applicationID)
         contentNavigation.selectContentType(.keyValue)
-        navigation?.selectSheet(id: jump.cheatsheetID, entryID: jump.entryID, rowIndex: idx)
-        pendingScrollEntryID = jump.entryID
-        jumpHighlightID = jump.entryID
+        navigation?.selectSheet(id: jump.cheatsheetID, itemID: jump.itemID, rowIndex: idx)
+        pendingScrollItemID = jump.itemID
+        jumpHighlightID = jump.itemID
         searchText = ""
         contentNavigation.completeJump(jump)
     }
 
-    private func scrollToPendingEntry(using proxy: ScrollViewProxy) {
-        guard let entryID = pendingScrollEntryID else { return }
+    private func scrollToPendingItem(using proxy: ScrollViewProxy) {
+        guard let itemID = pendingScrollItemID else { return }
         DispatchQueue.main.async {
             withAnimation {
-                proxy.scrollTo(entryID, anchor: .center)
+                proxy.scrollTo(itemID, anchor: .center)
             }
-            if pendingScrollEntryID == entryID {
-                pendingScrollEntryID = nil
+            if pendingScrollItemID == itemID {
+                pendingScrollItemID = nil
             }
         }
     }
@@ -543,20 +543,20 @@ struct KeyValueCheatsheetView: View {
     private func installAddShortcut() {
         guard !isReadOnly, let navigation else { return }
         navigation.addRequestOwner = addRequestToken
-        navigation.onAddRequested = { addEntry() }
+        navigation.onAddRequested = { addItem() }
     }
 
     @discardableResult
-    private func addEntry() -> Bool {
+    private func addItem() -> Bool {
         guard let selectedCheatsheetID else { return false }
-        let displayed = selectedCheatsheet?.displayEntries(library: tagLibrary) ?? []
+        let displayed = selectedCheatsheet?.displayItems(library: tagLibrary) ?? []
         let anchorID = InsertionPoint.anchorID(
-            selected: navigation?.selectedEntryIDs ?? [],
+            selected: navigation?.selectedItemIDs ?? [],
             orderedIDs: displayed.map(\.id)
         )
-        // Sorted by 標籤, the new entry takes the anchor's first tag so it lands in that group.
+        // Sorted by 標籤, the new item takes the anchor's first tag so it lands in that group.
         let initialTags = selectedCheatsheet?.sort == .tag
-            ? KeyValueGrouping.tagsForNewEntry(after: anchorID, in: displayed)
+            ? KeyValueGrouping.tagsForNewItem(after: anchorID, in: displayed)
             : []
         guard let newID = editSession?.beginNew(
             cheatsheetID: selectedCheatsheetID,
@@ -565,7 +565,7 @@ struct KeyValueCheatsheetView: View {
             initialTags: initialTags
         ) else { return false }
         navigation?.focusArea = .table
-        pendingScrollEntryID = newID
+        pendingScrollItemID = newID
         return true
     }
 
@@ -587,15 +587,15 @@ struct KeyValueCheatsheetView: View {
         return true
     }
 
-    private func moveEntry(
-        _ draggedEntryID: String,
-        to targetEntryID: String,
+    private func moveItem(
+        _ draggedItemID: String,
+        to targetItemID: String,
         edge: DropInsertionEdge = .bottom,
         in cheatsheet: KeyValueCheatsheet
     ) {
         guard cheatsheet.sort.allowsReordering else { return }
-        guard let source = cheatsheet.entries.firstIndex(where: { $0.id == draggedEntryID }),
-              let target = cheatsheet.entries.firstIndex(where: { $0.id == targetEntryID })
+        guard let source = cheatsheet.items.firstIndex(where: { $0.id == draggedItemID }),
+              let target = cheatsheet.items.firstIndex(where: { $0.id == targetItemID })
         else {
             return
         }
@@ -613,7 +613,7 @@ struct KeyValueCheatsheetView: View {
         }
 
         performStoreAction {
-            try store.moveKeyValueEntries(
+            try store.moveKeyValueItems(
                 fromOffsets: IndexSet(integer: source),
                 toOffset: destination,
                 cheatsheetID: cheatsheet.id,
@@ -687,8 +687,8 @@ struct KeyValueCheatsheetView: View {
     }
 }
 
-private struct KeyValueEntryRow: View {
-    let entry: KeyValueEntry
+private struct KeyValueItemRow: View {
+    let item: KeyValueItem
     let isReadOnly: Bool
     var allowsReorder = true
     var showsTags = false
@@ -700,8 +700,8 @@ private struct KeyValueEntryRow: View {
     let onMove: (String) -> Void
 
     private var preview: String {
-        let key = entry.key.isEmpty ? "（空白 Key）" : entry.key
-        let value = entry.value.isEmpty ? "（空白 Value）" : entry.value
+        let key = item.key.isEmpty ? "（空白 Key）" : item.key
+        let value = item.value.isEmpty ? "（空白 Value）" : item.value
         let singleLine = "\(key) — \(value)"
             .components(separatedBy: .newlines)
             .joined(separator: " ")
@@ -723,26 +723,26 @@ private struct KeyValueEntryRow: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(preview)
-                .accessibilityIdentifier("key-value.entry-preview.\(entry.id)")
+                .accessibilityIdentifier("key-value.item-preview.\(item.id)")
 
                 if !isReadOnly {
                     Button("編輯", action: onEdit)
-                        .accessibilityIdentifier("key-value.edit-entry.\(entry.id)")
+                        .accessibilityIdentifier("key-value.edit-item.\(item.id)")
                     Button(role: .destructive, action: onDelete) {
                         Image(systemName: "trash")
                     }
                     .buttonStyle(.borderless)
                     .help("刪除項目")
                     .accessibilityLabel("刪除項目")
-                    .accessibilityIdentifier("key-value.delete-entry.\(entry.id)")
+                    .accessibilityIdentifier("key-value.delete-item.\(item.id)")
                 }
             }
 
-            if showsTags, !entry.tags.isEmpty {
-                TagChips(tags: entry.tags)
+            if showsTags, !item.tags.isEmpty {
+                TagChips(tags: item.tags)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(entry.tags.joined(separator: ", "))
-                    .accessibilityIdentifier("key-value.entry-tags-text.\(entry.id)")
+                    .accessibilityLabel(item.tags.joined(separator: ", "))
+                    .accessibilityIdentifier("key-value.item-tags-text.\(item.id)")
             }
 
             if isExpanded {
@@ -751,24 +751,24 @@ private struct KeyValueEntryRow: View {
                         Text("Key")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(entry.key.isEmpty ? "（空白 Key）" : entry.key)
+                        Text(item.key.isEmpty ? "（空白 Key）" : item.key)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("key-value.entry-key-text")
-                        Button("複製 Key") { onCopy(entry.key, "Key") }
-                            .accessibilityIdentifier("key-value.copy-key.\(entry.id)")
+                            .accessibilityIdentifier("key-value.item-key-text")
+                        Button("複製 Key") { onCopy(item.key, "Key") }
+                            .accessibilityIdentifier("key-value.copy-key.\(item.id)")
                     }
 
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Value")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(entry.value.isEmpty ? "（空白 Value）" : entry.value)
+                        Text(item.value.isEmpty ? "（空白 Value）" : item.value)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .accessibilityIdentifier("key-value.entry-value-text")
-                        Button("複製 Value") { onCopy(entry.value, "Value") }
-                            .accessibilityIdentifier("key-value.copy-value.\(entry.id)")
+                            .accessibilityIdentifier("key-value.item-value-text")
+                        Button("複製 Value") { onCopy(item.value, "Value") }
+                            .accessibilityIdentifier("key-value.copy-value.\(item.id)")
                     }
                 }
                 .padding(.top, 4)
@@ -787,10 +787,10 @@ private struct KeyValueEntryRow: View {
                 rowContent
             } else {
                 rowContent
-                    .draggable(entry.id)
+                    .draggable(item.id)
                     .dropDestination(for: String.self) { draggedIDs, _ in
-                        guard let draggedEntryID = draggedIDs.first else { return false }
-                        onMove(draggedEntryID)
+                        guard let draggedItemID = draggedIDs.first else { return false }
+                        onMove(draggedItemID)
                         return true
                     }
             }
@@ -806,8 +806,8 @@ private struct KeyValueSearchResultRow: View {
     let onJump: (() -> Void)?
 
     private var preview: String {
-        let key = result.entry.key.isEmpty ? "（空白 Key）" : result.entry.key
-        let value = result.entry.value.isEmpty ? "（空白 Value）" : result.entry.value
+        let key = result.item.key.isEmpty ? "（空白 Key）" : result.item.key
+        let value = result.item.value.isEmpty ? "（空白 Value）" : result.item.value
         let singleLine = "\(key) — \(value)"
             .components(separatedBy: .newlines)
             .joined(separator: " ")
@@ -854,11 +854,11 @@ private struct KeyValueSearchResultRow: View {
                         Text("Key")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(result.entry.key.isEmpty ? "（空白 Key）" : result.entry.key)
+                        Text(result.item.key.isEmpty ? "（空白 Key）" : result.item.key)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("key-value.search-result.key-text.\(result.id)")
-                        Button("複製 Key") { onCopy(result.entry.key, "Key") }
+                        Button("複製 Key") { onCopy(result.item.key, "Key") }
                             .accessibilityIdentifier("key-value.search-result.copy-key.\(result.id)")
                     }
 
@@ -866,11 +866,11 @@ private struct KeyValueSearchResultRow: View {
                         Text("Value")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.secondary)
-                        Text(result.entry.value.isEmpty ? "（空白 Value）" : result.entry.value)
+                        Text(result.item.value.isEmpty ? "（空白 Value）" : result.item.value)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .accessibilityIdentifier("key-value.search-result.value-text.\(result.id)")
-                        Button("複製 Value") { onCopy(result.entry.value, "Value") }
+                        Button("複製 Value") { onCopy(result.item.value, "Value") }
                             .accessibilityIdentifier("key-value.search-result.copy-value.\(result.id)")
                     }
                 }

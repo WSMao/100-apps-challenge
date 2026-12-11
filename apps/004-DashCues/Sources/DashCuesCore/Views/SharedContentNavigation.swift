@@ -9,7 +9,7 @@ enum EditorContentType: String {
 struct KeyValueJump: Equatable {
     let applicationID: String
     let cheatsheetID: String
-    let entryID: String
+    let itemID: String
 }
 
 /// Request to show an App in the Editor (from the Panel's /window).
@@ -114,7 +114,7 @@ final class SharedContentNavigation: ObservableObject {
         pendingJump = KeyValueJump(
             applicationID: applicationID,
             cheatsheetID: result.cheatsheetID,
-            entryID: result.entry.id
+            itemID: result.item.id
         )
     }
 

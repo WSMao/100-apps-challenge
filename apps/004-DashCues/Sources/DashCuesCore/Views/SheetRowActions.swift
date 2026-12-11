@@ -28,7 +28,7 @@ struct SheetRowActions: View {
                 Button { _ = navigation?.onAddRequested?() } label: {
                     Label("新增項目", systemImage: "plus")
                 }
-                .accessibilityIdentifier("key-value.add-entry")
+                .accessibilityIdentifier("key-value.add-item")
             } else {
                 Button { _ = navigation?.onAddRequested?() } label: {
                     Label("新增快捷鍵", systemImage: "plus")

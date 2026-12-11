@@ -39,7 +39,7 @@ final class PanelAdaptiveLayoutTests: XCTestCase {
                                    applicationID: appID, sheetID: shortcutSheetID)
         }
         for i in 0..<3 {
-            try store.saveKeyValueEntry(KeyValueEntry(key: "key\(i)", value: "value\(i)\nsecond line"),
+            try store.saveKeyValueItem(KeyValueItem(key: "key\(i)", value: "value\(i)\nsecond line"),
                                         cheatsheetID: kvID, applicationID: appID)
         }
         let suite = "DashCues.SelfTest.\(UUID())"

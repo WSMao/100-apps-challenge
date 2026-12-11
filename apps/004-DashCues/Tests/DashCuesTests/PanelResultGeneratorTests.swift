@@ -3,9 +3,9 @@ import XCTest
 
 /// 面板的結果產生器:chips + Apps → App → Sheet → 項目階層。
 final class PanelResultGeneratorTests: XCTestCase {
-    private let gitSheet = KeyValueCheatsheet(id: "git-kv", name: "常用指令", entries: [
-        KeyValueEntry(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),
-        KeyValueEntry(id: "e2", key: "status", value: "git status -sb", tags: ["inspect"]),
+    private let gitSheet = KeyValueCheatsheet(id: "git-kv", name: "常用指令", items: [
+        KeyValueItem(id: "e1", key: "worktree add", value: "git worktree add ../x", tags: ["branch"]),
+        KeyValueItem(id: "e2", key: "status", value: "git status -sb", tags: ["inspect"]),
     ])
     private let gitKeys = ShortcutSheet(id: "git-keys", name: "快捷鍵", shortcuts: [
         ShortcutItem(id: "s1", title: "Commit", keys: ["⌘", "K"], tags: ["save"]),
@@ -14,9 +14,9 @@ final class PanelResultGeneratorTests: XCTestCase {
         [
             ShortcutApplication(id: "git", name: "Git", sheets: [.keyValue(gitSheet), .shortcuts(gitKeys)]),
             ShortcutApplication(id: "vim", name: "Vim", sheets: [
-                .keyValue(KeyValueCheatsheet(id: "vim-kv", name: "Motions", entries: [
-                    KeyValueEntry(id: "v1", key: "dd", value: "delete line"),
-                    KeyValueEntry(id: "v2", key: "yy", value: "yank worktree line"),
+                .keyValue(KeyValueCheatsheet(id: "vim-kv", name: "Motions", items: [
+                    KeyValueItem(id: "v1", key: "dd", value: "delete line"),
+                    KeyValueItem(id: "v2", key: "yy", value: "yank worktree line"),
                 ])),
             ]),
         ]

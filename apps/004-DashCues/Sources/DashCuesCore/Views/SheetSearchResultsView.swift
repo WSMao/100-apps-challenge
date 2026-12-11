@@ -2,12 +2,12 @@ import AppKit
 import SwiftUI
 
 enum SearchResultTarget: Equatable {
-    case keyValue(cheatsheet: KeyValueCheatsheet, entry: KeyValueEntry)
+    case keyValue(cheatsheet: KeyValueCheatsheet, item: KeyValueItem)
     case shortcut(sheet: ShortcutSheet, item: ShortcutItem)
 
     var id: String {
         switch self {
-        case .keyValue(_, let entry): return "kv-\(entry.id)"
+        case .keyValue(_, let item): return "kv-\(item.id)"
         case .shortcut(_, let item): return "sc-\(item.id)"
         }
     }
@@ -39,8 +39,8 @@ final class SearchResultsCoordinator: ObservableObject {
                     let count = self.getTargetsCount()
                     if count > 0, let target = self.getTargetAtIndex(self.focusedIndex) {
                         switch target {
-                        case .keyValue(_, let entry):
-                            let text = self.selectedColumn == .key ? entry.key : entry.value
+                        case .keyValue(_, let item):
+                            let text = self.selectedColumn == .key ? item.key : item.value
                             let name = self.selectedColumn == .key ? "Key" : "Value"
                             self.onCopy?(text, name)
                         case .shortcut(_, let item):
@@ -133,7 +133,7 @@ struct SheetSearchResultsView: View {
     var onExitToSearch: (() -> Void)? = nil
     var onSelectSheetIndex: ((Int) -> Void)? = nil
     let onCopySuccess: (String) -> Void
-    let onJumpToKeyValue: (KeyValueCheatsheet, KeyValueEntry) -> Void
+    let onJumpToKeyValue: (KeyValueCheatsheet, KeyValueItem) -> Void
     let onJumpToShortcut: (ShortcutSheet, ShortcutItem) -> Void
 
     @StateObject private var coordinator = SearchResultsCoordinator()
@@ -147,8 +147,8 @@ struct SheetSearchResultsView: View {
         var targets: [SearchResultTarget] = []
         for section in sections {
             if section.kind == .keyValue {
-                for item in section.keyValueEntries {
-                    targets.append(.keyValue(cheatsheet: item.cheatsheet, entry: item.entry))
+                for pair in section.keyValueItems {
+                    targets.append(.keyValue(cheatsheet: pair.cheatsheet, item: pair.item))
                 }
             } else {
                 for pair in section.shortcuts {
@@ -230,8 +230,8 @@ struct SheetSearchResultsView: View {
             if targets.indices.contains(coordinator.focusedIndex) {
                 let target = targets[coordinator.focusedIndex]
                 switch target {
-                case .keyValue(_, let entry):
-                    let token = coordinator.selectedColumn == .key ? "\(entry.id)-key" : "\(entry.id)-val"
+                case .keyValue(_, let item):
+                    let token = coordinator.selectedColumn == .key ? "\(item.id)-key" : "\(item.id)-val"
                     copyText(text, fieldName: name, token: token)
                 case .shortcut:
                     copyText(text, fieldName: name, token: "shortcut-\(coordinator.focusedIndex)")
@@ -248,8 +248,8 @@ struct SheetSearchResultsView: View {
 
     private func triggerJump(target: SearchResultTarget) {
         switch target {
-        case .keyValue(let cheatsheet, let entry):
-            onJumpToKeyValue(cheatsheet, entry)
+        case .keyValue(let cheatsheet, let item):
+            onJumpToKeyValue(cheatsheet, item)
         case .shortcut(let sheet, let item):
             onJumpToShortcut(sheet, item)
         }
@@ -271,7 +271,7 @@ struct SheetSearchResultsView: View {
                     .background(Color.secondary.opacity(0.15), in: Capsule())
                     .foregroundStyle(.secondary)
                 Spacer()
-                let count = section.kind == .keyValue ? section.keyValueEntries.count : section.shortcuts.count
+                let count = section.kind == .keyValue ? section.keyValueItems.count : section.shortcuts.count
                 Text("\(count) 個項目")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -298,7 +298,7 @@ struct SheetSearchResultsView: View {
     private func keyValueSectionContent(_ section: SheetSearchResultSection) -> some View {
         // Searching also matches tags, so the tag column appears whenever a result has tags, with the
         // matching ones highlighted to show why the row was found.
-        let showsTags = section.keyValueEntries.contains { !$0.1.tags.isEmpty }
+        let showsTags = section.keyValueItems.contains { !$0.1.tags.isEmpty }
         return VStack(alignment: .leading, spacing: 0) {
             // Table Header
             HStack(spacing: 0) {
@@ -336,9 +336,9 @@ struct SheetSearchResultsView: View {
             Divider()
 
             // Rows
-            ForEach(Array(section.keyValueEntries.enumerated()), id: \.element.entry.id) { index, item in
-                let (cheatsheet, entry) = item
-                let targetID = "kv-\(entry.id)"
+            ForEach(Array(section.keyValueItems.enumerated()), id: \.element.item.id) { index, pair in
+                let (cheatsheet, item) = pair
+                let targetID = "kv-\(item.id)"
                 let isRowFocused = isFocused.wrappedValue && allTargets.indices.contains(coordinator.focusedIndex) && allTargets[coordinator.focusedIndex].id == targetID
                 let isKeyFocused = isRowFocused && coordinator.selectedColumn == .key
                 let isValueFocused = isRowFocused && coordinator.selectedColumn == .value
@@ -346,20 +346,20 @@ struct SheetSearchResultsView: View {
                 HStack(alignment: .top, spacing: 0) {
                     // Key Cell
                     HStack(alignment: .top, spacing: 8) {
-                        Text(highlighted(entry.key.isEmpty ? "（空白 Key）" : entry.key))
+                        Text(highlighted(item.key.isEmpty ? "（空白 Key）" : item.key))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         Button {
-                            copyText(entry.key, fieldName: "Key", token: "\(entry.id)-key")
+                            copyText(item.key, fieldName: "Key", token: "\(item.id)-key")
                         } label: {
-                            Image(systemName: copiedFieldToken == "\(entry.id)-key" ? "checkmark" : "doc.on.doc")
+                            Image(systemName: copiedFieldToken == "\(item.id)-key" ? "checkmark" : "doc.on.doc")
                                 .font(.system(size: 12))
-                                .foregroundStyle(copiedFieldToken == "\(entry.id)-key" ? Color.green : Color.secondary)
+                                .foregroundStyle(copiedFieldToken == "\(item.id)-key" ? Color.green : Color.secondary)
                         }
                         .buttonStyle(.plain)
                         .help("複製 Key")
-                        .accessibilityIdentifier("sheet.search-copy-key.\(entry.id)")
+                        .accessibilityIdentifier("sheet.search-copy-key.\(item.id)")
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -389,20 +389,20 @@ struct SheetSearchResultsView: View {
 
                     // Value Cell
                     HStack(alignment: .top, spacing: 8) {
-                        Text(highlighted(entry.value.isEmpty ? "（空白 Value）" : entry.value))
+                        Text(highlighted(item.value.isEmpty ? "（空白 Value）" : item.value))
                             .lineLimit(2)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                         Button {
-                            copyText(entry.value, fieldName: "Value", token: "\(entry.id)-val")
+                            copyText(item.value, fieldName: "Value", token: "\(item.id)-val")
                         } label: {
-                            Image(systemName: copiedFieldToken == "\(entry.id)-val" ? "checkmark" : "doc.on.doc")
+                            Image(systemName: copiedFieldToken == "\(item.id)-val" ? "checkmark" : "doc.on.doc")
                                 .font(.system(size: 12))
-                                .foregroundStyle(copiedFieldToken == "\(entry.id)-val" ? Color.green : Color.secondary)
+                                .foregroundStyle(copiedFieldToken == "\(item.id)-val" ? Color.green : Color.secondary)
                         }
                         .buttonStyle(.plain)
                         .help("複製 Value")
-                        .accessibilityIdentifier("sheet.search-copy-value.\(entry.id)")
+                        .accessibilityIdentifier("sheet.search-copy-value.\(item.id)")
                     }
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
@@ -431,22 +431,22 @@ struct SheetSearchResultsView: View {
                     if showsTags {
                         Divider()
                         FlowLayout(spacing: 4) {
-                            ForEach(entry.tags, id: \.self) { tag in
+                            ForEach(item.tags, id: \.self) { tag in
                                 TagChip(name: tag, onRemove: nil, isSearchMatch: tagMatchesQuery(tag))
                             }
                         }
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .frame(width: Self.tagColumnWidth, alignment: .topLeading)
-                        .accessibilityIdentifier("sheet.search-tags.\(entry.id)")
-                        .background(identifiableView(identifier: "sheet.search-tags.\(entry.id)"))
+                        .accessibilityIdentifier("sheet.search-tags.\(item.id)")
+                        .background(identifiableView(identifier: "sheet.search-tags.\(item.id)"))
                     }
 
                     Divider()
 
                     // Jump Cell
                     Button {
-                        onJumpToKeyValue(cheatsheet, entry)
+                        onJumpToKeyValue(cheatsheet, item)
                     } label: {
                         Image(systemName: "arrow.up.right.square")
                             .font(.system(size: 14))
@@ -455,8 +455,8 @@ struct SheetSearchResultsView: View {
                     .buttonStyle(.plain)
                     .help("跳轉至「\(section.sheetName)」並選取此項目")
                     .accessibilityLabel("跳轉至「\(section.sheetName)」並選取此項目")
-                    .accessibilityIdentifier("sheet.search-jump.key-value.\(entry.id)")
-                    .background(identifiableView(identifier: "sheet.search-jump.key-value.\(entry.id)"))
+                    .accessibilityIdentifier("sheet.search-jump.key-value.\(item.id)")
+                    .background(identifiableView(identifier: "sheet.search-jump.key-value.\(item.id)"))
                     .frame(width: 44, height: 32, alignment: .center)
                 }
                 .background(isRowFocused ? Color.accentColor.opacity(0.08) : Color.clear)
@@ -471,7 +471,7 @@ struct SheetSearchResultsView: View {
                 }
                 .id(targetID)
 
-                if index < section.keyValueEntries.count - 1 {
+                if index < section.keyValueItems.count - 1 {
                     Divider()
                 }
             }

@@ -95,7 +95,7 @@ enum ShortcutStoreSelfTest {
         try check(reopenedStore.application(id: appID) == nil, "App deletion did not work.")
         try reopenedStore.restoreBackup(from: backupURL)
         try check(
-            reopenedStore.application(id: appID)?.keyValueCheatsheets.first?.entries.count == 2,
+            reopenedStore.application(id: appID)?.keyValueCheatsheets.first?.items.count == 2,
             "Backup restore did not restore Key-Value data."
         )
 
@@ -136,30 +136,30 @@ enum ShortcutStoreSelfTest {
         )
         _ = try store.createKeyValueCheatsheet(name: "Commands", applicationID: anotherAppID)
 
-        try store.saveKeyValueEntry(
-            KeyValueEntry(key: "  Hello  ", value: "First line\nSecond line"),
+        try store.saveKeyValueItem(
+            KeyValueItem(key: "  Hello  ", value: "First line\nSecond line"),
             cheatsheetID: commandsID,
             applicationID: applicationID
         )
-        try store.saveKeyValueEntry(
-            KeyValueEntry(key: "Desired output", value: "Write in a concise tone"),
+        try store.saveKeyValueItem(
+            KeyValueItem(key: "Desired output", value: "Write in a concise tone"),
             cheatsheetID: promptsID,
             applicationID: applicationID
         )
-        let searchResults = store.searchKeyValueEntries("CONCISE", applicationID: applicationID)
+        let searchResults = store.searchKeyValueItems("CONCISE", applicationID: applicationID)
         try check(
             searchResults.count == 1
                 && searchResults.first?.cheatsheetID == promptsID
                 && searchResults.first?.cheatsheetName == "Prompts"
-                && searchResults.first?.entry.value == "Write in a concise tone",
+                && searchResults.first?.item.value == "Write in a concise tone",
             "Key-Value search did not find a value across cheatsheets with its context."
         )
         try check(
-            store.searchKeyValueEntries("desired", applicationID: applicationID).first?.entry.key == "Desired output",
+            store.searchKeyValueItems("desired", applicationID: applicationID).first?.item.key == "Desired output",
             "Key-Value search did not match the Key field."
         )
         try check(
-            store.searchKeyValueEntries("concise", applicationID: anotherAppID).isEmpty,
+            store.searchKeyValueItems("concise", applicationID: anotherAppID).isEmpty,
             "Key-Value search returned content from another app."
         )
         try check(
@@ -186,31 +186,31 @@ enum ShortcutStoreSelfTest {
             ),
             "Duplicate Keys should be scoped to one cheatsheet."
         )
-        try store.saveKeyValueEntry(
-            KeyValueEntry(key: "hello", value: ""),
+        try store.saveKeyValueItem(
+            KeyValueItem(key: "hello", value: ""),
             cheatsheetID: commandsID,
             applicationID: applicationID
         )
-        try expectError(ShortcutStoreError.invalidKeyValueEntry) {
-            try store.saveKeyValueEntry(
-                KeyValueEntry(key: " \n ", value: " "),
+        try expectError(ShortcutStoreError.invalidKeyValueItem) {
+            try store.saveKeyValueItem(
+                KeyValueItem(key: " \n ", value: " "),
                 cheatsheetID: commandsID,
                 applicationID: applicationID
             )
         }
 
-        let firstEntryID = store.application(id: applicationID)?
-            .keyValueCheatsheets.first(where: { $0.id == commandsID })?.entries.first?.id
-        try check(firstEntryID != nil, "Key-Value entry was not saved.")
-        try store.saveKeyValueEntry(
-            KeyValueEntry(id: firstEntryID!, key: "Renamed", value: "Updated\nvalue"),
+        let firstItemID = store.application(id: applicationID)?
+            .keyValueCheatsheets.first(where: { $0.id == commandsID })?.items.first?.id
+        try check(firstItemID != nil, "Key-Value item was not saved.")
+        try store.saveKeyValueItem(
+            KeyValueItem(id: firstItemID!, key: "Renamed", value: "Updated\nvalue"),
             cheatsheetID: commandsID,
             applicationID: applicationID
         )
         try check(
             store.application(id: applicationID)?
-                .keyValueCheatsheets.first(where: { $0.id == commandsID })?.entries.first?.value == "Updated\nvalue",
-            "Key-Value entry edits did not preserve multiline text."
+                .keyValueCheatsheets.first(where: { $0.id == commandsID })?.items.first?.value == "Updated\nvalue",
+            "Key-Value item edits did not preserve multiline text."
         )
 
         try expectError(ShortcutStoreError.duplicateCheatsheetName) {
@@ -230,7 +230,7 @@ enum ShortcutStoreSelfTest {
 
         let reopened = try ShortcutStore(storageURL: directory.appendingPathComponent("shortcuts.json"))
         try check(
-            reopened.application(id: applicationID)?.keyValueCheatsheets.first?.entries.count == 2,
+            reopened.application(id: applicationID)?.keyValueCheatsheets.first?.items.count == 2,
             "Key-Value data did not persist after reload."
         )
     }
@@ -312,7 +312,7 @@ enum ShortcutStoreSelfTest {
         )
         try check(
             app.sheets.dropFirst().map(\.id) == ["kv-0", "kv-1"]
-                && app.keyValueCheatsheets.first?.entries.first?.value == "V0",
+                && app.keyValueCheatsheets.first?.items.first?.value == "V0",
             "Migration changed Key-Value sheet identities or contents."
         )
         try check(
@@ -399,7 +399,7 @@ enum ShortcutStoreSelfTest {
                 && store.application(id: appID)?.sheetShortcuts(id: extraID).map(\.title) == ["Extra item"],
             "Shortcut was not saved to the requested sheet."
         )
-        try store.saveKeyValueEntry(KeyValueEntry(key: "k", value: "v"), cheatsheetID: kvID, applicationID: appID)
+        try store.saveKeyValueItem(KeyValueItem(key: "k", value: "v"), cheatsheetID: kvID, applicationID: appID)
 
         // Atomic edit: rename + reorder + delete commit together with the app details.
         try store.updateApplicationDetails(
@@ -409,7 +409,7 @@ enum ShortcutStoreSelfTest {
         try check(
             store.application(id: appID)?.sheets.map(\.id) == [kvID, baseID]
                 && store.application(id: appID)?.sheets.map(\.name) == ["Renamed", "快捷鍵"]
-                && store.application(id: appID)?.keyValueCheatsheets.first?.entries.count == 1,
+                && store.application(id: appID)?.keyValueCheatsheets.first?.items.count == 1,
             "Sheet edits were not applied together."
         )
 
@@ -493,15 +493,15 @@ enum ShortcutStoreSelfTest {
         let sheet1ID = try store.createSheet(kind: .keyValue, name: "Sheet 1", applicationID: appID)
         let sheet2ID = try store.createSheet(kind: .keyValue, name: "Sheet 2", applicationID: appID)
 
-        let e1 = KeyValueEntry(key: "K1", value: "V1")
-        let e2 = KeyValueEntry(key: "K2", value: "V2")
-        let e3 = KeyValueEntry(key: "K3", value: "V3")
-        try store.saveKeyValueEntry(e1, cheatsheetID: sheet1ID, applicationID: appID)
-        try store.saveKeyValueEntry(e2, cheatsheetID: sheet1ID, applicationID: appID)
-        try store.saveKeyValueEntry(e3, cheatsheetID: sheet1ID, applicationID: appID)
+        let e1 = KeyValueItem(key: "K1", value: "V1")
+        let e2 = KeyValueItem(key: "K2", value: "V2")
+        let e3 = KeyValueItem(key: "K3", value: "V3")
+        try store.saveKeyValueItem(e1, cheatsheetID: sheet1ID, applicationID: appID)
+        try store.saveKeyValueItem(e2, cheatsheetID: sheet1ID, applicationID: appID)
+        try store.saveKeyValueItem(e3, cheatsheetID: sheet1ID, applicationID: appID)
 
         // 1. Reorder rows: move first row (K1) to end (after K3).
-        try store.moveKeyValueEntries(
+        try store.moveKeyValueItems(
             fromOffsets: IndexSet(integer: 0),
             toOffset: 3,
             cheatsheetID: sheet1ID,
@@ -509,8 +509,8 @@ enum ShortcutStoreSelfTest {
         )
         let reorderedSheet1 = try unwrap(store.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheet1ID })
         try check(
-            reorderedSheet1.entries.map(\.key) == ["K2", "K3", "K1"]
-                && reorderedSheet1.entries.map(\.value) == ["V2", "V3", "V1"],
+            reorderedSheet1.items.map(\.key) == ["K2", "K3", "K1"]
+                && reorderedSheet1.items.map(\.value) == ["V2", "V3", "V1"],
             "Row reordering failed or decoupled Key from Value."
         )
 
@@ -528,7 +528,7 @@ enum ShortcutStoreSelfTest {
         try check(updatedSheet1.keyWidth == 220 && updatedSheet1.valueWidth == 340, "Column width update failed.")
         // Ensure no Key or Value data was exchanged
         try check(
-            updatedSheet1.entries.first?.key == "K2" && updatedSheet1.entries.first?.value == "V2",
+            updatedSheet1.items.first?.key == "K2" && updatedSheet1.items.first?.value == "V2",
             "Column reordering must not exchange underlying key and value data."
         )
 
@@ -539,7 +539,7 @@ enum ShortcutStoreSelfTest {
         // 4. Persistence across store reload
         let reloadedStore = try ShortcutStore(storageURL: url)
         let reloadedSheet1 = try unwrap(reloadedStore.application(id: appID)?.keyValueCheatsheets.first { $0.id == sheet1ID })
-        try check(reloadedSheet1.entries.map(\.key) == ["K2", "K3", "K1"], "Row order did not persist after reload.")
+        try check(reloadedSheet1.items.map(\.key) == ["K2", "K3", "K1"], "Row order did not persist after reload.")
         try check(reloadedSheet1.columnOrder == [.value, .key], "Column order did not persist after reload.")
         try check(reloadedSheet1.keyWidth == 220 && reloadedSheet1.valueWidth == 340, "Column widths did not persist after reload.")
 
@@ -601,10 +601,10 @@ enum ShortcutStoreSelfTest {
         )
         let result = KeyValueSearchResult(
             cheatsheetID: "commands", cheatsheetName: "Commands",
-            entry: KeyValueEntry(id: "entry", key: "Build", value: "Run")
+            item: KeyValueItem(id: "item", key: "Build", value: "Run")
         )
         contentNavigation.requestJump(applicationID: "other-app", result: result)
-        let expected = KeyValueJump(applicationID: "other-app", cheatsheetID: "commands", entryID: "entry")
+        let expected = KeyValueJump(applicationID: "other-app", cheatsheetID: "commands", itemID: "item")
         try check(contentNavigation.pendingJump == expected, "Search jump lost its target.")
         contentNavigation.completeJump(expected)
         try check(contentNavigation.pendingJump == nil, "Search jump was not consumed.")

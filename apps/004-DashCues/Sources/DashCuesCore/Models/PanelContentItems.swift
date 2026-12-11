@@ -1,6 +1,6 @@
 import Foundation
 
-/// One cell of the panel's (and a pinned window's) Sheet content: a Key-Value entry or a shortcut,
+/// One cell of the panel's (and a pinned window's) Sheet content: a Key-Value item or a shortcut,
 /// already in display order. Its `fields` are the copyable parts (⌘C) and the click targets.
 struct PanelContentItem: Identifiable, Equatable {
     let id: String
@@ -28,7 +28,7 @@ enum PanelContentItems {
                 PanelContentItem(id: $0.id, kind: .shortcut, title: $0.title, keys: $0.keys, value: "", tags: $0.tags, notes: $0.notes)
             }
         case .keyValue(let cheatsheet):
-            return PanelOrdering.arrange(cheatsheet.entries, tags: \.tags, library: application.tags, settings: display).map {
+            return PanelOrdering.arrange(cheatsheet.items, tags: \.tags, library: application.tags, settings: display).map {
                 PanelContentItem(id: $0.id, kind: .keyValue, title: $0.key, keys: [], value: $0.value, tags: $0.tags, notes: "")
             }
         }

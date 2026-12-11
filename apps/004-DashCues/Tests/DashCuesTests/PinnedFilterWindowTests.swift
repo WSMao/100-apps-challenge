@@ -38,9 +38,9 @@ final class PinnedFilterWindowTests: XCTestCase {
         let store = try ShortcutStore(storageURL: dir.appendingPathComponent("shortcuts.json"))
         let gitID = try store.addApplication(name: "Git", bundleIdentifier: "com.example.git", symbolName: "terminal")
         let kvID = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: gitID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e1", key: "worktree add", value: "git worktree add ../x"),
+        try store.saveKeyValueItem(KeyValueItem(id: "e1", key: "worktree add", value: "git worktree add ../x"),
                                     cheatsheetID: kvID, applicationID: gitID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e2", key: "status", value: "git status -sb"),
+        try store.saveKeyValueItem(KeyValueItem(id: "e2", key: "status", value: "git status -sb"),
                                     cheatsheetID: kvID, applicationID: gitID)
         let keysID = try store.createSheet(kind: .shortcuts, name: "按鍵表", applicationID: gitID)
         try store.saveShortcut(ShortcutItem(id: "s1", title: "Commit", keys: ["⌘", "K"]), applicationID: gitID, sheetID: keysID)
@@ -172,7 +172,7 @@ final class PinnedFilterWindowTests: XCTestCase {
         let window = try XCTUnwrap(f.manager.window(for: filter))
         let model = try XCTUnwrap((window as? PinnedFilterPanel)?.model)
         XCTAssertEqual(model.results.items.map(\.itemID), ["e1"])
-        try f.store.saveKeyValueEntry(KeyValueEntry(id: "e3", key: "worktree list", value: "git worktree list"),
+        try f.store.saveKeyValueItem(KeyValueItem(id: "e3", key: "worktree list", value: "git worktree list"),
                                       cheatsheetID: f.kvID, applicationID: f.gitID)
         XCTAssertEqual(model.results.items.map(\.itemID), ["e1", "e3"].sorted(), "New data appears without re-pinning.")
         try f.store.renameKeyValueCheatsheet(id: f.kvID, name: "Cmds", applicationID: f.gitID)

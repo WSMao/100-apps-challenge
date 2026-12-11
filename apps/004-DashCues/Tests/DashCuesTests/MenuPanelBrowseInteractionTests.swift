@@ -37,9 +37,9 @@ final class MenuPanelBrowseInteractionTests: XCTestCase {
         let store = try ShortcutStore(storageURL: dir.appendingPathComponent("shortcuts.json"))
         let appID = try store.addApplication(name: "Git", bundleIdentifier: "com.example.git", symbolName: "terminal")
         let kvID = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: appID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e1", key: "status", value: "git status -sb"),
+        try store.saveKeyValueItem(KeyValueItem(id: "e1", key: "status", value: "git status -sb"),
                                     cheatsheetID: kvID, applicationID: appID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e2", key: "worktree", value: "git worktree add"),
+        try store.saveKeyValueItem(KeyValueItem(id: "e2", key: "worktree", value: "git worktree add"),
                                     cheatsheetID: kvID, applicationID: appID)
         let keysID = try store.createSheet(kind: .shortcuts, name: "按鍵表", applicationID: appID)
         try store.saveShortcut(ShortcutItem(id: "s1", title: "Commit", keys: ["⌘", "K"], notes: "commit staged"),
@@ -49,7 +49,7 @@ final class MenuPanelBrowseInteractionTests: XCTestCase {
         let rec = Recorder()
         let model = MenuPanelModel(
             store: store,
-            onJumpToEntry: { rec.jumped.append($0) },
+            onJumpToItem: { rec.jumped.append($0) },
             clipboardWriter: { rec.copied.append($0); return true },
             onClose: { rec.closed += 1 }
         )

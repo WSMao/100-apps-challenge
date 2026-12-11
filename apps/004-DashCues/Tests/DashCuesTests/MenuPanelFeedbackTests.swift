@@ -27,11 +27,11 @@ final class MenuPanelFeedbackTests: XCTestCase {
         let vim = try store.addApplication(name: "Vim", bundleIdentifier: "com.example.vim", symbolName: "terminal")
         kvSheetID = try store.createSheet(kind: .keyValue, name: "常用指令", applicationID: gitID)
         let vimSheet = try store.createSheet(kind: .keyValue, name: "Motions", applicationID: vim)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e1", key: "worktree add", value: "git worktree add ../x"),
+        try store.saveKeyValueItem(KeyValueItem(id: "e1", key: "worktree add", value: "git worktree add ../x"),
                                     cheatsheetID: kvSheetID, applicationID: gitID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "e2", key: "stash", value: "git stash"),
+        try store.saveKeyValueItem(KeyValueItem(id: "e2", key: "stash", value: "git stash"),
                                     cheatsheetID: kvSheetID, applicationID: gitID)
-        try store.saveKeyValueEntry(KeyValueEntry(id: "v1", key: "yy", value: "yank worktree line"),
+        try store.saveKeyValueItem(KeyValueItem(id: "v1", key: "yy", value: "yank worktree line"),
                                     cheatsheetID: vimSheet, applicationID: vim)
         let closed = self.closed, clock = self.clock
         model = MenuPanelModel(store: store, now: { clock.now }, onClose: { closed.value += 1 })

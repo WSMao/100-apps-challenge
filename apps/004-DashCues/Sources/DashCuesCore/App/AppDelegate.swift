@@ -62,7 +62,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
                 panelSettings: panelSettings,
                 onOpenEditor: { [weak self] in self?.openEditor() },
                 onOpenEditorAt: { [weak self] appID, sheetID in self?.openEditor(applicationID: appID, sheetID: sheetID) },
-                onJumpToEntry: { [weak self] item in self?.openEditor(showing: item) }
+                onJumpToItem: { [weak self] item in self?.openEditor(showing: item) }
             )
             if environment["DASHCUES_UI_TESTING"] != "1" {
                 let manager = try GlobalHotKeyManager { [weak self] in
@@ -86,7 +86,7 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// Opens the Editor on a Panel search result: its App, Sheet and the entry / shortcut itself.
+    /// Opens the Editor on a Panel search result: its App, Sheet and the item / shortcut itself.
     private func openEditor(showing item: PanelResultItem) {
         guard let store, let contentNavigation else { return }
         guard contentNavigation.requestJump(to: item, store: store) else { return }
@@ -165,7 +165,7 @@ private final class StatusBarController: NSObject {
     private let panelSettings: PanelSettingsStore
     private let onOpenEditor: () -> Void
     private let onOpenEditorAt: (String?, String?) -> Void
-    private let onJumpToEntry: (PanelResultItem) -> Void
+    private let onJumpToItem: (PanelResultItem) -> Void
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let contextMenu = NSMenu()
     private var menuPanel: MenuPanel?
@@ -179,7 +179,7 @@ private final class StatusBarController: NSObject {
         panelSettings: PanelSettingsStore,
         onOpenEditor: @escaping () -> Void,
         onOpenEditorAt: @escaping (String?, String?) -> Void,
-        onJumpToEntry: @escaping (PanelResultItem) -> Void
+        onJumpToItem: @escaping (PanelResultItem) -> Void
     ) {
         self.store = store
         self.pinnedFilterManager = pinnedFilterManager
@@ -187,7 +187,7 @@ private final class StatusBarController: NSObject {
         self.panelSettings = panelSettings
         self.onOpenEditor = onOpenEditor
         self.onOpenEditorAt = onOpenEditorAt
-        self.onJumpToEntry = onJumpToEntry
+        self.onJumpToItem = onJumpToItem
         super.init()
 
         if let button = statusItem.button {
@@ -277,7 +277,7 @@ private final class StatusBarController: NSObject {
                 },
                 onOpenWindow: { [weak self] appID, sheetID in self?.onOpenEditorAt(appID, sheetID) },
                 onPin: { [weak self] filter in self?.pinnedFilterManager.pin(filter) },
-                onJumpToEntry: { [weak self] item in self?.onJumpToEntry(item) },
+                onJumpToItem: { [weak self] item in self?.onJumpToItem(item) },
                 clipboardWriter: clipboardWriter,
                 onClose: { [weak self] in self?.closePanel() }
             )

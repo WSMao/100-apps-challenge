@@ -130,7 +130,7 @@ final class MenuPanelCommandTests: XCTestCase {
     func testWindowWithoutChipsOpensPlainMainWindow() throws {
         let f = try makeFixture(); defer { f.teardown() }
         f.model.setPendingText("/")
-        f.model.runCommand(.window)   // same entry point as a mouse click
+        f.model.runCommand(.window)   // same item point as a mouse click
         XCTAssertEqual(f.rec.opened.count, 1)
         XCTAssertNil(f.rec.opened.first?.app)
         XCTAssertNil(f.rec.opened.first?.sheet)
