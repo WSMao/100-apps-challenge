@@ -100,7 +100,7 @@ struct ManualShortcutKeySheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("shortcut.manual-keys-save")
+                .testAnchor("shortcut.manual-keys-save")
             }
         }
         .padding(20)

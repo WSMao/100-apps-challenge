@@ -126,17 +126,7 @@ final class ShortcutListModel: ObservableObject {
     var sortsByTag: Bool { sort == .tag }
 
     var caseSensitiveRecording: Bool {
-        guard let app = store.application(id: applicationID) else { return false }
-        if let sheetID {
-            for case .shortcuts(let sheet) in app.sheets where sheet.id == sheetID {
-                return sheet.caseSensitiveRecording
-            }
-            return false
-        }
-        for case .shortcuts(let sheet) in app.sheets {
-            return sheet.caseSensitiveRecording
-        }
-        return false
+        store.application(id: applicationID)?.shortcutSheet(id: sheetID)?.caseSensitiveRecording ?? false
     }
 
     private var tagLibrary: [String] { store.application(id: applicationID)?.tags ?? [] }

@@ -751,8 +751,18 @@ struct ShortcutApplication: Codable, Identifiable, Equatable {
     }
 
     func sheetShortcuts(id: String) -> [ShortcutItem] {
-        for case .shortcuts(let sheet) in sheets where sheet.id == id { return sheet.shortcuts }
-        return []
+        shortcutSheet(id: id)?.shortcuts ?? []
+    }
+
+    func shortcutSheet(id: String? = nil) -> ShortcutSheet? {
+        for case .shortcuts(let sheet) in sheets {
+            if let id {
+                if sheet.id == id { return sheet }
+            } else {
+                return sheet
+            }
+        }
+        return nil
     }
 
     var allKeyValueTags: [String] {

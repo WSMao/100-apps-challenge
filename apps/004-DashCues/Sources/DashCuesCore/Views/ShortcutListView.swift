@@ -231,17 +231,7 @@ struct ShortcutListView: View {
     }
 
     private var currentShortcutSheet: ShortcutSheet? {
-        guard let app = store.application(id: applicationID) else { return nil }
-        if let sheetID {
-            for case .shortcuts(let sheet) in app.sheets where sheet.id == sheetID {
-                return sheet
-            }
-            return nil
-        }
-        for case .shortcuts(let sheet) in app.sheets {
-            return sheet
-        }
-        return nil
+        store.application(id: applicationID)?.shortcutSheet(id: sheetID)
     }
 
     private func setupNavigation() {

@@ -320,48 +320,38 @@ final class CaseSensitiveShortcutTests: XCTestCase {
         ]
         """
 
-        // Subcase A: default unchecked uppercases imported keys
+        // Subcase A: default unchecked uppercases generated keys and preview-row recording;
+        // toggling ON and re-clicking 產生 immediately updates preview, then toggling OFF restores uppercase.
         do {
-            let app = try XCTUnwrap(store.application(id: appID))
-            let importSheet = ShortcutImportSheet(
-                application: app,
-                store: store,
-                clipboardWriter: { _ in true },
-                initialSheetID: sheet1ID,
-                onDismiss: {}
+            let (hosted, checkboxAnchor, checkbox, generateAnchor, confirmAnchor) = try openHostedImportSheet(
+                store: store, applicationID: appID, targetSheetID: sheet1ID
             )
-            let hosted = HostedWindow(rootView: importSheet, size: NSSize(width: 840, height: 560))
             defer { hosted.teardown() }
-
-            XCTAssertTrue(HostedWindow.waitUntil {
-                guard let anchor = self.findAnchor(in: hosted.window.contentView, identifier: "import.case-sensitive"),
-                      let button = self.findButton(overlapping: anchor, in: hosted.window.contentView) else {
-                    return false
-                }
-                return button.convert(button.bounds, to: nil).width > 0
-            }, "Import sheet should show case-sensitive checkbox to the left of 產生.")
-            HostedWindow.drain(0.05)
-
-            let checkboxAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, identifier: "import.case-sensitive")
-            )
-            let checkbox = try XCTUnwrap(findButton(overlapping: checkboxAnchor, in: hosted.window.contentView))
             XCTAssertEqual(checkbox.state, .off)
 
-            let textView = try XCTUnwrap(findTextView(in: hosted.window.contentView))
-            textView.string = json
-            textView.didChangeText()
-            HostedWindow.drain(0.1)
-
-            let generateAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, identifier: "import.generate-button")
-            )
+            try setImportJSON(json, in: hosted.window)
             clickAnchor(generateAnchor, in: hosted.window)
             HostedWindow.drain(0.1)
 
-            let confirmAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, identifier: "import.confirm-button")
-            )
+            // Unchecked preview-row keyboard recording uppercases 'a' -> 'A'
+            let rowKeysAnchor = try XCTUnwrap(waitForAnchor(in: hosted.window, prefix: "import.row-keys."))
+            clickAnchor(rowKeysAnchor, in: hosted.window)
+            HostedWindow.drain(0.05)
+            hosted.sendKeyDown(keyCode: 0, characters: "a")
+            HostedWindow.drain(0.1)
+
+            // Toggle ON and re-click 產生 in the same sheet -> updates preview immediately to lowercase
+            clickAnchor(checkboxAnchor, in: hosted.window, preferMouseEvents: true)
+            XCTAssertTrue(HostedWindow.waitUntil(timeout: 1.5) { checkbox.state == .on })
+            clickAnchor(generateAnchor, in: hosted.window)
+            HostedWindow.drain(0.1)
+
+            // Toggle back OFF and re-click 產生 -> restores uppercase before confirming
+            clickAnchor(checkboxAnchor, in: hosted.window, preferMouseEvents: true)
+            XCTAssertTrue(HostedWindow.waitUntil(timeout: 1.5) { checkbox.state == .off })
+            clickAnchor(generateAnchor, in: hosted.window)
+            HostedWindow.drain(0.1)
+
             clickAnchor(confirmAnchor, in: hosted.window)
             HostedWindow.drain(0.1)
 
@@ -369,70 +359,197 @@ final class CaseSensitiveShortcutTests: XCTestCase {
             XCTAssertEqual(savedKeys, [["G"], ["⌘", "C"]])
         }
 
-        // Subcase B: checked preserves case on generate and preview-row keyboard recording
+        // Subcase B: fresh sheet resets checkbox to unchecked; toggling ON preserves case on generate and preview-row recording
         do {
-            let app = try XCTUnwrap(store.application(id: appID))
-            let importSheet = ShortcutImportSheet(
-                application: app,
-                store: store,
-                clipboardWriter: { _ in true },
-                initialSheetID: sheet2ID,
-                onDismiss: {}
+            let (hosted, checkboxAnchor, checkbox, generateAnchor, confirmAnchor) = try openHostedImportSheet(
+                store: store, applicationID: appID, targetSheetID: sheet2ID
             )
-            let hosted = HostedWindow(rootView: importSheet, size: NSSize(width: 840, height: 560))
             defer { hosted.teardown() }
-
-            XCTAssertTrue(HostedWindow.waitUntil {
-                guard let anchor = self.findAnchor(in: hosted.window.contentView, identifier: "import.case-sensitive"),
-                      let button = self.findButton(overlapping: anchor, in: hosted.window.contentView) else {
-                    return false
-                }
-                return button.convert(button.bounds, to: nil).width > 0
-            })
-            hosted.window.makeKeyAndOrderFront(nil)
-            HostedWindow.drain(0.15)
-
-            let checkboxAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, identifier: "import.case-sensitive")
-            )
-            let checkbox = try XCTUnwrap(findButton(overlapping: checkboxAnchor, in: hosted.window.contentView))
             XCTAssertEqual(checkbox.state, .off, "Import window checkbox should reset to unchecked each time it opens.")
 
             clickAnchor(checkboxAnchor, in: hosted.window, preferMouseEvents: true)
             XCTAssertTrue(HostedWindow.waitUntil(timeout: 1.5) { checkbox.state == .on })
 
-            let textView = try XCTUnwrap(findTextView(in: hosted.window.contentView))
-            textView.string = json
-            textView.didChangeText()
-            HostedWindow.drain(0.1)
-
-            let generateAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, identifier: "import.generate-button")
-            )
+            try setImportJSON(json, in: hosted.window)
             clickAnchor(generateAnchor, in: hosted.window)
             HostedWindow.drain(0.1)
 
-            XCTAssertTrue(HostedWindow.waitUntil {
-                self.findAnchor(in: hosted.window.contentView, prefix: "import.row-keys.") != nil
-            })
-            let rowKeysAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, prefix: "import.row-keys.")
-            )
+            let rowKeysAnchor = try XCTUnwrap(waitForAnchor(in: hosted.window, prefix: "import.row-keys."))
             clickAnchor(rowKeysAnchor, in: hosted.window)
             HostedWindow.drain(0.05)
 
             hosted.sendKeyDown(keyCode: 0, characters: "a")
             HostedWindow.drain(0.1)
 
-            let confirmAnchor = try XCTUnwrap(
-                findAnchor(in: hosted.window.contentView, identifier: "import.confirm-button")
-            )
             clickAnchor(confirmAnchor, in: hosted.window)
             HostedWindow.drain(0.1)
 
             let savedKeys = store.application(id: appID)?.sheetShortcuts(id: sheet2ID).map(\.keys) ?? []
             XCTAssertEqual(savedKeys, [["a"], ["⌘", "c"]])
         }
+    }
+
+    @MainActor
+    func testHostedStandaloneShortcutListViewShowsCaseSensitiveCheckboxAndManualSheetPreservesCase() throws {
+        let (store, _, dir) = try makeStore()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let appID = try store.addApplication(name: "StandaloneApp", bundleIdentifier: "com.example.standalone", symbolName: "keyboard")
+        let sheetID = try XCTUnwrap(store.application(id: appID)?.sheets.first?.id)
+        let item = ShortcutItem(title: "手動項目", keys: ["⌘", "C"])
+        try store.saveShortcut(item, applicationID: appID, sheetID: sheetID)
+
+        // Standalone ShortcutListView (showsSearchBar: true) exposes the same checkbox next to 新增快捷鍵
+        do {
+            let listView = ShortcutListView(
+                store: store,
+                applicationID: appID,
+                sheetID: sheetID,
+                showsSearchBar: true,
+                onError: { XCTFail("Unexpected error: \($0)") }
+            )
+            .padding()
+            let hosted = HostedWindow(rootView: listView, size: NSSize(width: 720, height: 420))
+            defer { hosted.teardown() }
+
+            XCTAssertTrue(HostedWindow.waitUntil {
+                guard let anchor = self.findAnchor(in: hosted.window.contentView, identifier: "shortcuts.case-sensitive"),
+                      let button = self.findButton(overlapping: anchor, in: hosted.window.contentView) else {
+                    return false
+                }
+                let rect = button.convert(button.bounds, to: nil)
+                return rect.width > 0 && rect.minX > 0 && rect.minY > 0
+            })
+            hosted.window.makeKeyAndOrderFront(nil)
+            HostedWindow.drain(0.25)
+            let checkboxAnchor = try XCTUnwrap(findAnchor(in: hosted.window.contentView, identifier: "shortcuts.case-sensitive"))
+            let checkbox = try XCTUnwrap(findButton(overlapping: checkboxAnchor, in: hosted.window.contentView))
+            XCTAssertEqual(checkbox.state, .off)
+
+            clickAnchor(checkboxAnchor, in: hosted.window, preferMouseEvents: true)
+            XCTAssertTrue(HostedWindow.waitUntil(timeout: 1.5) { checkbox.state == .on })
+            XCTAssertEqual(store.application(id: appID)?.shortcutSheet(id: sheetID)?.caseSensitiveRecording, true)
+        }
+
+        // ManualShortcutKeySheet preserves lowercase input regardless of Sheet's caseSensitiveRecording
+        do {
+            try store.updateShortcutSheetCaseSensitiveRecording(false, sheetID: sheetID, applicationID: appID)
+            var savedKeys: [String]?
+            let sheet = ManualShortcutKeySheet(item: item) { keys in
+                savedKeys = keys
+            }
+            let hosted = HostedWindow(rootView: sheet, size: NSSize(width: 500, height: 240))
+            defer { hosted.teardown() }
+
+            XCTAssertTrue(HostedWindow.waitUntil {
+                self.findEditableTextField(in: hosted.window.contentView) != nil
+                    && self.findAnchor(in: hosted.window.contentView, identifier: "shortcut.manual-keys-save") != nil
+            })
+            HostedWindow.drain(0.1)
+            let field = try XCTUnwrap(findEditableTextField(in: hosted.window.contentView))
+            hosted.window.makeFirstResponder(field)
+            HostedWindow.drain(0.05)
+            if let editor = field.currentEditor() {
+                editor.selectAll(nil)
+                editor.insertText("[\"⌘\", \"c\"]")
+            } else {
+                field.stringValue = "[\"⌘\", \"c\"]"
+                NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
+            }
+            HostedWindow.drain(0.1)
+
+            let saveAnchor = try XCTUnwrap(findAnchor(in: hosted.window.contentView, identifier: "shortcut.manual-keys-save"))
+            clickAnchor(saveAnchor, in: hosted.window)
+            HostedWindow.drain(0.1)
+            XCTAssertEqual(savedKeys, ["⌘", "c"])
+        }
+    }
+
+    @MainActor
+    private func openHostedImportSheet(
+        store: ShortcutStore,
+        applicationID: String,
+        targetSheetID: String
+    ) throws -> (HostedWindow, NSView, NSButton, NSView, NSView) {
+        let app = try XCTUnwrap(store.application(id: applicationID))
+        let importSheet = ShortcutImportSheet(
+            application: app,
+            store: store,
+            clipboardWriter: { _ in true },
+            initialSheetID: targetSheetID,
+            onDismiss: {}
+        )
+        let hosted = HostedWindow(rootView: importSheet, size: NSSize(width: 840, height: 560))
+        hosted.window.center()
+        hosted.window.makeKeyAndOrderFront(nil)
+        var lastRect: NSRect = .zero
+        var stableFrames = 0
+        XCTAssertTrue(HostedWindow.waitUntil {
+            guard let anchor = self.findAnchor(in: hosted.window.contentView, identifier: "import.case-sensitive"),
+                  let button = self.findButton(overlapping: anchor, in: hosted.window.contentView) else {
+                return false
+            }
+            let rect = button.convert(button.bounds, to: nil)
+            guard rect.width > 0, rect.minX > 0, rect.minY > 0 else { return false }
+            if rect == lastRect {
+                stableFrames += 1
+            } else {
+                lastRect = rect
+                stableFrames = 0
+            }
+            return stableFrames >= 3
+        }, "Import sheet should show case-sensitive checkbox to the left of 產生.")
+        HostedWindow.drain(0.1)
+
+        let checkboxAnchor = try XCTUnwrap(findAnchor(in: hosted.window.contentView, identifier: "import.case-sensitive"))
+        let checkbox = try XCTUnwrap(findButton(overlapping: checkboxAnchor, in: hosted.window.contentView))
+        let generateAnchor = try XCTUnwrap(findAnchor(in: hosted.window.contentView, identifier: "import.generate-button"))
+        let confirmAnchor = try XCTUnwrap(findAnchor(in: hosted.window.contentView, identifier: "import.confirm-button"))
+        return (hosted, checkboxAnchor, checkbox, generateAnchor, confirmAnchor)
+    }
+
+    @MainActor
+    private func setImportJSON(_ json: String, in window: NSWindow) throws {
+        let textView = try XCTUnwrap(findTextView(in: window.contentView))
+        textView.string = json
+        textView.didChangeText()
+        HostedWindow.drain(0.1)
+    }
+
+    @MainActor
+    private func waitForAnchor(in window: NSWindow, prefix: String) -> NSView? {
+        HostedWindow.waitUntil {
+            self.findAnchor(in: window.contentView, prefix: prefix) != nil
+        }
+        return findAnchor(in: window.contentView, prefix: prefix)
+    }
+
+    @MainActor
+    private func findEditableTextField(in root: NSView?) -> NSTextField? {
+        guard let root else { return nil }
+        if let field = root as? NSTextField, field.isEditable {
+            return field
+        }
+        for subview in root.subviews {
+            if let found = findEditableTextField(in: subview) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    @MainActor
+    private func findDefaultActionButton(in root: NSView?) -> NSButton? {
+        guard let root else { return nil }
+        if let button = root as? NSButton, button.keyEquivalent == "\r" {
+            return button
+        }
+        for subview in root.subviews {
+            if let found = findDefaultActionButton(in: subview) {
+                return found
+            }
+        }
+        return nil
     }
 
     @MainActor

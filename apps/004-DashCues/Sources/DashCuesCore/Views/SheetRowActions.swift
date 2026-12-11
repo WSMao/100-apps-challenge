@@ -15,11 +15,7 @@ struct SheetRowActions: View {
 
     private var shortcutSheet: ShortcutSheet? {
         guard case .shortcuts(let shortcuts) = sheet else { return nil }
-        guard let app = store.application(id: applicationID) else { return shortcuts }
-        for case .shortcuts(let current) in app.sheets where current.id == shortcuts.id {
-            return current
-        }
-        return shortcuts
+        return store.application(id: applicationID)?.shortcutSheet(id: shortcuts.id) ?? shortcuts
     }
 
     var body: some View {
