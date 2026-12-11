@@ -17,7 +17,6 @@ public struct PillOverlayView: View {
     public static let mainPillHeight: CGFloat = 48
 
     @ObservedObject private var appModel: VritingAppModel
-    @Environment(\.colorScheme) private var colorScheme
     @State private var showPromptSwitcher = false
     @State private var isEarHovered = false
     private let onSizeChange: (CGSize) -> Void
@@ -46,6 +45,7 @@ public struct PillOverlayView: View {
         .padding(.horizontal, 12)
         .padding(.top, 12)
         .padding(.bottom, 10)
+        .background(Color.clear)
         .background(
             GeometryReader { proxy in
                 Color.clear
@@ -66,8 +66,9 @@ public struct PillOverlayView: View {
     @ViewBuilder
     private func dockedPromptEar(activePrompt: PromptPreset) -> some View {
         let highlighted = isEarHovered || showPromptSwitcher
-        let restTextColor = colorScheme == .dark ? Color.white.opacity(0.62) : Color.black.opacity(0.72)
-        let restShadowColor = colorScheme == .dark ? Color.black.opacity(0.55) : Color.white.opacity(0.75)
+        let restFill = Color(red: 0.11, green: 0.11, blue: 0.14).opacity(0.78)
+        let activeFill = Color(red: 0.20, green: 0.36, blue: 0.76).opacity(0.88)
+        let activeBorder = Color(red: 0.43, green: 0.65, blue: 1.0).opacity(0.80)
 
         Button {
             withAnimation(.easeOut(duration: 0.14)) {
@@ -78,26 +79,22 @@ public struct PillOverlayView: View {
                 Text(activePrompt.name)
                     .font(.system(size: 11.5, weight: .medium))
                     .lineLimit(1)
-                    .frame(maxWidth: 180)
                 Image(systemName: "chevron.up")
                     .font(.system(size: 8.5, weight: .semibold))
                     .rotationEffect(.degrees(showPromptSwitcher ? 180 : 0))
-                    .opacity(highlighted ? 0.95 : 0.65)
+                    .opacity(highlighted ? 0.95 : 0.68)
             }
-            .padding(.horizontal, 11)
+            .fixedSize(horizontal: true, vertical: true)
+            .padding(.horizontal, 10)
             .padding(.top, 3)
             .padding(.bottom, 5)
-            .foregroundStyle(highlighted ? Color.white : restTextColor)
-            .shadow(color: highlighted ? .clear : restShadowColor, radius: 2, x: 0, y: 1)
+            .foregroundStyle(highlighted ? Color.white : Color.white.opacity(0.66))
             .background(
                 Capsule(style: .continuous)
-                    .fill(highlighted ? Color(red: 0.20, green: 0.36, blue: 0.76).opacity(0.84) : Color.clear)
+                    .fill(highlighted ? activeFill : restFill)
                     .overlay(
                         Capsule(style: .continuous)
-                            .strokeBorder(
-                                highlighted ? Color(red: 0.43, green: 0.65, blue: 1.0).opacity(0.78) : Color.clear,
-                                lineWidth: 1
-                            )
+                            .strokeBorder(highlighted ? activeBorder : Color.clear, lineWidth: 1)
                     )
             )
             .shadow(
@@ -142,17 +139,13 @@ public struct PillOverlayView: View {
         .frame(width: 236)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.black.opacity(0.86))
-                )
+                .fill(Color(red: 0.10, green: 0.10, blue: 0.13).opacity(0.95))
                 .overlay(
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.16), lineWidth: 1)
                 )
         )
-        .shadow(color: .black.opacity(0.42), radius: 14, x: 0, y: 6)
+        .shadow(color: .black.opacity(0.34), radius: 10, x: 0, y: 4)
         .accessibilityIdentifier("pill-overlay-prompt-menu")
     }
 
@@ -219,17 +212,13 @@ public struct PillOverlayView: View {
         .fixedSize(horizontal: true, vertical: true)
         .background(
             Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-                .overlay(
-                    Capsule(style: .continuous)
-                        .fill(Color.black.opacity(0.76))
-                )
+                .fill(Color(red: 0.09, green: 0.09, blue: 0.11).opacity(0.92))
                 .overlay(
                     Capsule(style: .continuous)
                         .strokeBorder(borderColor, lineWidth: 1)
                 )
         )
-        .shadow(color: .black.opacity(0.34), radius: 14, x: 0, y: 6)
+        .shadow(color: .black.opacity(0.28), radius: 8, x: 0, y: 4)
         .foregroundStyle(.white)
     }
 
@@ -267,11 +256,9 @@ public struct PillOverlayView: View {
 
     @ViewBuilder
     private var processingContent: some View {
-        ProgressView()
-            .controlSize(.small)
-            .tint(.white)
+        PillSpinnerView()
 
-        Text("AI Processing…")
+        Text("Processing")
             .font(.system(size: 13, weight: .semibold))
             .lineLimit(1)
     }
@@ -350,6 +337,25 @@ public struct PillOverlayView: View {
         case .idle:
             return Color.white.opacity(0.16)
         }
+    }
+}
+
+private struct PillSpinnerView: View {
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 60.0)) { context in
+            let angle = context.date.timeIntervalSinceReferenceDate
+                .truncatingRemainder(dividingBy: 0.9) / 0.9 * 360.0
+            ZStack {
+                Circle()
+                    .stroke(Color.white.opacity(0.22), lineWidth: 2)
+                Circle()
+                    .trim(from: 0, to: 0.72)
+                    .stroke(Color.white.opacity(0.94), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .rotationEffect(.degrees(angle))
+            }
+            .frame(width: 14, height: 14)
+        }
+        .accessibilityLabel("Processing")
     }
 }
 

@@ -17,6 +17,9 @@ public final class PillOverlayController {
         self.panel = PillOverlayPanel(contentRect: initialRect)
         self.hostingView = NSHostingView(rootView: PillOverlayView(appModel: appModel, onSizeChange: { _ in }))
         self.hostingView.sizingOptions = [.intrinsicContentSize]
+        self.hostingView.wantsLayer = true
+        self.hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+        self.hostingView.layer?.isOpaque = false
         self.panel.contentView = self.hostingView
 
         self.hostingView.rootView = PillOverlayView(
