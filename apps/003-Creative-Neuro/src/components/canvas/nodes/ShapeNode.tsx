@@ -440,6 +440,7 @@ export function ShapeNode({
         if (editingInitialValue !== null && editingInitialValue !== undefined) {
           const len = inputRef.current.value.length;
           inputRef.current.setSelectionRange(len, len);
+          inputRef.current.scrollLeft = inputRef.current.scrollWidth; // #219: show the caret at the end
         } else if (!isEditingLocal) {
           inputRef.current.select();
         }
@@ -558,7 +559,8 @@ export function ShapeNode({
 
       {/* Label / Inline Input */}
       <div className="relative z-10 px-3 py-1.5 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
-        {shouldRenderInput ? (
+        {/* #219: selected but not editing, the input only takes keys (invisible); the wrapped label stays shown. */}
+        {shouldRenderInput && (
           <input
             ref={inputRef}
             type="text"
@@ -611,6 +613,7 @@ export function ShapeNode({
                   if (inputRef.current) {
                     inputRef.current.focus({ preventScroll: true });
                     inputRef.current.setSelectionRange(newLabel.length, newLabel.length);
+                    inputRef.current.scrollLeft = inputRef.current.scrollWidth; // #219: show the caret at the end
                   }
                 });
                 return;
@@ -733,10 +736,10 @@ export function ShapeNode({
                 }
               }
             }}
-            className={`w-full outline-none transition-all ${
+            className={`w-full outline-none ${
               isEditing
                 ? 'bg-transparent text-white text-xs px-1.5 py-0.5 rounded border border-cyan-400 pointer-events-auto caret-cyan-400 shadow-sm selection:bg-cyan-500/30'
-                : 'bg-transparent border-none pointer-events-none caret-transparent leading-tight select-none shadow-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
+                : 'absolute inset-0 h-full opacity-0 bg-transparent border-none pointer-events-none caret-transparent leading-tight select-none shadow-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
             }`}
             style={{
               color: data?.color || '#f8fafc',
@@ -745,7 +748,8 @@ export function ShapeNode({
               textAlign: resolvedStyle.textAlign,
             }}
           />
-        ) : (
+        )}
+        {!isEditing && (
           <span
             style={{
               color: data?.color || '#f8fafc',
