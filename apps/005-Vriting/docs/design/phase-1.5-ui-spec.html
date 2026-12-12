@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Vriting Phase 1.5 — Final UI Design Specification</title>
+  <style>
+    :root {
+      --bg: #0b0d12;
+      --surface: #13161f;
+      --surface-2: #191d28;
+      --border: rgba(255, 255, 255, 0.1);
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --primary: #3b82f6;
+      --indigo: #818cf8;
+      --emerald: #34d399;
+      --amber: #f59e0b;
+      --radius: 14px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "Helvetica Neue", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    .container { max-width: 1080px; margin: 0 auto; padding: 28px 20px 64px; }
+    header {
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 18px;
+      margin-bottom: 28px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 14px;
+    }
+    h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
+    h2 { font-size: 16px; margin: 0 0 4px; font-weight: 600; }
+    p { margin: 0; }
+    .muted { color: var(--muted); font-size: 13px; }
+    .badge {
+      display: inline-flex; align-items: center; gap: 6px;
+      font-size: 11px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+      background: rgba(59, 130, 246, 0.16); color: #93c5fd;
+      border: 1px solid rgba(59, 130, 246, 0.3);
+    }
+    .section {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 24px;
+      overflow: hidden;
+    }
+    .section-header {
+      padding: 16px 20px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+    }
+    .section-body { padding: 20px; }
+    .spec-notes {
+      padding: 12px 20px;
+      background: var(--surface-2);
+      border-top: 1px solid var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    .spec-notes strong { color: var(--text); }
+    .segmented {
+      display: inline-flex;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 3px;
+      gap: 2px;
+    }
+    .segmented button {
+      border: 0; background: transparent; color: var(--muted);
+      font-size: 12px; font-weight: 500; padding: 5px 11px; border-radius: 6px;
+      cursor: pointer; transition: 0.14s ease;
+    }
+    .segmented button.active {
+      background: var(--primary); color: #fff;
+    }
+    .wallpaper-dark {
+      background:
+        radial-gradient(circle at 20% 20%, rgba(56, 102, 224, 0.35), transparent 50%),
+        radial-gradient(circle at 80% 75%, rgba(139, 92, 246, 0.28), transparent 50%),
+        linear-gradient(135deg, #0f172a 0%, #111827 55%, #1e1b4b 100%);
+    }
+    .wallpaper-light {
+      background:
+        radial-gradient(circle at 18% 22%, rgba(96, 165, 250, 0.28), transparent 45%),
+        radial-gradient(circle at 82% 78%, rgba(196, 181, 253, 0.35), transparent 45%),
+        linear-gradient(135deg, #e2e8f0 0%, #f1f5f9 55%, #e0e7ff 100%);
+    }
+    .stage {
+      border-radius: 12px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 24px 16px 28px;
+      min-height: 230px;
+      overflow: hidden;
+    }
+    /* Pill Overlay (1A) */
+    .pill-glass {
+      background: rgba(16, 17, 22, 0.92);
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.44), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(18px);
+    }
+    .pill-ear {
+      position: relative; z-index: 1; margin-bottom: -4px;
+      padding: 4px 12px 6px; border-radius: 999px; border: 0;
+      background: rgba(28, 28, 36, 0.80); color: rgba(255, 255, 255, 0.76);
+      font-size: 11.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px; transition: 0.15s ease;
+    }
+    .pill-ear:hover, .pill-ear.open {
+      background: rgba(51, 92, 194, 0.90); color: #fff;
+      box-shadow: 0 0 10px rgba(90, 150, 255, 0.35), inset 0 0 0 1px rgba(110, 166, 255, 0.8);
+    }
+    .pill-main {
+      position: relative; z-index: 2; height: 48px; padding: 0 10px;
+      border-radius: 999px; display: inline-flex; align-items: center; gap: 12px;
+    }
+    .pill-btn-cancel {
+      width: 28px; height: 28px; border-radius: 999px; border: 0;
+      background: rgba(255, 255, 255, 0.12); color: rgba(255, 255, 255, 0.85);
+      cursor: pointer; font-size: 12px;
+    }
+    .pill-btn-confirm {
+      width: 28px; height: 28px; border-radius: 999px; border: 0;
+      background: #ffffff; color: #0f172a; font-weight: 700;
+      cursor: pointer; font-size: 13px;
+    }
+    .wave { display: flex; align-items: center; gap: 3px; height: 24px; padding: 0 4px; }
+    .wave span {
+      width: 2.5px; border-radius: 99px; background: #ffffff;
+      animation: wavePulse 0.9s ease-in-out infinite;
+    }
+    @keyframes wavePulse { 0%, 100% { transform: scaleY(0.3); } 50% { transform: scaleY(1); } }
+    .pill-menu {
+      width: 232px; border-radius: 12px; padding: 6px; margin-bottom: 8px;
+      font-size: 12px; color: #fff; z-index: 5;
+    }
+    .pill-menu button {
+      width: 100%; border: 0; background: transparent; color: rgba(255, 255, 255, 0.84);
+      padding: 6px 10px; border-radius: 8px; text-align: left; cursor: pointer;
+      display: flex; justify-content: space-between; font-size: 12px;
+    }
+    .pill-menu button:hover, .pill-menu button.active { background: rgba(255, 255, 255, 0.14); color: #fff; }
+
+    /* Answer Panel (2B) */
+    .answer-panel {
+      width: 100%; max-width: 460px; border-radius: 16px;
+      background: rgba(22, 24, 31, 0.95); color: #f1f5f9;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+      backdrop-filter: blur(22px); overflow: hidden;
+    }
+    .ap-header {
+      padding: 12px 16px; border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
+    }
+    .ap-body {
+      padding: 14px 16px; font-size: 13px; color: #e2e8f0;
+      max-height: 220px; overflow-y: auto;
+    }
+    .ap-body ul { margin: 8px 0 0; padding-left: 18px; }
+    .ap-body li { margin-bottom: 6px; }
+    .ap-footer {
+      padding: 9px 16px; background: rgba(255, 255, 255, 0.04);
+      border-top: 1px solid rgba(255, 255, 255, 0.1);
+      display: flex; justify-content: space-between; align-items: center; font-size: 12px;
+    }
+    .icon-btn {
+      border: 0; background: rgba(255, 255, 255, 0.08); color: #e2e8f0;
+      border-radius: 6px; padding: 4px 8px; font-size: 12px; cursor: pointer;
+    }
+    .icon-btn:hover { background: rgba(255, 255, 255, 0.16); }
+
+    /* Mock Window Frame */
+    .window-frame {
+      border: 1px solid var(--border); border-radius: 12px;
+      background: #0f1219; overflow: hidden;
+    }
+    .window-topbar {
+      padding: 10px 16px; border-bottom: 1px solid var(--border);
+      display: flex; justify-content: space-between; align-items: center; font-size: 12.5px;
+    }
+    .list-box {
+      border: 1px solid var(--border); border-radius: 10px;
+      background: var(--surface); overflow: hidden;
+    }
+    .dict-row {
+      padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px;
+      border-bottom: 1px solid var(--border); font-size: 12.5px;
+    }
+    .dict-row:last-child { border-bottom: 0; }
+    .dict-row:hover { background: rgba(255, 255, 255, 0.03); }
+    .hover-only { opacity: 0; transition: 0.14s ease; }
+    .dict-row:hover .hover-only, .hist-card:hover .hover-only { opacity: 1; }
+
+    /* History (4B) */
+    .hist-card {
+      border: 1px solid var(--border); border-radius: 11px; background: #0f1219;
+      display: flex; overflow: hidden; font-size: 12.5px; margin-bottom: 10px;
+    }
+    .hist-card:last-child { margin-bottom: 0; }
+    .hist-bar { width: 3.5px; flex-shrink: 0; }
+    .hist-content { padding: 11px 14px; flex: 1; min-width: 0; }
+    .qa-box {
+      background: rgba(255, 255, 255, 0.04); border-radius: 8px;
+      padding: 6px 10px; color: var(--muted); font-weight: 500; margin: 6px 0;
+    }
+
+    /* Settings (5B) */
+    .mode-card {
+      border: 1px solid var(--border); border-radius: 11px; background: #0f1219;
+      padding: 13px 16px; margin-bottom: 10px; font-size: 12.5px;
+    }
+    .mode-card:last-child { margin-bottom: 0; }
+    .kbd {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11.5px; padding: 3px 9px; border-radius: 6px;
+      border: 1px solid var(--border); background: var(--surface-2); color: var(--text);
+    }
+    input[type="text"], select {
+      background: var(--surface-2); color: var(--text);
+      border: 1px solid var(--border); border-radius: 8px;
+      padding: 6px 10px; font-size: 12.5px; outline: none;
+    }
+    input[type="text"]:focus, select:focus { border-color: var(--primary); }
+    .btn-primary {
+      border: 0; border-radius: 8px; background: var(--primary); color: #fff;
+      font-size: 12px; font-weight: 500; padding: 6px 12px; cursor: pointer;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <div class="badge">Locked UI Spec • Issue #240</div>
+        <h1>Vriting Phase 1.5 — 定案 UI 設計規格</h1>
+        <p class="muted">最終鎖定方案：1A（Pill Overlay）• 2B（Answer Panel）• 3B（Dictionary）• 4B（History）• 5B（Settings）</p>
+      </div>
+      <div class="segmented">
+        <button id="themeDark" class="active" onclick="setBackdrop('dark')">深色桌面</button>
+        <button id="themeLight" onclick="setBackdrop('light')">淺色桌面</button>
+      </div>
+    </header>
+
+    <!-- 1. Pill Overlay (1A) -->
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <h2>1. Pill Overlay — 方案 A（Docked Ear 延續方案）</h2>
+          <p class="muted">固定 48px 主膠囊高度，左 ✕ 取消、中動態波形、右 ✓ 確認；上方依模式顯示對應 Docked Ear。</p>
+        </div>
+        <div class="segmented">
+          <button class="mode-tab" data-m="dictate" onclick="setMode('dictate')">Dictate (Fn)</button>
+          <button class="mode-tab active" data-m="translate" onclick="setMode('translate')">Translate (Fn+Shift)</button>
+          <button class="mode-tab" data-m="askAI" onclick="setMode('askAI')">Ask AI (Fn+Space)</button>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="stage wallpaper-dark" id="stage1">
+          <div id="pillMenu" class="pill-menu pill-glass hidden"></div>
+          <button id="pillEar" class="pill-ear" onclick="toggleMenu()"></button>
+          <div class="pill-main pill-glass">
+            <button class="pill-btn-cancel" title="Cancel (Esc)">✕</button>
+            <div class="wave" id="pillWave"></div>
+            <button class="pill-btn-confirm" title="Confirm & Submit (Fn)">✓</button>
+          </div>
+        </div>
+      </div>
+      <div class="spec-notes">
+        <strong>實作規格：</strong>
+        (1) 主膠囊維持 <code>48pt</code> 高度、無焦點 <code>NSPanel</code>，不搶奪前景輸入框焦點；
+        (2) <code>Dictate</code> 頂部 Ear 顯示 Active Prompt 並支援向上展開切換；
+        (3) <code>Translate</code> 頂部 Ear 顯示 <code>Translating to [Language]</code> 並支援向上展開切換 8 種語言；
+        (4) <code>Ask AI</code> 頂部 Ear 顯示不可點擊的 <code>✦ Ask AI</code> 徽章（波形帶翡翠色調）。
+      </div>
+    </section>
+
+    <!-- 2. Answer Panel (2B) -->
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <h2>2. Answer Panel — 方案 B（緊湊毛玻璃面板）</h2>
+          <p class="muted">專屬於 Ask AI 的獨立浮動置頂視窗，不觸發 Target Insertion、不覆寫系統剪貼簿。</p>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="stage wallpaper-dark" id="stage2" style="justify-content:center;">
+          <div class="answer-panel">
+            <div class="ap-header">
+              <div style="min-width:0;">
+                <div style="font-size:11px; color:#34d399; font-weight:600; margin-bottom:3px;">
+                  ✦ Ask AI <span style="color:rgba(255,255,255,0.3);">•</span> <span style="color:rgba(255,255,255,0.55); font-weight:400;">Google Search</span>
+                </div>
+                <div style="font-size:14px; font-weight:600; color:#fff;">今天的美股狀況如何？</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-shrink:0;">
+                <button class="icon-btn" onclick="flashCopy(this, '📋')">📋</button>
+                <button class="icon-btn" title="Close (Esc)">✕</button>
+              </div>
+            </div>
+            <div class="ap-body">
+              <p>今天是 2026 年 12 月 12 日（星期六），美股市場目前處於週末休市狀態。</p>
+              <ul>
+                <li><strong>市場走勢：</strong>道瓊收跌 0.31%，標普 500 上漲 0.28%，那斯達克上漲 1.09%，費半大漲 4.24%。</li>
+                <li><strong>開盤時間：</strong>美股常規交易時段將於下週一恢復。</li>
+              </ul>
+            </div>
+            <div class="ap-footer">
+              <span style="color:rgba(255,255,255,0.45);">Esc 關閉 • Fn+Space 提問新問題</span>
+              <button class="icon-btn" onclick="flashCopy(this, 'Copy Answer')">Copy Answer</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="spec-notes">
+        <strong>實作規格：</strong>
+        (1) 螢幕正中央彈出、可拖曳、可調整大小、Always-on-top，點擊其他 App 保持開啟；
+        (2) 單一 Header 整合 <code>✦ Ask AI • Google Search</code> 標記、辨識提問、複製提問鈕與關閉鈕；
+        (3) 正文直接渲染可捲動 Markdown（無多餘巢狀卡片）；
+        (4) 底部列包含快捷鍵提示與 <code>Copy Answer</code> 主操作鈕；再次執行 Ask AI 直接取代內容。
+      </div>
+    </section>
+
+    <!-- 3. Dictionary Tab (3B) -->
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <h2>3. Dictionary 分頁 — 方案 B（結構化對照清單）</h2>
+          <p class="muted">頂部分頁列擴充為 <code>History | Dictionary | Settings</code>；支援即時搜尋、來源篩選與 Hover 編輯／刪除。</p>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="window-frame">
+          <div class="window-topbar">
+            <strong>Vriting</strong>
+            <div class="segmented">
+              <button>History</button>
+              <button class="active">Dictionary</button>
+              <button>Settings</button>
+            </div>
+          </div>
+          <div style="padding:16px; display:flex; flex-direction:column; gap:12px;">
+            <div style="display:flex; gap:8px; flex-wrap:wrap;">
+              <input id="dictSearch" type="text" placeholder="搜尋詞彙或譯法備註..." style="flex:1; min-width:180px;" oninput="renderDict()" />
+              <button class="btn-primary" onclick="addSampleWord()">+ New word</button>
+            </div>
+            <div class="segmented" style="align-self:flex-start;">
+              <button class="df active" data-f="all" onclick="setDictFilter('all')">All</button>
+              <button class="df" data-f="auto" onclick="setDictFilter('auto')">✦ Auto-added</button>
+              <button class="df" data-f="manual" onclick="setDictFilter('manual')">✎ Manually-added</button>
+            </div>
+            <div class="list-box" id="dictList"></div>
+          </div>
+        </div>
+      </div>
+      <div class="spec-notes">
+        <strong>實作規格：</strong>
+        每筆 <code>DictionaryEntry</code> 顯示來源圖示（<code>✎</code> 手動 / <code>✦</code> 自動）、Term 與 Note/Preferred Translation；Hover 時於右側顯示 <code>Edit</code> 與 <code>Delete</code>。
+      </div>
+    </section>
+
+    <!-- 4. History Tab (4B) -->
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <h2>4. History 分頁 — 方案 B（左側色條 + Q/A 雙區塊卡片）</h2>
+          <p class="muted">統一收錄三模式歷史紀錄，支援模式篩選與失敗音訊 Play / Retry。</p>
+        </div>
+        <div class="segmented">
+          <button class="hf active" data-h="all" onclick="setHistFilter('all')">All</button>
+          <button class="hf" data-h="dictate" onclick="setHistFilter('dictate')">Dictate</button>
+          <button class="hf" data-h="translate" onclick="setHistFilter('translate')">Translate</button>
+          <button class="hf" data-h="askAI" onclick="setHistFilter('askAI')">Ask AI</button>
+        </div>
+      </div>
+      <div class="section-body" id="histList"></div>
+      <div class="spec-notes">
+        <strong>實作規格：</strong>
+        左側 <code>3.5pt</code> 語意色條：<code>Dictate</code> = 藍、<code>Translate</code> = 紫靛、<code>Ask AI</code> = 翡翠綠、失敗紀錄 = 琥珀橘。
+        <code>Ask AI</code> 紀錄以獨立底色區塊顯示 <code>Q:</code> 提問與 <code>A:</code> 回答；Hover 顯示 Copy / Edit / Delete（失敗紀錄顯示 Play / Retry / Delete）。
+      </div>
+    </section>
+
+    <!-- 5. Settings Tab (5B) -->
+    <section class="section">
+      <div class="section-header">
+        <div>
+          <h2>5. Settings 分頁 — 方案 B（模式分組卡片 Mode-Centric）</h2>
+          <p class="muted">以三個獨立模式卡片清楚對照快捷鍵與專屬設定。</p>
+        </div>
+      </div>
+      <div class="section-body">
+        <div class="mode-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="color:#60a5fa;">🎤 Dictate Mode</strong>
+            <span class="kbd">Fn</span>
+          </div>
+          <p class="muted">保留原口述語種與中英夾雜（繁體中文規範，不進行跨語言翻譯），依 Active Prompt 整理並執行 Target Insertion。</p>
+        </div>
+        <div class="mode-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+            <strong style="color:#818cf8;">🌐 Translate Mode</strong>
+            <span class="kbd">Fn + Shift</span>
+          </div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding-top:10px; border-top:1px solid var(--border);">
+            <span class="muted">Translation Target Language</span>
+            <select>
+              <option>Traditional Chinese (Taiwan)</option>
+              <option>English</option>
+              <option>Japanese</option>
+              <option>Korean</option>
+              <option>Simplified Chinese</option>
+              <option>Spanish</option>
+              <option>French</option>
+              <option>German</option>
+            </select>
+          </div>
+        </div>
+        <div class="mode-card">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+            <strong style="color:#34d399;">✦ Ask AI Mode</strong>
+            <span class="kbd">Fn + Space</span>
+          </div>
+          <p class="muted">預設啟用 Google Search 即時聯網搜尋，結果顯示於浮動 Answer Panel（不觸發 Target Insertion，也不覆寫系統剪貼簿）。</p>
+        </div>
+      </div>
+      <div class="spec-notes">
+        <strong>實作規格：</strong>
+        三張模式卡片各含獨立 Shortcut Recorder；<code>Translation Target Language</code> 僅嵌入於 <code>Translate Mode</code> 卡片內，不與 <code>Dictate</code> 混淆。
+      </div>
+    </section>
+  </div>
+
+  <script>
+    let mode = 'translate';
+    let activePrompt = 'Clean Structured Text';
+    let targetLang = 'Traditional Chinese (Taiwan)';
+    const prompts = ['Clean Structured Text', 'AI Coding Prompt', 'Concise Email', 'Meeting Bullet Notes'];
+    const langs = ['Traditional Chinese (Taiwan)', 'English', 'Japanese', 'Korean', 'Simplified Chinese', 'Spanish', 'French', 'German'];
+
+    let dictFilter = 'all';
+    const dictData = [
+      { id: 1, term: 'Antigravity', note: '保留英文不翻譯', source: 'manual' },
+      { id: 2, term: 'Vriting', note: '產品名稱，勿拼成 Writing', source: 'manual' },
+      { id: 3, term: 'SwiftData', note: '', source: 'manual' },
+      { id: 4, term: 'Gemini Interactions API', note: 'Google 新版生成式 API', source: 'auto' }
+    ];
+
+    let histFilter = 'all';
+    const histData = [
+      { mode: 'dictate', meta: 'Dictate • Clean Structured Text • 2 分鐘前', text: '我們待會把 GlobalShortcutMatcher 擴充成三組快捷鍵，確保 Fn 與 Fn+Shift 不互相誤觸。' },
+      { mode: 'translate', meta: 'Translate • English • 8 分鐘前', text: 'Let’s extend GlobalShortcutMatcher to support three independent shortcuts without cross-firing.' },
+      { mode: 'askAI', meta: 'Ask AI • Web Search • 15 分鐘前', q: '今天的美股狀況如何？', text: '今天是星期六，美股休市；週五收盤標普 500 上漲 0.28%，那斯達克上漲 1.09%，費半大漲 4.24%。' },
+      { mode: 'translate', meta: 'Translate • Japanese • 32 分鐘前', failed: true, text: 'Gemini API request timed out — 原始錄音已保留，可播放或以原模式重試。' }
+    ];
+
+    function setBackdrop(t) {
+      ['stage1', 'stage2'].forEach(id => {
+        const el = document.getElementById(id);
+        el.classList.toggle('wallpaper-dark', t === 'dark');
+        el.classList.toggle('wallpaper-light', t === 'light');
+      });
+      document.getElementById('themeDark').classList.toggle('active', t === 'dark');
+      document.getElementById('themeLight').classList.toggle('active', t === 'light');
+    }
+
+    function setMode(m) {
+      mode = m;
+      document.getElementById('pillMenu').classList.add('hidden');
+      document.querySelectorAll('.mode-tab').forEach(b => b.classList.toggle('active', b.dataset.m === m));
+      renderPill();
+    }
+
+    function renderPill() {
+      const ear = document.getElementById('pillEar');
+      ear.classList.remove('open');
+      if (mode === 'dictate') {
+        ear.innerHTML = `<span>${activePrompt}</span><span style="font-size:9px;opacity:.7;">▲</span>`;
+      } else if (mode === 'translate') {
+        ear.innerHTML = `<span style="opacity:.75;">Translating to</span><strong>${targetLang}</strong><span style="font-size:9px;opacity:.7;">▲</span>`;
+      } else {
+        ear.innerHTML = `<span style="color:#34d399;">✦</span><span>Ask AI</span>`;
+      }
+      const heights = [8, 15, 21, 11, 18, 22, 13, 19, 10, 16, 12, 9];
+      const color = mode === 'askAI' ? '#6ee7b7' : '#ffffff';
+      document.getElementById('pillWave').innerHTML = heights.map((h, i) =>
+        `<span style="height:${h}px;background:${color};animation-delay:${(i * 0.08).toFixed(2)}s"></span>`
+      ).join('');
+    }
+
+    function toggleMenu() {
+      if (mode === 'askAI') return;
+      const menu = document.getElementById('pillMenu');
+      const ear = document.getElementById('pillEar');
+      if (!menu.classList.contains('hidden')) {
+        menu.classList.add('hidden'); ear.classList.remove('open'); return;
+      }
+      const items = mode === 'dictate' ? prompts : langs;
+      const cur = mode === 'dictate' ? activePrompt : targetLang;
+      menu.innerHTML = items.map(it =>
+        `<button class="${it === cur ? 'active' : ''}" onclick="pickPillItem('${it.replace(/'/g, "\\'")}')"><span>${it}</span><span>${it === cur ? '✓' : ''}</span></button>`
+      ).join('');
+      menu.classList.remove('hidden');
+      ear.classList.add('open');
+    }
+
+    function pickPillItem(v) {
+      if (mode === 'dictate') activePrompt = v; else targetLang = v;
+      document.getElementById('pillMenu').classList.add('hidden');
+      renderPill();
+    }
+
+    function flashCopy(btn, label) {
+      btn.textContent = label === '📋' ? '✓' : '✓ Copied';
+      setTimeout(() => btn.textContent = label, 1000);
+    }
+
+    function setDictFilter(f) {
+      dictFilter = f;
+      document.querySelectorAll('.df').forEach(b => b.classList.toggle('active', b.dataset.f === f));
+      renderDict();
+    }
+
+    function addSampleWord() {
+      const term = prompt('New term (required):');
+      if (!term || !term.trim()) return;
+      const note = prompt('Optional note / preferred translation:') || '';
+      dictData.unshift({ id: Date.now(), term: term.trim(), note: note.trim(), source: 'manual' });
+      renderDict();
+    }
+
+    function renderDict() {
+      const q = document.getElementById('dictSearch').value.trim().toLowerCase();
+      const rows = dictData.filter(d =>
+        (dictFilter === 'all' || d.source === dictFilter) &&
+        (!q || d.term.toLowerCase().includes(q) || d.note.toLowerCase().includes(q))
+      );
+      document.getElementById('dictList').innerHTML = rows.length ? rows.map(d => `
+        <div class="dict-row">
+          <div style="display:flex; gap:10px; align-items:center; min-width:0;">
+            <span style="opacity:.65;">${d.source === 'auto' ? '✦' : '✎'}</span>
+            <strong>${d.term}</strong>
+            <span class="muted" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${d.note || '—'}</span>
+          </div>
+          <div class="hover-only" style="display:flex; gap:6px;">
+            <button class="icon-btn">Edit</button>
+            <button class="icon-btn" style="color:#f87171;">Delete</button>
+          </div>
+        </div>
+      `).join('') : `<div style="padding:24px;text-align:center;" class="muted">無符合條件的詞彙</div>`;
+    }
+
+    function setHistFilter(f) {
+      histFilter = f;
+      document.querySelectorAll('.hf').forEach(b => b.classList.toggle('active', b.dataset.h === f));
+      renderHist();
+    }
+
+    function renderHist() {
+      const rows = histData.filter(h => histFilter === 'all' || h.mode === histFilter);
+      const colorFor = h => h.failed ? '#f59e0b' : h.mode === 'dictate' ? '#3b82f6' : h.mode === 'translate' ? '#818cf8' : '#34d399';
+      document.getElementById('histList').innerHTML = rows.map(h => `
+        <div class="hist-card">
+          <div class="hist-bar" style="background:${colorFor(h)};"></div>
+          <div class="hist-content">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+              <span class="muted" style="font-size:11.5px;">${h.meta}</span>
+              <div class="hover-only" style="display:flex; gap:6px;">
+                ${h.failed
+                  ? `<button class="icon-btn">▶ Play</button><button class="btn-primary" style="padding:3px 8px;">↻ Retry</button>`
+                  : `<button class="icon-btn" onclick="flashCopy(this, 'Copy')">Copy</button><button class="icon-btn">Edit</button>`}
+              </div>
+            </div>
+            ${h.q ? `<div class="qa-box">Q: ${h.q}</div><div>A: ${h.text}</div>` : `<div style="${h.failed ? 'color:#fbbf24;' : ''}">${h.text}</div>`}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    renderPill();
+    renderDict();
+    renderHist();
+  </script>
+</body>
+</html>
