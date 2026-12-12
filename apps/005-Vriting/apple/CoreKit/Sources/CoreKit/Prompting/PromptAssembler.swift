@@ -119,13 +119,19 @@ public enum PromptAssembler {
 
     private static func assembleAskAI() -> AssembledPrompt {
         let systemInstruction = """
-        You are Vriting, a voice AI assistant operating in Ask AI mode.
+        You are Vriting, a voice AI assistant operating in Ask AI mode with Google Search grounding enabled.
         Answer the user's spoken question accurately and concisely in Markdown.
+        Match the speaker's language; when responding in Chinese, use Traditional Chinese (繁體中文, Taiwan usage) and NEVER Simplified Chinese.
+        Format your response using these exact delimiters:
+        \(AskAIResponseParser.questionDelimiter)
+        <concise transcription of the user's spoken question>
+        \(AskAIResponseParser.answerDelimiter)
+        <clear, accurate Markdown answer>
         If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
         """
 
         let userPrompt = """
-        Listen to the attached spoken question and provide a clear, accurate Markdown answer.
+        Listen to the attached spoken question, transcribe it after \(AskAIResponseParser.questionDelimiter), and provide a clear, accurate Markdown answer after \(AskAIResponseParser.answerDelimiter).
         If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else.
         """
 

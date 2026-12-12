@@ -60,6 +60,12 @@ public protocol StructuredOutputGenerating: Sendable {
         translationTargetLanguage: TranslationTargetLanguage,
         dictionaryEntries: [DictionaryEntry]
     ) async throws -> String
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> AskAIResult
 }
 
 public extension StructuredOutputGenerating {
@@ -78,5 +84,33 @@ public extension StructuredOutputGenerating {
             targetLanguage: targetLanguage,
             modelID: modelID
         )
+    }
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String
+    ) async throws -> AskAIResult {
+        try await generateAskAI(
+            audio: audio,
+            modelID: modelID,
+            dictionaryEntries: []
+        )
+    }
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> AskAIResult {
+        let raw = try await generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: modelID,
+            mode: .askAI,
+            translationTargetLanguage: .traditionalChinese,
+            dictionaryEntries: dictionaryEntries
+        )
+        return AskAIResponseParser.parse(raw)
     }
 }

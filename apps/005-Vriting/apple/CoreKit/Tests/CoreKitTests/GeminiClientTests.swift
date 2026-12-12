@@ -151,6 +151,95 @@ struct GeminiClientTests {
         let audioItem = inputItems?.first(where: { ($0["type"] as? String) == "audio" })
         #expect(audioItem?["mime_type"] as? String == "audio/wav")
         #expect(audioItem?["data"] as? String == Data("RIFF-fake-wav".utf8).base64EncodedString())
+        #expect(capturedBodyJSON?["tools"] == nil)
+    }
+
+    @Test("Ask AI request enables google_search tool and parses delimited Question and Markdown Answer")
+    func askAIEnablesGoogleSearchAndParsesDelimitedResponse() async throws {
+        let stubID = UUID().uuidString
+        defer { StubURLProtocol.unregister(id: stubID) }
+
+        var capturedBodyJSON: [String: Any]?
+        StubURLProtocol.register(id: stubID) { request in
+            if let data = requestBodyData(request) {
+                capturedBodyJSON = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+
+            let responseJSON = """
+            {
+              "steps": [
+                {
+                  "type": "model_output",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "[[QUESTION]]\\n今天的美股狀況如何？\\n[[ANSWER]]\\n今天美股休市。\\n- **標普 500**：+0.28%"
+                    }
+                  ]
+                }
+              ]
+            }
+            """
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(responseJSON.utf8))
+        }
+
+        let client = GeminiClient(
+            configuration: GeminiConfiguration(apiKey: "test-key"),
+            session: makeStubbedSession(stubID: stubID)
+        )
+        let audio = CapturedAudio(data: Data("RIFF-ask-ai".utf8), mimeType: "audio/wav", duration: 1.8)
+
+        let result = try await client.generateAskAI(audio: audio, modelID: "gemini-4-hydrogen")
+
+        #expect(result.question == "今天的美股狀況如何？")
+        #expect(result.answer == "今天美股休市。\n- **標普 500**：+0.28%")
+
+        let tools = capturedBodyJSON?["tools"] as? [[String: Any]]
+        #expect(tools?.count == 1)
+        #expect(tools?.first?["type"] as? String == "google_search")
+
+        let systemInstruction = capturedBodyJSON?["system_instruction"] as? String ?? ""
+        #expect(systemInstruction.contains("Ask AI"))
+        #expect(systemInstruction.contains(AskAIResponseParser.questionDelimiter))
+    }
+
+    @Test("Ask AI falls back to Voice Question when model omits delimiters")
+    func askAIFallsBackWhenModelOmitsDelimiters() async throws {
+        let stubID = UUID().uuidString
+        defer { StubURLProtocol.unregister(id: stubID) }
+
+        StubURLProtocol.register(id: stubID) { request in
+            let responseJSON = """
+            {
+              "steps": [
+                {
+                  "type": "model_output",
+                  "content": [
+                    { "type": "text", "text": "  Direct markdown answer without markers.  " }
+                  ]
+                }
+              ]
+            }
+            """
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(responseJSON.utf8))
+        }
+
+        let client = GeminiClient(
+            configuration: GeminiConfiguration(apiKey: "test-key"),
+            session: makeStubbedSession(stubID: stubID)
+        )
+        let audio = CapturedAudio(data: Data("RIFF-ask-ai".utf8), mimeType: "audio/wav", duration: 1.2)
+
+        let result = try await client.generateAskAI(audio: audio, modelID: "gemini-4-hydrogen")
+        #expect(result.question == "Voice Question")
+        #expect(result.answer == "Direct markdown answer without markers.")
     }
 
     @Test("normalizes deprecated Gemini model IDs before calling Interactions API")

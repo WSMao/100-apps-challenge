@@ -47,11 +47,19 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
 
     private let lock = NSLock()
     private var queuedResults: [Result<String, Error>] = []
+    private var queuedAskAIResults: [Result<AskAIResult, Error>] = []
     private(set) var requests: [RequestRecord] = []
+    private(set) var askAIRequests: [(audio: CapturedAudio, modelID: String, dictionaryEntries: [DictionaryEntry])] = []
 
     func enqueue(_ result: Result<String, Error>) {
         lock.lock()
         queuedResults.append(result)
+        lock.unlock()
+    }
+
+    func enqueueAskAI(_ result: Result<AskAIResult, Error>) {
+        lock.lock()
+        queuedAskAIResults.append(result)
         lock.unlock()
     }
 
@@ -93,6 +101,24 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
                 dictionaryEntries: dictionaryEntries
             ))
             return queuedResults.isEmpty ? .success("Structured result") : queuedResults.removeFirst()
+        }
+        return try next.get()
+    }
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> AskAIResult {
+        let next: Result<AskAIResult, Error> = lock.withLock {
+            askAIRequests.append((audio: audio, modelID: modelID, dictionaryEntries: dictionaryEntries))
+            if !queuedAskAIResults.isEmpty {
+                return queuedAskAIResults.removeFirst()
+            }
+            if !queuedResults.isEmpty {
+                return queuedResults.removeFirst().map { AskAIResponseParser.parse($0) }
+            }
+            return .success(AskAIResult(question: "Stub Question", answer: "Stub Answer"))
         }
         return try next.get()
     }
@@ -514,10 +540,147 @@ struct DictationSessionCoordinatorTests {
             await coordinator.stopActiveSession()
         }
 
-        #expect(generator.requests.count == 3)
-        #expect(generator.requests.map(\.mode) == [.dictate, .translate, .askAI])
+        #expect(generator.requests.count == 2)
+        #expect(generator.requests.map(\.mode) == [.dictate, .translate])
         for request in generator.requests {
             #expect(Set(request.dictionaryEntries.map(\.term)) == Set(["Antigravity", "Vriting"]))
         }
+        #expect(generator.askAIRequests.count == 1)
+        #expect(Set(generator.askAIRequests[0].dictionaryEntries.map(\.term)) == Set(["Antigravity", "Vriting"]))
+    }
+
+    @Test("Ask AI session skips Target Insertion, emits AskAIResult, persists HistoryEntry with question and answer, and returns to idle")
+    func askAISessionSkipsTargetInsertionEmitsResultAndSavesHistory() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueueAskAI(.success(AskAIResult(question: "今天的天氣如何？", answer: "台北晴時多雲，氣溫 **24°C**。")))
+        let inserter = StubTargetInserter()
+
+        var emittedResults: [AskAIResult] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onAskAIResult = { emittedResults.append($0) }
+
+        await coordinator.toggleDictationSession(mode: .askAI)
+        #expect(coordinator.state.activeRecordingMode == .askAI)
+
+        await coordinator.stopActiveSession()
+
+        #expect(coordinator.state == .idle)
+        #expect(inserter.deliveries.isEmpty)
+        #expect(generator.askAIRequests.count == 1)
+        #expect(generator.requests.isEmpty)
+        #expect(emittedResults.count == 1)
+        #expect(emittedResults[0].question == "今天的天氣如何？")
+        #expect(emittedResults[0].answer == "台北晴時多雲，氣溫 **24°C**。")
+
+        let entries = try repo.fetchHistoryEntries()
+        #expect(entries.count == 1)
+        #expect(entries[0].sessionMode == .askAI)
+        #expect(entries[0].askAIQuestion == "今天的天氣如何？")
+        #expect(entries[0].structuredOutput == "台北晴時多雲，氣溫 **24°C**。")
+        #expect(entries[0].deliveryMode == nil)
+        #expect(entries[0].promptPresetID == nil)
+        #expect(entries[0].promptPresetName == "Ask AI")
+    }
+
+    @Test("retrying a failed Ask AI HistoryEntry re-runs Ask AI, emits Answer Panel result, and skips Target Insertion")
+    func askAIFailedRetryReRunsAskAIAndEmitsAnswerPanelResult() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueueAskAI(.failure(GeminiClientError.networkFailure("Timed out")))
+        generator.enqueueAskAI(.success(AskAIResult(question: "SwiftData 怎麼做 migration？", answer: "使用 `VersionedSchema` 與 `SchemaMigrationPlan`。")))
+        let inserter = StubTargetInserter()
+
+        var emittedResults: [AskAIResult] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onAskAIResult = { emittedResults.append($0) }
+
+        await coordinator.toggleDictationSession(mode: .askAI)
+        await coordinator.stopActiveSession()
+
+        guard case let .failed(maybeFailedID, _) = coordinator.state,
+              let failedID = maybeFailedID
+        else {
+            Issue.record("Expected failed state for Ask AI session")
+            return
+        }
+        #expect(emittedResults.isEmpty)
+        #expect(inserter.deliveries.isEmpty)
+
+        // Retry (even with deliverViaTargetInsertion: true from Pill Overlay) must still skip Target Insertion and emit Answer Panel
+        await coordinator.retryFailedEntry(id: failedID, deliverViaTargetInsertion: true)
+
+        #expect(inserter.deliveries.isEmpty)
+        #expect(coordinator.state == .idle)
+        #expect(emittedResults.count == 1)
+        #expect(emittedResults[0].question == "SwiftData 怎麼做 migration？")
+        #expect(emittedResults[0].answer == "使用 `VersionedSchema` 與 `SchemaMigrationPlan`。")
+
+        let entries = try repo.fetchHistoryEntries()
+        #expect(entries.count == 1)
+        #expect(entries[0].id == failedID)
+        #expect(entries[0].isFailed == false)
+        #expect(entries[0].sessionMode == .askAI)
+        #expect(entries[0].askAIQuestion == "SwiftData 怎麼做 migration？")
+        #expect(entries[0].structuredOutput == "使用 `VersionedSchema` 與 `SchemaMigrationPlan`。")
+        #expect(entries[0].deliveryMode == nil)
+    }
+
+    @Test("Ask AI treats [[NO_SPEECH]] response as noSpeechDetected without emitting Answer Panel or saving HistoryEntry")
+    func askAINoSpeechSentinelDoesNotEmitAnswer() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueueAskAI(.success(AskAIResult(question: "Voice Question", answer: PromptAssembler.noSpeechSentinel)))
+        let inserter = StubTargetInserter()
+
+        var emittedResults: [AskAIResult] = []
+        var sawNoSpeech = false
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onAskAIResult = { emittedResults.append($0) }
+        coordinator.onStateChange = { state in
+            if case .noSpeechDetected = state { sawNoSpeech = true }
+        }
+
+        await coordinator.toggleDictationSession(mode: .askAI)
+        await coordinator.stopActiveSession()
+
+        #expect(sawNoSpeech == true)
+        #expect(coordinator.state == .idle)
+        #expect(emittedResults.isEmpty)
+        #expect(inserter.deliveries.isEmpty)
+        #expect(try repo.fetchHistoryEntries().isEmpty)
     }
 }

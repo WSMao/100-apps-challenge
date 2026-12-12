@@ -37,7 +37,8 @@ public protocol VritingStorageRepository: AnyObject {
         promptPresetID: UUID?,
         promptPresetName: String,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        askAIQuestion: String?
     ) throws -> HistoryEntry
     func updateFailedHistoryEntryError(id: UUID, errorMessage: String) throws -> HistoryEntry
     func deleteHistoryEntry(id: UUID) throws
@@ -60,5 +61,28 @@ public protocol VritingStorageRepository: AnyObject {
 public extension VritingStorageRepository {
     func fetchDictionaryEntries() throws -> [DictionaryEntry] {
         try fetchDictionaryEntries(searchQuery: nil, source: nil)
+    }
+}
+
+public extension VritingStorageRepository {
+    func promoteFailedHistoryEntry(
+        id: UUID,
+        structuredOutput: String,
+        deliveryMode: DeliveryMode?,
+        promptPresetID: UUID?,
+        promptPresetName: String,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) throws -> HistoryEntry {
+        try promoteFailedHistoryEntry(
+            id: id,
+            structuredOutput: structuredOutput,
+            deliveryMode: deliveryMode,
+            promptPresetID: promptPresetID,
+            promptPresetName: promptPresetName,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            askAIQuestion: nil
+        )
     }
 }
