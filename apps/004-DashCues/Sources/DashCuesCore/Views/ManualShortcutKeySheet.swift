@@ -70,7 +70,7 @@ struct ManualShortcutKeySheet: View {
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                     } else {
-                        ForEach(previewKeys, id: \.self) { key in
+                        ForEach(Array(previewKeys.enumerated()), id: \.offset) { _, key in
                             Text(ShortcutKeyFormatter.displaySymbol(for: key))
                                 .font(.system(.caption, design: .rounded).weight(.medium))
                                 .padding(.horizontal, 6)
@@ -100,7 +100,7 @@ struct ManualShortcutKeySheet: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
-                .accessibilityIdentifier("shortcut.manual-keys-save")
+                .testAnchor("shortcut.manual-keys-save")
             }
         }
         .padding(20)

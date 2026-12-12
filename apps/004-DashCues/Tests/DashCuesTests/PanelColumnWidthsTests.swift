@@ -159,9 +159,11 @@ final class PanelColumnWidthsTests: XCTestCase {
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let store = try ShortcutStore(storageURL: dir.appendingPathComponent("shortcuts.json"))
-        let before = try JSONEncoder().encode(store.applications)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let before = try encoder.encode(store.applications)
         let panel = PanelSettingsStore(defaults: nil)
         panel.update { $0.setColumnWidths(PanelColumnWidths(key: 0.5, tag: 0.1), for: "x") }
-        XCTAssertEqual(try JSONEncoder().encode(store.applications), before)
+        XCTAssertEqual(try encoder.encode(store.applications), before)
     }
 }

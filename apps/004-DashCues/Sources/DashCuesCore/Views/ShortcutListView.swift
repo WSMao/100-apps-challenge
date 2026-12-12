@@ -48,12 +48,21 @@ struct ShortcutListView: View {
                     if let sheetID {
                         ShortcutSortMenu(store: store, applicationID: applicationID, sheetID: sheetID, onError: onError)
                     }
+                    if let currentShortcutSheet {
+                        ShortcutCaseSensitiveToggle(
+                            store: store,
+                            applicationID: applicationID,
+                            sheetID: currentShortcutSheet.id,
+                            isOn: currentShortcutSheet.caseSensitiveRecording,
+                            onError: onError
+                        )
+                    }
                     Button {
                         model.addNew()
                     } label: {
                         Label("新增快捷鍵", systemImage: "plus")
                     }
-                    .accessibilityIdentifier("shortcuts.add")
+                    .testAnchor("shortcuts.add")
                 }
             }
 
@@ -221,10 +230,19 @@ struct ShortcutListView: View {
         .accessibilityIdentifier("shortcuts.group.\(group.id)")
     }
 
+    private var currentShortcutSheet: ShortcutSheet? {
+        store.application(id: applicationID)?.shortcutSheet(id: sheetID)
+    }
+
     private func setupNavigation() {
         model.onFocusSearch = onFocusSearch
         followPendingShortcutJump(contentNavigation?.pendingShortcutJump)
         guard let navigation else { return }
+        navigation.addRequestOwner = addRequestToken
+        navigation.onAddRequested = { [weak model] in
+            model?.addNew()
+            return true
+        }
         navigation.onMoveFocusToShortcuts = { [weak model] in
             guard let model else { return false }
             return model.enterList()
@@ -565,5 +583,19 @@ struct ViewAnchor: NSViewRepresentable {
 
     private final class PassthroughView: NSView {
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
+extension View {
+    func testAnchor(_ identifier: String) -> some View {
+        self
+            .accessibilityIdentifier(identifier)
+            .background(
+                ViewAnchor {
+                    $0.setAccessibilityElement(false)
+                    $0.setAccessibilityIdentifier(identifier)
+                }
+                .accessibilityHidden(true)
+            )
     }
 }

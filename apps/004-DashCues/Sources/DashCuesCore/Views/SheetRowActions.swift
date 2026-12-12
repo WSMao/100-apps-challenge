@@ -13,6 +13,11 @@ struct SheetRowActions: View {
         return store.application(id: applicationID)?.keyValueCheatsheets.first { $0.id == cheatsheet.id } ?? cheatsheet
     }
 
+    private var shortcutSheet: ShortcutSheet? {
+        guard case .shortcuts(let shortcuts) = sheet else { return nil }
+        return store.application(id: applicationID)?.shortcutSheet(id: shortcuts.id) ?? shortcuts
+    }
+
     var body: some View {
         HStack(spacing: 8) {
             if let cheatsheet = keyValueSheet {
@@ -30,10 +35,19 @@ struct SheetRowActions: View {
                 }
                 .accessibilityIdentifier("key-value.add-item")
             } else {
+                if let shortcutSheet {
+                    ShortcutCaseSensitiveToggle(
+                        store: store,
+                        applicationID: applicationID,
+                        sheetID: shortcutSheet.id,
+                        isOn: shortcutSheet.caseSensitiveRecording,
+                        onError: onError
+                    )
+                }
                 Button { _ = navigation?.onAddRequested?() } label: {
                     Label("新增快捷鍵", systemImage: "plus")
                 }
-                .accessibilityIdentifier("shortcuts.add")
+                .testAnchor("shortcuts.add")
             }
         }
     }
@@ -48,5 +62,33 @@ struct SheetRowActions: View {
         } catch {
             onError(error.localizedDescription)
         }
+    }
+}
+
+/// Per-Sheet checkbox controlling whether keyboard recording in the Editor preserves letter case.
+struct ShortcutCaseSensitiveToggle: View {
+    @ObservedObject var store: ShortcutStore
+    let applicationID: String
+    let sheetID: String
+    let isOn: Bool
+    var onError: (String) -> Void = { _ in }
+
+    var body: some View {
+        Toggle("區分大小寫", isOn: Binding(
+            get: { isOn },
+            set: { enabled in
+                do {
+                    try store.updateShortcutSheetCaseSensitiveRecording(
+                        enabled, sheetID: sheetID, applicationID: applicationID
+                    )
+                } catch {
+                    onError(error.localizedDescription)
+                }
+            }
+        ))
+        .toggleStyle(.checkbox)
+        .modifier(NotKeyboardFocusable())
+        .help("勾選時錄製快捷鍵依實際輸入區分大小寫；未勾選時一律錄製為大寫")
+        .testAnchor("shortcuts.case-sensitive")
     }
 }

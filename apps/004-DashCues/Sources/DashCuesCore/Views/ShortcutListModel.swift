@@ -125,6 +125,10 @@ final class ShortcutListModel: ObservableObject {
 
     var sortsByTag: Bool { sort == .tag }
 
+    var caseSensitiveRecording: Bool {
+        store.application(id: applicationID)?.shortcutSheet(id: sheetID)?.caseSensitiveRecording ?? false
+    }
+
     private var tagLibrary: [String] { store.application(id: applicationID)?.tags ?? [] }
 
     /// Rows in display order, split into 標籤 groups when the sheet is sorted by tag; nil otherwise.
@@ -313,7 +317,12 @@ final class ShortcutListModel: ObservableObject {
                 if standardFlags.isEmpty && isEscape { finishEditing(revertCurrentField: true); return true }
                 if standardFlags.isEmpty && isReturn { finishEditing(); return true }
                 if isTab && noCommandModifiers { moveField(backwards: standardFlags.contains(.shift)); return true }
-                workingItem?.keys = ShortcutKeyFormatter.keys(keyCode: keyCode, flags: flags, characters: characters)
+                workingItem?.keys = ShortcutKeyFormatter.keys(
+                    keyCode: keyCode,
+                    flags: flags,
+                    characters: characters,
+                    caseSensitive: caseSensitiveRecording
+                )
                 recordingPreview = nil
                 return true
             }
