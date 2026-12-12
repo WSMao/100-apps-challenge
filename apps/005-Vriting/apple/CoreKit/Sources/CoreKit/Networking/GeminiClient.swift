@@ -15,15 +15,17 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
         audio: CapturedAudio,
         preset: PromptPreset,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        sessionMode: SessionMode = .dictate,
+        translationTargetLanguage: TranslationTargetLanguage? = nil
     ) async throws -> String {
         try await generateStructuredOutput(
             audio: audio,
             preset: preset,
             targetLanguage: targetLanguage,
             modelID: modelID,
-            mode: .dictate,
-            translationTargetLanguage: .traditionalChinese,
+            mode: sessionMode,
+            translationTargetLanguage: translationTargetLanguage ?? .traditionalChinese,
             dictionaryEntries: []
         )
     }

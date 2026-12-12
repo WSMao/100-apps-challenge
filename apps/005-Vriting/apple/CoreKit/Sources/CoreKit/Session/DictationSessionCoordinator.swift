@@ -91,6 +91,13 @@ public final class DictationSessionCoordinator {
         }
     }
 
+    public func selectTranslationTargetLanguage(_ language: TranslationTargetLanguage) throws {
+        var prefs = try repository.loadPreferences()
+        prefs.translationTargetLanguage = language
+        try repository.savePreferences(prefs)
+        onPreferencesDidChange?(prefs)
+    }
+
     public func refreshActivePromptFromStorage() {
         if let resolved = try? Self.resolveActivePrompt(repository: repository) {
             currentActivePrompt = resolved
@@ -135,6 +142,8 @@ public final class DictationSessionCoordinator {
         }
 
         let dictionaryEntries = (try? repository.fetchDictionaryEntries()) ?? []
+        let resolvedTranslationLanguage: TranslationTargetLanguage =
+            entry.translationTargetLanguage ?? prefs.translationTargetLanguage
 
         do {
             if entry.sessionMode == .askAI {
@@ -181,7 +190,7 @@ public final class DictationSessionCoordinator {
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID,
                 mode: entry.sessionMode,
-                translationTargetLanguage: entry.translationTargetLanguage ?? prefs.translationTargetLanguage,
+                translationTargetLanguage: resolvedTranslationLanguage,
                 dictionaryEntries: dictionaryEntries
             )
 
@@ -209,8 +218,8 @@ public final class DictationSessionCoordinator {
                 id: id,
                 structuredOutput: output,
                 deliveryMode: deliveryMode,
-                promptPresetID: prompt.id,
-                promptPresetName: prompt.name,
+                promptPresetID: entry.sessionMode == .dictate ? prompt.id : nil,
+                promptPresetName: entry.sessionMode == .dictate ? prompt.name : entry.sessionMode.displayName,
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID,
                 askAIQuestion: nil

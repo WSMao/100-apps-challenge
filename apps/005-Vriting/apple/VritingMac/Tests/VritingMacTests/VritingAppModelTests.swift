@@ -77,8 +77,14 @@ private final class MockTargetInserter: TargetInserting {
 }
 
 final class MockGenerator: StructuredOutputGenerating, @unchecked Sendable {
+    struct RequestRecord: Equatable, Sendable {
+        let sessionMode: SessionMode
+        let translationTargetLanguage: TranslationTargetLanguage?
+    }
+
     private let lock = NSLock()
     private var results: [Result<String, Error>] = []
+    private(set) var requests: [RequestRecord] = []
 
     func enqueue(_ result: Result<String, Error>) {
         lock.withLock { results.append(result) }
@@ -88,10 +94,16 @@ final class MockGenerator: StructuredOutputGenerating, @unchecked Sendable {
         audio: CapturedAudio,
         preset: PromptPreset,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
     ) async throws -> String {
         let next: Result<String, Error> = lock.withLock {
-            results.isEmpty ? .success("Mock output") : results.removeFirst()
+            requests.append(RequestRecord(
+                sessionMode: sessionMode,
+                translationTargetLanguage: translationTargetLanguage
+            ))
+            return results.isEmpty ? .success("Mock output") : results.removeFirst()
         }
         return try next.get()
     }
@@ -461,6 +473,80 @@ struct VritingAppModelTests {
         #expect(appModel.activeAnswerPanelResult?.question == "重試問題")
         #expect(appModel.activeAnswerPanelResult?.answer == "重試回答")
         #expect(shownResults.count == 3)
+    }
+
+    @Test("switching TranslationTargetLanguage mid-recording updates preferences, submits new language, and failed Translate retry preserves original language")
+    func switchingTranslationTargetLanguageMidRecordingAndRetryingFailedTranslate() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-translate-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = MockAudioCapture()
+        let generator = MockGenerator()
+        let inserter = MockTargetInserter()
+        let clipboard = MockClipboard()
+        let player = MockAudioPlayer()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: clipboard,
+            audioPlayer: player,
+            isAPIKeyConfigured: true
+        )
+
+        var menuUpdates = 0
+        appModel.onMenuNeedsUpdate = { menuUpdates += 1 }
+        appModel.updateTranslationTargetLanguage(.english)
+
+        // 1. Start Translate session and switch language mid-recording from English -> Traditional Chinese
+        generator.enqueue(.success("你好，世界"))
+        await appModel.toggleDictationSession(mode: .translate)
+        #expect(appModel.sessionState.activeRecordingMode == .translate)
+
+        appModel.updateTranslationTargetLanguage(.traditionalChinese)
+        #expect(appModel.preferences.translationTargetLanguage == .traditionalChinese)
+        #expect(try repo.loadPreferences().translationTargetLanguage == .traditionalChinese)
+        #expect(menuUpdates >= 2)
+
+        await appModel.stopActiveSession()
+        #expect(generator.requests.last == .init(sessionMode: .translate, translationTargetLanguage: .traditionalChinese))
+        #expect(appModel.historyEntries.first?.sessionMode == .translate)
+        #expect(appModel.historyEntries.first?.translationTargetLanguage == .traditionalChinese)
+
+        // 2. Failed Translate session retains original language on retry from Pill Overlay
+        appModel.updateTranslationTargetLanguage(.french)
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Offline")))
+        generator.enqueue(.success("Salut"))
+
+        await appModel.toggleDictationSession(mode: .translate)
+        await appModel.stopActiveSession()
+
+        guard case let .failed(maybeID, _) = appModel.sessionState, let failedID = maybeID else {
+            Issue.record("Expected failed state with saved entry ID")
+            return
+        }
+
+        // Switch preference to German before retrying; retry must still use French
+        appModel.updateTranslationTargetLanguage(.german)
+        await appModel.retryFromPillOverlay(entryID: failedID)
+
+        #expect(generator.requests.last == .init(sessionMode: .translate, translationTargetLanguage: .french))
+        let retried = appModel.historyEntries.first(where: { $0.id == failedID })
+        #expect(retried?.isFailed == false)
+        #expect(retried?.sessionMode == .translate)
+        #expect(retried?.translationTargetLanguage == .french)
+        #expect(retried?.structuredOutput == "Salut")
     }
 }
 

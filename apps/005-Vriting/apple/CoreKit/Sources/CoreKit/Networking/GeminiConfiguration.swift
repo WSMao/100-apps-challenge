@@ -48,7 +48,9 @@ public protocol StructuredOutputGenerating: Sendable {
         audio: CapturedAudio,
         preset: PromptPreset,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
     ) async throws -> String
 
     func generateStructuredOutput(
@@ -82,7 +84,9 @@ public extension StructuredOutputGenerating {
             audio: audio,
             preset: preset,
             targetLanguage: targetLanguage,
-            modelID: modelID
+            modelID: modelID,
+            sessionMode: mode,
+            translationTargetLanguage: mode == .translate ? translationTargetLanguage : nil
         )
     }
 
@@ -112,5 +116,23 @@ public extension StructuredOutputGenerating {
             dictionaryEntries: dictionaryEntries
         )
         return AskAIResponseParser.parse(raw)
+    }
+}
+
+public extension StructuredOutputGenerating {
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) async throws -> String {
+        try await generateStructuredOutput(
+            audio: audio,
+            preset: preset,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            sessionMode: .dictate,
+            translationTargetLanguage: nil
+        )
     }
 }

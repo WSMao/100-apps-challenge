@@ -399,4 +399,66 @@ struct GeminiClientTests {
         #expect(capturedSystemInstructions[1].contains("Ask AI mode"))
         #expect(!capturedSystemInstructions[1].contains("Custom Dictionary"))
     }
+
+    @Test("sends Translate mode instructions targeting selected TranslationTargetLanguage over Interactions API")
+    func sendsTranslateModeInstructionsTargetingSelectedLanguage() async throws {
+        let stubID = UUID().uuidString
+        defer { StubURLProtocol.unregister(id: stubID) }
+
+        var capturedSystemInstruction: String?
+        var capturedUserPrompt: String?
+
+        StubURLProtocol.register(id: stubID) { request in
+            if let data = requestBodyData(request),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                capturedSystemInstruction = json["system_instruction"] as? String
+                let inputItems = json["input"] as? [[String: Any]]
+                capturedUserPrompt = inputItems?.first(where: { ($0["type"] as? String) == "text" })?["text"] as? String
+            }
+
+            let responseJSON = """
+            {
+              "steps": [
+                { "type": "model_output", "content": [{ "type": "text", "text": "こんにちは、世界。" }] }
+              ]
+            }
+            """
+            let response = HTTPURLResponse(
+                url: request.url!,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": "application/json"]
+            )!
+            return (response, Data(responseJSON.utf8))
+        }
+
+        let client = GeminiClient(
+            configuration: GeminiConfiguration(apiKey: "test-key"),
+            session: makeStubbedSession(stubID: stubID)
+        )
+        let dictateOnlyPreset = PromptPreset(
+            name: "Dictate Only",
+            instructions: "DICTATE_ONLY_SENTINEL_DO_NOT_SEND_IN_TRANSLATE"
+        )
+        let audio = CapturedAudio(data: Data("RIFF-translate".utf8), mimeType: "audio/wav", duration: 1.5)
+
+        let output = try await client.generateStructuredOutput(
+            audio: audio,
+            preset: dictateOnlyPreset,
+            targetLanguage: .auto,
+            modelID: "gemini-4-hydrogen",
+            sessionMode: .translate,
+            translationTargetLanguage: .japanese
+        )
+
+        #expect(output == "こんにちは、世界。")
+        let system = try #require(capturedSystemInstruction)
+        let prompt = try #require(capturedUserPrompt)
+        #expect(system.contains("Translate mode"))
+        #expect(system.contains(TranslationTargetLanguage.japanese.promptDirective))
+        #expect(!system.contains("DICTATE_ONLY_SENTINEL_DO_NOT_SEND_IN_TRANSLATE"))
+        #expect(!system.lowercased().contains("do not translate"))
+        #expect(prompt.contains("Japanese"))
+        #expect(prompt.contains(TranslationTargetLanguage.japanese.promptDirective))
+    }
 }

@@ -39,7 +39,14 @@ private final class AnswerPanelStubInserter: TargetInserting {
 }
 
 private final class AnswerPanelStubGenerator: StructuredOutputGenerating, @unchecked Sendable {
-    func generateStructuredOutput(audio: CapturedAudio, preset: PromptPreset, targetLanguage: TargetLanguage, modelID: String) async throws -> String {
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
+    ) async throws -> String {
         "[[QUESTION]]\n今天的美股狀況如何？\n[[ANSWER]]\n今天是 2026 年 12 月 12 日，美股休市。\n- **標普 500**：+0.28%"
     }
 }

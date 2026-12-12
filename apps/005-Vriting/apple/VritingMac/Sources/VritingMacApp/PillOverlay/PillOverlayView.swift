@@ -40,7 +40,7 @@ public struct PillOverlayView: View {
 
             if case let .recording(_, activePrompt, mode) = appModel.sessionState {
                 dockedModeEar(mode: mode, activePrompt: activePrompt)
-                    .padding(.bottom, -3)
+                    .padding(.bottom, -4)
                     .zIndex(0)
             }
 
@@ -95,7 +95,7 @@ public struct PillOverlayView: View {
                     showEarMenu.toggle()
                 }
             } label: {
-                HStack(spacing: 5) {
+                HStack(spacing: 6) {
                     if mode == .dictate {
                         Text(activePrompt.name)
                             .font(.system(size: 11.5, weight: .medium))
@@ -211,6 +211,7 @@ public struct PillOverlayView: View {
                         .foregroundStyle(isSelected ? Color.white : Color.white.opacity(0.84))
                     }
                     .buttonStyle(.plain)
+                    .accessibilityIdentifier("pill-overlay-language-option-\(language.rawValue)")
                 }
             }
         }

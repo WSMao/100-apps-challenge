@@ -103,4 +103,28 @@ struct PromptAssemblerTests {
             #expect(!withoutDictionary.systemInstruction.contains("Antigravity"))
         }
     }
+
+    @Test("Translate mode assembles strict translation-only prompt for selected TranslationTargetLanguage without leaking Dictate preset")
+    func translateModeAssemblesStrictTranslationOnlyPromptForTargetLanguage() {
+        let dictatePreset = PromptPreset(
+            name: "Coding Prompt",
+            instructions: "UNIQUE_DICTATE_PRESET_MARKER: Format as GitHub issue with Acceptance Criteria."
+        )
+        let assembled = PromptAssembler.assemble(
+            mode: .translate,
+            preset: dictatePreset,
+            translationTargetLanguage: .japanese
+        )
+
+        #expect(assembled.systemInstruction.contains("Translate mode"))
+        #expect(assembled.systemInstruction.contains(TranslationTargetLanguage.japanese.promptDirective))
+        #expect(assembled.systemInstruction.contains(PromptAssembler.noSpeechSentinel))
+        #expect(!assembled.systemInstruction.contains("UNIQUE_DICTATE_PRESET_MARKER"))
+        #expect(!assembled.systemInstruction.lowercased().contains("do not translate"))
+
+        #expect(assembled.userPrompt.contains("Japanese"))
+        #expect(assembled.userPrompt.contains(TranslationTargetLanguage.japanese.promptDirective))
+        #expect(assembled.userPrompt.lowercased().contains("do not add preambles"))
+        #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
+    }
 }
