@@ -227,7 +227,8 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         promptPresetID: UUID?,
         promptPresetName: String,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        askAIQuestion: String? = nil
     ) throws -> HistoryEntry {
         guard let existing = try fetchStoredHistoryEntry(id: id) else {
             throw StorageRepositoryError.entryNotFound(id)
@@ -241,6 +242,9 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         existing.promptPresetName = promptPresetName
         existing.targetLanguageRaw = targetLanguage.rawValue
         existing.modelID = modelID
+        if let askAIQuestion {
+            existing.askAIQuestion = askAIQuestion
+        }
         existing.failedAudioFilePath = nil
         existing.failedAudioMimeType = nil
         existing.errorMessage = nil

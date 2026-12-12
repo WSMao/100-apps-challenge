@@ -17,6 +17,35 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
         targetLanguage: TargetLanguage,
         modelID: String
     ) async throws -> String {
+        let assembled = PromptAssembler.assemble(mode: .dictate, preset: preset)
+        return try await performInteraction(
+            audio: audio,
+            assembled: assembled,
+            modelID: modelID,
+            tools: nil
+        )
+    }
+
+    public func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String
+    ) async throws -> AskAIResult {
+        let assembled = PromptAssembler.assemble(mode: .askAI, preset: .builtInDefault)
+        let rawText = try await performInteraction(
+            audio: audio,
+            assembled: assembled,
+            modelID: modelID,
+            tools: [.googleSearch]
+        )
+        return AskAIResponseParser.parse(rawText)
+    }
+
+    private func performInteraction(
+        audio: CapturedAudio,
+        assembled: AssembledPrompt,
+        modelID: String,
+        tools: [CreateInteractionRequest.Tool]?
+    ) async throws -> String {
         guard configuration.isConfigured else {
             throw GeminiClientError.missingAPIKey
         }
@@ -31,7 +60,6 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
             .appendingPathComponent("v1")
             .appendingPathComponent("interactions")
 
-        let assembled = PromptAssembler.assemble(mode: .dictate, preset: preset)
         let generationConfig: CreateInteractionRequest.GenerationConfig? =
             Self.supportsThinkingLevel(resolvedModel) ? .init(thinkingLevel: "low") : nil
 
@@ -43,6 +71,7 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
                 .text(assembled.userPrompt),
                 .audio(mimeType: audio.mimeType, data: audio.data.base64EncodedString())
             ],
+            tools: tools,
             generationConfig: generationConfig
         )
 
@@ -126,6 +155,12 @@ private struct CreateInteractionRequest: Encodable {
         }
     }
 
+    struct Tool: Encodable {
+        let type: String
+
+        static let googleSearch = Tool(type: "google_search")
+    }
+
     struct GenerationConfig: Encodable {
         let thinkingLevel: String
 
@@ -138,6 +173,7 @@ private struct CreateInteractionRequest: Encodable {
     let store: Bool
     let systemInstruction: String
     let input: [InputItem]
+    let tools: [Tool]?
     let generationConfig: GenerationConfig?
 
     enum CodingKeys: String, CodingKey {
@@ -145,6 +181,7 @@ private struct CreateInteractionRequest: Encodable {
         case store
         case systemInstruction = "system_instruction"
         case input
+        case tools
         case generationConfig = "generation_config"
     }
 }

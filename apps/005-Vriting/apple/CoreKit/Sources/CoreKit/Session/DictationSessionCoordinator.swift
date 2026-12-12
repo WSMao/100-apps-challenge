@@ -11,6 +11,7 @@ public final class DictationSessionCoordinator {
     public var onStateChange: ((DictationSessionState) -> Void)?
     public var onHistoryDidChange: (() -> Void)?
     public var onPreferencesDidChange: ((UserPreferences) -> Void)?
+    public var onAskAIResult: ((AskAIResult) -> Void)?
 
     private let audioCapture: AudioCapturing
     private let generator: StructuredOutputGenerating
@@ -134,6 +135,43 @@ public final class DictationSessionCoordinator {
         }
 
         do {
+            if entry.sessionMode == .askAI {
+                let result = try await generator.generateAskAI(
+                    audio: audio,
+                    modelID: prefs.modelID
+                )
+
+                if PromptAssembler.isNoSpeechOutput(result.answer) {
+                    let message = "No speech detected in saved audio."
+                    _ = try? repository.updateFailedHistoryEntryError(id: id, errorMessage: message)
+                    onHistoryDidChange?()
+                    if deliverViaTargetInsertion {
+                        state = .failed(historyEntryID: id, errorMessage: message)
+                    }
+                    return
+                }
+
+                _ = try repository.promoteFailedHistoryEntry(
+                    id: id,
+                    structuredOutput: result.answer,
+                    deliveryMode: nil,
+                    promptPresetID: nil,
+                    promptPresetName: SessionMode.askAI.displayName,
+                    targetLanguage: prefs.targetLanguage,
+                    modelID: prefs.modelID,
+                    askAIQuestion: result.question
+                )
+                onHistoryDidChange?()
+                onAskAIResult?(result)
+
+                if deliverViaTargetInsertion {
+                    state = .idle
+                } else if case let .failed(shownID, _) = state, shownID == id {
+                    state = .idle
+                }
+                return
+            }
+
             let output = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: prompt,
@@ -168,7 +206,8 @@ public final class DictationSessionCoordinator {
                 promptPresetID: prompt.id,
                 promptPresetName: prompt.name,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                askAIQuestion: nil
             )
             onHistoryDidChange?()
 
@@ -241,6 +280,37 @@ public final class DictationSessionCoordinator {
         }
 
         do {
+            if activeMode == .askAI {
+                let result = try await generator.generateAskAI(
+                    audio: audio,
+                    modelID: prefs.modelID
+                )
+
+                if PromptAssembler.isNoSpeechOutput(result.answer) {
+                    state = .noSpeechDetected
+                    await completeAutoDismiss()
+                    return
+                }
+
+                let entry = HistoryEntry.completed(
+                    promptPresetID: nil,
+                    promptPresetName: SessionMode.askAI.displayName,
+                    targetLanguage: prefs.targetLanguage,
+                    modelID: prefs.modelID,
+                    structuredOutput: result.answer,
+                    deliveryMode: nil,
+                    sessionMode: .askAI,
+                    translationTargetLanguage: nil,
+                    askAIQuestion: result.question
+                )
+                try? repository.saveHistoryEntry(entry)
+                onHistoryDidChange?()
+                onAskAIResult?(result)
+
+                state = .idle
+                return
+            }
+
             let structuredOutput = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: activePrompt,

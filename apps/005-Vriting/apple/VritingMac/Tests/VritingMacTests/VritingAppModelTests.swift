@@ -292,6 +292,94 @@ struct VritingAppModelTests {
         #expect(appModel.historyEntries.first?.sessionMode == .translate)
         #expect(appModel.historyEntries.first?.translationTargetLanguage == .japanese)
     }
+
+    @Test("Ask AI updates Answer Panel state without touching clipboard, supports explicit copy/replace/dismiss, and retries into Answer Panel")
+    func askAIManagesAnswerPanelAndClipboardSafety() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-askai-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = MockAudioCapture()
+        let generator = MockGenerator()
+        let inserter = MockTargetInserter()
+        let clipboard = MockClipboard()
+        let player = MockAudioPlayer()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: clipboard,
+            audioPlayer: player,
+            isAPIKeyConfigured: true
+        )
+
+        var shownResults: [AskAIResult] = []
+        var dismissCount = 0
+        appModel.onShowAnswerPanel = { shownResults.append($0) }
+        appModel.onDismissAnswerPanel = { dismissCount += 1 }
+
+        // 1. First Ask AI session
+        generator.enqueue(.success("[[QUESTION]]\n今天的美股狀況如何？\n[[ANSWER]]\n美股休市，**標普 500** 上漲 0.28%。"))
+        await appModel.toggleDictationSession(mode: .askAI)
+        #expect(appModel.sessionState.activeRecordingMode == .askAI)
+
+        await appModel.stopActiveSession()
+        #expect(appModel.sessionState == .idle)
+        #expect(clipboard.changeCount == 0)
+        #expect(clipboard.lastWritten == nil)
+        #expect(appModel.activeAnswerPanelResult?.question == "今天的美股狀況如何？")
+        #expect(appModel.activeAnswerPanelResult?.answer == "美股休市，**標普 500** 上漲 0.28%。")
+        #expect(shownResults.count == 1)
+        #expect(appModel.historyEntries.first?.sessionMode == .askAI)
+        #expect(appModel.historyEntries.first?.askAIQuestion == "今天的美股狀況如何？")
+
+        // 2. Explicit user copy actions write to clipboard only on click
+        appModel.copyAskAIQuestion()
+        #expect(clipboard.changeCount == 1)
+        #expect(clipboard.lastWritten == "今天的美股狀況如何？")
+
+        appModel.copyAskAIAnswer()
+        #expect(clipboard.changeCount == 2)
+        #expect(clipboard.lastWritten == "美股休市，**標普 500** 上漲 0.28%。")
+
+        // 3. Second Ask AI session replaces Answer Panel content cleanly without touching clipboard
+        generator.enqueue(.success("[[QUESTION]]\nSwift 6 有什麼新特性？\n[[ANSWER]]\n嚴格並行檢查。"))
+        await appModel.toggleDictationSession(mode: .askAI)
+        await appModel.stopActiveSession()
+        #expect(clipboard.changeCount == 2)
+        #expect(shownResults.count == 2)
+        #expect(appModel.activeAnswerPanelResult?.question == "Swift 6 有什麼新特性？")
+        #expect(appModel.activeAnswerPanelResult?.answer == "嚴格並行檢查。")
+
+        // 4. Dismiss clears state and invokes callback
+        appModel.dismissAnswerPanel()
+        #expect(appModel.activeAnswerPanelResult == nil)
+        #expect(dismissCount == 1)
+
+        // 5. Failed Ask AI retry from History opens Answer Panel without touching clipboard
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Offline")))
+        await appModel.toggleDictationSession(mode: .askAI)
+        await appModel.stopActiveSession()
+        let failedEntry = try #require(appModel.historyEntries.first(where: { $0.isFailed }))
+        #expect(failedEntry.sessionMode == .askAI)
+
+        generator.enqueue(.success("[[QUESTION]]\n重試問題\n[[ANSWER]]\n重試回答"))
+        await appModel.retryHistoryEntry(failedEntry.id)
+        #expect(clipboard.changeCount == 2)
+        #expect(appModel.activeAnswerPanelResult?.question == "重試問題")
+        #expect(appModel.activeAnswerPanelResult?.answer == "重試回答")
+        #expect(shownResults.count == 3)
+    }
 }
 
 @Suite("Slice 6 — PillOverlayPanel Non-Activating Focus Safety & Positioning")

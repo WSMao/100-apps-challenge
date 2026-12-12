@@ -14,6 +14,7 @@ public final class VritingAppModel: ObservableObject {
     @Published public private(set) var playingEntryID: UUID?
     @Published public private(set) var retryingEntryIDs: Set<UUID> = []
     @Published public private(set) var copiedEntryID: UUID?
+    @Published public private(set) var activeAnswerPanelResult: AskAIResult?
     @Published public var recordingShortcutMode: SessionMode? = nil {
         didSet {
             let capturing = recordingShortcutMode != nil
@@ -41,6 +42,8 @@ public final class VritingAppModel: ObservableObject {
     public var onShortcutCaptureStateChange: ((Bool) -> Void)?
     public var onMenuNeedsUpdate: (() -> Void)?
     public var onPermissionsRefreshed: (() -> Void)?
+    public var onShowAnswerPanel: ((AskAIResult) -> Void)?
+    public var onDismissAnswerPanel: (() -> Void)?
 
     private let coordinator: DictationSessionCoordinator
     private let repository: VritingStorageRepository
@@ -72,6 +75,10 @@ public final class VritingAppModel: ObservableObject {
             self?.preferences = prefs
             self?.onShortcutChange?(prefs.globalShortcut)
             self?.onModeShortcutsChange?(ModeShortcuts(from: prefs))
+        }
+        self.coordinator.onAskAIResult = { [weak self] result in
+            self?.activeAnswerPanelResult = result
+            self?.onShowAnswerPanel?(result)
         }
 
         try reloadAll()
@@ -119,6 +126,23 @@ public final class VritingAppModel: ObservableObject {
 
     public func retryFromPillOverlay(entryID: UUID) async {
         await coordinator.retryFailedEntry(id: entryID, deliverViaTargetInsertion: true)
+    }
+
+    // MARK: - Answer Panel Controls
+
+    public func dismissAnswerPanel() {
+        activeAnswerPanelResult = nil
+        onDismissAnswerPanel?()
+    }
+
+    public func copyAskAIQuestion() {
+        guard let question = activeAnswerPanelResult?.question else { return }
+        clipboard.writeString(question)
+    }
+
+    public func copyAskAIAnswer() {
+        guard let answer = activeAnswerPanelResult?.answer else { return }
+        clipboard.writeString(answer)
     }
 
     // MARK: - History Entry Actions

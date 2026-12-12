@@ -50,4 +50,24 @@ public protocol StructuredOutputGenerating: Sendable {
         targetLanguage: TargetLanguage,
         modelID: String
     ) async throws -> String
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String
+    ) async throws -> AskAIResult
+}
+
+public extension StructuredOutputGenerating {
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String
+    ) async throws -> AskAIResult {
+        let raw = try await generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: modelID
+        )
+        return AskAIResponseParser.parse(raw)
+    }
 }
