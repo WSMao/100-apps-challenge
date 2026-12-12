@@ -5,6 +5,7 @@ public enum StorageRepositoryError: Error, Equatable, LocalizedError, Sendable {
     case presetNotFound(UUID)
     case cannotDeleteBuiltInPreset
     case invalidPresetName
+    case invalidDictionaryTerm
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,8 @@ public enum StorageRepositoryError: Error, Equatable, LocalizedError, Sendable {
             return "The built-in default Prompt Preset cannot be deleted."
         case .invalidPresetName:
             return "Prompt Preset name cannot be empty."
+        case .invalidDictionaryTerm:
+            return "Dictionary term cannot be empty."
         }
     }
 }
@@ -47,4 +50,15 @@ public protocol VritingStorageRepository: AnyObject {
     // User Preferences
     func loadPreferences() throws -> UserPreferences
     func savePreferences(_ preferences: UserPreferences) throws
+
+    // Dictionary Entries
+    func fetchDictionaryEntries(searchQuery: String?, source: DictionaryEntrySource?) throws -> [DictionaryEntry]
+    func saveDictionaryEntry(_ entry: DictionaryEntry) throws
+    func deleteDictionaryEntry(id: UUID) throws
+}
+
+public extension VritingStorageRepository {
+    func fetchDictionaryEntries() throws -> [DictionaryEntry] {
+        try fetchDictionaryEntries(searchQuery: nil, source: nil)
+    }
 }

@@ -20,16 +20,46 @@ public enum PromptAssembler {
     public static func assemble(
         mode: SessionMode,
         preset: PromptPreset,
-        translationTargetLanguage: TranslationTargetLanguage = .traditionalChinese
+        translationTargetLanguage: TranslationTargetLanguage = .traditionalChinese,
+        dictionaryEntries: [DictionaryEntry] = []
     ) -> AssembledPrompt {
+        let base: AssembledPrompt
         switch mode {
         case .dictate:
-            return assembleDictate(preset: preset)
+            base = assembleDictate(preset: preset)
         case .translate:
-            return assembleTranslate(targetLanguage: translationTargetLanguage)
+            base = assembleTranslate(targetLanguage: translationTargetLanguage)
         case .askAI:
-            return assembleAskAI()
+            base = assembleAskAI()
         }
+
+        guard let dictionaryBlock = formatDictionaryBlock(dictionaryEntries) else {
+            return base
+        }
+
+        return AssembledPrompt(
+            systemInstruction: "\(base.systemInstruction)\n\n\(dictionaryBlock)",
+            userPrompt: base.userPrompt
+        )
+    }
+
+    private static func formatDictionaryBlock(_ entries: [DictionaryEntry]) -> String? {
+        let lines: [String] = entries.compactMap { entry in
+            let term = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !term.isEmpty else { return nil }
+            if let note = entry.normalizedNote {
+                return "- \(term): \(note)"
+            }
+            return "- \(term)"
+        }
+        guard !lines.isEmpty else {
+            return nil
+        }
+
+        return """
+        Custom Dictionary (honor exact spelling, capitalization, and any pronunciation or preferred translation notes):
+        \(lines.joined(separator: "\n"))
+        """
     }
 
     public static func assemble(preset: PromptPreset, targetLanguage: TargetLanguage) -> AssembledPrompt {

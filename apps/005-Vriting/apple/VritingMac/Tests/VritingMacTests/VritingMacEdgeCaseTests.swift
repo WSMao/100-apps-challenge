@@ -199,4 +199,51 @@ struct VritingMacEdgeCaseTests {
 
         #expect(weakModel == nil)
     }
+
+    @Test("MainWindowTab exposes History | Dictionary | Settings and hosted DictionaryView and editor sheet render cleanly")
+    func dictionaryTabAndHostedViewsRenderCleanly() throws {
+        #expect(MainWindowTab.allCases == [.history, .dictionary, .settings])
+        #expect(MainWindowTab.allCases.map(\.rawValue) == ["History", "Dictionary", "Settings"])
+
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-dict-ui-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: EdgeStubCapture(),
+            generator: EdgeStubGenerator(),
+            targetInserter: EdgeStubInserter(),
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: EdgeStubClipboard(),
+            audioPlayer: EdgeStubPlayer(),
+            isAPIKeyConfigured: true
+        )
+
+        // Empty state layout
+        let dictHost = NSHostingView(rootView: DictionaryView(appModel: appModel))
+        dictHost.layoutSubtreeIfNeeded()
+        #expect(dictHost.fittingSize.width > 300)
+        #expect(dictHost.fittingSize.height > 120)
+
+        // Populated state layout
+        try appModel.saveDictionaryEntry(id: nil, term: "Antigravity", note: "保留英文不翻譯", source: .manual)
+        try appModel.saveDictionaryEntry(id: nil, term: "SwiftData", note: nil, source: .manual)
+        try appModel.saveDictionaryEntry(id: nil, term: "Gemini Interactions API", note: "Google 新版生成式 API", source: .auto)
+        dictHost.layoutSubtreeIfNeeded()
+        #expect(dictHost.fittingSize.width > 300)
+        #expect(dictHost.fittingSize.height > 180)
+
+        // Editor sheet layout
+        let editorHost = NSHostingView(rootView: DictionaryEntryEditorSheet(existingEntry: nil, onSave: { _, _ in }))
+        editorHost.layoutSubtreeIfNeeded()
+        #expect(editorHost.fittingSize.width >= 400)
+        #expect(editorHost.fittingSize.height > 150)
+    }
 }

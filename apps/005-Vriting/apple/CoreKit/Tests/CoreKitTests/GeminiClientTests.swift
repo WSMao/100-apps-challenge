@@ -247,4 +247,67 @@ struct GeminiClientTests {
             )
         }
     }
+
+    @Test("injects Dictionary entries and SessionMode into outgoing Interactions API system_instruction")
+    func injectsDictionaryEntriesAndModeIntoOutgoingRequest() async throws {
+        let stubID = UUID().uuidString
+        defer { StubURLProtocol.unregister(id: stubID) }
+
+        var capturedSystemInstructions: [String] = []
+        StubURLProtocol.register(id: stubID) { request in
+            if let data = requestBodyData(request),
+               let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let sys = json["system_instruction"] as? String {
+                capturedSystemInstructions.append(sys)
+            }
+            let responseJSON = """
+            {
+              "steps": [
+                { "type": "model_output", "content": [{ "type": "text", "text": "Antigravity uses SwiftData." }] }
+              ]
+            }
+            """
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(responseJSON.utf8))
+        }
+
+        let client = GeminiClient(
+            configuration: GeminiConfiguration(apiKey: "test-key"),
+            session: makeStubbedSession(stubID: stubID)
+        )
+        let audio = CapturedAudio(data: Data([1, 2, 3]), mimeType: "audio/wav", duration: 1.0)
+        let entries = [
+            DictionaryEntry(term: "Antigravity", note: "Keep in English", source: .manual),
+            DictionaryEntry(term: "SwiftData", note: nil, source: .auto)
+        ]
+
+        _ = try await client.generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: "gemini-4-hydrogen",
+            mode: .translate,
+            translationTargetLanguage: .english,
+            dictionaryEntries: entries
+        )
+
+        _ = try await client.generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: "gemini-4-hydrogen",
+            mode: .askAI,
+            translationTargetLanguage: .english,
+            dictionaryEntries: []
+        )
+
+        #expect(capturedSystemInstructions.count == 2)
+        #expect(capturedSystemInstructions[0].contains("Translate mode"))
+        #expect(capturedSystemInstructions[0].contains("Antigravity"))
+        #expect(capturedSystemInstructions[0].contains("Keep in English"))
+        #expect(capturedSystemInstructions[0].contains("SwiftData"))
+
+        #expect(capturedSystemInstructions[1].contains("Ask AI mode"))
+        #expect(!capturedSystemInstructions[1].contains("Custom Dictionary"))
+    }
 }

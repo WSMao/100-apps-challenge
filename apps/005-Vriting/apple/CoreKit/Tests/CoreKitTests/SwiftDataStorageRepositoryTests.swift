@@ -163,4 +163,72 @@ struct SwiftDataStorageRepositoryTests {
         #expect(fetchedAskAI.sessionMode == .askAI)
         #expect(fetchedAskAI.askAIQuestion == "How is the US stock market today?")
     }
+
+    @Test("DictionaryEntry CRUD, case-insensitive search, source filtering, and blank-term validation")
+    func dictionaryEntryCRUDAndSearchAndSourceFilter() throws {
+        let repo = try SwiftDataStorageRepository.inMemory()
+        let olderDate = Date(timeIntervalSince1970: 1_700_000_000)
+        let newerDate = Date(timeIntervalSince1970: 1_700_000_600)
+
+        let manualEntry = DictionaryEntry(
+            term: "Antigravity",
+            note: "保留英文不翻譯",
+            source: .manual,
+            createdAt: olderDate,
+            updatedAt: olderDate
+        )
+        let autoEntry = DictionaryEntry(
+            term: "Gemini Interactions API",
+            note: "Google 新版生成式 API",
+            source: .auto,
+            createdAt: newerDate,
+            updatedAt: newerDate
+        )
+
+        try repo.saveDictionaryEntry(manualEntry)
+        try repo.saveDictionaryEntry(autoEntry)
+
+        // Default fetch returns all entries newest-first
+        let allEntries = try repo.fetchDictionaryEntries()
+        #expect(allEntries.map(\.term) == ["Gemini Interactions API", "Antigravity"])
+
+        // Source filtering
+        let autoOnly = try repo.fetchDictionaryEntries(searchQuery: nil, source: .auto)
+        #expect(autoOnly.map(\.term) == ["Gemini Interactions API"])
+
+        let manualOnly = try repo.fetchDictionaryEntries(searchQuery: nil, source: .manual)
+        #expect(manualOnly.map(\.term) == ["Antigravity"])
+
+        // Case-insensitive search across term and note
+        let termMatch = try repo.fetchDictionaryEntries(searchQuery: "anti", source: nil)
+        #expect(termMatch.map(\.term) == ["Antigravity"])
+
+        let noteMatch = try repo.fetchDictionaryEntries(searchQuery: "google", source: nil)
+        #expect(noteMatch.map(\.term) == ["Gemini Interactions API"])
+
+        let combinedMatch = try repo.fetchDictionaryEntries(searchQuery: "api", source: .manual)
+        #expect(combinedMatch.isEmpty)
+
+        // Update existing entry in-place (preserving id & normalizing empty note to nil)
+        var edited = manualEntry
+        edited.term = "  Vriting  "
+        edited.note = "   "
+        try repo.saveDictionaryEntry(edited)
+
+        let afterUpdate = try repo.fetchDictionaryEntries(searchQuery: nil, source: .manual)
+        #expect(afterUpdate.count == 1)
+        #expect(afterUpdate[0].id == manualEntry.id)
+        #expect(afterUpdate[0].term == "Vriting")
+        #expect(afterUpdate[0].note == nil)
+
+        // Rejects blank term
+        #expect(throws: StorageRepositoryError.invalidDictionaryTerm) {
+            try repo.saveDictionaryEntry(DictionaryEntry(term: "   \n ", note: "ignored", source: .manual))
+        }
+
+        // Delete entry
+        try repo.deleteDictionaryEntry(id: autoEntry.id)
+        let remaining = try repo.fetchDictionaryEntries()
+        #expect(remaining.map(\.id) == [manualEntry.id])
+    }
 }

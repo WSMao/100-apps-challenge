@@ -17,6 +17,26 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
         targetLanguage: TargetLanguage,
         modelID: String
     ) async throws -> String {
+        try await generateStructuredOutput(
+            audio: audio,
+            preset: preset,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            mode: .dictate,
+            translationTargetLanguage: .traditionalChinese,
+            dictionaryEntries: []
+        )
+    }
+
+    public func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String,
+        mode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> String {
         guard configuration.isConfigured else {
             throw GeminiClientError.missingAPIKey
         }
@@ -31,7 +51,12 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
             .appendingPathComponent("v1")
             .appendingPathComponent("interactions")
 
-        let assembled = PromptAssembler.assemble(mode: .dictate, preset: preset)
+        let assembled = PromptAssembler.assemble(
+            mode: mode,
+            preset: preset,
+            translationTargetLanguage: translationTargetLanguage,
+            dictionaryEntries: dictionaryEntries
+        )
         let generationConfig: CreateInteractionRequest.GenerationConfig? =
             Self.supportsThinkingLevel(resolvedModel) ? .init(thinkingLevel: "low") : nil
 

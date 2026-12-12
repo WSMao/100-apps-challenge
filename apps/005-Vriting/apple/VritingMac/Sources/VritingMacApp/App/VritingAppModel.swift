@@ -2,6 +2,36 @@ import Combine
 import CoreKit
 import Foundation
 
+public enum DictionarySourceFilter: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case all
+    case auto
+    case manual
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .all:
+            return "All"
+        case .auto:
+            return "✦ Auto-added"
+        case .manual:
+            return "✎ Manually-added"
+        }
+    }
+
+    public var entrySource: DictionaryEntrySource? {
+        switch self {
+        case .all:
+            return nil
+        case .auto:
+            return .auto
+        case .manual:
+            return .manual
+        }
+    }
+}
+
 @MainActor
 public final class VritingAppModel: ObservableObject {
     public static let waveformBarCount = 20
@@ -10,6 +40,9 @@ public final class VritingAppModel: ObservableObject {
     @Published public private(set) var waveformSamples: [Float] = Array(repeating: 0.08, count: waveformBarCount)
     @Published public private(set) var historyEntries: [HistoryEntry] = []
     @Published public private(set) var promptPresets: [PromptPreset] = []
+    @Published public private(set) var dictionaryEntries: [DictionaryEntry] = []
+    @Published public var dictionarySearchQuery: String = ""
+    @Published public var dictionarySourceFilter: DictionarySourceFilter = .all
     @Published public private(set) var preferences: UserPreferences = UserPreferences()
     @Published public private(set) var playingEntryID: UUID?
     @Published public private(set) var retryingEntryIDs: Set<UUID> = []
@@ -87,12 +120,37 @@ public final class VritingAppModel: ObservableObject {
         MenuBarStatusPresentation(state: sessionState)
     }
 
+    public var filteredDictionaryEntries: [DictionaryEntry] {
+        let trimmedQuery = dictionarySearchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        let requiredSource = dictionarySourceFilter.entrySource
+        return dictionaryEntries.filter { entry in
+            if let requiredSource, entry.source != requiredSource {
+                return false
+            }
+            if !trimmedQuery.isEmpty {
+                let matchesTerm = entry.term.localizedCaseInsensitiveContains(trimmedQuery)
+                let matchesNote = entry.note?.localizedCaseInsensitiveContains(trimmedQuery) ?? false
+                return matchesTerm || matchesNote
+            }
+            return true
+        }
+    }
+
     // MARK: - Reloading
 
     public func reloadAll() throws {
         promptPresets = try repository.fetchPromptPresets()
         preferences = try repository.loadPreferences()
         historyEntries = try repository.fetchHistoryEntries()
+        dictionaryEntries = try repository.fetchDictionaryEntries()
+    }
+
+    public func reloadDictionary() {
+        do {
+            dictionaryEntries = try repository.fetchDictionaryEntries()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
     }
 
     public func reloadHistory() {
@@ -190,6 +248,38 @@ public final class VritingAppModel: ObservableObject {
         retryingEntryIDs.insert(id)
         defer { retryingEntryIDs.remove(id) }
         await coordinator.retryFailedEntry(id: id, deliverViaTargetInsertion: false)
+    }
+
+    // MARK: - Dictionary Entries
+
+    @discardableResult
+    public func saveDictionaryEntry(
+        id: UUID?,
+        term: String,
+        note: String?,
+        source: DictionaryEntrySource = .manual
+    ) throws -> DictionaryEntry {
+        let existing = id.flatMap { targetID in dictionaryEntries.first(where: { $0.id == targetID }) }
+        let entry = DictionaryEntry(
+            id: existing?.id ?? UUID(),
+            term: term,
+            note: note,
+            source: existing?.source ?? source,
+            createdAt: existing?.createdAt ?? Date(),
+            updatedAt: Date()
+        )
+        try repository.saveDictionaryEntry(entry)
+        dictionaryEntries = try repository.fetchDictionaryEntries()
+        return dictionaryEntries.first(where: { $0.id == entry.id }) ?? entry
+    }
+
+    public func deleteDictionaryEntry(id: UUID) {
+        do {
+            try repository.deleteDictionaryEntry(id: id)
+            dictionaryEntries = try repository.fetchDictionaryEntries()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
     }
 
     // MARK: - Prompt Presets & Preferences

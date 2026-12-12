@@ -40,6 +40,9 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
         let presetName: String
         let targetLanguage: TargetLanguage
         let modelID: String
+        let mode: SessionMode
+        let translationTargetLanguage: TranslationTargetLanguage
+        let dictionaryEntries: [DictionaryEntry]
     }
 
     private let lock = NSLock()
@@ -58,13 +61,36 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
         targetLanguage: TargetLanguage,
         modelID: String
     ) async throws -> String {
+        try await generateStructuredOutput(
+            audio: audio,
+            preset: preset,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            mode: .dictate,
+            translationTargetLanguage: .traditionalChinese,
+            dictionaryEntries: []
+        )
+    }
+
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String,
+        mode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> String {
         let next: Result<String, Error> = lock.withLock {
             requests.append(RequestRecord(
                 audio: audio,
                 presetID: preset.id,
                 presetName: preset.name,
                 targetLanguage: targetLanguage,
-                modelID: modelID
+                modelID: modelID,
+                mode: mode,
+                translationTargetLanguage: translationTargetLanguage,
+                dictionaryEntries: dictionaryEntries
             ))
             return queuedResults.isEmpty ? .success("Structured result") : queuedResults.removeFirst()
         }
@@ -456,5 +482,42 @@ struct DictationSessionCoordinatorTests {
         await coordinator.cancelDictationSession()
         #expect(coordinator.state == .idle)
         #expect(coordinator.state.activeRecordingMode == nil)
+    }
+
+    @Test("forwards saved Dictionary entries to generator across Dictate, Translate, and Ask AI modes")
+    func forwardsSavedDictionaryEntriesAcrossAllSessionModes() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let entry1 = DictionaryEntry(term: "Antigravity", note: "保留英文", source: .manual)
+        let entry2 = DictionaryEntry(term: "Vriting", note: "產品名稱", source: .auto)
+        try repo.saveDictionaryEntry(entry1)
+        try repo.saveDictionaryEntry(entry2)
+
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        let inserter = StubTargetInserter()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        for mode in SessionMode.allCases {
+            generator.enqueue(.success("Output for \(mode.rawValue)"))
+            await coordinator.toggleDictationSession(mode: mode)
+            await coordinator.stopActiveSession()
+        }
+
+        #expect(generator.requests.count == 3)
+        #expect(generator.requests.map(\.mode) == [.dictate, .translate, .askAI])
+        for request in generator.requests {
+            #expect(Set(request.dictionaryEntries.map(\.term)) == Set(["Antigravity", "Vriting"]))
+        }
     }
 }

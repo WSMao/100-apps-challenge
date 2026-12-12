@@ -133,12 +133,17 @@ public final class DictationSessionCoordinator {
             return
         }
 
+        let dictionaryEntries = (try? repository.fetchDictionaryEntries()) ?? []
+
         do {
             let output = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: prompt,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                mode: entry.sessionMode,
+                translationTargetLanguage: entry.translationTargetLanguage ?? prefs.translationTargetLanguage,
+                dictionaryEntries: dictionaryEntries
             )
 
             if PromptAssembler.isNoSpeechOutput(output) {
@@ -240,12 +245,17 @@ public final class DictationSessionCoordinator {
             return
         }
 
+        let dictionaryEntries = (try? repository.fetchDictionaryEntries()) ?? []
+
         do {
             let structuredOutput = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: activePrompt,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                mode: activeMode,
+                translationTargetLanguage: prefs.translationTargetLanguage,
+                dictionaryEntries: dictionaryEntries
             )
 
             if PromptAssembler.isNoSpeechOutput(structuredOutput) {

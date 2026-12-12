@@ -292,6 +292,88 @@ struct VritingAppModelTests {
         #expect(appModel.historyEntries.first?.sessionMode == .translate)
         #expect(appModel.historyEntries.first?.translationTargetLanguage == .japanese)
     }
+
+    @Test("app model manages Dictionary add, edit, delete, search, and source filter transitions")
+    func managesDictionaryEntriesSearchAndSourceFilter() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-dict-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: MockAudioCapture(),
+            generator: MockGenerator(),
+            targetInserter: MockTargetInserter(),
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: MockClipboard(),
+            audioPlayer: MockAudioPlayer(),
+            isAPIKeyConfigured: true
+        )
+
+        #expect(appModel.dictionaryEntries.isEmpty)
+        #expect(appModel.dictionarySourceFilter == .all)
+        #expect(appModel.dictionarySearchQuery.isEmpty)
+
+        // Add manual and auto entries
+        let manual = try appModel.saveDictionaryEntry(
+            id: nil,
+            term: "Antigravity",
+            note: "保留英文不翻譯"
+        )
+        let auto = try appModel.saveDictionaryEntry(
+            id: nil,
+            term: "Gemini Interactions API",
+            note: "Google 新版生成式 API",
+            source: .auto
+        )
+        #expect(appModel.dictionaryEntries.count == 2)
+        #expect(appModel.filteredDictionaryEntries.count == 2)
+
+        // Source filter transitions
+        appModel.dictionarySourceFilter = .auto
+        #expect(appModel.filteredDictionaryEntries.map(\.id) == [auto.id])
+
+        appModel.dictionarySourceFilter = .manual
+        #expect(appModel.filteredDictionaryEntries.map(\.id) == [manual.id])
+
+        appModel.dictionarySourceFilter = .all
+        #expect(appModel.filteredDictionaryEntries.count == 2)
+
+        // Search query transitions (term and note, case-insensitive)
+        appModel.dictionarySearchQuery = "google"
+        #expect(appModel.filteredDictionaryEntries.map(\.id) == [auto.id])
+
+        appModel.dictionarySearchQuery = "anti"
+        #expect(appModel.filteredDictionaryEntries.map(\.id) == [manual.id])
+
+        appModel.dictionarySearchQuery = ""
+        #expect(appModel.filteredDictionaryEntries.count == 2)
+
+        // Edit existing entry preserves id and source
+        let edited = try appModel.saveDictionaryEntry(
+            id: manual.id,
+            term: "Vriting",
+            note: "產品名稱，勿拼成 Writing"
+        )
+        #expect(edited.id == manual.id)
+        #expect(edited.source == .manual)
+        #expect(appModel.dictionaryEntries.first(where: { $0.id == manual.id })?.term == "Vriting")
+
+        // Blank term rejected
+        #expect(throws: StorageRepositoryError.invalidDictionaryTerm) {
+            try appModel.saveDictionaryEntry(id: nil, term: "   ", note: nil)
+        }
+
+        // Delete entry
+        appModel.deleteDictionaryEntry(id: auto.id)
+        #expect(appModel.dictionaryEntries.map(\.id) == [manual.id])
+    }
 }
 
 @Suite("Slice 6 — PillOverlayPanel Non-Activating Focus Safety & Positioning")

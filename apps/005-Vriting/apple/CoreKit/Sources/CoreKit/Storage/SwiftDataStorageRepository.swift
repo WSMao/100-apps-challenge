@@ -137,6 +137,36 @@ final class StoredUserPreferences {
     }
 }
 
+@Model
+final class StoredDictionaryEntry {
+    @Attribute(.unique) var id: UUID
+    var term: String
+    var note: String?
+    var sourceRaw: String
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(from entry: DictionaryEntry) {
+        self.id = entry.id
+        self.term = entry.term
+        self.note = entry.normalizedNote
+        self.sourceRaw = entry.source.rawValue
+        self.createdAt = entry.createdAt
+        self.updatedAt = entry.updatedAt
+    }
+
+    func toDomain() -> DictionaryEntry {
+        DictionaryEntry(
+            id: id,
+            term: term,
+            note: note,
+            source: DictionaryEntrySource(rawValue: sourceRaw) ?? .manual,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
+    }
+}
+
 @MainActor
 public final class SwiftDataStorageRepository: VritingStorageRepository {
     private let container: ModelContainer
@@ -151,14 +181,14 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
     }
 
     public static func inMemory(audioFileStore: FailedAudioStoring? = nil) throws -> SwiftDataStorageRepository {
-        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self])
+        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self, StoredDictionaryEntry.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         return try SwiftDataStorageRepository(container: container, audioFileStore: audioFileStore)
     }
 
     public static func onDisk(storeURL: URL? = nil, audioFileStore: FailedAudioStoring? = nil) throws -> SwiftDataStorageRepository {
-        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self])
+        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self, StoredDictionaryEntry.self])
         let resolvedURL: URL
         if let storeURL {
             resolvedURL = storeURL
@@ -364,6 +394,65 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         } else {
             context.insert(StoredUserPreferences(key: "default", payloadData: data))
         }
+        try context.save()
+    }
+
+    // MARK: - Dictionary Entries
+
+    public func fetchDictionaryEntries(
+        searchQuery: String? = nil,
+        source: DictionaryEntrySource? = nil
+    ) throws -> [DictionaryEntry] {
+        let descriptor = FetchDescriptor<StoredDictionaryEntry>(
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        let trimmedQuery = searchQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let entries = try context.fetch(descriptor).map { $0.toDomain() }
+
+        return entries.filter { entry in
+            if let source, entry.source != source {
+                return false
+            }
+            if !trimmedQuery.isEmpty {
+                let matchesTerm = entry.term.localizedCaseInsensitiveContains(trimmedQuery)
+                let matchesNote = entry.note?.localizedCaseInsensitiveContains(trimmedQuery) ?? false
+                return matchesTerm || matchesNote
+            }
+            return true
+        }
+    }
+
+    public func saveDictionaryEntry(_ entry: DictionaryEntry) throws {
+        let trimmedTerm = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTerm.isEmpty else {
+            throw StorageRepositoryError.invalidDictionaryTerm
+        }
+
+        let normalizedNote = entry.normalizedNote
+        let id = entry.id
+        let predicate = #Predicate<StoredDictionaryEntry> { $0.id == id }
+        let descriptor = FetchDescriptor<StoredDictionaryEntry>(predicate: predicate)
+        if let existing = try context.fetch(descriptor).first {
+            existing.term = trimmedTerm
+            existing.note = normalizedNote
+            existing.sourceRaw = entry.source.rawValue
+            existing.updatedAt = Date()
+        } else {
+            var sanitized = entry
+            sanitized.term = trimmedTerm
+            sanitized.note = normalizedNote
+            context.insert(StoredDictionaryEntry(from: sanitized))
+        }
+        try context.save()
+    }
+
+    public func deleteDictionaryEntry(id: UUID) throws {
+        let predicate = #Predicate<StoredDictionaryEntry> { $0.id == id }
+        let descriptor = FetchDescriptor<StoredDictionaryEntry>(predicate: predicate)
+        guard let existing = try context.fetch(descriptor).first else {
+            return
+        }
+        context.delete(existing)
         try context.save()
     }
 }

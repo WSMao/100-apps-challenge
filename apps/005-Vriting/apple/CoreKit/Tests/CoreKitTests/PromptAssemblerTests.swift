@@ -71,4 +71,36 @@ struct PromptAssemblerTests {
         #expect(assembled.userPrompt.lowercased().contains("do not translate"))
         #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
     }
+
+    @Test("injects Dictionary entries with optional notes across Dictate, Translate, and Ask AI and omits section when empty")
+    func injectsDictionaryEntriesAcrossAllSessionModes() {
+        let entries = [
+            DictionaryEntry(term: "Antigravity", note: "保留英文不翻譯", source: .manual),
+            DictionaryEntry(term: "SwiftData", note: nil, source: .manual),
+            DictionaryEntry(term: "Gemini Interactions API", note: "Google 新版生成式 API", source: .auto)
+        ]
+
+        for mode in SessionMode.allCases {
+            let withDictionary = PromptAssembler.assemble(
+                mode: mode,
+                preset: .builtInDefault,
+                translationTargetLanguage: .english,
+                dictionaryEntries: entries
+            )
+            #expect(withDictionary.systemInstruction.contains("Antigravity"))
+            #expect(withDictionary.systemInstruction.contains("保留英文不翻譯"))
+            #expect(withDictionary.systemInstruction.contains("SwiftData"))
+            #expect(withDictionary.systemInstruction.contains("Gemini Interactions API"))
+            #expect(withDictionary.systemInstruction.contains("Google 新版生成式 API"))
+
+            let withoutDictionary = PromptAssembler.assemble(
+                mode: mode,
+                preset: .builtInDefault,
+                translationTargetLanguage: .english,
+                dictionaryEntries: []
+            )
+            #expect(!withoutDictionary.systemInstruction.contains("Custom Dictionary"))
+            #expect(!withoutDictionary.systemInstruction.contains("Antigravity"))
+        }
+    }
 }
