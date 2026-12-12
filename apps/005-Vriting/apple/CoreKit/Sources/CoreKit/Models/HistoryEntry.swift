@@ -28,6 +28,9 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
     public var targetLanguage: TargetLanguage
     public var modelID: String
     public var status: HistoryEntryStatus
+    public var sessionMode: SessionMode
+    public var translationTargetLanguage: TranslationTargetLanguage?
+    public var askAIQuestion: String?
 
     public init(
         id: UUID = UUID(),
@@ -37,7 +40,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
         promptPresetName: String,
         targetLanguage: TargetLanguage,
         modelID: String,
-        status: HistoryEntryStatus
+        status: HistoryEntryStatus,
+        sessionMode: SessionMode = .dictate,
+        translationTargetLanguage: TranslationTargetLanguage? = nil,
+        askAIQuestion: String? = nil
     ) {
         self.id = id
         self.createdAt = createdAt
@@ -47,6 +53,9 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
         self.targetLanguage = targetLanguage
         self.modelID = modelID
         self.status = status
+        self.sessionMode = sessionMode
+        self.translationTargetLanguage = translationTargetLanguage
+        self.askAIQuestion = askAIQuestion
     }
 
     public static func completed(
@@ -57,7 +66,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
         targetLanguage: TargetLanguage,
         modelID: String,
         structuredOutput: String,
-        deliveryMode: DeliveryMode?
+        deliveryMode: DeliveryMode?,
+        sessionMode: SessionMode = .dictate,
+        translationTargetLanguage: TranslationTargetLanguage? = nil,
+        askAIQuestion: String? = nil
     ) -> HistoryEntry {
         HistoryEntry(
             id: id,
@@ -67,7 +79,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
             promptPresetName: promptPresetName,
             targetLanguage: targetLanguage,
             modelID: modelID,
-            status: .completed(structuredOutput: structuredOutput, deliveryMode: deliveryMode)
+            status: .completed(structuredOutput: structuredOutput, deliveryMode: deliveryMode),
+            sessionMode: sessionMode,
+            translationTargetLanguage: translationTargetLanguage,
+            askAIQuestion: askAIQuestion
         )
     }
 
@@ -80,7 +95,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
         modelID: String,
         audioFilePath: String,
         audioMimeType: String,
-        errorMessage: String
+        errorMessage: String,
+        sessionMode: SessionMode = .dictate,
+        translationTargetLanguage: TranslationTargetLanguage? = nil,
+        askAIQuestion: String? = nil
     ) -> HistoryEntry {
         HistoryEntry(
             id: id,
@@ -94,7 +112,10 @@ public struct HistoryEntry: Identifiable, Codable, Equatable, Hashable, Sendable
                 audioFilePath: audioFilePath,
                 audioMimeType: audioMimeType,
                 errorMessage: errorMessage
-            )
+            ),
+            sessionMode: sessionMode,
+            translationTargetLanguage: translationTargetLanguage,
+            askAIQuestion: askAIQuestion
         )
     }
 

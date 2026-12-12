@@ -232,6 +232,66 @@ struct VritingAppModelTests {
         appModel.deleteHistoryEntry(id: failedEntry.id)
         #expect(appModel.historyEntries.isEmpty)
     }
+
+    @Test("app model manages independent per-mode shortcuts, translation target language, and multi-mode sessions")
+    func managesMultiModeShortcutsAndSessionModes() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-modes-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = MockAudioCapture()
+        let generator = MockGenerator()
+        let inserter = MockTargetInserter()
+        let clipboard = MockClipboard()
+        let player = MockAudioPlayer()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: clipboard,
+            audioPlayer: player,
+            isAPIKeyConfigured: true
+        )
+
+        var capturedShortcuts: ModeShortcuts?
+        appModel.onModeShortcutsChange = { capturedShortcuts = $0 }
+
+        #expect(appModel.preferences.shortcut(for: .dictate) == .fnKey)
+        #expect(appModel.preferences.shortcut(for: .translate) == .fnShift)
+        #expect(appModel.preferences.shortcut(for: .askAI) == .fnSpace)
+
+        let customTranslate = GlobalShortcut.keyCombo(keyCode: 17, modifiers: [.command, .shift], keyLabel: "T")
+        appModel.updateShortcut(customTranslate, for: .translate)
+        #expect(appModel.preferences.translateShortcut == customTranslate)
+        #expect(capturedShortcuts?.translate == customTranslate)
+
+        appModel.resetShortcutToDefault(for: .translate)
+        #expect(appModel.preferences.translateShortcut == .fnShift)
+
+        appModel.updateTranslationTargetLanguage(.japanese)
+        #expect(appModel.preferences.translationTargetLanguage == .japanese)
+
+        // Start Translate session and stop via stopActiveSession()
+        generator.enqueue(.success("こんにちは"))
+        await appModel.toggleDictationSession(mode: .translate)
+        #expect(appModel.sessionState.activeRecordingMode == .translate)
+        #expect(appModel.menuBarPresentation.statusTitle.contains("Translate"))
+
+        await appModel.stopActiveSession()
+        #expect(appModel.sessionState == .idle)
+        #expect(appModel.historyEntries.first?.sessionMode == .translate)
+        #expect(appModel.historyEntries.first?.translationTargetLanguage == .japanese)
+    }
 }
 
 @Suite("Slice 6 — PillOverlayPanel Non-Activating Focus Safety & Positioning")

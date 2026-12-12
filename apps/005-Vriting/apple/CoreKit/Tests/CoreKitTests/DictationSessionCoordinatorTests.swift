@@ -238,7 +238,7 @@ struct DictationSessionCoordinatorTests {
         await coordinator.toggleDictationSession()
         try coordinator.selectActivePrompt(id: aiPromptPreset.id)
 
-        if case let .recording(_, activePrompt) = coordinator.state {
+        if case let .recording(_, activePrompt, _) = coordinator.state {
             #expect(activePrompt.id == aiPromptPreset.id)
         } else {
             Issue.record("Expected recording state with updated active prompt")
@@ -410,5 +410,51 @@ struct DictationSessionCoordinatorTests {
         try repo.deleteHistoryEntry(id: failedID)
         #expect(try repo.fetchHistoryEntry(id: failedID) == nil)
         #expect(!FileManager.default.fileExists(atPath: audioURL.path))
+    }
+
+    @Test("tracks SessionMode across toggleDictationSession(mode:), stopActiveSession(), and saved HistoryEntry")
+    func tracksSessionModeAcrossLifecycleAndStopActiveSession() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("Translated hello"))
+        let inserter = StubTargetInserter()
+
+        var observedStates: [DictationSessionState] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onStateChange = { observedStates.append($0) }
+
+        await coordinator.toggleDictationSession(mode: .translate)
+        #expect(coordinator.state.activeRecordingMode == .translate)
+        #expect(coordinator.state.presentationKey.contains("translate"))
+
+        await coordinator.stopActiveSession()
+        #expect(coordinator.state == .idle)
+        #expect(observedStates.contains(where: { state in
+            if case let .processing(_, mode) = state { return mode == .translate }
+            return false
+        }))
+
+        let entries = try repo.fetchHistoryEntries()
+        #expect(entries.count == 1)
+        #expect(entries[0].sessionMode == .translate)
+        #expect(entries[0].translationTargetLanguage != nil)
+
+        // Start Ask AI and cancel cleanly
+        await coordinator.toggleDictationSession(mode: .askAI)
+        #expect(coordinator.state.activeRecordingMode == .askAI)
+        await coordinator.cancelDictationSession()
+        #expect(coordinator.state == .idle)
+        #expect(coordinator.state.activeRecordingMode == nil)
     }
 }

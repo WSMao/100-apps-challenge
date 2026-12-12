@@ -7,96 +7,192 @@ public enum HotkeyInputEvent: Equatable, Sendable {
 
 public enum HotkeyAction: Equatable, Sendable {
     case ignore
-    case toggleDictation
-    case cancelDictation
+    case toggle(SessionMode)
+    case stopActive
+    case cancel
+}
+
+public struct ModeShortcuts: Equatable, Hashable, Sendable {
+    public var dictate: GlobalShortcut
+    public var translate: GlobalShortcut
+    public var askAI: GlobalShortcut
+
+    public init(
+        dictate: GlobalShortcut = .fnKey,
+        translate: GlobalShortcut = .fnShift,
+        askAI: GlobalShortcut = .fnSpace
+    ) {
+        self.dictate = dictate
+        self.translate = translate
+        self.askAI = askAI
+    }
+
+    public init(from preferences: UserPreferences) {
+        self.dictate = preferences.globalShortcut
+        self.translate = preferences.translateShortcut
+        self.askAI = preferences.askAIShortcut
+    }
+
+    public subscript(mode: SessionMode) -> GlobalShortcut {
+        get {
+            switch mode {
+            case .dictate: return dictate
+            case .translate: return translate
+            case .askAI: return askAI
+            }
+        }
+        set {
+            switch mode {
+            case .dictate: dictate = newValue
+            case .translate: translate = newValue
+            case .askAI: askAI = newValue
+            }
+        }
+    }
 }
 
 public struct GlobalShortcutMatcher: Sendable {
     public static let escapeKeyCode: UInt16 = 53
+    private static let functionKeyCodes: Set<UInt16> = [
+        122, 120, 99, 118, 96, 97, 98, 100, 101, 109, 103, 111
+    ]
 
-    public var shortcut: GlobalShortcut {
+    public var shortcuts: ModeShortcuts {
         didSet {
-            resetFnTracking()
+            resetModifierTracking()
         }
     }
 
     public var isSuspended: Bool = false {
         didSet {
             if isSuspended {
-                resetFnTracking()
+                resetModifierTracking()
             }
         }
     }
 
-    private var fnPressedAlone: Bool = false
-    private var fnChordInvalidated: Bool = false
+    private var peakModifiers: ShortcutModifiers = []
+    private var modifierGestureSawKeyDown: Bool = false
 
-    public init(shortcut: GlobalShortcut = .fnKey) {
-        self.shortcut = shortcut
+    public init(shortcuts: ModeShortcuts = ModeShortcuts()) {
+        self.shortcuts = shortcuts
     }
 
-    public mutating func handle(_ event: HotkeyInputEvent, isRecording: Bool) -> HotkeyAction {
+    public init(shortcut: GlobalShortcut) {
+        self.shortcuts = ModeShortcuts(dictate: shortcut)
+    }
+
+    public mutating func handle(_ event: HotkeyInputEvent, activeRecordingMode: SessionMode?) -> HotkeyAction {
         guard !isSuspended else {
             return .ignore
         }
 
         switch event {
         case let .flagsChanged(modifiers):
-            return handleFlagsChanged(modifiers)
+            return handleFlagsChanged(modifiers, activeRecordingMode: activeRecordingMode)
 
         case let .keyDown(keyCode, modifiers, isRepeat):
-            if fnPressedAlone {
-                fnChordInvalidated = true
+            if !peakModifiers.isEmpty || !modifiers.isEmpty {
+                modifierGestureSawKeyDown = true
             }
 
-            if keyCode == Self.escapeKeyCode && isRecording && modifiers.isEmpty {
-                resetFnTracking()
-                return .cancelDictation
+            if keyCode == Self.escapeKeyCode && activeRecordingMode != nil && modifiers.isEmpty {
+                resetModifierTracking()
+                return .cancel
             }
 
             guard !isRepeat else {
                 return .ignore
             }
 
-            if case let .keyCombo(expectedKeyCode, expectedModifiers, _) = shortcut,
-               keyCode == expectedKeyCode,
-               modifiers.subtracting(.fn) == expectedModifiers.subtracting(.fn) {
-                return .toggleDictation
+            if let activeMode = activeRecordingMode {
+                if matchesKeyCombo(shortcuts[activeMode], keyCode: keyCode, modifiers: modifiers) {
+                    return .stopActive
+                }
+                return .ignore
+            }
+
+            for mode in SessionMode.allCases {
+                if matchesKeyCombo(shortcuts[mode], keyCode: keyCode, modifiers: modifiers) {
+                    return .toggle(mode)
+                }
             }
 
             return .ignore
         }
     }
 
-    private mutating func handleFlagsChanged(_ modifiers: ShortcutModifiers) -> HotkeyAction {
-        guard case .fnKey = shortcut else {
+    private mutating func handleFlagsChanged(
+        _ modifiers: ShortcutModifiers,
+        activeRecordingMode: SessionMode?
+    ) -> HotkeyAction {
+        if !modifiers.isEmpty {
+            peakModifiers.formUnion(modifiers)
             return .ignore
         }
 
-        let hasFn = modifiers.contains(.fn)
-        let hasOtherModifiers = !modifiers.subtracting(.fn).isEmpty
+        // All modifiers are now released.
+        let completedPeak = peakModifiers
+        let sawKeyDown = modifierGestureSawKeyDown
+        resetModifierTracking()
 
-        if hasFn && !hasOtherModifiers {
-            if !fnPressedAlone && !fnChordInvalidated {
-                fnPressedAlone = true
+        guard !sawKeyDown, !completedPeak.isEmpty else {
+            return .ignore
+        }
+
+        if let activeMode = activeRecordingMode {
+            // Standalone Fn stops any active recording session, as does the active mode's modifier shortcut.
+            if completedPeak == [.fn] {
+                return .stopActive
+            }
+            if matchesModifierOnly(shortcuts[activeMode], peakModifiers: completedPeak) {
+                return .stopActive
             }
             return .ignore
         }
 
-        if hasFn && hasOtherModifiers {
-            fnChordInvalidated = true
-            fnPressedAlone = false
-            return .ignore
+        for mode in SessionMode.allCases {
+            if matchesModifierOnly(shortcuts[mode], peakModifiers: completedPeak) {
+                return .toggle(mode)
+            }
         }
 
-        // Fn is now released
-        let shouldToggle = fnPressedAlone && !fnChordInvalidated && !hasOtherModifiers
-        resetFnTracking()
-        return shouldToggle ? .toggleDictation : .ignore
+        return .ignore
     }
 
-    private mutating func resetFnTracking() {
-        fnPressedAlone = false
-        fnChordInvalidated = false
+    private func matchesModifierOnly(_ shortcut: GlobalShortcut, peakModifiers: ShortcutModifiers) -> Bool {
+        switch shortcut {
+        case .fnKey:
+            return peakModifiers == [.fn]
+        case let .modifierChord(expectedModifiers):
+            return !expectedModifiers.isEmpty && peakModifiers == expectedModifiers
+        case .keyCombo:
+            return false
+        }
+    }
+
+    private func matchesKeyCombo(
+        _ shortcut: GlobalShortcut,
+        keyCode: UInt16,
+        modifiers: ShortcutModifiers
+    ) -> Bool {
+        guard case let .keyCombo(expectedKeyCode, expectedModifiers, _) = shortcut,
+              keyCode == expectedKeyCode
+        else {
+            return false
+        }
+
+        if expectedModifiers.contains(.fn) {
+            return modifiers == expectedModifiers
+        }
+        if Self.functionKeyCodes.contains(expectedKeyCode) {
+            return modifiers.subtracting(.fn) == expectedModifiers
+        }
+        return modifiers == expectedModifiers
+    }
+
+    private mutating func resetModifierTracking() {
+        peakModifiers = []
+        modifierGestureSawKeyDown = false
     }
 }

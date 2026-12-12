@@ -67,14 +67,20 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
             )
 
             let monitor = CGEventTapHotkeyMonitor(
-                shortcut: model.preferences.globalShortcut,
-                isRecordingProvider: { [weak model] in
-                    model?.sessionState.isRecording ?? false
+                shortcuts: ModeShortcuts(from: model.preferences),
+                activeRecordingModeProvider: { [weak model] in
+                    model?.sessionState.activeRecordingMode
                 },
-                onToggle: { [weak model] in
+                onToggleMode: { [weak model] mode in
                     guard let model else { return }
                     Task { @MainActor in
-                        await model.toggleDictationSession()
+                        await model.toggleDictationSession(mode: mode)
+                    }
+                },
+                onStopActive: { [weak model] in
+                    guard let model else { return }
+                    Task { @MainActor in
+                        await model.stopActiveSession()
                     }
                 },
                 onCancel: { [weak model] in
@@ -93,8 +99,8 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
                 menuBar?.updatePresentation(for: newState)
                 pillController?.syncVisibility(for: newState)
             }
-            model.onShortcutChange = { [weak monitor, weak menuBar] shortcut in
-                monitor?.updateShortcut(shortcut)
+            model.onModeShortcutsChange = { [weak monitor, weak menuBar] shortcuts in
+                monitor?.updateShortcuts(shortcuts)
                 menuBar?.rebuildMenu()
             }
             model.onShortcutCaptureStateChange = { [weak monitor] isCapturing in

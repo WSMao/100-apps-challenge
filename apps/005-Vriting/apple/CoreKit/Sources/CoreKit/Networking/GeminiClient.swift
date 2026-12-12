@@ -31,7 +31,7 @@ public final class GeminiClient: StructuredOutputGenerating, @unchecked Sendable
             .appendingPathComponent("v1")
             .appendingPathComponent("interactions")
 
-        let assembled = PromptAssembler.assemble(preset: preset, targetLanguage: targetLanguage)
+        let assembled = PromptAssembler.assemble(mode: .dictate, preset: preset)
         let generationConfig: CreateInteractionRequest.GenerationConfig? =
             Self.supportsThinkingLevel(resolvedModel) ? .init(thinkingLevel: "low") : nil
 

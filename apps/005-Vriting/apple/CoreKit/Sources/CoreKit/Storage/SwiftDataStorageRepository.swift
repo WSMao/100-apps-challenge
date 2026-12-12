@@ -46,6 +46,9 @@ final class StoredHistoryEntry {
     var failedAudioFilePath: String?
     var failedAudioMimeType: String?
     var errorMessage: String?
+    var sessionModeRaw: String = SessionMode.dictate.rawValue
+    var translationTargetLanguageRaw: String?
+    var askAIQuestion: String?
 
     init(from entry: HistoryEntry) {
         self.id = entry.id
@@ -56,6 +59,9 @@ final class StoredHistoryEntry {
         self.targetLanguageRaw = entry.targetLanguage.rawValue
         self.modelID = entry.modelID
         self.isFailed = false
+        self.sessionModeRaw = entry.sessionMode.rawValue
+        self.translationTargetLanguageRaw = entry.translationTargetLanguage?.rawValue
+        self.askAIQuestion = entry.askAIQuestion
         update(from: entry)
     }
 
@@ -65,6 +71,9 @@ final class StoredHistoryEntry {
         self.promptPresetName = entry.promptPresetName
         self.targetLanguageRaw = entry.targetLanguage.rawValue
         self.modelID = entry.modelID
+        self.sessionModeRaw = entry.sessionMode.rawValue
+        self.translationTargetLanguageRaw = entry.translationTargetLanguage?.rawValue
+        self.askAIQuestion = entry.askAIQuestion
         switch entry.status {
         case let .completed(output, mode):
             self.isFailed = false
@@ -85,6 +94,8 @@ final class StoredHistoryEntry {
 
     func toDomain() -> HistoryEntry {
         let language = TargetLanguage(rawValue: targetLanguageRaw) ?? .auto
+        let mode = SessionMode(rawValue: sessionModeRaw) ?? .dictate
+        let translationLanguage = translationTargetLanguageRaw.flatMap(TranslationTargetLanguage.init(rawValue:))
         let status: HistoryEntryStatus
         if isFailed {
             status = .failed(
@@ -107,7 +118,10 @@ final class StoredHistoryEntry {
             promptPresetName: promptPresetName,
             targetLanguage: language,
             modelID: modelID,
-            status: status
+            status: status,
+            sessionMode: mode,
+            translationTargetLanguage: translationLanguage,
+            askAIQuestion: askAIQuestion
         )
     }
 }

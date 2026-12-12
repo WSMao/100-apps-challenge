@@ -73,4 +73,94 @@ struct SwiftDataStorageRepositoryTests {
         #expect(fetched[0].deliveryMode == .copied)
         #expect(fetched[1].deliveryMode == .pasted)
     }
+
+    @Test("TranslationTargetLanguage exposes exactly 8 fixed languages without auto")
+    func translationTargetLanguageHasEightFixedCases() {
+        #expect(TranslationTargetLanguage.allCases.count == 8)
+        #expect(TranslationTargetLanguage.allCases.map(\.displayName) == [
+            "Traditional Chinese (Taiwan)",
+            "English",
+            "Japanese",
+            "Korean",
+            "Simplified Chinese",
+            "Spanish",
+            "French",
+            "German"
+        ])
+    }
+
+    @Test("legacy Phase 1 UserPreferences JSON decodes cleanly with multi-mode defaults")
+    func decodesLegacyPhase1PreferencesWithDefaults() throws {
+        let legacyJSON = """
+        {
+          "activePromptID": "\(PromptPreset.builtInDefaultID.uuidString)",
+          "targetLanguage": "zh-TW",
+          "modelID": "gemini-4-hydrogen",
+          "restorePreviousClipboard": true,
+          "globalShortcut": { "fnKey": {} }
+        }
+        """
+
+        let decoded = try JSONDecoder().decode(UserPreferences.self, from: Data(legacyJSON.utf8))
+        #expect(decoded.activePromptID == PromptPreset.builtInDefaultID)
+        #expect(decoded.restorePreviousClipboard == true)
+        #expect(decoded.globalShortcut == .fnKey)
+        #expect(decoded.translateShortcut == .fnShift)
+        #expect(decoded.askAIShortcut == .fnSpace)
+        #expect(decoded.shortcut(for: .dictate) == .fnKey)
+        #expect(decoded.shortcut(for: .translate) == .fnShift)
+        #expect(decoded.shortcut(for: .askAI) == .fnSpace)
+        #expect(TranslationTargetLanguage.allCases.contains(decoded.translationTargetLanguage))
+    }
+
+    @Test("HistoryEntry persists SessionMode, TranslationTargetLanguage, and Ask AI question metadata")
+    func persistsMultiModeHistoryMetadata() throws {
+        let repo = try SwiftDataStorageRepository.inMemory()
+
+        let dictateEntry = HistoryEntry.completed(
+            promptPresetID: PromptPreset.builtInDefaultID,
+            promptPresetName: PromptPreset.builtInDefault.name,
+            targetLanguage: .auto,
+            modelID: "gemini-4-hydrogen",
+            structuredOutput: "Dictate result",
+            deliveryMode: .pasted
+        )
+        let translateEntry = HistoryEntry.completed(
+            promptPresetID: nil,
+            promptPresetName: "Translate",
+            targetLanguage: .english,
+            modelID: "gemini-4-hydrogen",
+            structuredOutput: "Translated result",
+            deliveryMode: .pasted,
+            sessionMode: .translate,
+            translationTargetLanguage: .english
+        )
+        let askAIEntry = HistoryEntry.completed(
+            promptPresetID: nil,
+            promptPresetName: "Ask AI",
+            targetLanguage: .auto,
+            modelID: "gemini-4-hydrogen",
+            structuredOutput: "The market is closed on Saturday.",
+            deliveryMode: nil,
+            sessionMode: .askAI,
+            askAIQuestion: "How is the US stock market today?"
+        )
+
+        try repo.saveHistoryEntry(dictateEntry)
+        try repo.saveHistoryEntry(translateEntry)
+        try repo.saveHistoryEntry(askAIEntry)
+
+        let fetchedDictate = try #require(try repo.fetchHistoryEntry(id: dictateEntry.id))
+        #expect(fetchedDictate.sessionMode == .dictate)
+        #expect(fetchedDictate.translationTargetLanguage == nil)
+        #expect(fetchedDictate.askAIQuestion == nil)
+
+        let fetchedTranslate = try #require(try repo.fetchHistoryEntry(id: translateEntry.id))
+        #expect(fetchedTranslate.sessionMode == .translate)
+        #expect(fetchedTranslate.translationTargetLanguage == .english)
+
+        let fetchedAskAI = try #require(try repo.fetchHistoryEntry(id: askAIEntry.id))
+        #expect(fetchedAskAI.sessionMode == .askAI)
+        #expect(fetchedAskAI.askAIQuestion == "How is the US stock market today?")
+    }
 }

@@ -20,7 +20,8 @@ public struct SettingsView: View {
     public var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                hotkeyAndPermissionsSection
+                sessionModesSection
+                systemPermissionsSection
                 targetInsertionSection
                 aiPipelineSection
                 promptPresetsSection
@@ -43,36 +44,116 @@ public struct SettingsView: View {
         }
     }
 
-    private var hotkeyAndPermissionsSection: some View {
-        SettingsCard(title: "Global Hotkey & System Permissions") {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Dictation Toggle Shortcut")
-                            .font(.subheadline.weight(.medium))
-                        Text("Press once to start a Dictation Session, press again to stop and structure. Press Esc to cancel.")
-                            .font(.caption)
+    private var usesFnShortcut: Bool {
+        let shortcuts = [
+            appModel.preferences.globalShortcut,
+            appModel.preferences.translateShortcut,
+            appModel.preferences.askAIShortcut
+        ]
+        return shortcuts.contains { shortcut in
+            switch shortcut {
+            case .fnKey:
+                return true
+            case let .modifierChord(modifiers):
+                return modifiers.contains(.fn)
+            case let .keyCombo(_, modifiers, _):
+                return modifiers.contains(.fn)
+            }
+        }
+    }
+
+    private var sessionModesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Session Modes & Shortcuts")
+                    .font(.headline)
+                Text("Press a mode's shortcut to start; press it again or tap Fn to stop and submit. Press Esc to cancel.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            // 1. Dictate Mode Card
+            ModeSettingsCard(
+                iconName: "mic.fill",
+                title: "Dictate Mode",
+                accentColor: Color(red: 96 / 255, green: 165 / 255, blue: 250 / 255),
+                accessibilityID: "settings-mode-card-dictate"
+            ) {
+                ShortcutRecorderView(appModel: appModel, mode: .dictate)
+            } content: {
+                Text("Preserves your original spoken language and mixed-language phrasing (Traditional Chinese script convention for Chinese, no cross-language translation), applies the Active Prompt, and delivers via Target Insertion.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            // 2. Translate Mode Card
+            ModeSettingsCard(
+                iconName: "globe",
+                title: "Translate Mode",
+                accentColor: Color(red: 129 / 255, green: 140 / 255, blue: 248 / 255),
+                accessibilityID: "settings-mode-card-translate"
+            ) {
+                ShortcutRecorderView(appModel: appModel, mode: .translate)
+            } content: {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Translates speech from any language into your selected Translation Target Language and delivers via Target Insertion.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    Divider()
+
+                    HStack {
+                        Text("Translation Target Language")
+                            .font(.subheadline)
                             .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    ShortcutRecorderView(appModel: appModel)
-                }
-
-                if appModel.preferences.globalShortcut == .fnKey && MacPermissionsChecker.isSystemFnKeyConflictLikely() {
-                    HStack(spacing: 8) {
-                        Label("macOS Globe (Fn) key is not set to 'Do Nothing'", systemImage: "keyboard.badge.exclamationmark")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
                         Spacer()
-                        Button("Open Keyboard Settings") {
-                            MacPermissionsChecker.openKeyboardSettings()
+                        Picker("", selection: Binding(
+                            get: { appModel.preferences.translationTargetLanguage },
+                            set: { appModel.updateTranslationTargetLanguage($0) }
+                        )) {
+                            ForEach(TranslationTargetLanguage.allCases) { language in
+                                Text(language.displayName).tag(language)
+                            }
                         }
-                        .controlSize(.small)
+                        .frame(width: 230)
+                        .accessibilityIdentifier("settings-translation-target-language-picker")
                     }
                 }
+            }
 
-                Divider()
+            // 3. Ask AI Mode Card
+            ModeSettingsCard(
+                iconName: "sparkles",
+                title: "Ask AI Mode",
+                accentColor: Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255),
+                accessibilityID: "settings-mode-card-askAI"
+            ) {
+                ShortcutRecorderView(appModel: appModel, mode: .askAI)
+            } content: {
+                Text("Enables Google Search grounding by default and presents answers in the floating Answer Panel without triggering Target Insertion or overwriting your system clipboard.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
 
+            if usesFnShortcut && MacPermissionsChecker.isSystemFnKeyConflictLikely() {
+                HStack(spacing: 8) {
+                    Label("macOS Globe (Fn) key is not set to 'Do Nothing'", systemImage: "keyboard.badge.exclamationmark")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Open Keyboard Settings") {
+                        MacPermissionsChecker.openKeyboardSettings()
+                    }
+                    .controlSize(.small)
+                }
+                .padding(.top, 2)
+            }
+        }
+    }
+
+    private var systemPermissionsSection: some View {
+        SettingsCard(title: "System Permissions") {
+            VStack(alignment: .leading, spacing: 10) {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Label(
@@ -105,6 +186,8 @@ public struct SettingsView: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+
+                Divider()
 
                 HStack {
                     Label(
@@ -154,31 +237,8 @@ public struct SettingsView: View {
     }
 
     private var aiPipelineSection: some View {
-        SettingsCard(title: "AI Pipeline & Language") {
+        SettingsCard(title: "AI Pipeline") {
             VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Target Output Language")
-                            .font(.subheadline.weight(.medium))
-                        Text("Controls the language used for Structured Output.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Picker("", selection: Binding(
-                        get: { appModel.preferences.targetLanguage },
-                        set: { appModel.updateTargetLanguage($0) }
-                    )) {
-                        ForEach(TargetLanguage.allCases) { language in
-                            Text(language.displayName).tag(language)
-                        }
-                    }
-                    .frame(width: 240)
-                    .accessibilityIdentifier("settings-target-language-picker")
-                }
-
-                Divider()
-
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Gemini Model ID")
                         .font(.subheadline.weight(.medium))
@@ -227,7 +287,7 @@ public struct SettingsView: View {
     }
 
     private var promptPresetsSection: some View {
-        SettingsCard(title: "Prompt Presets") {
+        SettingsCard(title: "Prompt Presets (Dictate Mode)") {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Choose the Active Prompt or create custom presets for AI prompts, emails, and meeting notes.")
@@ -322,6 +382,41 @@ public struct SettingsView: View {
         appModel.isAccessibilityTrusted = MacPermissionsChecker.isAccessibilityTrusted()
         appModel.isMicrophoneAuthorized = MacPermissionsChecker.isMicrophoneAuthorized()
         appModel.onPermissionsRefreshed?()
+    }
+}
+
+private struct ModeSettingsCard<Accessory: View, Content: View>: View {
+    let iconName: String
+    let title: String
+    let accentColor: Color
+    let accessibilityID: String
+    @ViewBuilder let accessory: Accessory
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center) {
+                Label(title, systemImage: iconName)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(accentColor)
+                Spacer()
+                accessory
+            }
+
+            content
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 13)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(Color.secondary.opacity(0.16), lineWidth: 1)
+                )
+        )
+        .accessibilityIdentifier(accessibilityID)
     }
 }
 

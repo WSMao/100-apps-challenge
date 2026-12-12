@@ -4,54 +4,80 @@ import SwiftUI
 
 public struct ShortcutRecorderView: View {
     @ObservedObject var appModel: VritingAppModel
+    public let mode: SessionMode
+
     @State private var localMonitor: Any?
-    @State private var sawFnDownAlone = false
+    @State private var peakModifiers: ShortcutModifiers = []
+    @State private var sawKeyDownInGesture = false
+
+    public init(appModel: VritingAppModel, mode: SessionMode = .dictate) {
+        self.appModel = appModel
+        self.mode = mode
+    }
+
+    private var isCapturingThisMode: Bool {
+        appModel.recordingShortcutMode == mode
+    }
+
+    private var currentShortcut: GlobalShortcut {
+        appModel.preferences.shortcut(for: mode)
+    }
+
+    private var defaultShortcut: GlobalShortcut {
+        GlobalShortcut.defaultShortcut(for: mode)
+    }
 
     public var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Button {
-                if appModel.isRecordingShortcut {
+                if isCapturingThisMode {
                     stopCapturing()
                 } else {
                     startCapturing()
                 }
             } label: {
                 HStack(spacing: 6) {
-                    if appModel.isRecordingShortcut {
+                    if isCapturingThisMode {
                         Circle()
                             .fill(.red)
                             .frame(width: 7, height: 7)
-                        Text("Press Fn or any shortcut…")
+                        Text("Press shortcut…")
+                            .font(.system(size: 11.5, weight: .medium))
                     } else {
-                        Text(appModel.preferences.globalShortcut.displayLabel)
-                            .font(.system(.body, design: .monospaced).weight(.semibold))
+                        Text(currentShortcut.displayLabel)
+                            .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                     }
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 5)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(appModel.isRecordingShortcut ? Color.accentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor))
+                        .fill(isCapturingThisMode ? Color.accentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor))
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(appModel.isRecordingShortcut ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: 1)
+                                .strokeBorder(isCapturingThisMode ? Color.accentColor : Color.secondary.opacity(0.35), lineWidth: 1)
                         )
                 )
             }
             .buttonStyle(.plain)
-            .accessibilityIdentifier("settings-shortcut-recorder")
+            .accessibilityIdentifier("settings-shortcut-recorder-\(mode.rawValue)")
 
-            if appModel.isRecordingShortcut {
+            if isCapturingThisMode {
                 Button("Cancel") {
                     stopCapturing()
                 }
                 .controlSize(.small)
-            } else if appModel.preferences.globalShortcut != .fnKey {
-                Button("Reset to Fn") {
-                    appModel.resetGlobalShortcutToDefault()
+            } else if currentShortcut != defaultShortcut {
+                Button("Reset") {
+                    appModel.resetShortcutToDefault(for: mode)
                 }
                 .controlSize(.small)
-                .accessibilityIdentifier("settings-shortcut-reset")
+                .accessibilityIdentifier("settings-shortcut-reset-\(mode.rawValue)")
+            }
+        }
+        .onChange(of: appModel.recordingShortcutMode) { _, activeMode in
+            if activeMode != mode && localMonitor != nil {
+                removeMonitorOnly()
             }
         }
         .onDisappear {
@@ -60,9 +86,10 @@ public struct ShortcutRecorderView: View {
     }
 
     private func startCapturing() {
-        stopCapturing()
-        sawFnDownAlone = false
-        appModel.isRecordingShortcut = true
+        removeMonitorOnly()
+        peakModifiers = []
+        sawKeyDownInGesture = false
+        appModel.recordingShortcutMode = mode
 
         localMonitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
             handleCaptureEvent(event)
@@ -71,14 +98,19 @@ public struct ShortcutRecorderView: View {
     }
 
     private func stopCapturing() {
+        removeMonitorOnly()
+        if appModel.recordingShortcutMode == mode {
+            appModel.recordingShortcutMode = nil
+        }
+    }
+
+    private func removeMonitorOnly() {
         if let monitor = localMonitor {
             NSEvent.removeMonitor(monitor)
             localMonitor = nil
         }
-        sawFnDownAlone = false
-        if appModel.isRecordingShortcut {
-            appModel.isRecordingShortcut = false
-        }
+        peakModifiers = []
+        sawKeyDownInGesture = false
     }
 
     private func handleCaptureEvent(_ event: NSEvent) {
@@ -86,29 +118,49 @@ public struct ShortcutRecorderView: View {
 
         switch event.type {
         case .flagsChanged:
-            if modifiers == [.fn] {
-                sawFnDownAlone = true
-            } else if modifiers.isEmpty && sawFnDownAlone {
-                appModel.updateGlobalShortcut(.fnKey)
-                stopCapturing()
+            if !modifiers.isEmpty {
+                peakModifiers.formUnion(modifiers)
             } else {
-                sawFnDownAlone = false
+                let completedPeak = peakModifiers
+                let sawKeyDown = sawKeyDownInGesture
+                peakModifiers = []
+                sawKeyDownInGesture = false
+
+                guard !sawKeyDown, !completedPeak.isEmpty else {
+                    return
+                }
+                if completedPeak == [.fn] {
+                    appModel.updateShortcut(.fnKey, for: mode)
+                    stopCapturing()
+                } else if completedPeak.contains(.fn) && !completedPeak.subtracting(.fn).isEmpty {
+                    // Support Fn + Shift (and other Fn + modifier chords)
+                    appModel.updateShortcut(.modifierChord(modifiers: completedPeak), for: mode)
+                    stopCapturing()
+                }
             }
 
         case .keyDown:
-            sawFnDownAlone = false
+            sawKeyDownInGesture = true
             let keyCode = event.keyCode
             if keyCode == GlobalShortcutMatcher.escapeKeyCode && modifiers.isEmpty {
                 stopCapturing()
                 return
             }
-            // Require at least one non-Fn modifier unless it is a standalone F1-F12 key
-            let usableModifiers = modifiers.subtracting(.fn)
-            guard !usableModifiers.isEmpty || KeyCodeDisplayMapper.isFunctionKey(keyCode) else {
+
+            let isFunctionKey = KeyCodeDisplayMapper.isFunctionKey(keyCode)
+            let hasFn = modifiers.contains(.fn)
+            let nonFnModifiers = modifiers.subtracting(.fn)
+
+            // Allow Fn + key (e.g. Fn + Space), modifier + key (e.g. Opt + Space), or standalone F1–F12
+            guard hasFn || !nonFnModifiers.isEmpty || isFunctionKey else {
                 return
             }
+
+            let storedModifiers: ShortcutModifiers = isFunctionKey && nonFnModifiers.isEmpty
+                ? []
+                : (hasFn ? modifiers : nonFnModifiers)
             let keyLabel = KeyCodeDisplayMapper.label(for: keyCode, fallbackCharacters: event.charactersIgnoringModifiers)
-            appModel.updateGlobalShortcut(.keyCombo(keyCode: keyCode, modifiers: usableModifiers, keyLabel: keyLabel))
+            appModel.updateShortcut(.keyCombo(keyCode: keyCode, modifiers: storedModifiers, keyLabel: keyLabel), for: mode)
             stopCapturing()
 
         default:

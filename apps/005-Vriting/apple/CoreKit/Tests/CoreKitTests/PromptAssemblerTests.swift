@@ -51,4 +51,24 @@ struct PromptAssemblerTests {
         #expect(PromptAssembler.isNoSpeechOutput("   ") == true)
         #expect(PromptAssembler.isNoSpeechOutput("- 正常輸出") == false)
     }
+
+    @Test("Dictate mode explicitly preserves original spoken language and mixed-language phrasing without translating")
+    func dictateModePreservesMixedLanguageWithoutTranslating() {
+        let preset = PromptPreset(
+            name: "Clean Notes",
+            instructions: "Clean up filler words and format concisely."
+        )
+        let assembled = PromptAssembler.assemble(
+            mode: .dictate,
+            preset: preset,
+            translationTargetLanguage: .english
+        )
+
+        #expect(assembled.systemInstruction.contains(preset.instructions))
+        #expect(assembled.systemInstruction.lowercased().contains("do not translate"))
+        #expect(assembled.systemInstruction.lowercased().contains("mixed-language"))
+        #expect(assembled.systemInstruction.contains("Traditional Chinese"))
+        #expect(assembled.userPrompt.lowercased().contains("do not translate"))
+        #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
+    }
 }

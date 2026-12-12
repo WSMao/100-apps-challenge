@@ -57,23 +57,41 @@ public enum KeyCodeDisplayMapper {
 @MainActor
 public final class CGEventTapHotkeyMonitor {
     private var matcher: GlobalShortcutMatcher
-    private var isRecordingProvider: () -> Bool
-    private var onToggle: @MainActor () -> Void
+    private var activeRecordingModeProvider: () -> SessionMode?
+    private var onToggleMode: @MainActor (SessionMode) -> Void
+    private var onStopActive: @MainActor () -> Void
     private var onCancel: @MainActor () -> Void
 
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
 
     public init(
+        shortcuts: ModeShortcuts,
+        activeRecordingModeProvider: @escaping () -> SessionMode?,
+        onToggleMode: @escaping @MainActor (SessionMode) -> Void,
+        onStopActive: @escaping @MainActor () -> Void,
+        onCancel: @escaping @MainActor () -> Void
+    ) {
+        self.matcher = GlobalShortcutMatcher(shortcuts: shortcuts)
+        self.activeRecordingModeProvider = activeRecordingModeProvider
+        self.onToggleMode = onToggleMode
+        self.onStopActive = onStopActive
+        self.onCancel = onCancel
+    }
+
+    public convenience init(
         shortcut: GlobalShortcut,
         isRecordingProvider: @escaping () -> Bool,
         onToggle: @escaping @MainActor () -> Void,
         onCancel: @escaping @MainActor () -> Void
     ) {
-        self.matcher = GlobalShortcutMatcher(shortcut: shortcut)
-        self.isRecordingProvider = isRecordingProvider
-        self.onToggle = onToggle
-        self.onCancel = onCancel
+        self.init(
+            shortcuts: ModeShortcuts(dictate: shortcut),
+            activeRecordingModeProvider: { isRecordingProvider() ? .dictate : nil },
+            onToggleMode: { _ in onToggle() },
+            onStopActive: onToggle,
+            onCancel: onCancel
+        )
     }
 
     deinit {
@@ -89,8 +107,12 @@ public final class CGEventTapHotkeyMonitor {
         eventTap != nil
     }
 
+    public func updateShortcuts(_ shortcuts: ModeShortcuts) {
+        matcher.shortcuts = shortcuts
+    }
+
     public func updateShortcut(_ shortcut: GlobalShortcut) {
-        matcher.shortcut = shortcut
+        matcher.shortcuts.dictate = shortcut
     }
 
     public func setSuspended(_ suspended: Bool) {
@@ -164,20 +186,25 @@ public final class CGEventTapHotkeyMonitor {
             return Unmanaged.passUnretained(event)
         }
 
-        let isRecording = isRecordingProvider()
-        let action = matcher.handle(inputEvent, isRecording: isRecording)
+        let activeMode = activeRecordingModeProvider()
+        let action = matcher.handle(inputEvent, activeRecordingMode: activeMode)
 
         switch action {
         case .ignore:
             return Unmanaged.passUnretained(event)
-        case .toggleDictation:
+        case let .toggle(mode):
             Task { @MainActor [weak self] in
-                self?.onToggle()
+                self?.onToggleMode(mode)
             }
             // Swallow custom key-combo keyDown so foreground apps don't type stray characters;
-            // allow flagsChanged through so macOS tracks Fn modifier state cleanly.
+            // allow flagsChanged through so macOS tracks Fn/Shift modifier state cleanly.
             return type == .keyDown ? nil : Unmanaged.passUnretained(event)
-        case .cancelDictation:
+        case .stopActive:
+            Task { @MainActor [weak self] in
+                self?.onStopActive()
+            }
+            return type == .keyDown ? nil : Unmanaged.passUnretained(event)
+        case .cancel:
             Task { @MainActor [weak self] in
                 self?.onCancel()
             }

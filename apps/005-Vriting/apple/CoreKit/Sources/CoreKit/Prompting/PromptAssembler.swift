@@ -13,6 +13,25 @@ public struct AssembledPrompt: Equatable, Sendable {
 public enum PromptAssembler {
     public static let noSpeechSentinel = "[[NO_SPEECH]]"
 
+    public static let dictateLanguageDirective = """
+    Preserve the speaker's original spoken language and intentional mixed-language phrasing (for example, Mandarin mixed with English technical terms). When writing Chinese, use Traditional Chinese (繁體中文, Taiwan usage and terminology) and NEVER output Simplified Chinese characters. Do NOT translate foreign words or convert the speaker's language into another language.
+    """
+
+    public static func assemble(
+        mode: SessionMode,
+        preset: PromptPreset,
+        translationTargetLanguage: TranslationTargetLanguage = .traditionalChinese
+    ) -> AssembledPrompt {
+        switch mode {
+        case .dictate:
+            return assembleDictate(preset: preset)
+        case .translate:
+            return assembleTranslate(targetLanguage: translationTargetLanguage)
+        case .askAI:
+            return assembleAskAI()
+        }
+    }
+
     public static func assemble(preset: PromptPreset, targetLanguage: TargetLanguage) -> AssembledPrompt {
         let systemInstruction = """
         You are Vriting, a voice-to-structured-text assistant.
@@ -27,6 +46,57 @@ public enum PromptAssembler {
         Language requirement: \(targetLanguage.promptDirective)
         If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
         Return ONLY the final Structured Output ready to be pasted directly at the user's cursor. Do not add preambles, explanations, quotes, or markdown code fences unless the instructions specifically ask for them.
+        """
+
+        return AssembledPrompt(systemInstruction: systemInstruction, userPrompt: userPrompt)
+    }
+
+    private static func assembleDictate(preset: PromptPreset) -> AssembledPrompt {
+        let systemInstruction = """
+        You are Vriting, a voice-to-structured-text assistant operating in Dictate mode.
+        Language requirement: \(dictateLanguageDirective)
+        If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
+        Follow these Prompt Preset instructions carefully:
+        \(preset.instructions.trimmingCharacters(in: .whitespacesAndNewlines))
+        """
+
+        let userPrompt = """
+        Listen to the attached dictation audio and produce the final Structured Output.
+        Language requirement: \(dictateLanguageDirective)
+        If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
+        Return ONLY the final Structured Output ready to be pasted directly at the user's cursor. Do not add preambles, explanations, quotes, or markdown code fences unless the instructions specifically ask for them.
+        """
+
+        return AssembledPrompt(systemInstruction: systemInstruction, userPrompt: userPrompt)
+    }
+
+    private static func assembleTranslate(targetLanguage: TranslationTargetLanguage) -> AssembledPrompt {
+        let systemInstruction = """
+        You are Vriting, a voice translation assistant operating in Translate mode.
+        Language requirement: \(targetLanguage.promptDirective)
+        If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
+        """
+
+        let userPrompt = """
+        Listen to the attached audio and translate it into \(targetLanguage.displayName).
+        Language requirement: \(targetLanguage.promptDirective)
+        If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
+        Return ONLY the final translated Structured Output ready to be pasted directly at the user's cursor.
+        """
+
+        return AssembledPrompt(systemInstruction: systemInstruction, userPrompt: userPrompt)
+    }
+
+    private static func assembleAskAI() -> AssembledPrompt {
+        let systemInstruction = """
+        You are Vriting, a voice AI assistant operating in Ask AI mode.
+        Answer the user's spoken question accurately and concisely in Markdown.
+        If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
+        """
+
+        let userPrompt = """
+        Listen to the attached spoken question and provide a clear, accurate Markdown answer.
+        If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else.
         """
 
         return AssembledPrompt(systemInstruction: systemInstruction, userPrompt: userPrompt)

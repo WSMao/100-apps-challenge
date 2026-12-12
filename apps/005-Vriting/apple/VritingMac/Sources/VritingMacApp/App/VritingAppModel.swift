@@ -14,8 +14,19 @@ public final class VritingAppModel: ObservableObject {
     @Published public private(set) var playingEntryID: UUID?
     @Published public private(set) var retryingEntryIDs: Set<UUID> = []
     @Published public private(set) var copiedEntryID: UUID?
+    @Published public var recordingShortcutMode: SessionMode? = nil {
+        didSet {
+            let capturing = recordingShortcutMode != nil
+            if isRecordingShortcut != capturing {
+                isRecordingShortcut = capturing
+            }
+        }
+    }
     @Published public var isRecordingShortcut: Bool = false {
         didSet {
+            if !isRecordingShortcut && recordingShortcutMode != nil {
+                recordingShortcutMode = nil
+            }
             onShortcutCaptureStateChange?(isRecordingShortcut)
         }
     }
@@ -26,6 +37,7 @@ public final class VritingAppModel: ObservableObject {
     public let isAPIKeyConfigured: Bool
     public var onSessionStateChange: ((DictationSessionState) -> Void)?
     public var onShortcutChange: ((GlobalShortcut) -> Void)?
+    public var onModeShortcutsChange: ((ModeShortcuts) -> Void)?
     public var onShortcutCaptureStateChange: ((Bool) -> Void)?
     public var onMenuNeedsUpdate: (() -> Void)?
     public var onPermissionsRefreshed: (() -> Void)?
@@ -59,6 +71,7 @@ public final class VritingAppModel: ObservableObject {
         self.coordinator.onPreferencesDidChange = { [weak self] prefs in
             self?.preferences = prefs
             self?.onShortcutChange?(prefs.globalShortcut)
+            self?.onModeShortcutsChange?(ModeShortcuts(from: prefs))
         }
 
         try reloadAll()
@@ -92,8 +105,12 @@ public final class VritingAppModel: ObservableObject {
 
     // MARK: - Dictation Session Controls
 
-    public func toggleDictationSession() async {
-        await coordinator.toggleDictationSession()
+    public func toggleDictationSession(mode: SessionMode = .dictate) async {
+        await coordinator.toggleDictationSession(mode: mode)
+    }
+
+    public func stopActiveSession() async {
+        await coordinator.stopActiveSession()
     }
 
     public func cancelDictationSession() async {
@@ -222,6 +239,11 @@ public final class VritingAppModel: ObservableObject {
         onMenuNeedsUpdate?()
     }
 
+    public func updateTranslationTargetLanguage(_ language: TranslationTargetLanguage) {
+        updatePreferences { $0.translationTargetLanguage = language }
+        onMenuNeedsUpdate?()
+    }
+
     public func updateModelID(_ modelID: String) {
         let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
@@ -233,13 +255,24 @@ public final class VritingAppModel: ObservableObject {
         updatePreferences { $0.restorePreviousClipboard = restore }
     }
 
+    public func updateShortcut(_ shortcut: GlobalShortcut, for mode: SessionMode) {
+        updatePreferences { $0.setShortcut(shortcut, for: mode) }
+        if mode == .dictate {
+            onShortcutChange?(shortcut)
+        }
+        onModeShortcutsChange?(ModeShortcuts(from: preferences))
+    }
+
+    public func resetShortcutToDefault(for mode: SessionMode) {
+        updateShortcut(GlobalShortcut.defaultShortcut(for: mode), for: mode)
+    }
+
     public func updateGlobalShortcut(_ shortcut: GlobalShortcut) {
-        updatePreferences { $0.globalShortcut = shortcut }
-        onShortcutChange?(shortcut)
+        updateShortcut(shortcut, for: .dictate)
     }
 
     public func resetGlobalShortcutToDefault() {
-        updateGlobalShortcut(.fnKey)
+        resetShortcutToDefault(for: .dictate)
     }
 
     // MARK: - Private
@@ -258,7 +291,7 @@ public final class VritingAppModel: ObservableObject {
     private func handleSessionStateChange(_ newState: DictationSessionState) {
         sessionState = newState
         switch newState {
-        case let .recording(level, _):
+        case let .recording(level, _, _):
             let clamped = max(0.0, min(1.0, level))
             if clamped > smoothedAudioLevel {
                 smoothedAudioLevel = smoothedAudioLevel * 0.2 + clamped * 0.8
