@@ -39,7 +39,14 @@ private final class EdgeStubInserter: TargetInserting {
 }
 
 private final class EdgeStubGenerator: StructuredOutputGenerating, @unchecked Sendable {
-    func generateStructuredOutput(audio: CapturedAudio, preset: PromptPreset, targetLanguage: TargetLanguage, modelID: String) async throws -> String {
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
+    ) async throws -> String {
         throw GeminiClientError.networkFailure("Simulated failure")
     }
 }
@@ -148,6 +155,16 @@ struct VritingMacEdgeCaseTests {
             pillHost.layoutSubtreeIfNeeded()
             #expect(pillHost.fittingSize.width > 120)
             #expect(pillHost.fittingSize.height >= 48)
+            if mode == .translate {
+                appModel.updateTranslationTargetLanguage(.english)
+                pillHost.layoutSubtreeIfNeeded()
+                let englishWidth = pillHost.fittingSize.width
+                appModel.updateTranslationTargetLanguage(.traditionalChinese)
+                pillHost.layoutSubtreeIfNeeded()
+                let zhTWWidth = pillHost.fittingSize.width
+                #expect(englishWidth > 120)
+                #expect(zhTWWidth >= englishWidth)
+            }
             await appModel.cancelDictationSession()
         }
 

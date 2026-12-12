@@ -40,6 +40,8 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
         let presetName: String
         let targetLanguage: TargetLanguage
         let modelID: String
+        let sessionMode: SessionMode
+        let translationTargetLanguage: TranslationTargetLanguage?
     }
 
     private let lock = NSLock()
@@ -56,7 +58,9 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
         audio: CapturedAudio,
         preset: PromptPreset,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
     ) async throws -> String {
         let next: Result<String, Error> = lock.withLock {
             requests.append(RequestRecord(
@@ -64,7 +68,9 @@ final class StubGeminiGenerator: StructuredOutputGenerating, @unchecked Sendable
                 presetID: preset.id,
                 presetName: preset.name,
                 targetLanguage: targetLanguage,
-                modelID: modelID
+                modelID: modelID,
+                sessionMode: sessionMode,
+                translationTargetLanguage: translationTargetLanguage
             ))
             return queuedResults.isEmpty ? .success("Structured result") : queuedResults.removeFirst()
         }
@@ -456,5 +462,176 @@ struct DictationSessionCoordinatorTests {
         await coordinator.cancelDictationSession()
         #expect(coordinator.state == .idle)
         #expect(coordinator.state.activeRecordingMode == nil)
+    }
+
+    @Test("Translate session passes sessionMode and mid-recording selectTranslationTargetLanguage persists and is used on submit")
+    func translateSessionSendsModeAndUpdatedTargetLanguageOnMidRecordingSwitch() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        var initialPrefs = try repo.loadPreferences()
+        initialPrefs.translationTargetLanguage = .english
+        try repo.savePreferences(initialPrefs)
+
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("안녕하세요"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .pasted
+
+        var notifiedPreferences: [UserPreferences] = []
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        coordinator.onPreferencesDidChange = { notifiedPreferences.append($0) }
+
+        await coordinator.toggleDictationSession(mode: .translate)
+        #expect(coordinator.state.activeRecordingMode == .translate)
+
+        try coordinator.selectTranslationTargetLanguage(.korean)
+        #expect(try repo.loadPreferences().translationTargetLanguage == .korean)
+        #expect(notifiedPreferences.last?.translationTargetLanguage == .korean)
+
+        await coordinator.stopActiveSession()
+
+        #expect(generator.requests.count == 1)
+        #expect(generator.requests[0].sessionMode == .translate)
+        #expect(generator.requests[0].translationTargetLanguage == .korean)
+        #expect(inserter.deliveries.count == 1)
+        #expect(inserter.deliveries[0].output == "안녕하세요")
+
+        let entries = try repo.fetchHistoryEntries()
+        #expect(entries.count == 1)
+        #expect(entries[0].sessionMode == .translate)
+        #expect(entries[0].translationTargetLanguage == .korean)
+        #expect(entries[0].promptPresetID == nil)
+        #expect(entries[0].promptPresetName == "Translate")
+        #expect(entries[0].structuredOutput == "안녕하세요")
+        #expect(entries[0].deliveryMode == .pasted)
+    }
+
+    @Test("retrying a failed Translate HistoryEntry restores .translate mode and original TranslationTargetLanguage even after preferences change")
+    func failedTranslateEntryRetryRestoresOriginalTargetLanguageAndDeliversViaTargetInsertion() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        var prefs = try repo.loadPreferences()
+        prefs.translationTargetLanguage = .french
+        try repo.savePreferences(prefs)
+
+        let capture = StubAudioCapture()
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.failure(GeminiClientError.httpError(statusCode: 503, message: "Backend busy")))
+        generator.enqueue(.success("Bonjour tout le monde"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .pasted
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        // 1. Trigger Translate session that fails
+        await coordinator.toggleDictationSession(mode: .translate)
+        await coordinator.stopActiveSession()
+
+        guard case let .failed(maybeFailedID, _) = coordinator.state,
+              let failedID = maybeFailedID
+        else {
+            Issue.record("Expected failed state with persisted HistoryEntry ID, got \(coordinator.state)")
+            return
+        }
+
+        let failedEntry = try #require(try repo.fetchHistoryEntry(id: failedID))
+        #expect(failedEntry.isFailed == true)
+        #expect(failedEntry.sessionMode == .translate)
+        #expect(failedEntry.translationTargetLanguage == .french)
+        #expect(failedEntry.failedAudioFileURL != nil)
+
+        // 2. Change current preferences to a different language before retrying
+        try coordinator.selectTranslationTargetLanguage(.german)
+        #expect(try repo.loadPreferences().translationTargetLanguage == .german)
+
+        // 3. Retry from Pill Overlay (deliverViaTargetInsertion: true)
+        await coordinator.retryFailedEntry(id: failedID, deliverViaTargetInsertion: true)
+
+        #expect(generator.requests.count == 2)
+        #expect(generator.requests[1].sessionMode == .translate)
+        #expect(generator.requests[1].translationTargetLanguage == .french)
+        #expect(inserter.deliveries.count == 1)
+        #expect(inserter.deliveries[0].output == "Bonjour tout le monde")
+        #expect(coordinator.state == .idle)
+
+        let promoted = try #require(try repo.fetchHistoryEntry(id: failedID))
+        #expect(promoted.isFailed == false)
+        #expect(promoted.sessionMode == .translate)
+        #expect(promoted.translationTargetLanguage == .french)
+        #expect(promoted.promptPresetID == nil)
+        #expect(promoted.promptPresetName == "Translate")
+        #expect(promoted.structuredOutput == "Bonjour tout le monde")
+        #expect(promoted.deliveryMode == .pasted)
+    }
+
+    @Test("retrying a failed Translate HistoryEntry with nil translationTargetLanguage falls back to current preferences")
+    func failedTranslateEntryWithNilLanguageFallsBackToPreferencesOnRetry() async throws {
+        let (audioStore, tempDir) = try makeTempAudioStore()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        var prefs = try repo.loadPreferences()
+        prefs.translationTargetLanguage = .spanish
+        try repo.savePreferences(prefs)
+
+        let entryID = UUID()
+        let audioURL = try audioStore.persistAudio(
+            CapturedAudio(data: Data("RIFF-fallback".utf8), mimeType: "audio/wav", duration: 1.0),
+            for: entryID
+        )
+        let legacyFailedTranslate = HistoryEntry.failed(
+            id: entryID,
+            promptPresetID: nil,
+            promptPresetName: SessionMode.translate.displayName,
+            targetLanguage: .auto,
+            modelID: prefs.modelID,
+            audioFilePath: audioURL.path,
+            audioMimeType: "audio/wav",
+            errorMessage: "Timeout",
+            sessionMode: .translate,
+            translationTargetLanguage: nil
+        )
+        try repo.saveHistoryEntry(legacyFailedTranslate)
+
+        let generator = StubGeminiGenerator()
+        generator.enqueue(.success("Hola mundo"))
+        let inserter = StubTargetInserter()
+        inserter.modeToReturn = .copied
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: StubAudioCapture(),
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+
+        await coordinator.retryFailedEntry(id: entryID, deliverViaTargetInsertion: true)
+
+        #expect(generator.requests.count == 1)
+        #expect(generator.requests[0].sessionMode == .translate)
+        #expect(generator.requests[0].translationTargetLanguage == .spanish)
+        #expect(inserter.deliveries.count == 1)
+        #expect(inserter.deliveries[0].output == "Hola mundo")
     }
 }

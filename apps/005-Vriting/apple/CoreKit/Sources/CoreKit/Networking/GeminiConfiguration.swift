@@ -48,6 +48,26 @@ public protocol StructuredOutputGenerating: Sendable {
         audio: CapturedAudio,
         preset: PromptPreset,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
     ) async throws -> String
+}
+
+public extension StructuredOutputGenerating {
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) async throws -> String {
+        try await generateStructuredOutput(
+            audio: audio,
+            preset: preset,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            sessionMode: .dictate,
+            translationTargetLanguage: nil
+        )
+    }
 }

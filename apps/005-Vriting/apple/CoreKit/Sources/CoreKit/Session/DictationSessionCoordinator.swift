@@ -90,6 +90,13 @@ public final class DictationSessionCoordinator {
         }
     }
 
+    public func selectTranslationTargetLanguage(_ language: TranslationTargetLanguage) throws {
+        var prefs = try repository.loadPreferences()
+        prefs.translationTargetLanguage = language
+        try repository.savePreferences(prefs)
+        onPreferencesDidChange?(prefs)
+    }
+
     public func refreshActivePromptFromStorage() {
         if let resolved = try? Self.resolveActivePrompt(repository: repository) {
             currentActivePrompt = resolved
@@ -133,12 +140,19 @@ public final class DictationSessionCoordinator {
             return
         }
 
+        let resolvedTranslationLanguage: TranslationTargetLanguage? =
+            entry.sessionMode == .translate
+                ? (entry.translationTargetLanguage ?? prefs.translationTargetLanguage)
+                : nil
+
         do {
             let output = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: prompt,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                sessionMode: entry.sessionMode,
+                translationTargetLanguage: resolvedTranslationLanguage
             )
 
             if PromptAssembler.isNoSpeechOutput(output) {
@@ -165,8 +179,8 @@ public final class DictationSessionCoordinator {
                 id: id,
                 structuredOutput: output,
                 deliveryMode: deliveryMode,
-                promptPresetID: prompt.id,
-                promptPresetName: prompt.name,
+                promptPresetID: entry.sessionMode == .dictate ? prompt.id : nil,
+                promptPresetName: entry.sessionMode == .dictate ? prompt.name : entry.sessionMode.displayName,
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID
             )
@@ -241,11 +255,15 @@ public final class DictationSessionCoordinator {
         }
 
         do {
+            let activeTranslationLanguage: TranslationTargetLanguage? =
+                activeMode == .translate ? prefs.translationTargetLanguage : nil
             let structuredOutput = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: activePrompt,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                sessionMode: activeMode,
+                translationTargetLanguage: activeTranslationLanguage
             )
 
             if PromptAssembler.isNoSpeechOutput(structuredOutput) {

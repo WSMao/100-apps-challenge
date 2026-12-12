@@ -240,8 +240,13 @@ public final class VritingAppModel: ObservableObject {
     }
 
     public func updateTranslationTargetLanguage(_ language: TranslationTargetLanguage) {
-        updatePreferences { $0.translationTargetLanguage = language }
-        onMenuNeedsUpdate?()
+        do {
+            try coordinator.selectTranslationTargetLanguage(language)
+            preferences = try repository.loadPreferences()
+            onMenuNeedsUpdate?()
+        } catch {
+            lastErrorMessage = error.localizedDescription
+        }
     }
 
     public func updateModelID(_ modelID: String) {

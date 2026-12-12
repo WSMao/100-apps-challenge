@@ -115,6 +115,7 @@ public struct SettingsView: View {
                                 Text(language.displayName).tag(language)
                             }
                         }
+                        .labelsHidden()
                         .frame(width: 230)
                         .accessibilityIdentifier("settings-translation-target-language-picker")
                     }

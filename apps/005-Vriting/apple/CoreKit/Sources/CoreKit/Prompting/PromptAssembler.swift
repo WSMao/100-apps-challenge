@@ -73,6 +73,7 @@ public enum PromptAssembler {
     private static func assembleTranslate(targetLanguage: TranslationTargetLanguage) -> AssembledPrompt {
         let systemInstruction = """
         You are Vriting, a voice translation assistant operating in Translate mode.
+        Translate spoken speech from any source language strictly into \(targetLanguage.displayName).
         Language requirement: \(targetLanguage.promptDirective)
         If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
         """
@@ -81,7 +82,7 @@ public enum PromptAssembler {
         Listen to the attached audio and translate it into \(targetLanguage.displayName).
         Language requirement: \(targetLanguage.promptDirective)
         If the audio contains only silence, background noise, or no intelligible human speech, return ONLY the exact token \(noSpeechSentinel) and nothing else. Never invent or hallucinate content.
-        Return ONLY the final translated Structured Output ready to be pasted directly at the user's cursor.
+        Return ONLY the final translated Structured Output ready to be pasted directly at the user's cursor. Do not add preambles, explanations, quotes, or markdown code fences.
         """
 
         return AssembledPrompt(systemInstruction: systemInstruction, userPrompt: userPrompt)
