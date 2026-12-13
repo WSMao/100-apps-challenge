@@ -46,6 +46,9 @@ final class StoredHistoryEntry {
     var failedAudioFilePath: String?
     var failedAudioMimeType: String?
     var errorMessage: String?
+    var sessionModeRaw: String = SessionMode.dictate.rawValue
+    var translationTargetLanguageRaw: String?
+    var askAIQuestion: String?
 
     init(from entry: HistoryEntry) {
         self.id = entry.id
@@ -56,6 +59,9 @@ final class StoredHistoryEntry {
         self.targetLanguageRaw = entry.targetLanguage.rawValue
         self.modelID = entry.modelID
         self.isFailed = false
+        self.sessionModeRaw = entry.sessionMode.rawValue
+        self.translationTargetLanguageRaw = entry.translationTargetLanguage?.rawValue
+        self.askAIQuestion = entry.askAIQuestion
         update(from: entry)
     }
 
@@ -65,6 +71,9 @@ final class StoredHistoryEntry {
         self.promptPresetName = entry.promptPresetName
         self.targetLanguageRaw = entry.targetLanguage.rawValue
         self.modelID = entry.modelID
+        self.sessionModeRaw = entry.sessionMode.rawValue
+        self.translationTargetLanguageRaw = entry.translationTargetLanguage?.rawValue
+        self.askAIQuestion = entry.askAIQuestion
         switch entry.status {
         case let .completed(output, mode):
             self.isFailed = false
@@ -85,6 +94,8 @@ final class StoredHistoryEntry {
 
     func toDomain() -> HistoryEntry {
         let language = TargetLanguage(rawValue: targetLanguageRaw) ?? .auto
+        let mode = SessionMode(rawValue: sessionModeRaw) ?? .dictate
+        let translationLanguage = translationTargetLanguageRaw.flatMap(TranslationTargetLanguage.init(rawValue:))
         let status: HistoryEntryStatus
         if isFailed {
             status = .failed(
@@ -107,7 +118,10 @@ final class StoredHistoryEntry {
             promptPresetName: promptPresetName,
             targetLanguage: language,
             modelID: modelID,
-            status: status
+            status: status,
+            sessionMode: mode,
+            translationTargetLanguage: translationLanguage,
+            askAIQuestion: askAIQuestion
         )
     }
 }
@@ -120,6 +134,36 @@ final class StoredUserPreferences {
     init(key: String = "default", payloadData: Data) {
         self.key = key
         self.payloadData = payloadData
+    }
+}
+
+@Model
+final class StoredDictionaryEntry {
+    @Attribute(.unique) var id: UUID
+    var term: String
+    var note: String?
+    var sourceRaw: String
+    var createdAt: Date
+    var updatedAt: Date
+
+    init(from entry: DictionaryEntry) {
+        self.id = entry.id
+        self.term = entry.term
+        self.note = entry.normalizedNote
+        self.sourceRaw = entry.source.rawValue
+        self.createdAt = entry.createdAt
+        self.updatedAt = entry.updatedAt
+    }
+
+    func toDomain() -> DictionaryEntry {
+        DictionaryEntry(
+            id: id,
+            term: term,
+            note: note,
+            source: DictionaryEntrySource(rawValue: sourceRaw) ?? .manual,
+            createdAt: createdAt,
+            updatedAt: updatedAt
+        )
     }
 }
 
@@ -137,14 +181,14 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
     }
 
     public static func inMemory(audioFileStore: FailedAudioStoring? = nil) throws -> SwiftDataStorageRepository {
-        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self])
+        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self, StoredDictionaryEntry.self])
         let config = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         let container = try ModelContainer(for: schema, configurations: [config])
         return try SwiftDataStorageRepository(container: container, audioFileStore: audioFileStore)
     }
 
     public static func onDisk(storeURL: URL? = nil, audioFileStore: FailedAudioStoring? = nil) throws -> SwiftDataStorageRepository {
-        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self])
+        let schema = Schema([StoredPromptPreset.self, StoredHistoryEntry.self, StoredUserPreferences.self, StoredDictionaryEntry.self])
         let resolvedURL: URL
         if let storeURL {
             resolvedURL = storeURL
@@ -213,7 +257,8 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         promptPresetID: UUID?,
         promptPresetName: String,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        askAIQuestion: String? = nil
     ) throws -> HistoryEntry {
         guard let existing = try fetchStoredHistoryEntry(id: id) else {
             throw StorageRepositoryError.entryNotFound(id)
@@ -227,6 +272,9 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         existing.promptPresetName = promptPresetName
         existing.targetLanguageRaw = targetLanguage.rawValue
         existing.modelID = modelID
+        if let askAIQuestion {
+            existing.askAIQuestion = askAIQuestion
+        }
         existing.failedAudioFilePath = nil
         existing.failedAudioMimeType = nil
         existing.errorMessage = nil
@@ -350,6 +398,65 @@ public final class SwiftDataStorageRepository: VritingStorageRepository {
         } else {
             context.insert(StoredUserPreferences(key: "default", payloadData: data))
         }
+        try context.save()
+    }
+
+    // MARK: - Dictionary Entries
+
+    public func fetchDictionaryEntries(
+        searchQuery: String? = nil,
+        source: DictionaryEntrySource? = nil
+    ) throws -> [DictionaryEntry] {
+        let descriptor = FetchDescriptor<StoredDictionaryEntry>(
+            sortBy: [SortDescriptor(\.createdAt, order: .reverse)]
+        )
+        let trimmedQuery = searchQuery?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let entries = try context.fetch(descriptor).map { $0.toDomain() }
+
+        return entries.filter { entry in
+            if let source, entry.source != source {
+                return false
+            }
+            if !trimmedQuery.isEmpty {
+                let matchesTerm = entry.term.localizedCaseInsensitiveContains(trimmedQuery)
+                let matchesNote = entry.note?.localizedCaseInsensitiveContains(trimmedQuery) ?? false
+                return matchesTerm || matchesNote
+            }
+            return true
+        }
+    }
+
+    public func saveDictionaryEntry(_ entry: DictionaryEntry) throws {
+        let trimmedTerm = entry.term.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedTerm.isEmpty else {
+            throw StorageRepositoryError.invalidDictionaryTerm
+        }
+
+        let normalizedNote = entry.normalizedNote
+        let id = entry.id
+        let predicate = #Predicate<StoredDictionaryEntry> { $0.id == id }
+        let descriptor = FetchDescriptor<StoredDictionaryEntry>(predicate: predicate)
+        if let existing = try context.fetch(descriptor).first {
+            existing.term = trimmedTerm
+            existing.note = normalizedNote
+            existing.sourceRaw = entry.source.rawValue
+            existing.updatedAt = Date()
+        } else {
+            var sanitized = entry
+            sanitized.term = trimmedTerm
+            sanitized.note = normalizedNote
+            context.insert(StoredDictionaryEntry(from: sanitized))
+        }
+        try context.save()
+    }
+
+    public func deleteDictionaryEntry(id: UUID) throws {
+        let predicate = #Predicate<StoredDictionaryEntry> { $0.id == id }
+        let descriptor = FetchDescriptor<StoredDictionaryEntry>(predicate: predicate)
+        guard let existing = try context.fetch(descriptor).first else {
+            return
+        }
+        context.delete(existing)
         try context.save()
     }
 }

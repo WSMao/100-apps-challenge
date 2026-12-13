@@ -5,6 +5,7 @@ public enum StorageRepositoryError: Error, Equatable, LocalizedError, Sendable {
     case presetNotFound(UUID)
     case cannotDeleteBuiltInPreset
     case invalidPresetName
+    case invalidDictionaryTerm
 
     public var errorDescription: String? {
         switch self {
@@ -16,6 +17,8 @@ public enum StorageRepositoryError: Error, Equatable, LocalizedError, Sendable {
             return "The built-in default Prompt Preset cannot be deleted."
         case .invalidPresetName:
             return "Prompt Preset name cannot be empty."
+        case .invalidDictionaryTerm:
+            return "Dictionary term cannot be empty."
         }
     }
 }
@@ -34,7 +37,8 @@ public protocol VritingStorageRepository: AnyObject {
         promptPresetID: UUID?,
         promptPresetName: String,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        askAIQuestion: String?
     ) throws -> HistoryEntry
     func updateFailedHistoryEntryError(id: UUID, errorMessage: String) throws -> HistoryEntry
     func deleteHistoryEntry(id: UUID) throws
@@ -47,4 +51,38 @@ public protocol VritingStorageRepository: AnyObject {
     // User Preferences
     func loadPreferences() throws -> UserPreferences
     func savePreferences(_ preferences: UserPreferences) throws
+
+    // Dictionary Entries
+    func fetchDictionaryEntries(searchQuery: String?, source: DictionaryEntrySource?) throws -> [DictionaryEntry]
+    func saveDictionaryEntry(_ entry: DictionaryEntry) throws
+    func deleteDictionaryEntry(id: UUID) throws
+}
+
+public extension VritingStorageRepository {
+    func fetchDictionaryEntries() throws -> [DictionaryEntry] {
+        try fetchDictionaryEntries(searchQuery: nil, source: nil)
+    }
+}
+
+public extension VritingStorageRepository {
+    func promoteFailedHistoryEntry(
+        id: UUID,
+        structuredOutput: String,
+        deliveryMode: DeliveryMode?,
+        promptPresetID: UUID?,
+        promptPresetName: String,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) throws -> HistoryEntry {
+        try promoteFailedHistoryEntry(
+            id: id,
+            structuredOutput: structuredOutput,
+            deliveryMode: deliveryMode,
+            promptPresetID: promptPresetID,
+            promptPresetName: promptPresetName,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            askAIQuestion: nil
+        )
+    }
 }

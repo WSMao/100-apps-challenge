@@ -7,6 +7,7 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
     private var appModel: VritingAppModel?
     private var menuBarController: MenuBarController?
     private var pillOverlayController: PillOverlayController?
+    private var answerPanelController: AnswerPanelController?
     private var hotkeyMonitor: CGEventTapHotkeyMonitor?
     private var mainWindow: NSWindow?
     private var accessibilityWatchTask: Task<Void, Never>?
@@ -56,6 +57,7 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
             model.isMicrophoneAuthorized = MacPermissionsChecker.isMicrophoneAuthorized()
 
             let pillController = PillOverlayController(appModel: model)
+            let answerPanelController = AnswerPanelController(appModel: model)
             let menuBar = MenuBarController(
                 appModel: model,
                 onOpenMainWindow: { [weak self] in
@@ -67,14 +69,20 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
             )
 
             let monitor = CGEventTapHotkeyMonitor(
-                shortcut: model.preferences.globalShortcut,
-                isRecordingProvider: { [weak model] in
-                    model?.sessionState.isRecording ?? false
+                shortcuts: ModeShortcuts(from: model.preferences),
+                activeRecordingModeProvider: { [weak model] in
+                    model?.sessionState.activeRecordingMode
                 },
-                onToggle: { [weak model] in
+                onToggleMode: { [weak model] mode in
                     guard let model else { return }
                     Task { @MainActor in
-                        await model.toggleDictationSession()
+                        await model.toggleDictationSession(mode: mode)
+                    }
+                },
+                onStopActive: { [weak model] in
+                    guard let model else { return }
+                    Task { @MainActor in
+                        await model.stopActiveSession()
                     }
                 },
                 onCancel: { [weak model] in
@@ -93,8 +101,8 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
                 menuBar?.updatePresentation(for: newState)
                 pillController?.syncVisibility(for: newState)
             }
-            model.onShortcutChange = { [weak monitor, weak menuBar] shortcut in
-                monitor?.updateShortcut(shortcut)
+            model.onModeShortcutsChange = { [weak monitor, weak menuBar] shortcuts in
+                monitor?.updateShortcuts(shortcuts)
                 menuBar?.rebuildMenu()
             }
             model.onShortcutCaptureStateChange = { [weak monitor] isCapturing in
@@ -106,10 +114,17 @@ public final class VritingAppDelegate: NSObject, NSApplicationDelegate, NSWindow
             model.onPermissionsRefreshed = { [weak self] in
                 self?.ensureHotkeyMonitorRunning()
             }
+            model.onShowAnswerPanel = { [weak answerPanelController] result in
+                answerPanelController?.show(result: result)
+            }
+            model.onDismissAnswerPanel = { [weak answerPanelController] in
+                answerPanelController?.dismiss()
+            }
 
             self.appModel = model
             self.menuBarController = menuBar
             self.pillOverlayController = pillController
+            self.answerPanelController = answerPanelController
             self.hotkeyMonitor = monitor
 
             requestMissingPermissionsOnLaunch(model: model, monitor: monitor)

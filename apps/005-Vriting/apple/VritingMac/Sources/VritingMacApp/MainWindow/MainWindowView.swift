@@ -3,6 +3,7 @@ import SwiftUI
 
 public enum MainWindowTab: String, CaseIterable, Identifiable {
     case history = "History"
+    case dictionary = "Dictionary"
     case settings = "Settings"
 
     public var id: String { rawValue }
@@ -10,6 +11,7 @@ public enum MainWindowTab: String, CaseIterable, Identifiable {
     public var systemImage: String {
         switch self {
         case .history: return "clock.arrow.circlepath"
+        case .dictionary: return "character.book.closed"
         case .settings: return "slider.horizontal.3"
         }
     }
@@ -31,11 +33,13 @@ public struct MainWindowView: View {
             switch selectedTab {
             case .history:
                 HistoryListView(appModel: appModel)
+            case .dictionary:
+                DictionaryView(appModel: appModel)
             case .settings:
                 SettingsView(appModel: appModel)
             }
         }
-        .frame(minWidth: 620, minHeight: 500)
+        .frame(minWidth: 680, minHeight: 500)
         .background(Color(nsColor: .windowBackgroundColor))
     }
 
@@ -64,7 +68,7 @@ public struct MainWindowView: View {
                 }
             }
             .pickerStyle(.segmented)
-            .frame(width: 200)
+            .frame(width: 290)
             .accessibilityIdentifier("main-window-tab-picker")
 
             Button {

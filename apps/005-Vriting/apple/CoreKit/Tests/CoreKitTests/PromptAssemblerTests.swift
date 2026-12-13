@@ -51,4 +51,80 @@ struct PromptAssemblerTests {
         #expect(PromptAssembler.isNoSpeechOutput("   ") == true)
         #expect(PromptAssembler.isNoSpeechOutput("- 正常輸出") == false)
     }
+
+    @Test("Dictate mode explicitly preserves original spoken language and mixed-language phrasing without translating")
+    func dictateModePreservesMixedLanguageWithoutTranslating() {
+        let preset = PromptPreset(
+            name: "Clean Notes",
+            instructions: "Clean up filler words and format concisely."
+        )
+        let assembled = PromptAssembler.assemble(
+            mode: .dictate,
+            preset: preset,
+            translationTargetLanguage: .english
+        )
+
+        #expect(assembled.systemInstruction.contains(preset.instructions))
+        #expect(assembled.systemInstruction.lowercased().contains("do not translate"))
+        #expect(assembled.systemInstruction.lowercased().contains("mixed-language"))
+        #expect(assembled.systemInstruction.contains("Traditional Chinese"))
+        #expect(assembled.userPrompt.lowercased().contains("do not translate"))
+        #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
+    }
+
+    @Test("injects Dictionary entries with optional notes across Dictate, Translate, and Ask AI and omits section when empty")
+    func injectsDictionaryEntriesAcrossAllSessionModes() {
+        let entries = [
+            DictionaryEntry(term: "Antigravity", note: "保留英文不翻譯", source: .manual),
+            DictionaryEntry(term: "SwiftData", note: nil, source: .manual),
+            DictionaryEntry(term: "Gemini Interactions API", note: "Google 新版生成式 API", source: .auto)
+        ]
+
+        for mode in SessionMode.allCases {
+            let withDictionary = PromptAssembler.assemble(
+                mode: mode,
+                preset: .builtInDefault,
+                translationTargetLanguage: .english,
+                dictionaryEntries: entries
+            )
+            #expect(withDictionary.systemInstruction.contains("Antigravity"))
+            #expect(withDictionary.systemInstruction.contains("保留英文不翻譯"))
+            #expect(withDictionary.systemInstruction.contains("SwiftData"))
+            #expect(withDictionary.systemInstruction.contains("Gemini Interactions API"))
+            #expect(withDictionary.systemInstruction.contains("Google 新版生成式 API"))
+
+            let withoutDictionary = PromptAssembler.assemble(
+                mode: mode,
+                preset: .builtInDefault,
+                translationTargetLanguage: .english,
+                dictionaryEntries: []
+            )
+            #expect(!withoutDictionary.systemInstruction.contains("Custom Dictionary"))
+            #expect(!withoutDictionary.systemInstruction.contains("Antigravity"))
+        }
+    }
+
+    @Test("Translate mode assembles strict translation-only prompt for selected TranslationTargetLanguage without leaking Dictate preset")
+    func translateModeAssemblesStrictTranslationOnlyPromptForTargetLanguage() {
+        let dictatePreset = PromptPreset(
+            name: "Coding Prompt",
+            instructions: "UNIQUE_DICTATE_PRESET_MARKER: Format as GitHub issue with Acceptance Criteria."
+        )
+        let assembled = PromptAssembler.assemble(
+            mode: .translate,
+            preset: dictatePreset,
+            translationTargetLanguage: .japanese
+        )
+
+        #expect(assembled.systemInstruction.contains("Translate mode"))
+        #expect(assembled.systemInstruction.contains(TranslationTargetLanguage.japanese.promptDirective))
+        #expect(assembled.systemInstruction.contains(PromptAssembler.noSpeechSentinel))
+        #expect(!assembled.systemInstruction.contains("UNIQUE_DICTATE_PRESET_MARKER"))
+        #expect(!assembled.systemInstruction.lowercased().contains("do not translate"))
+
+        #expect(assembled.userPrompt.contains("Japanese"))
+        #expect(assembled.userPrompt.contains(TranslationTargetLanguage.japanese.promptDirective))
+        #expect(assembled.userPrompt.lowercased().contains("do not add preambles"))
+        #expect(assembled.userPrompt.contains(PromptAssembler.noSpeechSentinel))
+    }
 }

@@ -16,15 +16,31 @@ public struct MenuBarStatusPresentation: Equatable, Sendable {
             self.primaryActionTitle = "Start Dictation Session"
             self.canCancel = false
             self.isHighlighted = false
-        case let .recording(_, activePrompt):
+        case let .recording(_, activePrompt, mode):
             self.symbolName = "record.circle.fill"
-            self.statusTitle = "Recording — \(activePrompt.name)"
-            self.primaryActionTitle = "Stop & Structure"
+            switch mode {
+            case .dictate:
+                self.statusTitle = "Recording — \(activePrompt.name)"
+                self.primaryActionTitle = "Stop & Structure"
+            case .translate:
+                self.statusTitle = "Recording — Translate"
+                self.primaryActionTitle = "Stop & Translate"
+            case .askAI:
+                self.statusTitle = "Recording — Ask AI"
+                self.primaryActionTitle = "Stop & Ask AI"
+            }
             self.canCancel = true
             self.isHighlighted = true
-        case let .processing(activePrompt):
+        case let .processing(activePrompt, mode):
             self.symbolName = "sparkles"
-            self.statusTitle = "AI Processing — \(activePrompt.name)"
+            switch mode {
+            case .dictate:
+                self.statusTitle = "AI Processing — \(activePrompt.name)"
+            case .translate:
+                self.statusTitle = "AI Processing — Translate"
+            case .askAI:
+                self.statusTitle = "AI Processing — Ask AI"
+            }
             self.primaryActionTitle = "Processing…"
             self.canCancel = false
             self.isHighlighted = true

@@ -11,6 +11,7 @@ public final class DictationSessionCoordinator {
     public var onStateChange: ((DictationSessionState) -> Void)?
     public var onHistoryDidChange: (() -> Void)?
     public var onPreferencesDidChange: ((UserPreferences) -> Void)?
+    public var onAskAIResult: ((AskAIResult) -> Void)?
 
     private let audioCapture: AudioCapturing
     private let generator: StructuredOutputGenerating
@@ -39,15 +40,21 @@ public final class DictationSessionCoordinator {
         self.currentActivePrompt = try Self.resolveActivePrompt(repository: repository)
     }
 
-    public func toggleDictationSession() async {
+    public func toggleDictationSession(mode: SessionMode = .dictate) async {
         switch state {
         case .idle, .completed, .noSpeechDetected, .failed:
-            await startRecording()
+            await startRecording(mode: mode)
         case .recording:
             await stopAndProcess()
         case .processing:
             // Ignore toggle while an AI request is already in flight
             break
+        }
+    }
+
+    public func stopActiveSession() async {
+        if case .recording = state {
+            await stopAndProcess()
         }
     }
 
@@ -79,16 +86,23 @@ public final class DictationSessionCoordinator {
         currentActivePrompt = selected
         onPreferencesDidChange?(prefs)
 
-        if case let .recording(level, _) = state {
-            state = .recording(audioLevel: level, activePrompt: selected)
+        if case let .recording(level, _, mode) = state {
+            state = .recording(audioLevel: level, activePrompt: selected, mode: mode)
         }
+    }
+
+    public func selectTranslationTargetLanguage(_ language: TranslationTargetLanguage) throws {
+        var prefs = try repository.loadPreferences()
+        prefs.translationTargetLanguage = language
+        try repository.savePreferences(prefs)
+        onPreferencesDidChange?(prefs)
     }
 
     public func refreshActivePromptFromStorage() {
         if let resolved = try? Self.resolveActivePrompt(repository: repository) {
             currentActivePrompt = resolved
-            if case let .recording(level, _) = state {
-                state = .recording(audioLevel: level, activePrompt: resolved)
+            if case let .recording(level, _, mode) = state {
+                state = .recording(audioLevel: level, activePrompt: resolved, mode: mode)
             }
         }
     }
@@ -111,7 +125,7 @@ public final class DictationSessionCoordinator {
             ?? .builtInDefault
 
         if deliverViaTargetInsertion {
-            state = .processing(activePrompt: prompt)
+            state = .processing(activePrompt: prompt, mode: entry.sessionMode)
         }
 
         let audio: CapturedAudio
@@ -127,12 +141,57 @@ public final class DictationSessionCoordinator {
             return
         }
 
+        let dictionaryEntries = (try? repository.fetchDictionaryEntries()) ?? []
+        let resolvedTranslationLanguage: TranslationTargetLanguage =
+            entry.translationTargetLanguage ?? prefs.translationTargetLanguage
+
         do {
+            if entry.sessionMode == .askAI {
+                let result = try await generator.generateAskAI(
+                    audio: audio,
+                    modelID: prefs.modelID,
+                    dictionaryEntries: dictionaryEntries
+                )
+
+                if PromptAssembler.isNoSpeechOutput(result.answer) {
+                    let message = "No speech detected in saved audio."
+                    _ = try? repository.updateFailedHistoryEntryError(id: id, errorMessage: message)
+                    onHistoryDidChange?()
+                    if deliverViaTargetInsertion {
+                        state = .failed(historyEntryID: id, errorMessage: message)
+                    }
+                    return
+                }
+
+                _ = try repository.promoteFailedHistoryEntry(
+                    id: id,
+                    structuredOutput: result.answer,
+                    deliveryMode: nil,
+                    promptPresetID: nil,
+                    promptPresetName: SessionMode.askAI.displayName,
+                    targetLanguage: prefs.targetLanguage,
+                    modelID: prefs.modelID,
+                    askAIQuestion: result.question
+                )
+                onHistoryDidChange?()
+                onAskAIResult?(result)
+
+                if deliverViaTargetInsertion {
+                    state = .idle
+                } else if case let .failed(shownID, _) = state, shownID == id {
+                    state = .idle
+                }
+                return
+            }
+
             let output = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: prompt,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                mode: entry.sessionMode,
+                translationTargetLanguage: resolvedTranslationLanguage,
+                dictionaryEntries: dictionaryEntries
             )
 
             if PromptAssembler.isNoSpeechOutput(output) {
@@ -159,10 +218,11 @@ public final class DictationSessionCoordinator {
                 id: id,
                 structuredOutput: output,
                 deliveryMode: deliveryMode,
-                promptPresetID: prompt.id,
-                promptPresetName: prompt.name,
+                promptPresetID: entry.sessionMode == .dictate ? prompt.id : nil,
+                promptPresetName: entry.sessionMode == .dictate ? prompt.name : entry.sessionMode.displayName,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                askAIQuestion: nil
             )
             onHistoryDidChange?()
 
@@ -184,7 +244,7 @@ public final class DictationSessionCoordinator {
 
     // MARK: - Private Flow
 
-    private func startRecording() async {
+    private func startRecording(mode: SessionMode) async {
         autoDismissTask?.cancel()
         autoDismissTask = nil
 
@@ -195,12 +255,12 @@ public final class DictationSessionCoordinator {
             try audioCapture.startCapture { [weak self] level in
                 Task { @MainActor [weak self] in
                     guard let self else { return }
-                    if case let .recording(_, activePrompt) = self.state {
-                        self.state = .recording(audioLevel: level, activePrompt: activePrompt)
+                    if case let .recording(_, activePrompt, activeMode) = self.state {
+                        self.state = .recording(audioLevel: level, activePrompt: activePrompt, mode: activeMode)
                     }
                 }
             }
-            state = .recording(audioLevel: 0, activePrompt: prompt)
+            state = .recording(audioLevel: 0, activePrompt: prompt, mode: mode)
         } catch {
             state = .failed(historyEntryID: nil, errorMessage: error.localizedDescription)
         }
@@ -208,16 +268,19 @@ public final class DictationSessionCoordinator {
 
     private func stopAndProcess() async {
         let activePrompt: PromptPreset
-        if case let .recording(_, prompt) = state {
+        let activeMode: SessionMode
+        if case let .recording(_, prompt, mode) = state {
             activePrompt = prompt
+            activeMode = mode
         } else {
             activePrompt = currentActivePrompt
+            activeMode = .dictate
         }
 
         let prefs = (try? repository.loadPreferences()) ?? UserPreferences()
 
         // Transition immediately before awaiting stopCapture to prevent double-tap re-entrancy.
-        state = .processing(activePrompt: activePrompt)
+        state = .processing(activePrompt: activePrompt, mode: activeMode)
 
         let audio: CapturedAudio
         do {
@@ -231,12 +294,49 @@ public final class DictationSessionCoordinator {
             return
         }
 
+        let dictionaryEntries = (try? repository.fetchDictionaryEntries()) ?? []
+
         do {
+            if activeMode == .askAI {
+                let result = try await generator.generateAskAI(
+                    audio: audio,
+                    modelID: prefs.modelID,
+                    dictionaryEntries: dictionaryEntries
+                )
+
+                if PromptAssembler.isNoSpeechOutput(result.answer) {
+                    state = .noSpeechDetected
+                    await completeAutoDismiss()
+                    return
+                }
+
+                let entry = HistoryEntry.completed(
+                    promptPresetID: nil,
+                    promptPresetName: SessionMode.askAI.displayName,
+                    targetLanguage: prefs.targetLanguage,
+                    modelID: prefs.modelID,
+                    structuredOutput: result.answer,
+                    deliveryMode: nil,
+                    sessionMode: .askAI,
+                    translationTargetLanguage: nil,
+                    askAIQuestion: result.question
+                )
+                try? repository.saveHistoryEntry(entry)
+                onHistoryDidChange?()
+                onAskAIResult?(result)
+
+                state = .idle
+                return
+            }
+
             let structuredOutput = try await generator.generateStructuredOutput(
                 audio: audio,
                 preset: activePrompt,
                 targetLanguage: prefs.targetLanguage,
-                modelID: prefs.modelID
+                modelID: prefs.modelID,
+                mode: activeMode,
+                translationTargetLanguage: prefs.translationTargetLanguage,
+                dictionaryEntries: dictionaryEntries
             )
 
             if PromptAssembler.isNoSpeechOutput(structuredOutput) {
@@ -251,12 +351,14 @@ public final class DictationSessionCoordinator {
             )
 
             let entry = HistoryEntry.completed(
-                promptPresetID: activePrompt.id,
-                promptPresetName: activePrompt.name,
+                promptPresetID: activeMode == .dictate ? activePrompt.id : nil,
+                promptPresetName: activeMode == .dictate ? activePrompt.name : activeMode.displayName,
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID,
                 structuredOutput: structuredOutput,
-                deliveryMode: deliveryMode
+                deliveryMode: deliveryMode,
+                sessionMode: activeMode,
+                translationTargetLanguage: activeMode == .translate ? prefs.translationTargetLanguage : nil
             )
             try? repository.saveHistoryEntry(entry)
             onHistoryDidChange?()
@@ -276,13 +378,15 @@ public final class DictationSessionCoordinator {
 
             let failedEntry = HistoryEntry.failed(
                 id: entryID,
-                promptPresetID: activePrompt.id,
-                promptPresetName: activePrompt.name,
+                promptPresetID: activeMode == .dictate ? activePrompt.id : nil,
+                promptPresetName: activeMode == .dictate ? activePrompt.name : activeMode.displayName,
                 targetLanguage: prefs.targetLanguage,
                 modelID: prefs.modelID,
                 audioFilePath: fileURL.path,
                 audioMimeType: audio.mimeType,
-                errorMessage: errorMessage
+                errorMessage: errorMessage,
+                sessionMode: activeMode,
+                translationTargetLanguage: activeMode == .translate ? prefs.translationTargetLanguage : nil
             )
             try? repository.saveHistoryEntry(failedEntry)
             onHistoryDidChange?()

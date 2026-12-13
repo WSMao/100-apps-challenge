@@ -48,6 +48,91 @@ public protocol StructuredOutputGenerating: Sendable {
         audio: CapturedAudio,
         preset: PromptPreset,
         targetLanguage: TargetLanguage,
-        modelID: String
+        modelID: String,
+        sessionMode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage?
     ) async throws -> String
+
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String,
+        mode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> String
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> AskAIResult
+}
+
+public extension StructuredOutputGenerating {
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String,
+        mode: SessionMode,
+        translationTargetLanguage: TranslationTargetLanguage,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> String {
+        try await generateStructuredOutput(
+            audio: audio,
+            preset: preset,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            sessionMode: mode,
+            translationTargetLanguage: mode == .translate ? translationTargetLanguage : nil
+        )
+    }
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String
+    ) async throws -> AskAIResult {
+        try await generateAskAI(
+            audio: audio,
+            modelID: modelID,
+            dictionaryEntries: []
+        )
+    }
+
+    func generateAskAI(
+        audio: CapturedAudio,
+        modelID: String,
+        dictionaryEntries: [DictionaryEntry]
+    ) async throws -> AskAIResult {
+        let raw = try await generateStructuredOutput(
+            audio: audio,
+            preset: .builtInDefault,
+            targetLanguage: .auto,
+            modelID: modelID,
+            mode: .askAI,
+            translationTargetLanguage: .traditionalChinese,
+            dictionaryEntries: dictionaryEntries
+        )
+        return AskAIResponseParser.parse(raw)
+    }
+}
+
+public extension StructuredOutputGenerating {
+    func generateStructuredOutput(
+        audio: CapturedAudio,
+        preset: PromptPreset,
+        targetLanguage: TargetLanguage,
+        modelID: String
+    ) async throws -> String {
+        try await generateStructuredOutput(
+            audio: audio,
+            preset: preset,
+            targetLanguage: targetLanguage,
+            modelID: modelID,
+            sessionMode: .dictate,
+            translationTargetLanguage: nil
+        )
+    }
 }
