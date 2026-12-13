@@ -90,7 +90,7 @@ public struct SettingsView: View {
             ModeSettingsCard(
                 iconName: "globe",
                 title: "Translate Mode",
-                accentColor: Color(red: 129 / 255, green: 140 / 255, blue: 248 / 255),
+                accentColor: Color(red: 236 / 255, green: 72 / 255, blue: 153 / 255),
                 accessibilityID: "settings-mode-card-translate"
             ) {
                 ShortcutRecorderView(appModel: appModel, mode: .translate)

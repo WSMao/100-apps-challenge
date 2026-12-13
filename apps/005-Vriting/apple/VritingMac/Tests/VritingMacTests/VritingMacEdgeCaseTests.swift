@@ -292,7 +292,7 @@ struct VritingMacEdgeCaseTests {
             translationTargetLanguage: .english
         )
         let translatePresentation = HistoryEntryPresentation(entry: translateEntry)
-        #expect(translatePresentation.accentTone == .translateIndigo)
+        #expect(translatePresentation.accentTone == .translatePink)
         #expect(translatePresentation.metadataPrefix == "Translate • English")
         #expect(translatePresentation.usesTwoBlockQALayout == false)
 

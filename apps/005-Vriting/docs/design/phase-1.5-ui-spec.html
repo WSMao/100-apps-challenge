@@ -13,7 +13,7 @@
       --text: #f3f4f6;
       --muted: #9ca3af;
       --primary: #3b82f6;
-      --indigo: #818cf8;
+      --pink: #ec4899;
       --emerald: #34d399;
       --amber: #f59e0b;
       --radius: 14px;
@@ -395,7 +395,7 @@
       <div class="section-body" id="histList"></div>
       <div class="spec-notes">
         <strong>實作規格：</strong>
-        左側 <code>3.5pt</code> 語意色條：<code>Dictate</code> = 藍、<code>Translate</code> = 紫靛、<code>Ask AI</code> = 翡翠綠、失敗紀錄 = 琥珀橘。
+        左側 <code>3.5pt</code> 語意色條：<code>Dictate</code> = 藍（<code>#3b82f6</code>）、<code>Translate</code> = 珊瑚玫瑰粉（<code>#ec4899</code>）、<code>Ask AI</code> = 翡翠綠（<code>#34d399</code>）、失敗紀錄 = 琥珀橘（<code>#f59e0b</code>）。
         <code>Ask AI</code> 紀錄以獨立底色區塊顯示 <code>Q:</code> 提問與 <code>A:</code> 回答；Hover 顯示 Copy / Edit / Delete（失敗紀錄顯示 Play / Retry / Delete）。
       </div>
     </section>
@@ -418,7 +418,7 @@
         </div>
         <div class="mode-card">
           <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-            <strong style="color:#818cf8;">🌐 Translate Mode</strong>
+            <strong style="color:#ec4899;">🌐 Translate Mode</strong>
             <span class="kbd">Fn + Shift</span>
           </div>
           <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; padding-top:10px; border-top:1px solid var(--border);">
@@ -577,7 +577,7 @@
 
     function renderHist() {
       const rows = histData.filter(h => histFilter === 'all' || h.mode === histFilter);
-      const colorFor = h => h.failed ? '#f59e0b' : h.mode === 'dictate' ? '#3b82f6' : h.mode === 'translate' ? '#818cf8' : '#34d399';
+      const colorFor = h => h.failed ? '#f59e0b' : h.mode === 'dictate' ? '#3b82f6' : h.mode === 'translate' ? '#ec4899' : '#34d399';
       document.getElementById('histList').innerHTML = rows.map(h => `
         <div class="hist-card">
           <div class="hist-bar" style="background:${colorFor(h)};"></div>

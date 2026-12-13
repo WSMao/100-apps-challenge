@@ -3,7 +3,7 @@ import SwiftUI
 
 public enum HistoryEntryAccentTone: Equatable, Sendable {
     case dictateBlue
-    case translateIndigo
+    case translatePink
     case askAIEmerald
     case failedAmber
 
@@ -11,8 +11,8 @@ public enum HistoryEntryAccentTone: Equatable, Sendable {
         switch self {
         case .dictateBlue:
             return Color(red: 59 / 255, green: 130 / 255, blue: 246 / 255)
-        case .translateIndigo:
-            return Color(red: 129 / 255, green: 140 / 255, blue: 248 / 255)
+        case .translatePink:
+            return Color(red: 236 / 255, green: 72 / 255, blue: 153 / 255)
         case .askAIEmerald:
             return Color(red: 52 / 255, green: 211 / 255, blue: 153 / 255)
         case .failedAmber:
@@ -38,7 +38,7 @@ public struct HistoryEntryPresentation: Equatable, Sendable {
             case .dictate:
                 self.accentTone = .dictateBlue
             case .translate:
-                self.accentTone = .translateIndigo
+                self.accentTone = .translatePink
             case .askAI:
                 self.accentTone = .askAIEmerald
             }
