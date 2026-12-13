@@ -156,5 +156,22 @@ struct AnswerPanelTests {
         #expect(controller.isVisible == false)
         controller.dismiss()
         #expect(controller.isVisible == false)
+
+        // Global Esc dismisses Answer Panel when visible over another app,
+        // but does NOT dismiss while a new Dictation Session is actively recording.
+        appModel.onShowAnswerPanel = { controller.show(result: $0) }
+        appModel.onDismissAnswerPanel = { controller.dismiss() }
+        await appModel.toggleDictationSession(mode: .askAI)
+        await appModel.stopActiveSession()
+        #expect(controller.isVisible == true)
+
+        await appModel.toggleDictationSession(mode: .dictate)
+        controller.handleGlobalEscapeKey()
+        #expect(controller.isVisible == true)
+
+        await appModel.cancelDictationSession()
+        controller.handleGlobalEscapeKey()
+        #expect(controller.isVisible == false)
+        #expect(appModel.activeAnswerPanelResult == nil)
     }
 }
