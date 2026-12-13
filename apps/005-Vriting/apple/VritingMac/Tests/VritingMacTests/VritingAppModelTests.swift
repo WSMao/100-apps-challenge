@@ -548,6 +548,205 @@ struct VritingAppModelTests {
         #expect(retried?.translationTargetLanguage == .french)
         #expect(retried?.structuredOutput == "Salut")
     }
+
+    @Test("app model filters HistoryEntry list by All, Dictate, Translate, and Ask AI including legacy Phase 1 entries")
+    func filtersHistoryEntriesBySessionMode() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-hist-filter-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+
+        // Legacy Phase 1 entry (uses default sessionMode = .dictate)
+        let legacyDictate = HistoryEntry.completed(
+            createdAt: Date(timeIntervalSince1970: 1_700_000_001),
+            promptPresetID: PromptPreset.builtInDefaultID,
+            promptPresetName: PromptPreset.builtInDefault.name,
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            structuredOutput: "Legacy Phase 1 dictation entry.",
+            deliveryMode: .pasted
+        )
+        let translateEntry = HistoryEntry.completed(
+            createdAt: Date(timeIntervalSince1970: 1_700_000_002),
+            promptPresetID: nil,
+            promptPresetName: SessionMode.translate.displayName,
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            structuredOutput: "Translated English output.",
+            deliveryMode: .pasted,
+            sessionMode: .translate,
+            translationTargetLanguage: .english
+        )
+        let askAIEntry = HistoryEntry.completed(
+            createdAt: Date(timeIntervalSince1970: 1_700_000_003),
+            promptPresetID: nil,
+            promptPresetName: SessionMode.askAI.displayName,
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            structuredOutput: "S&P 500 rose 0.28%.",
+            deliveryMode: nil,
+            sessionMode: .askAI,
+            askAIQuestion: "How is the US stock market today?"
+        )
+        let failedTranslate = HistoryEntry.failed(
+            createdAt: Date(timeIntervalSince1970: 1_700_000_004),
+            promptPresetID: nil,
+            promptPresetName: SessionMode.translate.displayName,
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            audioFilePath: tempDir.appendingPathComponent("failed.wav").path,
+            audioMimeType: "audio/wav",
+            errorMessage: "Timed out",
+            sessionMode: .translate,
+            translationTargetLanguage: .japanese
+        )
+
+        try repo.saveHistoryEntry(legacyDictate)
+        try repo.saveHistoryEntry(translateEntry)
+        try repo.saveHistoryEntry(askAIEntry)
+        try repo.saveHistoryEntry(failedTranslate)
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: MockAudioCapture(),
+            generator: MockGenerator(),
+            targetInserter: MockTargetInserter(),
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: MockClipboard(),
+            audioPlayer: MockAudioPlayer(),
+            isAPIKeyConfigured: true
+        )
+
+        #expect(HistoryModeFilter.allCases == [.all, .dictate, .translate, .askAI])
+        #expect(HistoryModeFilter.allCases.map(\.displayLabel) == ["All", "Dictate", "Translate", "Ask AI"])
+        #expect(appModel.historyModeFilter == .all)
+        #expect(appModel.filteredHistoryEntries.count == 4)
+
+        appModel.historyModeFilter = .dictate
+        #expect(appModel.filteredHistoryEntries.map(\.id) == [legacyDictate.id])
+
+        appModel.historyModeFilter = .translate
+        #expect(appModel.filteredHistoryEntries.map(\.id) == [failedTranslate.id, translateEntry.id])
+
+        appModel.historyModeFilter = .askAI
+        #expect(appModel.filteredHistoryEntries.map(\.id) == [askAIEntry.id])
+
+        appModel.historyModeFilter = .all
+        #expect(appModel.filteredHistoryEntries.count == 4)
+
+        // Legacy Phase 1 entry supports full Copy / Edit / Delete under Dictate filter
+        appModel.historyModeFilter = .dictate
+        let visibleLegacy = try #require(appModel.filteredHistoryEntries.first)
+        #expect(HistoryEntryPresentation(entry: visibleLegacy).accentTone == .dictateBlue)
+
+        appModel.copyHistoryEntry(visibleLegacy)
+        #expect(appModel.copiedEntryID == visibleLegacy.id)
+
+        appModel.updateHistoryEntryOutput(id: visibleLegacy.id, newOutput: "Edited legacy entry.")
+        #expect(appModel.filteredHistoryEntries.first?.structuredOutput == "Edited legacy entry.")
+
+        appModel.deleteHistoryEntry(id: visibleLegacy.id)
+        #expect(appModel.filteredHistoryEntries.isEmpty)
+    }
+
+    @Test("retrying failed entries from History restores original Session Mode behavior across Dictate, Translate, and Ask AI")
+    func retriesFailedEntriesAcrossAllThreeModesFromHistory() async throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-mac-hist-retry-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let capture = MockAudioCapture()
+        let generator = MockGenerator()
+        let inserter = MockTargetInserter()
+        let clipboard = MockClipboard()
+        let player = MockAudioPlayer()
+
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: capture,
+            generator: generator,
+            targetInserter: inserter,
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: clipboard,
+            audioPlayer: player,
+            isAPIKeyConfigured: true
+        )
+
+        var shownAnswers: [AskAIResult] = []
+        appModel.onShowAnswerPanel = { shownAnswers.append($0) }
+
+        // 1. Create failed Dictate entry
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Dictate offline")))
+        await appModel.toggleDictationSession(mode: .dictate)
+        await appModel.stopActiveSession()
+
+        // 2. Create failed Translate entry targeting Japanese
+        appModel.updateTranslationTargetLanguage(.japanese)
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Translate offline")))
+        await appModel.toggleDictationSession(mode: .translate)
+        await appModel.stopActiveSession()
+
+        // 3. Create failed Ask AI entry
+        generator.enqueue(.failure(GeminiClientError.networkFailure("Ask AI offline")))
+        await appModel.toggleDictationSession(mode: .askAI)
+        await appModel.stopActiveSession()
+
+        #expect(appModel.historyEntries.count == 3)
+        let failedDictate = try #require(appModel.historyEntries.first(where: { $0.sessionMode == .dictate }))
+        let failedTranslate = try #require(appModel.historyEntries.first(where: { $0.sessionMode == .translate }))
+        let failedAskAI = try #require(appModel.historyEntries.first(where: { $0.sessionMode == .askAI }))
+
+        // Change Translate preference to Korean before retrying to prove original Japanese is preserved
+        appModel.updateTranslationTargetLanguage(.korean)
+
+        // Retry Dictate from History
+        generator.enqueue(.success("Retried dictate output"))
+        await appModel.retryHistoryEntry(failedDictate.id)
+        appModel.historyModeFilter = .dictate
+        #expect(appModel.filteredHistoryEntries.count == 1)
+        #expect(appModel.filteredHistoryEntries.first?.isFailed == false)
+        #expect(appModel.filteredHistoryEntries.first?.structuredOutput == "Retried dictate output")
+        #expect(generator.requests.last == .init(sessionMode: .dictate, translationTargetLanguage: nil))
+
+        // Retry Translate from History -> preserves original Japanese
+        generator.enqueue(.success("こんにちは世界"))
+        await appModel.retryHistoryEntry(failedTranslate.id)
+        appModel.historyModeFilter = .translate
+        #expect(appModel.filteredHistoryEntries.count == 1)
+        #expect(appModel.filteredHistoryEntries.first?.isFailed == false)
+        #expect(appModel.filteredHistoryEntries.first?.translationTargetLanguage == .japanese)
+        #expect(appModel.filteredHistoryEntries.first?.structuredOutput == "こんにちは世界")
+        #expect(generator.requests.last == .init(sessionMode: .translate, translationTargetLanguage: .japanese))
+
+        // Retry Ask AI from History -> opens Answer Panel without touching clipboard
+        generator.enqueue(.success("[[QUESTION]]\nSwift 6 亮點？\n[[ANSWER]]\n嚴格並行安全。"))
+        await appModel.retryHistoryEntry(failedAskAI.id)
+        appModel.historyModeFilter = .askAI
+        #expect(appModel.filteredHistoryEntries.count == 1)
+        #expect(appModel.filteredHistoryEntries.first?.isFailed == false)
+        #expect(appModel.filteredHistoryEntries.first?.askAIQuestion == "Swift 6 亮點？")
+        #expect(appModel.filteredHistoryEntries.first?.structuredOutput == "嚴格並行安全。")
+        #expect(shownAnswers.count == 1)
+        #expect(appModel.activeAnswerPanelResult?.question == "Swift 6 亮點？")
+        #expect(clipboard.changeCount == 0)
+
+        // Copy on Ask AI entry copies clean answer text
+        let completedAskAI = try #require(appModel.filteredHistoryEntries.first)
+        appModel.copyHistoryEntry(completedAskAI)
+        #expect(clipboard.lastWritten == "嚴格並行安全。")
+    }
 }
 
 @Suite("Slice 6 — PillOverlayPanel Non-Activating Focus Safety & Positioning")

@@ -263,4 +263,164 @@ struct VritingMacEdgeCaseTests {
         #expect(editorHost.fittingSize.width >= 400)
         #expect(editorHost.fittingSize.height > 150)
     }
+
+    @Test("HistoryEntryPresentation maps Section 4B semantic accent tones, 3.5pt bar, metadata headers, and Ask AI Q/A layout")
+    func historyEntryPresentationMatchesSection4BSpec() {
+        #expect(HistoryEntryRowView.accentBarWidth == 3.5)
+
+        let legacyDictate = HistoryEntry.completed(
+            promptPresetID: PromptPreset.builtInDefaultID,
+            promptPresetName: "Clean Structured Text",
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            structuredOutput: "Legacy Phase 1 text",
+            deliveryMode: .pasted
+        )
+        let dictatePresentation = HistoryEntryPresentation(entry: legacyDictate)
+        #expect(dictatePresentation.accentTone == .dictateBlue)
+        #expect(dictatePresentation.metadataPrefix == "Dictate • Clean Structured Text")
+        #expect(dictatePresentation.usesTwoBlockQALayout == false)
+
+        let translateEntry = HistoryEntry.completed(
+            promptPresetID: nil,
+            promptPresetName: "Translate",
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            structuredOutput: "Translated output",
+            deliveryMode: .pasted,
+            sessionMode: .translate,
+            translationTargetLanguage: .english
+        )
+        let translatePresentation = HistoryEntryPresentation(entry: translateEntry)
+        #expect(translatePresentation.accentTone == .translateIndigo)
+        #expect(translatePresentation.metadataPrefix == "Translate • English")
+        #expect(translatePresentation.usesTwoBlockQALayout == false)
+
+        let askAIEntry = HistoryEntry.completed(
+            promptPresetID: nil,
+            promptPresetName: "Ask AI",
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            structuredOutput: "S&P 500 rose 0.28%.",
+            deliveryMode: nil,
+            sessionMode: .askAI,
+            askAIQuestion: "今天的美股狀況如何？"
+        )
+        let askAIPresentation = HistoryEntryPresentation(entry: askAIEntry)
+        #expect(askAIPresentation.accentTone == .askAIEmerald)
+        #expect(askAIPresentation.metadataPrefix == "Ask AI • Web Search")
+        #expect(askAIPresentation.usesTwoBlockQALayout == true)
+        #expect(askAIPresentation.askAIQuestionText == "今天的美股狀況如何？")
+        #expect(askAIPresentation.copyHelpText == "Copy Answer")
+
+        let failedTranslate = HistoryEntry.failed(
+            promptPresetID: nil,
+            promptPresetName: "Translate",
+            targetLanguage: .auto,
+            modelID: UserPreferences.defaultModelID,
+            audioFilePath: "/tmp/failed.wav",
+            audioMimeType: "audio/wav",
+            errorMessage: "Timed out",
+            sessionMode: .translate,
+            translationTargetLanguage: .japanese
+        )
+        let failedPresentation = HistoryEntryPresentation(entry: failedTranslate)
+        #expect(failedPresentation.accentTone == .failedAmber)
+        #expect(failedPresentation.metadataPrefix == "Translate • Japanese")
+        #expect(failedPresentation.usesTwoBlockQALayout == false)
+    }
+
+    @Test("hosted HistoryListView and HistoryEntryRowView render cleanly across all modes, failed state, and mode filters")
+    func hostedHistoryViewsRenderCleanlyAcrossModesAndFilters() throws {
+        let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("vriting-hist-ui-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let audioStore = try AudioFileStore(baseDirectory: tempDir)
+        let repo = try SwiftDataStorageRepository.inMemory(audioFileStore: audioStore)
+        let coordinator = try DictationSessionCoordinator(
+            audioCapture: EdgeStubCapture(),
+            generator: EdgeStubGenerator(),
+            targetInserter: EdgeStubInserter(),
+            repository: repo,
+            audioFileStore: audioStore,
+            autoDismissNanoseconds: 0
+        )
+        let appModel = try VritingAppModel(
+            coordinator: coordinator,
+            repository: repo,
+            clipboard: EdgeStubClipboard(),
+            audioPlayer: EdgeStubPlayer(),
+            isAPIKeyConfigured: true
+        )
+
+        let listHost = NSHostingView(rootView: HistoryListView(appModel: appModel))
+        // Empty state across every filter
+        for filter in HistoryModeFilter.allCases {
+            appModel.historyModeFilter = filter
+            listHost.layoutSubtreeIfNeeded()
+            #expect(listHost.fittingSize.width > 300)
+            #expect(listHost.fittingSize.height > 120)
+        }
+
+        // Populate with Dictate (Phase 1 default), Translate, Ask AI, and Failed entries
+        let entries: [HistoryEntry] = [
+            HistoryEntry.completed(
+                promptPresetID: PromptPreset.builtInDefaultID,
+                promptPresetName: PromptPreset.builtInDefault.name,
+                targetLanguage: .auto,
+                modelID: UserPreferences.defaultModelID,
+                structuredOutput: "Legacy Phase 1 dictation entry.",
+                deliveryMode: .pasted
+            ),
+            HistoryEntry.completed(
+                promptPresetID: nil,
+                promptPresetName: SessionMode.translate.displayName,
+                targetLanguage: .auto,
+                modelID: UserPreferences.defaultModelID,
+                structuredOutput: "Let's extend GlobalShortcutMatcher.",
+                deliveryMode: .pasted,
+                sessionMode: .translate,
+                translationTargetLanguage: .english
+            ),
+            HistoryEntry.completed(
+                promptPresetID: nil,
+                promptPresetName: SessionMode.askAI.displayName,
+                targetLanguage: .auto,
+                modelID: UserPreferences.defaultModelID,
+                structuredOutput: "美股休市，標普 500 上漲 0.28%。",
+                deliveryMode: nil,
+                sessionMode: .askAI,
+                askAIQuestion: "今天的美股狀況如何？"
+            ),
+            HistoryEntry.failed(
+                promptPresetID: nil,
+                promptPresetName: SessionMode.translate.displayName,
+                targetLanguage: .auto,
+                modelID: UserPreferences.defaultModelID,
+                audioFilePath: tempDir.appendingPathComponent("failed.wav").path,
+                audioMimeType: "audio/wav",
+                errorMessage: "Gemini API request timed out",
+                sessionMode: .translate,
+                translationTargetLanguage: .japanese
+            ),
+        ]
+        for entry in entries {
+            try repo.saveHistoryEntry(entry)
+        }
+        appModel.reloadHistory()
+
+        for filter in HistoryModeFilter.allCases {
+            appModel.historyModeFilter = filter
+            listHost.layoutSubtreeIfNeeded()
+            #expect(listHost.fittingSize.width > 300)
+            #expect(listHost.fittingSize.height > 120)
+        }
+
+        for entry in entries {
+            let rowHost = NSHostingView(rootView: HistoryEntryRowView(entry: entry, appModel: appModel))
+            rowHost.layoutSubtreeIfNeeded()
+            #expect(rowHost.fittingSize.width > 120)
+            #expect(rowHost.fittingSize.height > 40)
+        }
+    }
 }

@@ -2,6 +2,41 @@ import Combine
 import CoreKit
 import Foundation
 
+public enum HistoryModeFilter: String, CaseIterable, Identifiable, Equatable, Sendable {
+    case all
+    case dictate
+    case translate
+    case askAI
+
+    public var id: String { rawValue }
+
+    public var displayLabel: String {
+        switch self {
+        case .all:
+            return "All"
+        case .dictate:
+            return "Dictate"
+        case .translate:
+            return "Translate"
+        case .askAI:
+            return "Ask AI"
+        }
+    }
+
+    public var sessionMode: SessionMode? {
+        switch self {
+        case .all:
+            return nil
+        case .dictate:
+            return .dictate
+        case .translate:
+            return .translate
+        case .askAI:
+            return .askAI
+        }
+    }
+}
+
 public enum DictionarySourceFilter: String, CaseIterable, Identifiable, Equatable, Sendable {
     case all
     case auto
@@ -39,6 +74,7 @@ public final class VritingAppModel: ObservableObject {
     @Published public private(set) var sessionState: DictationSessionState = .idle
     @Published public private(set) var waveformSamples: [Float] = Array(repeating: 0.08, count: waveformBarCount)
     @Published public private(set) var historyEntries: [HistoryEntry] = []
+    @Published public var historyModeFilter: HistoryModeFilter = .all
     @Published public private(set) var promptPresets: [PromptPreset] = []
     @Published public private(set) var dictionaryEntries: [DictionaryEntry] = []
     @Published public var dictionarySearchQuery: String = ""
@@ -125,6 +161,13 @@ public final class VritingAppModel: ObservableObject {
 
     public var menuBarPresentation: MenuBarStatusPresentation {
         MenuBarStatusPresentation(state: sessionState)
+    }
+
+    public var filteredHistoryEntries: [HistoryEntry] {
+        guard let requiredMode = historyModeFilter.sessionMode else {
+            return historyEntries
+        }
+        return historyEntries.filter { $0.sessionMode == requiredMode }
     }
 
     public var filteredDictionaryEntries: [DictionaryEntry] {
