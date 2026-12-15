@@ -9,7 +9,8 @@
  * - lets the edit through when the Diagram is in Reading mode (Reading mode only stops the user's
  *   own clicks; the mode is put back afterwards),
  * - keeps the user's Page and Diagram selection (the store selects what it creates),
- * - writes the Diagram's current content to its Mermaid text, as the panel's "Sync to Mermaid" does.
+ * - follows the Diagram's Mermaid sync toggle like a manual edit: with sync on, the Mermaid text is
+ *   rewritten from the Diagram's content; with sync off, it is left alone.
  */
 import type { DiagramDocument, NeuroEdge, NeuroNode } from '../types/index.ts';
 import type { ProjectState } from '../store/useProjectStore.ts';
@@ -112,7 +113,7 @@ export function editDiagram<T>(store: CanvasToolStore, diagramId: string, edit: 
   } finally {
     if (reading) store.getState().setDiagramMode(path, 'reading');
   }
-  store.getState().syncDiagramCanvasToMermaid(path);
+  if (requireDiagram(store.getState(), diagramId).doc.mermaidSyncEnabled) store.getState().syncDiagramCanvasToMermaid(path);
   store.setState(withoutRemovedIds(selection, requireDiagram(store.getState(), diagramId)));
   return result;
 }

@@ -115,6 +115,21 @@ describe('#261 create_diagram_node', () => {
     expect(parseMermaid(code).nodes.map((n) => n.id)).toEqual(['rnd_1']);
   });
 
+  it('turns Mermaid sync on for a Diagram it creates, so later manual edits stay in sync too', () => {
+    const [{ id: diagramId }] = ok({ name: 'create_diagram', args: {} });
+    expect(doc(diagramId as string).mermaidSyncEnabled).toBe(true);
+  });
+
+  it('follows the Diagram\'s Mermaid sync toggle: with sync off the Mermaid text is left alone, like a manual edit', () => {
+    const [{ id: diagramId }] = ok({ name: 'create_diagram', args: {} });
+    store.getState().setDiagramMermaidSyncEnabled(diagramId as string, false);
+    store.getState().setDiagramMermaidCode(diagramId as string, 'flowchart TB\n  hand["Hand written"]\n');
+
+    ok({ name: 'create_diagram_node', args: { diagramId, text: 'Start' } });
+
+    expect(doc(diagramId as string).mermaidCode).toBe('flowchart TB\n  hand["Hand written"]\n');
+  });
+
   it('rejects a diagramId that is not a Diagram on the current Page', () => {
     const shapeId = store.getState().addNode({ type: 'shape', position: { x: 0, y: 0 }, data: { label: 'x' } });
     expect(errorOf({ name: 'create_diagram_node', args: { diagramId: 'nope' } })).toMatch(/no Diagram with id "nope" on the current Page/);

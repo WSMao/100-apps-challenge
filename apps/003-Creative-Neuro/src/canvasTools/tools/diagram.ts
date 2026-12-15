@@ -5,7 +5,8 @@
  *
  * Inner objects use the Diagram's own coordinates (the same ones `read_canvas` with `diagramId`
  * reports). Every inner edit goes through `editDiagram` (../diagramScope.ts), which applies the
- * Diagram's Lock, keeps the user's selection and leaves the Mermaid text in sync.
+ * Diagram's Lock, keeps the user's selection and follows the Diagram's Mermaid sync toggle
+ * (a Diagram made by create_diagram has it on).
  */
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
 import type { NeuroEdgeData, NeuroNode, NeuroNodeData, ShapeType } from '../../types/index.ts';
@@ -40,7 +41,7 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
   definition: {
     name: 'create_diagram',
     description:
-      'Create an empty Diagram (a flowchart container with its own nodes, Connectors and Mermaid text) on the current Page and return its id. ' +
+      'Create an empty Diagram (a flowchart container with its own nodes, Connectors and Mermaid text, with Mermaid sync on) on the current Page and return its id. ' +
       'Draw inside it with create_diagram_node and create_diagram_connector. ' +
       'Omitted properties get the same defaults as a Diagram created by hand, including the default title in the user\'s interface language.',
     parameters: {
@@ -65,6 +66,8 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
     if (args.width !== undefined) payload.width = args.width;
     if (args.height !== undefined) payload.height = args.height;
     const data: Partial<NeuroNodeData> = { ...payload.data };
+    // Mermaid sync on, so the Mermaid text follows what the AI draws (and later manual edits).
+    if (data.diagram) data.diagram = { ...data.diagram, mermaidSyncEnabled: true };
     if (args.title !== undefined) {
       data.title = args.title;
       data.label = args.title;

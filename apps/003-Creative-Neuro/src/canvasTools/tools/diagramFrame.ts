@@ -4,7 +4,7 @@
  * Path: src/canvasTools/tools/diagramFrame.ts
  *
  * Built on ../diagramScope.ts: every edit goes through `editDiagram` (Diagram Lock, Reading-mode
- * passthrough, selection kept, Mermaid text synced, so a Frame shows up as a `subgraph`). Each
+ * passthrough, selection kept, Mermaid text synced when its sync is on, so a Frame shows up as a `subgraph`). Each
  * tool uses the same store actions as the manual Diagram controls.
  */
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
