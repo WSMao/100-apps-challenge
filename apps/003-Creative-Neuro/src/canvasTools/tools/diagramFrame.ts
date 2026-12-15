@@ -28,7 +28,7 @@ import {
   resizeInnerFrame,
   type DiagramOnPage,
 } from '../diagramScope.ts';
-import { assertFrameAcceptsObject, isLocked } from '../lock.ts';
+import { assertFrameAcceptsObject, findLockReason } from '../lock.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 const DIRECTIONS = ['TB', 'LR', 'BT', 'RL'] as const satisfies readonly DiagramOrientation[];
@@ -350,7 +350,8 @@ export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
     description:
       "Run a Diagram's Auto Layout, the same as the user pressing Auto in the Diagram: its objects and Frames are arranged by their " +
       'Connectors without you computing any coordinates. Given options are saved as the Diagram settings, like changing them in its ' +
-      'Auto Layout menu; omitted options keep the Diagram settings. Locked objects stay where they are; the result lists them in keptInPlace. ' +
+      'Auto Layout menu; omitted options keep the Diagram settings. Locked objects and everything inside a locked Frame stay where they are; ' +
+      'the result lists them in keptInPlace with the reason. ' +
       'Rejected when the Diagram is locked.',
     parameters: {
       type: 'object',
@@ -378,8 +379,11 @@ export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
       if (scope !== undefined) store.getState().setDiagramFloatingLayout(path, scope);
       store.getState().runDiagramAutoLayout(path);
     });
-    const { doc } = requireDiagram(store.getState(), diagramId);
-    const keptInPlace = doc.nodes.filter(isLocked).map((node) => ({ id: node.id, reason: 'locked' }));
+    const { doc, nodesById } = requireDiagram(store.getState(), diagramId);
+    const keptInPlace = doc.nodes.flatMap((node) => {
+      const lock = findLockReason({ nodes: nodesById, id: node.id });
+      return lock ? [{ id: node.id, reason: lock.reason }] : [];
+    });
     return { keptInPlace };
   },
 };

@@ -230,6 +230,25 @@ describe('#262 auto_layout_diagram', () => {
     expect(inner(diagramId, c).position).toEqual({ x: 400, y: 40 });
     expect(a).toBeTruthy();
   });
+
+  it('lists objects inside a locked Frame too, with the reason, as auto_layout_page does', () => {
+    const { diagramId, a } = diagramWithNodes();
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Box', memberIds: [a] } });
+    ok({ name: 'update_diagram_frame', args: { diagramId, id, locked: true } });
+    const before = { frame: inner(diagramId, id).position, a: inner(diagramId, a).position };
+
+    const [{ keptInPlace }] = ok({ name: 'auto_layout_diagram', args: { diagramId, direction: 'LR' } });
+
+    expect({ frame: inner(diagramId, id).position, a: inner(diagramId, a).position }).toEqual(before);
+
+    expect(keptInPlace).toEqual(
+      expect.arrayContaining([
+        { id, reason: `"${id}" ("Box") is locked` },
+        { id: a, reason: expect.stringMatching(new RegExp(`inside the locked Frame "${id}" \\("Box"\\)`)) },
+      ])
+    );
+    expect(keptInPlace).toHaveLength(2);
+  });
 });
 
 describe('#262 Lock and Undo', () => {
