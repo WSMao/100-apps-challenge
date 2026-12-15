@@ -1,0 +1,91 @@
+/**
+ * Canvas Tools (spec #248): the UI-less, provider-independent way an AI reads and changes the
+ * canvas. Both the built-in AI and MCP go through this module only.
+ * Path: src/canvasTools/index.ts
+ *
+ * Public interface:
+ * - `canvasToolDefinitions`: name, English description and JSON Schema parameters of every tool
+ * - `executeCanvasToolCalls(store, calls)`: runs a batch in order and reports each call. The whole
+ *   batch is one Undo step; if any call fails the canvas goes back to where the batch started.
+ *
+ * To add a tool: write a `CanvasTool` in ./tools/ and list it in `canvasTools`.
+ */
+import type {
+  CanvasTool,
+  CanvasToolBatchResult,
+  CanvasToolCall,
+  CanvasToolCallResult,
+  CanvasToolDefinition,
+  CanvasToolStore,
+} from './types.ts';
+import { validateArgs } from './schema.ts';
+import { BatchRefs } from './refs.ts';
+import { beginHistoryStep } from '../store/historyGesture.ts';
+import { createShapeTool } from './tools/createShape.ts';
+
+export type * from './types.ts';
+export type { ToolSchema, ToolObjectSchema } from './schema.ts';
+export { CanvasToolError } from './types.ts';
+
+export const canvasTools: readonly CanvasTool[] = [createShapeTool];
+
+export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(
+  (tool) => tool.definition
+);
+
+export interface ExecuteOptions {
+  /** The tools this batch may call. Default: `canvasTools`. */
+  tools?: readonly CanvasTool[];
+}
+
+export function executeCanvasToolCalls(
+  store: CanvasToolStore,
+  calls: readonly CanvasToolCall[],
+  { tools = canvasTools }: ExecuteOptions = {}
+): CanvasToolBatchResult {
+  const step = beginHistoryStep(store);
+  const refs = new BatchRefs();
+  const results: CanvasToolCallResult[] = [];
+  for (const [index, call] of calls.entries()) {
+    const result = runCall(store, tools, refs, call);
+    if (result.status === 'error') {
+      step.rollback();
+      return {
+        ok: false,
+        results: [
+          ...results.map(({ name }) => ({ name, status: 'rolledBack' as const })),
+          result,
+          ...calls.slice(index + 1).map(({ name }) => ({ name, status: 'skipped' as const })),
+        ],
+      };
+    }
+    results.push(result);
+  }
+  step.commit();
+  return { ok: true, results };
+}
+
+function runCall(
+  store: CanvasToolStore,
+  tools: readonly CanvasTool[],
+  refs: BatchRefs,
+  call: CanvasToolCall
+): CanvasToolCallResult {
+  const { name } = call;
+  const tool = tools.find((t) => t.definition.name === name);
+  if (!tool) {
+    const known = tools.map((t) => t.definition.name).join(', ');
+    return { name, status: 'error', error: `unknown tool "${name}" (known: ${known})` };
+  }
+  const problem = validateArgs(tool.definition.parameters, call.args ?? {});
+  if (problem) return { name, status: 'error', error: problem };
+  const args = refs.resolve(call.args ?? {}) as Record<string, unknown>;
+  try {
+    refs.checkNew(args);
+    const result = tool.run({ store }, args);
+    refs.record(args, result);
+    return { name, status: 'ok', result };
+  } catch (error) {
+    return { name, status: 'error', error: error instanceof Error ? error.message : String(error) };
+  }
+}
