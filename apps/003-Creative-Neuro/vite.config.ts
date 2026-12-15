@@ -121,6 +121,7 @@ export default defineConfig({
       'tests/canvasToolsUpdateDelete.test.ts',
       'tests/canvasToolsConnector.test.ts',
       'tests/canvasToolsMindMap.test.ts',
+      'tests/canvasToolsLayout.test.ts',
     ],
   },
 });
