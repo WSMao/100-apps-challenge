@@ -455,3 +455,105 @@ export function toggleFrameFold(
   }
   return true;
 }
+
+/** Space kept between a Frame's edge (below its title bar at the top) and what is moved into it. */
+const FRAME_INSET = { side: 20, top: 48 };
+/** Gap between a Frame and the objects taken out of it. */
+const FRAME_EXIT_GAP = 40;
+
+const sizeOf = (node: NeuroNode) => ({ width: node.width ?? 160, height: node.height ?? 60 });
+
+/**
+ * Puts `ids` directly into the expanded Frame `frameId` with the drag-in result (Frame-relative
+ * position, Z-Order above the Frame, Frame auto-growth). Objects whose center already lies over the
+ * Frame keep their Page position; the others are moved in together, keeping their layout, by the
+ * smallest shift that brings them inside. Callers check that the Frame is not one of `ids` or
+ * inside one of them. Mutates `nodesMap` in place.
+ */
+export function moveNodesIntoFrame(nodesMap: Record<string, NeuroNode>, ids: string[], frameId: string): void {
+  const frame = nodesMap[frameId];
+  if (!frame) return;
+  const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+  const fw = frame.width ?? 360;
+  const fh = frame.height ?? 260;
+  const placed = ids
+    .map((id) => nodesMap[id])
+    .filter((node): node is NeuroNode => Boolean(node))
+    .map((node) => ({ node, abs: resolveAbsoluteNodePos(node, nodesMap), size: sizeOf(node) }));
+
+  const outside = placed.filter(({ abs, size }) => {
+    const cx = abs.x + size.width / 2;
+    const cy = abs.y + size.height / 2;
+    return cx < frameAbs.x || cx > frameAbs.x + fw || cy < frameAbs.y || cy > frameAbs.y + fh;
+  });
+  if (outside.length > 0) {
+    const left = Math.min(...outside.map((p) => p.abs.x));
+    const top = Math.min(...outside.map((p) => p.abs.y));
+    const right = Math.max(...outside.map((p) => p.abs.x + p.size.width));
+    const bottom = Math.max(...outside.map((p) => p.abs.y + p.size.height));
+    const shift = (start: number, end: number, min: number, max: number) =>
+      start < min || end - start > max - min ? min - start : end > max ? max - end : 0;
+    const dx = shift(left, right, frameAbs.x + FRAME_INSET.side, frameAbs.x + fw - FRAME_INSET.side);
+    const dy = shift(top, bottom, frameAbs.y + FRAME_INSET.top, frameAbs.y + fh - FRAME_INSET.side);
+    for (const p of outside) p.abs = { x: p.abs.x + dx, y: p.abs.y + dy };
+  }
+
+  for (const { node, abs } of placed) {
+    node.parentId = frameId;
+    delete node.extent;
+    node.position = { x: abs.x - frameAbs.x, y: abs.y - frameAbs.y };
+    node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+    propagateDescendantZOrder(node.id, nodesMap);
+  }
+  // Auto-growth as after a drag-in: the Frame covers every child plus padding.
+  const children = Object.values(nodesMap).filter((n) => n.parentId === frameId);
+  const first = placed[0];
+  if (!first) return;
+  const grown = calculateFrameAutoGrowth(frame, children, first.node.position, first.size, 40);
+  frame.width = grown.width;
+  frame.height = grown.height;
+}
+
+/**
+ * Takes `ids` out of their Frames onto the Page with the drag-out result (Page position, no
+ * parent). An object that would still lie over the outermost Frame it was in is moved beside that
+ * Frame (to its right), together with the others taken out of it, keeping their layout.
+ * Mutates `nodesMap` in place.
+ */
+export function moveNodesOutOfFrames(nodesMap: Record<string, NeuroNode>, ids: string[]): void {
+  const byOutermost = new Map<string, Array<{ node: NeuroNode; abs: { x: number; y: number } }>>();
+  for (const id of ids) {
+    const node = nodesMap[id];
+    if (!node?.parentId) continue;
+    let outermost = nodesMap[node.parentId];
+    const seen = new Set<string>([node.id]);
+    while (outermost?.parentId && nodesMap[outermost.parentId] && !seen.has(outermost.id)) {
+      seen.add(outermost.id);
+      outermost = nodesMap[outermost.parentId];
+    }
+    const list = byOutermost.get(outermost?.id ?? '') ?? [];
+    list.push({ node, abs: resolveAbsoluteNodePos(node, nodesMap) });
+    byOutermost.set(outermost?.id ?? '', list);
+  }
+  for (const [frameId, leaving] of byOutermost) {
+    const frame = nodesMap[frameId];
+    let dx = 0;
+    if (frame) {
+      const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+      const fw = frame.width ?? 360;
+      const fh = frame.height ?? 260;
+      const stillOver = leaving.some(({ node, abs }) => {
+        const { width, height } = sizeOf(node);
+        const cx = abs.x + width / 2;
+        const cy = abs.y + height / 2;
+        return cx >= frameAbs.x && cx <= frameAbs.x + fw && cy >= frameAbs.y && cy <= frameAbs.y + fh;
+      });
+      if (stillOver) dx = frameAbs.x + fw + FRAME_EXIT_GAP - Math.min(...leaving.map(({ abs }) => abs.x));
+    }
+    for (const { node, abs } of leaving) {
+      node.position = { x: abs.x + dx, y: abs.y };
+      delete node.parentId;
+      delete node.extent;
+    }
+  }
+}

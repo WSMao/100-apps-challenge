@@ -16,8 +16,10 @@ import type {
   CanvasToolBatchResult,
   CanvasToolCall,
   CanvasToolCallResult,
+  CanvasToolContext,
   CanvasToolDefinition,
   CanvasToolStore,
+  ImageAssetLookup,
 } from './types.ts';
 import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
@@ -27,11 +29,16 @@ import { readCanvasTool } from './tools/readCanvas.ts';
 import { updateObjectTool } from './tools/updateObject.ts';
 import { deleteObjectsTool } from './tools/deleteObjects.ts';
 import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
+import { createTextTool } from './tools/createText.ts';
+import { createImageTool } from './tools/createImage.ts';
+import { createFrameTool, moveToFrameTool } from './tools/frame.ts';
+import { createLogicalGroupTool, ungroupLogicalGroupTool } from './tools/logicalGroup.ts';
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError } from './types.ts';
 export { readCanvas } from './read.ts';
+export { loadProjectAssets } from './assets.ts';
 export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary } from './read.ts';
 
 export const canvasTools: readonly CanvasTool[] = [
@@ -42,6 +49,12 @@ export const canvasTools: readonly CanvasTool[] = [
   createConnectorTool,
   updateConnectorTool,
   deleteConnectorTool,
+  createTextTool,
+  createImageTool,
+  createFrameTool,
+  moveToFrameTool,
+  createLogicalGroupTool,
+  ungroupLogicalGroupTool,
 ];
 
 export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(
@@ -51,18 +64,23 @@ export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTool
 export interface ExecuteOptions {
   /** The tools this batch may call. Default: `canvasTools`. */
   tools?: readonly CanvasTool[];
+  /**
+   * The project's image Assets, for `create_image` (Assets live in IndexedDB, which is async, so
+   * the caller loads them first: `await loadProjectAssets(projectId)`). Default: none.
+   */
+  assets?: ImageAssetLookup;
 }
 
 export function executeCanvasToolCalls(
   store: CanvasToolStore,
   calls: readonly CanvasToolCall[],
-  { tools = canvasTools }: ExecuteOptions = {}
+  { tools = canvasTools, assets = new Map() }: ExecuteOptions = {}
 ): CanvasToolBatchResult {
   const step = beginHistoryStep(store);
   const refs = new BatchRefs();
   const results: CanvasToolCallResult[] = [];
   for (const [index, call] of calls.entries()) {
-    const result = runCall(store, tools, refs, call);
+    const result = runCall({ store, assets }, tools, refs, call);
     if (result.status === 'error') {
       step.rollback();
       return {
@@ -81,7 +99,7 @@ export function executeCanvasToolCalls(
 }
 
 function runCall(
-  store: CanvasToolStore,
+  ctx: CanvasToolContext,
   tools: readonly CanvasTool[],
   refs: BatchRefs,
   call: CanvasToolCall
@@ -97,7 +115,7 @@ function runCall(
   const args = refs.resolve(call.args ?? {}) as Record<string, unknown>;
   try {
     refs.checkNew(args);
-    const result = tool.run({ store }, args);
+    const result = tool.run(ctx, args);
     refs.record(args, result);
     return { name, status: 'ok', result };
   } catch (error) {

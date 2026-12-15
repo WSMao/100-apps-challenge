@@ -41,6 +41,8 @@ import {
   propagateDescendantZOrder,
   captureNodesInFrameBounds,
   applyFrameDropContainment,
+  moveNodesIntoFrame,
+  moveNodesOutOfFrames,
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
@@ -378,6 +380,37 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       for (const edge of Object.values(state.edges)) {
         const geometry = edge.data?.geometry;
         if ((edge.source === id || edge.target === id) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
+          edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
+        }
+      }
+      const page = state.pages[state.activePageId];
+      if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  dropNodesIntoFrames: (ids: string[]) => {
+    set((state) => {
+      const page = state.pages[state.activePageId];
+      const dropped = ids.filter((id) => state.nodes[id]).map((id) => ({ id }));
+      if (dropped.length === 0) return;
+      applyFrameDropContainment(state.nodes, dropped, page?.nodeIds);
+      if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  moveNodesToFrame: (ids: string[], frameId: string | null) => {
+    set((state) => {
+      const moved = ids.filter((id) => state.nodes[id]);
+      if (moved.length === 0) return;
+      if (frameId) moveNodesIntoFrame(state.nodes, moved, frameId);
+      else moveNodesOutOfFrames(state.nodes, moved);
+      // As at the end of a manual drag, Connectors of moved objects drop their hand-placed step route.
+      const movedIds = new Set(moved);
+      for (const edge of Object.values(state.edges)) {
+        const geometry = edge.data?.geometry;
+        if ((movedIds.has(edge.source) || movedIds.has(edge.target)) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
           edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
         }
       }
@@ -1038,15 +1071,15 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     stepZOrder(set, nodeIdOrIds, -1);
   },
 
-  groupSelectedNodes: (_title?: string): string | null => {
-    const state = get();
-    const selectedIds = state.selectedNodeIds;
-    if (selectedIds.length < 2) return null;
+  groupSelectedNodes: (_title?: string): string | null => get().groupNodes(get().selectedNodeIds),
+
+  groupNodes: (ids: string[]): string | null => {
+    if (ids.length < 2) return null;
 
     const groupId = `group-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     set((s) => {
-      for (const nid of selectedIds) {
+      for (const nid of ids) {
         const node = s.nodes[nid];
         if (node) {
           node.groupId = groupId;
