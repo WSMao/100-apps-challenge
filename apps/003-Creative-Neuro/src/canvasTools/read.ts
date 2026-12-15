@@ -11,7 +11,7 @@
  * A Diagram or MindMap appears here as one object. To describe their inside, add a scope field
  * (e.g. `diagramId`) and an optional section on `PageSummary`, built with `summarizeObject` /
  * `summarizeConnector` so inner objects share the Page's field names. MindMap: `mindmapId` adds
- * `mindmap`, its topic tree (./readMindMap.ts; topics have no geometry, their layout is automatic).
+ * `mindmap`, its topic tree, Summaries and Boundaries (./readMindMap.ts; topics have no geometry, their layout is automatic).
  */
 import type { NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../types/index.ts';
 import { resolveAbsoluteNodePos, sortNodesTopologically } from '../utils/frameContainment.ts';
