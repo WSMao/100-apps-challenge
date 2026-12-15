@@ -18,10 +18,12 @@ import {
   requireDiagram,
   requireUnlockedInnerConnector,
   requireUnlockedInnerNode,
+  lockInnerNode,
   resizeInnerFrame,
   type DiagramOnPage,
 } from '../diagramScope.ts';
-import { isNodeDescendantOf, resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import { isNodeDescendantOf } from '../../utils/frameContainment.ts';
+import { assertPositiveSize, lockActionFor, storedPosition } from '../updateHelpers.ts';
 import type { ProjectState } from '../../store/useProjectStore.ts';
 import { withLogicalGroupMates } from '../logicalGroups.ts';
 import { lookProperties, lookToEdgeData, type ConnectorLookArgs } from './connector.ts';
@@ -199,15 +201,11 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
   run: ({ store }, { diagramId, id, ...args }) => {
     const state = store.getState();
     const diagram = requireDiagram(state, diagramId);
-    const onlyMoves = Object.keys(args).every((key) => key === 'x' || key === 'y');
-    const node = requireUnlockedInnerNode(state, diagram, id, onlyMoves ? 'move' : 'change');
+    const node = requireUnlockedInnerNode(state, diagram, id, lockActionFor(args));
     if (args.shape !== undefined && node.type !== 'shape') {
       throw new CanvasToolError(`only a Shape has an outline; "${id}" is a ${node.type}`);
     }
-    for (const key of ['width', 'height'] as const) {
-      const value = args[key];
-      if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" must be greater than 0`);
-    }
+    assertPositiveSize(args);
     const moves = args.x !== undefined || args.y !== undefined ? groupMoves(state, diagram, node, args.x, args.y) : [];
 
     editDiagram(store, diagramId, (path) => {
@@ -229,7 +227,7 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
         resizeInnerFrame(store, path, id, { width: args.width, height: args.height });
       }
       // Last, so the changes above are not refused by the store's own Lock guard.
-      if (args.locked) store.getState().updateDiagramInnerNode(path, id, { locked: true, data: { locked: true } });
+      if (args.locked) lockInnerNode(store, path, id);
     });
     return { id };
   },
@@ -241,7 +239,7 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
  * A member inside a moved Frame is carried by the Frame and not moved again.
  */
 function groupMoves(state: ProjectState, diagram: DiagramOnPage, node: NeuroNode, x?: number, y?: number) {
-  const target = storedPosition(diagram, node, x, y);
+  const target = storedPosition(node, diagram.nodesById, x, y);
   const dx = target.x - node.position.x;
   const dy = target.y - node.position.y;
   const ids = withLogicalGroupMates(diagram.nodesById, diagram.doc.nodes.map((n) => n.id), [node.id]);
@@ -253,15 +251,6 @@ function groupMoves(state: ProjectState, diagram: DiagramOnPage, node: NeuroNode
       const { position } = diagram.nodesById[id];
       return { id, position: { x: position.x + dx, y: position.y + dy } };
     });
-}
-
-/** The stored position (relative to its Frame, if any) that puts `node` at Diagram coordinates x / y. */
-function storedPosition(diagram: DiagramOnPage, node: NeuroNode, x?: number, y?: number) {
-  const absolute = resolveAbsoluteNodePos(node, diagram.nodesById);
-  return {
-    x: node.position.x + (x ?? absolute.x) - absolute.x,
-    y: node.position.y + (y ?? absolute.y) - absolute.y,
-  };
 }
 
 function withoutUndefined<T extends object>(value: T): Partial<T> {

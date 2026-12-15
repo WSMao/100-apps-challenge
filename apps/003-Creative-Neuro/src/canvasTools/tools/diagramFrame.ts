@@ -19,11 +19,13 @@ import {
   requireDiagram,
   requireInnerNode,
   requireUnlockedInnerNode,
+  lockInnerNode,
   resizeInnerFrame,
   type DiagramOnPage,
 } from '../diagramScope.ts';
 import { assertFrameAcceptsObject, findLockReason } from '../lock.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
+import { assertPositiveSize, lockActionFor, storedPosition } from '../updateHelpers.ts';
 import { DIRECTIONS, autoLayoutOptionSchemas, type AutoLayoutOptions } from './layoutOptions.ts';
 
 /** Where a new Frame goes when the model gives neither a position nor members. */
@@ -123,10 +125,7 @@ export const createDiagramFrameTool: CanvasTool<CreateDiagramFrameArgs> = {
     const state = store.getState();
     const diagram = requireDiagram(state, args.diagramId);
     checkMembers(state, diagram, memberIds);
-    for (const key of ['width', 'height'] as const) {
-      const value = args[key];
-      if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" must be greater than 0`);
-    }
+    assertPositiveSize(args);
 
     return editDiagram(store, args.diagramId, (path) => {
       const fitted = memberIds.length > 0 ? boundsAround(diagram, memberIds) : undefined;
@@ -213,12 +212,8 @@ export const updateDiagramFrameTool: CanvasTool<UpdateDiagramFrameArgs> = {
     const state = store.getState();
     const diagram = requireDiagram(state, diagramId);
     const frame = requireFrame(diagram, id);
-    const onlyMoves = Object.keys(args).every((key) => key === 'x' || key === 'y');
-    requireUnlockedInnerNode(state, diagram, id, onlyMoves ? 'move' : 'change');
-    for (const key of ['width', 'height'] as const) {
-      const value = args[key];
-      if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" must be greater than 0`);
-    }
+    requireUnlockedInnerNode(state, diagram, id, lockActionFor(args));
+    assertPositiveSize(args);
 
     editDiagram(store, diagramId, (path) => {
       const data: Partial<NeuroNodeData> = styleToNodeData(args.style);
@@ -227,11 +222,7 @@ export const updateDiagramFrameTool: CanvasTool<UpdateDiagramFrameArgs> = {
 
       if (args.x !== undefined || args.y !== undefined) {
         // Moved like a drag: its contents come along, and it joins or leaves a Frame by where it lands.
-        const absolute = resolveAbsoluteNodePos(frame, diagram.nodesById);
-        const position = {
-          x: frame.position.x + (args.x ?? absolute.x) - absolute.x,
-          y: frame.position.y + (args.y ?? absolute.y) - absolute.y,
-        };
+        const position = storedPosition(frame, diagram.nodesById, args.x, args.y);
         store.getState().moveDiagramInnerNodes(path, [{ id, position }]);
       }
       if (args.width !== undefined || args.height !== undefined) {
@@ -244,7 +235,7 @@ export const updateDiagramFrameTool: CanvasTool<UpdateDiagramFrameArgs> = {
         store.getState().setDiagramFrameDirection(path, id, args.direction === 'inherit' ? undefined : args.direction);
       }
       // Last, so the changes above are not refused by the store's own Lock guard.
-      if (args.locked) store.getState().updateDiagramInnerNode(path, id, { locked: true, data: { locked: true } });
+      if (args.locked) lockInnerNode(store, path, id);
     });
     return { id };
   },

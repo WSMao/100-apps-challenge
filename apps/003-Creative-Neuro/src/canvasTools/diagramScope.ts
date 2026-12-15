@@ -141,6 +141,14 @@ export function resizeInnerFrame(
   });
 }
 
+/**
+ * Locks the inner object `id` (call inside `editDiagram`). Do it as the last step of a change:
+ * the store's own Lock guard would refuse the other changes after it.
+ */
+export function lockInnerNode(store: CanvasToolStore, path: string[], id: string): void {
+  store.getState().updateDiagramInnerNode(path, id, { locked: true, data: { locked: true } });
+}
+
 /** The saved selection, minus inner objects of this Diagram that no longer exist. */
 function withoutRemovedIds<S extends { activeDiagramSelection: ProjectState['activeDiagramSelection'] }>(
   selection: S,

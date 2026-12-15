@@ -12,8 +12,7 @@
  * - ends a Frame resize like a manual resize: the Frame takes in what it now covers and lets go of
  *   what it no longer covers.
  */
-import { isNodeDescendantOf, resolveAbsoluteNodePos } from '../utils/frameContainment.ts';
-import type { NeuroNode } from '../types/index.ts';
+import { isNodeDescendantOf } from '../utils/frameContainment.ts';
 import type { CanvasToolStore } from './types.ts';
 import { requireUnlockedPageObject } from './pageObjects.ts';
 import { groupIdOf, logicalGroupMembers } from './logicalGroups.ts';
@@ -26,12 +25,6 @@ export interface PageObjectMove {
   dy?: number;
   width?: number;
   height?: number;
-}
-
-/** The offset that puts `node` at Page coordinates x / y (omitted: keeps that coordinate). */
-export function offsetTo(node: NeuroNode, nodes: Record<string, NeuroNode>, x?: number, y?: number) {
-  const absolute = resolveAbsoluteNodePos(node, nodes);
-  return { dx: x === undefined ? 0 : x - absolute.x, dy: y === undefined ? 0 : y - absolute.y };
 }
 
 /**

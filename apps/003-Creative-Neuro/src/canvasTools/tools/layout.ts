@@ -10,7 +10,8 @@ import type { AlignmentActionType } from '../../engine/geometry/alignmentEngine.
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { requirePageObject, requireUnlockedPageObject, withPageGroupMates } from '../pageObjects.ts';
 import { findLockReason } from '../lock.ts';
-import { movePageObjects, offsetTo } from '../pageMoves.ts';
+import { movePageObjects } from '../pageMoves.ts';
+import { assertPositiveSize, lockActionFor, offsetTo } from '../updateHelpers.ts';
 import { autoLayoutOptionSchemas, type AutoLayoutOptions } from './layoutOptions.ts';
 
 interface ObjectMove {
@@ -65,12 +66,8 @@ export const moveObjectsTool: CanvasTool<{ objects: ObjectMove[] }> = {
       seen.add(move.id);
       if (move.x !== undefined && move.dx !== undefined) throw new CanvasToolError(`give "x" or "dx" for "${move.id}", not both`);
       if (move.y !== undefined && move.dy !== undefined) throw new CanvasToolError(`give "y" or "dy" for "${move.id}", not both`);
-      for (const key of ['width', 'height'] as const) {
-        const value = move[key];
-        if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" of "${move.id}" must be greater than 0`);
-      }
-      const resizes = move.width !== undefined || move.height !== undefined;
-      requireUnlockedPageObject(state, move.id, resizes ? 'change' : 'move');
+      assertPositiveSize(move, move.id);
+      requireUnlockedPageObject(state, move.id, lockActionFor(move));
     }
 
     // x / y are Page coordinates; every offset is worked out before anything moves.

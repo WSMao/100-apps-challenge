@@ -5,7 +5,8 @@
 import type { NeuroNodeData, ShapeType } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { requireUnlockedPageObject } from '../pageObjects.ts';
-import { movePageObjects, offsetTo } from '../pageMoves.ts';
+import { movePageObjects } from '../pageMoves.ts';
+import { assertPositiveSize, lockActionFor, offsetTo } from '../updateHelpers.ts';
 import { SHAPE_TYPES } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
@@ -54,15 +55,11 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
   },
   run: ({ store }, args) => {
     const state = store.getState();
-    const onlyMoves = Object.keys(args).every((key) => key === 'id' || key === 'x' || key === 'y');
-    const node = requireUnlockedPageObject(state, args.id, onlyMoves ? 'move' : 'change');
+    const node = requireUnlockedPageObject(state, args.id, lockActionFor(args));
     if (args.shape !== undefined && node.type !== 'shape') {
       throw new CanvasToolError(`only a Shape has an outline; "${args.id}" is a ${node.type}`);
     }
-    for (const key of ['width', 'height'] as const) {
-      const value = args[key];
-      if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" must be greater than 0`);
-    }
+    assertPositiveSize(args);
 
     if (args.title !== undefined && node.type !== 'frame') {
       throw new CanvasToolError(`only a Frame has a title; "${args.id}" is a ${node.type}: use "text"`);
