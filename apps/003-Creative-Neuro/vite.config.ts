@@ -123,6 +123,7 @@ export default defineConfig({
       'tests/canvasToolsDiagram.test.ts',
       'tests/canvasToolsMindMap.test.ts',
       'tests/canvasToolsLayout.test.ts',
+      'tests/canvasToolsOrganize.test.ts',
     ],
   },
 });
