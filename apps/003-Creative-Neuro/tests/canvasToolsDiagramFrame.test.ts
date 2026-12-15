@@ -65,7 +65,7 @@ describe('#262 create_diagram_frame', () => {
 
   it('wraps the given nodes in a new Frame, and the Mermaid text gets a subgraph with them', () => {
     const { diagramId, a, b, c } = diagramWithNodes();
-    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Login', memberIds: [a, b] } });
+    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Login', ids: [a, b] } });
 
     const frame = inner(diagramId, frameId as string);
     expect(frame).toMatchObject({ type: 'frame', data: { title: 'Login', label: 'Login' } });
@@ -82,7 +82,7 @@ describe('#262 move_to_diagram_frame', () => {
 
   it('puts a node far outside into a Frame: it is moved inside (Page move_to_frame rules) and joins the subgraph', () => {
     const { diagramId, a, c } = diagramWithNodes();
-    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'G', memberIds: [a] } });
+    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'G', ids: [a] } });
     ok({ name: 'move_to_diagram_frame', args: { diagramId, ids: [c], frameId } });
 
     const read = readCanvas(store, { diagramId }).diagram!;
@@ -97,7 +97,7 @@ describe('#262 move_to_diagram_frame', () => {
 
   it('takes a node out of every Frame; it no longer lies over the Frame and leaves the subgraph', () => {
     const { diagramId, a, b } = diagramWithNodes();
-    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'G', memberIds: [a, b] } });
+    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'G', ids: [a, b] } });
     ok({ name: 'move_to_diagram_frame', args: { diagramId, ids: [b] } });
 
     const read = readCanvas(store, { diagramId }).diagram!;
@@ -110,7 +110,7 @@ describe('#262 move_to_diagram_frame', () => {
 
   it('rejects putting a Frame into itself or into a Frame inside it', () => {
     const { diagramId, a } = diagramWithNodes();
-    const [{ id: outer }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id: outer }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
     const [{ id: innerFrame }] = ok({ name: 'create_diagram_frame', args: { diagramId, x: 500, y: 300, width: 200, height: 150 } });
     ok({ name: 'move_to_diagram_frame', args: { diagramId, ids: [innerFrame], frameId: outer } });
     expect(errorOf({ name: 'move_to_diagram_frame', args: { diagramId, ids: [outer], frameId: innerFrame } })).toMatch(/inside it/);
@@ -123,7 +123,7 @@ describe('#262 read_canvas with diagramId lists the Frames and their members', (
 
   it('reports each Frame with its title, direct members and own layout direction', () => {
     const { diagramId, a, b } = diagramWithNodes();
-    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Login', memberIds: [a, b] } });
+    const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Login', ids: [a, b] } });
     ok({ name: 'update_diagram_frame', args: { diagramId, id: frameId, direction: 'LR' } });
 
     expect(readCanvas(store, { diagramId }).diagram!.frames).toEqual([
@@ -137,14 +137,14 @@ describe('#262 update_diagram_frame / delete_diagram_frame', () => {
 
   it('renames the Frame, and the subgraph title follows', () => {
     const { diagramId, a } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Old', memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Old', ids: [a] } });
     ok({ name: 'update_diagram_frame', args: { diagramId, id, title: 'New' } });
     expect(mermaidSubgraphs(diagramId)).toEqual([{ title: 'New', members: ['A'] }]);
   });
 
   it('moving the Frame carries its members; resizing it takes in objects now inside its outline', () => {
     const { diagramId, a, c } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
     const before = readCanvas(store, { diagramId }).diagram!.objects;
     const frameBefore = before.find((o) => o.id === id)!;
     ok({ name: 'update_diagram_frame', args: { diagramId, id, x: frameBefore.x + 10, y: frameBefore.y + 20 } });
@@ -157,7 +157,7 @@ describe('#262 update_diagram_frame / delete_diagram_frame', () => {
 
   it('update_diagram_node resizing a Frame takes in and lets go of objects like update_diagram_frame', () => {
     const { diagramId, a, c } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
 
     ok({ name: 'update_diagram_node', args: { diagramId, id, width: 600 } });
     expect(readCanvas(store, { diagramId }).diagram!.frames[0].memberIds.sort()).toEqual([a, c].sort());
@@ -168,7 +168,7 @@ describe('#262 update_diagram_frame / delete_diagram_frame', () => {
 
   it('folds and unfolds the Frame', () => {
     const { diagramId, a } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
     ok({ name: 'update_diagram_frame', args: { diagramId, id, folded: true } });
     expect(readCanvas(store, { diagramId }).diagram!.frames[0]).toMatchObject({ id, folded: true });
     ok({ name: 'update_diagram_frame', args: { diagramId, id, folded: false } });
@@ -177,13 +177,13 @@ describe('#262 update_diagram_frame / delete_diagram_frame', () => {
 
   it('deletes the Frame and keeps its members (no subgraph left), or deletes them too with withContents', () => {
     const { diagramId, a, b } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
     ok({ name: 'delete_diagram_frame', args: { diagramId, id } });
     expect(inner(diagramId, a)).toMatchObject({ position: { x: 40, y: 40 } });
     expect(inner(diagramId, a).parentId).toBeUndefined();
     expect(mermaidSubgraphs(diagramId)).toEqual([]);
 
-    const [{ id: second }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a, b] } });
+    const [{ id: second }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a, b] } });
     const [{ deletedIds }] = ok({ name: 'delete_diagram_frame', args: { diagramId, id: second, withContents: true } });
     expect((deletedIds as string[]).sort()).toEqual([second, a, b].sort());
     expect(doc(diagramId).nodes.map((n) => n.id)).not.toContain(a);
@@ -203,7 +203,7 @@ describe('#262 auto_layout_diagram', () => {
 
   it('with direction and spacing gives the same result as the manual menu + Auto, and saves the settings', () => {
     const { diagramId, a, b } = diagramWithNodes();
-    ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a, b] } });
+    ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a, b] } });
     store.temporal.getState().clear();
 
     ok({ name: 'auto_layout_diagram', args: { diagramId, direction: 'LR', spacing: 'spacious', scope: 'gather' } });
@@ -233,7 +233,7 @@ describe('#262 auto_layout_diagram', () => {
 
   it('lists objects inside a locked Frame too, with the reason, as auto_layout_page does', () => {
     const { diagramId, a } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Box', memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'Box', ids: [a] } });
     ok({ name: 'update_diagram_frame', args: { diagramId, id, locked: true } });
     const before = { frame: inner(diagramId, id).position, a: inner(diagramId, a).position };
 
@@ -256,7 +256,7 @@ describe('#262 Lock and Undo', () => {
 
   it('a locked Diagram rejects every Frame and Auto Layout call', () => {
     const { diagramId, a } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
     store.getState().setNodeLocked(diagramId, true);
     for (const call of [
       { name: 'create_diagram_frame', args: { diagramId } },
@@ -271,7 +271,7 @@ describe('#262 Lock and Undo', () => {
 
   it('a locked Frame cannot be changed, deleted or receive members; a locked member cannot leave', () => {
     const { diagramId, a, c } = diagramWithNodes();
-    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, ids: [a] } });
     ok({ name: 'update_diagram_frame', args: { diagramId, id, locked: true } });
     expect(errorOf({ name: 'update_diagram_frame', args: { diagramId, id, title: 'x' } })).toMatch(/is locked/);
     expect(errorOf({ name: 'delete_diagram_frame', args: { diagramId, id } })).toMatch(/is locked/);
@@ -283,7 +283,7 @@ describe('#262 Lock and Undo', () => {
     const { diagramId, a, b, c } = diagramWithNodes();
     const snapshot = doc(diagramId);
     ok(
-      { name: 'create_diagram_frame', args: { diagramId, title: 'G', memberIds: [a], ref: 'f' } },
+      { name: 'create_diagram_frame', args: { diagramId, title: 'G', ids: [a], ref: 'f' } },
       { name: 'move_to_diagram_frame', args: { diagramId, ids: [b], frameId: 'f' } },
       { name: 'auto_layout_diagram', args: { diagramId, direction: 'LR' } }
     );
@@ -292,7 +292,7 @@ describe('#262 Lock and Undo', () => {
     expect(doc(diagramId)).toEqual(snapshot);
 
     errorOf(
-      { name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } },
+      { name: 'create_diagram_frame', args: { diagramId, ids: [a] } },
       { name: 'move_to_diagram_frame', args: { diagramId, ids: [c], frameId: 'missing' } }
     );
     expect(doc(diagramId)).toEqual(snapshot);

@@ -12,6 +12,7 @@ import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 interface UpdateObjectArgs {
   id: string;
   text?: string;
+  title?: string;
   x?: number;
   y?: number;
   width?: number;
@@ -25,7 +26,7 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
   definition: {
     name: 'update_object',
     description:
-      'Change an object on the current Page by id: its text, position, size, Style or Shape outline. ' +
+      'Change an object on the current Page by id: its text (a Frame: its title), position, size, Style or Shape outline. ' +
       'Only the given properties change; everything else keeps its value. ' +
       'Moving an object works like dragging it: over an expanded Frame it joins that Frame, outside its Frame it leaves it, ' +
       'and the rest of its Logical Group moves along by the same offset. ' +
@@ -35,7 +36,8 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
       type: 'object',
       properties: {
         id: { type: 'string', description: 'Id of the object to change.' },
-        text: { type: 'string', description: 'New text (the title of a Frame).' },
+        text: { type: 'string', description: 'New text. Not for a Frame: use title.' },
+        title: { type: 'string', description: 'New title of a Frame. Frames only.' },
         x: { type: 'number', description: 'New left edge in Page coordinates (also for objects inside a Frame).' },
         y: { type: 'number', description: 'New top edge in Page coordinates (y grows downward).' },
         width: { type: 'number', description: 'New width in px.' },
@@ -62,11 +64,16 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
       if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" must be greater than 0`);
     }
 
-    const patch: Partial<NeuroNodeData> = styleToNodeData(args.style);
-    if (args.text !== undefined) {
-      patch.label = args.text;
-      if (node.type === 'frame') patch.title = args.text;
+    if (args.title !== undefined && node.type !== 'frame') {
+      throw new CanvasToolError(`only a Frame has a title; "${args.id}" is a ${node.type}: use "text"`);
     }
+    if (args.text !== undefined && node.type === 'frame') {
+      throw new CanvasToolError(`"${args.id}" is a Frame: set its name with "title", not "text"`);
+    }
+
+    const patch: Partial<NeuroNodeData> = styleToNodeData(args.style);
+    if (args.text !== undefined) patch.label = args.text;
+    if (args.title !== undefined) Object.assign(patch, { title: args.title, label: args.title });
     if (args.shape !== undefined) patch.shapeType = args.shape;
     if (Object.keys(patch).length > 0) state.updateNodeData(args.id, patch);
 

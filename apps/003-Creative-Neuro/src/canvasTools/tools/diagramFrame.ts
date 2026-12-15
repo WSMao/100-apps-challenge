@@ -89,7 +89,7 @@ function boundsAround(diagram: DiagramOnPage, ids: string[]) {
 interface CreateDiagramFrameArgs {
   diagramId: string;
   title?: string;
-  memberIds?: string[];
+  ids?: string[];
   x?: number;
   y?: number;
   width?: number;
@@ -104,7 +104,7 @@ export const createDiagramFrameTool: CanvasTool<CreateDiagramFrameArgs> = {
     name: 'create_diagram_frame',
     description:
       'Create a Frame inside a Diagram (it becomes a subgraph in the Mermaid text) and return its id. ' +
-      'Objects listed in memberIds are put into it; without a position or size the Frame is drawn around them. ' +
+      'Objects listed in ids are put into it; without a position or size the Frame is drawn around them. ' +
       'Omitted properties get the same defaults as a Frame created by hand, including the default title in the user\'s interface language. ' +
       'Rejected when the Diagram or a listed object is locked.',
     parameters: {
@@ -112,7 +112,7 @@ export const createDiagramFrameTool: CanvasTool<CreateDiagramFrameArgs> = {
       properties: {
         diagramId: diagramIdArgument,
         title: { type: 'string', description: 'Title of the Frame (the subgraph title in Mermaid).' },
-        memberIds: { type: 'array', items: { type: 'string' }, description: 'Ids of objects inside the Diagram to put into the Frame.' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Ids of objects inside the Diagram to put into the Frame.' },
         x: { type: 'number', description: 'Left edge in the Diagram\'s own coordinates.' },
         y: { type: 'number', description: 'Top edge in the Diagram\'s own coordinates (y grows downward).' },
         width: { type: 'number', description: 'Width in px. Default: 400, or enough for the members.' },
@@ -129,7 +129,7 @@ export const createDiagramFrameTool: CanvasTool<CreateDiagramFrameArgs> = {
     },
   },
   run: ({ store }, args) => {
-    const memberIds = args.memberIds ?? [];
+    const memberIds = args.ids ?? [];
     const state = store.getState();
     const diagram = requireDiagram(state, args.diagramId);
     checkMembers(state, diagram, memberIds);

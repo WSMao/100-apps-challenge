@@ -97,7 +97,7 @@ function requireSiblings(
   what: string
 ): { parentId: string; siblingIds: string[] } {
   const siblingIds = [...new Set(nodeIds)];
-  if (siblingIds.length === 0) throw new CanvasToolError('"nodeIds" must list at least one topic');
+  if (siblingIds.length === 0) throw new CanvasToolError('"ids" must list at least one topic');
   let parentId: string | null = null;
   for (const nodeId of siblingIds) {
     const topic = requireTopic(mindMap, nodeId);
@@ -126,7 +126,7 @@ function requireSiblings(
 
 interface AddSummaryArgs {
   mindmapId: string;
-  nodeIds: string[];
+  ids: string[];
   text?: string;
   ref?: string;
 }
@@ -144,7 +144,7 @@ export const addMindMapSummaryTool: CanvasTool<AddSummaryArgs> = {
       type: 'object',
       properties: {
         mindmapId: { type: 'string', description: 'Id of the MindMap.' },
-        nodeIds: {
+        ids: {
           type: 'array',
           items: { type: 'string' },
           description: 'Ids of the sibling topics the Summary covers.',
@@ -152,13 +152,13 @@ export const addMindMapSummaryTool: CanvasTool<AddSummaryArgs> = {
         text: { type: 'string', description: 'Text of the Summary topic. Default: the same text as a Summary added by hand.' },
         ref: refArgument,
       },
-      required: ['mindmapId', 'nodeIds'],
+      required: ['mindmapId', 'ids'],
     },
   },
   run: ({ store }, args) => {
     const state = store.getState();
     const mindMap = requireMindMap(state, args.mindmapId);
-    const { siblingIds } = requireSiblings(state, mindMap, args.nodeIds, 'Summary');
+    const { siblingIds } = requireSiblings(state, mindMap, args.ids, 'Summary');
     const id = state.addMindMapSummary(mindMap.path, siblingIds, args.text);
     const summary = id ? requireMindMap(store.getState(), args.mindmapId).doc.summaries.find((s) => s.id === id) : undefined;
     if (!summary?.summaryNodeId) throw new CanvasToolError(`could not add a Summary to MindMap "${args.mindmapId}"`);
@@ -168,7 +168,7 @@ export const addMindMapSummaryTool: CanvasTool<AddSummaryArgs> = {
 
 interface AddBoundaryArgs {
   mindmapId: string;
-  nodeIds: string[];
+  ids: string[];
   title?: string;
   ref?: string;
 }
@@ -185,7 +185,7 @@ export const addMindMapBoundaryTool: CanvasTool<AddBoundaryArgs> = {
       type: 'object',
       properties: {
         mindmapId: { type: 'string', description: 'Id of the MindMap.' },
-        nodeIds: {
+        ids: {
           type: 'array',
           items: { type: 'string' },
           description: 'Ids of the sibling topics the Boundary goes around.',
@@ -193,13 +193,13 @@ export const addMindMapBoundaryTool: CanvasTool<AddBoundaryArgs> = {
         title: { type: 'string', description: 'Title shown on the Boundary. Default: none.' },
         ref: refArgument,
       },
-      required: ['mindmapId', 'nodeIds'],
+      required: ['mindmapId', 'ids'],
     },
   },
   run: ({ store }, args) => {
     const state = store.getState();
     const mindMap = requireMindMap(state, args.mindmapId);
-    const { siblingIds } = requireSiblings(state, mindMap, args.nodeIds, 'Boundary');
+    const { siblingIds } = requireSiblings(state, mindMap, args.ids, 'Boundary');
     const id = state.addMindMapBoundary(mindMap.path, siblingIds, args.title);
     if (!id) throw new CanvasToolError(`could not add a Boundary to MindMap "${args.mindmapId}"`);
     return { id };

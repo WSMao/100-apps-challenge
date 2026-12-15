@@ -171,7 +171,7 @@ describe('#263 add_mindmap_sibling', () => {
     const { id, rootId } = mindMap();
     const { ids } = resultOf({ name: 'add_mindmap_children', args: { mindmapId: id, children: [{ text: 'A' }, { text: 'C' }] } });
 
-    const { id: b } = resultOf({ name: 'add_mindmap_sibling', args: { mindmapId: id, nodeId: ids[0], text: 'B' } });
+    const { id: b } = resultOf({ name: 'add_mindmap_sibling', args: { mindmapId: id, id: ids[0], text: 'B' } });
 
     expect(childLabels(id, rootId)).toEqual(['A', 'B', 'C']);
     expect(innerNode(id, b)?.data.label).toBe('B');
@@ -180,8 +180,8 @@ describe('#263 add_mindmap_sibling', () => {
   it('rejects a missing topic and the central topic instead of creating a Floating Node', () => {
     const { id, rootId } = mindMap();
 
-    expect(errorOf({ name: 'add_mindmap_sibling', args: { mindmapId: id, nodeId: 'ghost' } })).toMatch(/no topic "ghost"/);
-    expect(errorOf({ name: 'add_mindmap_sibling', args: { mindmapId: id, nodeId: rootId } })).toMatch(/has no parent topic/);
+    expect(errorOf({ name: 'add_mindmap_sibling', args: { mindmapId: id, id: 'ghost' } })).toMatch(/no topic "ghost"/);
+    expect(errorOf({ name: 'add_mindmap_sibling', args: { mindmapId: id, id: rootId } })).toMatch(/has no parent topic/);
     expect(docOf(id).nodes).toHaveLength(1);
   });
 });
@@ -194,7 +194,7 @@ describe('#263 update_mindmap_node', () => {
     const [topic] = resultOf({ name: 'add_mindmap_children', args: { mindmapId: id, children: [{ text: 'Old' }] } }).ids;
     const before = innerNode(id, topic)!;
 
-    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: topic, text: 'New', style: { backgroundColor: '#fde68a' } } });
+    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: topic, text: 'New', style: { backgroundColor: '#fde68a' } } });
 
     const after = innerNode(id, topic)!;
     expect(after.data).toEqual({ ...before.data, label: 'New', backgroundColor: '#fde68a' });
@@ -204,10 +204,10 @@ describe('#263 update_mindmap_node', () => {
     const { id } = mindMap();
     const [topic] = resultOf({ name: 'add_mindmap_children', args: { mindmapId: id, children: [{ text: 'Keep' }] } }).ids;
 
-    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: topic, locked: true } });
+    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: topic, locked: true } });
 
     expect(innerNode(id, topic)).toMatchObject({ locked: true, data: { locked: true } });
-    expect(errorOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: topic, text: 'x' } })).toMatch(
+    expect(errorOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: topic, text: 'x' } })).toMatch(
       /"Keep"\) is locked \(cannot change it\)/
     );
   });
@@ -216,7 +216,7 @@ describe('#263 update_mindmap_node', () => {
     const { id, rootId } = mindMap();
     store.getState().setNodeLocked(id, true);
 
-    expect(errorOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: rootId, text: 'x' } })).toMatch(
+    expect(errorOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: rootId, text: 'x' } })).toMatch(
       /is inside the locked MindMap .*Ask the user to unlock the MindMap first/
     );
     expect(innerNode(id, rootId)?.data.label).toBe('Center');
@@ -224,7 +224,7 @@ describe('#263 update_mindmap_node', () => {
 
   it('rejects a topic that is not in the MindMap', () => {
     const { id } = mindMap();
-    expect(errorOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: 'ghost', text: 'x' } })).toMatch(/no topic "ghost"/);
+    expect(errorOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: 'ghost', text: 'x' } })).toMatch(/no topic "ghost"/);
   });
 });
 
@@ -238,7 +238,7 @@ describe('#263 delete_mindmap_nodes', () => {
       args: { mindmapId: id, children: [{ text: 'A', children: [{ text: 'A1' }] }, { text: 'B' }] },
     });
 
-    const { deletedIds } = resultOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, nodeIds: [children[0].id] } });
+    const { deletedIds } = resultOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, ids: [children[0].id] } });
 
     expect(deletedIds).toEqual([children[0].id, children[0].children[0].id]);
     expect(childLabels(id, rootId)).toEqual(['B']);
@@ -251,11 +251,11 @@ describe('#263 delete_mindmap_nodes', () => {
       name: 'add_mindmap_children',
       args: { mindmapId: id, children: [{ text: 'A', children: [{ text: 'A1' }] }] },
     });
-    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: children[0].children[0].id, locked: true } });
+    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: children[0].children[0].id, locked: true } });
 
-    expect(errorOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, nodeIds: [rootId] } })).toMatch(/central topic/);
-    expect(errorOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, nodeIds: ['ghost'] } })).toMatch(/no topic "ghost"/);
-    expect(errorOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, nodeIds: [children[0].id] } })).toMatch(
+    expect(errorOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, ids: [rootId] } })).toMatch(/central topic/);
+    expect(errorOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, ids: ['ghost'] } })).toMatch(/no topic "ghost"/);
+    expect(errorOf({ name: 'delete_mindmap_nodes', args: { mindmapId: id, ids: [children[0].id] } })).toMatch(
       /"A1"\) is locked \(cannot delete it\)/
     );
     expect(docOf(id).nodes).toHaveLength(3);
@@ -272,7 +272,7 @@ describe('#263 reading a MindMap', () => {
       name: 'add_mindmap_children',
       args: { mindmapId: id, children: [{ text: 'Flights', children: [{ text: 'Seat' }] }, { text: 'Hotel' }] },
     });
-    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, nodeId: children[1].id, locked: true } });
+    resultOf({ name: 'update_mindmap_node', args: { mindmapId: id, id: children[1].id, locked: true } });
 
     const summary = readCanvas(store, { mindmapId: id });
 

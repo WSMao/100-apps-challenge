@@ -172,7 +172,7 @@ export const addMindMapChildrenTool: CanvasTool<AddMindMapChildrenArgs> = {
 
 interface AddMindMapSiblingArgs {
   mindmapId: string;
-  nodeId: string;
+  id: string;
   text?: string;
   ref?: string;
 }
@@ -187,30 +187,30 @@ export const addMindMapSiblingTool: CanvasTool<AddMindMapSiblingArgs> = {
       type: 'object',
       properties: {
         mindmapId: { type: 'string', description: 'Id of the MindMap.' },
-        nodeId: { type: 'string', description: 'Id of the topic the new one goes after.' },
+        id: { type: 'string', description: 'Id of the topic the new one goes after.' },
         text: { type: 'string', description: 'Text of the new topic. Default: the same text as a topic added by hand.' },
         ref: refArgument,
       },
-      required: ['mindmapId', 'nodeId'],
+      required: ['mindmapId', 'id'],
     },
   },
   run: ({ store }, args) => {
     const mindMap = requireMindMap(store.getState(), args.mindmapId, 'change');
-    requireTopic(mindMap, args.nodeId);
-    if (!parentTopicId(mindMap, args.nodeId)) {
+    requireTopic(mindMap, args.id);
+    if (!parentTopicId(mindMap, args.id)) {
       throw new CanvasToolError(
-        `topic "${args.nodeId}" has no parent topic, so it has no siblings; use add_mindmap_children to add below it`
+        `topic "${args.id}" has no parent topic, so it has no siblings; use add_mindmap_children to add below it`
       );
     }
-    const id = store.getState().addMindMapSibling(mindMap.path, args.nodeId, args.text);
-    if (!id) throw new CanvasToolError(`could not add a topic after "${args.nodeId}"`);
+    const id = store.getState().addMindMapSibling(mindMap.path, args.id, args.text);
+    if (!id) throw new CanvasToolError(`could not add a topic after "${args.id}"`);
     return { id };
   },
 };
 
 interface UpdateMindMapNodeArgs {
   mindmapId: string;
-  nodeId: string;
+  id: string;
   text?: string;
   style?: StyleArgs;
   locked?: boolean;
@@ -226,7 +226,7 @@ export const updateMindMapNodeTool: CanvasTool<UpdateMindMapNodeArgs> = {
       type: 'object',
       properties: {
         mindmapId: { type: 'string', description: 'Id of the MindMap.' },
-        nodeId: { type: 'string', description: 'Id of the topic to change.' },
+        id: { type: 'string', description: 'Id of the topic to change.' },
         text: { type: 'string', description: 'New text of the topic.' },
         style: { ...styleSchema, description: 'Style fields to change. Omitted fields keep their values.' },
         locked: {
@@ -234,28 +234,28 @@ export const updateMindMapNodeTool: CanvasTool<UpdateMindMapNodeArgs> = {
           description: 'true locks the topic (Lock). Only the user can unlock: a locked topic cannot be changed by tools.',
         },
       },
-      required: ['mindmapId', 'nodeId'],
+      required: ['mindmapId', 'id'],
     },
   },
   run: ({ store }, args) => {
     const state = store.getState();
     const mindMap = requireMindMap(state, args.mindmapId);
-    requireUnlockedTopic(state, mindMap, args.nodeId, 'change');
+    requireUnlockedTopic(state, mindMap, args.id, 'change');
 
     const data: Partial<NeuroNodeData> = styleToNodeData(args.style);
     // An empty text becomes the default name, as when the user clears a topic's text by hand.
     if (args.text !== undefined) data.label = args.text.trim() || defaultLabels().untitled;
     if (args.locked) data.locked = true;
     if (Object.keys(data).length > 0) {
-      state.updateMindMapInnerNode(mindMap.path, args.nodeId, args.locked ? { locked: true, data } : { data });
+      state.updateMindMapInnerNode(mindMap.path, args.id, args.locked ? { locked: true, data } : { data });
     }
-    return { id: args.nodeId };
+    return { id: args.id };
   },
 };
 
 interface DeleteMindMapNodesArgs {
   mindmapId: string;
-  nodeIds: string[];
+  ids: string[];
 }
 
 export const deleteMindMapNodesTool: CanvasTool<DeleteMindMapNodesArgs> = {
@@ -270,28 +270,28 @@ export const deleteMindMapNodesTool: CanvasTool<DeleteMindMapNodesArgs> = {
       type: 'object',
       properties: {
         mindmapId: { type: 'string', description: 'Id of the MindMap.' },
-        nodeIds: { type: 'array', items: { type: 'string' }, description: 'Ids of the topics to delete.' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'Ids of the topics to delete.' },
       },
-      required: ['mindmapId', 'nodeIds'],
+      required: ['mindmapId', 'ids'],
     },
   },
   run: ({ store }, args) => {
     const state = store.getState();
     const mindMap = requireMindMap(state, args.mindmapId);
     const deleted = new Set<string>();
-    for (const nodeId of args.nodeIds) {
-      requireTopic(mindMap, nodeId);
-      if (nodeId === mindMap.doc.mainRootId) {
+    for (const topicId of args.ids) {
+      requireTopic(mindMap, topicId);
+      if (topicId === mindMap.doc.mainRootId) {
         throw new CanvasToolError(
-          `"${nodeId}" is the central topic of MindMap "${args.mindmapId}" and cannot be deleted; delete the MindMap with delete_objects instead`
+          `"${topicId}" is the central topic of MindMap "${args.mindmapId}" and cannot be deleted; delete the MindMap with delete_objects instead`
         );
       }
-      for (const id of subtreeIds(mindMap, nodeId)) {
+      for (const id of subtreeIds(mindMap, topicId)) {
         requireUnlockedTopic(state, mindMap, id, 'delete');
         deleted.add(id);
       }
     }
-    state.deleteMindMapSelection(mindMap.path, { nodeIds: [...args.nodeIds], deleteSubtree: true });
+    state.deleteMindMapSelection(mindMap.path, { nodeIds: [...args.ids], deleteSubtree: true });
     return { deletedIds: [...deleted] };
   },
 };

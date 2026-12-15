@@ -96,10 +96,10 @@ describe('#264 add_mindmap_floating_node', () => {
       args: { mindmapId: map.id, text: 'Old', children: [{ text: 'Child' }] },
     });
 
-    resultOf({ name: 'update_mindmap_node', args: { mindmapId: map.id, nodeId: id, text: 'New' } });
+    resultOf({ name: 'update_mindmap_node', args: { mindmapId: map.id, id: id, text: 'New' } });
     expect(innerNode(map.id, id)!.data.label).toBe('New');
 
-    const { deletedIds } = resultOf({ name: 'delete_mindmap_nodes', args: { mindmapId: map.id, nodeIds: [id] } });
+    const { deletedIds } = resultOf({ name: 'delete_mindmap_nodes', args: { mindmapId: map.id, ids: [id] } });
     expect(deletedIds.sort()).toEqual([id, ids[0]].sort());
     expect(innerNode(map.id, id)).toBeUndefined();
     expect(innerNode(map.id, map.rootId)).toBeDefined();
@@ -123,7 +123,7 @@ describe('#264 add_mindmap_summary', () => {
 
     const { id, topicId } = resultOf({
       name: 'add_mindmap_summary',
-      args: { mindmapId: map.id, nodeIds: [map.a1, map.a2], text: 'Early' },
+      args: { mindmapId: map.id, ids: [map.a1, map.a2], text: 'Early' },
     });
 
     expect(docOf(map.id).summaries).toEqual([
@@ -142,7 +142,7 @@ describe('#264 add_mindmap_boundary', () => {
 
     const { id } = resultOf({
       name: 'add_mindmap_boundary',
-      args: { mindmapId: map.id, nodeIds: [map.a2, map.a3], title: 'Maybe' },
+      args: { mindmapId: map.id, ids: [map.a2, map.a3], title: 'Maybe' },
     });
 
     expect(docOf(map.id).boundaries).toEqual([
@@ -159,7 +159,7 @@ describe.each([
   beforeEach(freshPage);
 
   const rejects = (map: ReturnType<typeof tripMap>, nodeIds: string[]) => {
-    const error = errorOf({ name: tool, args: { mindmapId: map.id, nodeIds } });
+    const error = errorOf({ name: tool, args: { mindmapId: map.id, ids: nodeIds } });
     expect(docOf(map.id)[list]).toHaveLength(0);
     expect(pastSteps()).toBe(0);
     return error;
@@ -183,7 +183,7 @@ describe.each([
 
   it('rejects a locked topic and a locked MindMap', () => {
     const map = tripMap();
-    resultOf({ name: 'update_mindmap_node', args: { mindmapId: map.id, nodeId: map.a2, locked: true } });
+    resultOf({ name: 'update_mindmap_node', args: { mindmapId: map.id, id: map.a2, locked: true } });
     store.temporal.getState().clear();
     expect(rejects(map, [map.a1, map.a2])).toMatch(/locked/);
 
@@ -207,8 +207,8 @@ describe('#264 reading a MindMap with Floating Nodes, Summaries and Boundaries',
     const map = tripMap();
     const [floating, summary, boundary] = run(
       { name: 'add_mindmap_floating_node', args: { mindmapId: map.id, text: 'Aside' } },
-      { name: 'add_mindmap_summary', args: { mindmapId: map.id, nodeIds: [map.a1, map.a2], text: 'Early' } },
-      { name: 'add_mindmap_boundary', args: { mindmapId: map.id, nodeIds: [map.a3], title: 'Late' } },
+      { name: 'add_mindmap_summary', args: { mindmapId: map.id, ids: [map.a1, map.a2], text: 'Early' } },
+      { name: 'add_mindmap_boundary', args: { mindmapId: map.id, ids: [map.a3], title: 'Late' } },
     ).results.map((r) => (r.status === 'ok' ? r.result : undefined) as Record<string, any>);
     const { ids: [detail] } = resultOf({
       name: 'add_mindmap_children',

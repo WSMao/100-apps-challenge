@@ -93,6 +93,17 @@ describe('#258 update_object', () => {
     expect(node(child).position).toEqual({ x: 50, y: 60 });
   });
 
+  it('sets a Frame\'s title with title, as update_diagram_frame does; text is for other objects', () => {
+    const frame = store.getState().addNode({ type: 'frame', position: { x: 0, y: 0 }, width: 400, height: 300, data: { label: 'F', title: 'F' } });
+    const box = shape('Box');
+
+    expect(run({ name: 'update_object', args: { id: frame, title: 'Ideas' } }).ok).toBe(true);
+    expect(node(frame).data).toMatchObject({ title: 'Ideas', label: 'Ideas' });
+
+    expect(errorOf({ name: 'update_object', args: { id: frame, text: 'x' } })).toMatch(/"title"/);
+    expect(errorOf({ name: 'update_object', args: { id: box, title: 'x' } })).toMatch(/only a Frame has a title/);
+  });
+
   it('rejects an outline for an object that is not a Shape', () => {
     const text = store.getState().addNode({ type: 'text', data: { label: 'T' } });
     expect(errorOf({ name: 'update_object', args: { id: text, shape: 'circle' } })).toMatch(/only a Shape has an outline/);
