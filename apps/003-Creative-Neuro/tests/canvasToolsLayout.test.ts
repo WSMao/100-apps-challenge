@@ -231,7 +231,7 @@ describe('#259 auto_layout_page', () => {
     freshPage();
     const ids = scattered();
     store.temporal.getState().clear();
-    const batch = run({ name: 'auto_layout_page', args: { direction: 'LR', spacing: 'spacious', scope: 'all' } });
+    const batch = run({ name: 'auto_layout_page', args: { direction: 'LR', spacing: 'spacious', scope: 'gather' } });
 
     expect(batch.ok).toBe(true);
     expect(ids.map((id) => node(id).position)).toEqual(expected);
@@ -241,6 +241,12 @@ describe('#259 auto_layout_page', () => {
     store.getState().undo();
     expect(node(ids[0]).position).toEqual({ x: 400, y: 400 });
     expect(page().layoutDirection).toBeUndefined();
+  });
+
+  it('names the Floating Object settings as in the GLOSSARY: leave or gather', () => {
+    expect(run({ name: 'auto_layout_page', args: { scope: 'leave' } }).ok).toBe(true);
+    expect(page().floatingLayout).toBe('leave');
+    expect(errorOf({ name: 'auto_layout_page', args: { scope: 'all' } })).toMatch(/scope/);
   });
 
   it('without arguments uses the Page settings it already has', () => {

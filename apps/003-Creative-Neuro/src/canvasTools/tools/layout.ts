@@ -178,13 +178,13 @@ export const setZOrderTool: CanvasTool<{ ids: string[]; order: ZOrder }> = {
 
 const DIRECTIONS = ['TB', 'LR', 'BT', 'RL'] as const satisfies readonly DiagramOrientation[];
 const SPACINGS = ['compact', 'normal', 'spacious'] as const satisfies readonly ElkSpacingPreset[];
-/** scope → the Page's Floating layout setting: are unconnected objects arranged too? */
-const SCOPES = { connected: 'leave', all: 'gather' } as const satisfies Record<string, DiagramFloatingLayout>;
+/** The Page's Floating Object setting (GLOSSARY): are objects without Connectors arranged too? */
+const SCOPES = ['leave', 'gather'] as const satisfies readonly DiagramFloatingLayout[];
 
 interface AutoLayoutPageArgs {
   direction?: DiagramOrientation;
   spacing?: ElkSpacingPreset;
-  scope?: keyof typeof SCOPES;
+  scope?: (typeof SCOPES)[number];
 }
 
 export const autoLayoutPageTool: CanvasTool<AutoLayoutPageArgs> = {
@@ -206,8 +206,8 @@ export const autoLayoutPageTool: CanvasTool<AutoLayoutPageArgs> = {
         spacing: { type: 'string', enum: SPACINGS, description: 'Space between objects.' },
         scope: {
           type: 'string',
-          enum: Object.keys(SCOPES),
-          description: 'connected: arrange only objects linked by Connectors and leave the others in place; all: also gather unconnected objects.',
+          enum: SCOPES,
+          description: 'What happens to Floating Objects (objects without Connectors): leave keeps them in place; gather arranges them into free space too.',
         },
       },
     },
@@ -218,7 +218,7 @@ export const autoLayoutPageTool: CanvasTool<AutoLayoutPageArgs> = {
     if (!page) throw new CanvasToolError('there is no current Page');
     if (direction !== undefined) store.getState().setPageLayoutDirection(direction);
     if (spacing !== undefined) store.getState().setPageLayoutSpacing(spacing);
-    if (scope !== undefined) store.getState().setPageFloatingLayout(SCOPES[scope]);
+    if (scope !== undefined) store.getState().setPageFloatingLayout(scope);
     store.getState().autoLayoutPage();
 
     const keptInPlace = page.nodeIds.flatMap((id) => {

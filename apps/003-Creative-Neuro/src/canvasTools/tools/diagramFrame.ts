@@ -33,8 +33,8 @@ import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 const DIRECTIONS = ['TB', 'LR', 'BT', 'RL'] as const satisfies readonly DiagramOrientation[];
 const SPACINGS = ['compact', 'normal', 'spacious'] as const satisfies readonly ElkSpacingPreset[];
-/** scope → the Diagram's Floating layout setting: are unconnected objects arranged too? */
-const SCOPES = { connected: 'leave', all: 'gather' } as const satisfies Record<string, DiagramFloatingLayout>;
+/** The Diagram's Floating Object setting (GLOSSARY): are objects without Connectors arranged too? */
+const SCOPES = ['leave', 'gather'] as const satisfies readonly DiagramFloatingLayout[];
 
 /** Where a new Frame goes when the model gives neither a position nor members. */
 const DEFAULT_FRAME_POSITION = { x: 40, y: 40 };
@@ -341,7 +341,7 @@ interface AutoLayoutDiagramArgs {
   diagramId: string;
   direction?: DiagramOrientation;
   spacing?: ElkSpacingPreset;
-  scope?: keyof typeof SCOPES;
+  scope?: (typeof SCOPES)[number];
 }
 
 export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
@@ -364,8 +364,8 @@ export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
         spacing: { type: 'string', enum: SPACINGS, description: 'Space between objects.' },
         scope: {
           type: 'string',
-          enum: Object.keys(SCOPES),
-          description: 'connected: arrange only objects linked by Connectors (and Frames) and leave the others in place; all: also gather unconnected objects.',
+          enum: SCOPES,
+          description: 'What happens to Floating Objects (objects without Connectors, Frames aside): leave keeps them in place; gather arranges them into free space too.',
         },
       },
       required: ['diagramId'],
@@ -375,7 +375,7 @@ export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
     editDiagram(store, diagramId, (path) => {
       if (direction !== undefined) store.getState().setDiagramOrientation(path, direction);
       if (spacing !== undefined) store.getState().setDiagramLayoutSpacing(path, spacing);
-      if (scope !== undefined) store.getState().setDiagramFloatingLayout(path, SCOPES[scope]);
+      if (scope !== undefined) store.getState().setDiagramFloatingLayout(path, scope);
       store.getState().runDiagramAutoLayout(path);
     });
     const { doc } = requireDiagram(store.getState(), diagramId);

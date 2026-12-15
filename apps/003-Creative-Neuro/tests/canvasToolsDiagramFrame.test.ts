@@ -206,7 +206,7 @@ describe('#262 auto_layout_diagram', () => {
     ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a, b] } });
     store.temporal.getState().clear();
 
-    ok({ name: 'auto_layout_diagram', args: { diagramId, direction: 'LR', spacing: 'spacious', scope: 'all' } });
+    ok({ name: 'auto_layout_diagram', args: { diagramId, direction: 'LR', spacing: 'spacious', scope: 'gather' } });
     const byTool = positions(diagramId);
     expect(readCanvas(store, { diagramId }).diagram).toMatchObject({ direction: 'LR', spacing: 'spacious' });
     expect(doc(diagramId).floatingLayout).toBe('gather');
