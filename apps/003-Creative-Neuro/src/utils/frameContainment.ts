@@ -456,12 +456,16 @@ export function toggleFrameFold(
   return true;
 }
 
-/** Space kept between a Frame's edge (below its title bar at the top) and what is moved into it. */
-const FRAME_INSET = { side: 20, top: 48 };
+/**
+ * Space a Frame keeps around its contents (the top leaves room for the title bar): around objects
+ * moved into it, and around existing objects a new Frame is drawn around.
+ */
+export const FRAME_CONTENT_PADDING = { side: 24, top: 48 } as const;
 /** Gap between a Frame and the objects taken out of it. */
 const FRAME_EXIT_GAP = 40;
 
-const sizeOf = (node: NeuroNode) => ({ width: node.width ?? 160, height: node.height ?? 60 });
+/** An object's size, with the default object size (160 x 60) when it has none stored. */
+export const nodeSizeOf = (node: NeuroNode) => ({ width: node.width ?? 160, height: node.height ?? 60 });
 
 /**
  * Puts `ids` directly into the expanded Frame `frameId` with the drag-in result (Frame-relative
@@ -479,7 +483,7 @@ export function moveNodesIntoFrame(nodesMap: Record<string, NeuroNode>, ids: str
   const placed = ids
     .map((id) => nodesMap[id])
     .filter((node): node is NeuroNode => Boolean(node))
-    .map((node) => ({ node, abs: resolveAbsoluteNodePos(node, nodesMap), size: sizeOf(node) }));
+    .map((node) => ({ node, abs: resolveAbsoluteNodePos(node, nodesMap), size: nodeSizeOf(node) }));
 
   const outside = placed.filter(({ abs, size }) => {
     const cx = abs.x + size.width / 2;
@@ -493,8 +497,8 @@ export function moveNodesIntoFrame(nodesMap: Record<string, NeuroNode>, ids: str
     const bottom = Math.max(...outside.map((p) => p.abs.y + p.size.height));
     const shift = (start: number, end: number, min: number, max: number) =>
       start < min || end - start > max - min ? min - start : end > max ? max - end : 0;
-    const dx = shift(left, right, frameAbs.x + FRAME_INSET.side, frameAbs.x + fw - FRAME_INSET.side);
-    const dy = shift(top, bottom, frameAbs.y + FRAME_INSET.top, frameAbs.y + fh - FRAME_INSET.side);
+    const dx = shift(left, right, frameAbs.x + FRAME_CONTENT_PADDING.side, frameAbs.x + fw - FRAME_CONTENT_PADDING.side);
+    const dy = shift(top, bottom, frameAbs.y + FRAME_CONTENT_PADDING.top, frameAbs.y + fh - FRAME_CONTENT_PADDING.side);
     for (const p of outside) p.abs = { x: p.abs.x + dx, y: p.abs.y + dy };
   }
 
@@ -543,7 +547,7 @@ export function moveNodesOutOfFrames(nodesMap: Record<string, NeuroNode>, ids: s
       const fw = frame.width ?? 360;
       const fh = frame.height ?? 260;
       const stillOver = leaving.some(({ node, abs }) => {
-        const { width, height } = sizeOf(node);
+        const { width, height } = nodeSizeOf(node);
         const cx = abs.x + width / 2;
         const cy = abs.y + height / 2;
         return cx >= frameAbs.x && cx <= frameAbs.x + fw && cy >= frameAbs.y && cy <= frameAbs.y + fh;
@@ -557,6 +561,3 @@ export function moveNodesOutOfFrames(nodesMap: Record<string, NeuroNode>, ids: s
     }
   }
 }
-
-/** Space a Frame drawn around existing objects keeps around them (the top leaves room for the title bar). */
-export const FRAME_CONTENT_PADDING = { side: 24, top: 48 } as const;

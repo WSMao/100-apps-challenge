@@ -8,7 +8,12 @@
  * tool uses the same store actions as the manual Diagram controls.
  */
 import type { DiagramOrientation, NeuroNode, NeuroNodeData } from '../../types/index.ts';
-import { FRAME_CONTENT_PADDING, isNodeDescendantOf, resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import {
+  FRAME_CONTENT_PADDING,
+  isNodeDescendantOf,
+  nodeSizeOf,
+  resolveAbsoluteNodePos,
+} from '../../utils/frameContainment.ts';
 import type { ProjectState } from '../../store/useProjectStore.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
@@ -65,10 +70,11 @@ function boundsAround(diagram: DiagramOnPage, ids: string[]) {
   for (const id of ids) {
     const node = diagram.nodesById[id];
     const abs = resolveAbsoluteNodePos(node, diagram.nodesById);
+    const { width, height } = nodeSizeOf(node);
     minX = Math.min(minX, abs.x);
     minY = Math.min(minY, abs.y);
-    maxX = Math.max(maxX, abs.x + (node.width ?? 160));
-    maxY = Math.max(maxY, abs.y + (node.height ?? 60));
+    maxX = Math.max(maxX, abs.x + width);
+    maxY = Math.max(maxY, abs.y + height);
   }
   const { side, top } = FRAME_CONTENT_PADDING;
   return { x: minX - side, y: minY - top, width: maxX - minX + 2 * side, height: maxY - minY + top + side };
