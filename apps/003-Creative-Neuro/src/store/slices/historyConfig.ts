@@ -41,6 +41,30 @@ export function areNodesEqualExcludingTransient(
   return true;
 }
 
+/**
+ * Whether two undo-tracked snapshots (project, boards, pages, nodes, edges, activePageId) are the
+ * same scene: Zundo records no step when they are, and neither does `beginHistoryStep().commit`.
+ */
+export function isHistoryStateEqual(pastState: any, currentState: any): boolean {
+  const nodesEqual =
+    pastState.nodes === currentState.nodes ||
+    areNodesEqualExcludingTransient(pastState.nodes, currentState.nodes);
+  const edgesEqual = pastState.edges === currentState.edges;
+  const pagesEqual = pastState.pages === currentState.pages;
+  const boardsEqual = pastState.boards === currentState.boards;
+  const activePageEqual = pastState.activePageId === currentState.activePageId;
+  const projectEqual =
+    pastState.project === currentState.project ||
+    (pastState.project.id === currentState.project.id &&
+      pastState.project.name === currentState.project.name &&
+      pastState.project.activeBoardId === currentState.project.activeBoardId &&
+      pastState.project.activePageId === currentState.project.activePageId &&
+      pastState.project.pageIds === currentState.project.pageIds &&
+      pastState.project.boardIds === currentState.project.boardIds);
+
+  return nodesEqual && edgesEqual && pagesEqual && boardsEqual && activePageEqual && projectEqual;
+}
+
 export function createHistoryConfig(
   getStore: () => { isDragging?: boolean; isResizing?: boolean } | undefined | any
 ): any {
@@ -54,32 +78,7 @@ export function createHistoryConfig(
       edges: state.edges,
       activePageId: state.activePageId,
     }),
-    equality: (pastState: any, currentState: any) => {
-      const nodesEqual =
-        pastState.nodes === currentState.nodes ||
-        areNodesEqualExcludingTransient(pastState.nodes, currentState.nodes);
-      const edgesEqual = pastState.edges === currentState.edges;
-      const pagesEqual = pastState.pages === currentState.pages;
-      const boardsEqual = pastState.boards === currentState.boards;
-      const activePageEqual = pastState.activePageId === currentState.activePageId;
-      const projectEqual =
-        pastState.project === currentState.project ||
-        (pastState.project.id === currentState.project.id &&
-          pastState.project.name === currentState.project.name &&
-          pastState.project.activeBoardId === currentState.project.activeBoardId &&
-          pastState.project.activePageId === currentState.project.activePageId &&
-          pastState.project.pageIds === currentState.project.pageIds &&
-          pastState.project.boardIds === currentState.project.boardIds);
-
-      return (
-        nodesEqual &&
-        edgesEqual &&
-        pagesEqual &&
-        boardsEqual &&
-        activePageEqual &&
-        projectEqual
-      );
-    },
+    equality: isHistoryStateEqual,
     limit: 100,
     handleSet: (handleSet: any) => (pastState: any, replace: any, currentState: any, deltaState: any) => {
       const storeState = getStore?.() as ProjectState | undefined;
