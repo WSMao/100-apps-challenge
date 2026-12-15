@@ -27,6 +27,7 @@ import { readCanvasTool } from './tools/readCanvas.ts';
 import { updateObjectTool } from './tools/updateObject.ts';
 import { deleteObjectsTool } from './tools/deleteObjects.ts';
 import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
+import { diagramTools } from './tools/diagram.ts';
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
@@ -42,6 +43,7 @@ export const canvasTools: readonly CanvasTool[] = [
   createConnectorTool,
   updateConnectorTool,
   deleteConnectorTool,
+  ...diagramTools,
 ];
 
 export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(
