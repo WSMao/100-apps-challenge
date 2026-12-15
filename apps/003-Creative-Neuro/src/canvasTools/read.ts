@@ -10,18 +10,22 @@
  *
  * A Diagram or MindMap appears here as one object. To describe their inside, add a scope field
  * (e.g. `diagramId`) and an optional section on `PageSummary`, built with `summarizeObject` /
- * `summarizeConnector` so inner objects share the Page's field names.
+ * `summarizeConnector` so inner objects share the Page's field names. `diagramId` does this for a
+ * Diagram (`summarizeDiagram`).
  */
 import type { NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../types/index.ts';
 import { resolveAbsoluteNodePos, sortNodesTopologically } from '../utils/frameContainment.ts';
 import { CanvasToolError, type CanvasToolStore } from './types.ts';
 import { styleFromNodeData, type StyleArgs } from './tools/style.ts';
+import { requireDiagram } from './diagramScope.ts';
 
 export interface ReadScope {
   /** Read only these Canvas Objects / Connectors (plus the Connectors attached to those objects). */
   ids?: string[];
   /** Read only the selected Canvas Objects / Connectors (plus the Connectors attached to those objects). */
   selectedOnly?: boolean;
+  /** Read only the inside of this Diagram (its `diagram` section); the Page's own lists stay empty. */
+  diagramId?: string;
 }
 
 export interface ObjectSummary {
@@ -62,6 +66,19 @@ export interface LogicalGroupSummary {
 
 export interface PageSummary {
   page: { id: string; name: string };
+  objects: ObjectSummary[];
+  connectors: ConnectorSummary[];
+  logicalGroups: LogicalGroupSummary[];
+  /** Only when reading with `diagramId`. */
+  diagram?: DiagramSummary;
+}
+
+/** The inside of one Diagram. Objects use the Diagram's own coordinates, `frameId` its inner Frames. */
+export interface DiagramSummary {
+  id: string;
+  text?: string;
+  /** Layout direction of the Diagram (TB, LR, BT or RL). */
+  direction: string;
   objects: ObjectSummary[];
   connectors: ConnectorSummary[];
   logicalGroups: LogicalGroupSummary[];
@@ -120,6 +137,18 @@ export function summarizeConnector(edge: NeuroEdge, selectedIds: ReadonlySet<str
 export function readCanvas(store: CanvasToolStore, scope: ReadScope = {}): PageSummary {
   const state = store.getState();
   const page = state.pages[state.activePageId];
+  if (scope.diagramId !== undefined) {
+    if (scope.ids !== undefined || scope.selectedOnly) {
+      throw new CanvasToolError('"diagramId" cannot be combined with "ids" or "selectedOnly"');
+    }
+    return {
+      page: { id: page?.id ?? state.activePageId, name: page?.title ?? '' },
+      objects: [],
+      connectors: [],
+      logicalGroups: [],
+      diagram: summarizeDiagram(store, scope.diagramId),
+    };
+  }
   const pageNodes = sortNodesTopologically(
     (page?.nodeIds ?? []).map((id) => state.nodes[id]).filter((node): node is NeuroNode => Boolean(node))
   );
@@ -177,4 +206,22 @@ function summarizeGroups(
     groups.push(withoutUndefined({ id, memberIds, style: styleFromNodeData(groupStyles?.[id]) }));
   }
   return groups;
+}
+
+function summarizeDiagram(store: CanvasToolStore, diagramId: string): DiagramSummary {
+  const state = store.getState();
+  const { host, doc, nodesById } = requireDiagram(state, diagramId);
+  const nodes = sortNodesTopologically(doc.nodes);
+  const selection = state.activeDiagramSelection;
+  const isThisDiagram = selection?.diagramPath.length === 1 && selection.diagramPath[0] === diagramId;
+  const selectedNodes = new Set(isThisDiagram ? selection.nodeIds : []);
+  const selectedEdges = new Set(isThisDiagram ? selection.edgeIds : []);
+  return withoutUndefined({
+    id: diagramId,
+    text: host.data.title || host.data.label || undefined,
+    direction: doc.diagramOrientation ?? 'TB',
+    objects: nodes.map((node) => summarizeObject(node, nodesById, selectedNodes)),
+    connectors: doc.edges.map((edge) => summarizeConnector(edge, selectedEdges)),
+    logicalGroups: summarizeGroups(nodes, new Set(Object.keys(nodesById)), doc.groupStyles),
+  });
 }

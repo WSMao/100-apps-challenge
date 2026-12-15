@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { executeCanvasToolCalls, type CanvasToolCall } from '../src/canvasTools/index.ts';
+import { executeCanvasToolCalls, readCanvas, type CanvasToolCall } from '../src/canvasTools/index.ts';
 import type { DiagramDocument } from '../src/types/index.ts';
 import { parseMermaid, validateFlowchartMermaidSyntax } from '../src/engine/index.ts';
 
@@ -327,5 +327,44 @@ describe('#261 Reading mode', () => {
     ok({ name: 'create_diagram_node', args: { diagramId, text: 'C' } });
     expect(doc(diagramId).nodes).toHaveLength(3);
     expect(doc(diagramId).mode).toBe('reading');
+  });
+});
+
+describe('#261 read one Diagram\'s inside', () => {
+  beforeEach(freshPage);
+
+  it('reads only the inner nodes and Connectors of the Diagram, in Diagram coordinates', () => {
+    const { diagramId, a, b, e } = diagramWithTwoNodes();
+    store.getState().addNode({ id: 'other', type: 'shape', position: { x: 0, y: 0 }, data: { label: 'Elsewhere' } });
+    ok({ name: 'update_diagram_node', args: { diagramId, id: b, locked: true } });
+
+    const summary = readCanvas(store, { diagramId });
+
+    expect(summary.objects).toEqual([]);
+    expect(summary.connectors).toEqual([]);
+    expect(summary.diagram).toMatchObject({ id: diagramId, text: 'Untitled Diagram', direction: 'TB' });
+    expect(summary.diagram?.objects).toEqual([
+      expect.objectContaining({ id: a, type: 'shape', shape: 'rounded', text: 'A', x: 0, y: 0, width: 160, height: 60 }),
+      expect.objectContaining({ id: b, text: 'B', x: 0, y: 200, locked: true }),
+    ]);
+    expect(summary.diagram?.connectors).toEqual([{ id: e, sourceId: a, targetId: b, label: 'next' }]);
+  });
+
+  it('is available to the model through read_canvas', () => {
+    const { diagramId, a } = diagramWithTwoNodes();
+    const [result] = ok({ name: 'read_canvas', args: { diagramId } });
+    expect((result as { diagram: { objects: { id: string }[] } }).diagram.objects[0].id).toBe(a);
+    expect(pastSteps()).toBe(0);
+  });
+
+  it('marks what the user has selected inside the Diagram', () => {
+    const { diagramId, a } = diagramWithTwoNodes();
+    store.getState().setActiveDiagramSelection({ diagramPath: [diagramId], nodeIds: [a], edgeIds: [], editingItemId: null });
+    const summary = readCanvas(store, { diagramId });
+    expect(summary.diagram?.objects.find((o) => o.id === a)?.selected).toBe(true);
+  });
+
+  it('rejects an id that is not a Diagram on the current Page', () => {
+    expect(() => readCanvas(store, { diagramId: 'nope' })).toThrow(/no Diagram with id "nope"/);
   });
 });
