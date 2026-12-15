@@ -18,6 +18,7 @@ import {
   requireDiagram,
   requireUnlockedInnerConnector,
   requireUnlockedInnerNode,
+  resizeInnerFrame,
   type DiagramOnPage,
 } from '../diagramScope.ts';
 import { isNodeDescendantOf, resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
@@ -173,6 +174,7 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
       'Change an object inside a Diagram by id: its text, position, size, Style or Shape outline. ' +
       'Only the given properties change; everything else keeps its value. ' +
       'Moving an object works like dragging it: the rest of its Logical Group moves along by the same offset. ' +
+      'Resizing a Frame takes in objects now inside its outline and lets go of objects now outside, as update_diagram_frame does. ' +
       'Rejected when the object, a Frame containing it, or the Diagram is locked.',
     parameters: {
       type: 'object',
@@ -215,12 +217,17 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
         if (node.type === 'frame') data.title = args.text;
       }
       if (args.shape !== undefined) data.shapeType = args.shape;
-      const size = withoutUndefined({ width: args.width, height: args.height });
+      // A Frame is resized as by hand (taking in / letting go of objects), after it is moved.
+      const isFrame = node.type === 'frame';
+      const size = isFrame ? {} : withoutUndefined({ width: args.width, height: args.height });
       if (Object.keys(data).length > 0 || Object.keys(size).length > 0) {
         store.getState().updateDiagramInnerNode(path, id, { ...size, ...(Object.keys(data).length > 0 ? { data } : {}) });
       }
       // Moved like a drag (with the rest of its Logical Group), so it joins or leaves a Frame by where it lands.
       if (moves.length > 0) store.getState().moveDiagramInnerNodes(path, moves);
+      if (isFrame && (args.width !== undefined || args.height !== undefined)) {
+        resizeInnerFrame(store, path, id, { width: args.width, height: args.height });
+      }
       // Last, so the changes above are not refused by the store's own Lock guard.
       if (args.locked) store.getState().updateDiagramInnerNode(path, id, { locked: true, data: { locked: true } });
     });

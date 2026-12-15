@@ -16,6 +16,9 @@ import type { DiagramDocument, NeuroEdge, NeuroNode } from '../types/index.ts';
 import type { ProjectState } from '../store/useProjectStore.ts';
 import { createDefaultDiagramDocument } from '../engine/diagram/diagramDocumentEngine.ts';
 import type { ToolSchema } from './schema.ts';
+
+/** A Frame's size when it has none stored (the manual default). */
+const DEFAULT_FRAME_SIZE = { width: 400, height: 300 };
 import { CanvasToolError, type CanvasToolStore } from './types.ts';
 import { assertConnectorUnlocked, assertUnlocked, type LockAction, type LockScope } from './lock.ts';
 
@@ -116,6 +119,26 @@ export function editDiagram<T>(store: CanvasToolStore, diagramId: string, edit: 
   if (requireDiagram(store.getState(), diagramId).doc.mermaidSyncEnabled) store.getState().syncDiagramCanvasToMermaid(path);
   store.setState(withoutRemovedIds(selection, requireDiagram(store.getState(), diagramId)));
   return result;
+}
+
+/**
+ * Resizes the Frame `frameId` inside the Diagram at `path` (call inside `editDiagram`) as a manual
+ * resize does: it takes in objects now inside its outline and lets go of objects now outside.
+ * Omitted sizes keep the Frame's current size.
+ */
+export function resizeInnerFrame(
+  store: CanvasToolStore,
+  path: string[],
+  frameId: string,
+  size: { width?: number; height?: number }
+): void {
+  const frame = requireInnerNode(requireDiagram(store.getState(), path[0]), frameId);
+  store.getState().resizeDiagramFrame(path, frameId, {
+    x: frame.position.x,
+    y: frame.position.y,
+    width: size.width ?? frame.width ?? DEFAULT_FRAME_SIZE.width,
+    height: size.height ?? frame.height ?? DEFAULT_FRAME_SIZE.height,
+  });
 }
 
 /** The saved selection, minus inner objects of this Diagram that no longer exist. */

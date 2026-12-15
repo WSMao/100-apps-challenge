@@ -25,6 +25,7 @@ import {
   requireDiagram,
   requireInnerNode,
   requireUnlockedInnerNode,
+  resizeInnerFrame,
   type DiagramOnPage,
 } from '../diagramScope.ts';
 import { assertFrameAcceptsObject, isLocked } from '../lock.ts';
@@ -244,13 +245,7 @@ export const updateDiagramFrameTool: CanvasTool<UpdateDiagramFrameArgs> = {
         store.getState().moveDiagramInnerNodes(path, [{ id, position }]);
       }
       if (args.width !== undefined || args.height !== undefined) {
-        const current = requireFrame(requireDiagram(store.getState(), diagramId), id);
-        store.getState().resizeDiagramFrame(path, id, {
-          x: current.position.x,
-          y: current.position.y,
-          width: args.width ?? current.width ?? 400,
-          height: args.height ?? current.height ?? 300,
-        });
+        resizeInnerFrame(store, path, id, { width: args.width, height: args.height });
       }
       if (args.folded !== undefined && Boolean(frame.data.collapsed) !== args.folded) {
         store.getState().toggleDiagramFrameFold(path, id);

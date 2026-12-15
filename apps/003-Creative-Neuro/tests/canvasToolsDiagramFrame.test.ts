@@ -155,6 +155,17 @@ describe('#262 update_diagram_frame / delete_diagram_frame', () => {
     expect(readCanvas(store, { diagramId }).diagram!.frames[0].memberIds.sort()).toEqual([a, c].sort());
   });
 
+  it('update_diagram_node resizing a Frame takes in and lets go of objects like update_diagram_frame', () => {
+    const { diagramId, a, c } = diagramWithNodes();
+    const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
+
+    ok({ name: 'update_diagram_node', args: { diagramId, id, width: 600 } });
+    expect(readCanvas(store, { diagramId }).diagram!.frames[0].memberIds.sort()).toEqual([a, c].sort());
+
+    ok({ name: 'update_diagram_node', args: { diagramId, id, width: 20, height: 20 } });
+    expect(readCanvas(store, { diagramId }).diagram!.frames[0].memberIds).toEqual([]);
+  });
+
   it('folds and unfolds the Frame', () => {
     const { diagramId, a } = diagramWithNodes();
     const [{ id }] = ok({ name: 'create_diagram_frame', args: { diagramId, memberIds: [a] } });
