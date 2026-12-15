@@ -120,6 +120,8 @@ export default defineConfig({
       'tests/canvasToolsRead.test.ts',
       'tests/canvasToolsUpdateDelete.test.ts',
       'tests/canvasToolsConnector.test.ts',
+      'tests/canvasToolsMindMap.test.ts',
+      'tests/canvasToolsLayout.test.ts',
       'tests/canvasToolsOrganize.test.ts',
     ],
   },

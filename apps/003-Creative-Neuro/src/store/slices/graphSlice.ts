@@ -1199,8 +1199,12 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
   },
 
   alignSelectedNodes: (action: AlignmentActionType) => {
+    get().alignNodes(get().selectedNodeIds, action);
+  },
+
+  alignNodes: (nodeIds: string[], action: AlignmentActionType) => {
     const stateSnapshot = get();
-    const selectedNodes = stateSnapshot.selectedNodeIds
+    const selectedNodes = nodeIds
       .map((id) => stateSnapshot.nodes[id])
       .filter((n): n is NeuroNode => Boolean(n));
     if (selectedNodes.length < 2) return;

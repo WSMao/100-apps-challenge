@@ -4,10 +4,13 @@
  *
  * A drag writes the store on every mousemove; an AI batch (src/canvasTools) runs many actions.
  * `beginHistoryStep()` pauses Zundo and snapshots the scene; `commit()` resumes tracking and pushes
- * that snapshot as ONE Undo entry (only if the scene actually changed), exactly like the Page drag
- * / resize coordinators. `rollback()` instead puts the snapshot back without any Undo entry.
+ * that snapshot as ONE Undo entry, exactly like the Page drag / resize coordinators. It pushes nothing
+ * when no undo-tracked key (project, boards, pages, nodes, edges, activePageId) changed, judged by the
+ * same equality Zundo uses (`isHistoryStateEqual`), so a Page-settings-only batch is still a step.
+ * `rollback()` instead puts the snapshot back without any Undo entry.
  */
 import { useProjectStore, type BoundProjectStore } from './projectStore.ts';
+import { isHistoryStateEqual } from './slices/historyConfig.ts';
 
 export interface HistoryStep {
   commit: () => void;
@@ -43,7 +46,7 @@ export function beginHistoryStep(store: BoundProjectStore = useProjectStore): Hi
       if (!finish()) return;
       resume();
       const now = store.getState();
-      if (now.nodes === startSnapshot.nodes && now.edges === startSnapshot.edges) return;
+      if (isHistoryStateEqual(startSnapshot, now)) return;
       store.temporal.setState((t) => {
         const pastStates = [...t.pastStates, startSnapshot as any];
         if (pastStates.length > 100) pastStates.shift();

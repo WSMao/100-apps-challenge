@@ -28,7 +28,15 @@ import { createShapeTool } from './tools/createShape.ts';
 import { readCanvasTool } from './tools/readCanvas.ts';
 import { updateObjectTool } from './tools/updateObject.ts';
 import { deleteObjectsTool } from './tools/deleteObjects.ts';
+import {
+  addMindMapChildrenTool,
+  addMindMapSiblingTool,
+  createMindMapTool,
+  deleteMindMapNodesTool,
+  updateMindMapNodeTool,
+} from './tools/mindMap.ts';
 import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
+import { alignObjectsTool, autoLayoutPageTool, moveObjectsTool, setZOrderTool } from './tools/layout.ts';
 import { createTextTool } from './tools/createText.ts';
 import { createImageTool } from './tools/createImage.ts';
 import { createFrameTool, moveToFrameTool } from './tools/frame.ts';
@@ -40,6 +48,7 @@ export { CanvasToolError } from './types.ts';
 export { readCanvas } from './read.ts';
 export { loadProjectAssets } from './assets.ts';
 export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary } from './read.ts';
+export type { MindMapSummary, MindMapTopicSummary } from './readMindMap.ts';
 
 export const canvasTools: readonly CanvasTool[] = [
   readCanvasTool,
@@ -49,6 +58,15 @@ export const canvasTools: readonly CanvasTool[] = [
   createConnectorTool,
   updateConnectorTool,
   deleteConnectorTool,
+  createMindMapTool,
+  addMindMapChildrenTool,
+  addMindMapSiblingTool,
+  updateMindMapNodeTool,
+  deleteMindMapNodesTool,
+  moveObjectsTool,
+  alignObjectsTool,
+  setZOrderTool,
+  autoLayoutPageTool,
   createTextTool,
   createImageTool,
   createFrameTool,

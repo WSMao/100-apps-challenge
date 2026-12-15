@@ -399,6 +399,8 @@ export interface ProjectActions {
   setAlignmentGuides: (guides: AlignmentGuide[]) => void;
   clearAlignmentGuides: () => void;
   alignSelectedNodes: (action: AlignmentActionType) => void;
+  /** `alignSelectedNodes` for the given Page objects instead of the selection (canvas tools). */
+  alignNodes: (nodeIds: string[], action: AlignmentActionType) => void;
   resetToSeed: () => void;
 
   // Requirements: OP-07, PM, TL, UI-04, FN
