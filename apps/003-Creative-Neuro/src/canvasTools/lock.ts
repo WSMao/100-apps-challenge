@@ -13,25 +13,17 @@
  *   assertUnlocked('change', { nodes: innerNodesById, id: innerId }, { nodes: state.nodes, id: diagramId });
  */
 import { CanvasToolError } from './types.ts';
+import { isLocked, type LockableNode } from '../utils/lockRule.ts';
+
+export { isLocked, type LockableNode };
 
 export type LockAction = 'change' | 'move' | 'delete' | 'lay out';
-
-/** The fields the check reads; Page nodes and Diagram / MindMap inner nodes both have them. */
-export interface LockableNode {
-  id: string;
-  type?: string;
-  parentId?: string;
-  locked?: boolean;
-  data?: { locked?: boolean; label?: string; title?: string };
-}
 
 export interface LockScope {
   nodes: Readonly<Record<string, LockableNode | undefined>>;
   /** The object in this scope: the target itself, or the container (e.g. a Diagram) holding it. */
   id: string;
 }
-
-export const isLocked = (node: LockableNode): boolean => Boolean(node.locked || node.data?.locked);
 
 /** The first locked node among `id` and the Frames containing it within one scope, or null. */
 export function findLockingNode({ nodes, id }: LockScope): LockableNode | null {

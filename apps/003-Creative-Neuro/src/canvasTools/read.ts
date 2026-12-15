@@ -22,6 +22,7 @@ import { requireDiagram, type DiagramOnPage } from './diagramScope.ts';
 import { requireMindMap } from './mindMap.ts';
 import { summarizeMindMap, type MindMapSummary } from './readMindMap.ts';
 import { groupIdOf } from './logicalGroups.ts';
+import { isLocked } from './lock.ts';
 
 export interface ReadScope {
   /** Read only these Canvas Objects / Connectors (plus the Connectors attached to those objects). */
@@ -107,7 +108,6 @@ export interface DiagramFrameSummary {
 
 const round = (value: number | undefined) => Math.round(value ?? 0);
 
-const isLocked = (node: NeuroNode) => Boolean(node.locked || node.data?.locked);
 
 /**
  * One Canvas Object. `nodesById` resolves the Frame chain for the absolute position (the Page's
