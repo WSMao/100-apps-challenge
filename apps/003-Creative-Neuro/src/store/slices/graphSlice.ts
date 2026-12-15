@@ -49,6 +49,19 @@ import type { StoreSet, StoreGet } from './types.ts';
 import { messages } from '../../i18n/index.ts';
 
 /**
+ * As at the end of a manual drag: Connectors attached to a moved / resized object drop their
+ * hand-placed step route (stepPoints / stepOffset). Mutates the draft `edges`.
+ */
+function resetStepRoutesOf(edges: Record<string, NeuroEdge>, nodeIds: ReadonlySet<string>): void {
+  for (const edge of Object.values(edges)) {
+    const geometry = edge.data?.geometry;
+    if ((nodeIds.has(edge.source) || nodeIds.has(edge.target)) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
+      edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
+    }
+  }
+}
+
+/**
  * Calculates the pair of connection handles (top, right, bottom, left)
  * between two nodes that has the minimum Euclidean distance.
  */
@@ -377,12 +390,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       if (moves) node.position = { ...bounds.position! };
       if (bounds.width !== undefined) node.width = bounds.width;
       if (bounds.height !== undefined) node.height = bounds.height;
-      for (const edge of Object.values(state.edges)) {
-        const geometry = edge.data?.geometry;
-        if ((edge.source === id || edge.target === id) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
-          edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
-        }
-      }
+      resetStepRoutesOf(state.edges, new Set([id]));
       const page = state.pages[state.activePageId];
       if (page) page.updatedAt = Date.now();
       state.project.updatedAt = Date.now();
@@ -407,13 +415,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       if (frameId) moveNodesIntoFrame(state.nodes, moved, frameId);
       else moveNodesOutOfFrames(state.nodes, moved);
       // As at the end of a manual drag, Connectors of moved objects drop their hand-placed step route.
-      const movedIds = new Set(moved);
-      for (const edge of Object.values(state.edges)) {
-        const geometry = edge.data?.geometry;
-        if ((movedIds.has(edge.source) || movedIds.has(edge.target)) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
-          edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
-        }
-      }
+      resetStepRoutesOf(state.edges, new Set(moved));
       const page = state.pages[state.activePageId];
       if (page) page.updatedAt = Date.now();
       state.project.updatedAt = Date.now();
