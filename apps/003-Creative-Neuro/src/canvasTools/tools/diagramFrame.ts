@@ -7,7 +7,6 @@
  * passthrough, selection kept, Mermaid text synced when its sync is on, so a Frame shows up as a `subgraph`). Each
  * tool uses the same store actions as the manual Diagram controls.
  */
-import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
 import type { DiagramOrientation, NeuroNode, NeuroNodeData } from '../../types/index.ts';
 import { FRAME_CONTENT_PADDING, isNodeDescendantOf, resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import type { ProjectState } from '../../store/useProjectStore.ts';
@@ -26,6 +25,7 @@ import {
 import { assertFrameAcceptsObject, findLockReason } from '../lock.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 import { assertPositiveSize, lockActionFor, storedPosition } from '../updateHelpers.ts';
+import { framePayload } from './frame.ts';
 import { DIRECTIONS, autoLayoutOptionSchemas, type AutoLayoutOptions } from './layoutOptions.ts';
 
 /** Where a new Frame goes when the model gives neither a position nor members. */
@@ -129,21 +129,12 @@ export const createDiagramFrameTool: CanvasTool<CreateDiagramFrameArgs> = {
 
     return editDiagram(store, args.diagramId, (path) => {
       const fitted = memberIds.length > 0 ? boundsAround(diagram, memberIds) : undefined;
-      const payload = buildToolCreationPayload(
-        'frame',
+      const payload = framePayload(
         { x: args.x ?? fitted?.x ?? DEFAULT_FRAME_POSITION.x, y: args.y ?? fitted?.y ?? DEFAULT_FRAME_POSITION.y },
-        { isDark: store.getState().themeMode === 'dark' }
-      )!;
-      const width = args.width ?? fitted?.width;
-      const height = args.height ?? fitted?.height;
-      if (width !== undefined) payload.width = width;
-      if (height !== undefined) payload.height = height;
-      const data: Partial<NeuroNodeData> = { ...payload.data, ...styleToNodeData(args.style) };
-      if (args.title !== undefined) {
-        data.title = args.title;
-        data.label = args.title;
-      }
-      const id = store.getState().addDiagramInnerNode(path, { ...payload, data });
+        { ...args, width: args.width ?? fitted?.width, height: args.height ?? fitted?.height },
+        store.getState().themeMode === 'dark'
+      );
+      const id = store.getState().addDiagramInnerNode(path, payload);
       if (!id) throw new CanvasToolError(`the Diagram "${args.diagramId}" does not accept a Frame`);
 
       if (memberIds.length > 0) {

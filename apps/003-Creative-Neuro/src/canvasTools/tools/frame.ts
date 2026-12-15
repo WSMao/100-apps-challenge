@@ -11,6 +11,26 @@ import { assertFrameAcceptsObject } from '../lock.ts';
 import { refArgument } from '../refs.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
+/**
+ * A new Frame with the defaults of one placed by hand (Page or Diagram), plus the given size,
+ * Style and title. `position` is in the coordinates of the scope it goes into.
+ */
+export function framePayload(
+  position: { x: number; y: number },
+  args: { width?: number; height?: number; title?: string; style?: StyleArgs },
+  isDark: boolean
+) {
+  const payload = buildToolCreationPayload('frame', position, { isDark })!;
+  if (args.width !== undefined) payload.width = args.width;
+  if (args.height !== undefined) payload.height = args.height;
+  const data: Partial<NeuroNodeData> = { ...payload.data, ...styleToNodeData(args.style) };
+  if (args.title !== undefined) {
+    data.label = args.title;
+    data.title = args.title;
+  }
+  return { ...payload, data };
+}
+
 interface CreateFrameArgs {
   title?: string;
   x?: number;
@@ -43,19 +63,7 @@ export const createFrameTool: CanvasTool<CreateFrameArgs> = {
   },
   run: ({ store }, args) => {
     const state = store.getState();
-    const payload = buildToolCreationPayload(
-      'frame',
-      { x: args.x ?? 100, y: args.y ?? 100 },
-      { isDark: state.themeMode === 'dark' }
-    )!;
-    if (args.width !== undefined) payload.width = args.width;
-    if (args.height !== undefined) payload.height = args.height;
-    const data: Partial<NeuroNodeData> = { ...payload.data, ...styleToNodeData(args.style) };
-    if (args.title !== undefined) {
-      data.label = args.title;
-      data.title = args.title;
-    }
-    return { id: state.addNode({ ...payload, data }) };
+    return { id: state.addNode(framePayload({ x: args.x ?? 100, y: args.y ?? 100 }, args, state.themeMode === 'dark')) };
   },
 };
 
