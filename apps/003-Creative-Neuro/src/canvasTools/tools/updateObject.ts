@@ -3,23 +3,11 @@
  * Path: src/canvasTools/tools/updateObject.ts
  */
 import type { NeuroNodeData, ShapeType } from '../../types/index.ts';
-import { CanvasToolError, type CanvasTool, type CanvasToolStore } from '../types.ts';
+import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { requireUnlockedPageObject } from '../pageObjects.ts';
-import { assertFrameAcceptsObject } from '../lock.ts';
 import { movePageObjects, offsetTo } from '../pageMoves.ts';
 import { SHAPE_TYPES } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
-
-/**
- * A move ends like a manual drag: the object joins the Frame it now lies over, or leaves its Frame.
- * Joining a locked Frame is rejected (the batch then rolls the move back).
- */
-function dropLikeADrag(store: CanvasToolStore, id: string, previousParentId: string | undefined): void {
-  store.getState().dropNodesIntoFrames([id]);
-  const { nodes } = store.getState();
-  const parentId = nodes[id]?.parentId;
-  if (parentId && parentId !== previousParentId) assertFrameAcceptsObject({ nodes, id: parentId }, id);
-}
 
 interface UpdateObjectArgs {
   id: string;
@@ -85,11 +73,8 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
     if (args.x !== undefined || args.y !== undefined || args.width !== undefined || args.height !== undefined) {
       // x / y are Page coordinates; the rest of a Logical Group moves along by the same offset.
       const { dx, dy } = offsetTo(node, state.nodes, args.x, args.y);
-      const moved = movePageObjects(store, [{ id: args.id, dx, dy, width: args.width, height: args.height }]);
-      if (dx || dy) for (const id of moved) dropLikeADrag(store, id, state.nodes[id]?.parentId);
-      // A Frame resized by hand takes in what it now covers and lets go of what it no longer covers.
-      const resized = args.width !== undefined || args.height !== undefined;
-      if (resized && node.type === 'frame') store.getState().captureNodesInFrame(args.id);
+      // Ends like a drag / resize by hand: Frame membership and a resized Frame's contents follow.
+      movePageObjects(store, [{ id: args.id, dx, dy, width: args.width, height: args.height }]);
     }
     // Last, so the move above is not refused by the store's own Lock guard.
     if (args.locked) store.getState().setNodeLocked(args.id, true);

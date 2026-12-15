@@ -30,8 +30,9 @@ export const moveObjectsTool: CanvasTool<{ objects: ObjectMove[] }> = {
       'Move and/or resize several objects on the current Page in one call. For each object give a new ' +
       'position (x, y in Page coordinates) or an offset (dx, dy), and optionally a new width / height; ' +
       'omitted values keep their current value. A member of a Logical Group brings the rest of its group along ' +
-      'by the same offset, as a manual drag does. Rejected (nothing moves) when an object, or a Frame ' +
-      'containing it, is locked.',
+      'by the same offset, as a manual drag does. Like a drag, a moved object over an expanded Frame joins it and one ' +
+      'moved outside its Frame leaves it; a resized Frame takes in the objects it then covers and lets go of the others. ' +
+      'Rejected (nothing moves) when an object, a Frame containing it, or a Frame it would join is locked.',
     parameters: {
       type: 'object',
       properties: {

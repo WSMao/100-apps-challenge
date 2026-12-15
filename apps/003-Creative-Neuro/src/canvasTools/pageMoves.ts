@@ -2,17 +2,22 @@
  * Canvas Tools - moving and resizing Page objects like a manual drag / resize
  * Path: src/canvasTools/pageMoves.ts
  *
- * Shared by move_objects and update_object. `movePageObjects` takes offsets (Page coordinates) and
+ * Shared by move_objects and update_object, so both end like the manual gesture. `movePageObjects` takes offsets (Page coordinates) and
  * optional new sizes, and:
  * - brings the other members of a moved object's Logical Group along by the same offset (with the
  *   Lock check), as selecting one member by hand selects the whole group,
- * - does not move an object again when a Frame containing it moves (the Frame carries it).
+ * - does not move an object again when a Frame containing it moves (the Frame carries it),
+ * - ends a move like a manual drag: a moved object joins the Frame it now lies over, or leaves its
+ *   Frame; joining a locked Frame is rejected (the batch then rolls the move back),
+ * - ends a Frame resize like a manual resize: the Frame takes in what it now covers and lets go of
+ *   what it no longer covers.
  */
 import { isNodeDescendantOf, resolveAbsoluteNodePos } from '../utils/frameContainment.ts';
 import type { NeuroNode } from '../types/index.ts';
 import type { CanvasToolStore } from './types.ts';
 import { requireUnlockedPageObject } from './pageObjects.ts';
 import { groupIdOf, logicalGroupMembers } from './logicalGroups.ts';
+import { assertFrameAcceptsObject } from './lock.ts';
 
 export interface PageObjectMove {
   id: string;
@@ -62,6 +67,21 @@ export function movePageObjects(store: CanvasToolStore, moves: readonly PageObje
       width,
       height,
     });
+  }
+
+  const positioned = touched.filter((id) => byId.get(id)!.dx || byId.get(id)!.dy);
+  if (positioned.length > 0) {
+    store.getState().dropNodesIntoFrames(positioned);
+    const { nodes } = store.getState();
+    for (const id of positioned) {
+      const parentId = nodes[id]?.parentId;
+      if (parentId && parentId !== state.nodes[id]?.parentId) assertFrameAcceptsObject({ nodes, id: parentId }, id);
+    }
+  }
+  for (const id of touched) {
+    const { width, height } = byId.get(id)!;
+    const resized = width !== undefined || height !== undefined;
+    if (resized && state.nodes[id]?.type === 'frame') store.getState().captureNodesInFrame(id);
   }
   return touched;
 }

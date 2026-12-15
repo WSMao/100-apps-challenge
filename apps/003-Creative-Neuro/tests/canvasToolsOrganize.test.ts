@@ -204,6 +204,53 @@ describe('#260 moving an object with update_object puts it into or out of a Fram
   });
 });
 
+describe('#248 review: move_objects puts objects into or out of a Frame like a drag, and a resized Frame captures', () => {
+  beforeEach(freshPage);
+
+  it('moving an object over a Frame puts it inside, as a drag-in does', () => {
+    const frame = frameAt('F', 200, 100);
+    const a = shape('A', 0, 0);
+
+    expect(run([{ name: 'move_objects', args: { objects: [{ id: a, x: 250, y: 150 }] } }]).ok).toBe(true);
+
+    expect(node(a).parentId).toBe(frame);
+    expect(node(a).position).toEqual({ x: 50, y: 50 });
+  });
+
+  it('moving an object out of its Frame takes it out, as a drag-out does', () => {
+    const frame = frameAt('F', 200, 100);
+    const b = shape('B', 10, 10, { parentId: frame });
+
+    expect(run([{ name: 'move_objects', args: { objects: [{ id: b, dx: 490, dy: 10 }] } }]).ok).toBe(true);
+
+    expect(node(b).parentId).toBeUndefined();
+    expect(node(b).position).toEqual({ x: 700, y: 120 });
+  });
+
+  it('rejects moving an object into a locked Frame and moves nothing', () => {
+    const frame = frameAt('Box', 200, 100);
+    store.getState().setNodeLocked(frame, true);
+    const a = shape('A', 0, 0);
+
+    expect(errorOf([{ name: 'move_objects', args: { objects: [{ id: a, x: 250, y: 150 }] } }])).toMatch(
+      new RegExp(`locked Frame "${frame}" \\("Box"\\)`)
+    );
+    expect(node(a).position).toEqual({ x: 0, y: 0 });
+    expect(node(a).parentId).toBeUndefined();
+  });
+
+  it('resizing a Frame takes in what it now covers and lets go of what it no longer covers', () => {
+    const frame = frameAt('F', 0, 0, 400, 300);
+    const inside = shape('In', 300, 200, { parentId: frame });
+    const outside = shape('Out', 500, 50);
+
+    expect(run([{ name: 'move_objects', args: { objects: [{ id: frame, width: 700, height: 200 }] } }]).ok).toBe(true);
+
+    expect(node(outside).parentId).toBe(frame);
+    expect(node(inside).parentId).toBeUndefined();
+  });
+});
+
 describe('#260 move_to_frame', () => {
   beforeEach(freshPage);
 
