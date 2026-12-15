@@ -24,12 +24,20 @@ import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
 import { updateObjectTool } from './tools/updateObject.ts';
 import { deleteObjectsTool } from './tools/deleteObjects.ts';
+import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError } from './types.ts';
 
-export const canvasTools: readonly CanvasTool[] = [createShapeTool, updateObjectTool, deleteObjectsTool];
+export const canvasTools: readonly CanvasTool[] = [
+  createShapeTool,
+  updateObjectTool,
+  deleteObjectsTool,
+  createConnectorTool,
+  updateConnectorTool,
+  deleteConnectorTool,
+];
 
 export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(
   (tool) => tool.definition

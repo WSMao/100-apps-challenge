@@ -3,7 +3,7 @@
  * Path: src/canvasTools/lock.ts
  *
  * Every tool that changes, moves, deletes or lays out an existing object calls `assertUnlocked`
- * before touching the store. An object counts as locked when it is locked itself or when any Frame
+ * (Connectors: `assertConnectorUnlocked`) before touching the store. An object counts as locked when it is locked itself or when any Frame
  * containing it (the `parentId` chain, nested Frames included) is locked.
  *
  * The check is not tied to the Page: a scope is any id → node lookup whose nodes carry `parentId`
@@ -46,26 +46,53 @@ export function findLockingNode({ nodes, id }: LockScope): LockableNode | null {
 }
 
 /**
- * Rejects the call with a `CanvasToolError` naming the locked object when `target`, a Frame
- * containing it, or any of the `enclosing` scopes (with their own containing Frames) is locked.
+ * Why `target` cannot be touched, e.g. `"n1" ("Start") is locked` or
+ * `"n1" is inside the locked Frame "f1" ("Box")`, or null when nothing in the way is locked.
+ * `enclosing` scopes (e.g. the host Diagram on the Page) are checked with their own Frames.
  */
-export function assertUnlocked(action: LockAction, target: LockScope, ...enclosing: LockScope[]): void {
+export function findLockReason(target: LockScope, ...enclosing: LockScope[]): { reason: string; container?: string } | null {
   for (const scope of [target, ...enclosing]) {
     const locked = findLockingNode(scope);
     if (!locked) continue;
     const targetName = describe(target.nodes[target.id], target.id);
-    if (scope === target && locked.id === target.id) {
+    if (scope === target && locked.id === target.id) return { reason: `${targetName} is locked` };
+    const kind = kindOf(locked);
+    return { reason: `${targetName} is inside the locked ${kind} ${describe(locked, locked.id)}`, container: kind };
+  }
+  return null;
+}
+
+/**
+ * Rejects the call with a `CanvasToolError` naming the locked object when `target`, a Frame
+ * containing it, or any of the `enclosing` scopes (with their own containing Frames) is locked.
+ */
+export function assertUnlocked(action: LockAction, target: LockScope, ...enclosing: LockScope[]): void {
+  const lock = findLockReason(target, ...enclosing);
+  if (lock) throw new CanvasToolError(`${lock.reason} (cannot ${action} it). ${askToUnlock(lock.container)}`);
+}
+
+/**
+ * The Lock check for a Connector: it may not be changed or deleted while the object at either end
+ * (or a Frame containing that object) is locked. `nodes` is the scope both ends live in.
+ */
+export function assertConnectorUnlocked(
+  action: LockAction,
+  connector: { id: string; source: string; target: string },
+  nodes: LockScope['nodes'],
+  ...enclosing: LockScope[]
+): void {
+  for (const end of ['source', 'target'] as const) {
+    const lock = findLockReason({ nodes, id: connector[end] }, ...enclosing);
+    if (lock) {
       throw new CanvasToolError(
-        `${targetName} is locked (cannot ${action} it). Ask the user to unlock it first.`
+        `cannot ${action} Connector "${connector.id}": its ${end} ${lock.reason}. ${askToUnlock(lock.container)}`
       );
     }
-    const kind = kindOf(locked);
-    throw new CanvasToolError(
-      `${targetName} is inside the locked ${kind} ${describe(locked, locked.id)} (cannot ${action} it). ` +
-        `Ask the user to unlock the ${kind} first.`
-    );
   }
 }
+
+const askToUnlock = (container?: string) =>
+  container ? `Ask the user to unlock the ${container} first.` : 'Ask the user to unlock it first.';
 
 function describe(node: LockableNode | undefined, id: string): string {
   const name = node?.data?.title || node?.data?.label;

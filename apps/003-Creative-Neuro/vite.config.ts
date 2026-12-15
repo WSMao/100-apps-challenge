@@ -118,6 +118,7 @@ export default defineConfig({
       'tests/pageAutoLayout.test.ts',
       'tests/canvasTools.test.ts',
       'tests/canvasToolsUpdateDelete.test.ts',
+      'tests/canvasToolsConnector.test.ts',
     ],
   },
 });

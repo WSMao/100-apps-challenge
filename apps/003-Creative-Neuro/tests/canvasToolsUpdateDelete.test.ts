@@ -257,3 +257,34 @@ describe('#258 delete_objects', () => {
     expect(page().nodeIds).toEqual([a, b]);
   });
 });
+
+describe('#258 Lock on Connector tools', () => {
+  beforeEach(freshPage);
+
+  it('rejects changing or deleting a Connector whose end object, or its Frame, is locked', () => {
+    const fixed = shape('Fixed');
+    const free = shape('Free');
+    const frame = store.getState().addNode({ type: 'frame', position: { x: 0, y: 0 }, width: 400, height: 300, data: { label: 'Box' } });
+    const child = shape('Child', { parentId: frame });
+    const toFixed = store.getState().addEdge({ source: free, target: fixed });
+    const toChild = store.getState().addEdge({ source: free, target: child });
+    store.getState().setNodeLocked(fixed, true);
+    store.getState().setNodeLocked(frame, true);
+    const before = store.getState().edges;
+
+    expect(errorOf({ name: 'update_connector', args: { id: toFixed, label: 'x' } })).toMatch(
+      new RegExp(`Connector "${toFixed}".*target "${fixed}" \\("Fixed"\\) is locked`)
+    );
+    expect(errorOf({ name: 'delete_connector', args: { id: toChild } })).toMatch(
+      new RegExp(`target "${child}" \\("Child"\\) is inside the locked Frame "${frame}"`)
+    );
+    expect(store.getState().edges).toBe(before);
+  });
+
+  it('a Connector between unlocked objects can still be changed', () => {
+    const a = shape('A');
+    const b = shape('B');
+    const ab = store.getState().addEdge({ source: a, target: b });
+    expect(run({ name: 'update_connector', args: { id: ab, label: 'ok' } }).ok).toBe(true);
+  });
+});
