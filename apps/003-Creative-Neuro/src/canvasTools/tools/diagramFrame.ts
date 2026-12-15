@@ -8,13 +8,7 @@
  * tool uses the same store actions as the manual Diagram controls.
  */
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
-import type {
-  DiagramFloatingLayout,
-  DiagramOrientation,
-  ElkSpacingPreset,
-  NeuroNode,
-  NeuroNodeData,
-} from '../../types/index.ts';
+import type { DiagramOrientation, NeuroNode, NeuroNodeData } from '../../types/index.ts';
 import { FRAME_CONTENT_PADDING, isNodeDescendantOf, resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import type { ProjectState } from '../../store/useProjectStore.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
@@ -30,11 +24,7 @@ import {
 } from '../diagramScope.ts';
 import { assertFrameAcceptsObject, findLockReason } from '../lock.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
-
-const DIRECTIONS = ['TB', 'LR', 'BT', 'RL'] as const satisfies readonly DiagramOrientation[];
-const SPACINGS = ['compact', 'normal', 'spacious'] as const satisfies readonly ElkSpacingPreset[];
-/** The Diagram's Floating Object setting (GLOSSARY): are objects without Connectors arranged too? */
-const SCOPES = ['leave', 'gather'] as const satisfies readonly DiagramFloatingLayout[];
+import { DIRECTIONS, autoLayoutOptionSchemas, type AutoLayoutOptions } from './layoutOptions.ts';
 
 /** Where a new Frame goes when the model gives neither a position nor members. */
 const DEFAULT_FRAME_POSITION = { x: 40, y: 40 };
@@ -337,11 +327,8 @@ export const moveToDiagramFrameTool: CanvasTool<{ diagramId: string; ids: string
 // auto_layout_diagram
 // ---------------------------------------------------------------------------
 
-interface AutoLayoutDiagramArgs {
+interface AutoLayoutDiagramArgs extends AutoLayoutOptions {
   diagramId: string;
-  direction?: DiagramOrientation;
-  spacing?: ElkSpacingPreset;
-  scope?: (typeof SCOPES)[number];
 }
 
 export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
@@ -357,17 +344,7 @@ export const autoLayoutDiagramTool: CanvasTool<AutoLayoutDiagramArgs> = {
       type: 'object',
       properties: {
         diagramId: diagramIdArgument,
-        direction: {
-          type: 'string',
-          enum: DIRECTIONS,
-          description: 'Flow direction: TB top to bottom, LR left to right, BT bottom to top, RL right to left.',
-        },
-        spacing: { type: 'string', enum: SPACINGS, description: 'Space between objects.' },
-        scope: {
-          type: 'string',
-          enum: SCOPES,
-          description: 'What happens to Floating Objects (objects without Connectors, Frames aside): leave keeps them in place; gather arranges them into free space too.',
-        },
+        ...autoLayoutOptionSchemas(', Frames aside'),
       },
       required: ['diagramId'],
     },

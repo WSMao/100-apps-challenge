@@ -7,11 +7,11 @@
  * locked Frame) reject the call; Auto Layout keeps locked objects in place and lists them.
  */
 import type { AlignmentActionType } from '../../engine/geometry/alignmentEngine.ts';
-import type { DiagramFloatingLayout, DiagramOrientation, ElkSpacingPreset } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { requirePageObject, requireUnlockedPageObject, withPageGroupMates } from '../pageObjects.ts';
 import { findLockReason } from '../lock.ts';
 import { movePageObjects, offsetTo } from '../pageMoves.ts';
+import { autoLayoutOptionSchemas, type AutoLayoutOptions } from './layoutOptions.ts';
 
 interface ObjectMove {
   id: string;
@@ -176,16 +176,7 @@ export const setZOrderTool: CanvasTool<{ ids: string[]; order: ZOrder }> = {
   },
 };
 
-const DIRECTIONS = ['TB', 'LR', 'BT', 'RL'] as const satisfies readonly DiagramOrientation[];
-const SPACINGS = ['compact', 'normal', 'spacious'] as const satisfies readonly ElkSpacingPreset[];
-/** The Page's Floating Object setting (GLOSSARY): are objects without Connectors arranged too? */
-const SCOPES = ['leave', 'gather'] as const satisfies readonly DiagramFloatingLayout[];
-
-interface AutoLayoutPageArgs {
-  direction?: DiagramOrientation;
-  spacing?: ElkSpacingPreset;
-  scope?: (typeof SCOPES)[number];
-}
+type AutoLayoutPageArgs = AutoLayoutOptions;
 
 export const autoLayoutPageTool: CanvasTool<AutoLayoutPageArgs> = {
   definition: {
@@ -198,17 +189,7 @@ export const autoLayoutPageTool: CanvasTool<AutoLayoutPageArgs> = {
     parameters: {
       type: 'object',
       properties: {
-        direction: {
-          type: 'string',
-          enum: DIRECTIONS,
-          description: 'Flow direction: TB top to bottom, LR left to right, BT bottom to top, RL right to left.',
-        },
-        spacing: { type: 'string', enum: SPACINGS, description: 'Space between objects.' },
-        scope: {
-          type: 'string',
-          enum: SCOPES,
-          description: 'What happens to Floating Objects (objects without Connectors): leave keeps them in place; gather arranges them into free space too.',
-        },
+        ...autoLayoutOptionSchemas(),
       },
     },
   },
