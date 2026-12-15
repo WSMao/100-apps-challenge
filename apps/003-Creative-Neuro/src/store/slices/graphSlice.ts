@@ -359,6 +359,34 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
+  setNodeBounds: (id: string, bounds: { position?: Point; width?: number; height?: number }) => {
+    const current = get().nodes[id];
+    if (!current) return;
+    const moves =
+      bounds.position !== undefined &&
+      (bounds.position.x !== current.position.x || bounds.position.y !== current.position.y);
+    const resizes =
+      (bounds.width !== undefined && bounds.width !== current.width) ||
+      (bounds.height !== undefined && bounds.height !== current.height);
+    if (!moves && !resizes) return;
+    set((state) => {
+      const node = state.nodes[id];
+      if (!node) return;
+      if (moves) node.position = { ...bounds.position! };
+      if (bounds.width !== undefined) node.width = bounds.width;
+      if (bounds.height !== undefined) node.height = bounds.height;
+      for (const edge of Object.values(state.edges)) {
+        const geometry = edge.data?.geometry;
+        if ((edge.source === id || edge.target === id) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
+          edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
+        }
+      }
+      const page = state.pages[state.activePageId];
+      if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
   updateNodeData: (id: string, patch: Partial<NeuroNodeData>) => {
     const currentNode = get().nodes[id];
     if (!currentNode) return;

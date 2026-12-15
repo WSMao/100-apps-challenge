@@ -8,7 +8,7 @@ import type { CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
-const SHAPE_TYPES = [
+export const SHAPE_TYPES = [
   'rectangle',
   'rounded',
   'circle',

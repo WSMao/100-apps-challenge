@@ -9,6 +9,7 @@ import { pageDefaultRouting } from '../../store/slices/pageLayout.ts';
 import type { ToolObjectSchema, ToolSchema } from '../schema.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { assertConnectorUnlocked } from '../lock.ts';
 
 type End = 'source' | 'target';
 
@@ -156,7 +157,8 @@ export const updateConnectorTool: CanvasTool<UpdateConnectorArgs> = {
     name: 'update_connector',
     description:
       'Change a Connector on the current Page: its ends, line shape, Style, arrows or label. ' +
-      'Only the given properties change; everything else keeps its current value.',
+      'Only the given properties change; everything else keeps its current value. ' +
+      'Rejected when the object at either end (or a Frame containing it) is locked.',
     parameters: {
       type: 'object',
       properties: {
@@ -171,6 +173,7 @@ export const updateConnectorTool: CanvasTool<UpdateConnectorArgs> = {
   run: ({ store }, { id, sourceId, targetId, ...look }) => {
     const state = store.getState();
     const edge = requireConnector(state, id);
+    assertConnectorUnlocked('change', edge, state.nodes);
     if (sourceId !== undefined) requireEndpoint(state, 'source', sourceId);
     if (targetId !== undefined) requireEndpoint(state, 'target', targetId);
 
@@ -192,7 +195,9 @@ export const updateConnectorTool: CanvasTool<UpdateConnectorArgs> = {
 export const deleteConnectorTool: CanvasTool<{ id: string }> = {
   definition: {
     name: 'delete_connector',
-    description: 'Delete a Connector from the current Page. The objects at its ends stay.',
+    description:
+      'Delete a Connector from the current Page. The objects at its ends stay. ' +
+      'Rejected when the object at either end (or a Frame containing it) is locked.',
     parameters: {
       type: 'object',
       properties: { id: { type: 'string', description: 'Id of the Connector to delete.' } },
@@ -201,7 +206,7 @@ export const deleteConnectorTool: CanvasTool<{ id: string }> = {
   },
   run: ({ store }, { id }) => {
     const state = store.getState();
-    requireConnector(state, id);
+    assertConnectorUnlocked('delete', requireConnector(state, id), state.nodes);
     state.deleteEdges([id]);
     return { id };
   },

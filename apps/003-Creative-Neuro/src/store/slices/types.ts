@@ -161,6 +161,12 @@ export interface ProjectActions {
     }
   ) => string;
   updateNodePosition: (id: string, position: Point) => void;
+  /**
+   * Moves and/or resizes a Page node in one write (`position` is relative to its parent Frame, as
+   * stored). Like the end of a manual drag, connected Connectors drop their hand-placed step route.
+   * Does not check Lock; callers do.
+   */
+  setNodeBounds: (id: string, bounds: { position?: Point; width?: number; height?: number }) => void;
   updateNodeData: (id: string, data: Partial<NeuroNodeData>) => void;
   batchUpdateNodeData: (ids: string[], data: Partial<NeuroNodeData>) => void;
   removeNode: (id: string) => void;

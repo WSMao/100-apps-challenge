@@ -24,6 +24,8 @@ import { BatchRefs } from './refs.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
 import { readCanvasTool } from './tools/readCanvas.ts';
+import { updateObjectTool } from './tools/updateObject.ts';
+import { deleteObjectsTool } from './tools/deleteObjects.ts';
 import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
 
 export type * from './types.ts';
@@ -35,6 +37,8 @@ export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGr
 export const canvasTools: readonly CanvasTool[] = [
   readCanvasTool,
   createShapeTool,
+  updateObjectTool,
+  deleteObjectsTool,
   createConnectorTool,
   updateConnectorTool,
   deleteConnectorTool,
