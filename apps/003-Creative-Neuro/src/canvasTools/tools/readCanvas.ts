@@ -1,0 +1,35 @@
+/**
+ * Canvas Tools - read_canvas
+ * Path: src/canvasTools/tools/readCanvas.ts
+ *
+ * The read entry point for a model; `readCanvas` (../read.ts) does the work and defines the format.
+ */
+import type { CanvasTool } from '../types.ts';
+import { readCanvas, type ReadScope } from '../read.ts';
+
+export const readCanvasTool: CanvasTool<ReadScope> = {
+  definition: {
+    name: 'read_canvas',
+    description:
+      'Read a compact summary of the current Page: each object (type, id, text, x/y/width/height in Page ' +
+      'coordinates, Style, locked), each Connector (sourceId, targetId, label), Logical Groups, which Frame ' +
+      'each object is in (frameId) and whether a Frame is folded, and what the user has selected. ' +
+      'A Diagram or MindMap is listed as one object. Without arguments the whole Page is read. ' +
+      'Reading changes nothing.',
+    parameters: {
+      type: 'object',
+      properties: {
+        ids: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Read only these objects or Connectors, plus the Connectors attached to those objects.',
+        },
+        selectedOnly: {
+          type: 'boolean',
+          description: 'Read only what the user has selected, plus the Connectors attached to it.',
+        },
+      },
+    },
+  },
+  run: ({ store }, args) => readCanvas(store, args) as unknown as Record<string, unknown>,
+};

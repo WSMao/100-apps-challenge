@@ -1,0 +1,180 @@
+/**
+ * Canvas Tools - reading the canvas as a compact summary for an AI
+ * Path: src/canvasTools/read.ts
+ *
+ * `readCanvas(store, scope)` describes the current Page: its Canvas Objects, Connectors, Logical
+ * Groups, Frame nesting and the selection. Only what a model needs, geometry rounded to whole px,
+ * optional fields left out instead of false/empty, and a fixed order (a Frame before what it
+ * contains, otherwise Page order), so reading the same canvas twice gives the same JSON.
+ * Reading never writes the store: no Undo step, no auto-save.
+ *
+ * A Diagram or MindMap appears here as one object. To describe their inside, add a scope field
+ * (e.g. `diagramId`) and an optional section on `PageSummary`, built with `summarizeObject` /
+ * `summarizeConnector` so inner objects share the Page's field names.
+ */
+import type { NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../types/index.ts';
+import { resolveAbsoluteNodePos, sortNodesTopologically } from '../utils/frameContainment.ts';
+import { CanvasToolError, type CanvasToolStore } from './types.ts';
+import { styleFromNodeData, type StyleArgs } from './tools/style.ts';
+
+export interface ReadScope {
+  /** Read only these Canvas Objects / Connectors (plus the Connectors attached to those objects). */
+  ids?: string[];
+  /** Read only the selected Canvas Objects / Connectors (plus the Connectors attached to those objects). */
+  selectedOnly?: boolean;
+}
+
+export interface ObjectSummary {
+  id: string;
+  type: NeuroNodeType;
+  /** Outline of a Shape (same values as `create_shape`'s `shape`). */
+  shape?: ShapeType;
+  text?: string;
+  /** Left / top edge in Page coordinates (absolute, also for objects inside a Frame). */
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  style?: StyleArgs;
+  locked?: true;
+  /** The Frame this object is directly inside. */
+  frameId?: string;
+  /** Frame only: folded to its title bar (everything inside is hidden). */
+  folded?: true;
+  logicalGroupId?: string;
+  selected?: true;
+}
+
+export interface ConnectorSummary {
+  id: string;
+  sourceId: string;
+  targetId: string;
+  label?: string;
+  selected?: true;
+}
+
+export interface LogicalGroupSummary {
+  id: string;
+  /** Every member, also those outside a partial read. */
+  memberIds: string[];
+  style?: StyleArgs;
+}
+
+export interface PageSummary {
+  page: { id: string; name: string };
+  objects: ObjectSummary[];
+  connectors: ConnectorSummary[];
+  logicalGroups: LogicalGroupSummary[];
+}
+
+const round = (value: number | undefined) => Math.round(value ?? 0);
+
+const isLocked = (node: NeuroNode) => Boolean(node.locked || node.data?.locked);
+const groupIdOf = (node: NeuroNode) => node.groupId || node.data?.groupId || undefined;
+
+/**
+ * One Canvas Object. `nodesById` resolves the Frame chain for the absolute position (the Page's
+ * nodes, or a Diagram's inner nodes); `frameId` is set only when the parent is one of them.
+ */
+export function summarizeObject(
+  node: NeuroNode,
+  nodesById: Record<string, NeuroNode>,
+  selectedIds: ReadonlySet<string>
+): ObjectSummary {
+  const { data } = node;
+  const position = resolveAbsoluteNodePos(node, nodesById);
+  const groupId = groupIdOf(node);
+  return withoutUndefined({
+    id: node.id,
+    type: node.type,
+    shape: node.type === 'shape' ? data.shapeType : undefined,
+    text: data.label || data.title || undefined,
+    x: round(position.x),
+    y: round(position.y),
+    width: round(node.width ?? node.measured?.width ?? node.size?.width),
+    height: round(node.height ?? node.measured?.height ?? node.size?.height),
+    style: styleFromNodeData({ ...data.style, ...data }),
+    locked: isLocked(node) || undefined,
+    frameId: node.parentId && nodesById[node.parentId] ? node.parentId : undefined,
+    folded: (node.type === 'frame' && data.collapsed) || undefined,
+    logicalGroupId: groupId,
+    selected: selectedIds.has(node.id) || undefined,
+  });
+}
+
+/** Optional fields are left out rather than sent as undefined / false. */
+function withoutUndefined<T extends object>(value: T): T {
+  return Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
+}
+
+export function summarizeConnector(edge: NeuroEdge, selectedIds: ReadonlySet<string>): ConnectorSummary {
+  return withoutUndefined({
+    id: edge.id,
+    sourceId: edge.source,
+    targetId: edge.target,
+    label: edge.data?.label || edge.label || undefined,
+    selected: selectedIds.has(edge.id) || undefined,
+  });
+}
+
+export function readCanvas(store: CanvasToolStore, scope: ReadScope = {}): PageSummary {
+  const state = store.getState();
+  const page = state.pages[state.activePageId];
+  const pageNodes = sortNodesTopologically(
+    (page?.nodeIds ?? []).map((id) => state.nodes[id]).filter((node): node is NeuroNode => Boolean(node))
+  );
+  const pageEdges = (page?.edgeIds ?? [])
+    .map((id) => state.edges[id])
+    .filter((edge): edge is NeuroEdge => Boolean(edge));
+  const nodesById: Record<string, NeuroNode> = {};
+  for (const node of pageNodes) nodesById[node.id] = node;
+  const selectedNodes = new Set(state.selectedNodeIds);
+  const selectedEdges = new Set(state.selectedEdgeIds);
+
+  // Which objects and Connectors this read covers (all of them unless a scope is given).
+  const partial = scope.ids !== undefined || scope.selectedOnly === true;
+  const wanted = new Set<string>(scope.ids ?? []);
+  if (scope.selectedOnly) {
+    for (const id of selectedNodes) wanted.add(id);
+    for (const id of selectedEdges) wanted.add(id);
+  }
+  const edgeIds = new Set(pageEdges.map((edge) => edge.id));
+  const unknown = (scope.ids ?? []).filter((id) => !nodesById[id] && !edgeIds.has(id));
+  if (unknown.length > 0) {
+    throw new CanvasToolError(`not on the current Page: ${unknown.join(', ')}`);
+  }
+
+  const nodes = partial ? pageNodes.filter((node) => wanted.has(node.id)) : pageNodes;
+  const inScope = new Set(nodes.map((node) => node.id));
+  const edges = partial
+    ? pageEdges.filter((edge) => wanted.has(edge.id) || inScope.has(edge.source) || inScope.has(edge.target))
+    : pageEdges;
+
+  return {
+    page: { id: page?.id ?? state.activePageId, name: page?.title ?? '' },
+    objects: nodes.map((node) => summarizeObject(node, nodesById, selectedNodes)),
+    connectors: edges.map((edge) => summarizeConnector(edge, selectedEdges)),
+    logicalGroups: summarizeGroups(pageNodes, inScope, page?.groupStyles),
+  };
+}
+
+function summarizeGroups(
+  pageNodes: NeuroNode[],
+  inScope: ReadonlySet<string>,
+  groupStyles: Record<string, Parameters<typeof styleFromNodeData>[0]> | undefined
+): LogicalGroupSummary[] {
+  const members = new Map<string, string[]>();
+  for (const node of pageNodes) {
+    const groupId = groupIdOf(node);
+    if (!groupId) continue;
+    const list = members.get(groupId) ?? [];
+    list.push(node.id);
+    members.set(groupId, list);
+  }
+  const groups: LogicalGroupSummary[] = [];
+  for (const [id, memberIds] of members) {
+    if (!memberIds.some((memberId) => inScope.has(memberId))) continue;
+    groups.push(withoutUndefined({ id, memberIds, style: styleFromNodeData(groupStyles?.[id]) }));
+  }
+  return groups;
+}

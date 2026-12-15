@@ -5,6 +5,7 @@
  *
  * Public interface:
  * - `canvasToolDefinitions`: name, English description and JSON Schema parameters of every tool
+ * - `readCanvas(store, scope)`: a compact summary of the current Page (also the `read_canvas` tool)
  * - `executeCanvasToolCalls(store, calls)`: runs a batch in order and reports each call. The whole
  *   batch is one Undo step; if any call fails the canvas goes back to where the batch started.
  *
@@ -22,12 +23,15 @@ import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
+import { readCanvasTool } from './tools/readCanvas.ts';
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError } from './types.ts';
+export { readCanvas } from './read.ts';
+export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary } from './read.ts';
 
-export const canvasTools: readonly CanvasTool[] = [createShapeTool];
+export const canvasTools: readonly CanvasTool[] = [createShapeTool, readCanvasTool];
 
 export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(
   (tool) => tool.definition

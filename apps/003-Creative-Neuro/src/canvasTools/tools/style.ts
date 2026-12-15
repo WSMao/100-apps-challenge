@@ -42,3 +42,22 @@ export function styleToNodeData(style: StyleArgs | undefined): Partial<NeuroNode
   const { textColor, ...rest } = style;
   return textColor === undefined ? rest : { ...rest, color: textColor };
 }
+
+type StyleSource = Partial<Pick<NeuroNodeData, keyof Omit<StyleArgs, 'textColor'> | 'color'>>;
+
+const STYLE_KEYS = Object.keys(styleSchema.properties) as (keyof StyleArgs)[];
+
+/**
+ * The inverse of `styleToNodeData`: the Style an object (or a Logical Group's `NodeStyle`) has now,
+ * in the same field names the tools accept. Only fields that are set are returned; undefined when
+ * none are.
+ */
+export function styleFromNodeData(source: StyleSource | undefined): StyleArgs | undefined {
+  if (!source) return undefined;
+  const style: Record<string, unknown> = {};
+  for (const key of STYLE_KEYS) {
+    const value = key === 'textColor' ? source.color : source[key];
+    if (value !== undefined) style[key] = value;
+  }
+  return Object.keys(style).length > 0 ? (style as StyleArgs) : undefined;
+}
