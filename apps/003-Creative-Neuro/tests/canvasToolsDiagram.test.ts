@@ -340,9 +340,10 @@ describe('#261 read one Diagram\'s inside', () => {
 
     const summary = readCanvas(store, { diagramId });
 
-    expect(summary.objects).toEqual([]);
+    // The Diagram itself as on the Page, then its inside.
+    expect(summary.objects).toEqual([expect.objectContaining({ id: diagramId, type: 'diagram', text: 'Untitled Diagram' })]);
     expect(summary.connectors).toEqual([]);
-    expect(summary.diagram).toMatchObject({ id: diagramId, text: 'Untitled Diagram', direction: 'TB' });
+    expect(summary.diagram).toMatchObject({ id: diagramId, direction: 'TB' });
     expect(summary.diagram?.objects).toEqual([
       expect.objectContaining({ id: a, type: 'shape', shape: 'rounded', text: 'A', x: 0, y: 0, width: 160, height: 60 }),
       expect.objectContaining({ id: b, text: 'B', x: 0, y: 200, locked: true }),
