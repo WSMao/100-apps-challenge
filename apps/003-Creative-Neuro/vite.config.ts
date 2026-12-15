@@ -117,6 +117,7 @@ export default defineConfig({
       'tests/mindmapAutoLayoutOffDrop.test.ts',
       'tests/pageAutoLayout.test.ts',
       'tests/canvasTools.test.ts',
+      'tests/canvasToolsUpdateDelete.test.ts',
     ],
   },
 });

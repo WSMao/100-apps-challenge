@@ -22,12 +22,14 @@ import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
+import { updateObjectTool } from './tools/updateObject.ts';
+import { deleteObjectsTool } from './tools/deleteObjects.ts';
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError } from './types.ts';
 
-export const canvasTools: readonly CanvasTool[] = [createShapeTool];
+export const canvasTools: readonly CanvasTool[] = [createShapeTool, updateObjectTool, deleteObjectsTool];
 
 export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(
   (tool) => tool.definition
