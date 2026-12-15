@@ -159,7 +159,7 @@
 **Epic 03 AI 繪圖與編輯（P1）**
 7. [ ] As a 思考工作者, I want 以自然語言描述圖形，由 AI 判斷用 `Page` 物件、`Diagram` 或 `MindMap` 建立並自動排版（在 `Diagram` 內與 Mermaid 面板同步）, so that 我能快速產出可繼續編輯的初稿。
 8. [ ] As a 思考工作者, I want 以一句話修改既有圖形的節點、`Connector`、文字、`Style` 與位置，並保留我的手動調整與 `Lock`, so that 我能快速調整內容與結構。
-9. [ ] As a 思考工作者, I want 請 AI 腦力激盪並指定想法數量：選中 `MindMap` 節點時從該節點往外延伸，沒選時先建立中心節點, so that AI 能一次長出我要的發想分支。
+9. [ ] As a 思考工作者, I want 在 `MindMap` 節點上按右鍵選「AI 延伸」（對話面板打開並預填延伸請求，按 Enter 送出），或在對話中指定數量請 AI 腦力激盪（沒選節點時先建立中心節點），AI 參考上層路徑、兄弟與既有子節點往外延伸, so that AI 能一次長出我要的發想分支。
 10. [ ] As a 思考工作者, I want 請 AI 以圖形的結構資料分析邏輯缺漏與不合理之處，並由我決定是否套用建議, so that 我能改善圖形的完整性。
 
 **Epic 04 AI 圖片（P1）**
@@ -170,7 +170,7 @@
 13. [ ] As a 外部 AI 使用者, I want 在 Claude Desktop、Gemini、ChatGPT 等外部 AI 中透過 MCP 讀取與操作 Neuro 畫布，結果存進 Neuro 專案並回傳可打開該專案的連結, so that AI 畫的圖不會隨對話消失，且能在 Neuro 中二次編輯並自動保存。
 
 **Epic 06 圖片轉可編輯圖形（P1）**
-14. [ ] As a 畫布使用者, I want 匯入流程圖或心智圖的圖片（JPEG、PNG、SVG 等），由 AI 辨識並重建為可編輯的 `Diagram` / `MindMap`，經我檢查修正後加入畫布, so that 我能二次編輯手上只有圖片的圖形。
+14. [ ] As a 畫布使用者, I want 在流程圖或心智圖的 `Image`（JPEG、PNG、SVG 等）上按右鍵選「圖片轉圖形」，選擇 `Diagram`、`MindMap` 或自動判斷，在背景轉換完成後於並排預覽中微調，確認後由轉換結果取代原圖, so that 我能二次編輯手上只有圖片的圖形。
 
 #### 二、進階畫布圖層、變形與多媒體 (Layers, Transform & Rich Media)
 1. [ ] As a 畫布編輯者, I want 使用完整的 **圖層（Layer）面板** 管理不同圖層的顯示／隱藏、鎖定與跨層分類（獨立於單純的 `Z-Order` 疊放順序）, so that 超大型複雜畫布能分層管理。
@@ -218,8 +218,8 @@
 
 - **AI 共用畫布工具與 Gemini（Phase 2，#57）**：
   - 內建 AI 與未來的 MCP 共用同一份畫布工具定義（名稱、說明、JSON Schema 參數）與執行邏輯，工具定義不依賴任何 provider；執行前一律驗證參數。
-  - 工具以領域語言操作，經既有 Store action 執行，遵守 `Lock`，一次 AI 回應的修改合為單一 Undo 步驟；讀取回傳精簡摘要以控制 token 用量；自動排版沿用 ELK，AI 只決定參數。
-  - 目前固定使用 Gemini（文字、語音輸入、圖片生成與編輯、圖片辨識共用一把 Key），以開發者自己的 Key 做個人使用與測試；Key 只存在本機瀏覽器設定或 git 忽略的 `.env.local`，不寫入程式碼、專案、`.neuro.json` 或任何匯出檔。未來改為訂閱制、由開發者端代管 provider 與 Key（需要後端，見 #247）。
+  - 工具以領域語言操作，經既有 Store action 執行，遵守 `Lock`，每批修改為一個 Undo 步驟，對話面板可一次復原整次回應；讀取回傳精簡摘要以控制 token 用量；自動排版沿用 ELK，AI 只決定參數。
+  - 目前固定使用 Gemini（文字、語音輸入、圖片生成與編輯、圖片辨識共用一把 Key）。前端只呼叫自家的 AI 代理 `/api/ai`，由代理加上 Key 轉送；Key 只放在伺服器端的環境變數（開發時為 git 忽略的 `.env.local`，上線時為託管平台的 secret，變數不加 `VITE_` 前綴），不出現在程式碼、前端打包檔、瀏覽器、專案、`.neuro.json` 或任何匯出檔。上線前先完成登入，代理只接受已登入的請求；之後改為訂閱制（見 #247）。
   - Mermaid 維持匯入／匯出與 `Diagram` 同步格式（ADR-0006），AI 產生的內容一律轉為原生物件。
   - MCP 的形式（本機橋接程式或 Tauri 桌面版）待畫布工具與內建 AI 穩定後決定；「帳號、雲端專案、從任何地方點連結打開」依賴 Phase 2 的雲端功能。
 
