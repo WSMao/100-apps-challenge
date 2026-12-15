@@ -16,7 +16,8 @@ export const readCanvasTool: CanvasTool<ReadScope> = {
       'each object is in (frameId) and whether a Frame is folded, and what the user has selected. ' +
       'A Diagram or MindMap is listed as one object; give diagramId to read a Diagram\'s inside (its objects in ' +
       'the Diagram\'s own coordinates, Connectors and Logical Groups), or mindmapId to read a MindMap\'s topic tree ' +
-      '(each topic\'s id, text and children in order, the central topic first, then Floating Nodes). ' +
+      '(each topic\'s id, text and children in order, the central topic first, then Floating Nodes), ' +
+      'its Summaries (the sibling topics covered and the Summary topic) and Boundaries (the sibling topics and title). ' +
       'Without arguments the whole Page is read. ' +
       'Reading changes nothing.',
     parameters: {

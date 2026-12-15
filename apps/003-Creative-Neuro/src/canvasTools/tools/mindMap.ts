@@ -92,7 +92,7 @@ export interface CreatedTopic {
  */
 export const MAX_SUBTREE_DEPTH = 6;
 
-function topicSchema(levels: number): ToolObjectSchema {
+export function topicSchema(levels: number): ToolObjectSchema {
   const schema: ToolObjectSchema = {
     type: 'object',
     properties: {

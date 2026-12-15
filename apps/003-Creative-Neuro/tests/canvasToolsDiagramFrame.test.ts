@@ -80,7 +80,7 @@ describe('#262 create_diagram_frame', () => {
 describe('#262 move_to_diagram_frame', () => {
   beforeEach(freshPage);
 
-  it('puts a node far outside into a Frame: it keeps its place and the Frame grows around it', () => {
+  it('puts a node far outside into a Frame: it is moved inside (Page move_to_frame rules) and joins the subgraph', () => {
     const { diagramId, a, c } = diagramWithNodes();
     const [{ id: frameId }] = ok({ name: 'create_diagram_frame', args: { diagramId, title: 'G', memberIds: [a] } });
     ok({ name: 'move_to_diagram_frame', args: { diagramId, ids: [c], frameId } });
@@ -88,8 +88,10 @@ describe('#262 move_to_diagram_frame', () => {
     const read = readCanvas(store, { diagramId }).diagram!;
     const frame = read.objects.find((o) => o.id === frameId)!;
     const moved = read.objects.find((o) => o.id === c)!;
-    expect(moved).toMatchObject({ x: 400, y: 40, frameId });
-    expect(frame.x + frame.width).toBeGreaterThanOrEqual(400 + 160);
+    expect(moved.frameId).toBe(frameId);
+    expect(moved.x).toBeGreaterThanOrEqual(frame.x);
+    expect(moved.x + moved.width).toBeLessThanOrEqual(frame.x + frame.width);
+    expect(moved.y + moved.height).toBeLessThanOrEqual(frame.y + frame.height);
     expect(mermaidSubgraphs(diagramId)).toEqual([{ title: 'G', members: ['A', 'C'] }]);
   });
 
@@ -243,7 +245,7 @@ describe('#262 Lock and Undo', () => {
     ok({ name: 'update_diagram_frame', args: { diagramId, id, locked: true } });
     expect(errorOf({ name: 'update_diagram_frame', args: { diagramId, id, title: 'x' } })).toMatch(/is locked/);
     expect(errorOf({ name: 'delete_diagram_frame', args: { diagramId, id } })).toMatch(/is locked/);
-    expect(errorOf({ name: 'move_to_diagram_frame', args: { diagramId, ids: [c], frameId: id } })).toMatch(/is locked/);
+    expect(errorOf({ name: 'move_to_diagram_frame', args: { diagramId, ids: [c], frameId: id } })).toMatch(/into the locked Frame/);
     expect(errorOf({ name: 'move_to_diagram_frame', args: { diagramId, ids: [a] } })).toMatch(/locked/);
   });
 

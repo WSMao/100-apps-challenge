@@ -27,7 +27,7 @@ import {
   requireUnlockedInnerNode,
   type DiagramOnPage,
 } from '../diagramScope.ts';
-import { isLocked } from '../lock.ts';
+import { assertFrameAcceptsObject, isLocked } from '../lock.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 const DIRECTIONS = ['TB', 'LR', 'BT', 'RL'] as const satisfies readonly DiagramOrientation[];
@@ -308,7 +308,8 @@ export const moveToDiagramFrameTool: CanvasTool<{ diagramId: string; ids: string
     name: 'move_to_diagram_frame',
     description:
       'Put objects inside a Diagram into a Frame (subgraph), or take them out of every Frame when frameId is omitted. ' +
-      'Objects keep their place: the Frame grows to enclose new members, and an object taken out that still lies over a Frame is moved just right of it. ' +
+      'Same rules as move_to_frame on the Page: objects already over the Frame stay where they are, the others are moved inside together ' +
+      '(keeping their layout) and the Frame grows when needed; objects taken out that would still lie over their Frame are moved beside it. ' +
       'Rejected when an object, the Frame, or the Diagram is locked, the Frame is folded, or a Frame would end up inside itself.',
     parameters: {
       type: 'object',
@@ -325,10 +326,13 @@ export const moveToDiagramFrameTool: CanvasTool<{ diagramId: string; ids: string
     const diagram = requireDiagram(state, diagramId);
     if (frameId !== undefined) {
       const frame = requireFrame(diagram, frameId);
-      requireUnlockedInnerNode(state, diagram, frameId, 'change');
       if (frame.data.collapsed) throw new CanvasToolError(`the Frame "${frameId}" is folded; unfold it first (update_diagram_frame folded: false)`);
     }
     checkMembers(state, diagram, ids, frameId);
+    for (const id of ids) {
+      if (frameId !== undefined) assertFrameAcceptsObject({ nodes: diagram.nodesById, id: frameId }, id);
+      else if (!diagram.nodesById[id].parentId) throw new CanvasToolError(`"${id}" is not inside a Frame`);
+    }
     editDiagram(store, diagramId, (path) => store.getState().setDiagramInnerNodesFrame(path, ids, frameId ?? null));
     return { movedIds: ids, frameId: frameId ?? null };
   },

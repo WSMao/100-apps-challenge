@@ -456,84 +456,107 @@ export function toggleFrameFold(
   return true;
 }
 
-/** Space kept between a Frame's outline and its contents (the top leaves room for the title bar). */
-export const FRAME_CONTENT_PADDING = { side: 24, top: 48 } as const;
+/** Space kept between a Frame's edge (below its title bar at the top) and what is moved into it. */
+const FRAME_INSET = { side: 20, top: 48 };
+/** Gap between a Frame and the objects taken out of it. */
+const FRAME_EXIT_GAP = 40;
+
+const sizeOf = (node: NeuroNode) => ({ width: node.width ?? 160, height: node.height ?? 60 });
 
 /**
- * Puts the objects `ids` into the Frame `frameId` (or, with `null`, out of every Frame to the top
- * level) by name rather than by where they are dropped. Absolute positions are kept; then:
- * - into a Frame: the Frame grows (never shrinks) until it encloses all of its contents again,
- * - out of every Frame: an object still lying over a Frame is moved just right of it, so the
- *   picture matches the membership (a later drag would otherwise capture it again).
- * Objects that would create a cycle (a Frame into itself or its own contents) are skipped.
- * Mutates `nodesMap` in place, like the other containment helpers.
+ * Puts `ids` directly into the expanded Frame `frameId` with the drag-in result (Frame-relative
+ * position, Z-Order above the Frame, Frame auto-growth). Objects whose center already lies over the
+ * Frame keep their Page position; the others are moved in together, keeping their layout, by the
+ * smallest shift that brings them inside. Callers check that the Frame is not one of `ids` or
+ * inside one of them. Mutates `nodesMap` in place.
  */
-export function setNodesFrame(
-  nodesMap: Record<string, NeuroNode>,
-  ids: string[],
-  frameId: string | null
-): void {
-  const frame = frameId ? nodesMap[frameId] : undefined;
-  if (frameId && (!frame || frame.type !== 'frame')) return;
-  const frameAbs = frame ? resolveAbsoluteNodePos(frame, nodesMap) : { x: 0, y: 0 };
+export function moveNodesIntoFrame(nodesMap: Record<string, NeuroNode>, ids: string[], frameId: string): void {
+  const frame = nodesMap[frameId];
+  if (!frame) return;
+  const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+  const fw = frame.width ?? 360;
+  const fh = frame.height ?? 260;
+  const placed = ids
+    .map((id) => nodesMap[id])
+    .filter((node): node is NeuroNode => Boolean(node))
+    .map((node) => ({ node, abs: resolveAbsoluteNodePos(node, nodesMap), size: sizeOf(node) }));
 
-  const released: string[] = [];
+  const outside = placed.filter(({ abs, size }) => {
+    const cx = abs.x + size.width / 2;
+    const cy = abs.y + size.height / 2;
+    return cx < frameAbs.x || cx > frameAbs.x + fw || cy < frameAbs.y || cy > frameAbs.y + fh;
+  });
+  if (outside.length > 0) {
+    const left = Math.min(...outside.map((p) => p.abs.x));
+    const top = Math.min(...outside.map((p) => p.abs.y));
+    const right = Math.max(...outside.map((p) => p.abs.x + p.size.width));
+    const bottom = Math.max(...outside.map((p) => p.abs.y + p.size.height));
+    const shift = (start: number, end: number, min: number, max: number) =>
+      start < min || end - start > max - min ? min - start : end > max ? max - end : 0;
+    const dx = shift(left, right, frameAbs.x + FRAME_INSET.side, frameAbs.x + fw - FRAME_INSET.side);
+    const dy = shift(top, bottom, frameAbs.y + FRAME_INSET.top, frameAbs.y + fh - FRAME_INSET.side);
+    for (const p of outside) p.abs = { x: p.abs.x + dx, y: p.abs.y + dy };
+  }
+
+  for (const { node, abs } of placed) {
+    node.parentId = frameId;
+    delete node.extent;
+    node.position = { x: abs.x - frameAbs.x, y: abs.y - frameAbs.y };
+    node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
+    propagateDescendantZOrder(node.id, nodesMap);
+  }
+  // Auto-growth as after a drag-in: the Frame covers every child plus padding.
+  const children = Object.values(nodesMap).filter((n) => n.parentId === frameId);
+  const first = placed[0];
+  if (!first) return;
+  const grown = calculateFrameAutoGrowth(frame, children, first.node.position, first.size, 40);
+  frame.width = grown.width;
+  frame.height = grown.height;
+}
+
+/**
+ * Takes `ids` out of their Frames onto the Page with the drag-out result (Page position, no
+ * parent). An object that would still lie over the outermost Frame it was in is moved beside that
+ * Frame (to its right), together with the others taken out of it, keeping their layout.
+ * Mutates `nodesMap` in place.
+ */
+export function moveNodesOutOfFrames(nodesMap: Record<string, NeuroNode>, ids: string[]): void {
+  const byOutermost = new Map<string, Array<{ node: NeuroNode; abs: { x: number; y: number } }>>();
   for (const id of ids) {
     const node = nodesMap[id];
-    if (!node || (frameId && isNodeDescendantOf(frameId, id, nodesMap))) continue;
-    const abs = resolveAbsoluteNodePos(node, nodesMap);
+    if (!node?.parentId) continue;
+    let outermost = nodesMap[node.parentId];
+    const seen = new Set<string>([node.id]);
+    while (outermost?.parentId && nodesMap[outermost.parentId] && !seen.has(outermost.id)) {
+      seen.add(outermost.id);
+      outermost = nodesMap[outermost.parentId];
+    }
+    const list = byOutermost.get(outermost?.id ?? '') ?? [];
+    list.push({ node, abs: resolveAbsoluteNodePos(node, nodesMap) });
+    byOutermost.set(outermost?.id ?? '', list);
+  }
+  for (const [frameId, leaving] of byOutermost) {
+    const frame = nodesMap[frameId];
+    let dx = 0;
     if (frame) {
-      node.parentId = frame.id;
-      node.position = { x: abs.x - frameAbs.x, y: abs.y - frameAbs.y };
-      node.zIndex = Math.max(node.zIndex ?? 1, (frame.zIndex ?? 0) + 1);
-      propagateDescendantZOrder(id, nodesMap);
-    } else {
-      node.position = abs;
+      const frameAbs = resolveAbsoluteNodePos(frame, nodesMap);
+      const fw = frame.width ?? 360;
+      const fh = frame.height ?? 260;
+      const stillOver = leaving.some(({ node, abs }) => {
+        const { width, height } = sizeOf(node);
+        const cx = abs.x + width / 2;
+        const cy = abs.y + height / 2;
+        return cx >= frameAbs.x && cx <= frameAbs.x + fw && cy >= frameAbs.y && cy <= frameAbs.y + fh;
+      });
+      if (stillOver) dx = frameAbs.x + fw + FRAME_EXIT_GAP - Math.min(...leaving.map(({ abs }) => abs.x));
+    }
+    for (const { node, abs } of leaving) {
+      node.position = { x: abs.x + dx, y: abs.y };
       delete node.parentId;
       delete node.extent;
-      released.push(id);
     }
   }
-
-  if (frame) fitFrameToContents(nodesMap, frame);
-  for (const id of released) moveOffFrames(nodesMap, nodesMap[id]);
 }
 
-/** Grows `frame` (moving its origin left / up when needed) so that every child lies inside it. */
-function fitFrameToContents(nodesMap: Record<string, NeuroNode>, frame: NeuroNode): void {
-  const children = Object.values(nodesMap).filter((n) => n.parentId === frame.id);
-  if (children.length === 0) return;
-  const { side, top } = FRAME_CONTENT_PADDING;
-  const minX = Math.min(...children.map((n) => n.position.x));
-  const minY = Math.min(...children.map((n) => n.position.y));
-  const shiftX = Math.max(0, side - minX);
-  const shiftY = Math.max(0, top - minY);
-  if (shiftX > 0 || shiftY > 0) {
-    frame.position = { x: frame.position.x - shiftX, y: frame.position.y - shiftY };
-    for (const child of children) {
-      child.position = { x: child.position.x + shiftX, y: child.position.y + shiftY };
-    }
-  }
-  const maxX = Math.max(...children.map((n) => n.position.x + (n.width ?? 160)));
-  const maxY = Math.max(...children.map((n) => n.position.y + (n.height ?? 60)));
-  frame.width = Math.max((frame.width ?? 360) + shiftX, maxX + side);
-  frame.height = Math.max((frame.height ?? 260) + shiftY, maxY + side);
-}
-
-/** Moves a top-level `node` whose center lies over an expanded Frame to just right of those Frames. */
-function moveOffFrames(nodesMap: Record<string, NeuroNode>, node: NeuroNode): void {
-  const width = node.width ?? 160;
-  const height = node.height ?? 60;
-  const cx = node.position.x + width / 2;
-  const cy = node.position.y + height / 2;
-  let right = -Infinity;
-  for (const other of Object.values(nodesMap)) {
-    if (other.type !== 'frame' || other.hidden || other.data?.collapsed) continue;
-    if (isNodeDescendantOf(other.id, node.id, nodesMap)) continue;
-    const abs = resolveAbsoluteNodePos(other, nodesMap);
-    const fw = other.width ?? 360;
-    const fh = other.height ?? 260;
-    if (cx >= abs.x && cx <= abs.x + fw && cy >= abs.y && cy <= abs.y + fh) right = Math.max(right, abs.x + fw);
-  }
-  if (right > -Infinity) node.position = { x: right + 40, y: node.position.y };
-}
+/** Space a Frame drawn around existing objects keeps around them (the top leaves room for the title bar). */
+export const FRAME_CONTENT_PADDING = { side: 24, top: 48 } as const;

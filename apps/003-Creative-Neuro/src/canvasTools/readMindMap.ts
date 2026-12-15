@@ -5,7 +5,9 @@
  * A MindMap is read as its topic tree: each root (the central topic first, then any Floating
  * Nodes) with its children in Branch order. Topics use the Page summary's field names (`text`,
  * `locked`, `folded`, `selected`) but carry no geometry: their positions are internal to the
- * MindMap and set by its Auto Layout.
+ * MindMap and set by its Auto Layout. Summaries and Boundaries are listed after the tree with the
+ * ids of the sibling topics they cover; a Summary's own topic (and anything below it) is listed
+ * under its Summary, not in the tree.
  */
 import type { NeuroNode } from '../types/index.ts';
 import type { ProjectState } from '../store/useProjectStore.ts';
@@ -25,11 +27,32 @@ export interface MindMapTopicSummary {
   children?: MindMapTopicSummary[];
 }
 
+/** A Summary: a bracket over sibling topics leading to its own topic. */
+export interface MindMapSummarySummary {
+  id: string;
+  /** The sibling topics it covers. */
+  nodeIds: string[];
+  /** Its Summary topic, with the topics below it. */
+  topic?: MindMapTopicSummary;
+}
+
+/** A Boundary: an outline around sibling topics and everything below them. */
+export interface MindMapBoundarySummary {
+  id: string;
+  /** The sibling topics it goes around. */
+  nodeIds: string[];
+  title?: string;
+}
+
 export interface MindMapSummary {
   /** The MindMap object's id on the Page. */
   id: string;
   /** The central topic first, then Floating Nodes, each with its subtree. */
   topics: MindMapTopicSummary[];
+  /** Only when the MindMap has any. */
+  summaries?: MindMapSummarySummary[];
+  /** Only when the MindMap has any. */
+  boundaries?: MindMapBoundarySummary[];
 }
 
 export function summarizeMindMap(state: ProjectState, mindMap: PageMindMap): MindMapSummary {
@@ -66,5 +89,22 @@ export function summarizeMindMap(state: ProjectState, mindMap: PageMindMap): Min
   // Summary topics hang off a Summary bracket, not a Branch; they are not roots of the tree.
   const roots = doc.nodes.filter((node) => !hasParent.has(node.id) && !node.data.isSummaryNode);
   roots.sort((a, b) => Number(b.id === doc.mainRootId) - Number(a.id === doc.mainRootId));
-  return { id: host.id, topics: roots.map(summarize) };
+  const read: MindMapSummary = { id: host.id, topics: roots.map(summarize) };
+
+  if (doc.summaries.length > 0) {
+    read.summaries = doc.summaries.map((summary) => {
+      const entry: MindMapSummarySummary = { id: summary.id, nodeIds: [...summary.siblingIds] };
+      const topic = summary.summaryNodeId ? mindMap.topicsById[summary.summaryNodeId] : undefined;
+      if (topic && !seen.has(topic.id)) entry.topic = summarize(topic);
+      return entry;
+    });
+  }
+  if (doc.boundaries.length > 0) {
+    read.boundaries = doc.boundaries.map((boundary) => {
+      const entry: MindMapBoundarySummary = { id: boundary.id, nodeIds: [...boundary.siblingIds] };
+      if (boundary.title) entry.title = boundary.title;
+      return entry;
+    });
+  }
+  return read;
 }

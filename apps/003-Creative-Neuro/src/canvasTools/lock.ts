@@ -91,6 +91,19 @@ export function assertConnectorUnlocked(
   }
 }
 
+/**
+ * Rejects putting `objectId` into the Frame `frame.id` when that Frame, or a Frame containing it,
+ * is locked (a locked Frame's content cannot change).
+ */
+export function assertFrameAcceptsObject(frame: LockScope, objectId: string): void {
+  const locked = findLockingNode(frame);
+  if (!locked) return;
+  const kind = kindOf(locked);
+  throw new CanvasToolError(
+    `cannot put "${objectId}" into the locked ${kind} ${describe(locked, locked.id)}. ${askToUnlock(kind)}`
+  );
+}
+
 const askToUnlock = (container?: string) =>
   container ? `Ask the user to unlock the ${container} first.` : 'Ask the user to unlock it first.';
 
