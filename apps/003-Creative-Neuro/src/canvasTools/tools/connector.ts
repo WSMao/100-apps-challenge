@@ -37,7 +37,7 @@ function handlesBetween(state: ProjectState, sourceId: string, targetId: string)
 }
 
 // ---------------------------------------------------------------------------
-// Arguments shared by create and update
+// Arguments shared by create and update (also used by the Diagram Connector tools)
 // ---------------------------------------------------------------------------
 
 interface ConnectorStyleArgs {
@@ -46,7 +46,7 @@ interface ConnectorStyleArgs {
   lineStyle?: NonNullable<NeuroEdgeData['lineStyle']>;
 }
 
-interface ConnectorLookArgs {
+export interface ConnectorLookArgs {
   routing?: EdgeRoutingType;
   style?: ConnectorStyleArgs;
   arrowStart?: boolean;
@@ -66,7 +66,7 @@ const connectorStyleSchema: ToolObjectSchema = {
   },
 };
 
-const lookProperties: Record<string, ToolSchema> = {
+export const lookProperties: Record<string, ToolSchema> = {
   routing: {
     type: 'string',
     enum: ROUTINGS,
@@ -80,7 +80,7 @@ const lookProperties: Record<string, ToolSchema> = {
 };
 
 /** The `data` fields that `look` sets; fields not given are left out so the existing value stays. */
-function lookToEdgeData(look: ConnectorLookArgs, current: NeuroEdgeData | undefined): Partial<NeuroEdgeData> {
+export function lookToEdgeData(look: ConnectorLookArgs, current: NeuroEdgeData | undefined): Partial<NeuroEdgeData> {
   const data: Partial<NeuroEdgeData> = {};
   if (look.routing !== undefined) data.routingType = look.routing;
   if (look.style?.color !== undefined) data.color = look.style.color;

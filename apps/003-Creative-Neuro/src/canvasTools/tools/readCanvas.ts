@@ -14,7 +14,8 @@ export const readCanvasTool: CanvasTool<ReadScope> = {
       'Read a compact summary of the current Page: each object (type, id, text, x/y/width/height in Page ' +
       'coordinates, Style, locked), each Connector (sourceId, targetId, label), Logical Groups, which Frame ' +
       'each object is in (frameId) and whether a Frame is folded, and what the user has selected. ' +
-      'A Diagram or MindMap is listed as one object; give mindmapId to read a MindMap\'s topic tree ' +
+      'A Diagram or MindMap is listed as one object; give diagramId to read a Diagram\'s inside (its objects in ' +
+      'the Diagram\'s own coordinates, Connectors and Logical Groups), or mindmapId to read a MindMap\'s topic tree ' +
       '(each topic\'s id, text and children in order, the central topic first, then Floating Nodes). ' +
       'Without arguments the whole Page is read. ' +
       'Reading changes nothing.',
@@ -29,6 +30,10 @@ export const readCanvasTool: CanvasTool<ReadScope> = {
         selectedOnly: {
           type: 'boolean',
           description: 'Read only what the user has selected, plus the Connectors attached to it.',
+        },
+        diagramId: {
+          type: 'string',
+          description: 'Read only this Diagram: its object plus its inside (in `diagram`).',
         },
         mindmapId: {
           type: 'string',
