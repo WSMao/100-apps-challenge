@@ -3,10 +3,10 @@
  * Path: src/canvasTools/tools/updateObject.ts
  */
 import type { NeuroNodeData, ShapeType } from '../../types/index.ts';
-import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import { CanvasToolError, type CanvasTool, type CanvasToolStore } from '../types.ts';
 import { requireUnlockedPageObject } from '../pageObjects.ts';
 import { assertFrameAcceptsObject } from '../lock.ts';
+import { movePageObjects, offsetTo } from '../pageMoves.ts';
 import { SHAPE_TYPES } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
@@ -39,7 +39,8 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
     description:
       'Change an object on the current Page by id: its text, position, size, Style or Shape outline. ' +
       'Only the given properties change; everything else keeps its value. ' +
-      'Moving an object works like dragging it: over an expanded Frame it joins that Frame, outside its Frame it leaves it. ' +
+      'Moving an object works like dragging it: over an expanded Frame it joins that Frame, outside its Frame it leaves it, ' +
+      'and the rest of its Logical Group moves along by the same offset. ' +
       'Resizing a Frame takes in the objects it then covers and lets go of those it no longer covers. ' +
       'Rejected when the object or a Frame containing it is locked.',
     parameters: {
@@ -82,17 +83,10 @@ export const updateObjectTool: CanvasTool<UpdateObjectArgs> = {
     if (Object.keys(patch).length > 0) state.updateNodeData(args.id, patch);
 
     if (args.x !== undefined || args.y !== undefined || args.width !== undefined || args.height !== undefined) {
-      // x / y are Page coordinates; a node inside a Frame stores its position relative to the Frame.
-      const absolute = resolveAbsoluteNodePos(node, state.nodes);
-      const position =
-        args.x !== undefined || args.y !== undefined
-          ? {
-              x: node.position.x + (args.x ?? absolute.x) - absolute.x,
-              y: node.position.y + (args.y ?? absolute.y) - absolute.y,
-            }
-          : undefined;
-      store.getState().setNodeBounds(args.id, { position, width: args.width, height: args.height });
-      if (position) dropLikeADrag(store, args.id, node.parentId);
+      // x / y are Page coordinates; the rest of a Logical Group moves along by the same offset.
+      const { dx, dy } = offsetTo(node, state.nodes, args.x, args.y);
+      const moved = movePageObjects(store, [{ id: args.id, dx, dy, width: args.width, height: args.height }]);
+      if (dx || dy) for (const id of moved) dropLikeADrag(store, id, state.nodes[id]?.parentId);
       // A Frame resized by hand takes in what it now covers and lets go of what it no longer covers.
       const resized = args.width !== undefined || args.height !== undefined;
       if (resized && node.type === 'frame') store.getState().captureNodesInFrame(args.id);

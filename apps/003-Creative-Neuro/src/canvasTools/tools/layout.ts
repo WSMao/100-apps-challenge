@@ -8,10 +8,10 @@
  */
 import type { AlignmentActionType } from '../../engine/geometry/alignmentEngine.ts';
 import type { DiagramFloatingLayout, DiagramOrientation, ElkSpacingPreset } from '../../types/index.ts';
-import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
-import { requireUnlockedPageObject } from '../pageObjects.ts';
+import { requirePageObject, requireUnlockedPageObject, withPageGroupMates } from '../pageObjects.ts';
 import { findLockReason } from '../lock.ts';
+import { movePageObjects, offsetTo } from '../pageMoves.ts';
 
 interface ObjectMove {
   id: string;
@@ -29,7 +29,8 @@ export const moveObjectsTool: CanvasTool<{ objects: ObjectMove[] }> = {
     description:
       'Move and/or resize several objects on the current Page in one call. For each object give a new ' +
       'position (x, y in Page coordinates) or an offset (dx, dy), and optionally a new width / height; ' +
-      'omitted values keep their current value. Rejected (nothing moves) when an object, or a Frame ' +
+      'omitted values keep their current value. A member of a Logical Group brings the rest of its group along ' +
+      'by the same offset, as a manual drag does. Rejected (nothing moves) when an object, or a Frame ' +
       'containing it, is locked.',
     parameters: {
       type: 'object',
@@ -71,20 +72,21 @@ export const moveObjectsTool: CanvasTool<{ objects: ObjectMove[] }> = {
       requireUnlockedPageObject(state, move.id, resizes ? 'change' : 'move');
     }
 
-    for (const move of objects) {
-      const current = store.getState();
-      const node = current.nodes[move.id];
-      // x / y are Page coordinates; a node inside a Frame stores its position relative to the Frame.
-      const absolute = resolveAbsoluteNodePos(node, current.nodes);
-      const targetX = move.x ?? absolute.x + (move.dx ?? 0);
-      const targetY = move.y ?? absolute.y + (move.dy ?? 0);
-      current.setNodeBounds(move.id, {
-        position: { x: node.position.x + targetX - absolute.x, y: node.position.y + targetY - absolute.y },
-        width: move.width,
-        height: move.height,
-      });
-    }
-    return { movedIds: objects.map((move) => move.id) };
+    // x / y are Page coordinates; every offset is worked out before anything moves.
+    const moved = movePageObjects(
+      store,
+      objects.map((move) => {
+        const to = offsetTo(state.nodes[move.id], state.nodes, move.x, move.y);
+        return {
+          id: move.id,
+          dx: move.x !== undefined ? to.dx : (move.dx ?? 0),
+          dy: move.y !== undefined ? to.dy : (move.dy ?? 0),
+          width: move.width,
+          height: move.height,
+        };
+      })
+    );
+    return { movedIds: moved };
   },
 };
 
@@ -107,6 +109,7 @@ export const alignObjectsTool: CanvasTool<{ ids: string[]; alignment: Alignment 
     name: 'align_objects',
     description:
       'Align objects on the current Page, or space them evenly, exactly like the manual Align menu. ' +
+      'A member of a Logical Group brings its whole group, as selecting it by hand does. ' +
       'left / center / right / top / middle / bottom line the objects up with the edge or centre of their ' +
       'combined bounds (needs at least 2 objects). distribute_horizontally / distribute_vertically keep the ' +
       'outermost two objects in place and make the gaps between all of them equal (needs at least 3). ' +
@@ -122,12 +125,13 @@ export const alignObjectsTool: CanvasTool<{ ids: string[]; alignment: Alignment 
   },
   run: ({ store }, { ids, alignment }) => {
     const action = ALIGNMENTS[alignment];
-    const unique = [...new Set(ids)];
+    const state = store.getState();
+    for (const id of ids) requirePageObject(state, id);
+    const unique = withPageGroupMates(state, ids);
     const minimum = action.startsWith('distribute') ? 3 : 2;
     if (unique.length < minimum) {
       throw new CanvasToolError(`"${alignment}" needs at least ${minimum} different objects (got ${unique.length})`);
     }
-    const state = store.getState();
     for (const id of unique) requireUnlockedPageObject(state, id, 'move');
     state.alignNodes(unique, action);
     return { alignedIds: unique };
@@ -143,7 +147,8 @@ export const setZOrderTool: CanvasTool<{ ids: string[]; order: ZOrder }> = {
     description:
       'Change which objects on the current Page are drawn on top (Z-Order), like the manual Z-Order buttons: ' +
       'front = above everything, back = below everything, forward / backward = one step up / down past the ' +
-      'next overlapping object in the stack. Rejected when an object, or a Frame containing it, is locked.',
+      'next overlapping object in the stack. A member of a Logical Group brings its whole group, as selecting it by hand does. ' +
+      'Rejected when an object, or a Frame containing it, is locked.',
     parameters: {
       type: 'object',
       properties: {
@@ -154,9 +159,10 @@ export const setZOrderTool: CanvasTool<{ ids: string[]; order: ZOrder }> = {
     },
   },
   run: ({ store }, { ids, order }) => {
-    const unique = [...new Set(ids)];
-    if (unique.length === 0) throw new CanvasToolError('"ids" must name at least one object');
+    if (ids.length === 0) throw new CanvasToolError('"ids" must name at least one object');
     const state = store.getState();
+    for (const id of ids) requirePageObject(state, id);
+    const unique = withPageGroupMates(state, ids);
     for (const id of unique) requireUnlockedPageObject(state, id, 'change');
     const action = {
       front: state.bringToFront,

@@ -319,3 +319,86 @@ describe('#259 a layout batch', () => {
   });
 });
 
+
+describe('#248 review: a named Logical Group member brings its whole group, like a manual selection', () => {
+  beforeEach(freshPage);
+
+  function group(...ids: string[]) {
+    return store.getState().groupNodes(ids);
+  }
+
+  it('move_objects moves every member of the group by the same offset', () => {
+    const a = shape('A', 0, 0);
+    const b = shape('B', 200, 0);
+    const outsider = shape('C', 400, 0);
+    group(a, b);
+
+    const batch = run({ name: 'move_objects', args: { objects: [{ id: a, x: 10, y: 30 }] } });
+
+    expect(batch.ok).toBe(true);
+    expect(node(a).position).toEqual({ x: 10, y: 30 });
+    expect(node(b).position).toEqual({ x: 210, y: 30 });
+    expect(node(outsider).position).toEqual({ x: 400, y: 0 });
+  });
+
+  it('move_objects is rejected when another member of the group is locked', () => {
+    const a = shape('A', 0, 0);
+    const b = shape('Pinned', 200, 0);
+    group(a, b);
+    store.getState().setNodeLocked(b, true);
+
+    expect(errorOf({ name: 'move_objects', args: { objects: [{ id: a, dx: 5 }] } })).toMatch(/"Pinned"\) is locked/);
+    expect(node(a).position).toEqual({ x: 0, y: 0 });
+  });
+
+  it('align_objects aligns every member of a named group', () => {
+    const a = shape('A', 50, 0);
+    const b = shape('B', 80, 100);
+    const c = shape('C', 10, 200);
+    group(a, b);
+
+    expect(run({ name: 'align_objects', args: { ids: [a, c], alignment: 'left' } }).ok).toBe(true);
+
+    expect([node(a).position.x, node(b).position.x, node(c).position.x]).toEqual([10, 10, 10]);
+  });
+
+  it('set_z_order restacks every member of a named group', () => {
+    const [a, b, c] = ['A', 'B', 'C'].map((label, i) => shape(label, i * 20, 0, { zIndex: i + 1 }));
+    group(a, b);
+
+    expect(run({ name: 'set_z_order', args: { ids: [a], order: 'front' } }).ok).toBe(true);
+
+    expect(node(c).zIndex).toBeLessThan(node(a).zIndex ?? 0);
+    expect(node(c).zIndex).toBeLessThan(node(b).zIndex ?? 0);
+  });
+
+  it('set_z_order is rejected when another member of the group is locked', () => {
+    const [a, b] = ['A', 'Pinned'].map((label, i) => shape(label, i * 20, 0, { zIndex: i + 1 }));
+    group(a, b);
+    store.getState().setNodeLocked(b, true);
+
+    expect(errorOf({ name: 'set_z_order', args: { ids: [a], order: 'front' } })).toMatch(/"Pinned"\) is locked/);
+  });
+
+  it('update_object moving a member moves the whole group by the same offset', () => {
+    const a = shape('A', 0, 0);
+    const b = shape('B', 200, 0);
+    group(a, b);
+
+    expect(run({ name: 'update_object', args: { id: a, x: 30, y: 40 } }).ok).toBe(true);
+
+    expect(node(a).position).toEqual({ x: 30, y: 40 });
+    expect(node(b).position).toEqual({ x: 230, y: 40 });
+  });
+
+  it('update_object changing only text leaves the other members alone', () => {
+    const a = shape('A', 0, 0);
+    const b = shape('B', 200, 0);
+    group(a, b);
+    store.getState().setNodeLocked(b, true);
+
+    expect(run({ name: 'update_object', args: { id: a, text: 'A2' } }).ok).toBe(true);
+    expect(node(a).data.label).toBe('A2');
+    expect(node(b).position).toEqual({ x: 200, y: 0 });
+  });
+});

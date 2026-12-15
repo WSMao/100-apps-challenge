@@ -20,7 +20,9 @@ import {
   requireUnlockedInnerNode,
   type DiagramOnPage,
 } from '../diagramScope.ts';
-import { resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import { isNodeDescendantOf, resolveAbsoluteNodePos } from '../../utils/frameContainment.ts';
+import type { ProjectState } from '../../store/useProjectStore.ts';
+import { withLogicalGroupMates } from '../logicalGroups.ts';
 import { lookProperties, lookToEdgeData, type ConnectorLookArgs } from './connector.ts';
 import { SHAPE_TYPES } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
@@ -170,6 +172,7 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
     description:
       'Change an object inside a Diagram by id: its text, position, size, Style or Shape outline. ' +
       'Only the given properties change; everything else keeps its value. ' +
+      'Moving an object works like dragging it: the rest of its Logical Group moves along by the same offset. ' +
       'Rejected when the object, a Frame containing it, or the Diagram is locked.',
     parameters: {
       type: 'object',
@@ -203,6 +206,7 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
       const value = args[key];
       if (value !== undefined && value <= 0) throw new CanvasToolError(`"${key}" must be greater than 0`);
     }
+    const moves = args.x !== undefined || args.y !== undefined ? groupMoves(state, diagram, node, args.x, args.y) : [];
 
     editDiagram(store, diagramId, (path) => {
       const data: Partial<NeuroNodeData> = styleToNodeData(args.style);
@@ -215,16 +219,34 @@ export const updateDiagramNodeTool: CanvasTool<UpdateDiagramNodeArgs> = {
       if (Object.keys(data).length > 0 || Object.keys(size).length > 0) {
         store.getState().updateDiagramInnerNode(path, id, { ...size, ...(Object.keys(data).length > 0 ? { data } : {}) });
       }
-      if (args.x !== undefined || args.y !== undefined) {
-        // Moved like a drag, so it joins or leaves a Frame by where it lands.
-        store.getState().moveDiagramInnerNodes(path, [{ id, position: storedPosition(diagram, node, args.x, args.y) }]);
-      }
+      // Moved like a drag (with the rest of its Logical Group), so it joins or leaves a Frame by where it lands.
+      if (moves.length > 0) store.getState().moveDiagramInnerNodes(path, moves);
       // Last, so the changes above are not refused by the store's own Lock guard.
       if (args.locked) store.getState().updateDiagramInnerNode(path, id, { locked: true, data: { locked: true } });
     });
     return { id };
   },
 };
+
+/**
+ * The stored positions for moving `node` to Diagram coordinates x / y, with the rest of its Logical
+ * Group moved by the same offset (each checked for Lock), as a drag of the selected group does.
+ * A member inside a moved Frame is carried by the Frame and not moved again.
+ */
+function groupMoves(state: ProjectState, diagram: DiagramOnPage, node: NeuroNode, x?: number, y?: number) {
+  const target = storedPosition(diagram, node, x, y);
+  const dx = target.x - node.position.x;
+  const dy = target.y - node.position.y;
+  const ids = withLogicalGroupMates(diagram.nodesById, diagram.doc.nodes.map((n) => n.id), [node.id]);
+  for (const id of ids) if (id !== node.id) requireUnlockedInnerNode(state, diagram, id, 'move');
+  const carried = (id: string) => ids.some((other) => other !== id && isNodeDescendantOf(id, other, diagram.nodesById));
+  return ids
+    .filter((id) => id === node.id || !carried(id))
+    .map((id) => {
+      const { position } = diagram.nodesById[id];
+      return { id, position: { x: position.x + dx, y: position.y + dy } };
+    });
+}
 
 /** The stored position (relative to its Frame, if any) that puts `node` at Diagram coordinates x / y. */
 function storedPosition(diagram: DiagramOnPage, node: NeuroNode, x?: number, y?: number) {

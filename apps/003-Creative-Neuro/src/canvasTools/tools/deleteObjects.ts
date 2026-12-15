@@ -4,13 +4,11 @@
  */
 import type { CanvasTool } from '../types.ts';
 import { requireUnlockedPageObject } from '../pageObjects.ts';
+import { groupIdOf } from '../logicalGroups.ts';
 
 interface DeleteObjectsArgs {
   ids: string[];
 }
-
-const groupIdOf = (node: { groupId?: string; data?: { groupId?: string } } | undefined) =>
-  node?.groupId || node?.data?.groupId || undefined;
 
 export const deleteObjectsTool: CanvasTool<DeleteObjectsArgs> = {
   definition: {

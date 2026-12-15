@@ -178,6 +178,25 @@ describe('#261 update_diagram_node', () => {
     expect(doc(diagramId as string).mermaidCode).toContain('New');
   });
 
+  it('moving a Logical Group member moves the whole group by the same offset, as a drag in the Diagram does', () => {
+    const { diagramId, a, b } = diagramWithTwoNodes();
+    store.getState().groupDiagramInnerNodes(diagramId, [a, b]);
+
+    ok({ name: 'update_diagram_node', args: { diagramId, id: a, x: 50, y: 10 } });
+
+    expect(inner(diagramId, a)!.position).toEqual({ x: 50, y: 10 });
+    expect(inner(diagramId, b)!.position).toEqual({ x: 50, y: 210 });
+  });
+
+  it('moving a Logical Group member is rejected when another member is locked', () => {
+    const { diagramId, a, b } = diagramWithTwoNodes();
+    store.getState().groupDiagramInnerNodes(diagramId, [a, b]);
+    store.getState().updateDiagramInnerNode(diagramId, b, { locked: true, data: { locked: true } });
+
+    expect(errorOf({ name: 'update_diagram_node', args: { diagramId, id: a, x: 50 } })).toMatch(/"B"\) is locked/);
+    expect(inner(diagramId, a)!.position).toEqual({ x: 0, y: 0 });
+  });
+
   it('rejects an id that is not in the Diagram', () => {
     const [{ id: diagramId }] = ok({ name: 'create_diagram', args: {} });
     expect(errorOf({ name: 'update_diagram_node', args: { diagramId, id: 'nope', text: 'x' } })).toMatch(

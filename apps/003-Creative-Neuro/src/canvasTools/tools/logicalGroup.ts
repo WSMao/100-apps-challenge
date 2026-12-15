@@ -2,19 +2,16 @@
  * Canvas Tools - create_logical_group and ungroup_logical_group
  * Path: src/canvasTools/tools/logicalGroup.ts
  */
-import type { NeuroNode } from '../../types/index.ts';
 import type { ProjectState } from '../../store/useProjectStore.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
 import { requirePageObject } from '../pageObjects.ts';
 import { assertUnlocked } from '../lock.ts';
-
-const groupIdOf = (node: NeuroNode | undefined) => node?.groupId || node?.data?.groupId || undefined;
+import { groupIdOf, logicalGroupMembers } from '../logicalGroups.ts';
 
 /** The current Page's members of Logical Group `groupId`, in Page order. */
 function membersOf(state: ProjectState, groupId: string): string[] {
-  const page = state.pages[state.activePageId];
-  return (page?.nodeIds ?? []).filter((id) => groupIdOf(state.nodes[id]) === groupId);
+  return logicalGroupMembers(state.nodes, state.pages[state.activePageId]?.nodeIds ?? [], groupId);
 }
 
 interface CreateLogicalGroupArgs {
