@@ -167,6 +167,18 @@ export interface ProjectActions {
    * Does not check Lock; callers do.
    */
   setNodeBounds: (id: string, bounds: { position?: Point; width?: number; height?: number }) => void;
+  /**
+   * The end of a manual drag for Page nodes already moved: each joins the innermost expanded Frame
+   * under its center, or leaves its Frame when its center is outside (Frame-relative position,
+   * Z-Order above the Frame, Frame auto-growth). Does not check Lock; callers do.
+   */
+  dropNodesIntoFrames: (ids: string[]) => void;
+  /**
+   * Puts Page nodes directly into the Frame `frameId` (moving those not over it inside), or with
+   * `null` takes them out onto the Page (beside their Frame), with the drag-in / drag-out result.
+   * Does not check Lock, Frame cycles or folded Frames; callers do.
+   */
+  moveNodesToFrame: (ids: string[], frameId: string | null) => void;
   updateNodeData: (id: string, data: Partial<NeuroNodeData>) => void;
   batchUpdateNodeData: (ids: string[], data: Partial<NeuroNodeData>) => void;
   removeNode: (id: string) => void;
@@ -387,6 +399,8 @@ export interface ProjectActions {
   setAlignmentGuides: (guides: AlignmentGuide[]) => void;
   clearAlignmentGuides: () => void;
   alignSelectedNodes: (action: AlignmentActionType) => void;
+  /** `alignSelectedNodes` for the given Page objects instead of the selection (canvas tools). */
+  alignNodes: (nodeIds: string[], action: AlignmentActionType) => void;
   resetToSeed: () => void;
 
   // Requirements: OP-07, PM, TL, UI-04, FN
@@ -404,6 +418,8 @@ export interface ProjectActions {
   bringForward: (nodeIdOrIds: string | string[]) => void;
   sendBackward: (nodeIdOrIds: string | string[]) => void;
   groupSelectedNodes: (title?: string) => string | null;
+  /** Puts exactly `ids` (at least 2) in a new Logical Group and returns its id; null for fewer. */
+  groupNodes: (ids: string[]) => string | null;
   ungroupNodes: (frameId: string) => void;
   setGroupStyle: (groupId: string, style: Partial<NodeStyle> | null) => void;
   captureNodesInFrame: (frameId: string) => string[];

@@ -99,7 +99,8 @@ export async function measureImageBlobDimensions(
   }
 }
 
-function fitWithinMaxDimension(
+/** The size an imported image gets on the canvas: its natural size, scaled down to fit `maxDim`. */
+export function fitWithinMaxDimension(
   naturalWidth: number,
   naturalHeight: number,
   maxDim: number = 360

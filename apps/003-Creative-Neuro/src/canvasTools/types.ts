@@ -38,8 +38,21 @@ export interface CanvasToolBatchResult {
   results: CanvasToolCallResult[];
 }
 
+/** An image Asset a tool may place (see `loadProjectAssets`). */
+export interface ImageAssetInfo {
+  fileName?: string;
+  /** Natural size of the image in px, when known. */
+  width?: number;
+  height?: number;
+}
+
+/** The current project's image Assets by id. */
+export type ImageAssetLookup = ReadonlyMap<string, ImageAssetInfo>;
+
 export interface CanvasToolContext {
   store: CanvasToolStore;
+  /** The project's image Assets (`ExecuteOptions.assets`); empty when the caller gave none. */
+  assets: ImageAssetLookup;
 }
 
 /**

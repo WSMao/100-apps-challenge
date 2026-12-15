@@ -1,0 +1,136 @@
+/**
+ * Canvas Tools - working inside a Diagram on the current Page
+ * Path: src/canvasTools/diagramScope.ts
+ *
+ * The Diagram tools (./tools/diagram.ts, and the Frame / Auto Layout tools built on them) find
+ * their Diagram and its inner objects here, apply the Lock check with the host Diagram as the
+ * enclosing scope, and make every edit through `editDiagram`, which:
+ * - rejects the edit when the Diagram (or a Frame on the Page containing it) is locked,
+ * - lets the edit through when the Diagram is in Reading mode (Reading mode only stops the user's
+ *   own clicks; the mode is put back afterwards),
+ * - keeps the user's Page and Diagram selection (the store selects what it creates),
+ * - writes the Diagram's current content to its Mermaid text, as the panel's "Sync to Mermaid" does.
+ */
+import type { DiagramDocument, NeuroEdge, NeuroNode } from '../types/index.ts';
+import type { ProjectState } from '../store/useProjectStore.ts';
+import { createDefaultDiagramDocument } from '../engine/diagram/diagramDocumentEngine.ts';
+import type { ToolSchema } from './schema.ts';
+import { CanvasToolError, type CanvasToolStore } from './types.ts';
+import { assertConnectorUnlocked, assertUnlocked, type LockAction, type LockScope } from './lock.ts';
+
+export const diagramIdArgument: ToolSchema = {
+  type: 'string',
+  description: 'Id of the Diagram on the current Page.',
+};
+
+export interface DiagramOnPage {
+  /** The Diagram object on the Page. */
+  host: NeuroNode;
+  doc: DiagramDocument;
+  /** The Diagram's inner objects by id (positions inside a Frame are relative to it). */
+  nodesById: Record<string, NeuroNode>;
+}
+
+/** The Diagram `diagramId` on the current Page; rejects the call when there is none. */
+export function requireDiagram(state: ProjectState, diagramId: string): DiagramOnPage {
+  const page = state.pages[state.activePageId];
+  const host = state.nodes[diagramId];
+  if (!host || !page?.nodeIds.includes(diagramId)) {
+    throw new CanvasToolError(`no Diagram with id "${diagramId}" on the current Page`);
+  }
+  if (host.type !== 'diagram') {
+    throw new CanvasToolError(`"${diagramId}" is a ${host.type}, not a Diagram`);
+  }
+  const doc = host.data.diagram ?? createDefaultDiagramDocument();
+  const nodesById: Record<string, NeuroNode> = {};
+  for (const node of doc.nodes) nodesById[node.id] = node;
+  return { host, doc, nodesById };
+}
+
+/** The Lock scope of the Diagram itself on the Page (checked with the Frames containing it). */
+export const hostScope = (state: ProjectState, diagramId: string): LockScope => ({ nodes: state.nodes, id: diagramId });
+
+/** The inner object `id` of a Diagram; rejects the call when there is none. */
+export function requireInnerNode(diagram: DiagramOnPage, id: string): NeuroNode {
+  const node = diagram.nodesById[id];
+  if (!node) throw new CanvasToolError(`no object with id "${id}" in the Diagram "${diagram.host.id}"`);
+  return node;
+}
+
+/** `requireInnerNode` plus the Lock check: the object, its Frames, the Diagram and the Diagram's Frames. */
+export function requireUnlockedInnerNode(
+  state: ProjectState,
+  diagram: DiagramOnPage,
+  id: string,
+  action: LockAction
+): NeuroNode {
+  const node = requireInnerNode(diagram, id);
+  assertUnlocked(action, { nodes: diagram.nodesById, id }, hostScope(state, diagram.host.id));
+  return node;
+}
+
+/** The Connector `id` inside a Diagram; rejects the call when there is none. */
+export function requireInnerConnector(diagram: DiagramOnPage, id: string): NeuroEdge {
+  const edge = diagram.doc.edges.find((e) => e.id === id);
+  if (!edge) throw new CanvasToolError(`no Connector with id "${id}" in the Diagram "${diagram.host.id}"`);
+  return edge;
+}
+
+/** `requireInnerConnector` plus the Lock check of both ends and of the Diagram. */
+export function requireUnlockedInnerConnector(
+  state: ProjectState,
+  diagram: DiagramOnPage,
+  id: string,
+  action: LockAction
+): NeuroEdge {
+  const edge = requireInnerConnector(diagram, id);
+  assertConnectorUnlocked(action, edge, diagram.nodesById, hostScope(state, diagram.host.id));
+  return edge;
+}
+
+/**
+ * Runs `edit(path)` on the Diagram `diagramId` (see the header for what it takes care of) and
+ * returns its result. `edit` changes the Diagram only through the store's Diagram actions.
+ */
+export function editDiagram<T>(store: CanvasToolStore, diagramId: string, edit: (path: string[]) => T): T {
+  const before = store.getState();
+  const { doc } = requireDiagram(before, diagramId);
+  assertUnlocked('change', hostScope(before, diagramId));
+  const path = [diagramId];
+  const selection = {
+    selectedNodeIds: before.selectedNodeIds,
+    selectedEdgeIds: before.selectedEdgeIds,
+    activeDiagramSelection: before.activeDiagramSelection,
+    activeMindMapSelection: before.activeMindMapSelection,
+  };
+
+  const reading = doc.mode === 'reading';
+  if (reading) before.setDiagramMode(path, 'editing');
+  let result: T;
+  try {
+    result = edit(path);
+  } finally {
+    if (reading) store.getState().setDiagramMode(path, 'reading');
+  }
+  store.getState().syncDiagramCanvasToMermaid(path);
+  store.setState(withoutRemovedIds(selection, requireDiagram(store.getState(), diagramId)));
+  return result;
+}
+
+/** The saved selection, minus inner objects of this Diagram that no longer exist. */
+function withoutRemovedIds<S extends { activeDiagramSelection: ProjectState['activeDiagramSelection'] }>(
+  selection: S,
+  diagram: DiagramOnPage
+): S {
+  const inner = selection.activeDiagramSelection;
+  if (!inner || inner.diagramPath.length !== 1 || inner.diagramPath[0] !== diagram.host.id) return selection;
+  const edgeIds = new Set(diagram.doc.edges.map((e) => e.id));
+  return {
+    ...selection,
+    activeDiagramSelection: {
+      ...inner,
+      nodeIds: inner.nodeIds.filter((id) => diagram.nodesById[id]),
+      edgeIds: inner.edgeIds.filter((id) => edgeIds.has(id)),
+    },
+  };
+}
