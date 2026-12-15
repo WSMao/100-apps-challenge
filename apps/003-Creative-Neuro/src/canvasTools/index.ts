@@ -26,6 +26,13 @@ import { createShapeTool } from './tools/createShape.ts';
 import { readCanvasTool } from './tools/readCanvas.ts';
 import { updateObjectTool } from './tools/updateObject.ts';
 import { deleteObjectsTool } from './tools/deleteObjects.ts';
+import {
+  addMindMapChildrenTool,
+  addMindMapSiblingTool,
+  createMindMapTool,
+  deleteMindMapNodesTool,
+  updateMindMapNodeTool,
+} from './tools/mindMap.ts';
 import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
 
 export type * from './types.ts';
@@ -33,6 +40,7 @@ export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError } from './types.ts';
 export { readCanvas } from './read.ts';
 export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary } from './read.ts';
+export type { MindMapSummary, MindMapTopicSummary } from './readMindMap.ts';
 
 export const canvasTools: readonly CanvasTool[] = [
   readCanvasTool,
@@ -42,6 +50,11 @@ export const canvasTools: readonly CanvasTool[] = [
   createConnectorTool,
   updateConnectorTool,
   deleteConnectorTool,
+  createMindMapTool,
+  addMindMapChildrenTool,
+  addMindMapSiblingTool,
+  updateMindMapNodeTool,
+  deleteMindMapNodesTool,
 ];
 
 export const canvasToolDefinitions: readonly CanvasToolDefinition[] = canvasTools.map(

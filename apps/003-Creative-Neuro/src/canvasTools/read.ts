@@ -10,18 +10,23 @@
  *
  * A Diagram or MindMap appears here as one object. To describe their inside, add a scope field
  * (e.g. `diagramId`) and an optional section on `PageSummary`, built with `summarizeObject` /
- * `summarizeConnector` so inner objects share the Page's field names.
+ * `summarizeConnector` so inner objects share the Page's field names. MindMap: `mindmapId` adds
+ * `mindmap`, its topic tree (./readMindMap.ts; topics have no geometry, their layout is automatic).
  */
 import type { NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../types/index.ts';
 import { resolveAbsoluteNodePos, sortNodesTopologically } from '../utils/frameContainment.ts';
 import { CanvasToolError, type CanvasToolStore } from './types.ts';
 import { styleFromNodeData, type StyleArgs } from './tools/style.ts';
+import { requireMindMap } from './mindMap.ts';
+import { summarizeMindMap, type MindMapSummary } from './readMindMap.ts';
 
 export interface ReadScope {
   /** Read only these Canvas Objects / Connectors (plus the Connectors attached to those objects). */
   ids?: string[];
   /** Read only the selected Canvas Objects / Connectors (plus the Connectors attached to those objects). */
   selectedOnly?: boolean;
+  /** Read only this MindMap: its object on the Page plus its topic tree (`mindmap`). */
+  mindmapId?: string;
 }
 
 export interface ObjectSummary {
@@ -65,6 +70,8 @@ export interface PageSummary {
   objects: ObjectSummary[];
   connectors: ConnectorSummary[];
   logicalGroups: LogicalGroupSummary[];
+  /** Only when reading with `mindmapId`. */
+  mindmap?: MindMapSummary;
 }
 
 const round = (value: number | undefined) => Math.round(value ?? 0);
@@ -131,9 +138,12 @@ export function readCanvas(store: CanvasToolStore, scope: ReadScope = {}): PageS
   const selectedNodes = new Set(state.selectedNodeIds);
   const selectedEdges = new Set(state.selectedEdgeIds);
 
+  const mindMap = scope.mindmapId !== undefined ? requireMindMap(state, scope.mindmapId) : undefined;
+
   // Which objects and Connectors this read covers (all of them unless a scope is given).
-  const partial = scope.ids !== undefined || scope.selectedOnly === true;
+  const partial = scope.ids !== undefined || scope.selectedOnly === true || mindMap !== undefined;
   const wanted = new Set<string>(scope.ids ?? []);
+  if (mindMap) wanted.add(mindMap.host.id);
   if (scope.selectedOnly) {
     for (const id of selectedNodes) wanted.add(id);
     for (const id of selectedEdges) wanted.add(id);
@@ -150,12 +160,14 @@ export function readCanvas(store: CanvasToolStore, scope: ReadScope = {}): PageS
     ? pageEdges.filter((edge) => wanted.has(edge.id) || inScope.has(edge.source) || inScope.has(edge.target))
     : pageEdges;
 
-  return {
+  const summary: PageSummary = {
     page: { id: page?.id ?? state.activePageId, name: page?.title ?? '' },
     objects: nodes.map((node) => summarizeObject(node, nodesById, selectedNodes)),
     connectors: edges.map((edge) => summarizeConnector(edge, selectedEdges)),
     logicalGroups: summarizeGroups(pageNodes, inScope, page?.groupStyles),
   };
+  if (mindMap) summary.mindmap = summarizeMindMap(state, mindMap);
+  return summary;
 }
 
 function summarizeGroups(
