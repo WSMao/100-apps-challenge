@@ -2,7 +2,7 @@
 
 ## Vision
 
-以無限白板打造整合式視覺化思考工具，讓心智圖極速發想、結構化流程圖（Mermaid + ELK 自動排版）、多媒體白板物件與自由手繪能在同一空間無縫並存並互相關聯；並於後續階段結合 AI 即時語音與自然語言繪圖，成為開發者與思考者的共創白板。
+以無限白板打造整合式視覺化思考工具，讓心智圖極速發想、結構化流程圖（Mermaid + ELK 自動排版）、多媒體白板物件與自由手繪能在同一空間無縫並存並互相關聯；並於後續階段結合內建 AI 對話（文字與語音輸入）、自然語言繪圖與 MCP，成為開發者與思考者的共創白板。
 
 ---
 
@@ -144,33 +144,33 @@
 
 #### 一、AI 輔助與自然語言繪圖 (AI & Natural Language)
 
-> 來源：#57。依依賴關係分為四段，前一段是後一段的基礎；MCP 的形式（本機橋接程式或 Tauri 桌面版）待 2-A、2-B 穩定後再決定。
+> 詳細規劃與驗收條件見 #57；尚未決定要做的想法記在 #247。核心概念：不用多開一個軟體，就同時擁有 LLM 大腦與繪圖軟體。從裡面（內建 AI）不必打開其他 AI 軟體，從外面（MCP）不必打開 Neuro，兩者共用同一套畫布工具。
 
-**2-A 畫布工具（AI 共用的操作基礎，無介面）**
-1. [ ] As a AI 協作者, I want 讀取目前 `Page` 的精簡摘要（物件類型、ID、文字、位置、尺寸、`Style`、`Lock`、`Connector` 兩端，以及 `Frame` / `Diagram` / `MindMap` 的內容結構）, so that AI 能理解使用者正在編輯的畫布，且不必讀取完整專案資料。
-2. [ ] As a AI 協作者, I want 在 `Page`、`Diagram` 與 `MindMap` 內新增、修改與刪除物件與 `Connector`, so that AI 能依使用者的需求動手畫圖與調整。
-3. [ ] As a AI 協作者, I want 移動、對齊與觸發 `Auto Layout`, so that AI 畫出的內容排列整齊、容易閱讀。
-4. [ ] As a 畫布編輯者, I want AI 對 `Lock` 物件的修改一律被拒絕並告知原因, so that 我手動固定的內容不會被 AI 改動。
-5. [ ] As a 畫布編輯者, I want AI 一次回應所做的全部修改合為一個 Undo 步驟, so that 不滿意時按一次 `⌘Z` 就能完整還原。
+**Epic 01 畫布工具（P0，無介面，內建 AI 與 MCP 共用）**
+1. [ ] As a 畫布使用者, I want AI 讀取目前 `Page` 的精簡摘要（物件類型、ID、文字、位置、尺寸、`Style`、`Lock`、`Connector` 兩端、`Logical Group`、`Frame` 父子關係與 `Diagram` / `MindMap` 內部結構），並可只讀指定範圍, so that AI 能理解我正在編輯的畫布。
+2. [ ] As a 畫布使用者, I want AI 在 `Page`、`Diagram` 與 `MindMap` 內建立、修改與刪除 `Shape`、`Text`、`Image`、`Connector`、`Logical Group`、`Frame`、`Diagram`、`MindMap` 等所有物件, so that AI 能依我的需求動手畫圖與調整。
+3. [ ] As a 畫布使用者, I want AI 移動、對齊與調整間距與 `Z-Order`，並以參數呼叫既有的 `Auto Layout`（不自行計算座標）, so that AI 畫出的內容整齊好讀。
+4. [ ] As a 畫布編輯者, I want AI 一次批次執行多個操作並逐一回報結果，修改 `Lock` 物件一律被拒絕，且一次回應的全部修改合為一個 Undo 步驟, so that 我能安心讓 AI 動手，不滿意時按一次 `⌘Z` 就能還原。
 
-**2-B 內建 AI 對話**
-6. [ ] As a 畫布使用者, I want 在設定中填入自己的 AI provider API Key 並選擇模型, so that 我能在 App 內使用 AI，且費用由我自己的帳號支付。
-7. [ ] As a 畫布使用者, I want API Key 只存在這個瀏覽器，不寫進專案檔與任何匯出檔, so that 分享或匯出專案時不會洩漏我的 Key。
-8. [ ] As a 思考工作者, I want 在 App 內開啟 AI 對話面板，以自然語言要求 AI 建立或修改目前 `Page` 上的圖形, so that 我不必切換到其他程式就能與 AI 共同創作。
-9. [ ] As a 畫布編輯者, I want 對話中列出 AI 這次做了哪些修改，並可一鍵復原, so that 我清楚 AI 動了什麼並保有最後決定權。
+**Epic 02 內建 AI 對話（P0）**
+5. [ ] As a 思考工作者, I want 在 App 內的對話面板以文字或語音輸入（說完轉成文字送出）與 AI 多輪對話，並看到 AI 做了哪些修改、可一鍵復原, so that 我不必切換到其他 AI 軟體就能完成繪圖。
+6. [ ] As a 思考工作者, I want AI 在對話中理解我指稱的物件並直接修改目前畫布（而非整張重畫），同時我仍可用滑鼠鍵盤操作, so that 我能與 AI 即時共同編輯。
 
-**2-C AI 創作功能**
-10. [ ] As a 思考工作者, I want 在 `Diagram` 內以自然語言描述並自動轉化為標準 Mermaid 後同步渲染, so that 我不需背誦 Mermaid 語法就能產出與保存結構化架構圖。
-11. [ ] As a 架構圖繪製者, I want AI 協同調整 `Diagram` 內部物件位置與增刪元素，同時保留我手動的調整與 `Lock` 保護, so that 人機共創能流暢協作。
-12. [ ] As a 思考工作者, I want 請 AI 分析目前的圖形，指出邏輯缺漏或不合理之處, so that 我能改善圖形的完整性。
-13. [ ] As a 思考工作者, I want 請 AI 根據選中的 `MindMap` 節點或圖形延伸發想並直接加上新節點, so that AI 能協助我腦力激盪。
+**Epic 03 AI 繪圖與編輯（P1）**
+7. [ ] As a 思考工作者, I want 以自然語言描述圖形，由 AI 判斷用 `Page` 物件、`Diagram` 或 `MindMap` 建立並自動排版（在 `Diagram` 內與 Mermaid 面板同步）, so that 我能快速產出可繼續編輯的初稿。
+8. [ ] As a 思考工作者, I want 以一句話修改既有圖形的節點、`Connector`、文字、`Style` 與位置，並保留我的手動調整與 `Lock`, so that 我能快速調整內容與結構。
+9. [ ] As a 思考工作者, I want 請 AI 腦力激盪並指定想法數量：選中 `MindMap` 節點時從該節點往外延伸，沒選時先建立中心節點, so that AI 能一次長出我要的發想分支。
+10. [ ] As a 思考工作者, I want 請 AI 以圖形的結構資料分析邏輯缺漏與不合理之處，並由我決定是否套用建議, so that 我能改善圖形的完整性。
 
-**2-D 延伸（建立在 2-A ~ 2-C 之上）**
-14. [ ] As a 外部 AI 使用者, I want 透過 MCP 讓 Claude Desktop、Claude Code 等外部 AI 使用與內建 AI 相同的畫布工具, so that 我能用習慣的 AI 工具操作畫布，並結合其他 MCP 工具完成跨程式的工作。
-15. [ ] As a 畫布使用者, I want 上傳既有的流程圖或心智圖圖片，由 AI 辨識並重建為可編輯的 `Diagram` / `MindMap`, so that 我能二次編輯手上只有圖片的圖形。
-16. [ ] As a 思考工作者, I want 透過即時語音（Gemini Live API / OpenAI Realtime API）與 AI 對話並即時在畫布上增刪與調整節點及架構圖, so that 我能進行流暢的語音腦力激盪。
-17. [ ] As a 內容創作者, I want 由 AI 在畫布上生成圖片，或依畫布內容生成合適的 Icon 與插圖, so that 我不必切換到其他圖片生成工具。
-18. [ ] As a 內容創作者, I want 由 AI 將畫布內容整理成文件或簡報大綱, so that 我能把視覺化的思考轉成文字成果。
+**Epic 04 AI 圖片（P1）**
+11. [ ] As a 內容創作者, I want 以文字描述與參數（比例、風格、透明背景）生成圖片並直接成為畫布上的 `Image` 物件, so that 我不必上網找素材或切換到其他生成工具。
+12. [ ] As a 內容創作者, I want 選擇畫布上的 `Image` 請 AI 重新生成或依需求修改，並保留原圖以便比較, so that 我能快速調整素材。
+
+**Epic 05 MCP（P2，形式待 Epic 01、02 穩定後決定）**
+13. [ ] As a 外部 AI 使用者, I want 在 Claude Desktop、Gemini、ChatGPT 等外部 AI 中透過 MCP 讀取與操作 Neuro 畫布，結果存進 Neuro 專案並回傳可打開該專案的連結, so that AI 畫的圖不會隨對話消失，且能在 Neuro 中二次編輯並自動保存。
+
+**Epic 06 圖片轉可編輯圖形（P1）**
+14. [ ] As a 畫布使用者, I want 匯入流程圖或心智圖的圖片（JPEG、PNG、SVG 等），由 AI 辨識並重建為可編輯的 `Diagram` / `MindMap`，經我檢查修正後加入畫布, so that 我能二次編輯手上只有圖片的圖形。
 
 #### 二、進階畫布圖層、變形與多媒體 (Layers, Transform & Rich Media)
 1. [ ] As a 畫布編輯者, I want 使用完整的 **圖層（Layer）面板** 管理不同圖層的顯示／隱藏、鎖定與跨層分類（獨立於單純的 `Z-Order` 疊放順序）, so that 超大型複雜畫布能分層管理。
@@ -216,12 +216,12 @@
   - `Page` 工具列的 `Shape` 按鈕改採 Hover 展開子選單並移除子項 `+` 按鈕；全域與 `MindMap` 快捷鍵分派器對齊 `V / R / T / C / I / D / M` 工具切換，並在 `connect` 模式下支援重複按 `C` 依 `Step → Line → Curve → Step` 輪詢切換且附帶狀態提示。
   - 畫布右鍵 Context Menu 在 `Page` 空白處依目前作用工具（`Shape` / `Connector`）於最上方主區塊插入對應子選單；`MindMap` 右鍵 Context Menu 則支援 Hover 展開 `Shape` / `Connector` 工具子選單。
 
-- **AI 共用畫布工具與可替換 provider（Phase 2，#57）**：
-  - 內建 AI 與未來的 MCP 共用同一份畫布工具定義（名稱、說明、JSON Schema 參數）與執行邏輯；參數 Schema 限制在各家 provider 共同支援的範圍內，執行前一律驗證。
-  - 工具以領域語言操作（`Page`、`Diagram`、`MindMap`、`Frame`、`Node`、`Connector`），經既有 Store action 執行，遵守 `Lock`，一次 AI 回應的修改合為單一 Undo 步驟；讀取回傳精簡摘要以控制 token 用量。
-  - 各 provider 以薄轉接層處理請求、串流與工具呼叫的格式差異，工具與執行邏輯不依賴任何一家；先以 Anthropic Claude 開發。
-  - 沒有後端：瀏覽器以使用者自己的 API Key 直接呼叫 provider；Key 只存在本機瀏覽器，不寫入專案、`.neuro.json` 或任何匯出檔。
+- **AI 共用畫布工具與 Gemini（Phase 2，#57）**：
+  - 內建 AI 與未來的 MCP 共用同一份畫布工具定義（名稱、說明、JSON Schema 參數）與執行邏輯，工具定義不依賴任何 provider；執行前一律驗證參數。
+  - 工具以領域語言操作，經既有 Store action 執行，遵守 `Lock`，一次 AI 回應的修改合為單一 Undo 步驟；讀取回傳精簡摘要以控制 token 用量；自動排版沿用 ELK，AI 只決定參數。
+  - 目前固定使用 Gemini（文字、語音輸入、圖片生成與編輯、圖片辨識共用一把 Key），以開發者自己的 Key 做個人使用與測試；Key 只存在本機瀏覽器設定或 git 忽略的 `.env.local`，不寫入程式碼、專案、`.neuro.json` 或任何匯出檔。未來改為訂閱制、由開發者端代管 provider 與 Key（需要後端，見 #247）。
   - Mermaid 維持匯入／匯出與 `Diagram` 同步格式（ADR-0006），AI 產生的內容一律轉為原生物件。
+  - MCP 的形式（本機橋接程式或 Tauri 桌面版）待畫布工具與內建 AI 穩定後決定；「帳號、雲端專案、從任何地方點連結打開」依賴 Phase 2 的雲端功能。
 
 ---
 
@@ -238,7 +238,7 @@
 
 ## Out of Scope
 
-- **Phase 2 所有項目**（AI 畫布工具與內建 AI 對話、自然語言轉 Mermaid、MCP、圖片辨識與生成、AI 即時語音繪圖、多圖層 `Layer` 面板、互動式多媒體播放器物件、Supabase 雲端嵌入分享、Tauri 2.0 桌面端封裝及 `.neuro.zip` 影音封裝）皆不納入 Phase 1 實作與驗收範疇。
+- **Phase 2 所有項目**（AI 畫布工具、內建 AI 對話、AI 繪圖與圖片、MCP、圖片轉可編輯圖形、多圖層 `Layer` 面板、互動式多媒體播放器物件、Supabase 雲端嵌入分享、Tauri 2.0 桌面端封裝及 `.neuro.zip` 影音封裝）皆不納入 Phase 1 實作與驗收範疇。
 
 ---
 
