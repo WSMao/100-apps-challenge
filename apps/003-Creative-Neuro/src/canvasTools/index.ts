@@ -36,12 +36,13 @@ import {
 import { createConnectorTool, deleteConnectorTool, updateConnectorTool } from './tools/connector.ts';
 import { alignObjectsTool, autoLayoutPageTool, moveObjectsTool, setZOrderTool } from './tools/layout.ts';
 import { diagramTools } from './tools/diagram.ts';
+import { diagramFrameTools } from './tools/diagramFrame.ts';
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError } from './types.ts';
 export { readCanvas } from './read.ts';
-export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary, DiagramSummary } from './read.ts';
+export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary, DiagramSummary, DiagramFrameSummary } from './read.ts';
 export type { MindMapSummary, MindMapTopicSummary } from './readMindMap.ts';
 
 export const canvasTools: readonly CanvasTool[] = [
@@ -53,6 +54,7 @@ export const canvasTools: readonly CanvasTool[] = [
   updateConnectorTool,
   deleteConnectorTool,
   ...diagramTools,
+  ...diagramFrameTools,
   createMindMapTool,
   addMindMapChildrenTool,
   addMindMapSiblingTool,

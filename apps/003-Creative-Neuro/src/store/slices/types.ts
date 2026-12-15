@@ -516,6 +516,15 @@ export interface ProjectActions {
     frameId: string,
     bounds: { x: number; y: number; width: number; height: number }
   ) => void;
+  /**
+   * Puts inner objects into the Frame `frameId` (or out of every Frame with `null`) by id, keeping
+   * their place; the Frame grows to enclose them (see `setNodesFrame`). Locked objects are skipped.
+   */
+  setDiagramInnerNodesFrame: (
+    diagramIdOrPath: string | string[],
+    ids: string[],
+    frameId: string | null
+  ) => void;
   /** Logical Group border / background style inside a Diagram; `null` resets it (Page `setGroupStyle`). */
   setDiagramGroupStyle: (
     diagramIdOrPath: string | string[],

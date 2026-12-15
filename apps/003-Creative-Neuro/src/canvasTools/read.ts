@@ -85,9 +85,23 @@ export interface DiagramSummary {
   id: string;
   /** Layout direction of the Diagram (TB, LR, BT or RL). */
   direction: string;
+  /** Space between objects in its Auto Layout (compact, normal or spacious). */
+  spacing: string;
   objects: ObjectSummary[];
   connectors: ConnectorSummary[];
   logicalGroups: LogicalGroupSummary[];
+  /** Its Frames (Mermaid subgraphs), each with the objects directly inside it. */
+  frames: DiagramFrameSummary[];
+}
+
+export interface DiagramFrameSummary {
+  id: string;
+  title: string;
+  /** Objects directly inside (a nested Frame is listed here; its own members under its own entry). */
+  memberIds: string[];
+  /** Layout direction inside this Frame; absent when it follows the Diagram. */
+  direction?: string;
+  folded?: true;
 }
 
 const round = (value: number | undefined) => Math.round(value ?? 0);
@@ -222,8 +236,20 @@ function summarizeDiagram(state: ReturnType<CanvasToolStore['getState']>, diagra
   return withoutUndefined({
     id: diagramId,
     direction: doc.diagramOrientation ?? 'TB',
+    spacing: doc.layoutSpacing ?? 'normal',
     objects: nodes.map((node) => summarizeObject(node, nodesById, selectedNodes)),
     connectors: doc.edges.map((edge) => summarizeConnector(edge, selectedEdges)),
     logicalGroups: summarizeGroups(nodes, new Set(Object.keys(nodesById)), doc.groupStyles),
+    frames: nodes
+      .filter((node) => node.type === 'frame')
+      .map((frame) =>
+        withoutUndefined({
+          id: frame.id,
+          title: frame.data.title || frame.data.label || '',
+          memberIds: nodes.filter((node) => node.parentId === frame.id).map((node) => node.id),
+          direction: frame.data.direction,
+          folded: (frame.data.collapsed || undefined) as true | undefined,
+        })
+      ),
   });
 }
