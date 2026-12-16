@@ -156,6 +156,8 @@ export default defineConfig({
       'tests/aiImageService.test.ts',
       'tests/aiImageGenerate.test.ts',
       'tests/aiImageErrorNotice.test.ts',
+      // #287 chat generates images
+      'tests/aiChatGenerateImage.test.ts',
     ],
   },
 });

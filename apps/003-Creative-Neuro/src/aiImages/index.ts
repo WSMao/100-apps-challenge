@@ -3,3 +3,5 @@
  * Path: src/aiImages/index.ts
  */
 export * from './generatedImage.ts';
+// #287 chat generate_image
+export * from './prepareGeneratedImages.ts';

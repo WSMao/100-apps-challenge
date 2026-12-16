@@ -82,12 +82,23 @@ export interface ImageAssetInfo {
 /** The current project's image Assets by id. */
 export type ImageAssetLookup = ReadonlyMap<string, ImageAssetInfo>;
 
+/**
+ * An image a caller made before the batch ran, for a tool that needs the network (#287): batches are
+ * synchronous, so the caller does the async work first and the tool only places the result.
+ * `ExecuteOptions.preparedImages` holds one per such call, in call order; the tool takes the next one.
+ */
+export type PreparedImage =
+  | { ok: true; assetId: string; info: ImageAssetInfo }
+  | { ok: false; error: string };
+
 export interface CanvasToolContext {
   store: CanvasToolStore;
   /** The project's image Assets (`ExecuteOptions.assets`); empty when the caller gave none. */
   assets: ImageAssetLookup;
   /** Where the batch's new objects go (`ExecuteOptions.visibleArea`; see ./placement.ts). Tools use `placeFromPayload`. */
   placement: BatchPlacement;
+  /** Images made before the batch for `generate_image` calls, in call order (a queue the tools consume). */
+  preparedImages: PreparedImage[];
 }
 
 /**

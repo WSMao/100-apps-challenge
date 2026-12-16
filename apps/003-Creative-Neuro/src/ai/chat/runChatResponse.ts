@@ -22,6 +22,9 @@ import {
   type ImageAssetLookup,
   type VisibleArea,
 } from '../../canvasTools/index.ts';
+import { prepareGeneratedImages, type PreparedGeneratedImages } from '../../aiImages/prepareGeneratedImages.ts';
+import type { ImageService } from '../image/types.ts';
+import type { CreativeNeuroDB } from '../../db/index.ts';
 import { isAbortError } from '../isAbortError.ts';
 import { MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
 import { SYSTEM_PROMPT } from './systemPrompt.ts';
@@ -66,6 +69,10 @@ export interface RunChatResponseInput {
   revealObjects?: (ids: string[]) => void;
   /** Default `SYSTEM_PROMPT`. */
   system?: string;
+  /** The image service for `generate_image` (#287), asked when a batch needs it. Default: none (such calls fail). */
+  getImageService?: () => ImageService;
+  /** Where generated images are stored. Default: the app's database (tests pass an in-memory one). */
+  imageDatabase?: CreativeNeuroDB;
 }
 
 export async function runChatResponse(input: RunChatResponseInput): Promise<ChatResponseResult> {
@@ -134,8 +141,20 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
         assets = undefined; // create_image then reports the Asset as unknown
       }
     }
+    // #287: generate_image needs the network, which a synchronous batch cannot wait for: make those images first.
+    let images: PreparedGeneratedImages | undefined;
+    if (reply.toolCalls.some((call) => call.name === 'generate_image')) {
+      images = await prepareGeneratedImages({
+        calls: reply.toolCalls,
+        service: input.getImageService?.(),
+        projectId,
+        signal,
+        database: input.imageDatabase,
+      });
+    }
     const late = interrupted();
     if (late) {
+      await images?.discard();
       // The tool calls never ran: keep only the reply's text, so the next turn has no unanswered call.
       added.pop();
       if (reply.text) added.push({ role: 'model', text: reply.text, toolCalls: [] });
@@ -152,7 +171,9 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       },
       visibleArea: input.getVisibleArea?.(),
       earlierBlock: block,
+      preparedImages: images?.images,
     });
+    if (!result.ok) await images?.discard();
     if (result.ok) block = result.block ?? block;
     const topAfter = store.temporal.getState().pastStates.at(-1);
     const historyEntry = result.ok && topAfter && topAfter !== topBefore ? topAfter : undefined;
