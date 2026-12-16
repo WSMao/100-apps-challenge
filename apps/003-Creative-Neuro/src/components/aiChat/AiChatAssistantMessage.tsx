@@ -7,11 +7,12 @@ import React from 'react';
 import type { AssistantChatMessage, ChatResponseEnd } from '../../ai/chat/index.ts';
 import { useMessages } from '../../i18n/index.ts';
 import type { Messages } from '../../i18n/en.ts';
+import { AiChatChangeList, hasChangeReport } from './AiChatChangeList.tsx';
 
 export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; isDark: boolean }> = ({ message, isDark }) => {
   const m = useMessages();
   const notice = message.end ? endNotice(message.end, m) : null;
-  if (!message.text && !notice) return null;
+  if (!message.text && !notice && !hasChangeReport(message)) return null;
 
   return (
     <div className="flex justify-start" data-testid="ai-chat-message-assistant">
@@ -22,6 +23,7 @@ export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; i
         aria-label={m.aiChat.ai}
       >
         {message.text && <div className="whitespace-pre-wrap break-words">{message.text}</div>}
+        <AiChatChangeList message={message} isDark={isDark} />
         {notice && (
           <div className={`text-xs ${isDark ? 'text-amber-300' : 'text-amber-700'}`} data-testid="ai-chat-end-notice">
             {notice}

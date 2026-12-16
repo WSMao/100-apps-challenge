@@ -22,6 +22,7 @@ import {
 } from '../../canvasTools/index.ts';
 import { MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
 import { SYSTEM_PROMPT } from './systemPrompt.ts';
+import { diffCanvas, snapshotCanvas } from './canvasChanges.ts';
 import type {
   ChatEvent,
   ChatModel,
@@ -108,8 +109,9 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       const late = interrupted();
       if (late) return finish(late);
     }
+    const snapshot = snapshotCanvas(store);
     const result = executeCanvasToolCalls(store, reply.toolCalls, { assets });
-    emit({ type: 'toolBatch', calls: reply.toolCalls, result });
+    emit({ type: 'toolBatch', calls: reply.toolCalls, result, changes: diffCanvas(snapshot, snapshotCanvas(store)) });
     added.push({ role: 'tool', results: toolResults(reply.toolCalls, result) });
   }
   return finish({ kind: 'step-limit', limit: maxModelCalls });

@@ -136,6 +136,7 @@ export default defineConfig({
       'tests/aiChat.test.ts',
       'tests/aiGeminiChatModel.test.ts',
       'tests/aiChatSession.test.ts',
+      'tests/aiChatChanges.test.ts',
     ],
   },
 });

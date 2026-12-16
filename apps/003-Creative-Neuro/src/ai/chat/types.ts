@@ -11,6 +11,7 @@ import type {
   CanvasToolDefinition,
   PageSummary,
 } from '../../canvasTools/index.ts';
+import type { CanvasChanges } from './canvasChanges.ts';
 
 /** What the user typed (or said, once transcribed). */
 export interface UserEntry {
@@ -80,7 +81,8 @@ export type ChatEvent =
   /** Text from the model (also text that comes with tool calls). */
   | { type: 'text'; text: string }
   /** One batch of tool calls ran (one Undo step when `result.ok`; nothing changed otherwise). */
-  | { type: 'toolBatch'; calls: ChatToolCall[]; result: CanvasToolBatchResult };
+  /** `changes`: what the batch changed on the canvas (empty when it failed and was rolled back). */
+  | { type: 'toolBatch'; calls: ChatToolCall[]; result: CanvasToolBatchResult; changes: CanvasChanges };
 
 /** How a response ended. */
 export type ChatResponseEnd =
