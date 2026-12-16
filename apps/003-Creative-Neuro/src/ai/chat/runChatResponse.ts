@@ -27,6 +27,7 @@ import { SYSTEM_PROMPT } from './systemPrompt.ts';
 import { nextPaint } from './nextPaint.ts';
 import { diffCanvas, snapshotCanvas } from './canvasChanges.ts';
 import { createDiagramAutoLayout } from './diagramAutoLayout.ts';
+import { createDiagramStepPlacement } from './diagramStepPlacement.ts';
 import type {
   ChatEvent,
   ChatModel,
@@ -70,6 +71,8 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
   const added: ConversationEntry[] = [{ role: 'user', text: input.userText }];
   // Every Diagram this response creates is laid out after each batch that draws in it (#279).
   const diagramAutoLayout = createDiagramAutoLayout();
+  // A step added to a Diagram that was already there goes next to the step it is linked to (#282).
+  const diagramStepPlacement = createDiagramStepPlacement(store);
   const finish = (end: ChatResponseEnd): ChatResponseResult => ({ end, added });
   const interrupted = (): ChatResponseEnd | null => {
     if (signal?.aborted) return { kind: 'stopped' };
@@ -125,7 +128,10 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
     // The batch runs synchronously, so a new top of the Undo history is the batch's own entry.
     const snapshot = snapshotCanvas(store);
     const topBefore = store.temporal.getState().pastStates.at(-1);
-    const result = executeCanvasToolCalls(store, reply.toolCalls, { assets, followUp: diagramAutoLayout });
+    const result = executeCanvasToolCalls(store, reply.toolCalls, {
+      assets,
+      followUp: (ran) => [...diagramAutoLayout(ran), ...diagramStepPlacement(ran)],
+    });
     const topAfter = store.temporal.getState().pastStates.at(-1);
     const historyEntry = result.ok && topAfter && topAfter !== topBefore ? topAfter : undefined;
     emit({

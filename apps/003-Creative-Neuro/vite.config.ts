@@ -147,6 +147,7 @@ export default defineConfig({
       'tests/aiChatSetupCheck.test.ts',
       'tests/canvasToolsManualParity.test.ts',
       'tests/aiChatCreateDrawings.test.ts',
+      'tests/aiChatModifyDrawings.test.ts',
     ],
   },
 });
