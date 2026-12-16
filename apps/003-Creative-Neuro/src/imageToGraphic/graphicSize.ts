@@ -2,8 +2,9 @@
  * How big the object made from a converted Image is, and where its content sits (spec #253, #305). Pure.
  * Path: src/imageToGraphic/graphicSize.ts
  */
-import type { DiagramDocument } from '../types/index.ts';
+import type { DiagramDocument, MindMapDocument } from '../types/index.ts';
 import { computeDiagramViewportForFit } from '../engine/diagram/diagramDocumentEngine.ts';
+import { computeMindMapViewportForFit } from '../engine/mindmap/mindmapDocumentEngine.ts';
 
 /** Height of the Diagram's title bar (the same as `DIAGRAM_HEADER_HEIGHT` of the focus workspace). */
 const HEADER = 34;
@@ -35,4 +36,23 @@ export function diagramObjectSize(doc: DiagramDocument): { width: number; height
 /** `doc` with its viewport fitting all content in an object of `size`. */
 export function withFittedViewport(doc: DiagramDocument, size: { width: number; height: number }): DiagramDocument {
   return { ...doc, viewport: computeDiagramViewportForFit(doc.nodes, size.width, size.height - HEADER, PADDING) };
+}
+
+/** The MindMap object's size for `doc` (#307): its topics plus padding and the title bar, kept within sane limits. */
+export function mindMapObjectSize(doc: MindMapDocument): { width: number; height: number } {
+  const nodes = doc.nodes.filter((n) => !n.hidden);
+  if (nodes.length === 0) return { width: 520, height: 340 };
+  const minX = Math.min(...nodes.map((n) => n.position.x));
+  const minY = Math.min(...nodes.map((n) => n.position.y));
+  const maxX = Math.max(...nodes.map((n) => n.position.x + (n.width ?? 156)));
+  const maxY = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 48)));
+  return {
+    width: Math.round(clamp(maxX - minX + PADDING * 2, [MIN.width, MAX.width])),
+    height: Math.round(clamp(maxY - minY + PADDING * 2 + HEADER, [MIN.height, MAX.height])),
+  };
+}
+
+/** `doc` with its viewport fitting all topics in an object of `size`. */
+export function withFittedMindMapViewport(doc: MindMapDocument, size: { width: number; height: number }): MindMapDocument {
+  return { ...doc, viewport: computeMindMapViewportForFit(doc.nodes, size.width, size.height - HEADER, PADDING) };
 }

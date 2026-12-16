@@ -16,6 +16,7 @@ import { imageLockReason, PAGE_SCOPE } from '../../aiImages/index.ts';
 import { confirmImageConversion, discardConversionJob, useConversionJob } from '../../imageToGraphic/index.ts';
 import { useAssetUrl } from '../aiImage/useAssetUrl.ts';
 import { DiagramPreview } from './DiagramPreview.tsx';
+import { MindMapPreview } from './MindMapPreview.tsx';
 import { closeConvertPreview, useConvertPreviewTarget } from './convertPreviewState.ts';
 
 export const ConvertPreviewDialog: React.FC = () => {
@@ -99,7 +100,11 @@ export const ConvertPreviewDialog: React.FC = () => {
               {m.aiImageConvert.result} <span className="font-normal opacity-70">{m.aiImageConvert.resultHint}</span>
             </figcaption>
             <div className={`${paneBox} bg-white p-2`} data-testid="convert-preview-result">
-              <DiagramPreview document={job.result.document} testId="convert-preview-diagram" />
+              {job.result.kind === 'mindmap' ? (
+                <MindMapPreview document={job.result.document} testId="convert-preview-mindmap" />
+              ) : (
+                <DiagramPreview document={job.result.document} testId="convert-preview-diagram" />
+              )}
             </div>
           </figure>
         </div>

@@ -928,6 +928,9 @@ export const en = {
     menu: 'Image to graphic',
     menuTitle: 'Turn this picture into an editable graphic with AI',
     diagram: 'Diagram',
+    // #307
+    mindmap: 'MindMap',
+    auto: 'Auto detect',
     converting: 'Converting...',
     cancel: 'Cancel',
     converted: 'Converted',

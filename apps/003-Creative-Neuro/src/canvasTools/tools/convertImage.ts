@@ -6,10 +6,10 @@
  * src/imageToGraphic/) and passes the result as `ExecuteOptions.preparedConversions`; this tool takes the next one,
  * deletes the Image and puts the result on the Page centered on where the Image was, all inside the batch's one
  * Undo step. The manual twin is the "Confirm" button of the preview dialog (`convert-preview-confirm`).
- * #307 adds MindMap results (`kind: 'mindmap'`), #311 the chat preparer.
+ * A result is a Diagram or a MindMap (`kind`, #307); #311 adds the chat preparer.
  */
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
-import { diagramObjectSize, withFittedViewport } from '../../imageToGraphic/graphicSize.ts';
+import { diagramObjectSize, mindMapObjectSize, withFittedMindMapViewport, withFittedViewport } from '../../imageToGraphic/graphicSize.ts';
 import type { NeuroNode } from '../../types/index.ts';
 import { placeFromPayload } from '../placement.ts';
 import { requireUnlockedPageObject } from '../pageObjects.ts';
@@ -35,7 +35,7 @@ export const convertImageTool: CanvasTool<ConvertImageArgs> = {
   definition: {
     name: 'convert_image_to_graphic',
     description:
-      'Replace an Image on the current Page by the Diagram recognized from its picture, centered on where the Image was. ' +
+      'Replace an Image on the current Page by the Diagram or MindMap recognized from its picture, centered on where the Image was. ' +
       'The picture is converted before the batch; the Image is deleted (Undo brings it back). ' +
       'Rejected when the Image or a Frame containing it is locked, or when it was not converted.',
     parameters: {
@@ -52,26 +52,26 @@ export const convertImageTool: CanvasTool<ConvertImageArgs> = {
     if (!prepared) throw new CanvasToolError('images cannot be converted here');
     if (!prepared.ok) throw new CanvasToolError(prepared.error);
 
-    const size = diagramObjectSize(prepared.document);
-    const document = withFittedViewport(prepared.document, size);
     const origin = absolutePosition(state.nodes, image);
     const center = { x: origin.x + (image.width ?? 0) / 2, y: origin.y + (image.height ?? 0) / 2 };
 
-    const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
-    const diagramId = placeFromPayload(
-      ctx,
-      { x: Math.round(center.x - size.width / 2), y: Math.round(center.y - size.height / 2), ...size },
-      {
+    const isDark = state.themeMode === 'dark';
+    const at = (size: { width: number; height: number }) => ({ x: Math.round(center.x - size.width / 2), y: Math.round(center.y - size.height / 2), ...size });
+    let newId: string;
+    if (prepared.kind === 'mindmap') {
+      const size = mindMapObjectSize(prepared.document);
+      const payload = buildToolCreationPayload('mindmap', { x: 0, y: 0 }, { isDark })!;
+      newId = placeFromPayload(ctx, at(size), { ...payload, data: { ...payload.data, mindmap: withFittedMindMapViewport(prepared.document, size) } });
+    } else {
+      const size = diagramObjectSize(prepared.document);
+      const document = withFittedViewport(prepared.document, size);
+      const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark })!;
+      newId = placeFromPayload(ctx, at(size), {
         ...payload,
-        data: {
-          ...payload.data,
-          diagram: document,
-          mermaidCode: document.mermaidCode,
-          diagramOrientation: document.diagramOrientation,
-        },
-      }
-    );
+        data: { ...payload.data, diagram: document, mermaidCode: document.mermaidCode, diagramOrientation: document.diagramOrientation },
+      });
+    }
     deleteObjectsTool.run(ctx, { ids: [args.id] });
-    return { id: diagramId, deletedId: args.id };
+    return { id: newId, deletedId: args.id, kind: prepared.kind };
   },
 };

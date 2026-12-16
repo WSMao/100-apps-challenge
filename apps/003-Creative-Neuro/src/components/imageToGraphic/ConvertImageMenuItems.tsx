@@ -1,6 +1,6 @@
 /**
  * The "Image to graphic" entry of an Image's context menu (#305, spec #253): a button that opens a small submenu with
- * one item per target. #307 adds MindMap and Auto by adding to `CONVERT_TARGETS`; nothing else here changes.
+ * one item per target. Targets: Diagram (#305), MindMap and Auto (#307).
  * Path: src/components/imageToGraphic/ConvertImageMenuItems.tsx
  */
 import React, { useState } from 'react';
@@ -13,6 +13,9 @@ import { requestConvertImage } from './convertImageAction.ts';
 /** The targets the submenu offers, with the test id suffix and label of each. */
 export const CONVERT_TARGETS: ReadonlyArray<{ target: RecognitionTarget; testId: string; label: (m: Messages) => string }> = [
   { target: 'diagram', testId: 'context-convert-image-diagram', label: (m) => m.aiImageConvert.diagram },
+  // #307
+  { target: 'mindmap', testId: 'context-convert-image-mindmap', label: (m) => m.aiImageConvert.mindmap },
+  { target: 'auto', testId: 'context-convert-image-auto', label: (m) => m.aiImageConvert.auto },
 ];
 
 export const ConvertImageMenuItems: React.FC<{ imageId: string; disabled: boolean; isDark: boolean; onClose: () => void }> = ({ imageId, disabled, isDark, onClose }) => {
