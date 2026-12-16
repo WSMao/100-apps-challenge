@@ -4,11 +4,11 @@
  * part of project data.
  * Public seam: `createChatSession` with a fake model, the real canvas tools and the real store.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { buildUnifiedProjectPayload } from '../src/utils/exportUtils.ts';
 import {
-  createChatSession,
   type ChatModel,
   type ChatModelReply,
   type ChatModelRequest,
@@ -36,6 +36,8 @@ beforeEach(() => {
   store.temporal.getState().clear();
 });
 
+afterEach(disposeTestChatSessions);
+
 describe('#267 multi-turn conversation', () => {
   it('a second message is sent with the earlier turns, so "make it blue" can refer to the first', async () => {
     const { model, requests } = recording(
@@ -43,7 +45,7 @@ describe('#267 multi-turn conversation', () => {
       { text: 'Added a rectangle.', toolCalls: [] },
       { text: 'Made it blue.', toolCalls: [] },
     );
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     await session.send('add a rectangle that says Start');
     await session.send('make it blue');
@@ -57,7 +59,7 @@ describe('#267 multi-turn conversation', () => {
 
   it('"New conversation" clears the messages and the history; the next message starts fresh', async () => {
     const { model, requests } = recording();
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
     await session.send('first');
 
     session.newConversation();
@@ -79,7 +81,7 @@ describe('#267 multi-turn conversation', () => {
         return Promise.resolve({ text: 'fresh', toolCalls: [] });
       },
     };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     const old = session.send('old request');
     await Promise.resolve();
@@ -102,7 +104,7 @@ describe('#267 multi-turn conversation', () => {
     let finishLoading!: () => void;
     let loading!: () => void;
     const loadStarted = new Promise<void>((resolve) => (loading = resolve));
-    const session = createChatSession({
+    const session = createTestChatSession({
       store,
       getModel: () => model,
       loadAssets: () => {
@@ -128,7 +130,7 @@ describe('#267 multi-turn conversation', () => {
 
   it('opening another project clears the conversation; reloading the same project keeps it', async () => {
     const { model, requests } = recording();
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
     const open = (id: string) => {
       const s = store.getState();
       s.setProject({ ...s.project, id }, s.pages, s.nodes, s.edges, s.boards);
@@ -144,9 +146,21 @@ describe('#267 multi-turn conversation', () => {
     expect(requests.at(-1)!.conversation).toEqual([{ role: 'user', text: 'second' }]);
   });
 
+  it('a disposed session stops following the store: opening another project no longer touches it', async () => {
+    const { model } = recording();
+    const session = createTestChatSession({ store, getModel: () => model });
+    await session.send('first');
+
+    session.dispose();
+    const s = store.getState();
+    s.setProject({ ...s.project, id: 'another-project' }, s.pages, s.nodes, s.edges, s.boards);
+
+    expect(session.state.get().messages).toHaveLength(2);
+  });
+
   it('the conversation is never part of project data (the .neuro.json payload)', async () => {
     const { model } = recording({ text: 'secret-answer-7f3', toolCalls: [] });
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     await session.send('secret-question-7f3');
 
@@ -157,7 +171,7 @@ describe('#267 multi-turn conversation', () => {
 
   it('every model call carries the system prompt that asks for an answer in the user\'s language', async () => {
     const { model, requests } = recording();
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     await session.send('把它改成藍色');
 

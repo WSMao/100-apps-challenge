@@ -4,10 +4,10 @@
  * Public seam: `createChatSession` (`undoResponse`, `responseUndoState`) with a fake model, the real
  * canvas tools and the real store.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
-  createChatSession,
   type AssistantChatMessage,
   type ChatModel,
   type ChatModelReply,
@@ -47,9 +47,11 @@ beforeEach(() => {
   store.temporal.getState().clear();
 });
 
+afterEach(disposeTestChatSessions);
+
 describe('#270 undo this response', () => {
   it('restores the canvas to exactly its state before the response, across several batches', async () => {
-    const session = createChatSession({ store, getModel: twoBatches });
+    const session = createTestChatSession({ store, getModel: twoBatches });
     const before = scene();
 
     await session.send('add A, B and C');
@@ -63,7 +65,7 @@ describe('#270 undo this response', () => {
   });
 
   it('is disabled after a later change by the user, and then does nothing', async () => {
-    const session = createChatSession({ store, getModel: twoBatches });
+    const session = createTestChatSession({ store, getModel: twoBatches });
     await session.send('add A, B and C');
     store.getState().updateNodeData(store.getState().pages[store.getState().activePageId].nodeIds[0], { label: 'user edit' });
     const afterUserEdit = scene();
@@ -75,7 +77,7 @@ describe('#270 undo this response', () => {
 
   it('is disabled after a later response changed the canvas; the later one can still be undone', async () => {
     let turn = 0;
-    const session = createChatSession({
+    const session = createTestChatSession({
       store,
       getModel: () =>
         turn++ === 0
@@ -94,7 +96,7 @@ describe('#270 undo this response', () => {
   });
 
   it('is disabled after ⌘Z undid one of its batches; ⌘Z / ⌘⇧Z still work per batch', async () => {
-    const session = createChatSession({ store, getModel: twoBatches });
+    const session = createTestChatSession({ store, getModel: twoBatches });
     await session.send('add A, B and C');
 
     store.getState().undo();
@@ -105,7 +107,7 @@ describe('#270 undo this response', () => {
   });
 
   it('has nothing to undo when the response changed nothing', async () => {
-    const session = createChatSession({ store, getModel: () => scripted({ text: 'Hello.', toolCalls: [] }) });
+    const session = createTestChatSession({ store, getModel: () => scripted({ text: 'Hello.', toolCalls: [] }) });
     await session.send('hi');
 
     expect(session.responseUndoState(answer(session).id)).toBe('none');
@@ -113,7 +115,7 @@ describe('#270 undo this response', () => {
   });
 
   it('does not count a failed (rolled back) batch', async () => {
-    const session = createChatSession({
+    const session = createTestChatSession({
       store,
       getModel: () =>
         scripted(
@@ -133,7 +135,7 @@ describe('#270 undo this response', () => {
   it('waits while a response runs', async () => {
     let release!: (reply: ChatModelReply) => void;
     let calls = 0;
-    const session = createChatSession({
+    const session = createTestChatSession({
       store,
       getModel: () => ({
         generate: async () =>
@@ -151,7 +153,7 @@ describe('#270 undo this response', () => {
   });
 
   it('is gone after another project is opened (history cleared)', async () => {
-    const session = createChatSession({ store, getModel: twoBatches });
+    const session = createTestChatSession({ store, getModel: twoBatches });
     await session.send('add A, B and C');
     store.temporal.getState().clear();
 

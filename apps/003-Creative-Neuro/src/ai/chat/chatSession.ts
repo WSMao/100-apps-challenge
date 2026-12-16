@@ -5,7 +5,7 @@
  * Holds the conversation in memory only (never in project data, so a reload forgets it) and runs
  * one response at a time through `runChatResponse`, passing the earlier turns as `history` so the
  * user can refine step by step. Opening another project, or `newConversation`, clears it.
- * The panel reads `state` and calls `send` / `stop` / `newConversation`.
+ * The panel reads `state` and calls `send` / `stop` / `newConversation`; `dispose` ends a session.
  */
 import type { CanvasToolStore, ImageAssetLookup } from '../../canvasTools/index.ts';
 import { observableValue, type ObservableValue } from '../../utils/observableValue.ts';
@@ -66,6 +66,8 @@ export interface ChatSession {
   responseUndoState(id: string): ResponseUndoState;
   /** Undoes every change of the AI message `id` at once; false (nothing done) unless `available`. */
   undoResponse(id: string): boolean;
+  /** Stops a running response and stops following the store (project changes). Call when done with the session. */
+  dispose(): void;
 }
 
 export interface ChatSessionOptions {
@@ -161,11 +163,15 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
       updateAnswer(id, (a) => ({ ...a, undone: true }));
       return true;
     },
+    dispose() {
+      controller?.abort();
+      unsubscribe();
+    },
   };
 
   // The conversation belongs to the open project: opening another one starts a new conversation.
   // (Showing the same project again, e.g. after it was saved in another tab, keeps it.)
-  store.subscribe((current, previous) => {
+  const unsubscribe = store.subscribe((current, previous) => {
     if (current.project.id !== previous.project.id) session.newConversation();
   });
   return session;

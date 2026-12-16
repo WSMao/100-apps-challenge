@@ -7,10 +7,11 @@
  * Public seam: `createChatSession` with a fake model (the only mock: the external AI), the real
  * canvas tools and the real store.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { AiProxyError } from '../src/ai/aiProxyClient.ts';
-import { createChatSession, type ChatModel, type ChatModelReply, type ChatSession } from '../src/ai/chat/index.ts';
+import { type ChatModel, type ChatModelReply, type ChatSession } from '../src/ai/chat/index.ts';
 
 const store = useProjectStore;
 
@@ -32,6 +33,8 @@ beforeEach(() => {
   store.temporal.getState().clear();
 });
 
+afterEach(disposeTestChatSessions);
+
 describe('#268 status, stop and errors', () => {
   it('status goes thinking → editing (while the tools run) → thinking → idle', async () => {
     const seen: Array<string | null> = [];
@@ -41,7 +44,7 @@ describe('#268 status, stop and errors', () => {
         return ++calls === 1 ? createShape('one') : { text: 'done', toolCalls: [] };
       },
     };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
     session.state.subscribe(() => {
       const { status } = session.state.get();
       if (seen.at(-1) !== status) seen.push(status);
@@ -63,7 +66,7 @@ describe('#268 status, stop and errors', () => {
         return createShape('never'); // …and the reply arrives anyway
       },
     };
-    session = createChatSession({ store, getModel: () => model });
+    session = createTestChatSession({ store, getModel: () => model });
 
     await session.send('add two');
 
@@ -84,7 +87,7 @@ describe('#268 status, stop and errors', () => {
         throw quota;
       },
     };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
     await session.send('add one');
     const after = structuredClone({ nodes: store.getState().nodes, edges: store.getState().edges });
 
@@ -101,7 +104,7 @@ describe('#268 status, stop and errors', () => {
         throw new AiProxyError('proxy-unreachable', 'Could not reach the AI proxy');
       },
     };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     await session.send('add one');
 
@@ -120,7 +123,7 @@ describe('#268 status, stop and errors', () => {
             )
           : Promise.resolve({ text: 'second answer', toolCalls: [] }),
     };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     const first = session.send('one');
     session.stop();

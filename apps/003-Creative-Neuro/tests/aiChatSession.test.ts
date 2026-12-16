@@ -3,9 +3,10 @@
  * AI message that fills in as the response runs; one response at a time.
  * Public seam: `createChatSession` with a fake model, the real canvas tools and the real store.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { createChatSession, type ChatModel, type ChatModelReply } from '../src/ai/chat/index.ts';
+import { type ChatModel, type ChatModelReply } from '../src/ai/chat/index.ts';
 
 const store = useProjectStore;
 
@@ -19,9 +20,11 @@ beforeEach(() => {
   store.temporal.getState().clear();
 });
 
+afterEach(disposeTestChatSessions);
+
 describe('#271 chat session', () => {
   it('shows the user message, then the AI answer and how the response ended', async () => {
-    const session = createChatSession({
+    const session = createTestChatSession({
       store,
       getModel: () =>
         scripted(
@@ -46,7 +49,7 @@ describe('#271 chat session', () => {
   it('is running, with a status, while the model works; a second send meanwhile is ignored', async () => {
     let release!: (reply: ChatModelReply) => void;
     const model: ChatModel = { generate: () => new Promise((resolve) => (release = resolve)) };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     const first = session.send('one');
     await Promise.resolve();
@@ -60,7 +63,7 @@ describe('#271 chat session', () => {
   });
 
   it('ignores blank messages', async () => {
-    const session = createChatSession({ store, getModel: () => scripted() });
+    const session = createTestChatSession({ store, getModel: () => scripted() });
 
     await session.send('   \n ');
 
@@ -74,7 +77,7 @@ describe('#271 chat session', () => {
           signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError'))),
         ),
     };
-    const session = createChatSession({ store, getModel: () => model });
+    const session = createTestChatSession({ store, getModel: () => model });
 
     const sending = session.send('long job');
     session.stop();
