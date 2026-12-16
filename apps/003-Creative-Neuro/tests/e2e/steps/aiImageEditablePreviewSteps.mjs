@@ -122,6 +122,8 @@ export async function runStep102EditablePreview(pageSend, screenshotsDir) {
   await waitForExpr(pageSend, `!${el('generate-image-dialog')}`, 'the dialog to close');
   const id = await evalExpr(pageSend, `${STORE}.getState().selectedNodeIds[0]`);
   assert(id, 'The Image is selected');
+  // Earlier steps filled the 100-step Undo history; start from an empty one so "one step" can be counted.
+  await evalExpr(pageSend, `(${STORE}.temporal.getState().clear(), true)`);
   const original = await evalExpr(pageSend, state(id));
 
   // 1. The right side is the real Diagram editor on a temporary node: on no Page, Undo recording paused.
