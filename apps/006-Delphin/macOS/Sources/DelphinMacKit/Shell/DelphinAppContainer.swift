@@ -67,6 +67,7 @@ public final class DelphinAppContainer {
             lookupCoordinator: self.lookupCoordinator,
             settingsStore: self.settingsStore
         )
+        self.wireRegionOCR(registerGlobalShortcut: !inMemory)
     }
 
     /// Rebuilds the 3-tier `DictionaryPipeline` when the user updates the Cloudflare Workers proxy URL.
