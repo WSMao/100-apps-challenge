@@ -9,6 +9,7 @@
  * - 4-way Connector handles (top, right, bottom, left)
  * - NodeFloatingActionBar when single-selected
  */
+import { imageNodeBackground } from './imageNodeBackground.ts';
 import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { Handle, Position, type NodeProps } from '@xyflow/react';
 import { Image as ImageIcon, Upload, Link2, Plus } from 'lucide-react';
@@ -126,12 +127,7 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           ? '#22d3ee'
           : data?.borderColor || (isDark ? '#334155' : '#cbd5e1'),
         borderWidth: data?.borderWidth ?? 1.5,
-        backgroundColor:
-          data?.backgroundColor && data.backgroundColor !== 'transparent'
-            ? data.backgroundColor
-            : isDark
-            ? 'rgba(15, 23, 42, 0.8)'
-            : 'rgba(255, 255, 255, 0.9)',
+        backgroundColor: imageNodeBackground(data ?? {}, isDark),
       }}
       className={`relative group rounded-xl border transition-shadow overflow-visible flex items-center justify-center ${
         isNodeSelected

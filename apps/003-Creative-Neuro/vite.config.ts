@@ -156,6 +156,7 @@ export default defineConfig({
       'tests/aiImageService.test.ts',
       'tests/aiImageGenerate.test.ts',
       'tests/aiImageErrorNotice.test.ts',
+      'tests/aiImageTransparent.test.ts',
     ],
   },
 });

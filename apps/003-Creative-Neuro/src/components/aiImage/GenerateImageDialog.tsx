@@ -48,6 +48,7 @@ export const GenerateImageDialog: React.FC = () => {
   const [prompt, setPrompt] = useState('');
   const [aspectRatio, setAspectRatio] = useState<ImageAspectRatio>(DEFAULT_IMAGE_ASPECT_RATIO);
   const [style, setStyle] = useState<ImageStyle>(DEFAULT_IMAGE_STYLE);
+  const [transparent, setTransparent] = useState(false);
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' });
   const running = useRef<AbortController | null>(null);
 
@@ -95,7 +96,7 @@ export const GenerateImageDialog: React.FC = () => {
 
   const submit = async () => {
     if (!canSubmit) return;
-    const request: ImageGenerationRequest = { prompt: prompt.trim(), aspectRatio, style };
+    const request: ImageGenerationRequest = { prompt: prompt.trim(), aspectRatio, style, ...(transparent ? { transparent: true } : {}) };
     const controller = new AbortController();
     running.current?.abort();
     running.current = controller;
@@ -230,7 +231,17 @@ export const GenerateImageDialog: React.FC = () => {
           ))}
         </div>
 
-        {/* #285: the transparent background option goes here. */}
+        <label className="mt-4 flex items-center gap-2 text-sm cursor-pointer" title={m.aiImage.transparentHint}>
+          <input
+            type="checkbox"
+            checked={transparent}
+            disabled={generating}
+            onChange={(event) => setTransparent(event.target.checked)}
+            className="w-4 h-4 accent-indigo-600"
+            data-testid="generate-image-transparent"
+          />
+          {m.aiImage.transparentLabel}
+        </label>
 
         <div className="mt-5 min-h-[20px] text-sm" aria-live="polite">
           {phase.kind === 'generating' && (
