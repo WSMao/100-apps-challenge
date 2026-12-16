@@ -937,6 +937,9 @@ export const en = {
     preview: 'Preview',
     previewTitle: 'Compare the picture with the converted result',
     failedTitle: 'Could not convert',
+    // #308
+    retry: 'Retry',
+    retryTitle: 'Convert this picture again',
     dismiss: 'Dismiss',
     dialogTitle: 'Image to graphic',
     original: 'Original',

@@ -172,6 +172,7 @@ export default defineConfig({
       'tests/imageToDiagramFidelity.test.ts', // #306
       'tests/imageConversionJob.test.ts',
       'tests/imageToMindMapConvert.test.ts',
+      'tests/conversionFailures.test.ts', // #308
       'tests/imageToGraphicFormats.test.ts',
     ],
   },
