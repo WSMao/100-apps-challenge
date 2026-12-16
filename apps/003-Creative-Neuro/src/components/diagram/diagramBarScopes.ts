@@ -56,6 +56,7 @@ export function buildDiagramNodeBarScope(
     supportsGroupStyle: true,
     groupStyles: doc.groupStyles ?? {},
     setGroupStyle: (groupId, style) => store().setDiagramGroupStyle(path, groupId, style),
+    imageScope: { kind: 'diagram', path },
   };
 }
 

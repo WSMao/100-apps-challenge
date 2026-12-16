@@ -161,6 +161,7 @@ export default defineConfig({
       'tests/aiImagePending.test.ts',
       // #289 edit with AI
       'tests/aiImageEdit.test.ts',
+      'tests/aiImageInner.test.ts',
     ],
   },
 });

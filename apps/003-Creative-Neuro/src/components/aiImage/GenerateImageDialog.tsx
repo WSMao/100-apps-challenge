@@ -20,7 +20,7 @@ import {
   type ImageGenerationRequest,
   type ImageStyle,
 } from '../../ai/image/index.ts';
-import { generateImageOntoPage, type GeneratedImagePlacement } from '../../aiImages/index.ts';
+import { generateImageIntoNode, generateImageOntoPage, type GeneratedImagePlacement } from '../../aiImages/index.ts';
 import { getVisiblePageArea, revealPageObjects } from '../canvas/visiblePageArea.ts';
 import { aiImageErrorNotice } from './aiImageErrorNotice.ts';
 import { closeGenerateImageDialog, useGenerateImageTarget, type GenerateImageTarget } from './generateImageDialogState.ts';
@@ -101,19 +101,33 @@ export const GenerateImageDialog: React.FC = () => {
     running.current?.abort();
     running.current = controller;
     setPhase({ kind: 'generating' });
-    const outcome = await generateImageOntoPage({
-      service: getImageService(),
-      store: useProjectStore,
-      request,
-      placement: placementFor(target),
-      signal: controller.signal,
-    });
+    // #291: into an Image inside a Diagram or MindMap, or a new Image on the Page
+    const outcome = target.image
+      ? await generateImageIntoNode({
+          service: getImageService(),
+          store: useProjectStore,
+          scope: target.image.scope,
+          nodeId: target.image.nodeId,
+          request,
+          signal: controller.signal,
+        })
+      : await generateImageOntoPage({
+          service: getImageService(),
+          store: useProjectStore,
+          request,
+          placement: placementFor(target),
+          signal: controller.signal,
+        });
     if (running.current !== controller) return; // cancelled, closed or replaced meanwhile
     running.current = null;
     if (outcome.status === 'added') {
-      useProjectStore.getState().setSelectedNodes([outcome.nodeId]);
-      revealPageObjects([outcome.nodeId]);
+      if ('nodeId' in outcome && typeof outcome.nodeId === 'string') {
+        useProjectStore.getState().setSelectedNodes([outcome.nodeId]);
+        revealPageObjects([outcome.nodeId]);
+      }
       setPhase({ kind: 'done' });
+    } else if (outcome.status === 'blocked') {
+      setPhase({ kind: 'error', notice: aiImageErrorNotice(new Error(outcome.message), m) });
     } else if (outcome.status === 'failed') {
       setPhase({ kind: 'error', notice: aiImageErrorNotice(outcome.error, m) });
     } else {

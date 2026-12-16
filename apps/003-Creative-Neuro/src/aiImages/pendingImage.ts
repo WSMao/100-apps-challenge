@@ -100,7 +100,7 @@ export function chooseNewImagePatch(
 type Change = { width?: number; height?: number; data: Partial<NeuroNodeData> };
 
 /** One store write (one Undo step) applying `change` to the Image. */
-function writeImage(store: CanvasToolStore, scope: ImageScope, nodeId: string, change: Change): void {
+export function writeImage(store: CanvasToolStore, scope: ImageScope, nodeId: string, change: Change): void {
   if (scope.kind === 'page') {
     store.setState((s) => {
       const node = s.nodes[nodeId];
@@ -126,7 +126,7 @@ function writeImage(store: CanvasToolStore, scope: ImageScope, nodeId: string, c
   else state.updateMindMapInnerNode(scope.path, nodeId, patch);
 }
 
-function checkImage(store: CanvasToolStore, scope: ImageScope, nodeId: string): { node: NeuroNode } | { error: PendingImageResult } {
+export function checkImage(store: CanvasToolStore, scope: ImageScope, nodeId: string): { node: NeuroNode } | { error: PendingImageResult } {
   const state = store.getState();
   const node = getImageNode(state, scope, nodeId);
   if (!node) return { error: failure('missing', `no object with id "${nodeId}"`) };

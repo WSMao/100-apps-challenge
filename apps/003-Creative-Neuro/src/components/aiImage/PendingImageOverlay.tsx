@@ -65,7 +65,7 @@ export const PendingImageOverlay: React.FC<{
               stop(event);
               openCompareImagesDialog({ scope, nodeId });
             }}
-            className="nodrag nopan pointer-events-auto absolute right-2 bottom-2 flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow cursor-pointer hover:bg-indigo-500"
+            className="nodrag nopan pointer-events-auto absolute right-2 bottom-8 flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white shadow cursor-pointer hover:bg-indigo-500"
             data-testid={`pending-image-compare-${nodeId}`}
           >
             <Columns2 className="w-3.5 h-3.5" />

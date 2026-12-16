@@ -9,3 +9,5 @@ export * from './imageJobs.ts';
 export * from './regenerateImage.ts';
 // #289 edit with AI
 export * from './editImage.ts';
+// #291 Images inside a Diagram or MindMap
+export * from './innerImage.ts';

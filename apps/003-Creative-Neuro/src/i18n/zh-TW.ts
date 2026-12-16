@@ -912,4 +912,10 @@ export const zhTW: Messages = {
     submit: '修改',
     cancel: '取消',
   },
+  // #291 Diagram / MindMap 內 Image 的 AI 圖片（規格 #252）
+  aiImageInner: {
+    generate: '用 AI 生成',
+    generateTitle: '用 AI 生成圖片並放進這個圖片節點',
+  },
 };
+

@@ -37,6 +37,8 @@ import {
   Plus,
   GripVertical,
   Sparkles,
+  RefreshCw,
+  Wand2,
 } from 'lucide-react';
 import {
   DistributeHorizontalIcon,
@@ -111,6 +113,11 @@ import {
   runClipboardAction,
 } from '../workspace/nodeClipboardController.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
+// #291 AI images in MindMap Images
+import { canEditImage, canRegenerateImage, type ImageScope } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 import {
   ResizeHandles,
   computeResizedBounds,
@@ -3590,6 +3597,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   isDark={isDark}
                   isReading={doc.mode === 'reading'}
                   projectId={projectId}
+                  imageScope={{ kind: 'mindmap', path: mindmapPath }}
                   onUpdateImageData={(patch, dims) =>
                     updateMindMapInnerNode(
                       mindmapPath,
@@ -4036,6 +4044,56 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             <div className="my-1 border-t border-slate-500/20" />
             {ctxNode.type === 'image' && (
               <>
+                {/* #291: AI image entries for an Image inside this MindMap (a locked one cannot change) */}
+                {(() => {
+                  const imageScope: ImageScope = { kind: 'mindmap', path: [...mindmapPath] };
+                  const locked = Boolean(ctxNode.locked || ctxNode.data.locked);
+                  const item = 'w-full px-3 py-1.5 text-left hover:bg-indigo-500/15 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40';
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={locked}
+                        data-testid="mindmap-ctx-generate-image"
+                        onClick={() => {
+                          openGenerateImageDialog({ image: { scope: imageScope, nodeId: ctxNode.id } });
+                          setNodeContextMenu(null);
+                        }}
+                        className={item}
+                      >
+                        {m.aiImageInner.generate}
+                      </button>
+                      {canRegenerateImage(ctxNode) && (
+                        <button
+                          type="button"
+                          disabled={locked}
+                          data-testid="mindmap-ctx-regenerate-image"
+                          onClick={() => {
+                            void requestRegenerateImage(imageScope, ctxNode.id);
+                            setNodeContextMenu(null);
+                          }}
+                          className={item}
+                        >
+                          {m.aiImagePending.regenerate}
+                        </button>
+                      )}
+                      {canEditImage(ctxNode) && (
+                        <button
+                          type="button"
+                          disabled={locked}
+                          data-testid="mindmap-ctx-edit-image"
+                          onClick={() => {
+                            openEditImageDialog({ scope: imageScope, nodeId: ctxNode.id });
+                            setNodeContextMenu(null);
+                          }}
+                          className={item}
+                        >
+                          {m.aiImageEdit.edit}
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   data-testid="mindmap-ctx-replace-image-file"
@@ -4841,6 +4899,44 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     >
                       {m.mmCanvas.dash}
                     </button>
+                  </>
+                );
+              })()}
+              {/* #291: regenerate / edit with AI for an Image inside this MindMap */}
+              {selectedSingleNode.type === 'image' && (() => {
+                const imageScope: ImageScope = { kind: 'mindmap', path: [...mindmapPath] };
+                const locked = Boolean(selectedSingleNode.locked || selectedSingleNode.data.locked);
+                const btn = `px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                }`;
+                return (
+                  <>
+                    {canRegenerateImage(selectedSingleNode) && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        title={locked ? m.aiImagePending.lockedTitle : m.aiImagePending.regenerateTitle}
+                        data-testid="mindmap-inner-image-regenerate"
+                        onClick={() => void requestRegenerateImage(imageScope, selectedSingleNode.id)}
+                        className={btn}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{m.aiImagePending.regenerate}</span>
+                      </button>
+                    )}
+                    {canEditImage(selectedSingleNode) && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        title={locked ? m.aiImagePending.lockedTitle : m.aiImageEdit.editTitle}
+                        data-testid="mindmap-inner-image-edit"
+                        onClick={() => openEditImageDialog({ scope: imageScope, nodeId: selectedSingleNode.id })}
+                        className={btn}
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span>{m.aiImageEdit.edit}</span>
+                      </button>
+                    )}
                   </>
                 );
               })()}

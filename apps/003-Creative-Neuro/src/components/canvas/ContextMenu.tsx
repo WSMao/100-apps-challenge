@@ -37,7 +37,7 @@ import {
 } from '../../utils/imageImport.ts';
 import { messages, useMessages } from '../../i18n/index.ts';
 import { RefreshCw, Wand2 } from 'lucide-react';
-import { canEditImage, canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { canEditImage, canRegenerateImage, PAGE_SCOPE, type ImageScope } from '../../aiImages/index.ts';
 import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
 import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
@@ -127,6 +127,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
     return s.nodes[targetNodeId];
   });
+  // #288/#291: where the right-clicked Image lives
+  const imageScope: ImageScope = diagramPath ? { kind: 'diagram', path: diagramPath } : PAGE_SCOPE;
   const selectionCount = diagramPath ? diagramSelectedIds.length : selectedNodeIds.length;
   const barScope = () => buildDiagramNodeBarScope(diagramPath!, diagramDoc!, diagramSelectedIds, 1);
 
@@ -442,12 +444,12 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               <>
                 <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
                 {/* #288: only an AI-generated Image on the Page can be generated again; a locked one cannot */}
-                {!diagramPath && canRegenerateImage(targetNode) && (
+                {canRegenerateImage(targetNode) && (
                   <button
                     type="button"
                     disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
                     onClick={() => {
-                      void requestRegenerateImage(PAGE_SCOPE, targetNode.id);
+                      void requestRegenerateImage(imageScope, targetNode.id);
                       onClose();
                     }}
                     data-testid="context-regenerate-image"
@@ -459,13 +461,31 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     <span>{m.aiImagePending.regenerate}</span>
                   </button>
                 )}
-                {/* #289: any Image on the Page (imported or generated) can be edited with AI */}
-                {!diagramPath && canEditImage(targetNode) && (
+                {/* #291: put an AI-generated picture into an Image inside a Diagram */}
+                {diagramPath && (
                   <button
                     type="button"
                     disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
                     onClick={() => {
-                      openEditImageDialog({ scope: PAGE_SCOPE, nodeId: targetNode.id });
+                      openGenerateImageDialog({ image: { scope: imageScope, nodeId: targetNode.id } });
+                      onClose();
+                    }}
+                    data-testid="context-generate-image-into"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImageInner.generate}</span>
+                  </button>
+                )}
+                {/* #289: any Image on the Page (imported or generated) can be edited with AI */}
+                {canEditImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      openEditImageDialog({ scope: imageScope, nodeId: targetNode.id });
                       onClose();
                     }}
                     data-testid="context-edit-image"
