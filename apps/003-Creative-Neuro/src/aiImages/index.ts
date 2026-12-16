@@ -11,3 +11,5 @@ export * from './regenerateImage.ts';
 export * from './editImage.ts';
 // #287 chat generate_image
 export * from './prepareGeneratedImages.ts';
+// #290 chat edit_image
+export * from './prepareEditedImages.ts';

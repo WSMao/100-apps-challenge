@@ -99,6 +99,8 @@ export interface CanvasToolContext {
   placement: BatchPlacement;
   /** Images made before the batch for `generate_image` calls, in call order (a queue the tools consume). */
   preparedImages: PreparedImage[];
+  /** Edited pictures made before the batch for `edit_image` calls, in call order (#290). */
+  preparedEdits: PreparedImage[];
 }
 
 /**
