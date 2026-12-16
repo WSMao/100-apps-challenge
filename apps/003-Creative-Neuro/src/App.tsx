@@ -24,6 +24,7 @@ import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
 import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
 import { CompareImagesDialog } from './components/aiImage/CompareImagesDialog.tsx';
+import { watchConversionImages } from './imageToGraphic/index.ts'; // #308
 import { ConvertPreviewDialog } from './components/imageToGraphic/ConvertPreviewDialog.tsx'; // #305
 import { ReplacePendingImageDialog } from './components/aiImage/ReplacePendingImageDialog.tsx';
 import {
@@ -135,6 +136,9 @@ export default function App() {
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
   const activePage = pages[activePageId];
+
+  // #308: deleting an Image ends its conversion job.
+  useEffect(() => watchConversionImages(useProjectStore), []);
 
   useEffect(() => {
     void (async () => {

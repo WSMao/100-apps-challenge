@@ -928,6 +928,9 @@ export const zhTW: Messages = {
     preview: '預覽',
     previewTitle: '並排比較原圖與轉換結果',
     failedTitle: '無法轉換',
+    // #308
+    retry: '重試',
+    retryTitle: '再轉換一次這張圖片',
     dismiss: '關閉',
     dialogTitle: '圖片轉圖形',
     original: '原圖',

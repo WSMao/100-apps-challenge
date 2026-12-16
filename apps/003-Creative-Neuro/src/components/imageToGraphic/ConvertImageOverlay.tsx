@@ -4,15 +4,16 @@
  *
  * - converting: a cover with a spinner and Cancel;
  * - converted: a "Converted" badge and a Preview button that opens the side-by-side dialog;
- * - failed: the reason and Dismiss (#308 adds Retry).
+ * - failed (#308): an error icon (hover shows the reason), Retry and Dismiss; the Image stays as it was.
  * Render it inside the Image's `relative` box next to `PendingImageOverlay`; it takes no clicks except on its buttons.
  */
 import React from 'react';
-import { CircleCheck, Columns2, Loader2, X } from 'lucide-react';
+import { CircleAlert, CircleCheck, Columns2, Loader2, RotateCw, X } from 'lucide-react';
 import { useMessages } from '../../i18n/index.ts';
 import { cancelConversionJob, discardConversionJob, useConversionJob } from '../../imageToGraphic/index.ts';
 import { convertErrorNotice } from './convertErrorNotice.ts';
 import { openConvertPreview } from './convertPreviewState.ts';
+import { requestRetryConversion } from './convertImageAction.ts';
 
 export const ConvertImageOverlay: React.FC<{ nodeId: string; isDark: boolean }> = ({ nodeId, isDark }) => {
   const m = useMessages();
@@ -70,10 +71,28 @@ export const ConvertImageOverlay: React.FC<{ nodeId: string; isDark: boolean }> 
     );
   }
 
+  const reason = convertErrorNotice(job.error, m).text;
   return (
     <div className="absolute inset-x-0 bottom-0 z-30 flex justify-center p-2 pointer-events-none" data-testid={`convert-image-error-${nodeId}`}>
-      <div className={`${panel} flex items-start gap-2 px-3 py-2 text-xs text-rose-600`} role="alert" title={m.aiImageConvert.failedTitle}>
-        <span>{convertErrorNotice(job.error, m).text}</span>
+      <div className={`${panel} flex items-center gap-1.5 px-2 py-1.5 text-xs`} role="alert">
+        <span title={reason} aria-label={reason} className="flex items-center gap-1 text-rose-600 cursor-help pointer-events-auto" data-testid={`convert-image-error-icon-${nodeId}`} data-reason={reason}>
+          <CircleAlert className="w-4 h-4" />
+          {m.aiImageConvert.failedTitle}
+        </span>
+        <button
+          type="button"
+          title={m.aiImageConvert.retryTitle}
+          onMouseDown={stop}
+          onClick={(event) => {
+            stop(event);
+            requestRetryConversion(nodeId);
+          }}
+          className={`${small} flex items-center gap-1`}
+          data-testid={`convert-image-retry-${nodeId}`}
+        >
+          <RotateCw className="w-3 h-3" />
+          {m.aiImageConvert.retry}
+        </button>
         <button
           type="button"
           title={m.aiImageConvert.dismiss}

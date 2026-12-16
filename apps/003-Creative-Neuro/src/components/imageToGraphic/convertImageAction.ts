@@ -6,8 +6,13 @@
 import { getRecognizer } from '../../ai/aiServices.ts';
 import type { RecognitionTarget } from '../../ai/recognition/types.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
-import { runImageConversion } from '../../imageToGraphic/index.ts';
+import { retryImageConversion, runImageConversion } from '../../imageToGraphic/index.ts';
 
 export function requestConvertImage(imageId: string, target: RecognitionTarget): void {
   void runImageConversion({ store: useProjectStore, imageId, target, recognizer: getRecognizer() }).catch(() => undefined);
+}
+
+/** Runs a failed conversion of the Image again (#308). */
+export function requestRetryConversion(imageId: string): void {
+  void retryImageConversion({ store: useProjectStore, imageId, recognizer: getRecognizer() }).catch(() => undefined);
 }
