@@ -4,11 +4,13 @@
  * - `findFreeSpot(area, size, obstacles)`: the reusable free-spot search (pure).
  * - `executeCanvasToolCalls(store, calls, { visibleArea })` against the real store.
  * - `createChatSession({ getVisibleArea, revealObjects })` with a fake model: what the chat passes to the tools.
+ * - `viewportRevealing(reading, box)`: where the view scrolls to show placed objects (pure).
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import type { ChatModel, ChatModelReply } from '../src/ai/chat/index.ts';
 import { findFreeSpot } from '../src/engine/placement/freeSpot.ts';
+import { viewportRevealing } from '../src/components/canvas/visiblePageArea.ts';
 import { checkAABBCollision } from '../src/engine/placement/collision.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { executeCanvasToolCalls, type CanvasToolBatchResult } from '../src/canvasTools/index.ts';
@@ -241,5 +243,37 @@ describe('#278 the chat tells the canvas tools what the user sees', () => {
     await session.send('add a box');
 
     expect(revealed).toEqual([]);
+  });
+});
+
+describe('#278 / #281 scrolling to what was placed beside the view', () => {
+  // The canvas is 1000 × 800 px on screen, at zoom 0.5, showing the Page from (0, 0) to (2000, 1600).
+  const reading = { viewport: { x: 0, y: 0, zoom: 0.5 }, width: 1000, height: 800 };
+
+  it('does not scroll when the whole group is already in view', () => {
+    expect(viewportRevealing(reading, { x: 400, y: 400, width: 600, height: 400 })).toEqual(reading.viewport);
+  });
+
+  it('scrolls just enough to show the whole group, keeping the zoom', () => {
+    // A group of three below-right of the view: 2100..2700 × 1200..1500 on the Page.
+    const view = viewportRevealing(reading, { x: 2100, y: 1200, width: 600, height: 300 });
+    expect(view.zoom).toBe(0.5);
+    const left = 2100 * view.zoom + view.x;
+    const right = 2700 * view.zoom + view.x;
+    const top = 1200 * view.zoom + view.y;
+    const bottom = 1500 * view.zoom + view.y;
+    expect(left).toBeGreaterThanOrEqual(0);
+    expect(top).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(1000);
+    expect(bottom).toBeLessThanOrEqual(800);
+    // Only as far as needed: the group's right edge lands at the 60 px margin.
+    expect(right).toBe(1000 - 60);
+  });
+
+  it('shows the start of a group too big for the view at this zoom', () => {
+    const view = viewportRevealing(reading, { x: 3000, y: -2000, width: 4000, height: 3000 });
+    expect(view.zoom).toBe(0.5);
+    expect(3000 * view.zoom + view.x).toBe(60);
+    expect(-2000 * view.zoom + view.y).toBe(60);
   });
 });
