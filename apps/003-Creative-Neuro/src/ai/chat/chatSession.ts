@@ -8,6 +8,12 @@
 import type { CanvasToolStore, ImageAssetLookup } from '../../canvasTools/index.ts';
 import { observableValue, type ObservableValue } from '../../utils/observableValue.ts';
 import { runChatResponse } from './runChatResponse.ts';
+import {
+  isNewestHistory,
+  responseHistoryEntries,
+  undoHistoryEntries,
+  type ResponseUndoState,
+} from './responseUndo.ts';
 import type {
   ChatEvent,
   ChatModel,
@@ -31,6 +37,8 @@ export interface AssistantChatMessage {
   batches: Array<Extract<ChatEvent, { type: 'toolBatch' }>>;
   /** Set when the response is over. */
   end?: ChatResponseEnd;
+  /** True once "Undo this response" (#270) undid it. */
+  undone?: boolean;
 }
 
 export type ChatMessage = UserChatMessage | AssistantChatMessage;
@@ -49,6 +57,10 @@ export interface ChatSession {
   send(text: string): Promise<void>;
   /** Stops the running response (no-op when idle). */
   stop(): void;
+  /** Whether "Undo this response" (#270) can undo the AI message `id` now (reads the live Undo history). */
+  responseUndoState(id: string): ResponseUndoState;
+  /** Undoes every change of the AI message `id` at once; false (nothing done) unless `available`. */
+  undoResponse(id: string): boolean;
 }
 
 export interface ChatSessionOptions {
@@ -64,6 +76,8 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
   let nextId = 1;
 
   const update = (change: (current: ChatSessionState) => ChatSessionState) => state.set(change(state.get()));
+  const findAnswer = (id: string) =>
+    state.get().messages.find((m): m is AssistantChatMessage => m.id === id && m.role === 'assistant');
   const updateAnswer = (id: string, change: (answer: AssistantChatMessage) => AssistantChatMessage) =>
     update((s) => ({
       ...s,
@@ -109,6 +123,22 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
     },
     stop() {
       controller?.abort();
+    },
+    responseUndoState(id) {
+      const answer = findAnswer(id);
+      if (!answer) return 'none';
+      if (answer.undone) return 'undone';
+      const entries = responseHistoryEntries(answer.batches);
+      if (entries.length === 0) return 'none';
+      if (state.get().running) return 'running';
+      return isNewestHistory(store, entries) ? 'available' : 'superseded';
+    },
+    undoResponse(id) {
+      const answer = findAnswer(id);
+      if (!answer || this.responseUndoState(id) !== 'available') return false;
+      if (!undoHistoryEntries(store, responseHistoryEntries(answer.batches))) return false;
+      updateAnswer(id, (a) => ({ ...a, undone: true }));
+      return true;
     },
   };
 }

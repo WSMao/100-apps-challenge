@@ -771,6 +771,12 @@ export const en = {
     stopped: 'Stopped.',
     projectChanged: 'Stopped: another project was opened.',
     failed: 'The AI could not answer. Please try again.',
+    // #270 Undo this response
+    undoResponse: 'Undo this response',
+    undoResponseTitle: 'Undo every change this response made (⌘Z undoes one step at a time)',
+    undoResponseDone: 'Response undone',
+    undoResponseRunning: 'Available when the current response finishes.',
+    undoResponseSuperseded: 'Can no longer be undone in one step: the canvas changed after this response. Use ⌘Z to undo step by step.',
   },
 };
 

@@ -768,5 +768,11 @@ export const zhTW: Messages = {
     stopped: '已停止。',
     projectChanged: '已停止：開啟了另一個專案。',
     failed: 'AI 無法回應，請再試一次。',
+    // #270 復原整次回應
+    undoResponse: '復原這次回應',
+    undoResponseTitle: '一次復原這次回應的所有變更（⌘Z 則一次復原一步）',
+    undoResponseDone: '已復原這次回應',
+    undoResponseRunning: '目前的回應結束後才能使用。',
+    undoResponseSuperseded: '已無法一次復原：這次回應之後畫布又有變更。請用 ⌘Z 逐步復原。',
   },
 };
