@@ -768,6 +768,24 @@ export const zhTW: Messages = {
     stopped: '已停止。',
     projectChanged: '已停止：開啟了另一個專案。',
     failed: 'AI 無法回應，請再試一次。',
+    // #268: stop and error messages
+    stop: '停止回應',
+    errors: {
+      invalidKey: 'Gemini 拒絕了這個 API Key。請檢查 .env.local 裡的 GEMINI_API_KEY，再重新啟動 dev server。',
+      quotaExceeded: 'Gemini 的用量配額或速率上限已用完。請稍候再試。',
+      badRequest: 'Gemini 無法處理這個請求。請換個說法再試一次。',
+      upstreamError: 'Gemini 回應時發生問題。請稍後再試。',
+      upstreamUnreachable: 'AI 代理連不上 Gemini。請檢查網路連線後再試。',
+      badResponse: 'AI 沒有給出可用的回答（可能被封鎖或中斷）。請換個說法再試一次。',
+      noKey: 'AI 代理沒有 Gemini API Key，所以 AI 還無法回應。',
+      proxyUnreachable: '連不上 AI 代理（/api/ai）。它只會隨 dev server 一起執行。',
+      setupTitle: '設定 AI 的方式：',
+      setupSteps: [
+        '在 apps/003-Creative-Neuro 把 .env.example 複製成 .env.local。',
+        '在 .env.local 設定 GEMINI_API_KEY=你的 Key（不可加 VITE_ 前綴）。',
+        '重新啟動 dev server（pnpm dev）。',
+      ],
+    },
     // 語音輸入（#272）
     voice: {
       hold: '按住說話',
@@ -781,11 +799,8 @@ export const zhTW: Messages = {
       recordingFailed: '麥克風無法錄音（可能正被其他 App 使用），請再試一次。',
       tooShort: '請按住按鈕說話，說完放開即送出。',
       noSpeech: '沒有聽到說話內容，未送出任何訊息。',
-      transcriptionFailed: '無法轉寫你的語音，未送出任何訊息，請再試一次。',
-      noKey: '無法轉寫：沒有 Gemini API Key。請在 .env.local 設定 GEMINI_API_KEY 並重新啟動 dev server。',
-      invalidKey: '無法轉寫：Gemini 拒絕了這把 API Key。請檢查 .env.local 中的 GEMINI_API_KEY。',
-      quotaExceeded: '無法轉寫：Gemini 用量已達上限，請稍後再試。',
-      proxyUnreachable: '無法轉寫：AI 服務沒有執行。請用 dev server（pnpm dev）啟動 App。',
+      transcriptionFailed: '無法轉寫你的語音，所以未送出任何訊息。',
+      tryAgain: '請再試一次。',
     },
   },
 };

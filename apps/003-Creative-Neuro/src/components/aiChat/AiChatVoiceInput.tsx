@@ -5,6 +5,7 @@
  */
 import React, { useEffect } from 'react';
 import { Loader2, Mic } from 'lucide-react';
+import type { AiProxyErrorCode } from '../../ai/aiProxyContract.ts';
 import type { VoiceNotice } from '../../ai/voice/index.ts';
 import { useMessages } from '../../i18n/index.ts';
 import type { Messages } from '../../i18n/en.ts';
@@ -116,18 +117,19 @@ function noticeText(notice: VoiceNotice, m: Messages): string {
       return t.tooShort;
     case 'no-speech':
       return t.noSpeech;
-    case 'transcription-failed':
-      switch (notice.code) {
-        case 'no-key':
-          return t.noKey;
-        case 'invalid-key':
-          return t.invalidKey;
-        case 'quota-exceeded':
-          return t.quotaExceeded;
-        case 'proxy-unreachable':
-          return t.proxyUnreachable;
-        default:
-          return t.transcriptionFailed;
-      }
+    case 'transcription-failed': {
+      // The same code-specific texts as a failed chat response (#268); the proxy's English message is never shown.
+      const e = m.aiChat.errors;
+      const byCode: Partial<Record<AiProxyErrorCode, string>> = {
+        'no-key': `${e.noKey} ${e.setupSteps[1]}`,
+        'proxy-unreachable': e.proxyUnreachable,
+        'invalid-key': e.invalidKey,
+        'quota-exceeded': e.quotaExceeded,
+        'bad-request': e.badRequest,
+        'upstream-error': e.upstreamError,
+        'upstream-unreachable': e.upstreamUnreachable,
+      };
+      return `${t.transcriptionFailed} ${(notice.code && byCode[notice.code]) || t.tryAgain}`;
+    }
   }
 }

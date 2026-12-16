@@ -1,11 +1,12 @@
 /**
  * AI chat panel - the message input. Enter sends, Shift+Enter inserts a newline (and Enter while
- * an IME is composing confirms the composition instead of sending). The microphone button (#272)
- * records while held and sends the transcribed text.
+ * an IME is composing confirms the composition instead of sending). While a response runs, the
+ * send button becomes Stop (#268).
+ * The microphone button (#272) records while held and sends the transcribed text.
  * Path: src/components/aiChat/AiChatComposer.tsx
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { SendHorizontal } from 'lucide-react';
+import { SendHorizontal, Square } from 'lucide-react';
 import { useMessages } from '../../i18n/index.ts';
 import { AiChatVoiceButton, AiChatVoiceStatus } from './AiChatVoiceInput.tsx';
 
@@ -13,10 +14,12 @@ export interface AiChatComposerProps {
   /** True while a response runs: typing is allowed, sending is not. */
   disabled: boolean;
   onSend: (text: string) => void;
+  /** Stops the running response; shown instead of Send while `disabled`. */
+  onStop?: () => void;
   isDark: boolean;
 }
 
-export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend, isDark }) => {
+export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend, onStop, isDark }) => {
   const m = useMessages();
   const [text, setText] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
@@ -58,17 +61,30 @@ export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend
           data-testid="ai-chat-input"
         />
         <AiChatVoiceButton disabled={disabled} isDark={isDark} />
-        <button
-          type="button"
-          onClick={send}
-          disabled={!canSend}
-          title={m.aiChat.send}
-          aria-label={m.aiChat.send}
-          className="p-1.5 rounded-md bg-indigo-600 text-white transition enabled:hover:bg-indigo-500 enabled:cursor-pointer disabled:opacity-40"
-          data-testid="ai-chat-send-btn"
-        >
-          <SendHorizontal className="w-4 h-4" />
-        </button>
+        {disabled && onStop ? (
+          <button
+            type="button"
+            onClick={onStop}
+            title={m.aiChat.stop}
+            aria-label={m.aiChat.stop}
+            className="p-1.5 rounded-md bg-rose-600 text-white transition hover:bg-rose-500 cursor-pointer"
+            data-testid="ai-chat-stop-btn"
+          >
+            <Square className="w-4 h-4 fill-current" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={send}
+            disabled={!canSend}
+            title={m.aiChat.send}
+            aria-label={m.aiChat.send}
+            className="p-1.5 rounded-md bg-indigo-600 text-white transition enabled:hover:bg-indigo-500 enabled:cursor-pointer disabled:opacity-40"
+            data-testid="ai-chat-send-btn"
+          >
+            <SendHorizontal className="w-4 h-4" />
+          </button>
+        )}
       </div>
     </div>
   );
