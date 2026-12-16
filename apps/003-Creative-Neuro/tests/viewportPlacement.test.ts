@@ -135,6 +135,34 @@ describe('#278 canvas tools place new objects in the visible area', () => {
     expect([shape.x, shape.y]).toEqual([-500, 40]);
   });
 
+  it('keeps a given x and finds a free y along it, clear of other objects', () => {
+    // Covers the middle and everything below it: the nearest free spot of the view is to its side.
+    const obstacle = addShape('there', 1250, 560, 300, 540);
+    const shape = created(
+      executeCanvasToolCalls(store, [{ name: 'create_shape', args: { text: 'New', x: 1300 } }], { visibleArea: area })
+    );
+    expect(shape.x).toBe(1300);
+    expect(checkAABBCollision(shape, obstacle)).toBe(false);
+  });
+
+  it('keeps a given y and finds a free x along it, inside the view and clear of other objects', () => {
+    const obstacle = addShape('there', 1250, 700, 300, 200);
+    const shape = created(
+      executeCanvasToolCalls(store, [{ name: 'create_shape', args: { text: 'New', y: 760 } }], { visibleArea: area })
+    );
+    expect(shape.y).toBe(760);
+    expect(inside(shape)).toBe(true);
+    expect(checkAABBCollision(shape, obstacle)).toBe(false);
+  });
+
+  it('keeps a given x even when nothing along it is free', () => {
+    addShape('column', 1200, -100000, 400, 200000);
+    const shape = created(
+      executeCanvasToolCalls(store, [{ name: 'create_shape', args: { text: 'New', x: 1300 } }], { visibleArea: area })
+    );
+    expect(shape.x).toBe(1300);
+  });
+
   it('without a visible area puts new objects at the fixed spot (100, 100)', () => {
     for (const kind of [{ name: 'create_shape', args: {} }, ...kinds]) {
       const object = created(executeCanvasToolCalls(store, [kind], { assets }));

@@ -3,8 +3,9 @@
  * Path: src/canvasTools/placement.ts
  *
  * A position the model gives is used as is. A missing one comes from a free spot in what the user
- * sees (`visibleArea`), clear of every object on the Page (`findFreeSpot`); without a visible area
- * it is the fixed spot (100, 100).
+ * sees (`visibleArea`), clear of every object on the Page (`findFreeSpot`); with only x or only y
+ * given, the other one is searched along it. Without a visible area the missing coordinates are
+ * those of the fixed spot (100, 100).
  *
  * The objects one batch placed that way form one block (#281): once the batch's calls have run,
  * the block gets the Page Auto Layout among its own objects (nothing else moves), and the block as
@@ -15,7 +16,7 @@
 import type { BoundingBox, Point, Size } from '../types/index.ts';
 import type { ProjectState } from '../store/useProjectStore.ts';
 import type { NodeCreationPayload } from '../engine/interaction/interactionCreate.ts';
-import { findFreeSpot } from '../engine/placement/freeSpot.ts';
+import { findFreeSpot, findFreeSpotAlong } from '../engine/placement/freeSpot.ts';
 import { checkAABBCollision } from '../engine/placement/collision.ts';
 import { objectSize } from '../engine/placement/objectSize.ts';
 import type { CanvasToolContext, CanvasToolStore, VisibleArea } from './types.ts';
@@ -68,13 +69,17 @@ export class BatchPlacement {
 
   /**
    * Creates a new object of `size` with `create(position)` and returns its id. The position is
-   * `args.x` / `args.y` where given; otherwise a free spot as described above.
+   * `args.x` / `args.y` where given; a missing one comes from a free spot as described above.
    */
   place(store: CanvasToolStore, args: PositionArgs, size: Size, create: (position: Point) => string): string {
     if (args.x !== undefined && args.y !== undefined) return create({ x: args.x, y: args.y });
     const area = this.visibleArea;
     if (!area) return create({ x: args.x ?? DEFAULT_POSITION.x, y: args.y ?? DEFAULT_POSITION.y });
-    const spot = findFreeSpot(area, size, pageObjectBoxes(store.getState()));
+    const obstacles = pageObjectBoxes(store.getState());
+    // With one coordinate given, the other is searched along it; failing that, taken from a free spot as if none were given.
+    const spot =
+      (args.x !== undefined || args.y !== undefined ? findFreeSpotAlong(area, size, obstacles, args) : undefined) ??
+      findFreeSpot(area, size, obstacles);
     const id = create({ x: args.x ?? Math.round(spot.x), y: args.y ?? Math.round(spot.y) });
     if (!spot.inside) this.beside.push(id);
     if (args.x === undefined && args.y === undefined) this.freely.push(id);
