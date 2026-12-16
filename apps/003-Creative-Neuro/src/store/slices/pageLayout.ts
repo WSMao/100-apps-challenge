@@ -8,7 +8,11 @@
 
 import { current, isDraft } from 'immer';
 import type { DiagramOrientation, EdgeRoutingType, NeuroEdge, NeuroNode } from '../../types/index.ts';
-import { applyPageAutoLayout, resolvePageLayoutSettings } from '../../engine/diagram/pageLayoutEngine.ts';
+import {
+  applyPageAutoLayout,
+  resolvePageLayoutSettings,
+  type PageLayoutSettings,
+} from '../../engine/diagram/pageLayoutEngine.ts';
 import type { ProjectStore } from './types.ts';
 
 const plain = <T>(v: T): T => (isDraft(v) ? (current(v) as T) : v);
@@ -21,22 +25,57 @@ export function relayoutPageInDraft(
 ): void {
   const page = state.pages[pageId];
   if (!page) return;
-  const nodes = page.nodeIds
+  const settings = resolvePageLayoutSettings(page);
+  relayoutInDraft(
+    state,
+    page.nodeIds,
+    page.edgeIds,
+    directionOverride ? { ...settings, layoutDirection: directionOverride } : settings
+  );
+  page.updatedAt = Date.now();
+}
+
+/**
+ * Page Auto Layout of only some of a Page's objects (with everything inside them), as if they were
+ * alone on the Page: the Page's settings, except that unconnected ones are always gathered next to
+ * the rest. Connectors between them are re-routed; nothing else on the Page changes (#281).
+ */
+export function relayoutPageObjectsInDraft(state: ProjectStore, pageId: string, ids: readonly string[]): void {
+  const page = state.pages[pageId];
+  if (!page) return;
+  const roots = new Set(ids.filter((id) => page.nodeIds.includes(id)));
+  const inBlock = (id: string): boolean => {
+    for (let current: string | undefined = id; current; current = state.nodes[current]?.parentId) {
+      if (roots.has(current)) return true;
+    }
+    return false;
+  };
+  const nodeIds = page.nodeIds.filter(inBlock);
+  const edgeIds = page.edgeIds.filter((id) => {
+    const edge = state.edges[id];
+    return Boolean(edge && inBlock(edge.source) && inBlock(edge.target));
+  });
+  relayoutInDraft(state, nodeIds, edgeIds, { ...resolvePageLayoutSettings(page), floatingLayout: 'gather' });
+  page.updatedAt = Date.now();
+}
+
+function relayoutInDraft(
+  state: ProjectStore,
+  nodeIds: readonly string[],
+  edgeIds: readonly string[],
+  settings: PageLayoutSettings
+): void {
+  const nodes = nodeIds
     .map((id) => state.nodes[id])
     .filter((n): n is NeuroNode => Boolean(n))
     .map(plain);
   if (nodes.length === 0) return;
-  const edges = page.edgeIds
+  const edges = edgeIds
     .map((id) => state.edges[id])
     .filter((e): e is NeuroEdge => Boolean(e))
     .map(plain);
 
-  const settings = resolvePageLayoutSettings(page);
-  const result = applyPageAutoLayout(
-    nodes,
-    edges,
-    directionOverride ? { ...settings, layoutDirection: directionOverride } : settings
-  );
+  const result = applyPageAutoLayout(nodes, edges, settings);
 
   for (const laid of result.nodes) {
     const target = state.nodes[laid.id];
@@ -50,7 +89,6 @@ export function relayoutPageInDraft(
   for (const laid of result.edges) {
     if (state.edges[laid.id]) state.edges[laid.id] = laid;
   }
-  page.updatedAt = Date.now();
 }
 
 /** Continuous Auto Layout: relayouts the active Page iff it has Continuous on. Call at the end of an edit's `set`. */

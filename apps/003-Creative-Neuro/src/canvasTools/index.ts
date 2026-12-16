@@ -8,7 +8,8 @@
  * - `readCanvas(store, scope)`: a compact summary of the current Page (also the `read_canvas` tool)
  * - `executeCanvasToolCalls(store, calls, options)`: runs a batch in order and reports each call. The whole
  *   batch is one Undo step; if any call fails the canvas goes back to where the batch started.
- *   With `visibleArea`, new objects without a position go to a free spot the user can see (#278).
+ *   With `visibleArea`, new objects without a position go to a free spot the user can see (#278);
+ *   those of one batch are laid out together and placed there as one block (#281).
  *
  * To add a tool: write a `CanvasTool` in ./tools/ and list it in `canvasTools`.
  */
@@ -26,6 +27,7 @@ import type {
 import { CanvasToolLockedError } from './types.ts';
 import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
+import { placeBlock } from './placement.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
 import { readCanvasTool } from './tools/readCanvas.ts';
@@ -106,7 +108,9 @@ export interface ExecuteOptions {
   assets?: ImageAssetLookup;
   /**
    * What the user sees of the current Page, in Page coordinates. New objects the model gives no
-   * position go to a free spot inside it (beside it when it is full; see `placedBeside`).
+   * position go to a free spot inside it (beside it when it is full; see `placedBeside`). Those of
+   * one batch form one block: after the batch (and `followUp`) they get the Page Auto Layout among
+   * themselves, and the block as a whole goes to a free spot (#281).
    * Default: none, and such objects go to a fixed spot (100, 100).
    */
   visibleArea?: VisibleArea;
@@ -132,7 +136,7 @@ export function executeCanvasToolCalls(
   { tools = canvasTools, assets = new Map(), visibleArea, followUp }: ExecuteOptions = {}
 ): CanvasToolBatchResult {
   const step = beginHistoryStep(store);
-  const ctx: CanvasToolContext = { store, assets, visibleArea, placedBeside: [] };
+  const ctx: CanvasToolContext = { store, assets, visibleArea, placedBeside: [], placedFreely: [] };
   const refs = new BatchRefs();
   const results: CanvasToolCallResult[] = [];
   const ran: RanCanvasToolCall[] = [];
@@ -152,6 +156,7 @@ export function executeCanvasToolCalls(
     results.push(result);
   }
   for (const call of followUp?.(ran) ?? []) runCall(ctx, tools, refs, call, []);
+  placeBlock(ctx);
   step.commit();
   return { ok: true, results, ...(ctx.placedBeside.length > 0 ? { placedBeside: ctx.placedBeside } : {}) };
 }

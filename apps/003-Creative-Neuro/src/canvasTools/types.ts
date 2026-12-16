@@ -76,6 +76,8 @@ export interface CanvasToolContext {
   visibleArea?: VisibleArea;
   /** Filled by `placeNewObject` (../placement.ts): new objects placed beside the visible area. */
   placedBeside: string[];
+  /** Filled by `placeNewObject`: new Page objects that got a free spot because the model gave no position (#281). */
+  placedFreely: string[];
 }
 
 /**

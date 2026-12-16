@@ -409,6 +409,8 @@ export interface ProjectActions {
   setNodeLocked: (nodeId: string, locked: boolean) => void;
   batchSetNodeLocked: (nodeIds: string[], locked: boolean) => void;
   autoLayoutPage: (direction?: string) => void;
+  /** Page Auto Layout of only these objects of the active Page (unconnected ones gathered); one Undo step (#281). */
+  autoLayoutPageObjects: (ids: string[]) => void;
   setDefaultEdgeRoutingType: (type: EdgeRoutingType) => void;
   handleConnectorNodeClick: (nodeId: string) => string | null;
   resetConnector: () => void;

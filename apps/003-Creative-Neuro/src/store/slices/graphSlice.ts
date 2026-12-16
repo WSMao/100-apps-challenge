@@ -16,7 +16,7 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { normalizeDirection } from '../../engine/layout/elkEngine.ts';
-import { pageDefaultRouting, relayoutActivePageIfContinuous, relayoutPageInDraft } from './pageLayout.ts';
+import { pageDefaultRouting, relayoutActivePageIfContinuous, relayoutPageInDraft, relayoutPageObjectsInDraft } from './pageLayout.ts';
 import {
   resolveLastUsedToolPatch,
   resolveNewNodeDefaults,
@@ -961,6 +961,14 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     const override = direction ? ELK_TO_ORIENTATION[normalizeDirection(direction)] : undefined;
     set((state) => {
       relayoutPageInDraft(state, state.activePageId, override);
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  autoLayoutPageObjects: (ids: string[]) => {
+    if (ids.length === 0 || !get().pages[get().activePageId]) return;
+    set((state) => {
+      relayoutPageObjectsInDraft(state, state.activePageId, ids);
       state.project.updatedAt = Date.now();
     });
   },

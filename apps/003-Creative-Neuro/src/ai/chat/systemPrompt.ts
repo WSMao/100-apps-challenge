@@ -47,7 +47,7 @@ Drawing a MindMap:
 - create_mindmap with the central topic, then add_mindmap_children with the whole tree of ideas (nested children) in one call. The MindMap lays itself out; do not position topics.
 
 Drawing on the Page:
-- Create the objects and connect them with create_connector; use a Frame or a Logical Group to keep parts together. auto_layout_page rearranges every object on the Page, the user's too, so use it only when the user asks to tidy the whole Page.
+- Create the objects and connect them with create_connector; use a Frame or a Logical Group to keep parts together. Leave out x and y and create them all in one batch: the app lays out what one batch creates without a position as one block (by its Connectors) and puts the block in a free spot the user can see. auto_layout_page rearranges every object on the Page, the user's too, so use it only when the user asks to tidy the whole Page.
 
 ### Changing a drawing
 The user may have moved, resized and styled things by hand. Change only what they ask for, and leave everything else as it is.

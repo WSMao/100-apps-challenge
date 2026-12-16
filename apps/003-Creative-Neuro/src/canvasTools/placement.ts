@@ -5,6 +5,10 @@
  * A position the model gives is used as is. A missing one comes from a free spot in what the user
  * sees (`visibleArea`), clear of every object on the Page (`findFreeSpot`); without a visible area
  * it is the fixed spot (100, 100).
+ *
+ * The objects one batch placed that way form one block (#281): once the batch's calls have run,
+ * the block gets the Page Auto Layout among its own objects (nothing else moves), and the block as
+ * a whole goes to a free spot of the visible area, clear of every other object on the Page.
  */
 import type { BoundingBox, Point, Size } from '../types/index.ts';
 import type { ProjectState } from '../store/useProjectStore.ts';
@@ -30,16 +34,59 @@ export function placeNewObject(
   const spot = findFreeSpot(ctx.visibleArea, size, pageObjectBoxes(ctx.store.getState()));
   const id = create({ x: args.x ?? Math.round(spot.x), y: args.y ?? Math.round(spot.y) });
   if (!spot.inside) ctx.placedBeside.push(id);
+  if (args.x === undefined && args.y === undefined) ctx.placedFreely.push(id);
   return id;
 }
 
+/**
+ * Lays out the block of objects the batch placed freely (see above) and moves it as a whole to a
+ * free spot of the visible area. A block placed beside the area is listed in `ctx.placedBeside`.
+ * Runs inside the batch's Undo step. Nothing to do without a visible area, or when the Page has
+ * Continuous Auto Layout on (the Page's own layout already placed everything).
+ */
+export function placeBlock(ctx: CanvasToolContext): void {
+  const state = ctx.store.getState();
+  const page = state.pages[state.activePageId];
+  // Deleted later in the batch, or moved into a Frame (they then go along with it): not in the block.
+  const ids = ctx.placedFreely.filter((id) => state.nodes[id] && !state.nodes[id].parentId);
+  if (!ctx.visibleArea || !page || page.continuousLayout === true || ids.length === 0) return;
+
+  if (ids.length > 1) state.autoLayoutPageObjects(ids);
+  const inBlock = new Set(ids);
+  const boxes = pageObjectBoxes(ctx.store.getState());
+  const block = enclosing(boxes.filter((b) => inBlock.has(b.id)));
+  const size = { width: block.width, height: block.height };
+  const spot = findFreeSpot(ctx.visibleArea, size, boxes.filter((b) => !inBlock.has(b.id)));
+  // Where the block ends up decides whether the view must follow, not where its objects started.
+  ctx.placedBeside = ctx.placedBeside.filter((id) => !inBlock.has(id));
+  const dx = Math.round(spot.x - block.x);
+  const dy = Math.round(spot.y - block.y);
+  for (const id of ids) {
+    const { position } = ctx.store.getState().nodes[id];
+    ctx.store.getState().setNodeBounds(id, { position: { x: position.x + dx, y: position.y + dy } });
+  }
+  if (!spot.inside) ctx.placedBeside.push(...ids);
+}
+
+function enclosing(boxes: BoundingBox[]): BoundingBox {
+  const x = Math.min(...boxes.map((b) => b.x));
+  const y = Math.min(...boxes.map((b) => b.y));
+  return {
+    x,
+    y,
+    width: Math.max(...boxes.map((b) => b.x + b.width)) - x,
+    height: Math.max(...boxes.map((b) => b.y + b.height)) - y,
+  };
+}
+
 /** The boxes of the objects directly on the current Page (objects inside a Frame lie within it). */
-export function pageObjectBoxes(state: ProjectState): BoundingBox[] {
+export function pageObjectBoxes(state: ProjectState): Array<BoundingBox & { id: string }> {
   const ids = state.pages[state.activePageId]?.nodeIds ?? [];
   return ids.flatMap((id) => {
     const node = state.nodes[id];
     if (!node || node.parentId) return [];
     return [{
+      id,
       x: node.position.x,
       y: node.position.y,
       width: node.width ?? node.measured?.width ?? 160,
