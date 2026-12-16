@@ -42,9 +42,10 @@ function fakeTranscriber(transcribe: Transcriber['transcribe']) {
 function setup({
   microphone = fakeMicrophone().microphone,
   transcriber = fakeTranscriber(async () => 'add a rectangle'),
-}: { microphone?: Microphone; transcriber?: Transcriber } = {}) {
+  accepted = true,
+}: { microphone?: Microphone; transcriber?: Transcriber; accepted?: boolean } = {}) {
   let time = 0;
-  const send = vi.fn();
+  const send = vi.fn(() => accepted);
   const voice = createVoiceInput({ microphone, getTranscriber: () => transcriber, send, now: () => time });
   return { voice, send, transcriber, advance: (ms: number) => (time += ms) };
 }
@@ -114,6 +115,19 @@ describe('#272 voice input: hold, speak, release', () => {
     expect(voice.state.get()).toEqual({ phase: 'recording', notice: null });
     advance(1000);
     await voice.release();
+  });
+});
+
+describe('voice input: the chat cannot take the transcript (#249 review)', () => {
+  it('a transcript the chat refuses (a response is running) is not dropped silently: the notice keeps the text', async () => {
+    const { voice, send, advance } = setup({ accepted: false });
+
+    await voice.press();
+    advance(1500);
+    await voice.release();
+
+    expect(send).toHaveBeenCalledWith('add a rectangle');
+    expect(voice.state.get()).toEqual({ phase: 'idle', notice: { kind: 'not-sent', text: 'add a rectangle' } });
   });
 });
 

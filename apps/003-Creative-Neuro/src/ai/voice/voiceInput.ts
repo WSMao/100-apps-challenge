@@ -3,7 +3,8 @@
  * Path: src/ai/voice/voiceInput.ts
  *
  * `press()` starts the microphone, `release()` stops it, transcribes the audio and hands the text
- * to `send`. Anything that goes wrong ends in `notice` and sends nothing. The panel reads `state`.
+ * to `send`. Anything that goes wrong ends in `notice` and sends nothing; a transcript the chat
+ * refuses ends in a `not-sent` notice that keeps the text. The panel reads `state`.
  */
 import type { AiProxyErrorCode } from '../aiProxyContract.ts';
 import { AiProxyError } from '../aiProxyClient.ts';
@@ -17,7 +18,9 @@ export type VoiceNotice =
   /** Released too soon (a tap, or the permission prompt was answered): hold while speaking. */
   | { kind: 'too-short' }
   | { kind: 'no-speech' }
-  | { kind: 'transcription-failed'; code?: AiProxyErrorCode };
+  | { kind: 'transcription-failed'; code?: AiProxyErrorCode }
+  /** The chat did not take the transcript (a response was running); `text` is what was said. */
+  | { kind: 'not-sent'; text: string };
 
 export interface VoiceInputState {
   /** starting: waiting for the microphone (and, the first time, the user's permission). */
@@ -39,8 +42,8 @@ export interface VoiceInputOptions {
   microphone: Microphone;
   /** Asked at each release, so a transcriber injected later (tests) is used. */
   getTranscriber: () => Transcriber;
-  /** Called with the transcribed text, to send it as a chat message. */
-  send: (text: string) => void;
+  /** Called with the transcribed text, to send it as a chat message. False when the chat did not take it. */
+  send: (text: string) => boolean;
   /** Clock (tests). Default `Date.now`. */
   now?: () => number;
 }
@@ -130,7 +133,7 @@ export function createVoiceInput({ microphone, getTranscriber, send, now = Date.
         return;
       }
       set('idle');
-      send(text);
+      if (!send(text)) set('idle', { kind: 'not-sent', text });
     },
 
     cancel() {

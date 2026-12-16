@@ -13,6 +13,11 @@ export function getAppVoiceInput(): VoiceInput {
   return (voice ??= createVoiceInput({
     microphone: createBrowserMicrophone(),
     getTranscriber,
-    send: (text) => void getAppChatSession().send(text),
+    send: (text) => {
+      const session = getAppChatSession();
+      if (session.state.get().running) return false; // the chat ignores a send while a response runs
+      void session.send(text);
+      return true;
+    },
   }));
 }

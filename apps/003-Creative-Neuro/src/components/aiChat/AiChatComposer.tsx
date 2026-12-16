@@ -2,13 +2,16 @@
  * AI chat panel - the message input. Enter sends, Shift+Enter inserts a newline (and Enter while
  * an IME is composing confirms the composition instead of sending). While a response runs, the
  * send button becomes Stop (#268).
- * The microphone button (#272) records while held and sends the transcribed text.
+ * The microphone button (#272) records while held and sends the transcribed text; meanwhile typed
+ * sending is disabled, so the transcript is never refused.
  * Path: src/components/aiChat/AiChatComposer.tsx
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { SendHorizontal, Square } from 'lucide-react';
 import { useMessages } from '../../i18n/index.ts';
+import { useObservable } from '../../utils/observableValue.ts';
 import { AiChatVoiceButton, AiChatVoiceStatus } from './AiChatVoiceInput.tsx';
+import { getAppVoiceInput } from './appVoiceInput.ts';
 
 export interface AiChatComposerProps {
   /** True while a response runs: typing is allowed, sending is not. */
@@ -23,7 +26,10 @@ export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend
   const m = useMessages();
   const [text, setText] = useState('');
   const input = useRef<HTMLTextAreaElement>(null);
-  const canSend = !disabled && text.trim().length > 0;
+  // While the microphone records or transcribes, a typed send would start a response and the
+  // transcript would then be refused: typed sending waits until the voice input is idle.
+  const voiceBusy = useObservable(getAppVoiceInput().state).phase !== 'idle';
+  const canSend = !disabled && !voiceBusy && text.trim().length > 0;
 
   useEffect(() => {
     input.current?.focus();

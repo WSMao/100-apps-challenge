@@ -24,6 +24,8 @@ export function aiChatVoiceNotice(notice: VoiceNotice, m: Messages): AiChatEndNo
       return { tone: 'info', text: t.tooShort };
     case 'no-speech':
       return { tone: 'info', text: t.noSpeech };
+    case 'not-sent':
+      return { tone: 'info', text: t.notSent(notice.text) };
     case 'transcription-failed': {
       // The proxy's English developer message is never shown; the chat's text for the code is.
       if (!notice.code) return { tone: 'error', text: `${t.transcriptionFailed} ${t.tryAgain}` };

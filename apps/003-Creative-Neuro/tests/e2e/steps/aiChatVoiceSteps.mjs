@@ -9,7 +9,7 @@
  */
 import path from 'node:path';
 import fs from 'node:fs';
-import { evalExpr, waitForExpr, sleep } from './cdpHelpers.mjs';
+import { dispatchKey, evalExpr, waitForExpr, sleep } from './cdpHelpers.mjs';
 
 function assert(condition, message, detail) {
   if (!condition) throw new Error(`${message}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
@@ -24,12 +24,13 @@ const fakeModel = `{
   async generate() { return { text: ${JSON.stringify(REPLY)}, toolCalls: [] }; },
 }`;
 
-/** Records what it was given; `window.__e2eTranscribeFails` makes it fail. */
+/** Records what it was given; `window.__e2eTranscribeFails` makes it fail, `__e2eTranscribeHold` wait for `__e2eTranscribeRelease()`. */
 const fakeTranscriber = `{
   calls: [],
   async transcribe(audio) {
     this.calls.push({ size: audio.size, type: audio.type });
     if (window.__e2eTranscribeFails) throw new Error('fake transcription failure');
+    if (window.__e2eTranscribeHold) await new Promise((resolve) => (window.__e2eTranscribeRelease = resolve));
     return ${JSON.stringify(TRANSCRIPT)};
   },
 }`;
@@ -129,6 +130,27 @@ export async function runStep80AiChatVoice(pageSend, screenshotsDir) {
   assert(denied.text.length > 20 && denied.users === before + 1 && denied.calls === 2, 'Denied: a how-to-allow message, nothing transcribed or sent', denied);
   await evalExpr(pageSend, `(navigator.mediaDevices.getUserMedia = window.__e2eRealGetUserMedia, delete window.__e2eRealGetUserMedia, true)`);
   console.log('  ✓ Microphone permission denied → how to allow it, nothing sent');
+
+  // While a transcription runs, a typed message cannot be sent, so the transcript is not lost (#249 review).
+  const usersBefore = (await evalExpr(pageSend, userMessages)).length;
+  await evalExpr(pageSend, `(window.__e2eTranscribeHold = true, true)`);
+  await holdToTalk(pageSend, 700);
+  await waitForExpr(pageSend, `${el('ai-chat-voice-btn')}.dataset.phase === 'transcribing'`, 'the transcription to be in progress');
+  await evalExpr(pageSend, `(${el('ai-chat-input')}.focus(), true)`);
+  await pageSend('Input.insertText', { text: 'typed meanwhile' });
+  await dispatchKey(pageSend, { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' });
+  await sleep(150);
+  const whileTranscribing = await evalExpr(pageSend, `({ sendDisabled: ${el('ai-chat-send-btn')}?.disabled, users: ${userMessages}.length, input: ${el('ai-chat-input')}.value })`);
+  assert(whileTranscribing.sendDisabled === true && whileTranscribing.users === usersBefore && whileTranscribing.input === 'typed meanwhile',
+    'While transcribing, Send is disabled and Enter sends nothing (the typed text stays)', whileTranscribing);
+  await evalExpr(pageSend, `(window.__e2eTranscribeHold = false, window.__e2eTranscribeRelease(), delete window.__e2eTranscribeRelease, true)`);
+  await waitForExpr(pageSend, `${userMessages}.length === ${usersBefore + 1} && ${userMessages}.at(-1) === ${JSON.stringify(TRANSCRIPT)}`, 'the transcript to be sent once transcribed');
+  await waitForExpr(pageSend, `!${el('ai-chat-stop-btn')} && ${el('ai-chat-send-btn')}?.disabled === false`, 'the voice response to finish and Send to come back');
+  await evalExpr(pageSend, `(${el('ai-chat-input')}.focus(), true)`);
+  await dispatchKey(pageSend, { key: 'Enter', code: 'Enter', keyCode: 13, text: '\r' });
+  await waitForExpr(pageSend, `${userMessages}.at(-1) === 'typed meanwhile'`, 'the typed text to be sendable afterwards');
+  await waitForExpr(pageSend, `!${el('ai-chat-stop-btn')}`, 'its response to finish');
+  console.log('  ✓ While transcribing, typed sending waits; the transcript is sent, then the typed text');
 
   await evalExpr(pageSend, `(${el('ai-chat-close-btn')}.click(), true)`);
   await evalExpr(pageSend, `(

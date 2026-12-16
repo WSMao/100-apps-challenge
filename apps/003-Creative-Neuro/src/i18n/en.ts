@@ -841,6 +841,7 @@ export const en = {
       noSpeech: 'No speech was heard. Nothing was sent.',
       transcriptionFailed: 'Could not transcribe your speech, so nothing was sent.',
       tryAgain: 'Please try again.',
+      notSent: (text: string) => `Not sent, because a response was still running. You said: "${text}"`,
     },
   },
 };

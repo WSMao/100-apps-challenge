@@ -835,6 +835,7 @@ export const zhTW: Messages = {
       noSpeech: '沒有聽到說話內容，未送出任何訊息。',
       transcriptionFailed: '無法轉寫你的語音，所以未送出任何訊息。',
       tryAgain: '請再試一次。',
+      notSent: (text: string) => `回應仍在進行中，所以沒有送出。你說的是：「${text}」`,
     },
   },
 };
