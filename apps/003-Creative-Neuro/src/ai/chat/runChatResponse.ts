@@ -7,7 +7,8 @@
  * → repeat until the model answers with text only, or the step limit is reached.
  *
  * The canvas is read again before every model call, so edits the user makes between steps are
- * seen. Tool batches run synchronously, so they never interleave with the user's own edits.
+ * seen. Tool batches run synchronously, so they never interleave with the user's own edits; the
+ * "editing" status is reported, and the browser gets a frame to paint it, before each batch runs.
  * Progress is reported through `onEvent`; the returned promise never rejects.
  */
 import {
@@ -23,6 +24,7 @@ import {
 import { isAbortError } from '../isAbortError.ts';
 import { MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
 import { SYSTEM_PROMPT } from './systemPrompt.ts';
+import { nextPaint } from './nextPaint.ts';
 import { diffCanvas, snapshotCanvas } from './canvasChanges.ts';
 import type {
   ChatEvent,
@@ -100,6 +102,8 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
     if (reply.toolCalls.length === 0) return finish({ kind: 'done' });
 
     emit({ type: 'status', status: 'editing' });
+    // Let the panel paint "editing" before the (synchronous) batch runs.
+    await nextPaint();
     let assets: ImageAssetLookup | undefined;
     if (input.loadAssets && reply.toolCalls.some((call) => call.name === 'create_image')) {
       try {
@@ -107,13 +111,13 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       } catch {
         assets = undefined; // create_image then reports the Asset as unknown
       }
-      const late = interrupted();
-      if (late) {
-        // The tool calls never ran: keep only the reply's text, so the next turn has no unanswered call.
-        added.pop();
-        if (reply.text) added.push({ role: 'model', text: reply.text, toolCalls: [] });
-        return finish(late);
-      }
+    }
+    const late = interrupted();
+    if (late) {
+      // The tool calls never ran: keep only the reply's text, so the next turn has no unanswered call.
+      added.pop();
+      if (reply.text) added.push({ role: 'model', text: reply.text, toolCalls: [] });
+      return finish(late);
     }
     // The batch runs synchronously, so a new top of the Undo history is the batch's own entry.
     const snapshot = snapshotCanvas(store);

@@ -5,6 +5,7 @@
  * - The real Gemini chat model with `fetch` answering as the AI proxy does without a Key → the
  *   no-Key message and the same setup steps.
  * - A fake model that waits: the status says Thinking, Stop ends the response, Send comes back.
+ * - A fake model with one tool batch: "Editing the canvas…" is painted (sampled per animation frame).
  */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -95,6 +96,29 @@ export async function runStep77AiChatStatus(pageSend, screenshotsDir) {
   const stopped = await evalExpr(pageSend, `({ tone: ${lastNotice}.dataset.tone, text: ${lastNotice}.textContent })`);
   assert(stopped.tone === 'info' && stopped.text === 'Stopped.', 'Says the response stopped', stopped);
   console.log('  ✓ Thinking status, then Stop ends the response and Send comes back');
+
+  // 4. "Editing the canvas…" is painted while a tool batch runs (#249 review): sample the status
+  //    line once per animation frame (what the browser paints), then run one batch.
+  await evalExpr(pageSend, `(window.__CREATIVE_NEURO_AI__.setModel({
+    calls: 0,
+    async generate() {
+      return this.calls++ === 0
+        ? { toolCalls: [{ name: 'create_shape', args: { shape: 'rectangle', text: 'Painted status' } }] }
+        : { text: 'Added it.', toolCalls: [] };
+    },
+  }), window.__e2ePaintedStatus = new Set(), window.__e2eSampling = true, (function sample() {
+    const text = ${el('ai-chat-status')}?.textContent;
+    if (text) window.__e2ePaintedStatus.add(text);
+    if (window.__e2eSampling) requestAnimationFrame(sample);
+  })(), true)`);
+  const beforeEdit = await evalExpr(pageSend, noticeCount);
+  await send(pageSend, 'add a rectangle');
+  await waitForExpr(pageSend, `!${el('ai-chat-status')} && [...document.querySelectorAll('[data-testid="ai-chat-message-assistant"]')].some((m) => m.textContent.includes('Added it.'))`, 'the editing response to finish');
+  const painted = await evalExpr(pageSend, `(window.__e2eSampling = false, [...window.__e2ePaintedStatus])`);
+  assert(painted.includes('Editing the canvas…'), 'The "Editing the canvas…" status is painted while the batch runs', painted);
+  assert((await evalExpr(pageSend, noticeCount)) === beforeEdit, 'The editing response simply finished');
+  await evalExpr(pageSend, `(window.__CREATIVE_NEURO_STORE__.getState().undo(), delete window.__e2ePaintedStatus, delete window.__e2eSampling, true)`);
+  console.log('  ✓ "Editing the canvas…" is painted while the AI changes the canvas');
 
   await evalExpr(pageSend, `(window.__CREATIVE_NEURO_AI__.setModel(null), ${el('ai-chat-close-btn')}.click(), true)`);
   await waitForExpr(pageSend, `!${panelOpen}`, 'the panel to close');

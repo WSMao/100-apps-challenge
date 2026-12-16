@@ -55,6 +55,28 @@ describe('#268 status, stop and errors', () => {
     expect(seen).toEqual(['thinking', 'editing', 'thinking', null]);
   });
 
+  it('"editing" is the status at a task boundary before the batch runs, so the panel can paint it', async () => {
+    let calls = 0;
+    const model: ChatModel = {
+      async generate() {
+        return ++calls === 1 ? createShape('painted') : { text: 'done', toolCalls: [] };
+      },
+    };
+    const session = createTestChatSession({ store, getModel: () => model });
+
+    const sending = session.send('add one');
+    // What the browser could render: the state between tasks, not within one.
+    const atTaskBoundaries: Array<{ status: string | null; applied: boolean }> = [];
+    for (let i = 0; i < 20 && session.state.get().running; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      atTaskBoundaries.push({ status: session.state.get().status, applied: nodesWithLabel('painted').length > 0 });
+    }
+    await sending;
+
+    expect(atTaskBoundaries).toContainEqual({ status: 'editing', applied: false });
+    expect(nodesWithLabel('painted')).toHaveLength(1);
+  });
+
   it('stop after a batch: the batch stays, and no further model call or batch runs', async () => {
     let calls = 0;
     let session!: ChatSession;

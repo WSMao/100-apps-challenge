@@ -4,7 +4,7 @@
  * Public seam: `createChatSession` (`undoResponse`, `responseUndoState`) with a fake model, the real
  * canvas tools and the real store.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
@@ -143,7 +143,7 @@ describe('#270 undo this response', () => {
       }),
     });
     const sending = session.send('add A');
-    await new Promise((r) => setTimeout(r, 0));
+    await vi.waitFor(() => expect(answer(session).batches).toHaveLength(1)); // the batch ran; the next model call is pending
 
     expect(session.responseUndoState(answer(session).id)).toBe('running');
     expect(session.undoResponse(answer(session).id)).toBe(false);
