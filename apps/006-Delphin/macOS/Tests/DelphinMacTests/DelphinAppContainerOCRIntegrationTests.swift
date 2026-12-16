@@ -8,6 +8,14 @@ import Testing
 @MainActor
 struct DelphinAppContainerOCRIntegrationTests {
 
+    @Test("DelphinAppContainer uses unified CloudKit private database container and store name")
+    func containerUsesUnifiedCloudKitPrivateContainer() {
+        let config = DelphinAppContainer.makeProductionModelConfiguration()
+        #expect(config.name == "DelphinCloudStore")
+        #expect(config.isStoredInMemoryOnly == false)
+        #expect(config.cloudKitContainerIdentifier == "iCloud.com.wsmao.delphin")
+    }
+
     @Test("DelphinAppContainer wires onTriggerRegionOCR automatically on initialization")
     func containerWiresRegionOCRTrigger() {
         let suiteName = "com.wsmao.delphin.container.ocr.\(UUID().uuidString)"

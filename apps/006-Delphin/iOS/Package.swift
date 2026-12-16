@@ -12,6 +12,10 @@ let package = Package(
         .library(
             name: "DelphinIOSKit",
             targets: ["DelphinIOSKit"]
+        ),
+        .executable(
+            name: "DelphinIOS",
+            targets: ["DelphinIOS"]
         )
     ],
     dependencies: [
@@ -21,6 +25,13 @@ let package = Package(
         .target(
             name: "DelphinIOSKit",
             dependencies: [
+                .product(name: "DelphinCore", package: "DelphinCore")
+            ]
+        ),
+        .executableTarget(
+            name: "DelphinIOS",
+            dependencies: [
+                "DelphinIOSKit",
                 .product(name: "DelphinCore", package: "DelphinCore")
             ]
         ),

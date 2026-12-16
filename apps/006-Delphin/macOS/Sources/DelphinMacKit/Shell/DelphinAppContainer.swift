@@ -77,43 +77,14 @@ public final class DelphinAppContainer {
         lookupViewModel.updateDictionaryLookup(pipeline)
     }
 
+    /// Builds the production CloudKit Private Database configuration shared with iOS via `DelphinCore`.
+    public static func makeProductionModelConfiguration() -> ModelConfiguration {
+        DelphinModelContainerFactory.makeProductionConfiguration()
+    }
+
     /// Unified SwiftData schema combining Flashcards, ContextEntries, ReviewLogs, and CustomDictionaryEntries.
     public static func makeUnifiedModelContainer(inMemory: Bool = false) -> ModelContainer {
-        let models: [any PersistentModel.Type] = FlashcardSchema.models + [CustomDictionaryEntry.self]
-        let schema = Schema(models)
-
-        if !inMemory {
-            let persistentConfig = ModelConfiguration(
-                "DelphinStore",
-                schema: schema,
-                isStoredInMemoryOnly: false,
-                cloudKitDatabase: .automatic
-            )
-            if let container = try? ModelContainer(for: schema, configurations: [persistentConfig]) {
-                return container
-            }
-
-            let localFallbackConfig = ModelConfiguration(
-                "DelphinLocalStore",
-                schema: schema,
-                isStoredInMemoryOnly: false,
-                cloudKitDatabase: .none
-            )
-            if let container = try? ModelContainer(for: schema, configurations: [localFallbackConfig]) {
-                return container
-            }
-        }
-
-        let memoryConfig = ModelConfiguration(
-            schema: schema,
-            isStoredInMemoryOnly: true,
-            cloudKitDatabase: .none
-        )
-        do {
-            return try ModelContainer(for: schema, configurations: [memoryConfig])
-        } catch {
-            fatalError("Failed to initialize Delphin ModelContainer: \(error)")
-        }
+        DelphinModelContainerFactory.makeContainerWithFallback(inMemory: inMemory)
     }
 
     private static func makePipeline(

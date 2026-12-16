@@ -95,9 +95,9 @@ public final class DelphinIOSEnvironment {
     }
 
     /// Creates the production iOS environment backed by CloudKit Private Database + bundled offline SQLite dictionary
-    /// (and optional Cloudflare Workers proxy enrichment).
+    /// and zero-config Cloudflare Workers proxy enrichment (degrading gracefully to offline when unreachable).
     public static func live(
-        cloudProxyBaseURL: URL? = nil,
+        cloudProxyBaseURL: URL? = DelphinProxyDefaults.resolvedBaseURL(),
         cloudKitContainerIdentifier: String = DelphinSyncConfiguration.cloudKitContainerIdentifier,
         appGroupIdentifier: String? = DelphinSyncConfiguration.appGroupIdentifier
     ) throws -> DelphinIOSEnvironment {

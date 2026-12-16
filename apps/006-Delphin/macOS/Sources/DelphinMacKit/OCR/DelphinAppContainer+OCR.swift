@@ -24,7 +24,7 @@ extension DelphinAppContainer {
         var shortcutMonitor: OCRGlobalShortcutMonitor?
 
         if registerGlobalShortcut {
-            let monitor = OCRGlobalShortcutMonitor {
+            let monitor = OCRGlobalShortcutMonitor(settingsStore: settingsStore) {
                 coordinator.beginRegionSelection()
             }
             monitor.start()

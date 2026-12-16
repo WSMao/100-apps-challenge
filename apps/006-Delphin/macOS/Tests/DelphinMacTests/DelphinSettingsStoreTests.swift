@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import DelphinCore
 @testable import DelphinMacKit
 
 @Suite("DelphinSettingsStore")
@@ -17,7 +18,7 @@ struct DelphinSettingsStoreTests {
         let (defaults, suiteName) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let store = DelphinSettingsStore(userDefaults: defaults)
+        let store = DelphinSettingsStore(userDefaults: defaults, environment: [:])
 
         #expect(store.appBlacklist.contains("com.apple.Terminal"))
         #expect(store.appBlacklist.contains("com.apple.dt.Xcode"))
@@ -25,6 +26,19 @@ struct DelphinSettingsStoreTests {
         #expect(store.isAppBlacklisted("com.apple.Safari") == false)
         #expect(store.globalLookupShortcut.isEmpty == false)
         #expect(store.ocrShortcut.isEmpty == false)
+        #expect(store.cloudProxyURL == DelphinProxyDefaults.defaultBaseURL)
+    }
+
+    @Test("Respects DELPHIN_PROXY_BASE_URL environment override when no user override is saved")
+    func respectsEnvironmentProxyOverride() {
+        let (defaults, suiteName) = makeIsolatedDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let store = DelphinSettingsStore(
+            userDefaults: defaults,
+            environment: ["DELPHIN_PROXY_BASE_URL": "https://env-proxy.delphin.app"]
+        )
+        #expect(store.cloudProxyURL == URL(string: "https://env-proxy.delphin.app"))
     }
 
     @Test("Adds, removes, and persists app blacklist entries across store instances")
@@ -65,7 +79,7 @@ struct DelphinSettingsStoreTests {
         let (defaults, suiteName) = makeIsolatedDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
-        let store = DelphinSettingsStore(userDefaults: defaults)
+        let store = DelphinSettingsStore(userDefaults: defaults, environment: [:])
         let originalCount = store.appBlacklist.count
         store.addToBlacklist("   ")
         #expect(store.appBlacklist.count == originalCount)
@@ -75,6 +89,6 @@ struct DelphinSettingsStoreTests {
         store.resetToDefaults()
 
         #expect(store.isAppBlacklisted("com.apple.dt.Xcode"))
-        #expect(store.cloudProxyURLString.isEmpty)
+        #expect(store.cloudProxyURL == DelphinProxyDefaults.defaultBaseURL)
     }
 }

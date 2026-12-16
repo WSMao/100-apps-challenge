@@ -193,7 +193,7 @@ describe("Delphin Cloudflare Worker Proxy — /v1/enrich", () => {
     expect(fetchStub).toHaveBeenCalledTimes(1);
   });
 
-  it("guarantees at least 3 bilingual (EN + zh-TW) examples and null audioURL when upstream data is sparse", async () => {
+  it("avoids fabricated zh-TW placeholder copy when upstream examples lack translations and no TRANSLATION_API_URL is set", async () => {
     const sparseUpstream = [
       {
         word: "serendipity",
@@ -239,11 +239,93 @@ describe("Delphin Cloudflare Worker Proxy — /v1/enrich", () => {
     expect(body.audioURL).toBeNull();
     expect(body.examples.length).toBeGreaterThanOrEqual(3);
     expect(body.examples[0].english).toBe("Finding that bookshop was pure serendipity.");
+    expect(body.examples[0].traditionalChinese).toBe("");
     for (const ex of body.examples) {
       expect(ex.english.trim().length).toBeGreaterThan(0);
-      expect(ex.traditionalChinese.trim().length).toBeGreaterThan(0);
-      expect(/[\u4e00-\u9fff]/.test(ex.traditionalChinese)).toBe(true);
+      expect(ex.traditionalChinese).not.toContain("例句語境參考");
     }
+  });
+
+  it("translates untranslated upstream examples via optional TRANSLATION_API_URL and falls back to empty string on error", async () => {
+    const upstreamPayload = [
+      {
+        word: "serendipity",
+        phonetics: [{ text: "/ˌsɛɹənˈdɪpɪti/", audio: "" }],
+        meanings: [
+          {
+            partOfSpeech: "noun",
+            definitions: [
+              {
+                definition: "The occurrence of finding valuable things not sought for.",
+                example: "Finding that bookshop was pure serendipity.",
+              },
+            ],
+          },
+        ],
+      },
+    ];
+
+    const fetchStub = vi.fn(async (input: RequestInfo | URL) => {
+      const target = String(input);
+      if (target.startsWith("https://translate.example.test/v1/translate")) {
+        return new Response(
+          JSON.stringify({ translatedText: "發現那家書店純屬意外的驚喜。" }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify(upstreamPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", fetchStub);
+
+    const { env } = createEnv({
+      TRANSLATION_API_URL: "https://translate.example.test/v1/translate",
+      TRANSLATION_API_KEY: "translate-secret",
+    });
+
+    const response = await worker.fetch(
+      new Request("https://proxy.delphin.app/v1/enrich?word=serendipity&lemma=serendipity"),
+      env
+    );
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as {
+      examples: Array<{ english: string; traditionalChinese: string }>;
+    };
+    expect(body.examples[0]).toEqual({
+      english: "Finding that bookshop was pure serendipity.",
+      traditionalChinese: "發現那家書店純屬意外的驚喜。",
+    });
+
+    // When translation endpoint errors, gracefully fall back to empty string ""
+    const failingFetchStub = vi.fn(async (input: RequestInfo | URL) => {
+      const target = String(input);
+      if (target.startsWith("https://translate.example.test/v1/translate")) {
+        return new Response("Unavailable", { status: 503 });
+      }
+      return new Response(JSON.stringify(upstreamPayload), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+    vi.stubGlobal("fetch", failingFetchStub);
+
+    const { env: fallbackEnv } = createEnv({
+      TRANSLATION_API_URL: "https://translate.example.test/v1/translate",
+    });
+    const fallbackResponse = await worker.fetch(
+      new Request("https://proxy.delphin.app/v1/enrich?word=serendipity&lemma=serendipity"),
+      fallbackEnv
+    );
+    expect(fallbackResponse.status).toBe(200);
+    const fallbackBody = (await fallbackResponse.json()) as {
+      examples: Array<{ english: string; traditionalChinese: string }>;
+    };
+    expect(fallbackBody.examples[0]).toEqual({
+      english: "Finding that bookshop was pure serendipity.",
+      traditionalChinese: "",
+    });
   });
 
   it("degrades gracefully on upstream 429 rate limit without caching", async () => {

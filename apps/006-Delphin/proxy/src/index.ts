@@ -4,6 +4,8 @@ export interface Env {
   UPSTREAM_API_KEY?: string;
   UPSTREAM_TIMEOUT_MS?: string;
   CACHE_TTL_SECONDS?: string;
+  TRANSLATION_API_URL?: string;
+  TRANSLATION_API_KEY?: string;
 }
 
 export interface DictionaryDefinitionPayload {
@@ -145,7 +147,63 @@ function buildFallbackExamples(lemma: string, primaryPos: string): BilingualExam
   ];
 }
 
-function normalizeUpstreamResponse(raw: unknown, lemma: string): CloudDictionaryEnrichmentPayload {
+export async function translateToTraditionalChinese(
+  english: string,
+  env: Env,
+  timeoutMs: number
+): Promise<string> {
+  const endpoint = env.TRANSLATION_API_URL?.trim();
+  if (!endpoint) {
+    return "";
+  }
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Accept: "application/json",
+  };
+  if (env.TRANSLATION_API_KEY && env.TRANSLATION_API_KEY.trim().length > 0) {
+    headers["Authorization"] = `Bearer ${env.TRANSLATION_API_KEY.trim()}`;
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ text: english, source: "en", target: "zh-TW" }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      return "";
+    }
+    const data = (await response.json()) as {
+      translatedText?: unknown;
+      translation?: unknown;
+      text?: unknown;
+    };
+    const candidate =
+      typeof data.translatedText === "string"
+        ? data.translatedText
+        : typeof data.translation === "string"
+          ? data.translation
+          : typeof data.text === "string"
+            ? data.text
+            : "";
+    return candidate.trim();
+  } catch {
+    return "";
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+async function normalizeUpstreamResponse(
+  raw: unknown,
+  lemma: string,
+  env: Env,
+  timeoutMs: number
+): Promise<CloudDictionaryEnrichmentPayload> {
   const entry: UpstreamEntry | undefined = Array.isArray(raw)
     ? (raw[0] as UpstreamEntry | undefined)
     : (raw as UpstreamEntry | undefined);
@@ -169,14 +227,17 @@ function normalizeUpstreamResponse(raw: unknown, lemma: string): CloudDictionary
   const examples: BilingualExamplePayload[] = [];
   const seenEnglish = new Set<string>();
 
-  const pushExample = (englishRaw?: string, zhRaw?: string) => {
+  const pushExample = async (englishRaw?: string, zhRaw?: string) => {
     const english = englishRaw?.trim();
     if (!english) return;
     const key = english.toLowerCase();
     if (seenEnglish.has(key)) return;
     seenEnglish.add(key);
+    const trimmedZh = zhRaw?.trim() ?? "";
     const traditionalChinese =
-      zhRaw?.trim() || `例句語境參考（含「${lemma}」）：${english}`;
+      trimmedZh.length > 0
+        ? trimmedZh
+        : await translateToTraditionalChinese(english, env, timeoutMs);
     examples.push({ english, traditionalChinese });
   };
 
@@ -194,7 +255,7 @@ function normalizeUpstreamResponse(raw: unknown, lemma: string): CloudDictionary
 
   if (Array.isArray(entry.examples)) {
     for (const ex of entry.examples) {
-      pushExample(ex.english, ex.traditionalChinese);
+      await pushExample(ex.english, ex.traditionalChinese);
     }
   }
 
@@ -205,7 +266,7 @@ function normalizeUpstreamResponse(raw: unknown, lemma: string): CloudDictionary
       if (text) {
         definitions.push({ partOfSpeech: pos, meaning: text });
       }
-      pushExample(def.example, def.traditionalChinese);
+      await pushExample(def.example, def.traditionalChinese);
     }
   }
 
@@ -213,7 +274,7 @@ function normalizeUpstreamResponse(raw: unknown, lemma: string): CloudDictionary
   if (examples.length < MIN_BILINGUAL_EXAMPLES) {
     for (const fallback of buildFallbackExamples(lemma, primaryPos)) {
       if (examples.length >= MIN_BILINGUAL_EXAMPLES) break;
-      pushExample(fallback.english, fallback.traditionalChinese);
+      await pushExample(fallback.english, fallback.traditionalChinese);
     }
   }
 
@@ -336,7 +397,7 @@ export default {
       });
     }
 
-    const payload = normalizeUpstreamResponse(upstreamJSON, normalizedLemma);
+    const payload = await normalizeUpstreamResponse(upstreamJSON, normalizedLemma, env, timeoutMs);
 
     const ttlSeconds = parsePositiveInt(env.CACHE_TTL_SECONDS, DEFAULT_CACHE_TTL_SECONDS);
     await env.DICTIONARY_CACHE.put(cacheKey, JSON.stringify(payload), {

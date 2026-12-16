@@ -119,17 +119,7 @@ public final class IOSReviewViewModel {
     /// Formats the FSRS scheduled interval preview for display on mobile rating buttons.
     public func formattedInterval(for rating: FSRSRating) -> String {
         guard let preview = ratingPreviews[rating] else { return "" }
-        let days = preview.scheduledDays
-        if days < 1.0 {
-            let minutes = max(1, Int((days * 1440.0).rounded()))
-            return "\(minutes)m"
-        }
-        let roundedDays = Int(days.rounded())
-        if roundedDays < 30 {
-            return "\(roundedDays)d"
-        }
-        let months = Int((Double(roundedDays) / 30.0).rounded())
-        return "\(max(1, months))mo"
+        return FSRSIntervalFormatter.format(days: preview.scheduledDays)
     }
 
     // MARK: - Private Helpers

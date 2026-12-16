@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import DelphinCore
 
 /// Persisted macOS application settings including App Blacklist (for #302 global capture),
 /// shortcut labels, and optional Cloudflare Workers dictionary cache proxy URL.
@@ -23,6 +24,7 @@ public final class DelphinSettingsStore {
     }
 
     private let userDefaults: UserDefaults
+    private let defaultProxyURLString: String
 
     public var appBlacklist: Set<String> {
         didSet { persistBlacklist() }
@@ -33,8 +35,16 @@ public final class DelphinSettingsStore {
     }
 
     public var ocrShortcut: String {
-        didSet { userDefaults.set(ocrShortcut, forKey: Keys.ocrShortcut) }
+        didSet {
+            userDefaults.set(ocrShortcut, forKey: Keys.ocrShortcut)
+            if ocrShortcut != oldValue {
+                onOCRShortcutChanged?(ocrShortcut)
+            }
+        }
     }
+
+    /// Optional observer invoked whenever `ocrShortcut` changes so global hotkey monitors can re-register.
+    public var onOCRShortcutChanged: ((String) -> Void)?
 
     public var cloudProxyURLString: String {
         didSet { userDefaults.set(cloudProxyURLString, forKey: Keys.cloudProxyURLString) }
@@ -45,19 +55,16 @@ public final class DelphinSettingsStore {
     }
 
     public var cloudProxyURL: URL? {
-        let trimmed = cloudProxyURLString.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty,
-              let url = URL(string: trimmed),
-              let scheme = url.scheme?.lowercased(),
-              scheme == "https" || scheme == "http",
-              url.host != nil else {
-            return nil
-        }
-        return url
+        DelphinProxyDefaults.validatedHTTPURL(from: cloudProxyURLString)
     }
 
-    public init(userDefaults: UserDefaults = .standard) {
+    public init(
+        userDefaults: UserDefaults = .standard,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) {
         self.userDefaults = userDefaults
+        let resolvedDefaultProxy = DelphinProxyDefaults.resolvedBaseURL(environment: environment).absoluteString
+        self.defaultProxyURLString = resolvedDefaultProxy
 
         if let storedBlacklist = userDefaults.stringArray(forKey: Keys.appBlacklist) {
             self.appBlacklist = Set(storedBlacklist)
@@ -70,7 +77,8 @@ public final class DelphinSettingsStore {
             ?? Self.defaultGlobalLookupShortcut
         self.ocrShortcut = userDefaults.string(forKey: Keys.ocrShortcut)
             ?? Self.defaultOCRShortcut
-        self.cloudProxyURLString = userDefaults.string(forKey: Keys.cloudProxyURLString) ?? ""
+        self.cloudProxyURLString = userDefaults.string(forKey: Keys.cloudProxyURLString)
+            ?? resolvedDefaultProxy
     }
 
     public func isAppBlacklisted(_ bundleIdentifier: String) -> Bool {
@@ -95,7 +103,7 @@ public final class DelphinSettingsStore {
         appBlacklist = Self.defaultAppBlacklist
         globalLookupShortcut = Self.defaultGlobalLookupShortcut
         ocrShortcut = Self.defaultOCRShortcut
-        cloudProxyURLString = ""
+        cloudProxyURLString = defaultProxyURLString
     }
 
     private func persistBlacklist() {
