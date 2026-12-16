@@ -5,6 +5,7 @@
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ToolObjectSchema } from './schema.ts';
 import type { BatchPlacement } from './placement.ts';
+import type { ImageGenerationRequest } from '../ai/image/types.ts';
 
 /** The store the tools act on (the app passes `useProjectStore`; nothing else is imported). */
 export type CanvasToolStore = BoundProjectStore;
@@ -70,6 +71,12 @@ export interface ImageAssetInfo {
   /** Natural size of the image in px, when known. */
   width?: number;
   height?: number;
+  /**
+   * What the image was generated from, when an AI generated it (#292). `create_image` records it on the
+   * new Image as `data.aiImage`, so only AI-generated Images can be regenerated (#288). The caller that
+   * generated the image puts it here; it is not a tool argument, so a model cannot make it up.
+   */
+  generation?: ImageGenerationRequest;
 }
 
 /** The current project's image Assets by id. */

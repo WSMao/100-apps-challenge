@@ -152,10 +152,12 @@ export interface ImportedImageFile {
 export async function importImageFile(
   file: File,
   projectId: string,
-  database: CreativeNeuroDB = db
+  database: CreativeNeuroDB = db,
+  /** The natural size when the caller already knows it (e.g. read from a generated image's header, #292). */
+  knownSize?: { width: number; height: number }
 ): Promise<ImportedImageFile> {
   const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const { width: naturalWidth, height: naturalHeight } = await measureImageBlobDimensions(file);
+  const { width: naturalWidth, height: naturalHeight } = knownSize ?? (await measureImageBlobDimensions(file));
   await saveAsset(
     {
       id: assetId,

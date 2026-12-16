@@ -845,4 +845,32 @@ export const zhTW: Messages = {
       notSent: (text: string) => `回應仍在進行中，所以沒有送出。你說的是：「${text}」`,
     },
   },
+  // #292 AI 生成圖片（spec #252）
+  aiImage: {
+    generate: '生成圖片',
+    generateTitle: '用 AI 生成圖片',
+    dialogTitle: '生成圖片',
+    close: '關閉',
+    promptLabel: '描述',
+    promptPlaceholder: '描述想要的圖片，例如「清晨在雪地裡睡覺的紅狐狸」',
+    aspectRatioLabel: '比例',
+    styleLabel: '風格',
+    styles: {
+      photo: '照片',
+      illustration: '插畫',
+      'flat-icon': '扁平 icon',
+      'hand-drawn': '手繪',
+      'line-art': '線稿',
+    },
+    submit: '生成',
+    submitHint: '⌘/Ctrl + Enter',
+    generating: '正在生成圖片…可能需要一分鐘左右。',
+    cancel: '取消',
+    done: '已加入畫布',
+    generateAnother: '再生成一張',
+    errors: {
+      refused: 'AI 拒絕生成這張圖，或沒有回傳圖片。請換個方式描述。',
+      failed: '圖片生成失敗，請再試一次。',
+    },
+  },
 };

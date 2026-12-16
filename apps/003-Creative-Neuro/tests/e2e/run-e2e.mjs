@@ -93,6 +93,7 @@ import { runStep85AiModifyDrawing } from './steps/aiModifyDrawingSteps.mjs';
 import { runStep86AiViewportPlacement } from './steps/aiViewportPlacementSteps.mjs';
 import { runStep87AiBlockPlacement } from './steps/aiBlockPlacementSteps.mjs';
 import { runStep88AiRevealBlock } from './steps/aiRevealBlockSteps.mjs';
+import { runStep89AiGenerateImage } from './steps/aiGenerateImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2558,6 +2559,7 @@ async function runE2EScenario() {
     await runStep86AiViewportPlacement(pageSend, screenshotsDir);
     await runStep87AiBlockPlacement(pageSend, screenshotsDir);
     await runStep88AiRevealBlock(pageSend, screenshotsDir);
+    await runStep89AiGenerateImage(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

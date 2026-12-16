@@ -851,6 +851,34 @@ export const en = {
       notSent: (text: string) => `Not sent, because a response was still running. You said: "${text}"`,
     },
   },
+  // #292 AI image generation (spec #252)
+  aiImage: {
+    generate: 'Generate image',
+    generateTitle: 'Generate an image with AI',
+    dialogTitle: 'Generate image',
+    close: 'Close',
+    promptLabel: 'Description',
+    promptPlaceholder: 'Describe the image, e.g. "a red fox sleeping in the snow at dawn"',
+    aspectRatioLabel: 'Aspect ratio',
+    styleLabel: 'Style',
+    styles: {
+      photo: 'Photo',
+      illustration: 'Illustration',
+      'flat-icon': 'Flat icon',
+      'hand-drawn': 'Hand-drawn',
+      'line-art': 'Line art',
+    },
+    submit: 'Generate',
+    submitHint: '⌘/Ctrl + Enter',
+    generating: 'Generating the image… this can take up to a minute.',
+    cancel: 'Cancel',
+    done: 'Added to the canvas',
+    generateAnother: 'Generate another',
+    errors: {
+      refused: 'The AI declined to make this image, or returned no image. Try describing it differently.',
+      failed: 'The image could not be generated. Please try again.',
+    },
+  },
 };
 
 export type Messages = typeof en;

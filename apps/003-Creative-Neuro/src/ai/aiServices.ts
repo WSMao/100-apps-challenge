@@ -11,12 +11,17 @@
  *     window.__CREATIVE_NEURO_AI__.setTranscriber({ async transcribe(audio) { return 'text' } }) // #272
  *     window.__CREATIVE_NEURO_AI__.setTranscriber(null) // back to Gemini
  * - `getTranscriber()`: what turns voice input into text. Gemini through `/api/ai`, unless replaced.
+ * - `getImageService()`: what generates and edits images (#292). Gemini through `/api/ai`, unless replaced:
+ *     window.__CREATIVE_NEURO_AI__.setImageService({ async generate(request) { return { mimeType, base64 } }, async edit() {…} })
+ *     window.__CREATIVE_NEURO_AI__.setImageService(null) // back to Gemini
  *   To add a fake: add a getter here and a setter to the hook.
  */
 import type { ChatModel } from './chat/types.ts';
 import { createGeminiChatModel } from './gemini/geminiChatModel.ts';
 import type { Transcriber } from './voice/types.ts';
 import { createGeminiTranscriber } from './voice/geminiTranscriber.ts';
+import type { ImageService } from './image/types.ts';
+import { createGeminiImageService } from './image/geminiImageService.ts';
 
 let injectedModel: ChatModel | null = null;
 let geminiModel: ChatModel | null = null;
@@ -32,11 +37,21 @@ export function getTranscriber(): Transcriber {
   return injectedTranscriber ?? (geminiTranscriber ??= createGeminiTranscriber());
 }
 
+// #292 image service
+let injectedImageService: ImageService | null = null;
+let geminiImageService: ImageService | null = null;
+
+export function getImageService(): ImageService {
+  return injectedImageService ?? (geminiImageService ??= createGeminiImageService());
+}
+
 export interface AiTestHook {
   /** Replaces the chat model; `null` goes back to Gemini. */
   setModel(model: ChatModel | null): void;
   /** Replaces the voice input transcriber; `null` goes back to Gemini. */
   setTranscriber(transcriber: Transcriber | null): void;
+  /** Replaces the image service (#292); `null` goes back to Gemini. */
+  setImageService(service: ImageService | null): void;
 }
 
 declare global {
@@ -52,6 +67,9 @@ export function installAiTestHook(target: Window): void {
     },
     setTranscriber(transcriber) {
       injectedTranscriber = transcriber ?? null;
+    },
+    setImageService(service) {
+      injectedImageService = service ?? null;
     },
   };
 }

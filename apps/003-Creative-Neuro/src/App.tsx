@@ -21,6 +21,7 @@ import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
 import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
+import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
 import {
   ProjectFileShortcuts,
   SaveNotices,
@@ -186,6 +187,7 @@ export default function App() {
       <AiChatShortcut />
       <SaveNotices />
       <LeaveDraftDialog />
+      <GenerateImageDialog />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />

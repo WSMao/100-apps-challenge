@@ -10,6 +10,8 @@
  * - Zundo temporal undo/redo history filtering
  */
 
+import type { ImageGenerationRequest } from '../ai/image/types.ts';
+
 // ============================================================================
 // 1. Primitive & Geometric Types
 // ============================================================================
@@ -367,6 +369,8 @@ export interface NeuroNodeData {
   caption?: string;
   captionPosition?: ImageCaptionPosition;
   captionOverflow?: ImageCaptionOverflow;
+  /** What an AI-generated Image was generated from (#292); only these can be regenerated (#288). */
+  aiImage?: ImageGenerationRequest;
 
   // Algorithmic flags
   isUnplaced?: boolean;

@@ -54,6 +54,7 @@ export const createImageTool: CanvasTool<CreateImageArgs> = {
         naturalHeight,
         objectFit: 'contain',
         locked: false,
+        ...(asset.generation ? { aiImage: { ...asset.generation } } : {}),
       },
     });
     return { id };

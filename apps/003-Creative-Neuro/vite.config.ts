@@ -152,6 +152,10 @@ export default defineConfig({
       'tests/aiChatExpandTopic.test.ts',
       'tests/viewportPlacement.test.ts',
       'tests/blockPlacement.test.ts',
+      // #292 AI image generation
+      'tests/aiImageService.test.ts',
+      'tests/aiImageGenerate.test.ts',
+      'tests/aiImageErrorNotice.test.ts',
     ],
   },
 });

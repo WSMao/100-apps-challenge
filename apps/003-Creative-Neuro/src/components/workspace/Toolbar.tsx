@@ -35,6 +35,7 @@ import {
   X,
   Image as ImageIcon,
   Workflow,
+  Sparkles,
 } from 'lucide-react';
 import { RadialMindMapIcon } from '../icons/RadialMindMapIcon.tsx';
 import type { EdgeRoutingType, ShapeType, ToolMode, SelectionFilter } from '../../types/index.ts';
@@ -48,6 +49,7 @@ import {
 import { useProjectStore } from '../../store/projectStore.ts';
 import { importImageFileAsNode, isImageFile } from '../../utils/imageImport.ts';
 import { messages, useMessages } from '../../i18n/index.ts';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
 
 export interface ToolbarProps {
   activeShapeType?: ShapeType;
@@ -514,6 +516,20 @@ export const Toolbar: React.FC<ToolbarProps> = ({
         data-testid="quick-spawn-shape-btn"
       >
         <Plus className="w-4 h-4" />
+      </button>
+
+      {/* #292 Generate an image with AI (an action that opens the dialog, not a tool mode) */}
+      <button
+        type="button"
+        onClick={() => openGenerateImageDialog()}
+        title={m.aiImage.generateTitle}
+        aria-label={m.aiImage.generate}
+        className={`w-10 h-10 rounded-xl flex items-center justify-center transition cursor-pointer ${
+          isDark ? 'text-indigo-300 hover:text-white hover:bg-indigo-600' : 'text-indigo-600 hover:text-white hover:bg-indigo-600'
+        }`}
+        data-testid="toolbar-generate-image"
+      >
+        <Sparkles className="w-4 h-4" />
       </button>
 
       {/* Hidden File Picker for Image Asset Import */}
