@@ -84,7 +84,10 @@ public struct MainWindowView: View {
                     }
                 }
             case .settings:
-                SettingsView(settingsStore: container.settingsStore) { newProxyURL in
+                SettingsView(
+                    settingsStore: container.settingsStore,
+                    captureCoordinator: container.captureCoordinator
+                ) { newProxyURL in
                     container.rebuildDictionaryPipeline(proxyURL: newProxyURL)
                 }
             }
