@@ -22,6 +22,7 @@ import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
+import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
 import { CompareImagesDialog } from './components/aiImage/CompareImagesDialog.tsx';
 import { ReplacePendingImageDialog } from './components/aiImage/ReplacePendingImageDialog.tsx';
 import {
@@ -193,6 +194,8 @@ export default function App() {
       {/* #288 pending new image */}
       <CompareImagesDialog />
       <ReplacePendingImageDialog />
+      {/* #289 edit with AI */}
+      <EditImageDialog />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />

@@ -36,8 +36,9 @@ import {
   measureImageBlobDimensions,
 } from '../../utils/imageImport.ts';
 import { messages, useMessages } from '../../i18n/index.ts';
-import { RefreshCw } from 'lucide-react';
-import { canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { RefreshCw, Wand2 } from 'lucide-react';
+import { canEditImage, canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
 import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 interface ContextMenuProps {
@@ -456,6 +457,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   >
                     <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
                     <span>{m.aiImagePending.regenerate}</span>
+                  </button>
+                )}
+                {/* #289: any Image on the Page (imported or generated) can be edited with AI */}
+                {!diagramPath && canEditImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      openEditImageDialog({ scope: PAGE_SCOPE, nodeId: targetNode.id });
+                      onClose();
+                    }}
+                    data-testid="context-edit-image"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImageEdit.edit}</span>
                   </button>
                 )}
                 <input

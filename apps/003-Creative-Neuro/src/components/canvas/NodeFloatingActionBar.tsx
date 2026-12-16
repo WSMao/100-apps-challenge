@@ -60,8 +60,9 @@ import {
 } from './nodes/nodeStyleUtils.ts';
 import { computeFabClearance, resolveFabPlacement } from './fabClearance.ts';
 import { colorName, messages, useMessages } from '../../i18n/index.ts';
-import { RefreshCw } from 'lucide-react';
-import { canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { RefreshCw, Wand2 } from 'lucide-react';
+import { canEditImage, canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
 import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 /**
@@ -1012,6 +1013,23 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>{m.aiImagePending.regenerate}</span>
+        </button>
+      )}
+
+      {/* #289: any Image on the Page (imported or generated) can be edited with AI; a locked one cannot */}
+      {!scope && !isMulti && canEditImage(primaryNode) && (
+        <button
+          type="button"
+          disabled={isAllLocked}
+          onClick={() => openEditImageDialog({ scope: PAGE_SCOPE, nodeId: targetIds[0] })}
+          title={isAllLocked ? m.aiImagePending.lockedTitle : m.aiImageEdit.editTitle}
+          data-testid="action-image-edit"
+          className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+          }`}
+        >
+          <Wand2 className="w-3.5 h-3.5" />
+          <span>{m.aiImageEdit.edit}</span>
         </button>
       )}
 

@@ -96,6 +96,7 @@ import { runStep88AiRevealBlock } from './steps/aiRevealBlockSteps.mjs';
 import { runStep89AiGenerateImage } from './steps/aiGenerateImageSteps.mjs';
 import { runStep90AiTransparentImage } from './steps/aiTransparentImageSteps.mjs';
 import { runStep93AiRegeneratePendingImage } from './steps/aiRegeneratePendingImageSteps.mjs';
+import { runStep94AiEditImage } from './steps/aiEditImageSteps.mjs';
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2565,6 +2566,7 @@ async function runE2EScenario() {
     await runStep89AiGenerateImage(pageSend, screenshotsDir);
     await runStep90AiTransparentImage(pageSend, screenshotsDir);
     await runStep93AiRegeneratePendingImage(pageSend, screenshotsDir);
+    await runStep94AiEditImage(pageSend, screenshotsDir);
     await runStep91AiContextMenuGenerate(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
