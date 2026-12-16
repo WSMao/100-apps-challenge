@@ -4,14 +4,14 @@
  * Path: src/components/aiChat/AiChatAssistantMessage.tsx
  */
 import React from 'react';
-import type { AssistantChatMessage, ChatResponseEnd } from '../../ai/chat/index.ts';
+import type { AssistantChatMessage } from '../../ai/chat/index.ts';
 import { useMessages } from '../../i18n/index.ts';
-import type { Messages } from '../../i18n/en.ts';
+import { aiChatEndNotice, type AiChatEndNotice } from './aiChatEndNotice.ts';
 import { AiChatUndoResponseButton } from './AiChatUndoResponseButton.tsx';
 
 export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; isDark: boolean }> = ({ message, isDark }) => {
   const m = useMessages();
-  const notice = message.end ? endNotice(message.end, m) : null;
+  const notice = message.end ? aiChatEndNotice(message.end, m) : null;
   const changed = message.batches.some((b) => b.historyEntry);
   if (!message.text && !notice && !changed) return null;
 
@@ -24,29 +24,35 @@ export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; i
         aria-label={m.aiChat.ai}
       >
         {message.text && <div className="whitespace-pre-wrap break-words">{message.text}</div>}
-        {notice && (
-          <div className={`text-xs ${isDark ? 'text-amber-300' : 'text-amber-700'}`} data-testid="ai-chat-end-notice">
-            {notice}
-          </div>
-        )}
+        {notice && <EndNotice notice={notice} isDark={isDark} />}
         {message.end && changed && <AiChatUndoResponseButton messageId={message.id} isDark={isDark} />}
       </div>
     </div>
   );
 };
 
-/** What to tell the user about how a response ended; null when it simply finished. */
-function endNotice(end: ChatResponseEnd, m: Messages): string | null {
-  switch (end.kind) {
-    case 'done':
-      return null;
-    case 'step-limit':
-      return m.aiChat.stepLimit(end.limit);
-    case 'stopped':
-      return m.aiChat.stopped;
-    case 'project-changed':
-      return m.aiChat.projectChanged;
-    case 'error':
-      return m.aiChat.failed;
-  }
-}
+/** How the response ended (#268): stopped / limit (info), or a failure with the setup steps when needed. */
+const EndNotice: React.FC<{ notice: AiChatEndNotice; isDark: boolean }> = ({ notice, isDark }) => {
+  const color =
+    notice.tone === 'error' ? (isDark ? 'text-rose-300' : 'text-rose-700') : isDark ? 'text-amber-300' : 'text-amber-700';
+  return (
+    <div
+      className={`text-xs space-y-1 ${color}`}
+      role={notice.tone === 'error' ? 'alert' : undefined}
+      data-testid="ai-chat-end-notice"
+      data-tone={notice.tone}
+    >
+      <div>{notice.text}</div>
+      {notice.setup && (
+        <div className={isDark ? 'text-slate-300' : 'text-slate-600'} data-testid="ai-chat-setup-hint">
+          <div>{notice.setup.title}</div>
+          <ol className="list-decimal pl-4">
+            {notice.setup.steps.map((step) => (
+              <li key={step}>{step}</li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  );
+};

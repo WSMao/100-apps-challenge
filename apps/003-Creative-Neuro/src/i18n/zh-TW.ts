@@ -768,6 +768,24 @@ export const zhTW: Messages = {
     stopped: '已停止。',
     projectChanged: '已停止：開啟了另一個專案。',
     failed: 'AI 無法回應，請再試一次。',
+    // #268: stop and error messages
+    stop: '停止回應',
+    errors: {
+      invalidKey: 'Gemini 拒絕了這個 API Key。請檢查 .env.local 裡的 GEMINI_API_KEY，再重新啟動 dev server。',
+      quotaExceeded: 'Gemini 的用量配額或速率上限已用完。請稍候再試。',
+      badRequest: 'Gemini 無法處理這個請求。請換個說法再試一次。',
+      upstreamError: 'Gemini 回應時發生問題。請稍後再試。',
+      upstreamUnreachable: 'AI 代理連不上 Gemini。請檢查網路連線後再試。',
+      badResponse: 'AI 沒有給出可用的回答（可能被封鎖或中斷）。請換個說法再試一次。',
+      noKey: 'AI 代理沒有 Gemini API Key，所以 AI 還無法回應。',
+      proxyUnreachable: '連不上 AI 代理（/api/ai）。它只會隨 dev server 一起執行。',
+      setupTitle: '設定 AI 的方式：',
+      setupSteps: [
+        '在 apps/003-Creative-Neuro 把 .env.example 複製成 .env.local。',
+        '在 .env.local 設定 GEMINI_API_KEY=你的 Key（不可加 VITE_ 前綴）。',
+        '重新啟動 dev server（pnpm dev）。',
+      ],
+    },
     // #270 復原整次回應
     undoResponse: '復原這次回應',
     undoResponseTitle: '一次復原這次回應的所有變更（⌘Z 則一次復原一步）',
