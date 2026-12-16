@@ -170,6 +170,7 @@ export default defineConfig({
       'tests/imageRecognition.test.ts',
       'tests/imageToDiagramConvert.test.ts',
       'tests/imageConversionJob.test.ts',
+      'tests/imageToGraphicFormats.test.ts',
     ],
   },
 });
