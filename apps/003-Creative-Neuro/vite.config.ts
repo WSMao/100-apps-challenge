@@ -157,6 +157,8 @@ export default defineConfig({
       'tests/aiImageGenerate.test.ts',
       'tests/aiImageErrorNotice.test.ts',
       'tests/aiImageTransparent.test.ts',
+      // #288 pending new image
+      'tests/aiImagePending.test.ts',
     ],
   },
 });

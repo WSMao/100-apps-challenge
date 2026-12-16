@@ -136,6 +136,8 @@ function cleanNode(node: NeuroNode): NeuroNode {
   if (cloned.width === undefined && cloned.measured?.width) cloned.width = cloned.measured.width;
   if (cloned.height === undefined && cloned.measured?.height) cloned.height = cloned.measured.height;
   delete cloned.measured;
+  // A copy of an Image has no undecided new image (#288): that belongs to the original.
+  if (cloned.data && 'pendingImage' in cloned.data) delete cloned.data.pendingImage;
   return cloned;
 }
 

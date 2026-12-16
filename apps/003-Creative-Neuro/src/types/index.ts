@@ -295,6 +295,19 @@ export interface EdgeStyle {
 // 4. Data Payloads (Node & Edge Data)
 // ============================================================================
 
+/**
+ * The "pending new image" of an `Image` (spec #252, #288): a second Asset the user has not decided about.
+ * The Image itself is unchanged until the user chooses the new image. Project data: saved, exported and
+ * kept by the Asset sweep like `assetId`.
+ */
+export interface PendingImage {
+  assetId: string;
+  fileName?: string;
+  /** Natural size in px of the pending image. */
+  naturalWidth: number;
+  naturalHeight: number;
+}
+
 export interface NeuroNodeData {
   label: string;
   /** Short stable Mermaid ID alias (e.g. rec_1); absent => the canvas object id is used. */
@@ -371,6 +384,8 @@ export interface NeuroNodeData {
   captionOverflow?: ImageCaptionOverflow;
   /** What an AI-generated Image was generated from (#292); only these can be regenerated (#288). */
   aiImage?: ImageGenerationRequest;
+  /** A new image waiting for the user to choose or discard it (#288); see src/aiImages/pendingImage.ts. */
+  pendingImage?: PendingImage;
 
   // Algorithmic flags
   isUnplaced?: boolean;

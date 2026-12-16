@@ -3,3 +3,7 @@
  * Path: src/aiImages/index.ts
  */
 export * from './generatedImage.ts';
+// #288 pending new image
+export * from './pendingImage.ts';
+export * from './imageJobs.ts';
+export * from './regenerateImage.ts';

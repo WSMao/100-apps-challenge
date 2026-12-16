@@ -22,6 +22,8 @@ import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
+import { CompareImagesDialog } from './components/aiImage/CompareImagesDialog.tsx';
+import { ReplacePendingImageDialog } from './components/aiImage/ReplacePendingImageDialog.tsx';
 import {
   ProjectFileShortcuts,
   SaveNotices,
@@ -188,6 +190,9 @@ export default function App() {
       <SaveNotices />
       <LeaveDraftDialog />
       <GenerateImageDialog />
+      {/* #288 pending new image */}
+      <CompareImagesDialog />
+      <ReplacePendingImageDialog />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />

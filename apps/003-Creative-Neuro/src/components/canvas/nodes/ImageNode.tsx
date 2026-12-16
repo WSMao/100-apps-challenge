@@ -29,6 +29,8 @@ import { useIsConnectorEndpointNode } from './ConnectorHandles.tsx';
 import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
 import { useMessages } from '../../../i18n/index.ts';
+import { PendingImageOverlay } from '../../aiImage/PendingImageOverlay.tsx';
+import { PAGE_SCOPE } from '../../../aiImages/pendingImage.ts';
 
 export function ImageNode({ id, data: rawData, selected, width, height }: NodeProps) {
   const m = useMessages();
@@ -335,6 +337,16 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
           </div>
         )}
       </div>
+
+      {/* #288: AI job progress, and the pending new image offset over the original */}
+      <PendingImageOverlay
+        scope={PAGE_SCOPE}
+        nodeId={id}
+        pendingImage={data?.pendingImage}
+        width={W}
+        height={H}
+        isDark={isDark}
+      />
 
       {/* Width-matched Image Caption (top or bottom), shared with Images inside a Diagram */}
       <ImageCaption

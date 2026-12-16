@@ -60,6 +60,9 @@ import {
 } from './nodes/nodeStyleUtils.ts';
 import { computeFabClearance, resolveFabPlacement } from './fabClearance.ts';
 import { colorName, messages, useMessages } from '../../i18n/index.ts';
+import { RefreshCw } from 'lucide-react';
+import { canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 /**
  * Container-agnostic bindings for the Floating Action Bar. The Page uses the global store;
@@ -994,6 +997,23 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           </div>
         )}
       </div>
+
+      {/* #288: an AI-generated Image on the Page can be generated again; a locked one cannot */}
+      {!scope && !isMulti && canRegenerateImage(primaryNode) && (
+        <button
+          type="button"
+          disabled={isAllLocked}
+          onClick={() => void requestRegenerateImage(PAGE_SCOPE, targetIds[0])}
+          title={isAllLocked ? m.aiImagePending.lockedTitle : m.aiImagePending.regenerateTitle}
+          data-testid="action-image-regenerate"
+          className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+          }`}
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>{m.aiImagePending.regenerate}</span>
+        </button>
+      )}
 
       {hasImageNodes && (
         <div className="relative">
