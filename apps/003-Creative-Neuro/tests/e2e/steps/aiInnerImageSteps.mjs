@@ -199,7 +199,7 @@ export async function runStep96AiInnerImages(pageSend, screenshotsDir) {
 
   // Generating into an Image that already has a picture never overwrites it: the result is a pending new image.
   const beforeAgain = await mmInner();
-  await clickTestId(pageSend, 'mindmap-ctx-generate-image');
+  await evalExpr(pageSend, `(${el('mindmap-ctx-generate-image')}.click(), true)`);
   await waitForExpr(pageSend, `Boolean(${el('generate-image-dialog')})`, 'the generate dialog to open on a pictured Image');
   await evalExpr(pageSend, `(${el('generate-image-prompt')}.focus(), ${el('generate-image-prompt')}.select(), true)`);
   await pageSend('Input.insertText', { text: PROMPT });
