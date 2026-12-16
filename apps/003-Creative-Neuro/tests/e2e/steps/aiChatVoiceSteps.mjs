@@ -1,5 +1,5 @@
 /**
- * E2E Step 77 (#272, spec #249): AI chat voice input. Chrome records from its fake audio device
+ * E2E Step 80 (#272, spec #249): AI chat voice input. Chrome records from its fake audio device
  * (`--use-fake-device-for-media-stream`, permission auto-granted), and a fake transcriber is
  * injected through `window.__CREATIVE_NEURO_AI__` (the E2E build has no `/api/ai`; real Gemini
  * transcription is not exercised here).
@@ -65,8 +65,8 @@ async function holdToTalk(pageSend, holdMs, { expectRecording = true } = {}) {
   await mouse(pageSend, 'mouseReleased', at);
 }
 
-export async function runStep77AiChatVoice(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 77] Verifying AI chat voice input with a fake transcriber (#272)...');
+export async function runStep80AiChatVoice(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 80] Verifying AI chat voice input with a fake transcriber (#272)...');
   assert(await evalExpr(pageSend, `typeof window.__CREATIVE_NEURO_AI__?.setTranscriber === 'function'`), 'The page exposes setTranscriber');
   await evalExpr(pageSend, `(
     window.__e2eFakeTranscriber = ${fakeTranscriber},
@@ -92,7 +92,7 @@ export async function runStep77AiChatVoice(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(200);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '77_ai_chat_voice.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '80_ai_chat_voice.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   // A failed transcription: notice, nothing sent.

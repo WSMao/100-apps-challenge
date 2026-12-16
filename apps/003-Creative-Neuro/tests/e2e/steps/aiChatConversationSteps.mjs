@@ -1,5 +1,5 @@
 /**
- * E2E Step 76 (#267, spec #249): multi-turn conversation. A fake model (page test hook
+ * E2E Step 78 (#267, spec #249): multi-turn conversation. A fake model (page test hook
  * `window.__CREATIVE_NEURO_AI__`) records what it receives: the second message is sent with the
  * first turn; "New conversation" empties the panel and the next message starts fresh.
  */
@@ -34,8 +34,8 @@ async function sendMessage(pageSend, text, replyNumber) {
   );
 }
 
-export async function runStep76AiChatConversation(pageSend) {
-  console.log('\n[E2E Step 76] Verifying the multi-turn AI conversation and New conversation (#267)...');
+export async function runStep78AiChatConversation(pageSend) {
+  console.log('\n[E2E Step 78] Verifying the multi-turn AI conversation and New conversation (#267)...');
   await evalExpr(pageSend, `(window.__e2eFakeModel = ${fakeModel}, window.__CREATIVE_NEURO_AI__.setModel(window.__e2eFakeModel), true)`);
   if (!(await evalExpr(pageSend, panelOpen))) await pressModKey(pageSend, 'j', 74);
   await waitForExpr(pageSend, panelOpen, 'the AI chat panel to open');

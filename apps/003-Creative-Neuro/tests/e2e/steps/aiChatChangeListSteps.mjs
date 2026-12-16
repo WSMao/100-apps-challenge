@@ -1,5 +1,5 @@
 /**
- * E2E Step 77 (#269, spec #249): under an AI response the panel lists what it changed. A fake
+ * E2E Step 76 (#269, spec #249): under an AI response the panel lists what it changed. A fake
  * model (page test hook `window.__CREATIVE_NEURO_AI__`) creates a rectangle and then tries to
  * change a locked one: the created rectangle is listed and clicking it selects it; the Lock
  * refusal names the locked object and that object is unchanged.
@@ -30,8 +30,8 @@ const fakeModel = (lockedId) => `{
   },
 }`;
 
-export async function runStep77AiChatChangeList(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 77] Verifying the AI chat change list and Lock refusal (#269)...');
+export async function runStep76AiChatChangeList(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 76] Verifying the AI chat change list and Lock refusal (#269)...');
 
   // A locked object the user made.
   const lockedId = await evalExpr(pageSend, `(() => {
@@ -76,7 +76,7 @@ export async function runStep77AiChatChangeList(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(250);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '77_ai_chat_change_list.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '76_ai_chat_change_list.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   // Clean up: remove both objects, close the panel, drop the fake model.

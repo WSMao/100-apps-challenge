@@ -1,5 +1,5 @@
 /**
- * E2E Step 80 (#270, spec #249): "Undo this response". A fake model (page test hook
+ * E2E Step 79 (#270, spec #249): "Undo this response". A fake model (page test hook
  * `window.__CREATIVE_NEURO_AI__`) answers each message with two tool batches. One click on
  * "Undo this response" removes both AI-created objects; after a later user change the button of
  * the next response is disabled with its reason shown.
@@ -48,8 +48,8 @@ async function send(pageSend, text) {
   );
 }
 
-export async function runStep80AiUndoResponse(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 80] Verifying "Undo this response" in the AI chat (#270)...');
+export async function runStep79AiUndoResponse(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 79] Verifying "Undo this response" in the AI chat (#270)...');
   await evalExpr(pageSend, `(window.__e2eFakeModel = ${fakeModel}, window.__CREATIVE_NEURO_AI__.setModel(window.__e2eFakeModel), true)`);
   if (!(await evalExpr(pageSend, panelOpen))) await evalExpr(pageSend, `(${el('header-ai-chat-btn')}.click(), true)`);
   await waitForExpr(pageSend, panelOpen, 'the AI chat panel to open');
@@ -63,7 +63,7 @@ export async function runStep80AiUndoResponse(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(200);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '80_ai_chat_undo_response.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '79_ai_chat_undo_response.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   await evalExpr(pageSend, `(${undoBlocks}.at(-1).querySelector('button').click(), true)`);

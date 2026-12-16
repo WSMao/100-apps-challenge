@@ -1,5 +1,5 @@
 /**
- * E2E Step 76 (#268, spec #249): AI chat status, Stop and error messages, with zero Console errors.
+ * E2E Step 77 (#268, spec #249): AI chat status, Stop and error messages, with zero Console errors.
  * - The real Gemini chat model with the E2E build's missing `/api/ai` → "proxy unreachable" and the
  *   `.env.local` setup steps.
  * - The real Gemini chat model with `fetch` answering as the AI proxy does without a Key → the
@@ -36,8 +36,8 @@ async function sendAndReadNotice(pageSend, text) {
   })()`);
 }
 
-export async function runStep76AiChatStatus(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 76] Verifying AI chat status, Stop and error messages (#268)...');
+export async function runStep77AiChatStatus(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 77] Verifying AI chat status, Stop and error messages (#268)...');
   const canvasBefore = await evalExpr(pageSend, `JSON.stringify(Object.keys(window.__CREATIVE_NEURO_STORE__.getState().nodes).sort())`);
   await evalExpr(pageSend, `(window.__CREATIVE_NEURO_AI__.setModel(null), true)`);
   if (!(await evalExpr(pageSend, panelOpen))) await evalExpr(pageSend, `(${el('header-ai-chat-btn')}.click(), true)`);
@@ -71,7 +71,7 @@ export async function runStep76AiChatStatus(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(200);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '76_ai_chat_no_key_hint.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '77_ai_chat_no_key_hint.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   const canvasAfter = await evalExpr(pageSend, `JSON.stringify(Object.keys(window.__CREATIVE_NEURO_STORE__.getState().nodes).sort())`);
