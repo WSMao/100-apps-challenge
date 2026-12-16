@@ -315,6 +315,7 @@ export const zhTW: Messages = {
     fontSizeOption: (label: string, px: number) => `字級：${label}（${px}px）`,
     decreaseFont: '縮小字級',
     fontSizePx: '字級（px）',
+    bold: '粗體',
     increaseFont: '放大字級',
     shapeRectangle: '矩形',
     shapeRounded: '圓角矩形',

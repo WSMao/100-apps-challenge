@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Bold,
   Square,
   Circle,
   Diamond,
@@ -159,6 +160,8 @@ export interface TextStylePaletteProps {
   fontSize: number;
   textAlign: 'left' | 'center' | 'right';
   verticalAlign: VerticalAlign;
+  /** Current weight; the Bold toggle shows only where the text can be bold (omit elsewhere). */
+  fontWeight?: 'normal' | 'bold';
   isDark: boolean;
   onApplyStyle: (patch: Partial<NodeStyle>) => void;
   onClose: () => void;
@@ -170,6 +173,7 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
   fontSize,
   textAlign,
   verticalAlign,
+  fontWeight,
   isDark,
   onApplyStyle,
   onClose,
@@ -324,6 +328,25 @@ export const TextStylePalette: React.FC<TextStylePaletteProps> = ({
       {/* 6-Way Alignment: Horizontal (Left/Center/Right) x Vertical (Top/Middle/Bottom) */}
       <div className="flex flex-col gap-1 pt-1 border-t border-slate-700/30">
         <div className="flex items-center gap-1">
+          {fontWeight !== undefined && (
+            <button
+              type="button"
+              title={m.nodeBar.bold}
+              aria-label={m.nodeBar.bold}
+              aria-pressed={fontWeight === 'bold'}
+              data-testid="text-bold"
+              onClick={() => onApplyStyle({ fontWeight: fontWeight === 'bold' ? 'normal' : 'bold' })}
+              className={`flex-1 py-1 rounded flex items-center justify-center cursor-pointer transition ${
+                fontWeight === 'bold'
+                  ? 'bg-cyan-500 text-slate-950'
+                  : isDark
+                  ? 'hover:bg-slate-800 text-slate-300'
+                  : 'hover:bg-slate-100 text-slate-700'
+              }`}
+            >
+              <Bold className="w-3.5 h-3.5" />
+            </button>
+          )}
           {TEXT_ALIGN_OPTIONS.map((opt) => {
             const AlignIcon = opt.icon;
             return (
@@ -408,7 +431,8 @@ export const DistributeVerticalIcon: React.FC<{ className?: string }> = ({ class
 
 const OPACITY_PRESETS = [0.25, 0.5, 0.75, 1];
 
-const SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+/** The outlines offered by hand; Canvas Tools offer exactly these too. */
+export const NODE_BAR_SHAPE_ITEMS: { type: ShapeType; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { type: 'rectangle', get label() { return messages().nodeBar.shapeRectangle; }, icon: Square },
   { type: 'rounded', get label() { return messages().nodeBar.shapeRounded; }, icon: RectangleHorizontal },
   { type: 'circle', get label() { return messages().nodeBar.shapeCircle; }, icon: Circle },
@@ -629,6 +653,9 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const currentTextAlign = primaryNode?.data?.textAlign ?? primaryNode?.data?.style?.textAlign ?? 'center';
   const currentVerticalAlign = primaryNode?.data?.verticalAlign ?? primaryNode?.data?.style?.verticalAlign ?? 'middle';
   const currentOpacity = primaryNode?.data?.opacity ?? primaryNode?.data?.style?.opacity ?? 1;
+  // Only Shapes and Text draw a bold label, so the Bold toggle is offered only for them.
+  const canBold = targetNodes.every((n) => n.type === 'shape' || n.type === 'text');
+  const currentFontWeight = primaryNode?.data?.fontWeight ?? primaryNode?.data?.style?.fontWeight ?? 'normal';
 
   // Lock status resolution
   const isAllLocked = targetNodes.every((n) => Boolean(n.locked || n.data?.locked));
@@ -767,7 +794,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
               }`}
             >
-              {SHAPE_ITEMS.map((item) => {
+              {NODE_BAR_SHAPE_ITEMS.map((item) => {
                 const Icon = item.icon;
                 return (
                   <button
@@ -870,6 +897,7 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
                 fontSize={currentFontSize}
                 textAlign={currentTextAlign}
                 verticalAlign={currentVerticalAlign}
+                fontWeight={canBold ? currentFontWeight : undefined}
                 isDark={isDark}
                 onApplyStyle={applyStylePatch}
                 onClose={() => setOpenMenu(null)}

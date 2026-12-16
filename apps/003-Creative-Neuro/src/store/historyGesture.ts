@@ -1,15 +1,24 @@
 /**
- * Creative-Neuro Store - continuous-gesture history merging
+ * Creative-Neuro Store - merging many store writes into one Undo step
  * Path: src/store/historyGesture.ts
  *
- * A drag writes the store on every mousemove. `beginHistoryGesture()` pauses Zundo and snapshots the
- * pre-gesture scene; the returned `end()` resumes tracking and pushes that snapshot as ONE Undo entry
- * (only if the scene actually changed), exactly like the Page drag / resize coordinators.
+ * A drag writes the store on every mousemove; an AI batch (src/canvasTools) runs many actions.
+ * `beginHistoryStep()` pauses Zundo and snapshots the scene; `commit()` resumes tracking and pushes
+ * that snapshot as ONE Undo entry, exactly like the Page drag / resize coordinators. It pushes nothing
+ * when no undo-tracked key (project, boards, pages, nodes, edges, activePageId) changed, judged by the
+ * same equality Zundo uses (`isHistoryStateEqual`), so a Page-settings-only batch is still a step.
+ * `rollback()` instead puts the snapshot back without any Undo entry.
  */
-import { useProjectStore } from './projectStore.ts';
+import { useProjectStore, type BoundProjectStore } from './projectStore.ts';
+import { isHistoryStateEqual } from './slices/historyConfig.ts';
 
-export function beginHistoryGesture(): () => void {
-  const startState = useProjectStore.getState();
+export interface HistoryStep {
+  commit: () => void;
+  rollback: () => void;
+}
+
+export function beginHistoryStep(store: BoundProjectStore = useProjectStore): HistoryStep {
+  const startState = store.getState();
   const startSnapshot = {
     project: startState.project,
     boards: startState.boards,
@@ -18,21 +27,40 @@ export function beginHistoryGesture(): () => void {
     edges: startState.edges,
     activePageId: startState.activePageId,
   };
-  const temporal = useProjectStore.temporal.getState();
+  const temporal = store.temporal.getState();
   const wasTracking = temporal.isTracking;
   if (wasTracking) temporal.pause();
 
   let ended = false;
-  return () => {
-    if (ended) return;
+  const finish = (): boolean => {
+    if (ended) return false;
     ended = true;
-    if (wasTracking) useProjectStore.temporal.getState().resume();
-    const now = useProjectStore.getState();
-    if (now.nodes === startSnapshot.nodes && now.edges === startSnapshot.edges) return;
-    useProjectStore.temporal.setState((t) => {
-      const pastStates = [...t.pastStates, startSnapshot as any];
-      if (pastStates.length > 100) pastStates.shift();
-      return { pastStates, futureStates: [] };
-    });
+    return true;
   };
+  const resume = () => {
+    if (wasTracking) store.temporal.getState().resume();
+  };
+
+  return {
+    commit: () => {
+      if (!finish()) return;
+      resume();
+      const now = store.getState();
+      if (isHistoryStateEqual(startSnapshot, now)) return;
+      store.temporal.setState((t) => {
+        const pastStates = [...t.pastStates, startSnapshot as any];
+        if (pastStates.length > 100) pastStates.shift();
+        return { pastStates, futureStates: [] };
+      });
+    },
+    rollback: () => {
+      if (!finish()) return;
+      store.setState(startSnapshot);
+      resume();
+    },
+  };
+}
+
+export function beginHistoryGesture(): () => void {
+  return beginHistoryStep().commit;
 }

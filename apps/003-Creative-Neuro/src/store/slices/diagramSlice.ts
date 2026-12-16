@@ -48,10 +48,13 @@ import { clampMermaidPanelWidth } from '../../components/diagram/mermaidPanelWid
 import {
   applyFrameDropContainmentToList,
   captureNodesInFrameBounds,
+  moveNodesIntoFrame,
+  moveNodesOutOfFrames,
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
 import { messages } from '../../i18n/index.ts';
+import { isLocked } from '../../utils/lockRule.ts';
 
 function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
   return Array.isArray(diagramIdOrPath) ? diagramIdOrPath : [diagramIdOrPath];
@@ -561,6 +564,23 @@ export const createDiagramSlice = (
         // Capture newly enclosed objects / release the ones that are no longer inside
         captureNodesInFrameBounds(nodesMap, frameId);
         return { ...doc, nodes: doc.nodes.map((n) => nodesMap[n.id]) };
+      });
+    },
+
+    setDiagramInnerNodesFrame: (
+      diagramIdOrPath: string | string[],
+      ids: string[],
+      frameId: string | null
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || ids.length === 0) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const nodesMap: Record<string, NeuroNode> = {};
+        for (const n of doc.nodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
+        const unlocked = ids.filter((id) => nodesMap[id] && !isLocked(nodesMap[id]));
+        if (frameId) moveNodesIntoFrame(nodesMap, unlocked, frameId);
+        else moveNodesOutOfFrames(nodesMap, unlocked);
+        const nextDoc = { ...doc, nodes: doc.nodes.map((n) => nodesMap[n.id]) };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
       });
     },
 

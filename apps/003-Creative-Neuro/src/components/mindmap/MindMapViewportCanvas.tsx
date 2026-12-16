@@ -4784,6 +4784,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                           fontSize={singleNodeResolved.fontSize}
                           textAlign={singleNodeResolved.textAlign}
                           verticalAlign={singleNodeResolved.verticalAlign}
+                          fontWeight={selectedSingleNode.data.fontWeight ?? 'normal'}
                           isDark={isDark}
                           onApplyStyle={(patch) =>
                             updateMindMapInnerNode(mindmapPath, selectedSingleNode.id, {

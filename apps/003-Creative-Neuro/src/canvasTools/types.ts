@@ -1,0 +1,69 @@
+/**
+ * Canvas Tools - public types
+ * Path: src/canvasTools/types.ts
+ */
+import type { BoundProjectStore } from '../store/projectStore.ts';
+import type { ToolObjectSchema } from './schema.ts';
+
+/** The store the tools act on (the app passes `useProjectStore`; nothing else is imported). */
+export type CanvasToolStore = BoundProjectStore;
+
+/** What a model is told about a tool: name, English description, JSON Schema parameters. */
+export interface CanvasToolDefinition {
+  name: string;
+  description: string;
+  parameters: ToolObjectSchema;
+}
+
+/** One tool call as an AI sends it (Gemini `functionCall` / MCP `tools/call` map onto this). */
+export interface CanvasToolCall {
+  name: string;
+  args?: Record<string, unknown>;
+}
+
+/**
+ * One entry per call, in call order. When a call fails the whole batch is undone: calls before it
+ * become `rolledBack` (their changes, and any IDs they returned, no longer exist), the failing call
+ * is `error` with the reason, and calls after it are `skipped`.
+ */
+export type CanvasToolCallResult =
+  | { name: string; status: 'ok'; result: Record<string, unknown> }
+  | { name: string; status: 'error'; error: string }
+  | { name: string; status: 'rolledBack' }
+  | { name: string; status: 'skipped' };
+
+export interface CanvasToolBatchResult {
+  /** True when every call succeeded and the batch is on the canvas as one Undo step. */
+  ok: boolean;
+  results: CanvasToolCallResult[];
+}
+
+/** An image Asset a tool may place (see `loadProjectAssets`). */
+export interface ImageAssetInfo {
+  fileName?: string;
+  /** Natural size of the image in px, when known. */
+  width?: number;
+  height?: number;
+}
+
+/** The current project's image Assets by id. */
+export type ImageAssetLookup = ReadonlyMap<string, ImageAssetInfo>;
+
+export interface CanvasToolContext {
+  store: CanvasToolStore;
+  /** The project's image Assets (`ExecuteOptions.assets`); empty when the caller gave none. */
+  assets: ImageAssetLookup;
+}
+
+/**
+ * A tool: its definition plus how it runs. `run` receives arguments already validated against
+ * `definition.parameters`, changes the store only through store actions, and throws
+ * `CanvasToolError` (or any Error) to reject the call.
+ */
+export interface CanvasTool<Args = any> {
+  definition: CanvasToolDefinition;
+  run: (ctx: CanvasToolContext, args: Args) => Record<string, unknown>;
+}
+
+/** A tool's reason for rejecting a call, reported to the model as is. */
+export class CanvasToolError extends Error {}
