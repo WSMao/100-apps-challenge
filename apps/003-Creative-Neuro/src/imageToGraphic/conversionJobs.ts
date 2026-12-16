@@ -13,17 +13,23 @@
  * #308 adds the failure UI, retry, cancel-on-delete and parallel limits on top of this API.
  */
 import { observableValue, useObservable } from '../utils/observableValue.ts';
-import type { DiagramDocument } from '../types/index.ts';
+import type { DiagramDocument, MindMapDocument } from '../types/index.ts';
 import type { RecognitionTarget } from '../ai/recognition/types.ts';
 
-/** What a finished conversion holds. #307 adds `{ kind: 'mindmap'; document: MindMapDocument }`. */
+/** What a finished conversion holds: a Diagram (#305) or a MindMap (#307). */
 export interface ConvertedDiagram {
   kind: 'diagram';
   document: DiagramDocument;
   /** What could not be converted (developer words). */
   skipped: string[];
 }
-export type ConversionResult = ConvertedDiagram;
+export interface ConvertedMindMap {
+  kind: 'mindmap';
+  document: MindMapDocument;
+  /** What could not be converted as drawn (developer words). */
+  skipped: string[];
+}
+export type ConversionResult = ConvertedDiagram | ConvertedMindMap;
 
 export type ConversionJobState =
   | { status: 'converting'; target: RecognitionTarget }

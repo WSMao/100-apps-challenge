@@ -8,4 +8,5 @@ export * from './diagramPlacement.ts';
 export * from './conversionJobs.ts';
 export * from './convertImage.ts';
 export * from './confirmConversion.ts';
+export * from './mindMapFromRecognition.ts';
 export * from './prepareRecognitionImage.ts';

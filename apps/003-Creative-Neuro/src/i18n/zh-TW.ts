@@ -922,6 +922,9 @@ export const zhTW: Messages = {
     menu: '圖片轉圖形',
     menuTitle: '用 AI 把這張圖片轉成可編輯的圖形',
     diagram: 'Diagram',
+    // #307
+    mindmap: 'MindMap',
+    auto: '自動判斷',
     converting: '轉換中…',
     cancel: '取消',
     converted: '已轉換',

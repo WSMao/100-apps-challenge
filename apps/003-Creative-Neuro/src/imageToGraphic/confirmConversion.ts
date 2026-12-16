@@ -10,7 +10,7 @@ import { executeCanvasToolCalls, type CanvasToolStore } from '../canvasTools/ind
 import { discardConversionJob, type ConversionResult } from './conversionJobs.ts';
 
 export type ConfirmConversionOutcome =
-  | { ok: true; diagramId: string; deletedImageId: string }
+  | { ok: true; /** Id of the new Diagram or MindMap. */ diagramId: string; kind: ConversionResult['kind']; deletedImageId: string }
   | { ok: false; message: string; locked: boolean };
 
 /** Replaces the Image `imageId` by `result` on the current Page. On success the Image's conversion job is cleared. */
@@ -18,7 +18,7 @@ export function confirmImageConversion(store: CanvasToolStore, imageId: string, 
   const batch = executeCanvasToolCalls(
     store,
     [{ name: 'convert_image_to_graphic', args: { id: imageId } }],
-    { preparedConversions: [{ ok: true, kind: result.kind, document: result.document }] }
+    { preparedConversions: [result.kind === 'mindmap' ? { ok: true, kind: 'mindmap', document: result.document } : { ok: true, kind: 'diagram', document: result.document }] }
   );
   const first = batch.results[0];
   if (!batch.ok || first?.status !== 'ok') {
@@ -26,5 +26,5 @@ export function confirmImageConversion(store: CanvasToolStore, imageId: string, 
     return { ok: false, message: failed?.status === 'error' ? failed.error : 'The conversion could not be placed', locked: failed?.status === 'error' && Boolean(failed.locked) };
   }
   discardConversionJob(imageId);
-  return { ok: true, diagramId: String(first.result.id), deletedImageId: imageId };
+  return { ok: true, diagramId: String(first.result.id), kind: result.kind, deletedImageId: imageId };
 }

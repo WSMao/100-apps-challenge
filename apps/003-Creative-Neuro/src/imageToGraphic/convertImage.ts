@@ -7,12 +7,13 @@
  */
 import { db, type CreativeNeuroDB } from '../db/index.ts';
 import { isAbortError } from '../ai/isAbortError.ts';
-import type { ImageRecognizer, RecognitionTarget } from '../ai/recognition/types.ts';
+import { NotADiagramError, type ImageRecognition, type ImageRecognizer, type RecognitionTarget } from '../ai/recognition/types.ts';
 import type { CanvasToolStore } from '../canvasTools/index.ts';
 import { loadImagePayload } from '../aiImages/editImage.ts';
 import { isImageJobRunning } from '../aiImages/imageJobs.ts';
 import { startConversionJob, type ConversionResult } from './conversionJobs.ts';
 import { recognitionToDiagram } from './diagramFromRecognition.ts';
+import { recognitionToMindMap } from './mindMapFromRecognition.ts';
 import { prepareRecognitionImage, type SvgRasterizer } from './prepareRecognitionImage.ts';
 
 /** Whether "convert to graphic" is offered: any Image that has a stored picture (same rule as editing it). */
@@ -46,6 +47,17 @@ export interface RunImageConversionArgs {
   isDark?: boolean;
 }
 
+/**
+ * Turns a recognition into the result the user asked for. A chosen form is honored whatever `kind` the model reported;
+ * `auto` follows the reported `kind` (a Diagram or a MindMap) and refuses `unknown`. Pure.
+ */
+export function convertRecognition(recognition: ImageRecognition, target: RecognitionTarget, options: { isDark?: boolean; idPrefix?: string }): ConversionResult {
+  const kind = target === 'auto' ? recognition.kind : target;
+  if (kind === 'mindmap') return { kind: 'mindmap', ...recognitionToMindMap(recognition, options) };
+  if (kind === 'diagram') return { kind: 'diagram', ...recognitionToDiagram(recognition, options) };
+  throw new NotADiagramError();
+}
+
 /** Starts the conversion of the Image `imageId`; resolves when it is converted, failed or cancelled. */
 export async function runImageConversion(args: RunImageConversionArgs): Promise<ConversionOutcome> {
   const { store, imageId, target, recognizer, database = db } = args;
@@ -61,11 +73,10 @@ export async function runImageConversion(args: RunImageConversionArgs): Promise<
     const picture = await (args.prepareImage ?? ((p) => prepareRecognitionImage(p, { rasterize: args.rasterize })))(loaded);
     const recognition = await recognizer.recognize({ image: picture, target }, { signal: job.signal });
     if (job.signal.aborted) return { status: 'cancelled' };
-    const { document, skipped } = recognitionToDiagram(recognition, {
+    const result = convertRecognition(recognition, target, {
       isDark: args.isDark ?? store.getState().themeMode === 'dark',
       idPrefix: `img${Date.now().toString(36)}`,
     });
-    const result: ConversionResult = { kind: 'diagram', document, skipped };
     job.succeed(result);
     return { status: 'converted', result };
   } catch (error) {
