@@ -98,6 +98,7 @@ import { runStep90AiTransparentImage } from './steps/aiTransparentImageSteps.mjs
 import { runStep93AiRegeneratePendingImage } from './steps/aiRegeneratePendingImageSteps.mjs';
 import { runStep94AiEditImage } from './steps/aiEditImageSteps.mjs';
 import { runStep96AiInnerImages } from './steps/aiInnerImageSteps.mjs';
+import { runStep97AiImageToDiagram } from './steps/aiImageToDiagramSteps.mjs';
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
 import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
@@ -2574,6 +2575,7 @@ async function runE2EScenario() {
     await runStep91AiContextMenuGenerate(pageSend);
     await runStep92AiChatGenerateImage(pageSend, screenshotsDir);
     await runStep95AiChatEditImage(pageSend, screenshotsDir);
+    await runStep97AiImageToDiagram(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

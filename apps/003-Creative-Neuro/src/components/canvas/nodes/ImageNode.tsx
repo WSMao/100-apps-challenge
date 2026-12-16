@@ -30,6 +30,7 @@ import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
 import { useMessages } from '../../../i18n/index.ts';
 import { PendingImageOverlay } from '../../aiImage/PendingImageOverlay.tsx';
+import { ConvertImageOverlay } from '../../imageToGraphic/ConvertImageOverlay.tsx'; // #305
 import { PAGE_SCOPE } from '../../../aiImages/pendingImage.ts';
 
 export function ImageNode({ id, data: rawData, selected, width, height }: NodeProps) {
@@ -347,6 +348,9 @@ export function ImageNode({ id, data: rawData, selected, width, height }: NodePr
         height={H}
         isDark={isDark}
       />
+
+      {/* #305: background conversion to a Diagram (converting / converted / failed) */}
+      <ConvertImageOverlay nodeId={id} isDark={isDark} />
 
       {/* Width-matched Image Caption (top or bottom), shared with Images inside a Diagram */}
       <ImageCaption

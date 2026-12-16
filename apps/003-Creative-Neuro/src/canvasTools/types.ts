@@ -6,6 +6,7 @@ import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ToolObjectSchema } from './schema.ts';
 import type { BatchPlacement } from './placement.ts';
 import type { ImageGenerationRequest } from '../ai/image/types.ts';
+import type { DiagramDocument } from '../types/index.ts';
 
 /** The store the tools act on (the app passes `useProjectStore`; nothing else is imported). */
 export type CanvasToolStore = BoundProjectStore;
@@ -91,6 +92,14 @@ export type PreparedImage =
   | { ok: true; assetId: string; info: ImageAssetInfo }
   | { ok: false; error: string };
 
+/**
+ * A converted Image a caller made before the batch (#305, spec #253), for `convert_image_to_graphic`:
+ * `ExecuteOptions.preparedConversions` holds one per call, in call order. #307 adds `kind: 'mindmap'`.
+ */
+export type PreparedConversion =
+  | { ok: true; kind: 'diagram'; document: DiagramDocument }
+  | { ok: false; error: string };
+
 export interface CanvasToolContext {
   store: CanvasToolStore;
   /** The project's image Assets (`ExecuteOptions.assets`); empty when the caller gave none. */
@@ -101,6 +110,8 @@ export interface CanvasToolContext {
   preparedImages: PreparedImage[];
   /** Edited pictures made before the batch for `edit_image` calls, in call order (#290). */
   preparedEdits: PreparedImage[];
+  /** Converted Images made before the batch for `convert_image_to_graphic` calls, in call order (#305). */
+  preparedConversions: PreparedConversion[];
 }
 
 /**

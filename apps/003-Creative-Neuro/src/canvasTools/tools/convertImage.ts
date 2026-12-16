@@ -1,0 +1,77 @@
+/**
+ * Canvas Tools - convert_image_to_graphic (replace an Image by the Diagram made from it; #305, spec #253)
+ * Path: src/canvasTools/tools/convertImage.ts
+ *
+ * Recognizing is async and batches are synchronous, so the caller converts first (`runImageConversion`,
+ * src/imageToGraphic/) and passes the result as `ExecuteOptions.preparedConversions`; this tool takes the next one,
+ * deletes the Image and puts the result on the Page centered on where the Image was, all inside the batch's one
+ * Undo step. The manual twin is the "Confirm" button of the preview dialog (`convert-preview-confirm`).
+ * #307 adds MindMap results (`kind: 'mindmap'`), #311 the chat preparer.
+ */
+import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
+import { diagramObjectSize, withFittedViewport } from '../../imageToGraphic/graphicSize.ts';
+import type { NeuroNode } from '../../types/index.ts';
+import { placeFromPayload } from '../placement.ts';
+import { requireUnlockedPageObject } from '../pageObjects.ts';
+import { CanvasToolError, type CanvasTool } from '../types.ts';
+import { deleteObjectsTool } from './deleteObjects.ts';
+
+export interface ConvertImageArgs {
+  id: string;
+}
+
+/** The Image's top-left corner on the Page (an Image inside a Frame stores it relative to the Frame). */
+function absolutePosition(nodes: Record<string, NeuroNode>, node: NeuroNode): { x: number; y: number } {
+  let x = node.position.x;
+  let y = node.position.y;
+  for (let parent = node.parentId ? nodes[node.parentId] : undefined, hops = 0; parent && hops < 50; parent = parent.parentId ? nodes[parent.parentId] : undefined, hops++) {
+    x += parent.position.x;
+    y += parent.position.y;
+  }
+  return { x, y };
+}
+
+export const convertImageTool: CanvasTool<ConvertImageArgs> = {
+  definition: {
+    name: 'convert_image_to_graphic',
+    description:
+      'Replace an Image on the current Page by the Diagram recognized from its picture, centered on where the Image was. ' +
+      'The picture is converted before the batch; the Image is deleted (Undo brings it back). ' +
+      'Rejected when the Image or a Frame containing it is locked, or when it was not converted.',
+    parameters: {
+      type: 'object',
+      properties: { id: { type: 'string', description: 'Id of the Image to replace.' } },
+      required: ['id'],
+    },
+  },
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    const image = requireUnlockedPageObject(state, args.id, 'delete');
+    if (image.type !== 'image') throw new CanvasToolError(`"${args.id}" is not an Image`);
+    const prepared = ctx.preparedConversions.shift();
+    if (!prepared) throw new CanvasToolError('images cannot be converted here');
+    if (!prepared.ok) throw new CanvasToolError(prepared.error);
+
+    const size = diagramObjectSize(prepared.document);
+    const document = withFittedViewport(prepared.document, size);
+    const origin = absolutePosition(state.nodes, image);
+    const center = { x: origin.x + (image.width ?? 0) / 2, y: origin.y + (image.height ?? 0) / 2 };
+
+    const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
+    const diagramId = placeFromPayload(
+      ctx,
+      { x: Math.round(center.x - size.width / 2), y: Math.round(center.y - size.height / 2), ...size },
+      {
+        ...payload,
+        data: {
+          ...payload.data,
+          diagram: document,
+          mermaidCode: document.mermaidCode,
+          diagramOrientation: document.diagramOrientation,
+        },
+      }
+    );
+    deleteObjectsTool.run(ctx, { ids: [args.id] });
+    return { id: diagramId, deletedId: args.id };
+  },
+};
