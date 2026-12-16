@@ -14,6 +14,7 @@
  */
 import { CanvasToolLockedError, type LockedObjectInfo } from './types.ts';
 import { isLocked, type LockableNode } from '../utils/lockRule.ts';
+import { objectName } from './objectName.ts';
 
 export { isLocked, type LockableNode };
 
@@ -107,12 +108,12 @@ const askToUnlock = (container?: string) =>
   container ? `Ask the user to unlock the ${container} first.` : 'Ask the user to unlock it first.';
 
 function lockedInfo(node: LockableNode): LockedObjectInfo {
-  const name = node.data?.label?.trim() || node.data?.title?.trim() || undefined;
+  const name = objectName(node);
   return { id: node.id, ...(node.type ? { type: node.type } : {}), ...(name ? { name } : {}) };
 }
 
 function describe(node: LockableNode | undefined, id: string): string {
-  const name = node?.data?.title || node?.data?.label;
+  const name = objectName(node);
   return name ? `"${id}" ("${name}")` : `"${id}"`;
 }
 

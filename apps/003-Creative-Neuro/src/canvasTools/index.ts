@@ -50,6 +50,7 @@ export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
 export { CanvasToolError, CanvasToolLockedError } from './types.ts';
 export { readCanvas } from './read.ts';
+export { objectName } from './objectName.ts';
 export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary, DiagramSummary, DiagramFrameSummary } from './read.ts';
 export { loadProjectAssets } from './assets.ts';
 export type {

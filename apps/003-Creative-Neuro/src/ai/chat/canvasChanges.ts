@@ -7,7 +7,7 @@
  * deletes its Connectors). Changes inside a Diagram or MindMap count as a change of that object.
  * `responseChanges` folds the batches of one response into one net list.
  */
-import type { CanvasToolStore } from '../../canvasTools/index.ts';
+import { objectName, type CanvasToolStore } from '../../canvasTools/index.ts';
 import type { ChatEvent } from './types.ts';
 
 /** An object or Connector a response touched, as it was last seen (deleted ones: before deletion). */
@@ -16,7 +16,7 @@ export interface ChangedObject {
   kind: 'object' | 'connector';
   /** The object's node type (shape, text, frame, diagram, …); unset for a Connector. */
   type?: string;
-  /** Its text, Frame title or Connector label, when it has one. */
+  /** Its name as the canvas shows it (`objectName`: Frame / Diagram title, else text), or the Connector label. */
   name?: string;
 }
 
@@ -85,7 +85,7 @@ export function responseChanges(batches: readonly Batch[]): CanvasChanges {
 const key = (object: ChangedObject) => `${object.kind}:${object.id}`;
 
 function describeNode(node: CanvasState['nodes'][string]): ChangedObject {
-  const name = textOf(node.data?.label) ?? textOf(node.data?.title);
+  const name = objectName(node);
   return withoutUndefined({ id: node.id, kind: 'object', type: node.type, name });
 }
 
