@@ -16,6 +16,7 @@ public final class DelphinAppContainer {
     public let lookupViewModel: LookupPopupViewModel
     public let panelController: FloatingLookupPanelController
     public let lookupCoordinator: LookupPopupCoordinator
+    public let captureCoordinator: WordCaptureCoordinator
     public let customDictionaryViewModel: CustomDictionaryViewModel
     public let flashcardReviewViewModel: FlashcardReviewViewModel
 
@@ -61,6 +62,10 @@ public final class DelphinAppContainer {
             viewModel: lookupViewModel,
             settingsStore: settingsStore,
             panelPresenter: panelController
+        )
+        self.captureCoordinator = CaptureBootstrap.makeDefaultCaptureCoordinator(
+            lookupCoordinator: self.lookupCoordinator,
+            settingsStore: self.settingsStore
         )
     }
 

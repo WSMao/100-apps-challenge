@@ -30,6 +30,13 @@ public struct MenuBarContentView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if !container.captureCoordinator.isAccessibilityGranted {
+                AccessibilityPermissionView(
+                    coordinator: container.captureCoordinator,
+                    style: .banner
+                )
+            }
+
             HStack(spacing: 6) {
                 TextField("輸入英文單字或片語查詢…", text: $quickQuery)
                     .textFieldStyle(.roundedBorder)
@@ -82,6 +89,7 @@ public struct MenuBarContentView: View {
         .frame(width: 280)
         .onAppear {
             container.flashcardReviewViewModel.refresh()
+            container.captureCoordinator.refreshAccessibilityPermission()
         }
     }
 

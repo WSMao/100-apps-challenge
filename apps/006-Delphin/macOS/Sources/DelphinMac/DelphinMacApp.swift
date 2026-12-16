@@ -19,7 +19,13 @@ struct DelphinMacApp: App {
     @NSApplicationDelegateAdaptor(DelphinAppDelegate.self) private var appDelegate
     @Environment(\.openWindow) private var openWindow
 
-    @State private var container = DelphinAppContainer()
+    @State private var container: DelphinAppContainer
+
+    init() {
+        let appContainer = DelphinAppContainer()
+        appContainer.startGlobalCapture()
+        _container = State(initialValue: appContainer)
+    }
 
     var body: some Scene {
         MenuBarExtra("Delphin", systemImage: "character.book.closed.fill") {

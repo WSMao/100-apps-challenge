@@ -3,20 +3,29 @@ import SwiftUI
 /// Main Window Settings tab for App Blacklist, global shortcuts, and Cloud Proxy configuration.
 public struct SettingsView: View {
     @Bindable private var settingsStore: DelphinSettingsStore
+    private let captureCoordinator: WordCaptureCoordinator?
     private let onProxyURLChanged: (URL?) -> Void
 
     @State private var newBundleID: String = ""
 
     public init(
         settingsStore: DelphinSettingsStore,
+        captureCoordinator: WordCaptureCoordinator? = nil,
         onProxyURLChanged: @escaping (URL?) -> Void = { _ in }
     ) {
         self.settingsStore = settingsStore
+        self.captureCoordinator = captureCoordinator
         self.onProxyURLChanged = onProxyURLChanged
     }
 
     public var body: some View {
         Form {
+            if let captureCoordinator {
+                Section("輔助使用權限與全域取詞") {
+                    AccessibilityPermissionView(coordinator: captureCoordinator)
+                }
+            }
+
             Section("快捷鍵設定") {
                 LabeledContent("全域取詞快捷鍵") {
                     TextField("⌥ + Hover / ⌥⌘D", text: $settingsStore.globalLookupShortcut)
