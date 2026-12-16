@@ -6,6 +6,7 @@ import type { NeuroNodeData, ShapeType } from '../../types/index.ts';
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
 import type { CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeNewObject } from '../placement.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 /**
@@ -49,9 +50,6 @@ interface CreateShapeArgs {
   ref?: string;
 }
 
-/** Where a Shape goes when the model gives no position (the store's own default). */
-const DEFAULT_POSITION = { x: 100, y: 100 };
-
 export const createShapeTool: CanvasTool<CreateShapeArgs> = {
   definition: {
     name: 'create_shape',
@@ -67,7 +65,7 @@ export const createShapeTool: CanvasTool<CreateShapeArgs> = {
           description: 'Outline of the Shape. Default: rounded.',
         },
         text: { type: 'string', description: 'Text shown inside the Shape.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates.' },
+        x: { type: 'number', description: 'Left edge in Page coordinates. Leave out x and y to use a free spot the user can see.' },
         y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
         width: { type: 'number', description: 'Width in px. Default: 160 (150 for diamond).' },
         height: { type: 'number', description: 'Height in px. Default: 60 (90 for diamond).' },
@@ -76,19 +74,20 @@ export const createShapeTool: CanvasTool<CreateShapeArgs> = {
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
     // The toolbar's payload: a manually created Shape's values for everything not specified.
     const payload = buildToolCreationPayload(
       'shape',
-      { x: args.x ?? DEFAULT_POSITION.x, y: args.y ?? DEFAULT_POSITION.y },
+      { x: 0, y: 0 },
       { isDark: state.themeMode === 'dark', shapeType: args.shape }
     )!;
     if (args.width !== undefined) payload.width = args.width;
     if (args.height !== undefined) payload.height = args.height;
     const data: Partial<NeuroNodeData> = { ...payload.data, ...styleToNodeData(args.style) };
     if (args.text !== undefined) data.label = args.text;
-    const id = state.addNode({ ...payload, data });
+    const size = { width: payload.width ?? 160, height: payload.height ?? 60 };
+    const id = placeNewObject(ctx, args, size, (position) => state.addNode({ ...payload, position, data }));
     return { id };
   },
 };

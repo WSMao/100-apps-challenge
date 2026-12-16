@@ -42,6 +42,19 @@ export interface CanvasToolBatchResult {
   /** True when every call succeeded and the batch is on the canvas as one Undo step. */
   ok: boolean;
   results: CanvasToolCallResult[];
+  /**
+   * New objects the tools placed beside the visible area because it had no free spot for them
+   * (only on success, and only when a `visibleArea` was given). The UI scrolls them into view.
+   */
+  placedBeside?: string[];
+}
+
+/** The part of the current Page the user sees, in Page coordinates (it follows the pan and zoom). */
+export interface VisibleArea {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
 
 /** An image Asset a tool may place (see `loadProjectAssets`). */
@@ -59,6 +72,10 @@ export interface CanvasToolContext {
   store: CanvasToolStore;
   /** The project's image Assets (`ExecuteOptions.assets`); empty when the caller gave none. */
   assets: ImageAssetLookup;
+  /** What the user sees of the Page (`ExecuteOptions.visibleArea`); new objects without a position go there. */
+  visibleArea?: VisibleArea;
+  /** Filled by `placeNewObject` (../placement.ts): new objects placed beside the visible area. */
+  placedBeside: string[];
 }
 
 /**

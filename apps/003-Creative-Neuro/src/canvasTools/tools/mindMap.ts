@@ -14,6 +14,7 @@ import { defaultLabels } from '../../engine/defaultLabels.ts';
 import type { ToolObjectSchema } from '../schema.ts';
 import { CanvasToolError, type CanvasTool, type CanvasToolStore } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeNewObject } from '../placement.ts';
 import {
   parentTopicId,
   requireMindMap,
@@ -31,9 +32,6 @@ interface CreateMindMapArgs {
   ref?: string;
 }
 
-/** Where a MindMap goes when the model gives no position (same as create_shape). */
-const DEFAULT_POSITION = { x: 100, y: 100 };
-
 export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
   definition: {
     name: 'create_mindmap',
@@ -43,7 +41,7 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
     parameters: {
       type: 'object',
       properties: {
-        x: { type: 'number', description: 'Left edge in Page coordinates.' },
+        x: { type: 'number', description: 'Left edge in Page coordinates. Leave out x and y to use a free spot the user can see.' },
         y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
         text: { type: 'string', description: 'Text of the central topic.' },
         title: { type: 'string', description: 'Title of the MindMap object itself.' },
@@ -51,13 +49,9 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
-    const payload = buildToolCreationPayload(
-      'mindmap',
-      { x: args.x ?? DEFAULT_POSITION.x, y: args.y ?? DEFAULT_POSITION.y },
-      { isDark: state.themeMode === 'dark' }
-    )!;
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    const payload = buildToolCreationPayload('mindmap', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
     const data: Partial<NeuroNodeData> = { ...payload.data };
     // The central topic's text is baked into the new document (and its Mermaid code) the way the
     // engine names it, rather than renamed afterwards.
@@ -69,7 +63,8 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
       data.label = args.title;
     }
     const rootId = data.mindmap!.mainRootId!;
-    const id = state.addNode({ ...payload, data });
+    const size = { width: payload.width ?? 520, height: payload.height ?? 340 };
+    const id = placeNewObject(ctx, args, size, (position) => state.addNode({ ...payload, position, data }));
     return { id, rootId };
   },
 };

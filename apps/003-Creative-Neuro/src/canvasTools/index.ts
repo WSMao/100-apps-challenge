@@ -6,8 +6,9 @@
  * Public interface:
  * - `canvasToolDefinitions`: name, English description and JSON Schema parameters of every tool
  * - `readCanvas(store, scope)`: a compact summary of the current Page (also the `read_canvas` tool)
- * - `executeCanvasToolCalls(store, calls)`: runs a batch in order and reports each call. The whole
+ * - `executeCanvasToolCalls(store, calls, options)`: runs a batch in order and reports each call. The whole
  *   batch is one Undo step; if any call fails the canvas goes back to where the batch started.
+ *   With `visibleArea`, new objects without a position go to a free spot the user can see (#278).
  *
  * To add a tool: write a `CanvasTool` in ./tools/ and list it in `canvasTools`.
  */
@@ -20,6 +21,7 @@ import type {
   CanvasToolDefinition,
   CanvasToolStore,
   ImageAssetLookup,
+  VisibleArea,
 } from './types.ts';
 import { CanvasToolLockedError } from './types.ts';
 import { validateArgs } from './schema.ts';
@@ -102,18 +104,25 @@ export interface ExecuteOptions {
    * the caller loads them first: `await loadProjectAssets(projectId)`). Default: none.
    */
   assets?: ImageAssetLookup;
+  /**
+   * What the user sees of the current Page, in Page coordinates. New objects the model gives no
+   * position go to a free spot inside it (beside it when it is full; see `placedBeside`).
+   * Default: none, and such objects go to a fixed spot (100, 100).
+   */
+  visibleArea?: VisibleArea;
 }
 
 export function executeCanvasToolCalls(
   store: CanvasToolStore,
   calls: readonly CanvasToolCall[],
-  { tools = canvasTools, assets = new Map() }: ExecuteOptions = {}
+  { tools = canvasTools, assets = new Map(), visibleArea }: ExecuteOptions = {}
 ): CanvasToolBatchResult {
   const step = beginHistoryStep(store);
+  const ctx: CanvasToolContext = { store, assets, visibleArea, placedBeside: [] };
   const refs = new BatchRefs();
   const results: CanvasToolCallResult[] = [];
   for (const [index, call] of calls.entries()) {
-    const result = runCall({ store, assets }, tools, refs, call);
+    const result = runCall(ctx, tools, refs, call);
     if (result.status === 'error') {
       step.rollback();
       return {
@@ -128,7 +137,7 @@ export function executeCanvasToolCalls(
     results.push(result);
   }
   step.commit();
-  return { ok: true, results };
+  return { ok: true, results, ...(ctx.placedBeside.length > 0 ? { placedBeside: ctx.placedBeside } : {}) };
 }
 
 function runCall(

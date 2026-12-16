@@ -20,6 +20,7 @@ import {
   type CanvasToolDefinition,
   type CanvasToolStore,
   type ImageAssetLookup,
+  type VisibleArea,
 } from '../../canvasTools/index.ts';
 import { isAbortError } from '../isAbortError.ts';
 import { MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
@@ -51,6 +52,13 @@ export interface RunChatResponseInput {
   tools?: readonly CanvasToolDefinition[];
   /** The project's image Assets for `create_image`, loaded before each batch. Default: none. */
   loadAssets?: (projectId: string) => Promise<ImageAssetLookup>;
+  /**
+   * What the user sees of the current Page, asked before each batch: new objects without a
+   * position go to a free spot there (#278). Default: none (they go to a fixed spot).
+   */
+  getVisibleArea?: () => VisibleArea | undefined;
+  /** Brings objects into view; called with the objects a batch placed beside a full visible area. */
+  revealObjects?: (ids: string[]) => void;
   /** Default `SYSTEM_PROMPT`. */
   system?: string;
 }
@@ -122,7 +130,7 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
     // The batch runs synchronously, so a new top of the Undo history is the batch's own entry.
     const snapshot = snapshotCanvas(store);
     const topBefore = store.temporal.getState().pastStates.at(-1);
-    const result = executeCanvasToolCalls(store, reply.toolCalls, { assets });
+    const result = executeCanvasToolCalls(store, reply.toolCalls, { assets, visibleArea: input.getVisibleArea?.() });
     const topAfter = store.temporal.getState().pastStates.at(-1);
     const historyEntry = result.ok && topAfter && topAfter !== topBefore ? topAfter : undefined;
     emit({
@@ -132,6 +140,7 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       changes: diffCanvas(snapshot, snapshotCanvas(store)),
       ...(historyEntry ? { historyEntry } : {}),
     });
+    if (result.placedBeside) input.revealObjects?.(result.placedBeside);
     added.push({ role: 'tool', results: toolResults(reply.toolCalls, result) });
   }
   return finish({ kind: 'step-limit', limit: maxModelCalls });

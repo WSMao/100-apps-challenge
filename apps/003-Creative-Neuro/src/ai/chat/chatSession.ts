@@ -7,7 +7,7 @@
  * user can refine step by step. Opening another project, or `newConversation`, clears it.
  * The panel reads `state` and calls `send` / `stop` / `newConversation`; `dispose` ends a session.
  */
-import type { CanvasToolStore, ImageAssetLookup } from '../../canvasTools/index.ts';
+import type { CanvasToolStore, ImageAssetLookup, VisibleArea } from '../../canvasTools/index.ts';
 import { observableValue, type ObservableValue } from '../../utils/observableValue.ts';
 import { runChatResponse } from './runChatResponse.ts';
 import {
@@ -75,9 +75,13 @@ export interface ChatSessionOptions {
   /** Asked at each send, so a model injected later (tests) is used. */
   getModel: () => ChatModel;
   loadAssets?: (projectId: string) => Promise<ImageAssetLookup>;
+  /** What the user sees of the current Page, so new objects land there (#278; see `runChatResponse`). */
+  getVisibleArea?: () => VisibleArea | undefined;
+  /** Brings objects placed beside a full visible area into view. */
+  revealObjects?: (ids: string[]) => void;
 }
 
-export function createChatSession({ store, getModel, loadAssets }: ChatSessionOptions): ChatSession {
+export function createChatSession({ store, getModel, loadAssets, getVisibleArea, revealObjects }: ChatSessionOptions): ChatSession {
   const state = observableValue<ChatSessionState>({ messages: [], running: false, status: null });
   let controller: AbortController | null = null;
   let nextId = 1;
@@ -122,6 +126,8 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
         history,
         signal: ownController.signal,
         loadAssets,
+        getVisibleArea,
+        revealObjects,
         onEvent: (event) => {
           if (conversation !== ownConversation) return;
           if (event.type === 'status') update((s) => ({ ...s, status: event.status }));

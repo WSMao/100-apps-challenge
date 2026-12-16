@@ -12,6 +12,7 @@ import { buildToolCreationPayload } from '../../engine/interaction/interactionCr
 import type { NeuroEdgeData, NeuroNode, NeuroNodeData } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeNewObject } from '../placement.ts';
 import {
   diagramIdArgument,
   editDiagram,
@@ -29,9 +30,6 @@ import { withLogicalGroupMates } from '../logicalGroups.ts';
 import { lookProperties, lookToEdgeData, type ConnectorLookArgs } from './connector.ts';
 import { SHAPE_TYPES, type ToolShapeType } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
-
-/** Where a new object goes when the model gives no position (same as `create_shape`). */
-const DEFAULT_POSITION = { x: 100, y: 100 };
 
 interface CreateDiagramArgs {
   title?: string;
@@ -53,7 +51,7 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Title shown on the Diagram.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates.' },
+        x: { type: 'number', description: 'Left edge in Page coordinates. Leave out x and y to use a free spot the user can see.' },
         y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
         width: { type: 'number', description: 'Width in px. Default: 520.' },
         height: { type: 'number', description: 'Height in px. Default: 340.' },
@@ -61,13 +59,9 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
-    const payload = buildToolCreationPayload(
-      'diagram',
-      { x: args.x ?? DEFAULT_POSITION.x, y: args.y ?? DEFAULT_POSITION.y },
-      { isDark: state.themeMode === 'dark' }
-    )!;
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
     if (args.width !== undefined) payload.width = args.width;
     if (args.height !== undefined) payload.height = args.height;
     const data: Partial<NeuroNodeData> = { ...payload.data };
@@ -77,7 +71,8 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       data.title = args.title;
       data.label = args.title;
     }
-    const id = state.addNode({ ...payload, data });
+    const size = { width: payload.width ?? 520, height: payload.height ?? 340 };
+    const id = placeNewObject(ctx, args, size, (position) => state.addNode({ ...payload, position, data }));
     return { id };
   },
 };

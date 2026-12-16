@@ -140,6 +140,7 @@ const DraggableMultiSelectionBars: React.FC<{
 import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
 import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
 import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import { registerPageViewport } from './visiblePageArea.ts';
 import { useMessages } from '../../i18n/index.ts';
 
 // Stable top-level module constants to prevent React Flow StoreUpdater infinite re-renders
@@ -255,6 +256,17 @@ export function CanvasContent() {
     [screenToFlowPosition]
   );
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  // What the user sees of the Page, for the AI chat's placement of new objects (#278)
+  useEffect(
+    () =>
+      registerPageViewport(() => {
+        const el = canvasContainerRef.current;
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return { viewport: getViewport(), width: rect.width, height: rect.height };
+      }),
+    [getViewport]
+  );
   const isMetaPressedRef = useRef(false);
   const isShiftPressedRef = useRef(false);
   const lastSnappedPosRef = useRef<Map<string, Point>>(new Map());
