@@ -79,6 +79,7 @@ import { runStep72Language } from './steps/languageSteps.mjs';
 import { runStep73TypeToEditCaret } from './steps/typeToEditCaretSteps.mjs';
 import { runStep74SelectedShapeWrap } from './steps/selectedShapeWrapSteps.mjs';
 import { runStep75AiChat } from './steps/aiChatSteps.mjs';
+import { runStep76AiChatVoice } from './steps/aiChatVoiceSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -131,6 +132,9 @@ const chrome = spawn(
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1280,800',
+    // Voice input (#272): a fake microphone, permission granted without a prompt.
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
   ],
   {
     stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
@@ -2527,6 +2531,7 @@ async function runE2EScenario() {
     await runStep73TypeToEditCaret(pageSend);
     await runStep74SelectedShapeWrap(pageSend);
     await runStep75AiChat(pageSend, screenshotsDir);
+    await runStep76AiChatVoice(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

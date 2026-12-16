@@ -136,6 +136,9 @@ export default defineConfig({
       'tests/aiChat.test.ts',
       'tests/aiGeminiChatModel.test.ts',
       'tests/aiChatSession.test.ts',
+      'tests/aiVoiceTranscriber.test.ts',
+      'tests/aiVoiceInput.test.ts',
+      'tests/aiVoiceMicrophone.test.ts',
     ],
   },
 });

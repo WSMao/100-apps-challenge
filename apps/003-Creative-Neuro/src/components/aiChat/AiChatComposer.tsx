@@ -1,11 +1,13 @@
 /**
  * AI chat panel - the message input. Enter sends, Shift+Enter inserts a newline (and Enter while
- * an IME is composing confirms the composition instead of sending).
+ * an IME is composing confirms the composition instead of sending). The microphone button (#272)
+ * records while held and sends the transcribed text.
  * Path: src/components/aiChat/AiChatComposer.tsx
  */
 import React, { useEffect, useRef, useState } from 'react';
 import { SendHorizontal } from 'lucide-react';
 import { useMessages } from '../../i18n/index.ts';
+import { AiChatVoiceButton, AiChatVoiceStatus } from './AiChatVoiceInput.tsx';
 
 export interface AiChatComposerProps {
   /** True while a response runs: typing is allowed, sending is not. */
@@ -32,6 +34,7 @@ export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend
 
   return (
     <div className={`shrink-0 border-t p-2 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+      <AiChatVoiceStatus isDark={isDark} />
       <div
         className={`flex items-end gap-2 rounded-lg border px-2 py-1.5 ${
           isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-white'
@@ -54,6 +57,7 @@ export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend
           }`}
           data-testid="ai-chat-input"
         />
+        <AiChatVoiceButton disabled={disabled} isDark={isDark} />
         <button
           type="button"
           onClick={send}

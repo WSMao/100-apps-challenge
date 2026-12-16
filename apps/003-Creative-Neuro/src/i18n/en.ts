@@ -771,6 +771,26 @@ export const en = {
     stopped: 'Stopped.',
     projectChanged: 'Stopped: another project was opened.',
     failed: 'The AI could not answer. Please try again.',
+    // Voice input (#272)
+    voice: {
+      hold: 'Hold to talk',
+      release: 'Release to send',
+      starting: 'Turning on the microphone…',
+      recording: 'Listening… release to send',
+      transcribing: 'Transcribing…',
+      permissionDenied:
+        'Microphone access is blocked. Click the icon at the left of the address bar, set Microphone to Allow, then hold the button again.',
+      noMicrophone: 'No microphone found. Connect one (or pick it in your system sound settings) and try again.',
+      unsupported: 'This browser cannot record audio here. Use a recent Chrome, Edge, Safari or Firefox on localhost or HTTPS.',
+      recordingFailed: 'The microphone could not record (another app may be using it). Please try again.',
+      tooShort: 'Hold the button while you speak, then release it to send.',
+      noSpeech: 'No speech was heard. Nothing was sent.',
+      transcriptionFailed: 'Could not transcribe your speech. Nothing was sent; please try again.',
+      noKey: 'Could not transcribe: no Gemini API Key. Set GEMINI_API_KEY in .env.local and restart the dev server.',
+      invalidKey: 'Could not transcribe: Gemini rejected the API Key. Check GEMINI_API_KEY in .env.local.',
+      quotaExceeded: 'Could not transcribe: the Gemini quota is used up. Please try again later.',
+      proxyUnreachable: 'Could not transcribe: the AI service is not running. Start the app with the dev server (pnpm dev).',
+    },
   },
 };
 
