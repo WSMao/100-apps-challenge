@@ -1441,6 +1441,7 @@ export const DiagramViewportCanvas: React.FC<DiagramViewportCanvasProps> = ({
                     isDark={isDark}
                     isReading={!isEditingMode}
                     projectId={projectId}
+                    imageScope={{ kind: 'diagram', path: diagramPath }}
                     onUpdateImageData={(patch, dims) =>
                       updateDiagramInnerNode(diagramPath, innerNode.id, {
                         ...(dims ? { width: dims.width, height: dims.height } : {}),

@@ -918,6 +918,11 @@ export const en = {
     submit: 'Edit',
     cancel: 'Cancel',
   },
+  // #291 AI images in Diagram / MindMap Images (spec #252)
+  aiImageInner: {
+    generate: 'Generate with AI',
+    generateTitle: 'Generate an image with AI and put it in this Image',
+  },
 };
 
 export type Messages = typeof en;
