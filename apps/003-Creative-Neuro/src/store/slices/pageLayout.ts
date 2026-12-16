@@ -17,6 +17,9 @@ import type { ProjectStore } from './types.ts';
 
 const plain = <T>(v: T): T => (isDraft(v) ? (current(v) as T) : v);
 
+type LayoutState = Pick<ProjectStore, 'pages' | 'nodes' | 'edges'>;
+type Layout = { nodes: NeuroNode[]; edges: NeuroEdge[] };
+
 /** Re-lays out a Page (all of its objects) in place on the draft. Locked objects stay put. */
 export function relayoutPageInDraft(
   state: ProjectStore,
@@ -26,12 +29,14 @@ export function relayoutPageInDraft(
   const page = state.pages[pageId];
   if (!page) return;
   const settings = resolvePageLayoutSettings(page);
-  relayoutInDraft(
+  const result = layoutOf(
     state,
     page.nodeIds,
     page.edgeIds,
     directionOverride ? { ...settings, layoutDirection: directionOverride } : settings
   );
+  if (!result) return;
+  writeLayout(state, result);
   page.updatedAt = Date.now();
 }
 
@@ -39,10 +44,15 @@ export function relayoutPageInDraft(
  * Page Auto Layout of only some of a Page's objects (with everything inside them), as if they were
  * alone on the Page: the Page's settings, except that unconnected ones are always gathered next to
  * the rest. Connectors between them are re-routed; nothing else on the Page changes (#281).
+ * Pure: returns where everything would go (`connectors`: Connectors among them), or null if none.
  */
-export function relayoutPageObjectsInDraft(state: ProjectStore, pageId: string, ids: readonly string[]): void {
+export function pageObjectsLayout(
+  state: LayoutState,
+  pageId: string,
+  ids: readonly string[]
+): (Layout & { connectors: number }) | null {
   const page = state.pages[pageId];
-  if (!page) return;
+  if (!page) return null;
   const roots = new Set(ids.filter((id) => page.nodeIds.includes(id)));
   const inBlock = (id: string): boolean => {
     for (let current: string | undefined = id; current; current = state.nodes[current]?.parentId) {
@@ -55,28 +65,37 @@ export function relayoutPageObjectsInDraft(state: ProjectStore, pageId: string, 
     const edge = state.edges[id];
     return Boolean(edge && inBlock(edge.source) && inBlock(edge.target));
   });
-  relayoutInDraft(state, nodeIds, edgeIds, { ...resolvePageLayoutSettings(page), floatingLayout: 'gather' });
-  page.updatedAt = Date.now();
+  const result = layoutOf(state, nodeIds, edgeIds, { ...resolvePageLayoutSettings(page), floatingLayout: 'gather' });
+  return result && { ...result, connectors: edgeIds.length };
 }
 
-function relayoutInDraft(
-  state: ProjectStore,
+/** `pageObjectsLayout`, applied in place on the draft. */
+export function relayoutPageObjectsInDraft(state: ProjectStore, pageId: string, ids: readonly string[]): void {
+  const result = pageObjectsLayout(state, pageId, ids);
+  if (!result) return;
+  writeLayout(state, result);
+  state.pages[pageId].updatedAt = Date.now();
+}
+
+function layoutOf(
+  state: LayoutState,
   nodeIds: readonly string[],
   edgeIds: readonly string[],
   settings: PageLayoutSettings
-): void {
+): Layout | null {
   const nodes = nodeIds
     .map((id) => state.nodes[id])
     .filter((n): n is NeuroNode => Boolean(n))
     .map(plain);
-  if (nodes.length === 0) return;
+  if (nodes.length === 0) return null;
   const edges = edgeIds
     .map((id) => state.edges[id])
     .filter((e): e is NeuroEdge => Boolean(e))
     .map(plain);
+  return applyPageAutoLayout(nodes, edges, settings);
+}
 
-  const result = applyPageAutoLayout(nodes, edges, settings);
-
+function writeLayout(state: ProjectStore, result: Layout): void {
   for (const laid of result.nodes) {
     const target = state.nodes[laid.id];
     if (!target) continue;

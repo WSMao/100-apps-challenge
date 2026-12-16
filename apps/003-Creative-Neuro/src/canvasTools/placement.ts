@@ -10,9 +10,11 @@
  * the block gets the Page Auto Layout among its own objects (nothing else moves), and the block as
  * a whole goes to a free spot of the visible area, clear of every other object on the Page.
  */
-import type { BoundingBox, Point, Size } from '../types/index.ts';
+import type { BoundingBox, NeuroNode, Point, Size } from '../types/index.ts';
 import type { ProjectState } from '../store/useProjectStore.ts';
 import { findFreeSpot } from '../engine/placement/freeSpot.ts';
+import { checkAABBCollision } from '../engine/placement/collision.ts';
+import { pageObjectsLayout } from '../store/slices/pageLayout.ts';
 import type { CanvasToolContext } from './types.ts';
 
 /** Where a new object goes when the model gives no position and there is no visible area. */
@@ -43,20 +45,34 @@ export function placeNewObject(
  * free spot of the visible area. A block placed beside the area is listed in `ctx.placedBeside`.
  * Runs inside the batch's Undo step. Nothing to do without a visible area, or when the Page has
  * Continuous Auto Layout on (the Page's own layout already placed everything).
+ *
+ * A block with no Connectors that only fits beside the area, although each of its objects already
+ * lies in a free spot inside it, stays as it is: gathering unconnected objects is not worth taking
+ * them out of view.
  */
 export function placeBlock(ctx: CanvasToolContext): void {
   const state = ctx.store.getState();
   const page = state.pages[state.activePageId];
   // Deleted later in the batch, or moved into a Frame (they then go along with it): not in the block.
   const ids = ctx.placedFreely.filter((id) => state.nodes[id] && !state.nodes[id].parentId);
-  if (!ctx.visibleArea || !page || page.continuousLayout === true || ids.length === 0) return;
+  const area = ctx.visibleArea;
+  if (!area || !page || page.continuousLayout === true || ids.length === 0) return;
 
-  if (ids.length > 1) state.autoLayoutPageObjects(ids);
   const inBlock = new Set(ids);
-  const boxes = pageObjectBoxes(ctx.store.getState());
-  const block = enclosing(boxes.filter((b) => inBlock.has(b.id)));
-  const size = { width: block.width, height: block.height };
-  const spot = findFreeSpot(ctx.visibleArea, size, boxes.filter((b) => !inBlock.has(b.id)));
+  const boxes = pageObjectBoxes(state);
+  const others = boxes.filter((b) => !inBlock.has(b.id));
+  const current = boxes.filter((b) => inBlock.has(b.id));
+  if (ids.length > 1) {
+    const preview = pageObjectsLayout(state, state.activePageId, ids);
+    if (preview && preview.connectors === 0) {
+      const laid = enclosing(preview.nodes.filter((n) => inBlock.has(n.id)).map(nodeBox));
+      const fitsInside = findFreeSpot(area, { width: laid.width, height: laid.height }, others).inside;
+      if (!fitsInside && current.every((b) => isInside(b, area)) && allApart([...current, ...others])) return;
+    }
+    state.autoLayoutPageObjects(ids);
+  }
+  const block = enclosing(pageObjectBoxes(ctx.store.getState()).filter((b) => inBlock.has(b.id)));
+  const spot = findFreeSpot(area, { width: block.width, height: block.height }, others);
   // Where the block ends up decides whether the view must follow, not where its objects started.
   ctx.placedBeside = ctx.placedBeside.filter((id) => !inBlock.has(id));
   const dx = Math.round(spot.x - block.x);
@@ -66,6 +82,14 @@ export function placeBlock(ctx: CanvasToolContext): void {
     ctx.store.getState().setNodeBounds(id, { position: { x: position.x + dx, y: position.y + dy } });
   }
   if (!spot.inside) ctx.placedBeside.push(...ids);
+}
+
+function isInside(box: BoundingBox, area: BoundingBox): boolean {
+  return box.x >= area.x && box.y >= area.y && box.x + box.width <= area.x + area.width && box.y + box.height <= area.y + area.height;
+}
+
+function allApart(boxes: BoundingBox[]): boolean {
+  return boxes.every((a, i) => boxes.slice(i + 1).every((b) => !checkAABBCollision(a, b, 0)));
 }
 
 function enclosing(boxes: BoundingBox[]): BoundingBox {
@@ -85,12 +109,15 @@ export function pageObjectBoxes(state: ProjectState): Array<BoundingBox & { id: 
   return ids.flatMap((id) => {
     const node = state.nodes[id];
     if (!node || node.parentId) return [];
-    return [{
-      id,
-      x: node.position.x,
-      y: node.position.y,
-      width: node.width ?? node.measured?.width ?? 160,
-      height: node.height ?? node.measured?.height ?? 60,
-    }];
+    return [{ id, ...nodeBox(node) }];
   });
+}
+
+function nodeBox(node: NeuroNode): BoundingBox {
+  return {
+    x: node.position.x,
+    y: node.position.y,
+    width: node.width ?? node.measured?.width ?? 160,
+    height: node.height ?? node.measured?.height ?? 60,
+  };
 }

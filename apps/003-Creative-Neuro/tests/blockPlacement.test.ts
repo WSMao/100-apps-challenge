@@ -157,6 +157,23 @@ describe('#281 objects one batch creates without a position are placed as one bl
     expect(block.height).toBeLessThan(small.height / 2);
   });
 
+  it('keeps unconnected objects that each fit in a narrow view where they are, rather than moving them out of view', () => {
+    const narrow = { x: 8000, y: 6500, width: 900, height: 600 };
+    const batch = executeCanvasToolCalls(
+      store,
+      [
+        { name: 'create_diagram', args: { title: 'Wide', width: 520, height: 340 } },
+        { name: 'create_shape', args: { text: 'Box' } },
+        { name: 'create_shape', args: { text: 'Another box' } },
+      ],
+      { visibleArea: narrow }
+    );
+    const boxes = createdIds(batch).map(box);
+    for (const b of boxes) expect(inside(b, narrow)).toBe(true);
+    expectApart(boxes);
+    expect(batch.placedBeside).toBeUndefined();
+  });
+
   it('leaves the positions to the Page Auto Layout when the Page has Continuous on', () => {
     store.getState().setPageContinuousLayout(true);
     const ids = createdIds(executeCanvasToolCalls(store, chain, { visibleArea: area }));
