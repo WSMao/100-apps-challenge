@@ -38,9 +38,37 @@ export function getVisiblePageArea(): VisibleArea | undefined {
   };
 }
 
-/** Scrolls the Page so `ids` (the last one when several) come into view, keeping the zoom. */
+/** Screen margin kept around objects scrolled into view, in px. */
+const REVEAL_MARGIN = 60;
+
+/**
+ * The viewport (same zoom) that shows `box` (Page coordinates) with a margin, scrolling as little
+ * as possible; unchanged when it is already in view. Along an axis where the box does not fit at
+ * this zoom, its start (left / top) is shown.
+ */
+export function viewportRevealing(
+  reading: PageViewportReading,
+  box: { x: number; y: number; width: number; height: number },
+  margin = REVEAL_MARGIN
+): { x: number; y: number; zoom: number } {
+  const { viewport } = reading;
+  const axis = (offset: number, start: number, length: number, screen: number): number => {
+    const from = start * viewport.zoom + offset;
+    const to = (start + length) * viewport.zoom + offset;
+    if (to - from > screen - 2 * margin) return from === margin ? offset : offset + margin - from;
+    if (from < margin) return offset + margin - from;
+    if (to > screen - margin) return offset - (to - (screen - margin));
+    return offset;
+  };
+  return {
+    x: axis(viewport.x, box.x, box.width, reading.width),
+    y: axis(viewport.y, box.y, box.height, reading.height),
+    zoom: viewport.zoom,
+  };
+}
+
+/** Scrolls the Page so all of `ids` come into view together (see `viewportRevealing`), keeping the zoom. */
 export function revealPageObjects(ids: readonly string[]): void {
-  const nodeId = ids.at(-1);
-  if (!nodeId || typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent('creative-neuro:ensure-node-visible', { detail: { nodeId } }));
+  if (ids.length === 0 || typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent('creative-neuro:ensure-node-visible', { detail: { nodeIds: [...ids] } }));
 }

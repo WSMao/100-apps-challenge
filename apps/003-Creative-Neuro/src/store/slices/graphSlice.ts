@@ -16,7 +16,14 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { normalizeDirection } from '../../engine/layout/elkEngine.ts';
-import { pageDefaultRouting, relayoutActivePageIfContinuous, relayoutPageInDraft, relayoutPageObjectsInDraft } from './pageLayout.ts';
+import {
+  pageDefaultRouting,
+  pageObjectsLayout,
+  relayoutActivePageIfContinuous,
+  relayoutPageInDraft,
+  writePageObjectsLayoutInDraft,
+  type PageObjectsLayout,
+} from './pageLayout.ts';
 import {
   resolveLastUsedToolPatch,
   resolveNewNodeDefaults,
@@ -965,10 +972,13 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
-  autoLayoutPageObjects: (ids: string[]) => {
-    if (ids.length === 0 || !get().pages[get().activePageId]) return;
+  previewPageObjectsLayout: (ids: readonly string[]): PageObjectsLayout | null =>
+    ids.length === 0 ? null : pageObjectsLayout(get(), get().activePageId, ids),
+
+  applyPageObjectsLayout: (layout: PageObjectsLayout) => {
+    if (!get().pages[get().activePageId]) return;
     set((state) => {
-      relayoutPageObjectsInDraft(state, state.activePageId, ids);
+      writePageObjectsLayoutInDraft(state, state.activePageId, layout);
       state.project.updatedAt = Date.now();
     });
   },

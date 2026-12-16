@@ -52,31 +52,53 @@ export function topicText(state: PageState, target: TopicExpansionTarget): strin
   return node ? objectName(node) ?? '' : undefined;
 }
 
-/**
- * What the model is told about the topic to expand (English, never shown to the user), or null
- * when the topic is gone.
- */
-export function topicExpansionContext(state: PageState, target: TopicExpansionTarget): string | null {
+/** A topic as the model sees it. */
+export interface TopicRef {
+  id: string;
+  text: string;
+}
+
+/** What the app tells the model about the topic to expand. */
+export interface TopicExpansionFacts {
+  mindmapId: string;
+  topic: TopicRef;
+  pathFromCentralTopic: TopicRef[];
+  siblings: TopicRef[];
+  existingChildren: TopicRef[];
+}
+
+/** The facts about the topic to expand (its path from the central topic, siblings, children), or null when it is gone. */
+export function topicExpansionFacts(state: PageState, target: TopicExpansionTarget): TopicExpansionFacts | null {
   const doc = pageMindMap(state, target.mindmapId);
   if (!doc || !doc.nodes.some((n) => n.id === target.nodeId)) return null;
-  const topic = (id: string) => ({ id, text: objectName(doc.nodes.find((n) => n.id === id)) ?? '' });
+  const topic = (id: string): TopicRef => ({ id, text: objectName(doc.nodes.find((n) => n.id === id)) ?? '' });
   const ancestors: string[] = [];
   for (let id = getMindMapParentId(doc, target.nodeId); id && !ancestors.includes(id); id = getMindMapParentId(doc, id)) {
     ancestors.unshift(id);
   }
   const parentId = ancestors.at(-1);
   const siblings = parentId ? getMindMapChildrenIds(doc, parentId).filter((id) => id !== target.nodeId) : [];
-  const context = {
+  return {
     mindmapId: target.mindmapId,
     topic: topic(target.nodeId),
     pathFromCentralTopic: ancestors.map(topic),
     siblings: siblings.map(topic),
     existingChildren: getMindMapChildrenIds(doc, target.nodeId).map(topic),
   };
+}
+
+/** The hidden context sent with the message for `facts` (English, never shown to the user). */
+export function describeTopicExpansion(facts: TopicExpansionFacts): string {
   return (
     'App context for the message above (added by the app, not typed by the user): the MindMap topic to expand. ' +
     'Add the new topics below it with add_mindmap_children (mindmapId, parentId = topic.id), ' +
     'without repeating its existing children.\n' +
-    JSON.stringify(context)
+    JSON.stringify(facts)
   );
+}
+
+/** `describeTopicExpansion` of the topic's current facts, or null when the topic is gone. */
+export function topicExpansionContext(state: PageState, target: TopicExpansionTarget): string | null {
+  const facts = topicExpansionFacts(state, target);
+  return facts && describeTopicExpansion(facts);
 }

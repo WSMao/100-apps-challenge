@@ -12,7 +12,7 @@ import { buildToolCreationPayload } from '../../engine/interaction/interactionCr
 import type { NeuroEdgeData, NeuroNode, NeuroNodeData } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
-import { placeNewObject } from '../placement.ts';
+import { placeFromPayload, positionProperties } from '../placement.ts';
 import {
   diagramIdArgument,
   editDiagram,
@@ -51,8 +51,7 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Title shown on the Diagram.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates. Leave out x and y to use a free spot the user can see.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
+        ...positionProperties,
         width: { type: 'number', description: 'Width in px. Default: 520.' },
         height: { type: 'number', description: 'Height in px. Default: 340.' },
         ref: refArgument,
@@ -62,8 +61,6 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
   run: (ctx, args) => {
     const state = ctx.store.getState();
     const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
-    if (args.width !== undefined) payload.width = args.width;
-    if (args.height !== undefined) payload.height = args.height;
     const data: Partial<NeuroNodeData> = { ...payload.data };
     // Mermaid sync on, so the Mermaid text follows what the AI draws (and later manual edits).
     if (data.diagram) data.diagram = { ...data.diagram, mermaidSyncEnabled: true };
@@ -71,9 +68,7 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       data.title = args.title;
       data.label = args.title;
     }
-    const size = { width: payload.width ?? 520, height: payload.height ?? 340 };
-    const id = placeNewObject(ctx, args, size, (position) => state.addNode({ ...payload, position, data }));
-    return { id };
+    return { id: placeFromPayload(ctx, args, { ...payload, data }) };
   },
 };
 

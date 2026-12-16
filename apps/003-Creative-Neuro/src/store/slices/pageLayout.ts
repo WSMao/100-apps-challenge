@@ -20,6 +20,9 @@ const plain = <T>(v: T): T => (isDraft(v) ? (current(v) as T) : v);
 type LayoutState = Pick<ProjectStore, 'pages' | 'nodes' | 'edges'>;
 type Layout = { nodes: NeuroNode[]; edges: NeuroEdge[] };
 
+/** Where some of a Page's objects go in their own Page Auto Layout; `connectors`: Connectors among them (#281). */
+export type PageObjectsLayout = Layout & { connectors: number };
+
 /** Re-lays out a Page (all of its objects) in place on the draft. Locked objects stay put. */
 export function relayoutPageInDraft(
   state: ProjectStore,
@@ -50,7 +53,7 @@ export function pageObjectsLayout(
   state: LayoutState,
   pageId: string,
   ids: readonly string[]
-): (Layout & { connectors: number }) | null {
+): PageObjectsLayout | null {
   const page = state.pages[pageId];
   if (!page) return null;
   const roots = new Set(ids.filter((id) => page.nodeIds.includes(id)));
@@ -69,11 +72,9 @@ export function pageObjectsLayout(
   return result && { ...result, connectors: edgeIds.length };
 }
 
-/** `pageObjectsLayout`, applied in place on the draft. */
-export function relayoutPageObjectsInDraft(state: ProjectStore, pageId: string, ids: readonly string[]): void {
-  const result = pageObjectsLayout(state, pageId, ids);
-  if (!result) return;
-  writeLayout(state, result);
+/** Writes a layout (`pageObjectsLayout`) of the Page `pageId` in place on the draft. */
+export function writePageObjectsLayoutInDraft(state: ProjectStore, pageId: string, layout: PageObjectsLayout): void {
+  writeLayout(state, layout);
   state.pages[pageId].updatedAt = Date.now();
 }
 

@@ -9,7 +9,8 @@
  * - `executeCanvasToolCalls(store, calls, options)`: runs a batch in order and reports each call. The whole
  *   batch is one Undo step; if any call fails the canvas goes back to where the batch started.
  *   With `visibleArea`, new objects without a position go to a free spot the user can see (#278);
- *   those of one batch are laid out together and placed there as one block (#281).
+ *   those of one batch (with `earlierBlock`, of several batches) are laid out together and placed
+ *   there as one block (#281).
  *
  * To add a tool: write a `CanvasTool` in ./tools/ and list it in `canvasTools`.
  */
@@ -27,7 +28,7 @@ import type {
 import { CanvasToolLockedError } from './types.ts';
 import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
-import { placeBlock } from './placement.ts';
+import { BatchPlacement } from './placement.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
 import { readCanvasTool } from './tools/readCanvas.ts';
@@ -121,6 +122,12 @@ export interface ExecuteOptions {
    * without undoing the batch. Default: none.
    */
   followUp?: (ran: readonly RanCanvasToolCall[]) => readonly CanvasToolCall[];
+  /**
+   * Page objects earlier batches placed without a position that form one block with this batch's
+   * (the chat passes one response's `block`): when this batch places objects that way too, the
+   * whole block is laid out and placed again, inside this batch's Undo step (#281). Default: none.
+   */
+  earlierBlock?: readonly string[];
 }
 
 /** A call that ran in a batch: its arguments (with batch `ref` names resolved to IDs) and result. */
@@ -133,10 +140,11 @@ export interface RanCanvasToolCall {
 export function executeCanvasToolCalls(
   store: CanvasToolStore,
   calls: readonly CanvasToolCall[],
-  { tools = canvasTools, assets = new Map(), visibleArea, followUp }: ExecuteOptions = {}
+  { tools = canvasTools, assets = new Map(), visibleArea, followUp, earlierBlock }: ExecuteOptions = {}
 ): CanvasToolBatchResult {
   const step = beginHistoryStep(store);
-  const ctx: CanvasToolContext = { store, assets, visibleArea, placedBeside: [], placedFreely: [] };
+  const placement = new BatchPlacement(visibleArea, earlierBlock);
+  const ctx: CanvasToolContext = { store, assets, placement };
   const refs = new BatchRefs();
   const results: CanvasToolCallResult[] = [];
   const ran: RanCanvasToolCall[] = [];
@@ -156,9 +164,15 @@ export function executeCanvasToolCalls(
     results.push(result);
   }
   for (const call of followUp?.(ran) ?? []) runCall(ctx, tools, refs, call, []);
-  placeBlock(ctx);
+  placement.placeBlock(store);
   step.commit();
-  return { ok: true, results, ...(ctx.placedBeside.length > 0 ? { placedBeside: ctx.placedBeside } : {}) };
+  const placedBeside = [...placement.placedBeside];
+  return {
+    ok: true,
+    results,
+    ...(placedBeside.length > 0 ? { placedBeside } : {}),
+    ...(placement.block.length > 0 ? { block: [...placement.block] } : {}),
+  };
 }
 
 function runCall(

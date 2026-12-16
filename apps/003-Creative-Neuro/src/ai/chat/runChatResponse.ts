@@ -29,6 +29,7 @@ import { nextPaint } from './nextPaint.ts';
 import { diffCanvas, snapshotCanvas } from './canvasChanges.ts';
 import { createDiagramAutoLayout } from './diagramAutoLayout.ts';
 import { createDiagramStepPlacement } from './diagramStepPlacement.ts';
+import { CreatedDiagrams } from './createdInResponse.ts';
 import type {
   ChatEvent,
   ChatModel,
@@ -81,10 +82,13 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
   const added: ConversationEntry[] = [
     input.userContext ? { role: 'user', text: input.userText, context: input.userContext } : { role: 'user', text: input.userText },
   ];
+  const createdDiagrams = new CreatedDiagrams();
   // Every Diagram this response creates is laid out after each batch that draws in it (#279).
-  const diagramAutoLayout = createDiagramAutoLayout();
+  const diagramAutoLayout = createDiagramAutoLayout(createdDiagrams);
   // A step added to a Diagram that was already there goes next to the step it is linked to (#282).
-  const diagramStepPlacement = createDiagramStepPlacement(store);
+  const diagramStepPlacement = createDiagramStepPlacement(store, createdDiagrams);
+  // What the response draws on the Page without a position is one block, over all of its batches (#281).
+  let block: readonly string[] = [];
   const finish = (end: ChatResponseEnd): ChatResponseResult => ({ end, added });
   const interrupted = (): ChatResponseEnd | null => {
     if (signal?.aborted) return { kind: 'stopped' };
@@ -142,9 +146,14 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
     const topBefore = store.temporal.getState().pastStates.at(-1);
     const result = executeCanvasToolCalls(store, reply.toolCalls, {
       assets,
-      followUp: (ran) => [...diagramAutoLayout(ran), ...diagramStepPlacement(ran)],
+      followUp: (ran) => {
+        createdDiagrams.record(ran);
+        return [...diagramAutoLayout(ran), ...diagramStepPlacement(ran)];
+      },
       visibleArea: input.getVisibleArea?.(),
+      earlierBlock: block,
     });
+    if (result.ok) block = result.block ?? block;
     const topAfter = store.temporal.getState().pastStates.at(-1);
     const historyEntry = result.ok && topAfter && topAfter !== topBefore ? topAfter : undefined;
     emit({

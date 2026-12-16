@@ -8,6 +8,7 @@
  *
  * Candidate spots are the area's middle and edges and the spots just clear of each obstacle
  * (one margin to its right / left / below / above); the free one nearest the area's middle wins.
+ * With one coordinate given (`findFreeSpotAlong`) only the other one is searched.
  */
 import type { BoundingBox, Size } from '../../types/index.ts';
 import { checkAABBCollision } from './collision.ts';
@@ -24,8 +25,26 @@ export interface FreeSpot {
 const MARGIN = 24;
 
 export function findFreeSpot(area: BoundingBox, size: Size, obstacles: readonly BoundingBox[]): FreeSpot {
-  const xs = candidates(area.x, area.width, size.width, obstacles.map((o) => [o.x, o.width]));
-  const ys = candidates(area.y, area.height, size.height, obstacles.map((o) => [o.y, o.height]));
+  // Always found: with no obstacles the middle is free, else the spot right of the rightmost one.
+  return search(area, size, obstacles, {})!;
+}
+
+/**
+ * Like `findFreeSpot`, with one coordinate given (`fixed.x` or `fixed.y`): the free spot along that
+ * line nearest the area's middle, or undefined when nothing along it is free.
+ */
+export function findFreeSpotAlong(
+  area: BoundingBox,
+  size: Size,
+  obstacles: readonly BoundingBox[],
+  fixed: { x?: number; y?: number }
+): FreeSpot | undefined {
+  return search(area, size, obstacles, fixed);
+}
+
+function search(area: BoundingBox, size: Size, obstacles: readonly BoundingBox[], fixed: { x?: number; y?: number }): FreeSpot | undefined {
+  const xs = fixed.x !== undefined ? [fixed.x] : candidates(area.x, area.width, size.width, obstacles.map((o) => [o.x, o.width]));
+  const ys = fixed.y !== undefined ? [fixed.y] : candidates(area.y, area.height, size.height, obstacles.map((o) => [o.y, o.height]));
   const middle = { x: area.x + (area.width - size.width) / 2, y: area.y + (area.height - size.height) / 2 };
   const isInside = (x: number, y: number) =>
     x >= area.x && y >= area.y && x + size.width <= area.x + area.width && y + size.height <= area.y + area.height;
@@ -37,9 +56,8 @@ export function findFreeSpot(area: BoundingBox, size: Size, obstacles: readonly 
     }
   }
   spots.sort((a, b) => Number(b.inside) - Number(a.inside) || a.distance - b.distance);
-  // Always found: with no obstacles the middle is free, else the spot right of the rightmost one.
-  const spot = spots.find(({ x, y }) => !obstacles.some((o) => checkAABBCollision({ x, y, ...size }, o, MARGIN)))!;
-  return { x: spot.x, y: spot.y, inside: spot.inside };
+  const spot = spots.find(({ x, y }) => !obstacles.some((o) => checkAABBCollision({ x, y, ...size }, o, MARGIN)));
+  return spot && { x: spot.x, y: spot.y, inside: spot.inside };
 }
 
 /** Candidate starts along one axis: the area's middle and edges, and next to each obstacle. */
