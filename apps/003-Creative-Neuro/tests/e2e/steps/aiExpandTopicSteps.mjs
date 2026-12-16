@@ -1,5 +1,5 @@
 /**
- * E2E Step 82 (#280, spec #251): MindMap topic right-click "AI expand". A fake model (page test hook
+ * E2E Step 83 (#280, spec #251): MindMap topic right-click "AI expand". A fake model (page test hook
  * `window.__CREATIVE_NEURO_AI__`) first builds a MindMap; a real right-click on a topic opens the
  * menu, "AI expand" opens the panel with the request prefilled (not sent) and the input focused;
  * Enter sends it with the topic's hidden context, and the AI grows the topic's children in one
@@ -67,8 +67,8 @@ async function rightClickTopic(pageSend, nodeId) {
   await waitForExpr(pageSend, `Boolean(${el('mindmap-ctx-ai-expand')})`, 'the topic menu with "AI expand"');
 }
 
-export async function runStep82AiExpandTopic(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 82] Verifying MindMap topic right-click "AI expand" (#280)...');
+export async function runStep83AiExpandTopic(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 83] Verifying MindMap topic right-click "AI expand" (#280)...');
   const startPage = await evalExpr(pageSend, `${STORE}.getState().activePageId`);
   const ownPage = await evalExpr(pageSend, `${STORE}.getState().addPage('AI expand E2E')`);
   await evalExpr(pageSend, `(window.__e2eFakeModel = ${fakeModel}, window.__CREATIVE_NEURO_AI__.setModel(window.__e2eFakeModel), true)`);
@@ -109,7 +109,7 @@ export async function runStep82AiExpandTopic(pageSend, screenshotsDir) {
   console.log('  ✓ "AI expand" opens the panel with the request prefilled and focused, not sent');
   if (screenshotsDir) {
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '82_ai_expand_prefilled.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '83_ai_expand_prefilled.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   // 3. Enter: the request goes with the hidden context; the AI grows Hotel's children in one Undo step.
@@ -129,7 +129,7 @@ export async function runStep82AiExpandTopic(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(200);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '82_ai_expand_done.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '83_ai_expand_done.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   // Leave the app as later steps expect it: the start Page, without this step's Page and panel.
