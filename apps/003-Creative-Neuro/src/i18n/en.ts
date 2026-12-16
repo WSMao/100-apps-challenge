@@ -789,6 +789,9 @@ export const en = {
         'Restart the dev server (pnpm dev).',
       ],
     },
+    // #267 multi-turn conversation
+    newConversation: 'New conversation',
+    newConversationTitle: 'New conversation: the AI forgets this chat',
   },
 };
 

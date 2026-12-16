@@ -106,7 +106,12 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
         assets = undefined; // create_image then reports the Asset as unknown
       }
       const late = interrupted();
-      if (late) return finish(late);
+      if (late) {
+        // The tool calls never ran: keep only the reply's text, so the next turn has no unanswered call.
+        added.pop();
+        if (reply.text) added.push({ role: 'model', text: reply.text, toolCalls: [] });
+        return finish(late);
+      }
     }
     const result = executeCanvasToolCalls(store, reply.toolCalls, { assets });
     emit({ type: 'toolBatch', calls: reply.toolCalls, result });

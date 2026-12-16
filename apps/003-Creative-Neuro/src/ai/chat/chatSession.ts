@@ -2,8 +2,10 @@
  * AI chat - the conversation the panel shows (spec #249)
  * Path: src/ai/chat/chatSession.ts
  *
- * Holds the messages in memory only (never in project data) and runs one response at a time
- * through `runChatResponse`. The panel reads `state` and calls `send` / `stop`.
+ * Holds the conversation in memory only (never in project data, so a reload forgets it) and runs
+ * one response at a time through `runChatResponse`, passing the earlier turns as `history` so the
+ * user can refine step by step. Opening another project, or `newConversation`, clears it.
+ * The panel reads `state` and calls `send` / `stop` / `newConversation`.
  */
 import type { CanvasToolStore, ImageAssetLookup } from '../../canvasTools/index.ts';
 import { observableValue, type ObservableValue } from '../../utils/observableValue.ts';
@@ -13,6 +15,7 @@ import type {
   ChatModel,
   ChatResponseEnd,
   ChatStatus,
+  ConversationEntry,
 } from './types.ts';
 
 export interface UserChatMessage {
@@ -49,6 +52,8 @@ export interface ChatSession {
   send(text: string): Promise<void>;
   /** Stops the running response (no-op when idle). */
   stop(): void;
+  /** Forgets the conversation (messages and what the model has seen) and stops a running response. */
+  newConversation(): void;
 }
 
 export interface ChatSessionOptions {
@@ -62,6 +67,10 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
   const state = observableValue<ChatSessionState>({ messages: [], running: false, status: null });
   let controller: AbortController | null = null;
   let nextId = 1;
+  /** What the model has seen of this conversation (earlier turns), oldest first. */
+  let history: ConversationEntry[] = [];
+  /** Replaced by `newConversation`, so a response of an earlier conversation can tell it is stale. */
+  let conversation = {};
 
   const update = (change: (current: ChatSessionState) => ChatSessionState) => state.set(change(state.get()));
   const updateAnswer = (id: string, change: (answer: AssistantChatMessage) => AssistantChatMessage) =>
@@ -70,7 +79,7 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
       messages: s.messages.map((m) => (m.id === id && m.role === 'assistant' ? change(m) : m)),
     }));
 
-  return {
+  const session: ChatSession = {
     state,
     async send(raw) {
       const text = raw.trim();
@@ -86,16 +95,19 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
         ],
       }));
       nextId += 2;
-      controller = new AbortController();
+      const ownConversation = conversation;
+      const ownController = new AbortController();
+      controller = ownController;
 
       const result = await runChatResponse({
         store,
         model: getModel(),
         userText: text,
-        // Each message starts a fresh conversation for now; multi-turn memory (#267) passes `history`.
-        signal: controller.signal,
+        history,
+        signal: ownController.signal,
         loadAssets,
         onEvent: (event) => {
+          if (conversation !== ownConversation) return;
           if (event.type === 'status') update((s) => ({ ...s, status: event.status }));
           else if (event.type === 'text') {
             updateAnswer(answerId, (a) => ({ ...a, text: a.text ? `${a.text}\n\n${event.text}` : event.text }));
@@ -103,12 +115,28 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
         },
       });
 
+      if (conversation !== ownConversation) return; // cleared meanwhile: forget this turn
       controller = null;
+      history = [...history, ...result.added];
       updateAnswer(answerId, (a) => ({ ...a, end: result.end }));
       update((s) => ({ ...s, running: false, status: null }));
     },
     stop() {
       controller?.abort();
     },
+    newConversation() {
+      controller?.abort();
+      controller = null;
+      conversation = {};
+      history = [];
+      state.set({ messages: [], running: false, status: null });
+    },
   };
+
+  // The conversation belongs to the open project: opening another one starts a new conversation.
+  // (Showing the same project again, e.g. after it was saved in another tab, keeps it.)
+  store.subscribe((current, previous) => {
+    if (current.project.id !== previous.project.id) session.newConversation();
+  });
+  return session;
 }

@@ -786,5 +786,8 @@ export const zhTW: Messages = {
         '重新啟動 dev server（pnpm dev）。',
       ],
     },
+    // #267 multi-turn conversation
+    newConversation: '新對話',
+    newConversationTitle: '新對話：AI 會忘記目前的對話內容',
   },
 };

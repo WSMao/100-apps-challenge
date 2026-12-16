@@ -80,6 +80,7 @@ import { runStep73TypeToEditCaret } from './steps/typeToEditCaretSteps.mjs';
 import { runStep74SelectedShapeWrap } from './steps/selectedShapeWrapSteps.mjs';
 import { runStep75AiChat } from './steps/aiChatSteps.mjs';
 import { runStep76AiChatStatus } from './steps/aiChatStatusSteps.mjs';
+import { runStep76AiChatConversation } from './steps/aiChatConversationSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2529,6 +2530,7 @@ async function runE2EScenario() {
     await runStep74SelectedShapeWrap(pageSend);
     await runStep75AiChat(pageSend, screenshotsDir);
     await runStep76AiChatStatus(pageSend, screenshotsDir);
+    await runStep76AiChatConversation(pageSend);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
