@@ -21,6 +21,7 @@ import type {
   CanvasToolStore,
   ImageAssetLookup,
 } from './types.ts';
+import { CanvasToolLockedError } from './types.ts';
 import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
@@ -47,8 +48,9 @@ import { createLogicalGroupTool, ungroupLogicalGroupTool } from './tools/logical
 
 export type * from './types.ts';
 export type { ToolSchema, ToolObjectSchema } from './schema.ts';
-export { CanvasToolError } from './types.ts';
+export { CanvasToolError, CanvasToolLockedError } from './types.ts';
 export { readCanvas } from './read.ts';
+export { objectName } from './objectName.ts';
 export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary, DiagramSummary, DiagramFrameSummary } from './read.ts';
 export { loadProjectAssets } from './assets.ts';
 export type {
@@ -150,6 +152,8 @@ function runCall(
     refs.record(args, result);
     return { name, status: 'ok', result };
   } catch (error) {
-    return { name, status: 'error', error: error instanceof Error ? error.message : String(error) };
+    const message = error instanceof Error ? error.message : String(error);
+    if (error instanceof CanvasToolLockedError) return { name, status: 'error', error: message, locked: error.locked };
+    return { name, status: 'error', error: message };
   }
 }

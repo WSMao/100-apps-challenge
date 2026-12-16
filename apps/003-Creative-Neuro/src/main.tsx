@@ -5,9 +5,14 @@ import App from './App';
 import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
 import { initBrowserLanguage } from './i18n/index.ts';
+import { installAiTestHook } from './ai/aiServices.ts';
 
 // Interface language: the remembered choice, else the browser's languages (#189).
 initBrowserLanguage();
+
+// Page test hook: E2E steps inject a fake AI model (spec #249). Only in development and in the E2E
+// build (`vite build --mode e2e`); a normal production build leaves it out entirely.
+if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') installAiTestHook(window);
 
 // Zoom only ever affects canvas interiors: Cmd/Ctrl + wheel never page-zooms the app UI (ADR-0006).
 installBrowserZoomGuard(window);

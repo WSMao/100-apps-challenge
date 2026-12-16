@@ -11,7 +11,8 @@
  * 6. Verifies DOM node count progression (spawns 5 children + 5 siblings)
  * 7. Captures real browser view screenshots to tests/e2e/screenshots/
  *
- * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first.
+ * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first (it must
+ * be an E2E build, `pnpm build --mode e2e`, or the AI steps find no page test hook).
  * Env: E2E_HEADFUL=1 launches Chrome with a visible window (omits --headless=new, everything else is
  * identical). Default is headless. Useful for watching the run or probing behaviour that only a real
  * window has; the suite itself is not changed by it.
@@ -78,6 +79,13 @@ import { runStep71CopyImage } from './steps/copyImageSteps.mjs';
 import { runStep72Language } from './steps/languageSteps.mjs';
 import { runStep73TypeToEditCaret } from './steps/typeToEditCaretSteps.mjs';
 import { runStep74SelectedShapeWrap } from './steps/selectedShapeWrapSteps.mjs';
+import { runStep75AiChat } from './steps/aiChatSteps.mjs';
+import { runStep76AiChatChangeList } from './steps/aiChatChangeListSteps.mjs';
+import { runStep77AiChatStatus } from './steps/aiChatStatusSteps.mjs';
+import { runStep78AiChatConversation } from './steps/aiChatConversationSteps.mjs';
+import { runStep79AiUndoResponse } from './steps/aiChatUndoResponseSteps.mjs';
+import { runStep80AiChatVoice } from './steps/aiChatVoiceSteps.mjs';
+import { runStep81AiChatSetupCheck } from './steps/aiChatSetupCheckSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -95,7 +103,8 @@ if (process.env.E2E_SKIP_BUILD === '1' && fs.existsSync(distHtmlPath)) {
   console.log('\n[E2E Step 1] E2E_SKIP_BUILD=1: using existing build bundle at:', distHtmlPath);
 } else {
   console.log('\n[E2E Step 1] Building production bundle for browser test...');
-  execSync('pnpm build', { cwd: appRoot, stdio: 'inherit' });
+  // `--mode e2e` keeps the AI page test hook (window.__CREATIVE_NEURO_AI__) in the bundle (#249).
+  execSync('pnpm build --mode e2e', { cwd: appRoot, stdio: 'inherit' });
 }
 
 // 2. Locate Google Chrome
@@ -130,6 +139,9 @@ const chrome = spawn(
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1280,800',
+    // Voice input (#272): a fake microphone, permission granted without a prompt.
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
   ],
   {
     stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
@@ -2525,6 +2537,13 @@ async function runE2EScenario() {
     await runStep72Language(pageSend, screenshotsDir);
     await runStep73TypeToEditCaret(pageSend);
     await runStep74SelectedShapeWrap(pageSend);
+    await runStep75AiChat(pageSend, screenshotsDir);
+    await runStep76AiChatChangeList(pageSend, screenshotsDir);
+    await runStep77AiChatStatus(pageSend, screenshotsDir);
+    await runStep78AiChatConversation(pageSend);
+    await runStep79AiUndoResponse(pageSend, screenshotsDir);
+    await runStep80AiChatVoice(pageSend, screenshotsDir);
+    await runStep81AiChatSetupCheck(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

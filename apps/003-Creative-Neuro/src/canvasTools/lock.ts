@@ -12,8 +12,9 @@
  *
  *   assertUnlocked('change', { nodes: innerNodesById, id: innerId }, { nodes: state.nodes, id: diagramId });
  */
-import { CanvasToolError } from './types.ts';
+import { CanvasToolLockedError, type LockedObjectInfo } from './types.ts';
 import { isLocked, type LockableNode } from '../utils/lockRule.ts';
+import { objectName } from './objectName.ts';
 
 export { isLocked, type LockableNode };
 
@@ -42,14 +43,17 @@ export function findLockingNode({ nodes, id }: LockScope): LockableNode | null {
  * `"n1" is inside the locked Frame "f1" ("Box")`, or null when nothing in the way is locked.
  * `enclosing` scopes (e.g. the host Diagram on the Page) are checked with their own Frames.
  */
-export function findLockReason(target: LockScope, ...enclosing: LockScope[]): { reason: string; container?: string } | null {
+export function findLockReason(
+  target: LockScope,
+  ...enclosing: LockScope[]
+): { reason: string; container?: string; locked: LockableNode } | null {
   for (const scope of [target, ...enclosing]) {
     const locked = findLockingNode(scope);
     if (!locked) continue;
     const targetName = describe(target.nodes[target.id], target.id);
-    if (scope === target && locked.id === target.id) return { reason: `${targetName} is locked` };
+    if (scope === target && locked.id === target.id) return { reason: `${targetName} is locked`, locked };
     const kind = kindOf(locked);
-    return { reason: `${targetName} is inside the locked ${kind} ${describe(locked, locked.id)}`, container: kind };
+    return { reason: `${targetName} is inside the locked ${kind} ${describe(locked, locked.id)}`, container: kind, locked };
   }
   return null;
 }
@@ -60,7 +64,9 @@ export function findLockReason(target: LockScope, ...enclosing: LockScope[]): { 
  */
 export function assertUnlocked(action: LockAction, target: LockScope, ...enclosing: LockScope[]): void {
   const lock = findLockReason(target, ...enclosing);
-  if (lock) throw new CanvasToolError(`${lock.reason} (cannot ${action} it). ${askToUnlock(lock.container)}`);
+  if (lock) {
+    throw new CanvasToolLockedError(`${lock.reason} (cannot ${action} it). ${askToUnlock(lock.container)}`, lockedInfo(lock.locked));
+  }
 }
 
 /**
@@ -76,8 +82,9 @@ export function assertConnectorUnlocked(
   for (const end of ['source', 'target'] as const) {
     const lock = findLockReason({ nodes, id: connector[end] }, ...enclosing);
     if (lock) {
-      throw new CanvasToolError(
-        `cannot ${action} Connector "${connector.id}": its ${end} ${lock.reason}. ${askToUnlock(lock.container)}`
+      throw new CanvasToolLockedError(
+        `cannot ${action} Connector "${connector.id}": its ${end} ${lock.reason}. ${askToUnlock(lock.container)}`,
+        lockedInfo(lock.locked)
       );
     }
   }
@@ -91,16 +98,22 @@ export function assertFrameAcceptsObject(frame: LockScope, objectId: string): vo
   const locked = findLockingNode(frame);
   if (!locked) return;
   const kind = kindOf(locked);
-  throw new CanvasToolError(
-    `cannot put "${objectId}" into the locked ${kind} ${describe(locked, locked.id)}. ${askToUnlock(kind)}`
+  throw new CanvasToolLockedError(
+    `cannot put "${objectId}" into the locked ${kind} ${describe(locked, locked.id)}. ${askToUnlock(kind)}`,
+    lockedInfo(locked)
   );
 }
 
 const askToUnlock = (container?: string) =>
   container ? `Ask the user to unlock the ${container} first.` : 'Ask the user to unlock it first.';
 
+function lockedInfo(node: LockableNode): LockedObjectInfo {
+  const name = objectName(node);
+  return { id: node.id, ...(node.type ? { type: node.type } : {}), ...(name ? { name } : {}) };
+}
+
 function describe(node: LockableNode | undefined, id: string): string {
-  const name = node?.data?.title || node?.data?.label;
+  const name = objectName(node);
   return name ? `"${id}" ("${name}")` : `"${id}"`;
 }
 
