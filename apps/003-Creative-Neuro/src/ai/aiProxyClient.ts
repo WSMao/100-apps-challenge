@@ -8,6 +8,7 @@ import {
   type AiProxyErrorCode,
   type AiProxyRequest,
 } from './aiProxyContract';
+import { isAbortError } from './isAbortError.ts';
 
 /** A failure reported by (or about) the AI proxy. Show a message chosen by `code`. */
 export class AiProxyError extends Error {
@@ -27,10 +28,6 @@ export interface RequestAiOptions {
   fetch?: typeof fetch;
   /** Aborting rejects with the platform's `AbortError`, not an `AiProxyError`. */
   signal?: AbortSignal;
-}
-
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 function isErrorBody(value: unknown): value is AiProxyErrorBody {
@@ -53,7 +50,7 @@ export async function requestAi(request: AiProxyRequest, options: RequestAiOptio
       signal: options.signal,
     });
   } catch (error) {
-    if (isAbort(error)) throw error;
+    if (isAbortError(error)) throw error;
     throw new AiProxyError('proxy-unreachable', `Could not reach the AI proxy at ${AI_PROXY_ENDPOINT}.`);
   }
 
@@ -61,7 +58,7 @@ export async function requestAi(request: AiProxyRequest, options: RequestAiOptio
   try {
     body = await response.json();
   } catch (error) {
-    if (isAbort(error)) throw error;
+    if (isAbortError(error)) throw error;
     body = undefined;
   }
   if (response.ok && body !== undefined) return body;

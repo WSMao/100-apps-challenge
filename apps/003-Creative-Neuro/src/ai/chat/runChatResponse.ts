@@ -20,6 +20,7 @@ import {
   type CanvasToolStore,
   type ImageAssetLookup,
 } from '../../canvasTools/index.ts';
+import { isAbortError } from '../isAbortError.ts';
 import { MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
 import { SYSTEM_PROMPT } from './systemPrompt.ts';
 import { diffCanvas, snapshotCanvas } from './canvasChanges.ts';
@@ -88,7 +89,7 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
         { signal },
       );
     } catch (error) {
-      if (signal?.aborted || isAbort(error)) return finish({ kind: 'stopped' });
+      if (signal?.aborted || isAbortError(error)) return finish({ kind: 'stopped' });
       return finish({ kind: 'error', error });
     }
     const after = interrupted();
@@ -119,7 +120,7 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
     const topBefore = store.temporal.getState().pastStates.at(-1);
     const result = executeCanvasToolCalls(store, reply.toolCalls, { assets });
     const topAfter = store.temporal.getState().pastStates.at(-1);
-    const historyEntry = result.ok && topAfter && topAfter !== topBefore ? (topAfter as object) : undefined;
+    const historyEntry = result.ok && topAfter && topAfter !== topBefore ? topAfter : undefined;
     emit({
       type: 'toolBatch',
       calls: reply.toolCalls,
@@ -130,10 +131,6 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
     added.push({ role: 'tool', results: toolResults(reply.toolCalls, result) });
   }
   return finish({ kind: 'step-limit', limit: maxModelCalls });
-}
-
-function isAbort(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
 }
 
 /** What the model is told about each call of a batch. */
