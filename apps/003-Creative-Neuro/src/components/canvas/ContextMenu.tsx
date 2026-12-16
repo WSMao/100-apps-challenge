@@ -8,7 +8,9 @@ import {
   FileCode2,
   Upload,
   Link2,
+  ImagePlus,
 } from 'lucide-react';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import type { EdgeRoutingType, ShapeType, ToolMode } from '../../types/index.ts';
 import {
@@ -692,6 +694,22 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             >
               <span>{m.contextMenu.createMindMap}</span>
             </button>
+
+            {/* #286: generate an image with its top-left corner where the menu was opened. */}
+            {!diagramPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  openGenerateImageDialog({ position: { x: flowX, y: flowY } });
+                  onClose();
+                }}
+                data-testid="context-generate-image"
+                className={menuItemClass}
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{m.contextMenu.generateImage}</span>
+              </button>
+            )}
           </>
         )}
       </div>

@@ -437,6 +437,8 @@ export const zhTW: Messages = {
     createFrame: '建立容器外框',
     createDiagram: '建立 Mermaid 圖表',
     createMindMap: '建立心智圖',
+    // #286
+    generateImage: '生成圖片',
   },
   canvas: {
     zoomIn: '放大（⌘+）',
