@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { executeCanvasToolCalls, type CanvasToolCall } from '../src/canvasTools/index.ts';
 import { resolveMindMapByPath } from '../src/engine/mindmap/mindmapDocumentEngine.ts';
-import { describeTopicExpansion, topicExpansionAvailability } from '../src/ai/chat/topicExpansion.ts';
+import { describeTopicExpansion, topicExpansionAvailability, topicExpansionContext } from '../src/ai/chat/topicExpansion.ts';
 import { aiChatDraft, requestTopicExpansion, sendAiChatDraft } from '../src/components/aiChat/aiChatDraft.ts';
 import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import type { ChatModel, ChatModelReply, ChatModelRequest, ChatSession } from '../src/ai/chat/index.ts';
@@ -179,6 +179,47 @@ describe('#280 AI expand: sending the request', () => {
     await sendDraft(session);
 
     expect(requests[0].conversation[0]).toEqual({ role: 'user', text: 'hello' });
+  });
+
+  it('sends no topic context once the prefilled request is replaced by other text', async () => {
+    const map = ideasMap();
+    const { model, requests } = scripted();
+    const session = createTestChatSession({ store, getModel: () => model });
+    requestTopicExpansion({ mindmapId: map.id, nodeId: map.food });
+    aiChatDraft.setText('');
+    aiChatDraft.setText('What is on this page?');
+
+    await sendDraft(session);
+
+    expect(requests[0].conversation[0]).toEqual({ role: 'user', text: 'What is on this page?' });
+  });
+
+  it('keeps only the topics whose request is still in the input', async () => {
+    const map = ideasMap();
+    const { model, requests } = scripted();
+    const session = createTestChatSession({ store, getModel: () => model });
+    requestTopicExpansion({ mindmapId: map.id, nodeId: map.food });
+    requestTopicExpansion({ mindmapId: map.id, nodeId: map.travel });
+    expect(aiChatDraft.state.get().targets).toHaveLength(2);
+
+    // The user deletes the first line (the "Food" request) and keeps the "Travel" one.
+    aiChatDraft.setText(aiChatDraft.state.get().text.split('\n')[1]);
+    expect(aiChatDraft.state.get().targets).toEqual([{ mindmapId: map.id, nodeId: map.travel }]);
+
+    await sendDraft(session);
+
+    const user = requests[0].conversation[0];
+    const context = user.role === 'user' ? user.context : undefined;
+    expect(context).toBe(topicExpansionContext(store.getState(), { mindmapId: map.id, nodeId: map.travel }));
+  });
+
+  it('forgets the topics when the input is emptied', () => {
+    const map = ideasMap();
+    requestTopicExpansion({ mindmapId: map.id, nodeId: map.food });
+
+    aiChatDraft.setText('');
+
+    expect(aiChatDraft.state.get().targets).toEqual([]);
   });
 
   it('grows the new topics under the topic in one Undo step', async () => {
