@@ -36,7 +36,12 @@ export function createGeminiImageService(options: GeminiImageServiceOptions = {}
     generate(request, { signal } = {}) {
       return ask(
         [{ text: imageGenerationPrompt(request.prompt, request.style) }],
-        { aspectRatio: request.aspectRatio, imageSize: GEMINI_IMAGE_SIZE },
+        {
+          aspectRatio: request.aspectRatio,
+          imageSize: GEMINI_IMAGE_SIZE,
+          // #285: only nano-banana-3 on v1beta; the answer is an RGBA PNG.
+          ...(request.transparent ? { background: 'TRANSPARENT' } : {}),
+        },
         signal
       );
     },

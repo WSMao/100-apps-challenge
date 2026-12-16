@@ -876,6 +876,9 @@ export const en = {
     cancel: 'Cancel',
     done: 'Added to the canvas',
     generateAnother: 'Generate another',
+    // #285
+    transparentLabel: 'Transparent background',
+    transparentHint: 'Best for icons and stickers; the image has no backdrop.',
     errors: {
       refused: 'The AI declined to make this image, or returned no image. Try describing it differently.',
       failed: 'The image could not be generated. Please try again.',

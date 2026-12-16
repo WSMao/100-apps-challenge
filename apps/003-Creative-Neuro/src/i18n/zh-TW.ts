@@ -870,6 +870,9 @@ export const zhTW: Messages = {
     cancel: '取消',
     done: '已加入畫布',
     generateAnother: '再生成一張',
+    // #285
+    transparentLabel: '透明背景',
+    transparentHint: '適合圖示與貼紙，圖片不帶底色。',
     errors: {
       refused: 'AI 拒絕生成這張圖，或沒有回傳圖片。請換個方式描述。',
       failed: '圖片生成失敗，請再試一次。',
