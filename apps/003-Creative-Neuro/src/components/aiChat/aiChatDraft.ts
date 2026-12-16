@@ -11,7 +11,7 @@ import { observableValue } from '../../utils/observableValue.ts';
 import { messages } from '../../i18n/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import type { ChatSession } from '../../ai/chat/index.ts';
-import { BRAINSTORM_DEFAULTS } from '../../ai/chat/aiChatConfig.ts';
+import { BRAINSTORM_DEFAULT_IDEAS, BRAINSTORM_DEFAULT_LEVELS } from '../../ai/chat/aiChatConfig.ts';
 import { topicExpansionContext, topicText, type TopicExpansionTarget } from '../../ai/chat/topicExpansion.ts';
 import { aiChatPanelOpen } from './aiChatPanelState.ts';
 
@@ -45,7 +45,7 @@ export const aiChatDraft = {
 export function requestTopicExpansion(target: TopicExpansionTarget): void {
   const topic = topicText(useProjectStore.getState(), target);
   if (topic === undefined) return;
-  const request = messages().aiChat.expandTopicRequest(topic, BRAINSTORM_DEFAULTS.levels, BRAINSTORM_DEFAULTS.maxIdeas);
+  const request = messages().aiChat.expandTopicRequest(topic, BRAINSTORM_DEFAULT_LEVELS, BRAINSTORM_DEFAULT_IDEAS);
   const current = state.get();
   const known = current.targets.some((t) => t.mindmapId === target.mindmapId && t.nodeId === target.nodeId);
   state.set({
