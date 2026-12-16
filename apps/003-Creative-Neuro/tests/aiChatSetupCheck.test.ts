@@ -1,7 +1,7 @@
 /**
  * #249 review (D1) — when the AI chat panel opens it asks the AI proxy whether a Gemini Key is set
  * (no Gemini call) and, if the AI is not set up, says so up front with the `.env.local` steps.
- * Public seam: `aiChatSetupCheck(fetch, messages)` with a fake `fetch` (the network boundary).
+ * Public seam: `aiChatSetupCheck({ fetch }, messages)` with a fake `fetch` (the network boundary).
  */
 import { describe, it, expect, vi } from 'vitest';
 import { aiChatSetupCheck } from '../src/components/aiChat/aiChatSetupCheck.ts';
