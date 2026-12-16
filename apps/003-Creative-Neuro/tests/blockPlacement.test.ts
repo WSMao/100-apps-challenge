@@ -234,6 +234,102 @@ describe('#281 the chat places what one reply draws on the Page as one block', (
     expect(store.temporal.getState().pastStates).toHaveLength(1);
   });
 
+  /** The id of the Page object labelled `label`. */
+  function idOf(label: string): string {
+    const s = store.getState();
+    const id = s.pages[s.activePageId].nodeIds.find((n) => s.nodes[n].data.label === label);
+    if (!id) throw new Error(`no object "${label}"`);
+    return id;
+  }
+
+  it('lays out what several replies of one response draw without a position as one block', async () => {
+    const mine = addShape('mine', 1500, 800, 300, 200);
+    store.temporal.getState().clear();
+    let calls = 0;
+    const model: ChatModel = {
+      generate: async () => {
+        calls++;
+        if (calls === 1) return { toolCalls: chain.slice(0, 2).concat(chain[3]) }; // A → B
+        if (calls === 2) {
+          return {
+            toolCalls: [
+              { name: 'create_shape', args: { text: 'C', ref: 'c' } },
+              { name: 'create_connector', args: { sourceId: idOf('B'), targetId: 'c' } },
+            ],
+          };
+        }
+        return { text: 'done', toolCalls: [] };
+      },
+    };
+    const session = createTestChatSession({ store, getModel: () => model, getVisibleArea: () => area });
+
+    await session.send('draw A to C');
+
+    const [a, b, c] = ['A', 'B', 'C'].map((label) => box(idOf(label)));
+    // One column, top to bottom, as if drawn in one batch.
+    expect(a.y + a.height).toBeLessThanOrEqual(b.y);
+    expect(b.y + b.height).toBeLessThanOrEqual(c.y);
+    expect(new Set([a.x, b.x, c.x]).size).toBe(1);
+    for (const o of [a, b, c]) expect(inside(o)).toBe(true);
+    expectApart([a, b, c, mine]);
+    expect(box('mine')).toEqual(mine);
+    // Still one Undo step per batch: undoing the second takes C away and puts A and B back.
+    const afterFirst = store.temporal.getState().pastStates;
+    expect(afterFirst).toHaveLength(2);
+    store.temporal.getState().undo();
+    const s = store.getState();
+    expect(s.pages[s.activePageId].nodeIds.some((id) => s.nodes[id]?.data.label === 'C')).toBe(false);
+    expect(box(idOf('A')).x).toBe(box(idOf('B')).x);
+  });
+
+  it('leaves the block where it is when a later reply places nothing freely', async () => {
+    let calls = 0;
+    let before: Box[] = [];
+    const model: ChatModel = {
+      generate: async () => {
+        calls++;
+        if (calls === 1) return { toolCalls: chain };
+        if (calls === 2) {
+          before = ['A', 'B', 'C'].map((label) => box(idOf(label)));
+          return { toolCalls: [{ name: 'create_shape', args: { text: 'Pinned', x: -900, y: -900 } }] };
+        }
+        return { text: 'done', toolCalls: [] };
+      },
+    };
+    const session = createTestChatSession({ store, getModel: () => model, getVisibleArea: () => area });
+
+    await session.send('draw, then pin one');
+
+    expect(['A', 'B', 'C'].map((label) => box(idOf(label)))).toEqual(before);
+  });
+
+  it('keeps unconnected objects of several replies that each fit in a narrow view where they are', async () => {
+    const narrow = { x: 8000, y: 6500, width: 900, height: 600 };
+    const revealed: string[][] = [];
+    const session = createTestChatSession({
+      store,
+      getModel: () =>
+        scripted(
+          {
+            toolCalls: [
+              { name: 'create_diagram', args: { title: 'Wide', width: 520, height: 340 } },
+              { name: 'create_shape', args: { text: 'Box' } },
+            ],
+          },
+          { toolCalls: [{ name: 'create_shape', args: { text: 'Another box' } }] }
+        ),
+      getVisibleArea: () => narrow,
+      revealObjects: (ids) => revealed.push(ids),
+    });
+
+    await session.send('draw three things');
+
+    const boxes = ['Wide', 'Box', 'Another box'].map((label) => box(idOf(label)));
+    for (const b of boxes) expect(inside(b, narrow)).toBe(true);
+    expectApart(boxes);
+    expect(revealed).toEqual([]);
+  });
+
   it('scrolls to the block when it goes beside a full view', async () => {
     addShape('wall', area.x, area.y, area.width, area.height);
     const revealed: string[][] = [];

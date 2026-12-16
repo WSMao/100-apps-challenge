@@ -9,7 +9,9 @@
  *
  * The objects one batch placed that way form one block (#281): once the batch's calls have run,
  * the block gets the Page Auto Layout among its own objects (nothing else moves), and the block as
- * a whole goes to a free spot of the visible area, clear of every other object on the Page.
+ * a whole goes to a free spot of the visible area, clear of every other object on the Page. A later
+ * batch can extend the block (`earlierBlock`; the chat does so for all batches of one response):
+ * when it places objects freely too, the whole block is laid out and placed again.
  *
  * `BatchPlacement` keeps one batch's bookkeeping; the create tools go through `placeFromPayload`.
  */
@@ -59,12 +61,25 @@ export class BatchPlacement {
   private readonly freely: string[] = [];
   /** New objects placed beside the visible area. */
   private beside: string[] = [];
+  private blockIds: string[];
 
-  constructor(readonly visibleArea?: VisibleArea) {}
+  /**
+   * `earlierBlock`: Page objects earlier batches placed freely that belong to the same block (the
+   * same chat response); when this batch places objects freely too, the whole block is laid out
+   * and placed again.
+   */
+  constructor(readonly visibleArea?: VisibleArea, private readonly earlierBlock: readonly string[] = []) {
+    this.blockIds = [...earlierBlock];
+  }
 
   /** The new objects placed beside the visible area (the view should follow them). */
   get placedBeside(): readonly string[] {
     return this.beside;
+  }
+
+  /** The block after `placeBlock`: `earlierBlock` and this batch's freely placed objects still on the Page. */
+  get block(): readonly string[] {
+    return this.blockIds;
   }
 
   /**
@@ -87,8 +102,9 @@ export class BatchPlacement {
   }
 
   /**
-   * Lays out the block of objects the batch placed freely (see above) and moves it as a whole to a
-   * free spot of the visible area; a block placed beside the area counts as placed beside. Runs
+   * Lays out the block of objects the batch placed freely (see above), together with `earlierBlock`,
+   * and moves it as a whole to a free spot of the visible area; a block placed beside the area
+   * counts as placed beside. Nothing moves when this batch placed nothing freely. Runs
    * inside the batch's Undo step. Nothing to do without a visible area, or when the Page has
    * Continuous Auto Layout on (the Page's own layout already placed everything).
    *
@@ -99,10 +115,12 @@ export class BatchPlacement {
   placeBlock(store: CanvasToolStore): void {
     const state = store.getState();
     const page = state.pages[state.activePageId];
-    // Deleted later in the batch, or moved into a Frame (they then go along with it): not in the block.
-    const ids = this.freely.filter((id) => state.nodes[id] && !state.nodes[id].parentId);
+    // Deleted, moved into a Frame (they then go along with it) or on another Page: not in the block.
+    const onPage = (id: string) => Boolean(state.nodes[id] && !state.nodes[id].parentId && page?.nodeIds.includes(id));
+    const ids = [...new Set([...this.earlierBlock, ...this.freely])].filter(onPage);
+    this.blockIds = ids;
     const area = this.visibleArea;
-    if (!area || !page || page.continuousLayout === true || ids.length === 0) return;
+    if (!area || !page || page.continuousLayout === true || !this.freely.some(onPage)) return;
 
     const inBlock = new Set(ids);
     const boxes = pageObjectBoxes(state);

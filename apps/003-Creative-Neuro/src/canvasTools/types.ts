@@ -48,6 +48,12 @@ export interface CanvasToolBatchResult {
    * (only on success, and only when a `visibleArea` was given). The UI scrolls them into view.
    */
   placedBeside?: string[];
+  /**
+   * The Page objects placed as one block (#281): those this batch placed without a position, plus
+   * `ExecuteOptions.earlierBlock`. Pass it as `earlierBlock` to a later batch of the same block.
+   * Only on success, and only when a `visibleArea` was given.
+   */
+  block?: string[];
 }
 
 /** The part of the current Page the user sees, in Page coordinates (it follows the pan and zoom). */
