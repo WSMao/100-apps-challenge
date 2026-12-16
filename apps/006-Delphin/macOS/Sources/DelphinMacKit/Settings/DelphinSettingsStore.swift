@@ -1,0 +1,104 @@
+import Foundation
+import Observation
+
+/// Persisted macOS application settings including App Blacklist (for #302 global capture),
+/// shortcut labels, and optional Cloudflare Workers dictionary cache proxy URL.
+@MainActor
+@Observable
+public final class DelphinSettingsStore {
+    public static let defaultAppBlacklist: Set<String> = [
+        "com.apple.Terminal",
+        "com.apple.dt.Xcode",
+        "com.googlecode.iterm2",
+        "com.microsoft.VSCode"
+    ]
+    public static let defaultGlobalLookupShortcut = "⌥ + Hover / ⌥⌘D"
+    public static let defaultOCRShortcut = "⌥⇧O"
+
+    private enum Keys {
+        static let appBlacklist = "delphin.settings.appBlacklist"
+        static let globalLookupShortcut = "delphin.settings.globalLookupShortcut"
+        static let ocrShortcut = "delphin.settings.ocrShortcut"
+        static let cloudProxyURLString = "delphin.settings.cloudProxyURLString"
+    }
+
+    private let userDefaults: UserDefaults
+
+    public var appBlacklist: Set<String> {
+        didSet { persistBlacklist() }
+    }
+
+    public var globalLookupShortcut: String {
+        didSet { userDefaults.set(globalLookupShortcut, forKey: Keys.globalLookupShortcut) }
+    }
+
+    public var ocrShortcut: String {
+        didSet { userDefaults.set(ocrShortcut, forKey: Keys.ocrShortcut) }
+    }
+
+    public var cloudProxyURLString: String {
+        didSet { userDefaults.set(cloudProxyURLString, forKey: Keys.cloudProxyURLString) }
+    }
+
+    public var sortedAppBlacklist: [String] {
+        appBlacklist.sorted()
+    }
+
+    public var cloudProxyURL: URL? {
+        let trimmed = cloudProxyURLString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http",
+              url.host != nil else {
+            return nil
+        }
+        return url
+    }
+
+    public init(userDefaults: UserDefaults = .standard) {
+        self.userDefaults = userDefaults
+
+        if let storedBlacklist = userDefaults.stringArray(forKey: Keys.appBlacklist) {
+            self.appBlacklist = Set(storedBlacklist)
+        } else {
+            self.appBlacklist = Self.defaultAppBlacklist
+            userDefaults.set(Array(Self.defaultAppBlacklist).sorted(), forKey: Keys.appBlacklist)
+        }
+
+        self.globalLookupShortcut = userDefaults.string(forKey: Keys.globalLookupShortcut)
+            ?? Self.defaultGlobalLookupShortcut
+        self.ocrShortcut = userDefaults.string(forKey: Keys.ocrShortcut)
+            ?? Self.defaultOCRShortcut
+        self.cloudProxyURLString = userDefaults.string(forKey: Keys.cloudProxyURLString) ?? ""
+    }
+
+    public func isAppBlacklisted(_ bundleIdentifier: String) -> Bool {
+        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return appBlacklist.contains(trimmed)
+    }
+
+    public func addToBlacklist(_ bundleIdentifier: String) {
+        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        appBlacklist.insert(trimmed)
+    }
+
+    public func removeFromBlacklist(_ bundleIdentifier: String) {
+        let trimmed = bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        appBlacklist.remove(trimmed)
+    }
+
+    public func resetToDefaults() {
+        appBlacklist = Self.defaultAppBlacklist
+        globalLookupShortcut = Self.defaultGlobalLookupShortcut
+        ocrShortcut = Self.defaultOCRShortcut
+        cloudProxyURLString = ""
+    }
+
+    private func persistBlacklist() {
+        userDefaults.set(Array(appBlacklist).sorted(), forKey: Keys.appBlacklist)
+    }
+}
