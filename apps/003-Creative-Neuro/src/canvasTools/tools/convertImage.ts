@@ -18,6 +18,8 @@ import { deleteObjectsTool } from './deleteObjects.ts';
 
 export interface ConvertImageArgs {
   id: string;
+  /** What to make (#311): read by the chat's preparer before the batch; the batch only places the converted result. */
+  target?: 'diagram' | 'mindmap' | 'auto';
 }
 
 /** The Image's top-left corner on the Page (an Image inside a Frame stores it relative to the Frame). */
@@ -40,7 +42,14 @@ export const convertImageTool: CanvasTool<ConvertImageArgs> = {
       'Rejected when the Image or a Frame containing it is locked, or when it was not converted.',
     parameters: {
       type: 'object',
-      properties: { id: { type: 'string', description: 'Id of the Image to replace.' } },
+      properties: {
+        id: { type: 'string', description: 'Id of the Image to replace.' },
+        target: {
+          type: 'string',
+          enum: ['diagram', 'mindmap', 'auto'],
+          description: 'What to make: a Diagram (flowchart), a MindMap, or auto (default) to follow what the picture shows.',
+        },
+      },
       required: ['id'],
     },
   },

@@ -173,6 +173,7 @@ export default defineConfig({
       'tests/imageConversionJob.test.ts',
       'tests/imageToMindMapConvert.test.ts',
       'tests/imageToGraphicFormats.test.ts',
+      'tests/aiChatConvertImage.test.ts',
     ],
   },
 });
