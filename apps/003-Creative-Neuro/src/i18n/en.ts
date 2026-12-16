@@ -771,6 +771,9 @@ export const en = {
     stopped: 'Stopped.',
     projectChanged: 'Stopped: another project was opened.',
     failed: 'The AI could not answer. Please try again.',
+    // #267 multi-turn conversation
+    newConversation: 'New conversation',
+    newConversationTitle: 'New conversation: the AI forgets this chat',
   },
 };
 

@@ -5,7 +5,7 @@
  * Path: src/components/aiChat/AiChatPanel.tsx
  */
 import React from 'react';
-import { Sparkles, X } from 'lucide-react';
+import { MessageSquarePlus, Sparkles, X } from 'lucide-react';
 import { useObservable } from '../../utils/observableValue.ts';
 import { useMessages } from '../../i18n/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
@@ -42,18 +42,33 @@ const OpenPanel: React.FC = () => {
           <Sparkles className="w-4 h-4 text-indigo-400" />
           <span>{m.aiChat.title}</span>
         </div>
-        <button
-          type="button"
-          onClick={() => aiChatPanelOpen.set(false)}
-          title={m.aiChat.close}
-          aria-label={m.aiChat.close}
-          className={`p-1 rounded-md transition cursor-pointer ${
-            isDark ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
-          }`}
-          data-testid="ai-chat-close-btn"
-        >
-          <X className="w-4 h-4" />
-        </button>
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => session.newConversation()}
+            disabled={state.messages.length === 0}
+            title={m.aiChat.newConversationTitle}
+            aria-label={m.aiChat.newConversation}
+            className={`p-1 rounded-md transition cursor-pointer disabled:opacity-40 disabled:cursor-default ${
+              isDark ? 'text-slate-400 enabled:hover:text-white enabled:hover:bg-slate-800' : 'text-slate-500 enabled:hover:text-slate-900 enabled:hover:bg-slate-100'
+            }`}
+            data-testid="ai-chat-new-conversation-btn"
+          >
+            <MessageSquarePlus className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => aiChatPanelOpen.set(false)}
+            title={m.aiChat.close}
+            aria-label={m.aiChat.close}
+            className={`p-1 rounded-md transition cursor-pointer ${
+              isDark ? 'text-slate-400 hover:text-white hover:bg-slate-800' : 'text-slate-500 hover:text-slate-900 hover:bg-slate-100'
+            }`}
+            data-testid="ai-chat-close-btn"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
       </div>
       <AiChatMessageList state={state} isDark={isDark} />
       <AiChatComposer disabled={state.running} onSend={(text) => void session.send(text)} isDark={isDark} />

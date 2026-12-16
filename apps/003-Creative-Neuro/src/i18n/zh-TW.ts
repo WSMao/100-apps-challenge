@@ -768,5 +768,8 @@ export const zhTW: Messages = {
     stopped: '已停止。',
     projectChanged: '已停止：開啟了另一個專案。',
     failed: 'AI 無法回應，請再試一次。',
+    // #267 multi-turn conversation
+    newConversation: '新對話',
+    newConversationTitle: '新對話：AI 會忘記目前的對話內容',
   },
 };
