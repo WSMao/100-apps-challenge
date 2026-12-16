@@ -793,6 +793,24 @@ export const en = {
       connector: 'Connector',
       object: 'Object',
     },
+    // #268: stop and error messages
+    stop: 'Stop the response',
+    errors: {
+      invalidKey: 'Gemini rejected the API Key. Check GEMINI_API_KEY in .env.local, then restart the dev server.',
+      quotaExceeded: 'The Gemini quota or rate limit is used up. Wait a moment and try again.',
+      badRequest: 'Gemini could not process this request. Try rewording your message.',
+      upstreamError: 'Gemini had a problem answering. Please try again in a moment.',
+      upstreamUnreachable: 'The AI proxy could not reach Gemini. Check your internet connection and try again.',
+      badResponse: 'The AI gave no usable answer (it may have been blocked or cut off). Try rewording your message.',
+      noKey: 'The AI proxy has no Gemini API Key, so the AI cannot answer yet.',
+      proxyUnreachable: 'Could not reach the AI proxy (/api/ai). It runs only with the dev server.',
+      setupTitle: 'To set up the AI:',
+      setupSteps: [
+        'Copy .env.example to .env.local in apps/003-Creative-Neuro.',
+        'Set GEMINI_API_KEY=your-key in .env.local (no VITE_ prefix).',
+        'Restart the dev server (pnpm dev).',
+      ],
+    },
   },
 };
 
