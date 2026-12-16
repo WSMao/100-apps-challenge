@@ -64,6 +64,7 @@ import {
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
 import { messages } from '../i18n/index.ts';
+import { withoutTemporaryNodes } from './temporaryNodes.ts';
 // Minimal valid 1x1 transparent PNG, used when no canvas can be rasterized (e.g. headless).
 const FALLBACK_1X1_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
@@ -151,7 +152,7 @@ export function buildUnifiedProjectPayload(
     storeState.nodes &&
     typeof storeState.nodes === 'object' &&
     !Array.isArray(storeState.nodes)
-      ? { ...(storeState.nodes as Record<string, NeuroNode>) }
+      ? { ...withoutTemporaryNodes(storeState.nodes as Record<string, NeuroNode>) }
       : {};
 
   const flatEdges: Record<string, NeuroEdge> =

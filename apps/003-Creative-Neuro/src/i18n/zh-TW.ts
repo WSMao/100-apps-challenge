@@ -938,7 +938,7 @@ export const zhTW: Messages = {
     dialogTitle: '圖片轉圖形',
     original: '原圖',
     result: '轉換結果',
-    resultHint: '僅供預覽',
+    resultHint: '確認前可在此修改',
     confirm: '確認',
     discard: '取消',
     close: '關閉',

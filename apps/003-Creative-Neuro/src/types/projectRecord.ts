@@ -7,6 +7,7 @@
 
 import type { Board, NeuroEdge, NeuroNode, Page, Project, ProjectLocation } from './index.ts';
 import { normalizeProjectLocation } from './index.ts';
+import { isTemporaryNodeId } from '../utils/temporaryNodes.ts';
 
 /** What can be edited about a project besides its content: its name and description (#173, #175). */
 export interface ProjectDetails {
@@ -68,7 +69,12 @@ function normalizeTextNode(node: NeuroNode): NeuroNode {
 function normalizeNodes(nodes: Record<string, NeuroNode>): Record<string, NeuroNode> {
   let changed = false;
   const result: Record<string, NeuroNode> = {};
+  // A leftover temporary preview node (#310) from a closed tab is dropped here, on every load.
   for (const [id, node] of Object.entries(nodes)) {
+    if (isTemporaryNodeId(id)) {
+      changed = true;
+      continue;
+    }
     const next = node && node.type === 'text' ? normalizeTextNode(node) : node;
     changed ||= next !== node;
     result[id] = next;

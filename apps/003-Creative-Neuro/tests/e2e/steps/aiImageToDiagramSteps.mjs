@@ -148,8 +148,9 @@ export async function runStep97AiImageToDiagram(pageSend, screenshotsDir) {
   const beforePreview = await evalExpr(pageSend, state(id));
   await clickTestId(pageSend, `convert-image-preview-${id}`);
   await waitForExpr(pageSend, `Boolean(${el('convert-preview-dialog')}) && Boolean(${el('convert-preview-original')})`, 'the preview dialog');
-  const counts = await evalExpr(pageSend, `(() => { const svg = ${el('convert-preview-diagram')}; return svg && { nodes: Number(svg.dataset.nodeCount), edges: Number(svg.dataset.edgeCount), text: svg.textContent }; })()`);
-  assert(counts?.nodes === 3 && counts.edges === 2 && counts.text.includes('開始') && counts.text.includes('Save 儲存'), 'The right side draws the converted Diagram', counts);
+  await waitForExpr(pageSend, `Boolean(document.querySelector('[data-testid="convert-preview-result"] [data-testid="focus-diagram-modal"]'))`, 'the Diagram editor in the preview (#310)');
+  const counts = await evalExpr(pageSend, `(() => { const n = Object.values(${STORE}.getState().nodes).find((x) => x.id.startsWith('convert-preview-')); const d = n?.data.diagram; return d && { nodes: d.nodes.length, edges: d.edges.length, text: d.nodes.map((x) => x.data.label).join(' ') }; })()`);
+  assert(counts?.nodes === 3 && counts.edges === 2 && counts.text.includes('開始') && counts.text.includes('Save 儲存'), 'The right side edits the converted Diagram', counts);
   assert(await evalExpr(pageSend, `Boolean(${el('convert-preview-confirm')}) && Boolean(${el('convert-preview-cancel')})`), 'Confirm and Cancel are there');
   await shot('97_convert_preview.png');
   await clickTestId(pageSend, 'convert-preview-cancel');

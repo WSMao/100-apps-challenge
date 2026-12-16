@@ -135,8 +135,8 @@ export async function runStep99AiImageToMindMap(pageSend, screenshotsDir) {
   await evalExpr(pageSend, `(window.__e2eRecognizeRelease(), true)`);
   await waitForExpr(pageSend, `Boolean(${el(`convert-image-preview-${id}`)})`, 'Preview after the MindMap conversion');
   await clickTestId(pageSend, `convert-image-preview-${id}`);
-  await waitForExpr(pageSend, `Boolean(${el('convert-preview-mindmap')})`, 'the MindMap preview');
-  const drawn = await evalExpr(pageSend, `(() => { const svg = ${el('convert-preview-mindmap')}; return { nodes: Number(svg.dataset.nodeCount), edges: Number(svg.dataset.edgeCount), text: svg.textContent }; })()`);
+  await waitForExpr(pageSend, `Boolean(document.querySelector('[data-testid="convert-preview-result"] [data-testid="mindmap-focus-modal"]'))`, 'the MindMap editor in the preview (#310)');
+  const drawn = await evalExpr(pageSend, `(() => { const n = Object.values(${STORE}.getState().nodes).find((x) => x.id.startsWith('convert-preview-')); const d = n.data.mindmap; return { nodes: d.nodes.length, edges: d.edges.length, text: d.nodes.slice().sort((a, b) => a.position.y - b.position.y).map((x) => x.data.label).join(' ') }; })()`);
   assert(drawn.nodes === 4 && drawn.edges === 3 && drawn.text.includes('中心主題') && drawn.text.includes('Branch one'), 'The preview draws the MindMap', drawn);
   assert(drawn.text.indexOf('Branch one') < drawn.text.indexOf('分支二'), 'Branches keep their order', drawn);
   await shot('99_mindmap_preview.png');
@@ -153,7 +153,7 @@ export async function runStep99AiImageToMindMap(pageSend, screenshotsDir) {
     await evalExpr(pageSend, `(window.__e2eRecognizeRelease(), true)`);
     await waitForExpr(pageSend, `Boolean(${el(`convert-image-preview-${id}`)})`, 'Preview after the Diagram conversion');
     await clickTestId(pageSend, `convert-image-preview-${id}`);
-    await waitForExpr(pageSend, `Boolean(${el('convert-preview-diagram')})`, 'the Diagram preview');
+    await waitForExpr(pageSend, `Boolean(document.querySelector('[data-testid="convert-preview-result"] [data-testid="focus-diagram-modal"]'))`, 'the Diagram preview');
     await clickTestId(pageSend, 'convert-preview-cancel');
     await waitForExpr(pageSend, `!${el('convert-preview-dialog')}`, 'Cancel');
   }
@@ -165,7 +165,7 @@ export async function runStep99AiImageToMindMap(pageSend, screenshotsDir) {
   await evalExpr(pageSend, `(window.__e2eRecognizeRelease(), true)`);
   await waitForExpr(pageSend, `Boolean(${el(`convert-image-preview-${id}`)})`, 'Preview after Auto detect');
   await clickTestId(pageSend, `convert-image-preview-${id}`);
-  await waitForExpr(pageSend, `Boolean(${el('convert-preview-mindmap')})`, 'the MindMap preview after Auto detect');
+  await waitForExpr(pageSend, `Boolean(document.querySelector('[data-testid="convert-preview-result"] [data-testid="mindmap-focus-modal"]'))`, 'the MindMap preview after Auto detect');
   const targets = await evalExpr(pageSend, 'window.__e2eRecognizer.requests.map((r) => r.target)');
   assert(JSON.stringify(targets) === JSON.stringify(['mindmap', 'diagram', 'auto']), 'The three requests differ', targets);
   const before = await evalExpr(pageSend, state(id));

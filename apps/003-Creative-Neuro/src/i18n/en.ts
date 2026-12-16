@@ -944,7 +944,7 @@ export const en = {
     dialogTitle: 'Image to graphic',
     original: 'Original',
     result: 'Converted result',
-    resultHint: 'Preview only',
+    resultHint: 'Edit it here before confirming',
     confirm: 'Confirm',
     discard: 'Cancel',
     close: 'Close',
