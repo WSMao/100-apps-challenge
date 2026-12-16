@@ -29,7 +29,7 @@ export interface EditImageArgs {
 }
 
 /** The Asset's bytes as the service wants them. */
-async function loadImagePayload(assetId: string, database: CreativeNeuroDB): Promise<{ mimeType: string; base64: string } | null> {
+export async function loadImagePayload(assetId: string, database: CreativeNeuroDB): Promise<{ mimeType: string; base64: string } | null> {
   const asset = await getAsset(assetId, database);
   if (!asset) return null;
   const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/s.exec(await assetToDataUrl(asset));

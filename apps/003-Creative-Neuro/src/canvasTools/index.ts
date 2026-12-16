@@ -23,6 +23,7 @@ import type {
   CanvasToolDefinition,
   CanvasToolStore,
   ImageAssetLookup,
+  PreparedImage,
   VisibleArea,
 } from './types.ts';
 import { CanvasToolLockedError } from './types.ts';
@@ -48,6 +49,8 @@ import { diagramTools } from './tools/diagram.ts';
 import { diagramFrameTools } from './tools/diagramFrame.ts';
 import { createTextTool } from './tools/createText.ts';
 import { createImageTool } from './tools/createImage.ts';
+import { generateImageTool } from './tools/generateImage.ts';
+import { editImageTool } from './tools/editImage.ts';
 import { createFrameTool, moveToFrameTool } from './tools/frame.ts';
 import { createLogicalGroupTool, ungroupLogicalGroupTool } from './tools/logicalGroup.ts';
 
@@ -86,6 +89,8 @@ export const canvasTools: readonly CanvasTool[] = [
   autoLayoutPageTool,
   createTextTool,
   createImageTool,
+  generateImageTool, // #287
+  editImageTool, // #290
   createFrameTool,
   moveToFrameTool,
   createLogicalGroupTool,
@@ -128,6 +133,14 @@ export interface ExecuteOptions {
    * whole block is laid out and placed again, inside this batch's Undo step (#281). Default: none.
    */
   earlierBlock?: readonly string[];
+  /**
+   * The images `generate_image` calls place, made before the batch (generating is async; see
+   * `prepareGeneratedImages` in src/aiImages/): one per call, in call order (#287). Default: none, and
+   * such a call is rejected.
+   */
+  preparedImages?: readonly PreparedImage[];
+  /** The pictures `edit_image` calls attach as pending new images, made before the batch, one per call in call order (#290). */
+  preparedEdits?: readonly PreparedImage[];
 }
 
 /** A call that ran in a batch: its arguments (with batch `ref` names resolved to IDs) and result. */
@@ -140,11 +153,11 @@ export interface RanCanvasToolCall {
 export function executeCanvasToolCalls(
   store: CanvasToolStore,
   calls: readonly CanvasToolCall[],
-  { tools = canvasTools, assets = new Map(), visibleArea, followUp, earlierBlock }: ExecuteOptions = {}
+  { tools = canvasTools, assets = new Map(), visibleArea, followUp, earlierBlock, preparedImages = [], preparedEdits = [] }: ExecuteOptions = {}
 ): CanvasToolBatchResult {
   const step = beginHistoryStep(store);
   const placement = new BatchPlacement(visibleArea, earlierBlock);
-  const ctx: CanvasToolContext = { store, assets, placement };
+  const ctx: CanvasToolContext = { store, assets, placement, preparedImages: [...preparedImages], preparedEdits: [...preparedEdits] };
   const refs = new BatchRefs();
   const results: CanvasToolCallResult[] = [];
   const ran: RanCanvasToolCall[] = [];

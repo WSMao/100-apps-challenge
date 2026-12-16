@@ -162,6 +162,10 @@ export default defineConfig({
       // #289 edit with AI
       'tests/aiImageEdit.test.ts',
       'tests/aiImageInner.test.ts',
+      // #287 chat generates images
+      'tests/aiChatGenerateImage.test.ts',
+      // #290 chat edits images
+      'tests/aiChatEditImage.test.ts',
     ],
   },
 });
