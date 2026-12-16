@@ -126,6 +126,7 @@ export default defineConfig({
       'tests/canvasToolsOrganize.test.ts',
       'tests/canvasToolsMindMapExtras.test.ts',
       'tests/canvasToolsDiagramFrame.test.ts',
+      'tests/canvasToolsManualParity.test.ts',
     ],
   },
 });

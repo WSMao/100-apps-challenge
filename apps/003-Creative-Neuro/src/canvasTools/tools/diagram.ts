@@ -9,7 +9,7 @@
  * (a Diagram made by create_diagram has it on).
  */
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
-import type { NeuroEdgeData, NeuroNode, NeuroNodeData, ShapeType } from '../../types/index.ts';
+import type { NeuroEdgeData, NeuroNode, NeuroNodeData } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
 import {
@@ -27,7 +27,7 @@ import { assertPositiveSize, lockActionFor, storedPosition } from '../updateHelp
 import type { ProjectState } from '../../store/useProjectStore.ts';
 import { withLogicalGroupMates } from '../logicalGroups.ts';
 import { lookProperties, lookToEdgeData, type ConnectorLookArgs } from './connector.ts';
-import { SHAPE_TYPES } from './createShape.ts';
+import { SHAPE_TYPES, type ToolShapeType } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 /** Where a new object goes when the model gives no position (same as `create_shape`). */
@@ -95,7 +95,7 @@ const DEFAULT_INNER_POSITION = { x: 40, y: 40 };
 interface CreateDiagramNodeArgs {
   diagramId: string;
   type?: (typeof INNER_NODE_TYPES)[number];
-  shape?: ShapeType;
+  shape?: ToolShapeType;
   text?: string;
   x?: number;
   y?: number;
@@ -164,7 +164,7 @@ interface UpdateDiagramNodeArgs {
   y?: number;
   width?: number;
   height?: number;
-  shape?: ShapeType;
+  shape?: ToolShapeType;
   style?: StyleArgs;
   locked?: boolean;
 }

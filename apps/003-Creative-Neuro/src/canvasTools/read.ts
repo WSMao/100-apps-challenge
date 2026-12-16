@@ -18,6 +18,7 @@ import type { NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../types/in
 import { resolveAbsoluteNodePos, sortNodesTopologically } from '../utils/frameContainment.ts';
 import { CanvasToolError, type CanvasToolStore } from './types.ts';
 import { styleFromNodeData, type StyleArgs } from './tools/style.ts';
+import { toolShapeName } from './tools/createShape.ts';
 import { requireDiagram, type DiagramOnPage } from './diagramScope.ts';
 import { requireMindMap } from './mindMap.ts';
 import { summarizeMindMap, type MindMapSummary } from './readMindMap.ts';
@@ -124,7 +125,7 @@ export function summarizeObject(
   return withoutUndefined({
     id: node.id,
     type: node.type,
-    shape: node.type === 'shape' ? data.shapeType : undefined,
+    shape: node.type === 'shape' ? toolShapeName(data.shapeType) : undefined,
     text: data.label || data.title || undefined,
     x: round(position.x),
     y: round(position.y),

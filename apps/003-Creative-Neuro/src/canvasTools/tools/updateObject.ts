@@ -2,12 +2,12 @@
  * Canvas Tools - update_object
  * Path: src/canvasTools/tools/updateObject.ts
  */
-import type { NeuroNodeData, ShapeType } from '../../types/index.ts';
+import type { NeuroNodeData } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { requireUnlockedPageObject } from '../pageObjects.ts';
 import { movePageObjects } from '../pageMoves.ts';
 import { assertPositiveSize, lockActionFor, offsetTo } from '../updateHelpers.ts';
-import { SHAPE_TYPES } from './createShape.ts';
+import { SHAPE_TYPES, type ToolShapeType } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 interface UpdateObjectArgs {
@@ -18,7 +18,7 @@ interface UpdateObjectArgs {
   y?: number;
   width?: number;
   height?: number;
-  shape?: ShapeType;
+  shape?: ToolShapeType;
   style?: StyleArgs;
   locked?: boolean;
 }
