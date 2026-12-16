@@ -14,6 +14,7 @@ import { isImageJobRunning } from '../aiImages/imageJobs.ts';
 import { startConversionJob, type ConversionResult } from './conversionJobs.ts';
 import { recognitionToDiagram } from './diagramFromRecognition.ts';
 import { recognitionToMindMap } from './mindMapFromRecognition.ts';
+import { prepareRecognitionImage, type SvgRasterizer } from './prepareRecognitionImage.ts';
 
 /** Whether "convert to graphic" is offered: any Image that has a stored picture (same rule as editing it). */
 export const canConvertImage = (node: { type?: string; data?: { assetId?: unknown } } | undefined): boolean =>
@@ -35,10 +36,13 @@ export interface RunImageConversionArgs {
   /** Reads the Image's picture. Default: from the project's Assets. */
   loadImage?: (assetId: string) => Promise<ImagePicture | null>;
   /**
-   * Turns the stored picture into one the recognizer accepts (#309 rasterizes SVG here). Default: as is.
+   * Turns the stored picture into one the recognizer accepts. Default (#309): SVG is drawn to a PNG, raster
+   * pictures go through with the mime type their bytes show.
    * May throw; the conversion then fails and the canvas does not change.
    */
   prepareImage?: (picture: ImagePicture) => Promise<ImagePicture>;
+  /** SVG to PNG for the default `prepareImage` (tests inject a fake; the browser's canvas is the default). */
+  rasterize?: SvgRasterizer;
   database?: CreativeNeuroDB;
   isDark?: boolean;
 }
@@ -66,7 +70,7 @@ export async function runImageConversion(args: RunImageConversionArgs): Promise<
     const assetId = node.data.assetId as string;
     const loaded = await (args.loadImage ?? ((id) => loadImagePayload(id, database)))(assetId);
     if (!loaded) throw new Error(`The picture of "${imageId}" is not available`);
-    const picture = args.prepareImage ? await args.prepareImage(loaded) : loaded;
+    const picture = await (args.prepareImage ?? ((p) => prepareRecognitionImage(p, { rasterize: args.rasterize })))(loaded);
     const recognition = await recognizer.recognize({ image: picture, target }, { signal: job.signal });
     if (job.signal.aborted) return { status: 'cancelled' };
     const result = convertRecognition(recognition, target, {
