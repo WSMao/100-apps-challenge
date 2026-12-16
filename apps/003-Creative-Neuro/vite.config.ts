@@ -169,6 +169,7 @@ export default defineConfig({
       // #305 image to Diagram (spec #253)
       'tests/imageRecognition.test.ts',
       'tests/imageToDiagramConvert.test.ts',
+      'tests/imageToDiagramFidelity.test.ts', // #306
       'tests/imageConversionJob.test.ts',
     ],
   },
