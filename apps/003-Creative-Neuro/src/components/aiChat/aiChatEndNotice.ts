@@ -35,10 +35,17 @@ export function aiChatEndNotice(end: ChatResponseEnd, m: Messages): AiChatEndNot
 }
 
 function errorNotice(error: unknown, m: Messages): AiChatEndNotice {
-  const e = m.aiChat.errors;
-  if (error instanceof ChatModelResponseError) return { tone: 'error', text: e.badResponse };
+  if (error instanceof ChatModelResponseError) return { tone: 'error', text: m.aiChat.errors.badResponse };
   if (!(error instanceof AiProxyError)) return { tone: 'error', text: m.aiChat.failed };
+  return aiProxyErrorNotice(error.code, m);
+}
 
+/**
+ * The one mapping from an AI proxy error `code` to what the user is told, shared by the chat,
+ * voice input and the panel's setup check. No Key / proxy unreachable carry the full setup steps.
+ */
+export function aiProxyErrorNotice(code: AiProxyErrorCode, m: Messages): AiChatEndNotice {
+  const e = m.aiChat.errors;
   const setup = { title: e.setupTitle, steps: e.setupSteps };
   const byCode: Record<AiProxyErrorCode, AiChatEndNotice> = {
     'no-key': { tone: 'error', text: e.noKey, setup },
@@ -49,5 +56,5 @@ function errorNotice(error: unknown, m: Messages): AiChatEndNotice {
     'upstream-error': { tone: 'error', text: e.upstreamError },
     'upstream-unreachable': { tone: 'error', text: e.upstreamUnreachable },
   };
-  return byCode[error.code] ?? { tone: 'error', text: m.aiChat.failed };
+  return byCode[code] ?? { tone: 'error', text: m.aiChat.failed };
 }

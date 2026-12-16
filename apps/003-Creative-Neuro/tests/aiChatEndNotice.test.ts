@@ -9,6 +9,7 @@ import { AiProxyError } from '../src/ai/aiProxyClient.ts';
 import type { AiProxyErrorCode } from '../src/ai/aiProxyContract.ts';
 import { ChatModelResponseError } from '../src/ai/chat/index.ts';
 import { aiChatEndNotice } from '../src/components/aiChat/aiChatEndNotice.ts';
+import { aiChatVoiceNotice } from '../src/components/aiChat/aiChatVoiceNotice.ts';
 import { en } from '../src/i18n/en.ts';
 import { zhTW } from '../src/i18n/zh-TW.ts';
 
@@ -76,5 +77,31 @@ describe('#268 how a response ended, in words', () => {
     expect(notice?.text).not.toBe(aiChatEndNotice(proxyError('no-key'), en)?.text);
     expect(notice?.setup?.steps.join('\n')).toContain('.env.local');
     expect(aiChatEndNotice(proxyError('quota-exceeded'), zhTW)?.text).not.toBe(aiChatEndNotice(proxyError('quota-exceeded'), en)?.text);
+  });
+});
+
+describe('voice input failures use the same notices as the chat (#249 review)', () => {
+  const transcriptionFailed = (code?: AiProxyErrorCode) => ({ kind: 'transcription-failed' as const, ...(code ? { code } : {}) });
+
+  it.each(['no-key', 'proxy-unreachable'] as const)('%s: says nothing was sent, why, and the full .env.local setup', (code) => {
+    const chat = aiChatEndNotice(proxyError(code), en);
+    const voice = aiChatVoiceNotice(transcriptionFailed(code), en);
+
+    expect(voice.text).toContain(en.aiChat.voice.transcriptionFailed);
+    expect(voice.text).toContain(chat?.text);
+    expect(voice.setup).toEqual(chat?.setup);
+    expect(voice.setup?.steps).toHaveLength(en.aiChat.errors.setupSteps.length);
+  });
+
+  it('other proxy errors reuse the chat message, without setup steps', () => {
+    const voice = aiChatVoiceNotice(transcriptionFailed('quota-exceeded'), en);
+
+    expect(voice.text).toContain(aiChatEndNotice(proxyError('quota-exceeded'), en)?.text);
+    expect(voice.setup).toBeUndefined();
+  });
+
+  it('a failure without a proxy code asks to try again; microphone notices are their own text', () => {
+    expect(aiChatVoiceNotice(transcriptionFailed(), en).text).toContain(en.aiChat.voice.tryAgain);
+    expect(aiChatVoiceNotice({ kind: 'too-short' }, en)).toEqual({ tone: 'info', text: en.aiChat.voice.tooShort });
   });
 });

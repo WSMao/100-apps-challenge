@@ -5,12 +5,11 @@
  */
 import React, { useEffect } from 'react';
 import { Loader2, Mic } from 'lucide-react';
-import type { AiProxyErrorCode } from '../../ai/aiProxyContract.ts';
-import type { VoiceNotice } from '../../ai/voice/index.ts';
 import { useMessages } from '../../i18n/index.ts';
-import type { Messages } from '../../i18n/en.ts';
 import { useObservable } from '../../utils/observableValue.ts';
 import { getAppVoiceInput } from './appVoiceInput.ts';
+import { aiChatVoiceNotice } from './aiChatVoiceNotice.ts';
+import { AiChatSetupSteps } from './AiChatSetupSteps.tsx';
 
 const isHoldKey = (key: string) => key === ' ' || key === 'Enter';
 
@@ -90,46 +89,18 @@ export const AiChatVoiceStatus: React.FC<{ isDark: boolean }> = ({ isDark }) => 
     );
   }
   if (!notice) return null;
+  const content = aiChatVoiceNotice(notice, m);
+  const color =
+    content.tone === 'error' ? (isDark ? 'text-rose-300' : 'text-rose-700') : isDark ? 'text-amber-300' : 'text-amber-700';
   return (
     <div
       role="alert"
-      className={`mb-1.5 text-xs ${isDark ? 'text-amber-300' : 'text-amber-700'}`}
+      className={`mb-1.5 text-xs space-y-1 ${color}`}
       data-testid="ai-chat-voice-notice"
       data-kind={notice.kind}
     >
-      {noticeText(notice, m)}
+      <div>{content.text}</div>
+      {content.setup && <AiChatSetupSteps setup={content.setup} isDark={isDark} />}
     </div>
   );
 };
-
-function noticeText(notice: VoiceNotice, m: Messages): string {
-  const t = m.aiChat.voice;
-  switch (notice.kind) {
-    case 'permission-denied':
-      return t.permissionDenied;
-    case 'no-microphone':
-      return t.noMicrophone;
-    case 'unsupported':
-      return t.unsupported;
-    case 'recording-failed':
-      return t.recordingFailed;
-    case 'too-short':
-      return t.tooShort;
-    case 'no-speech':
-      return t.noSpeech;
-    case 'transcription-failed': {
-      // The same code-specific texts as a failed chat response (#268); the proxy's English message is never shown.
-      const e = m.aiChat.errors;
-      const byCode: Partial<Record<AiProxyErrorCode, string>> = {
-        'no-key': `${e.noKey} ${e.setupSteps[1]}`,
-        'proxy-unreachable': e.proxyUnreachable,
-        'invalid-key': e.invalidKey,
-        'quota-exceeded': e.quotaExceeded,
-        'bad-request': e.badRequest,
-        'upstream-error': e.upstreamError,
-        'upstream-unreachable': e.upstreamUnreachable,
-      };
-      return `${t.transcriptionFailed} ${(notice.code && byCode[notice.code]) || t.tryAgain}`;
-    }
-  }
-}

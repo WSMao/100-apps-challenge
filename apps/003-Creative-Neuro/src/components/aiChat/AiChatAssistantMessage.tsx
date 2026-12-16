@@ -9,6 +9,7 @@ import { useMessages } from '../../i18n/index.ts';
 import { AiChatChangeList, changeReport } from './AiChatChangeList.tsx';
 import { aiChatEndNotice, type AiChatEndNotice } from './aiChatEndNotice.ts';
 import { AiChatUndoResponseButton } from './AiChatUndoResponseButton.tsx';
+import { AiChatSetupSteps } from './AiChatSetupSteps.tsx';
 
 export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; isDark: boolean }> = ({ message, isDark }) => {
   const m = useMessages();
@@ -46,16 +47,7 @@ const EndNotice: React.FC<{ notice: AiChatEndNotice; isDark: boolean }> = ({ not
       data-tone={notice.tone}
     >
       <div>{notice.text}</div>
-      {notice.setup && (
-        <div className={isDark ? 'text-slate-300' : 'text-slate-600'} data-testid="ai-chat-setup-hint">
-          <div>{notice.setup.title}</div>
-          <ol className="list-decimal pl-4">
-            {notice.setup.steps.map((step) => (
-              <li key={step}>{step}</li>
-            ))}
-          </ol>
-        </div>
-      )}
+      {notice.setup && <AiChatSetupSteps setup={notice.setup} isDark={isDark} />}
     </div>
   );
 };

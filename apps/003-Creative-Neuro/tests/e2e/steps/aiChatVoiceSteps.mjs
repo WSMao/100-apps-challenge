@@ -103,6 +103,20 @@ export async function runStep80AiChatVoice(pageSend, screenshotsDir) {
   await evalExpr(pageSend, `(delete window.__e2eTranscribeFails, true)`);
   console.log('  ✓ A failed transcription is shown and nothing is sent');
 
+  // The real transcriber with no AI proxy (file:// build): the same cause and full setup steps as the chat (#249 review).
+  await evalExpr(pageSend, `(window.__CREATIVE_NEURO_AI__.setTranscriber(null), true)`);
+  await holdToTalk(pageSend, 700);
+  await waitForExpr(pageSend, `${el('ai-chat-voice-notice')}?.dataset.kind === 'transcription-failed'`, 'the no-proxy transcription notice');
+  const noProxy = await evalExpr(pageSend, `({
+    hint: ${el('ai-chat-voice-notice')}.querySelector('[data-testid="ai-chat-setup-hint"]')?.textContent ?? null,
+    steps: ${el('ai-chat-voice-notice')}.querySelectorAll('[data-testid="ai-chat-setup-hint"] li').length,
+    users: ${userMessages}.length,
+  })`);
+  assert(noProxy.hint?.includes('.env.local') && noProxy.hint.includes('GEMINI_API_KEY=') && noProxy.steps === 3 && noProxy.users === before + 1,
+    'No AI proxy: the voice notice shows all setup steps and sends nothing', noProxy);
+  await evalExpr(pageSend, `(window.__CREATIVE_NEURO_AI__.setTranscriber(window.__e2eFakeTranscriber), true)`);
+  console.log('  ✓ No AI proxy: the voice notice shows the full .env.local setup');
+
   // Permission denied: explains how to allow it, nothing recorded or sent.
   await evalExpr(pageSend, `(
     window.__e2eRealGetUserMedia = navigator.mediaDevices.getUserMedia,
