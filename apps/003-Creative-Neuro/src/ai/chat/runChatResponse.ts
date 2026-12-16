@@ -24,6 +24,8 @@ import {
 } from '../../canvasTools/index.ts';
 import { prepareGeneratedImages, type PreparedGeneratedImages } from '../../aiImages/prepareGeneratedImages.ts';
 import { prepareEditedImages, type PreparedEditedImages } from '../../aiImages/prepareEditedImages.ts';
+import { prepareConvertedImages, type PreparedConvertedImages } from '../../imageToGraphic/prepareConvertedImages.ts';
+import type { ImageRecognizer } from '../recognition/types.ts';
 import type { ImageService } from '../image/types.ts';
 import type { CreativeNeuroDB } from '../../db/index.ts';
 import { isAbortError } from '../isAbortError.ts';
@@ -72,6 +74,8 @@ export interface RunChatResponseInput {
   system?: string;
   /** The image service for `generate_image` (#287), asked when a batch needs it. Default: none (such calls fail). */
   getImageService?: () => ImageService;
+  /** The image recognizer for `convert_image_to_graphic` (#311), asked when a batch needs it. Default: none (such calls fail). */
+  getRecognizer?: () => ImageRecognizer;
   /** Where generated images are stored. Default: the app's database (tests pass an in-memory one). */
   imageDatabase?: CreativeNeuroDB;
 }
@@ -164,6 +168,11 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
         database: input.imageDatabase,
       });
     }
+    // #311: convert_image_to_graphic likewise (recognizing needs the network); nothing is stored, so nothing to discard.
+    let conversions: PreparedConvertedImages | undefined;
+    if (reply.toolCalls.some((call) => call.name === 'convert_image_to_graphic')) {
+      conversions = await prepareConvertedImages({ calls: reply.toolCalls, store, recognizer: input.getRecognizer?.(), signal, database: input.imageDatabase });
+    }
     const late = interrupted();
     if (late) {
       await images?.discard();
@@ -186,6 +195,7 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       earlierBlock: block,
       preparedImages: images?.images,
       preparedEdits: edits?.images,
+      preparedConversions: conversions?.conversions,
     });
     if (!result.ok) {
       await images?.discard();

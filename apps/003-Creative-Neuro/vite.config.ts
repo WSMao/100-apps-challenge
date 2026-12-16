@@ -174,6 +174,7 @@ export default defineConfig({
       'tests/imageToMindMapConvert.test.ts',
       'tests/conversionFailures.test.ts', // #308
       'tests/imageToGraphicFormats.test.ts',
+      'tests/aiChatConvertImage.test.ts',
     ],
   },
 });
