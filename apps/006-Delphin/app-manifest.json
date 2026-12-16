@@ -1,0 +1,11 @@
+{
+  "id": "006",
+  "name": "Delphin",
+  "description": "跨平台（macOS / iOS）無干擾英文語境查詞、本地 OCR、自建詞庫與 FSRS 智慧生字卡學習系統",
+  "tags": ["SwiftUI", "SwiftData", "CloudKit", "macOS", "iOS", "Cloudflare Workers"],
+  "platform": "macOS / iOS",
+  "status": "in-progress",
+  "demoUrl": "",
+  "docUrl": "apps/006-Delphin/README.md",
+  "coverImage": "assets/cover.png"
+}

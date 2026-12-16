@@ -1,0 +1,21 @@
+# Secrets & Local Environment
+.env
+.env.*
+!.env.example
+*.local
+.dev.vars
+
+# Xcode & SwiftPM
+.build/
+.swiftpm/
+DerivedData/
+*.xcuserstate
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+xcuserdata/
+
+# Cloudflare Workers / Node
+node_modules/
+.wrangler/
+dist/
