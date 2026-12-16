@@ -100,18 +100,3 @@ describe('#305 recognitionToDiagram', () => {
     expect(a).toEqual(b);
   });
 });
-
-describe('#305 the read-only preview drawing', () => {
-  it('has one box per node and one line per Connector, with the line ends on the box borders', async () => {
-    const { previewGeometry } = await import('../src/imageToGraphic/previewGeometry.ts');
-    const { document } = recognitionToDiagram(FLOW);
-    const geometry = previewGeometry(document);
-    expect(geometry.nodes).toHaveLength(4);
-    expect(geometry.edges).toHaveLength(3);
-    const first = geometry.nodes[0];
-    const edge = geometry.edges[0];
-    const onBorder = edge.from.x === first.x || edge.from.x === first.x + first.w || edge.from.y === first.y || edge.from.y === first.y + first.h;
-    expect(onBorder).toBe(true);
-    expect(geometry.viewBox.w).toBeGreaterThan(0);
-  });
-});

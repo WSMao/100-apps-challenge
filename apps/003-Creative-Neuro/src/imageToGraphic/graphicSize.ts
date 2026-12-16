@@ -4,7 +4,7 @@
  */
 import type { DiagramDocument, MindMapDocument } from '../types/index.ts';
 import { computeDiagramViewportForFit } from '../engine/diagram/diagramDocumentEngine.ts';
-import { computeMindMapViewportForFit } from '../engine/mindmap/mindmapDocumentEngine.ts';
+import { computeMindMapViewportForFit, DEFAULT_MINDMAP_NODE_HEIGHT, DEFAULT_MINDMAP_NODE_WIDTH } from '../engine/mindmap/mindmapDocumentEngine.ts';
 
 /** Height of the Diagram's title bar (the same as `DIAGRAM_HEADER_HEIGHT` of the focus workspace). */
 const HEADER = 34;
@@ -44,8 +44,8 @@ export function mindMapObjectSize(doc: MindMapDocument): { width: number; height
   if (nodes.length === 0) return { width: 520, height: 340 };
   const minX = Math.min(...nodes.map((n) => n.position.x));
   const minY = Math.min(...nodes.map((n) => n.position.y));
-  const maxX = Math.max(...nodes.map((n) => n.position.x + (n.width ?? 156)));
-  const maxY = Math.max(...nodes.map((n) => n.position.y + (n.height ?? 48)));
+  const maxX = Math.max(...nodes.map((n) => n.position.x + (n.width ?? DEFAULT_MINDMAP_NODE_WIDTH)));
+  const maxY = Math.max(...nodes.map((n) => n.position.y + (n.height ?? DEFAULT_MINDMAP_NODE_HEIGHT)));
   return {
     width: Math.round(clamp(maxX - minX + PADDING * 2, [MIN.width, MAX.width])),
     height: Math.round(clamp(maxY - minY + PADDING * 2 + HEADER, [MIN.height, MAX.height])),
