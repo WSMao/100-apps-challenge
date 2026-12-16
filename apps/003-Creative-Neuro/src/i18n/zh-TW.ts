@@ -944,6 +944,8 @@ export const zhTW: Messages = {
       failed: '無法轉換這張圖片，請再試一次。',
       notADiagram: '這張圖看起來不是流程圖或心智圖。',
       unreadable: '讀不懂辨識結果，請再試一次。',
+      // #309
+      svgUnreadable: '這個 SVG 無法轉成圖片，因此無法轉換。',
     },
   },
 };

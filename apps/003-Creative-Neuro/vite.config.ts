@@ -171,6 +171,7 @@ export default defineConfig({
       'tests/imageToDiagramConvert.test.ts',
       'tests/imageConversionJob.test.ts',
       'tests/conversionFailures.test.ts', // #308
+      'tests/imageToGraphicFormats.test.ts',
     ],
   },
 });

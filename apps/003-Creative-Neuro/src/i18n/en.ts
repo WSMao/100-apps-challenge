@@ -950,6 +950,8 @@ export const en = {
       failed: 'Could not convert this image. Please try again.',
       notADiagram: 'This picture does not look like a flowchart or a mind map.',
       unreadable: 'The result could not be read. Please try again.',
+      // #309
+      svgUnreadable: 'This SVG could not be turned into a picture, so it cannot be converted.',
     },
   },
 };
