@@ -151,6 +151,7 @@ export default defineConfig({
       'tests/aiChatBrainstorm.test.ts',
       'tests/aiChatExpandTopic.test.ts',
       'tests/viewportPlacement.test.ts',
+      'tests/blockPlacement.test.ts',
     ],
   },
 });
