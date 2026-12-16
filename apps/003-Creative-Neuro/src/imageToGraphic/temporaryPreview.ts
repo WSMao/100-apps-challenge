@@ -98,22 +98,12 @@ export function openTemporaryPreview(store: BoundProjectStore, result: Conversio
       const edited = current();
       const node = edited ? remove() : null;
       if (!edited || !node) return { ok: false, message: 'The preview is closed', locked: false };
-      const outcome = confirmImageConversion(store, imageId, edited);
+      // The title and label live on the node, not in the document: they go into the same step as the placement.
+      const { title, label } = node.data;
+      const outcome = confirmImageConversion(store, imageId, edited, { ...(title !== undefined && { title }), ...(label !== undefined && { label }) });
       if (!outcome.ok) {
         insert(node); // refused: the preview stays open with every edit
         return outcome;
-      }
-      // The title lives on the node, not in the document: carry it over without a second Undo step.
-      const { title, label } = node.data;
-      const placed = store.getState().nodes[outcome.diagramId];
-      if (placed && (placed.data.title !== title || placed.data.label !== label)) {
-        if (wasTracking) store.temporal.getState().pause();
-        store.setState((s) => {
-          const target = s.nodes[outcome.diagramId];
-          if (title !== undefined) target.data.title = title;
-          if (label !== undefined) target.data.label = label;
-        });
-        if (wasTracking) store.temporal.getState().resume();
       }
       return outcome;
     },

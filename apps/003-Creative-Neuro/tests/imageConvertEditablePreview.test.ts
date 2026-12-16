@@ -114,6 +114,38 @@ describe('#310 Confirm: one Undo step', () => {
     expect(store.getState().nodes[outcome.diagramId]).toBeDefined();
   });
 
+  it('the edited title and label survive Undo then Redo (they are part of the one step)', () => {
+    const id = addImage();
+    const preview = openTemporaryPreview(store, diagramResult());
+    store.getState().updateNodeData(preview.id, { title: 'Kept title', label: 'Kept label' });
+    const outcome = preview.confirm(id);
+    expect(outcome.ok).toBe(true);
+    if (!outcome.ok) return;
+    expect(store.temporal.getState().pastStates).toHaveLength(1);
+
+    store.temporal.getState().undo();
+    store.temporal.getState().redo();
+
+    const placed = store.getState().nodes[outcome.diagramId];
+    expect(placed.data.title).toBe('Kept title');
+    expect(placed.data.label).toBe('Kept label');
+  });
+
+  it('the placed node never exists without the edited title (it is written in the same step as the placement)', () => {
+    const id = addImage();
+    const preview = openTemporaryPreview(store, diagramResult());
+    store.getState().updateNodeData(preview.id, { title: 'Same step' });
+    const before = new Set(Object.keys(store.getState().nodes));
+    const seen: Array<string | undefined> = [];
+    const stop = store.subscribe((state) => {
+      for (const node of Object.values(state.nodes)) if (node.type === 'diagram' && !before.has(node.id)) seen.push(node.data.title);
+    });
+    preview.confirm(id);
+    stop();
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.every((title) => title === 'Same step')).toBe(true);
+  });
+
   it('a locked Image refuses; the preview and its edits stay, nothing else changes', () => {
     const id = addImage();
     store.getState().updateNodeData(id, { locked: true } as never);
@@ -216,5 +248,34 @@ describe('#310 everything that persists or shares skips it', () => {
     const batch = executeCanvasToolCalls(store, [{ name: 'read_canvas', args: {} }]);
     expect(JSON.stringify(batch.results)).not.toContain(preview.id);
     preview.discard();
+  });
+
+  it('read_canvas ignores it even when asked for it by id or as a Diagram / MindMap scope', () => {
+    const diagramPreview = openTemporaryPreview(store, diagramResult());
+    const mindMapPreview = openTemporaryPreview(store, mindMapResult());
+    for (const args of [{}, { selectedOnly: true }, { ids: [diagramPreview.id] }, { diagramId: diagramPreview.id }, { mindmapId: mindMapPreview.id }]) {
+      const batch = executeCanvasToolCalls(store, [{ name: 'read_canvas', args }]);
+      const text = JSON.stringify(batch.results);
+      expect(text).not.toContain('"id":"' + diagramPreview.id);
+      expect(text).not.toContain('"id":"' + mindMapPreview.id);
+      expect(text).not.toContain('"hostId":"' + diagramPreview.id);
+    }
+    diagramPreview.discard();
+    mindMapPreview.discard();
+  });
+
+  it('duplicate project through the open project (autosave flush) copies no temporary node', async () => {
+    const database = new CreativeNeuroDB();
+    const stop = setupAutoSave(store, database, 100);
+    const preview = openTemporaryPreview(store, diagramResult());
+    store.getState().updateNodeData(preview.id, { title: 'temp' });
+    store.getState().addPage('Other'); // a real edit, so the flush has something to write
+    const copyId = await duplicateProject(database, store.getState().project.id, store);
+    const copy = await repositoryFor(database).load(copyId!);
+    expect(copy).toBeTruthy();
+    expect(Object.keys(copy!.nodes).some(isTemporaryNodeId)).toBe(false);
+    expect(JSON.stringify(copy)).not.toContain(preview.id);
+    preview.discard();
+    stop();
   });
 });

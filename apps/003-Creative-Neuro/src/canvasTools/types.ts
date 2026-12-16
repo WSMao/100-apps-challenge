@@ -97,9 +97,15 @@ export type PreparedImage =
  * `ExecuteOptions.preparedConversions` holds one per call, in call order. `kind: 'mindmap'` places a MindMap (#307).
  */
 export type PreparedConversion =
-  | { ok: true; kind: 'diagram'; document: DiagramDocument }
-  | { ok: true; kind: 'mindmap'; document: MindMapDocument }
+  | { ok: true; kind: 'diagram'; document: DiagramDocument; nodeData?: PreparedConversionNodeData }
+  | { ok: true; kind: 'mindmap'; document: MindMapDocument; nodeData?: PreparedConversionNodeData }
   | { ok: false; error: string };
+
+/** The title / label the placed object carries (#253 review: the editable preview's header fields), set in the same step. */
+export interface PreparedConversionNodeData {
+  title?: string;
+  label?: string;
+}
 
 export interface CanvasToolContext {
   store: CanvasToolStore;

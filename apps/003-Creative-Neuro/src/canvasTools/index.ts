@@ -25,6 +25,7 @@ import type {
   ImageAssetLookup,
   PreparedImage,
   PreparedConversion,
+  PreparedConversionNodeData,
   VisibleArea,
 } from './types.ts';
 import { CanvasToolLockedError } from './types.ts';

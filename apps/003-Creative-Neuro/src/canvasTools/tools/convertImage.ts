@@ -70,14 +70,14 @@ export const convertImageTool: CanvasTool<ConvertImageArgs> = {
     if (prepared.kind === 'mindmap') {
       const size = mindMapObjectSize(prepared.document);
       const payload = buildToolCreationPayload('mindmap', { x: 0, y: 0 }, { isDark })!;
-      newId = placeFromPayload(ctx, at(size), { ...payload, data: { ...payload.data, mindmap: withFittedMindMapViewport(prepared.document, size) } });
+      newId = placeFromPayload(ctx, at(size), { ...payload, data: { ...payload.data, ...prepared.nodeData, mindmap: withFittedMindMapViewport(prepared.document, size) } });
     } else {
       const size = diagramObjectSize(prepared.document);
       const document = withFittedViewport(prepared.document, size);
       const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark })!;
       newId = placeFromPayload(ctx, at(size), {
         ...payload,
-        data: { ...payload.data, diagram: document, mermaidCode: document.mermaidCode, diagramOrientation: document.diagramOrientation },
+        data: { ...payload.data, ...prepared.nodeData, diagram: document, mermaidCode: document.mermaidCode, diagramOrientation: document.diagramOrientation },
       });
     }
     deleteObjectsTool.run(ctx, { ids: [args.id] });

@@ -6,19 +6,19 @@
  * it, so it is one Undo step; a locked Image (or a locked Frame around it) refuses and nothing changes.
  * The preview dialog (#305), its editable version (#310) and the chat (#311) all confirm through here.
  */
-import { executeCanvasToolCalls, type CanvasToolStore } from '../canvasTools/index.ts';
+import { executeCanvasToolCalls, type CanvasToolStore, type PreparedConversionNodeData } from '../canvasTools/index.ts';
 import { discardConversionJob, type ConversionResult } from './conversionJobs.ts';
 
 export type ConfirmConversionOutcome =
   | { ok: true; /** Id of the new Diagram or MindMap. */ diagramId: string; kind: ConversionResult['kind']; deletedImageId: string }
   | { ok: false; message: string; locked: boolean };
 
-/** Replaces the Image `imageId` by `result` on the current Page. On success the Image's conversion job is cleared. */
-export function confirmImageConversion(store: CanvasToolStore, imageId: string, result: ConversionResult): ConfirmConversionOutcome {
+/** Replaces the Image `imageId` by `result` on the current Page (`nodeData`: title / label for the new object, set in the same step). On success the Image's conversion job is cleared. */
+export function confirmImageConversion(store: CanvasToolStore, imageId: string, result: ConversionResult, nodeData?: PreparedConversionNodeData): ConfirmConversionOutcome {
   const batch = executeCanvasToolCalls(
     store,
     [{ name: 'convert_image_to_graphic', args: { id: imageId } }],
-    { preparedConversions: [result.kind === 'mindmap' ? { ok: true, kind: 'mindmap', document: result.document } : { ok: true, kind: 'diagram', document: result.document }] }
+    { preparedConversions: [result.kind === 'mindmap' ? { ok: true, kind: 'mindmap', document: result.document, nodeData } : { ok: true, kind: 'diagram', document: result.document, nodeData }] }
   );
   const first = batch.results[0];
   if (!batch.ok || first?.status !== 'ok') {
