@@ -23,6 +23,7 @@ import {
   type VisibleArea,
 } from '../../canvasTools/index.ts';
 import { prepareGeneratedImages, type PreparedGeneratedImages } from '../../aiImages/prepareGeneratedImages.ts';
+import { prepareEditedImages, type PreparedEditedImages } from '../../aiImages/prepareEditedImages.ts';
 import type { ImageService } from '../image/types.ts';
 import type { CreativeNeuroDB } from '../../db/index.ts';
 import { isAbortError } from '../isAbortError.ts';
@@ -152,9 +153,21 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
         database: input.imageDatabase,
       });
     }
+    // #290: edit_image likewise, before the batch.
+    let edits: PreparedEditedImages | undefined;
+    if (reply.toolCalls.some((call) => call.name === 'edit_image')) {
+      edits = await prepareEditedImages({
+        calls: reply.toolCalls,
+        store,
+        service: input.getImageService?.(),
+        signal,
+        database: input.imageDatabase,
+      });
+    }
     const late = interrupted();
     if (late) {
       await images?.discard();
+      await edits?.discard();
       // The tool calls never ran: keep only the reply's text, so the next turn has no unanswered call.
       added.pop();
       if (reply.text) added.push({ role: 'model', text: reply.text, toolCalls: [] });
@@ -172,8 +185,12 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       visibleArea: input.getVisibleArea?.(),
       earlierBlock: block,
       preparedImages: images?.images,
+      preparedEdits: edits?.images,
     });
-    if (!result.ok) await images?.discard();
+    if (!result.ok) {
+      await images?.discard();
+      await edits?.discard();
+    }
     if (result.ok) block = result.block ?? block;
     const topAfter = store.temporal.getState().pastStates.at(-1);
     const historyEntry = result.ok && topAfter && topAfter !== topBefore ? topAfter : undefined;
