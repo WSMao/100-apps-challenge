@@ -10,3 +10,4 @@ export * from './convertImage.ts';
 export * from './confirmConversion.ts';
 export * from './mindMapFromRecognition.ts';
 export * from './prepareRecognitionImage.ts';
+export * from './temporaryPreview.ts';
