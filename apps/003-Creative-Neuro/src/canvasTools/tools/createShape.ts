@@ -8,22 +8,38 @@ import type { CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
+/**
+ * The outlines a person can pick by hand (the Toolbar's shape menu and the floating action bar).
+ * The tools offer exactly these, so the AI never makes a Shape the person could not make.
+ */
 export const SHAPE_TYPES = [
   'rectangle',
   'rounded',
-  'circle',
   'diamond',
+  'circle',
   'cylinder',
-  'database',
-  'pill',
-  'stadium',
-  'subroutine',
-  'note',
   'hexagon',
+  'pill',
+  'subroutine',
 ] as const satisfies readonly ShapeType[];
 
+export type ToolShapeType = (typeof SHAPE_TYPES)[number];
+
+/**
+ * Older names that still occur in saved projects (Mermaid import, sample data) and draw the same
+ * outline as a manual one. Reading reports them under the manual name, which the tools accept back.
+ */
+const LEGACY_SHAPE_NAMES: Partial<Record<ShapeType, ToolShapeType>> = {
+  stadium: 'pill',
+  database: 'cylinder',
+};
+
+export function toolShapeName(shapeType: ShapeType | undefined): ShapeType | undefined {
+  return shapeType === undefined ? undefined : (LEGACY_SHAPE_NAMES[shapeType] ?? shapeType);
+}
+
 interface CreateShapeArgs {
-  shape?: ShapeType;
+  shape?: ToolShapeType;
   text?: string;
   x?: number;
   y?: number;

@@ -320,6 +320,7 @@ export const en = {
     fontSizeOption: (label: string, px: number) => `Font Size: ${label} (${px}px)`,
     decreaseFont: 'Decrease font size',
     fontSizePx: 'Font Size (px)',
+    bold: 'Bold',
     increaseFont: 'Increase font size',
     shapeRectangle: 'Rectangle',
     shapeRounded: 'Rounded Box',
