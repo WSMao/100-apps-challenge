@@ -10,6 +10,7 @@ import { assetToDataUrl, db, getAsset, type CreativeNeuroDB } from '../db/index.
 import type { CanvasToolStore } from '../canvasTools/index.ts';
 import type { ImageService } from '../ai/image/types.ts';
 import type { NeuroNode } from '../types/index.ts';
+import { blockedByLock } from './imageOutcome.ts';
 import { getImageNode, imageLockReason, type ImageScope } from './pendingImage.ts';
 import { storePendingImage, type PendingImageOutcome } from './regenerateImage.ts';
 
@@ -45,7 +46,7 @@ export async function editImage({ service, store, scope, nodeId, instruction, si
   if (!node || !canEditImage(node)) return { status: 'blocked', message: `"${nodeId}" has no picture to edit` };
   if (!text) return { status: 'blocked', message: 'Say what to change first' };
   const locked = imageLockReason(state, scope, nodeId);
-  if (locked) return { status: 'blocked', message: `${locked} (cannot change it)` };
+  if (locked) return blockedByLock(locked);
   const assetId = node.data.assetId as string;
   return storePendingImage({
     store,
@@ -54,7 +55,7 @@ export async function editImage({ service, store, scope, nodeId, instruction, si
     produce: async () => {
       const image = await loadImagePayload(assetId, database);
       if (!image) throw new Error(`The picture of "${nodeId}" is not available`);
-      return service.edit({ image, instruction: text }, { signal });
+      return service.edit({ image, instruction: text, ...(node.data.aiImage?.transparent ? { transparent: true } : {}) }, { signal });
     },
     fileNameBase: text,
     signal,

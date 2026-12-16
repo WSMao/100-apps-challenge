@@ -13,16 +13,11 @@ import { db, deleteAsset, type CreativeNeuroDB } from '../db/index.ts';
 import type { CanvasToolStore } from '../canvasTools/index.ts';
 import { isAbortError } from '../ai/isAbortError.ts';
 import type { GeneratedImage, ImageService } from '../ai/image/types.ts';
+import { blockedByLock, type ImageOutcome } from './imageOutcome.ts';
 import { generatedImageFileName, saveGeneratedImage } from './generatedImage.ts';
 import { canRegenerateImage, getImageNode, imageLockReason, setPendingImage, type ImageScope } from './pendingImage.ts';
 
-export type PendingImageOutcome =
-  | { status: 'pending'; assetId: string }
-  | { status: 'cancelled' }
-  /** The Image is locked, gone or cannot be regenerated: nothing was changed. */
-  | { status: 'blocked'; message: string }
-  /** `error`: an `AiProxyError`, an `ImageRefusedError`, or anything else that went wrong. */
-  | { status: 'failed'; error: unknown };
+export type PendingImageOutcome = ImageOutcome | { status: 'pending'; assetId: string };
 
 export interface StorePendingImageArgs {
   store: CanvasToolStore;
@@ -96,7 +91,7 @@ export async function regenerateImage({ service, store, scope, nodeId, signal, d
     return { status: 'blocked', message: `"${nodeId}" has no description to generate it again from` };
   }
   const locked = imageLockReason(state, scope, nodeId);
-  if (locked) return { status: 'blocked', message: `${locked} (cannot change it)` };
+  if (locked) return blockedByLock(locked);
   const request = { ...node.data.aiImage! };
   return storePendingImage({
     store,
