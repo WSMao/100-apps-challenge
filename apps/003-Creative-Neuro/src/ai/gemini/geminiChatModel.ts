@@ -72,7 +72,7 @@ function toContents(conversation: readonly ConversationEntry[]): GeminiContent[]
     else contents.push({ role, parts });
   };
   for (const entry of conversation) {
-    if (entry.role === 'user') push('user', [{ text: entry.text }]);
+    if (entry.role === 'user') push('user', [{ text: entry.text }, ...(entry.context ? [{ text: entry.context }] : [])]);
     else if (entry.role === 'tool') {
       push(
         'user',

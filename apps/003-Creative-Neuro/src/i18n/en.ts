@@ -826,6 +826,12 @@ export const en = {
     undoResponseDone: 'Response undone',
     undoResponseRunning: 'Available when the current response finishes.',
     undoResponseSuperseded: 'Can no longer be undone in one step: the canvas changed after this response. Use ⌘Z to undo step by step.',
+    // #280 MindMap topic right-click "AI expand"
+    expandTopic: 'AI expand',
+    expandTopicTitle: 'Ask the AI to add ideas below this topic (you can edit the request before sending)',
+    expandTopicLocked: 'Unlock this topic and its MindMap to let the AI expand it',
+    expandTopicRequest: (topic: string, levels: number, maxIdeas: number) =>
+      `Expand "${topic}" with at most ${maxIdeas} new ideas, ${levels} level${levels === 1 ? '' : 's'} deep.`,
     // Voice input (#272)
     voice: {
       hold: 'Hold to talk',

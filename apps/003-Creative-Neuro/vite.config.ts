@@ -146,6 +146,7 @@ export default defineConfig({
       'tests/aiVoiceMicrophone.test.ts',
       'tests/aiChatSetupCheck.test.ts',
       'tests/canvasToolsManualParity.test.ts',
+      'tests/aiChatExpandTopic.test.ts',
     ],
   },
 });
