@@ -6,6 +6,7 @@ import DelphinCore
 /// Syncs automatically via the user's system Apple ID iCloud Private Database.
 public struct DelphinIOSRootView: View {
     @Bindable private var environment: DelphinIOSEnvironment
+    @Environment(\.scenePhase) private var scenePhase
 
     public init(environment: DelphinIOSEnvironment) {
         self.environment = environment
@@ -21,6 +22,20 @@ public struct DelphinIOSRootView: View {
             }
             .tag(DelphinIOSTab.lookup)
 
+            IOSReaderView(
+                pdfViewModel: environment.pdfReaderViewModel,
+                webViewModel: environment.webReaderViewModel,
+                photoOCRCoordinator: environment.photoOCRCoordinator,
+                lookupViewModel: environment.lookupViewModel,
+                onFlashcardSaved: {
+                    environment.refreshReviewQueue()
+                }
+            )
+            .tabItem {
+                Label("閱讀", systemImage: "book.pages")
+            }
+            .tag(DelphinIOSTab.reader)
+
             IOSReviewView(viewModel: environment.reviewViewModel)
                 .tabItem {
                     Label("複習", systemImage: "rectangle.stack")
@@ -35,12 +50,38 @@ public struct DelphinIOSRootView: View {
                 .tag(DelphinIOSTab.customDictionary)
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            SyncStatusBannerView(monitor: environment.syncStatusMonitor)
+            VStack(spacing: 0) {
+                SyncStatusBannerView(monitor: environment.syncStatusMonitor)
+
+                if let clipboardCandidate = environment.clipboardMonitor.candidate {
+                    ClipboardBannerView(
+                        candidate: clipboardCandidate,
+                        onLookup: {
+                            if let request = environment.clipboardMonitor.acceptCandidate() {
+                                Task { await environment.handleCapture(request) }
+                            }
+                        },
+                        onDismiss: {
+                            environment.clipboardMonitor.dismissCandidate()
+                        }
+                    )
+                }
+            }
         }
         .modelContainer(environment.modelContainer)
         .task {
             await environment.syncStatusMonitor.refreshAccountStatus()
             environment.refreshReviewQueue()
+            environment.clipboardMonitor.checkClipboard()
+            await environment.consumePendingHandoffIfNeeded()
+        }
+        .onChange(of: scenePhase) { _, newPhase in
+            if newPhase == .active {
+                environment.clipboardMonitor.checkClipboard()
+                Task {
+                    await environment.consumePendingHandoffIfNeeded()
+                }
+            }
         }
         .onChange(of: environment.selectedTab) { _, newTab in
             if newTab == .review {
