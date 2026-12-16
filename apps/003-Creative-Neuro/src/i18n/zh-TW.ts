@@ -917,5 +917,31 @@ export const zhTW: Messages = {
     generate: '用 AI 生成',
     generateTitle: '用 AI 生成圖片並放進這個圖片節點',
   },
+  // #305 圖片轉 Diagram（規格 #253）
+  aiImageConvert: {
+    menu: '圖片轉圖形',
+    menuTitle: '用 AI 把這張圖片轉成可編輯的圖形',
+    diagram: 'Diagram',
+    converting: '轉換中…',
+    cancel: '取消',
+    converted: '已轉換',
+    preview: '預覽',
+    previewTitle: '並排比較原圖與轉換結果',
+    failedTitle: '無法轉換',
+    dismiss: '關閉',
+    dialogTitle: '圖片轉圖形',
+    original: '原圖',
+    result: '轉換結果',
+    resultHint: '僅供預覽',
+    confirm: '確認',
+    discard: '取消',
+    close: '關閉',
+    lockedNotice: '這張圖片已鎖定，請先解鎖才能取代。',
+    errors: {
+      failed: '無法轉換這張圖片，請再試一次。',
+      notADiagram: '這張圖看起來不是流程圖或心智圖。',
+      unreadable: '讀不懂辨識結果，請再試一次。',
+    },
+  },
 };
 

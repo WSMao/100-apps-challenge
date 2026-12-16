@@ -1,0 +1,8 @@
+/**
+ * Image to Diagram / MindMap with AI (spec #253): UI-free pieces. UI is in src/components/imageToGraphic/.
+ * Path: src/imageToGraphic/index.ts
+ */
+export * from './diagramFromRecognition.ts';
+export * from './conversionJobs.ts';
+export * from './convertImage.ts';
+export * from './confirmConversion.ts';

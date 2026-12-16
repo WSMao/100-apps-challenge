@@ -24,6 +24,7 @@ import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
 import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
 import { CompareImagesDialog } from './components/aiImage/CompareImagesDialog.tsx';
+import { ConvertPreviewDialog } from './components/imageToGraphic/ConvertPreviewDialog.tsx'; // #305
 import { ReplacePendingImageDialog } from './components/aiImage/ReplacePendingImageDialog.tsx';
 import {
   ProjectFileShortcuts,
@@ -193,6 +194,7 @@ export default function App() {
       <GenerateImageDialog />
       {/* #288 pending new image */}
       <CompareImagesDialog />
+      <ConvertPreviewDialog />
       <ReplacePendingImageDialog />
       {/* #289 edit with AI */}
       <EditImageDialog />
