@@ -795,5 +795,21 @@ export const zhTW: Messages = {
     undoResponseDone: '已復原這次回應',
     undoResponseRunning: '目前的回應結束後才能使用。',
     undoResponseSuperseded: '已無法一次復原：這次回應之後畫布又有變更。請用 ⌘Z 逐步復原。',
+    // 語音輸入（#272）
+    voice: {
+      hold: '按住說話',
+      release: '放開送出',
+      starting: '正在開啟麥克風…',
+      recording: '聆聽中…放開即送出',
+      transcribing: '轉寫中…',
+      permissionDenied: '麥克風存取已被封鎖。請點網址列左側的圖示，將「麥克風」設為「允許」，再按住按鈕一次。',
+      noMicrophone: '找不到麥克風。請接上麥克風（或在系統音效設定中選取）後再試一次。',
+      unsupported: '這個瀏覽器無法在此錄音。請在 localhost 或 HTTPS 上使用新版 Chrome、Edge、Safari 或 Firefox。',
+      recordingFailed: '麥克風無法錄音（可能正被其他 App 使用），請再試一次。',
+      tooShort: '請按住按鈕說話，說完放開即送出。',
+      noSpeech: '沒有聽到說話內容，未送出任何訊息。',
+      transcriptionFailed: '無法轉寫你的語音，所以未送出任何訊息。',
+      tryAgain: '請再試一次。',
+    },
   },
 };

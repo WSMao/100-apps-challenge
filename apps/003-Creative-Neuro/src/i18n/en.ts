@@ -798,6 +798,23 @@ export const en = {
     undoResponseDone: 'Response undone',
     undoResponseRunning: 'Available when the current response finishes.',
     undoResponseSuperseded: 'Can no longer be undone in one step: the canvas changed after this response. Use ⌘Z to undo step by step.',
+    // Voice input (#272)
+    voice: {
+      hold: 'Hold to talk',
+      release: 'Release to send',
+      starting: 'Turning on the microphone…',
+      recording: 'Listening… release to send',
+      transcribing: 'Transcribing…',
+      permissionDenied:
+        'Microphone access is blocked. Click the icon at the left of the address bar, set Microphone to Allow, then hold the button again.',
+      noMicrophone: 'No microphone found. Connect one (or pick it in your system sound settings) and try again.',
+      unsupported: 'This browser cannot record audio here. Use a recent Chrome, Edge, Safari or Firefox on localhost or HTTPS.',
+      recordingFailed: 'The microphone could not record (another app may be using it). Please try again.',
+      tooShort: 'Hold the button while you speak, then release it to send.',
+      noSpeech: 'No speech was heard. Nothing was sent.',
+      transcriptionFailed: 'Could not transcribe your speech, so nothing was sent.',
+      tryAgain: 'Please try again.',
+    },
   },
 };
 

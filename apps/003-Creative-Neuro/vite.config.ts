@@ -140,6 +140,9 @@ export default defineConfig({
       'tests/aiChatStopAndErrors.test.ts',
       'tests/aiChatConversation.test.ts',
       'tests/aiChatUndoResponse.test.ts',
+      'tests/aiVoiceTranscriber.test.ts',
+      'tests/aiVoiceInput.test.ts',
+      'tests/aiVoiceMicrophone.test.ts',
     ],
   },
 });

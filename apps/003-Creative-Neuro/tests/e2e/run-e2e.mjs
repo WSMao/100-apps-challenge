@@ -82,6 +82,7 @@ import { runStep75AiChat } from './steps/aiChatSteps.mjs';
 import { runStep76AiChatStatus } from './steps/aiChatStatusSteps.mjs';
 import { runStep76AiChatConversation } from './steps/aiChatConversationSteps.mjs';
 import { runStep80AiUndoResponse } from './steps/aiChatUndoResponseSteps.mjs';
+import { runStep77AiChatVoice } from './steps/aiChatVoiceSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -134,6 +135,9 @@ const chrome = spawn(
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1280,800',
+    // Voice input (#272): a fake microphone, permission granted without a prompt.
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
   ],
   {
     stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
@@ -2533,6 +2537,7 @@ async function runE2EScenario() {
     await runStep76AiChatStatus(pageSend, screenshotsDir);
     await runStep76AiChatConversation(pageSend);
     await runStep80AiUndoResponse(pageSend, screenshotsDir);
+    await runStep77AiChatVoice(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
