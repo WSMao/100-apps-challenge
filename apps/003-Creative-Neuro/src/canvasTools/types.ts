@@ -4,6 +4,7 @@
  */
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ToolObjectSchema } from './schema.ts';
+import type { BatchPlacement } from './placement.ts';
 
 /** The store the tools act on (the app passes `useProjectStore`; nothing else is imported). */
 export type CanvasToolStore = BoundProjectStore;
@@ -72,12 +73,8 @@ export interface CanvasToolContext {
   store: CanvasToolStore;
   /** The project's image Assets (`ExecuteOptions.assets`); empty when the caller gave none. */
   assets: ImageAssetLookup;
-  /** What the user sees of the Page (`ExecuteOptions.visibleArea`); new objects without a position go there. */
-  visibleArea?: VisibleArea;
-  /** Filled by `placeNewObject` (../placement.ts): new objects placed beside the visible area. */
-  placedBeside: string[];
-  /** Filled by `placeNewObject`: new Page objects that got a free spot because the model gave no position (#281). */
-  placedFreely: string[];
+  /** Where the batch's new objects go (`ExecuteOptions.visibleArea`; see ./placement.ts). Tools use `placeFromPayload`. */
+  placement: BatchPlacement;
 }
 
 /**

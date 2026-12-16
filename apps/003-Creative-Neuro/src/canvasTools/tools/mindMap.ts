@@ -14,7 +14,7 @@ import { defaultLabels } from '../../engine/defaultLabels.ts';
 import type { ToolObjectSchema } from '../schema.ts';
 import { CanvasToolError, type CanvasTool, type CanvasToolStore } from '../types.ts';
 import { refArgument } from '../refs.ts';
-import { placeNewObject } from '../placement.ts';
+import { placeFromPayload, positionProperties } from '../placement.ts';
 import {
   parentTopicId,
   requireMindMap,
@@ -41,8 +41,7 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
     parameters: {
       type: 'object',
       properties: {
-        x: { type: 'number', description: 'Left edge in Page coordinates. Leave out x and y to use a free spot the user can see.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
+        ...positionProperties,
         text: { type: 'string', description: 'Text of the central topic.' },
         title: { type: 'string', description: 'Title of the MindMap object itself.' },
         ref: refArgument,
@@ -63,9 +62,7 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
       data.label = args.title;
     }
     const rootId = data.mindmap!.mainRootId!;
-    const size = { width: payload.width ?? 520, height: payload.height ?? 340 };
-    const id = placeNewObject(ctx, args, size, (position) => state.addNode({ ...payload, position, data }));
-    return { id, rootId };
+    return { id: placeFromPayload(ctx, args, { ...payload, data }), rootId };
   },
 };
 

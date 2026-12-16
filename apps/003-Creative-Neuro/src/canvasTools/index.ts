@@ -27,7 +27,7 @@ import type {
 import { CanvasToolLockedError } from './types.ts';
 import { validateArgs } from './schema.ts';
 import { BatchRefs } from './refs.ts';
-import { placeBlock } from './placement.ts';
+import { BatchPlacement } from './placement.ts';
 import { beginHistoryStep } from '../store/historyGesture.ts';
 import { createShapeTool } from './tools/createShape.ts';
 import { readCanvasTool } from './tools/readCanvas.ts';
@@ -136,7 +136,8 @@ export function executeCanvasToolCalls(
   { tools = canvasTools, assets = new Map(), visibleArea, followUp }: ExecuteOptions = {}
 ): CanvasToolBatchResult {
   const step = beginHistoryStep(store);
-  const ctx: CanvasToolContext = { store, assets, visibleArea, placedBeside: [], placedFreely: [] };
+  const placement = new BatchPlacement(visibleArea);
+  const ctx: CanvasToolContext = { store, assets, placement };
   const refs = new BatchRefs();
   const results: CanvasToolCallResult[] = [];
   const ran: RanCanvasToolCall[] = [];
@@ -156,9 +157,10 @@ export function executeCanvasToolCalls(
     results.push(result);
   }
   for (const call of followUp?.(ran) ?? []) runCall(ctx, tools, refs, call, []);
-  placeBlock(ctx);
+  placement.placeBlock(store);
   step.commit();
-  return { ok: true, results, ...(ctx.placedBeside.length > 0 ? { placedBeside: ctx.placedBeside } : {}) };
+  const placedBeside = [...placement.placedBeside];
+  return { ok: true, results, ...(placedBeside.length > 0 ? { placedBeside } : {}) };
 }
 
 function runCall(
