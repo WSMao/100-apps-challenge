@@ -18,6 +18,7 @@ import {
   RotateCcw,
   Download,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import {
   useProjectStore,
@@ -32,6 +33,8 @@ import { PageTabs } from './PageTabs.tsx';
 import { AppLogoMenu } from './AppLogoMenu.tsx';
 import { PageAutoLayoutControls } from './PageAutoLayoutControls.tsx';
 import { useMessages } from '../../i18n/index.ts';
+import { useObservable } from '../../utils/observableValue.ts';
+import { aiChatPanelOpen, toggleAiChatPanel } from '../aiChat/aiChatPanelState.ts';
 
 registerExportStore(useProjectStore);
 
@@ -64,6 +67,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isDark = themeMode === 'dark';
 
   const { canUndo, canRedo } = useTemporal();
+  const isAiChatOpen = useObservable(aiChatPanelOpen);
 
   const [isInternalExportOpen, setIsInternalExportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -175,6 +179,25 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <Download className="w-3.5 h-3.5" />
             <span>{m.header.export}</span>
+          </button>
+
+          {/* AI chat panel toggle (spec #249; also Cmd/Ctrl+J) */}
+          <button
+            type="button"
+            onClick={toggleAiChatPanel}
+            title={m.header.aiChatTitle}
+            aria-label={m.header.aiChatLabel}
+            aria-pressed={isAiChatOpen}
+            className={`p-1.5 rounded-lg border transition cursor-pointer ${
+              isAiChatOpen
+                ? 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40'
+                : isDark
+                  ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700/80'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border-slate-200'
+            }`}
+            data-testid="header-ai-chat-btn"
+          >
+            <Sparkles className="w-4 h-4" />
           </button>
 
           {/* UI-03: Settings Button - Positioned to the right of Export */}

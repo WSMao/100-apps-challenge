@@ -30,6 +30,8 @@ export const en = {
     export: 'Export',
     settingsTitle: 'Settings & Workspace Preferences',
     settingsLabel: 'Settings',
+    aiChatTitle: 'AI chat (Cmd/Ctrl+J)',
+    aiChatLabel: 'AI chat',
   },
   appMenu: {
     nameTaken: 'A project with this name already exists. Choose another name.',
@@ -753,6 +755,22 @@ export const en = {
     nothingToPaste: 'Nothing to paste',
     nothingPasted: (list: string) => `Nothing pasted: unsupported here (${list})`,
     pastedSkipped: (count: number, list: string) => `Pasted ${count} object${count === 1 ? '' : 's'}; skipped unsupported (${list})`,
+  },
+  aiChat: {
+    title: 'AI Chat',
+    close: 'Close AI chat (Cmd/Ctrl+J)',
+    empty: 'Ask the AI to add, change or connect objects on this Page.',
+    inputLabel: 'Message to the AI',
+    inputPlaceholder: 'Message the AI… (Enter to send, Shift+Enter for a new line)',
+    send: 'Send',
+    you: 'You',
+    ai: 'AI',
+    thinking: 'Thinking…',
+    editing: 'Editing the canvas…',
+    stepLimit: (steps: number) => `Stopped after ${steps} steps, the most one answer may take. Ask again to continue.`,
+    stopped: 'Stopped.',
+    projectChanged: 'Stopped: another project was opened.',
+    failed: 'The AI could not answer. Please try again.',
   },
 };
 

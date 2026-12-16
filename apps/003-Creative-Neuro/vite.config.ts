@@ -133,6 +133,9 @@ export default defineConfig({
       'tests/aiProxyDevServer.test.ts',
       'tests/aiProxyClient.test.ts',
       'tests/aiKeyBuildSafety.test.ts',
+      'tests/aiChat.test.ts',
+      'tests/aiGeminiChatModel.test.ts',
+      'tests/aiChatSession.test.ts',
     ],
   },
 });

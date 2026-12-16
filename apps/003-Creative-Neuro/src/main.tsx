@@ -5,9 +5,13 @@ import App from './App';
 import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
 import { initBrowserLanguage } from './i18n/index.ts';
+import { installAiTestHook } from './ai/aiServices.ts';
 
 // Interface language: the remembered choice, else the browser's languages (#189).
 initBrowserLanguage();
+
+// Page test hook: E2E steps inject a fake AI model (spec #249).
+installAiTestHook(window);
 
 // Zoom only ever affects canvas interiors: Cmd/Ctrl + wheel never page-zooms the app UI (ADR-0006).
 installBrowserZoomGuard(window);

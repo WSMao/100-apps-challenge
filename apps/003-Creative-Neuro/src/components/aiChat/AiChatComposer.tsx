@@ -1,0 +1,71 @@
+/**
+ * AI chat panel - the message input. Enter sends, Shift+Enter inserts a newline (and Enter while
+ * an IME is composing confirms the composition instead of sending).
+ * Path: src/components/aiChat/AiChatComposer.tsx
+ */
+import React, { useEffect, useRef, useState } from 'react';
+import { SendHorizontal } from 'lucide-react';
+import { useMessages } from '../../i18n/index.ts';
+
+export interface AiChatComposerProps {
+  /** True while a response runs: typing is allowed, sending is not. */
+  disabled: boolean;
+  onSend: (text: string) => void;
+  isDark: boolean;
+}
+
+export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend, isDark }) => {
+  const m = useMessages();
+  const [text, setText] = useState('');
+  const input = useRef<HTMLTextAreaElement>(null);
+  const canSend = !disabled && text.trim().length > 0;
+
+  useEffect(() => {
+    input.current?.focus();
+  }, []);
+
+  const send = () => {
+    if (!canSend) return;
+    onSend(text);
+    setText('');
+  };
+
+  return (
+    <div className={`shrink-0 border-t p-2 ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+      <div
+        className={`flex items-end gap-2 rounded-lg border px-2 py-1.5 ${
+          isDark ? 'border-slate-700 bg-slate-950' : 'border-slate-300 bg-white'
+        }`}
+      >
+        <textarea
+          ref={input}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            send();
+          }}
+          rows={3}
+          aria-label={m.aiChat.inputLabel}
+          placeholder={m.aiChat.inputPlaceholder}
+          className={`flex-1 resize-none bg-transparent text-sm outline-none ${
+            isDark ? 'placeholder:text-slate-500' : 'placeholder:text-slate-400'
+          }`}
+          data-testid="ai-chat-input"
+        />
+        <button
+          type="button"
+          onClick={send}
+          disabled={!canSend}
+          title={m.aiChat.send}
+          aria-label={m.aiChat.send}
+          className="p-1.5 rounded-md bg-indigo-600 text-white transition enabled:hover:bg-indigo-500 enabled:cursor-pointer disabled:opacity-40"
+          data-testid="ai-chat-send-btn"
+        >
+          <SendHorizontal className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+};

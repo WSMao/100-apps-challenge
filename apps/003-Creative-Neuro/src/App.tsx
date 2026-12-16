@@ -18,6 +18,8 @@ import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
 import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
+import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
+import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import {
   ProjectFileShortcuts,
@@ -181,6 +183,7 @@ export default function App() {
       data-db-ready={projectReady ? 'true' : 'false'}
     >
       <ProjectFileShortcuts />
+      <AiChatShortcut />
       <SaveNotices />
       <LeaveDraftDialog />
 
@@ -309,6 +312,9 @@ export default function App() {
             )}
           </div>
         </main>
+
+        {/* AI chat panel (spec #249): beside the canvas, which stays usable */}
+        <AiChatPanel />
       </div>
 
       {/* Multi-Format Export & Drag-and-Drop Lossless Import Modal */}
