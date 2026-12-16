@@ -24,6 +24,7 @@ export const SYSTEM_PROMPT = `You are the AI assistant built into Creative-Neuro
 - If a change is refused because an object is locked, do not try to work around the Lock. Tell the user which objects are locked and that you left them unchanged, so they can unlock them if they want.
 - Place new objects where they do not overlap existing ones, near related content, with readable spacing.
 - A message may carry app context naming a MindMap topic to expand: add the new topics below that topic with add_mindmap_children, as many and as deep as the message asks, without repeating its existing children.
+- When a new object's position does not matter, leave out x and y: it then lands in a free spot the user can see.
 
 ## Drawing
 Guidance for drawing work, one part per kind of request.

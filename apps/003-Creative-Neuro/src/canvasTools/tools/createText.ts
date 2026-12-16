@@ -6,6 +6,7 @@ import type { NeuroNodeData } from '../../types/index.ts';
 import { buildToolCreationPayload } from '../../engine/interaction/interactionCreate.ts';
 import type { CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeNewObject } from '../placement.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 interface CreateTextArgs {
@@ -29,8 +30,8 @@ export const createTextTool: CanvasTool<CreateTextArgs> = {
       type: 'object',
       properties: {
         text: { type: 'string', description: 'The text.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates. Default: 100.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward). Default: 100.' },
+        x: { type: 'number', description: 'Left edge in Page coordinates. Leave out x and y to use a free spot the user can see.' },
+        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
         width: { type: 'number', description: 'Width in px. Default: 160.' },
         height: { type: 'number', description: 'Height in px. Default: 40.' },
         style: styleSchema,
@@ -38,17 +39,14 @@ export const createTextTool: CanvasTool<CreateTextArgs> = {
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
-    const payload = buildToolCreationPayload(
-      'text',
-      { x: args.x ?? 100, y: args.y ?? 100 },
-      { isDark: state.themeMode === 'dark' }
-    )!;
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    const payload = buildToolCreationPayload('text', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
     if (args.width !== undefined) payload.width = args.width;
     if (args.height !== undefined) payload.height = args.height;
     const data: Partial<NeuroNodeData> = { ...payload.data, ...styleToNodeData(args.style) };
     if (args.text !== undefined) data.label = args.text;
-    return { id: state.addNode({ ...payload, data }) };
+    const size = { width: payload.width ?? 160, height: payload.height ?? 40 };
+    return { id: placeNewObject(ctx, args, size, (position) => state.addNode({ ...payload, position, data })) };
   },
 };
