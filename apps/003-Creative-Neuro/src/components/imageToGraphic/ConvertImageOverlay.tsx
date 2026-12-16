@@ -4,7 +4,7 @@
  *
  * - converting: a cover with a spinner and Cancel;
  * - converted: a "Converted" badge and a Preview button that opens the side-by-side dialog;
- * - failed (#308): an error icon (hover shows the reason), Retry and Dismiss; the Image stays as it was.
+ * - failed (#308): an error icon (hover shows the full reason; the reason is also shown as text), Retry and Dismiss; the Image stays as it was.
  * Render it inside the Image's `relative` box next to `PendingImageOverlay`; it takes no clicks except on its buttons.
  */
 import React from 'react';
@@ -77,7 +77,7 @@ export const ConvertImageOverlay: React.FC<{ nodeId: string; isDark: boolean }> 
       <div className={`${panel} flex items-center gap-1.5 px-2 py-1.5 text-xs`} role="alert">
         <span title={reason} aria-label={reason} className="flex items-center gap-1 text-rose-600 cursor-help pointer-events-auto" data-testid={`convert-image-error-icon-${nodeId}`} data-reason={reason}>
           <CircleAlert className="w-4 h-4" />
-          {m.aiImageConvert.failedTitle}
+          <span className="max-w-[220px] truncate">{reason}</span>
         </span>
         <button
           type="button"
