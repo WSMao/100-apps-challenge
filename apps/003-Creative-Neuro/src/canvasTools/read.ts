@@ -13,6 +13,8 @@
  * `summarizeConnector` so inner objects share the Page's field names. Diagram: `diagramId` adds
  * `diagram`, its inner objects and Connectors (`summarizeDiagram`). MindMap: `mindmapId` adds
  * `mindmap`, its topic tree, Summaries and Boundaries (./readMindMap.ts; topics have no geometry, their layout is automatic).
+ * A whole-Page read (no scope) adds the same `mindmap` section for the MindMap whose topics the
+ * user has selected, since that selection is not visible on the Page objects.
  */
 import type { NeuroEdge, NeuroNode, NeuroNodeType, ShapeType } from '../types/index.ts';
 import { resolveAbsoluteNodePos, sortNodesTopologically } from '../utils/frameContainment.ts';
@@ -20,7 +22,8 @@ import { CanvasToolError, type CanvasToolStore } from './types.ts';
 import { styleFromNodeData, type StyleArgs } from './tools/style.ts';
 import { toolShapeName } from './tools/createShape.ts';
 import { requireDiagram, type DiagramOnPage } from './diagramScope.ts';
-import { requireMindMap } from './mindMap.ts';
+import { requireMindMap, type PageMindMap } from './mindMap.ts';
+import type { ProjectState } from '../store/useProjectStore.ts';
 import { summarizeMindMap, type MindMapSummary } from './readMindMap.ts';
 import { groupIdOf } from './logicalGroups.ts';
 import { isLocked } from './lock.ts';
@@ -77,7 +80,10 @@ export interface PageSummary {
   objects: ObjectSummary[];
   connectors: ConnectorSummary[];
   logicalGroups: LogicalGroupSummary[];
-  /** Only when reading with `mindmapId`. */
+  /**
+   * When reading with `mindmapId`; also in a whole-Page read while the user has topics of a
+   * MindMap selected (that MindMap, its selected topics marked `selected`).
+   */
   mindmap?: MindMapSummary;
   /** Only when reading with `diagramId`. */
   diagram?: DiagramSummary;
@@ -170,6 +176,11 @@ export function readCanvas(store: CanvasToolStore, scope: ReadScope = {}): PageS
   const selectedEdges = new Set(state.selectedEdgeIds);
 
   const mindMap = scope.mindmapId !== undefined ? requireMindMap(state, scope.mindmapId) : undefined;
+  // A selected topic is only visible inside its MindMap, so a whole-Page read also carries that
+  // MindMap's tree (#283): what a request about "this topic" needs, without another read.
+  const selectedMindMap = scope.mindmapId === undefined && !scope.ids && !scope.selectedOnly && scope.diagramId === undefined
+    ? mindMapWithSelectedTopic(state, new Set(pageNodes.map((node) => node.id)))
+    : undefined;
   const diagram = scope.diagramId !== undefined ? requireDiagram(state, scope.diagramId) : undefined;
 
   // Which objects and Connectors this read covers (all of them unless a scope is given).
@@ -201,8 +212,19 @@ export function readCanvas(store: CanvasToolStore, scope: ReadScope = {}): PageS
     logicalGroups: summarizeGroups(pageNodes, inScope, page?.groupStyles),
   };
   if (mindMap) summary.mindmap = summarizeMindMap(state, mindMap);
+  else if (selectedMindMap) summary.mindmap = summarizeMindMap(state, selectedMindMap);
   if (diagram) summary.diagram = summarizeDiagram(state, diagram);
   return summary;
+}
+
+/** The MindMap on this Page in which the user has selected topics, if any. */
+function mindMapWithSelectedTopic(state: ProjectState, pageNodeIds: ReadonlySet<string>): PageMindMap | undefined {
+  const selection = state.activeMindMapSelection;
+  if (!selection || selection.mindmapPath.length !== 1 || selection.nodeIds.length === 0) return undefined;
+  const [mindmapId] = selection.mindmapPath;
+  if (!pageNodeIds.has(mindmapId) || !state.nodes[mindmapId]?.data.mindmap) return undefined;
+  const mindMap = requireMindMap(state, mindmapId);
+  return selection.nodeIds.some((id) => mindMap.topicsById[id]) ? mindMap : undefined;
 }
 
 function summarizeGroups(
