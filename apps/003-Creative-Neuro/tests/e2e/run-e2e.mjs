@@ -100,6 +100,7 @@ import { runStep94AiEditImage } from './steps/aiEditImageSteps.mjs';
 import { runStep96AiInnerImages } from './steps/aiInnerImageSteps.mjs';
 import { runStep97AiImageToDiagram } from './steps/aiImageToDiagramSteps.mjs';
 import { runStep99AiImageToMindMap } from './steps/aiImageToMindMapSteps.mjs';
+import { runStep100AiConversionFailures } from './steps/aiConversionFailuresSteps.mjs'; // #308
 import { runStep101AiImageFormats } from './steps/aiImageFormatsSteps.mjs';
 import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.mjs';
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
@@ -2580,6 +2581,7 @@ async function runE2EScenario() {
     await runStep95AiChatEditImage(pageSend, screenshotsDir);
     await runStep97AiImageToDiagram(pageSend, screenshotsDir);
     await runStep99AiImageToMindMap(pageSend, screenshotsDir);
+    await runStep100AiConversionFailures(pageSend, screenshotsDir); // #308
     await runStep101AiImageFormats(pageSend);
     await runStep102EditablePreview(pageSend, screenshotsDir);
     {

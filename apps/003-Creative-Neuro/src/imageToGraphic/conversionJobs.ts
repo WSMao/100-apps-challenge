@@ -62,6 +62,9 @@ export interface ConversionJob {
 
 export const getConversionJob = (imageId: string): ConversionJobState | undefined => jobs.get().get(imageId)?.state;
 
+/** The Images that have a job (any state). */
+export const conversionJobImageIds = (): string[] => [...jobs.get().keys()];
+
 export const isConversionRunning = (imageId: string): boolean => getConversionJob(imageId)?.status === 'converting';
 
 /** Starts converting the Image, or returns null when it is already converting or already holds a converted result. A failed one is replaced. */

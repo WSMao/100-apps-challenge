@@ -9,5 +9,6 @@ export * from './conversionJobs.ts';
 export * from './convertImage.ts';
 export * from './confirmConversion.ts';
 export * from './mindMapFromRecognition.ts';
+export * from './conversionLifecycle.ts';
 export * from './prepareRecognitionImage.ts';
 export * from './temporaryPreview.ts';
