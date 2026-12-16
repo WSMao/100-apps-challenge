@@ -1,14 +1,14 @@
 /**
  * #280 — MindMap topic right-click "AI expand" (spec #251): the request is prefilled in the AI chat
  * input (not sent), and sending it attaches the topic's context for the model only.
- * Public seams: `topicExpansionAvailability`, `requestTopicExpansion` / `sendAiChatDraft` with the
+ * Public seams: `topicExpansionAvailability`, `describeTopicExpansion` (what the model is told), `requestTopicExpansion` / `sendAiChatDraft` with the
  * real store, the real chat session and a fake model, and `createGeminiChatModel` with a fake fetch.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { executeCanvasToolCalls, type CanvasToolCall } from '../src/canvasTools/index.ts';
 import { resolveMindMapByPath } from '../src/engine/mindmap/mindmapDocumentEngine.ts';
-import { topicExpansionAvailability } from '../src/ai/chat/topicExpansion.ts';
+import { describeTopicExpansion, topicExpansionAvailability } from '../src/ai/chat/topicExpansion.ts';
 import { aiChatDraft, requestTopicExpansion, sendAiChatDraft } from '../src/components/aiChat/aiChatDraft.ts';
 import { createTestChatSession, disposeTestChatSessions } from './helpers/chatSessions.ts';
 import type { ChatModel, ChatModelReply, ChatModelRequest, ChatSession } from '../src/ai/chat/index.ts';
@@ -152,9 +152,8 @@ describe('#280 AI expand: sending the request', () => {
 
     const user = requests[0].conversation[0];
     expect(user).toMatchObject({ role: 'user', text: 'Expand "Food" with at most 3 new ideas, 1 level deep.' });
-    const context = user.role === 'user' ? user.context ?? '' : '';
-    const json = JSON.parse(context.slice(context.indexOf('{')));
-    expect(json).toEqual({
+    expect(user.role === 'user' && user.context).toBe(
+      describeTopicExpansion({
       mindmapId: map.id,
       topic: { id: map.food, text: 'Food' },
       pathFromCentralTopic: [{ id: map.rootId, text: 'Center' }],
@@ -164,7 +163,8 @@ describe('#280 AI expand: sending the request', () => {
         { id: childrenOf(map.id, map.food)[1], text: 'Bread' },
         { id: childrenOf(map.id, map.food)[2], text: 'Cheese' },
       ],
-    });
+      })
+    );
     // Not in the transcript, and the input is empty again
     expect(session.state.get().messages[0]).toEqual({ id: 'm1', role: 'user', text: 'Expand "Food" with at most 3 new ideas, 1 level deep.' });
     expect(aiChatDraft.state.get()).toMatchObject({ text: '', targets: [] });
