@@ -22,6 +22,7 @@ import {
 } from '../../canvasTools/index.ts';
 import { MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
 import { SYSTEM_PROMPT } from './systemPrompt.ts';
+import { diffCanvas, snapshotCanvas } from './canvasChanges.ts';
 import type {
   ChatEvent,
   ChatModel,
@@ -114,11 +115,18 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
       }
     }
     // The batch runs synchronously, so a new top of the Undo history is the batch's own entry.
+    const snapshot = snapshotCanvas(store);
     const topBefore = store.temporal.getState().pastStates.at(-1);
     const result = executeCanvasToolCalls(store, reply.toolCalls, { assets });
     const topAfter = store.temporal.getState().pastStates.at(-1);
     const historyEntry = result.ok && topAfter && topAfter !== topBefore ? (topAfter as object) : undefined;
-    emit({ type: 'toolBatch', calls: reply.toolCalls, result, ...(historyEntry ? { historyEntry } : {}) });
+    emit({
+      type: 'toolBatch',
+      calls: reply.toolCalls,
+      result,
+      changes: diffCanvas(snapshot, snapshotCanvas(store)),
+      ...(historyEntry ? { historyEntry } : {}),
+    });
     added.push({ role: 'tool', results: toolResults(reply.toolCalls, result) });
   }
   return finish({ kind: 'step-limit', limit: maxModelCalls });

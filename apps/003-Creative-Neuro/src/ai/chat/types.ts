@@ -11,6 +11,7 @@ import type {
   CanvasToolDefinition,
   PageSummary,
 } from '../../canvasTools/index.ts';
+import type { CanvasChanges } from './canvasChanges.ts';
 
 /** What the user typed (or said, once transcribed). */
 export interface UserEntry {
@@ -84,6 +85,8 @@ export type ChatEvent =
       type: 'toolBatch';
       calls: ChatToolCall[];
       result: CanvasToolBatchResult;
+      /** What the batch changed on the canvas (empty when it failed and was rolled back). */
+      changes: CanvasChanges;
       /**
        * The Undo entry this batch pushed (the store's `temporal.pastStates` item), compared by
        * identity to tell whether the batch is still the newest history. Absent when the batch

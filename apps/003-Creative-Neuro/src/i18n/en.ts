@@ -771,6 +771,28 @@ export const en = {
     stopped: 'Stopped.',
     projectChanged: 'Stopped: another project was opened.',
     failed: 'The AI could not answer. Please try again.',
+    // #269: what a response changed, and Lock refusals
+    changes: 'Changes',
+    changesCreated: 'Created',
+    changesModified: 'Changed',
+    changesDeleted: 'Deleted',
+    changeShow: (object: string) => `Select ${object} on the canvas`,
+    changeGone: (object: string) => `${object} was deleted`,
+    lockRefused: 'Not changed, because these objects are locked:',
+    lockRefusedHint: 'Unlock them and ask again if you want the AI to change them.',
+    objectKinds: {
+      shape: 'Shape',
+      text: 'Text',
+      image: 'Image',
+      frame: 'Frame',
+      diagram: 'Diagram',
+      mindmap: 'MindMap',
+      line: 'Line',
+      freehand: 'Drawing',
+      pageCard: 'Page card',
+      connector: 'Connector',
+      object: 'Object',
+    },
     // #268: stop and error messages
     stop: 'Stop the response',
     errors: {

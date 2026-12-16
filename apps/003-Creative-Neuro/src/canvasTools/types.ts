@@ -28,7 +28,13 @@ export interface CanvasToolCall {
  */
 export type CanvasToolCallResult =
   | { name: string; status: 'ok'; result: Record<string, unknown> }
-  | { name: string; status: 'error'; error: string }
+  | {
+      name: string;
+      status: 'error';
+      error: string;
+      /** Set when the call was refused because of a Lock: the locked object (itself, or a locked Frame / Diagram / MindMap containing the target). */
+      locked?: LockedObjectInfo;
+    }
   | { name: string; status: 'rolledBack' }
   | { name: string; status: 'skipped' };
 
@@ -67,3 +73,19 @@ export interface CanvasTool<Args = any> {
 
 /** A tool's reason for rejecting a call, reported to the model as is. */
 export class CanvasToolError extends Error {}
+
+/** The locked object that made a call fail (ADR-0001, GLOSSARY "Lock"). */
+export interface LockedObjectInfo {
+  id: string;
+  /** Node type (shape, frame, diagram, …). */
+  type?: string;
+  /** Its text or title, when it has one. */
+  name?: string;
+}
+
+/** A call refused because of a Lock; `locked` names the object carrying the Lock. */
+export class CanvasToolLockedError extends CanvasToolError {
+  constructor(message: string, readonly locked: LockedObjectInfo) {
+    super(message);
+  }
+}

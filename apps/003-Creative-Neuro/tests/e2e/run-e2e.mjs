@@ -79,6 +79,7 @@ import { runStep72Language } from './steps/languageSteps.mjs';
 import { runStep73TypeToEditCaret } from './steps/typeToEditCaretSteps.mjs';
 import { runStep74SelectedShapeWrap } from './steps/selectedShapeWrapSteps.mjs';
 import { runStep75AiChat } from './steps/aiChatSteps.mjs';
+import { runStep77AiChatChangeList } from './steps/aiChatChangeListSteps.mjs';
 import { runStep76AiChatStatus } from './steps/aiChatStatusSteps.mjs';
 import { runStep76AiChatConversation } from './steps/aiChatConversationSteps.mjs';
 import { runStep80AiUndoResponse } from './steps/aiChatUndoResponseSteps.mjs';
@@ -2534,6 +2535,7 @@ async function runE2EScenario() {
     await runStep73TypeToEditCaret(pageSend);
     await runStep74SelectedShapeWrap(pageSend);
     await runStep75AiChat(pageSend, screenshotsDir);
+    await runStep77AiChatChangeList(pageSend, screenshotsDir);
     await runStep76AiChatStatus(pageSend, screenshotsDir);
     await runStep76AiChatConversation(pageSend);
     await runStep80AiUndoResponse(pageSend, screenshotsDir);

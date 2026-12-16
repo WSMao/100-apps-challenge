@@ -12,6 +12,7 @@ export { ChatModelResponseError } from './errors.ts';
 export { runChatResponse, type RunChatResponseInput } from './runChatResponse.ts';
 export { GEMINI_CHAT_MODEL_ID, MAX_MODEL_CALLS_PER_RESPONSE } from './aiChatConfig.ts';
 export { SYSTEM_PROMPT } from './systemPrompt.ts';
+export { responseChanges, lockRefusals, type CanvasChanges, type ChangedObject } from './canvasChanges.ts';
 export {
   createChatSession,
   type ChatSession,

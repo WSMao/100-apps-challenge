@@ -768,6 +768,28 @@ export const zhTW: Messages = {
     stopped: '已停止。',
     projectChanged: '已停止：開啟了另一個專案。',
     failed: 'AI 無法回應，請再試一次。',
+    // #269
+    changes: '變更',
+    changesCreated: '新增',
+    changesModified: '修改',
+    changesDeleted: '刪除',
+    changeShow: (object: string) => `在畫布上選取${object}`,
+    changeGone: (object: string) => `${object}已刪除`,
+    lockRefused: '以下物件已鎖定，因此沒有變更：',
+    lockRefusedHint: '若要讓 AI 修改，請先解除鎖定再說一次。',
+    objectKinds: {
+      shape: '圖形',
+      text: '文字',
+      image: '圖片',
+      frame: '外框',
+      diagram: '圖表',
+      mindmap: '心智圖',
+      line: '線條',
+      freehand: '手繪',
+      pageCard: '頁面卡片',
+      connector: '連接線',
+      object: '物件',
+    },
     // #268: stop and error messages
     stop: '停止回應',
     errors: {
