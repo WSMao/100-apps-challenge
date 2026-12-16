@@ -5,7 +5,8 @@
  * picture lands in that Image (one Undo step, no new object); "Regenerate" in the Diagram's bar leaves a
  * pending new image drawn offset over the Image inside the Diagram; Compare, then choose it. Edit with AI is in
  * the bar. A MindMap's inner Image does the same through its own button, bar and menu. A locked inner Image
- * disables the buttons. Console errors fail the run.
+ * disables the buttons. Generating again into an Image that already has a picture leaves a pending new image
+ * (the picture is not overwritten). Console errors fail the run.
  */
 import path from 'node:path';
 import fs from 'node:fs';
@@ -194,9 +195,20 @@ export async function runStep96AiInnerImages(pageSend, screenshotsDir) {
   await pageSend('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'right', clickCount: 1 });
   await pageSend('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'right', clickCount: 1 });
   await waitForExpr(pageSend, `Boolean(${el('mindmap-ctx-regenerate-image')}) && Boolean(${el('mindmap-ctx-edit-image')}) && Boolean(${el('mindmap-ctx-generate-image')})`, 'the MindMap Image menu entries');
-  await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-  await pageSend('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
   console.log('  \u2713 The MindMap Image menu offers generate, regenerate and edit');
+
+  // Generating into an Image that already has a picture never overwrites it: the result is a pending new image.
+  const beforeAgain = await mmInner();
+  await clickTestId(pageSend, 'mindmap-ctx-generate-image');
+  await waitForExpr(pageSend, `Boolean(${el('generate-image-dialog')})`, 'the generate dialog to open on a pictured Image');
+  await evalExpr(pageSend, `(${el('generate-image-prompt')}.focus(), ${el('generate-image-prompt')}.select(), true)`);
+  await pageSend('Input.insertText', { text: PROMPT });
+  await clickTestId(pageSend, 'generate-image-submit');
+  await waitForExpr(pageSend, `!${el('generate-image-dialog')} && Boolean(${el(`pending-image-compare-${mmImg}`)})`, 'the new image to be pending, not put in');
+  mmState = await mmInner();
+  assert(mmState.data.assetId === beforeAgain.data.assetId && mmState.data.pendingImage?.assetId, 'The picture stays; the generated image is pending', mmState.data);
+  assert(mmState.undo === beforeAgain.undo + 1, 'One more Undo step', { beforeAgain, mmState });
+  console.log('  \u2713 Generating into an Image that has a picture leaves a pending new image');
 
   await evalExpr(pageSend, `(${STORE}.getState().setActiveMindMapSelection(null), window.__CREATIVE_NEURO_AI__.setImageService(null), delete window.__e2eFakeImageService, true)`);
 }

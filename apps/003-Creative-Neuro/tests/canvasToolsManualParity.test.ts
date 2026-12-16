@@ -4,6 +4,7 @@
  * menu, and the Text Style palette.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useProjectStore } from '../src/store/projectStore.ts';
@@ -90,5 +91,23 @@ describe('Bold text can be set by hand as well as by the tools', () => {
       { name: 'create_shape', args: { shape: 'rectangle', text: 'x', style: { fontWeight: 'bold' } } },
     ]);
     expect(batch.ok).toBe(true);
+  });
+});
+
+describe('AI image tools have a matching manual entry (#252)', () => {
+  const source = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+  const offered = (name: string) => canvasToolDefinitions.some((def) => def.name === name);
+
+  it('generate_image: the Toolbar button, the empty-canvas menu and the generate dialog', () => {
+    expect(offered('generate_image')).toBe(true);
+    expect(source('../src/components/workspace/Toolbar.tsx')).toContain('toolbar-generate-image');
+    expect(source('../src/components/canvas/ContextMenu.tsx')).toContain('context-generate-image');
+    expect(source('../src/components/aiImage/GenerateImageDialog.tsx')).toContain('generate-image-transparent');
+  });
+
+  it('edit_image: the Image action bar button and the context menu entry', () => {
+    expect(offered('edit_image')).toBe(true);
+    expect(source('../src/components/canvas/NodeFloatingActionBar.tsx')).toContain('action-image-edit');
+    expect(source('../src/components/canvas/ContextMenu.tsx')).toContain('context-edit-image');
   });
 });

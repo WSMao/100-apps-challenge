@@ -86,6 +86,20 @@ describe.each([
     expect(undoSteps()).toBe(1);
   });
 
+  it('generating into an Image that already has a picture leaves a pending new image and keeps the picture', async () => {
+    const t = setup();
+    await generateImageIntoNode({ service: fakeService(WIDE), store, scope: t.scope, nodeId: t.nodeId, request, database });
+    const original = t.read().data.assetId;
+    store.temporal.getState().clear();
+
+    const outcome = await generateImageIntoNode({ service: fakeService(TALL), store, scope: t.scope, nodeId: t.nodeId, request, database });
+
+    expect(outcome.status).toBe('pending');
+    expect(t.read().data.assetId).toBe(original);
+    expect(t.read().data.pendingImage).toMatchObject({ naturalWidth: 756, naturalHeight: 1344 });
+    expect(undoSteps()).toBe(1);
+  });
+
   it('then regenerates into a pending new image, which can be chosen (Undo step each)', async () => {
     const t = setup();
     await generateImageIntoNode({ service: fakeService(WIDE), store, scope: t.scope, nodeId: t.nodeId, request, database });

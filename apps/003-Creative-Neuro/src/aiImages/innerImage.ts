@@ -2,9 +2,9 @@
  * Putting a generated image into an Image inside a Diagram or MindMap (spec #252, #291). UI-free.
  * Path: src/aiImages/innerImage.ts
  *
- * The Image keeps its place, width and caption; the generated picture replaces what it showed (an empty
- * placeholder or an earlier picture, any pending new image is dropped with it), its height follows the
- * new picture's shape, and the request is remembered as `data.aiImage` so it can be regenerated later.
+ * An empty Image keeps its place, width and caption and takes the generated picture (its height follows the
+ * picture's shape; the request is remembered as `data.aiImage` so it can be regenerated later). An Image that
+ * already shows a picture is never overwritten: the result becomes its pending new image (#288 flow).
  * One store write, so one Undo step; a locked Image is refused (ADR-0001).
  */
 import { db, deleteAsset, type CreativeNeuroDB } from '../db/index.ts';
@@ -12,6 +12,9 @@ import { isAbortError } from '../ai/isAbortError.ts';
 import type { ImageGenerationRequest, ImageService } from '../ai/image/types.ts';
 import type { CanvasToolStore } from '../canvasTools/index.ts';
 import { generatedImageFileName, saveGeneratedImage, type SavedImageAsset } from './generatedImage.ts';
+import { canEditImage } from './editImage.ts';
+import type { ImageOutcome } from './imageOutcome.ts';
+import { storePendingImage } from './regenerateImage.ts';
 import { checkImage, writeImage, type ImageScope, type PendingImageResult } from './pendingImage.ts';
 
 /** The saved image becomes the Image's picture. Synchronous: call it right after the last await. */
@@ -43,13 +46,14 @@ export function putGeneratedImageInNode(
   return { ok: true };
 }
 
-export type GenerateIntoNodeOutcome =
-  | { status: 'added'; assetId: string }
-  | { status: 'cancelled' }
-  | { status: 'blocked'; message: string }
-  | { status: 'failed'; error: unknown };
+export type GenerateIntoNodeOutcome = ImageOutcome | { status: 'added'; assetId: string } | { status: 'pending'; assetId: string };
 
-/** Generates an image and puts it into the Image `nodeId` of `scope`. Never throws; a failed or cancelled run changes nothing. */
+/**
+ * Generates an image for the Image `nodeId` of `scope`. Never throws; a failed or cancelled run changes nothing.
+ * An empty Image takes the picture directly (`added`). One that already shows a picture gets the result as a
+ * pending new image (`pending`), as regenerate does, so the user compares and chooses; a pending image already
+ * there is replaced only after the caller asked the user (`askReplacePendingImage`).
+ */
 export async function generateImageIntoNode({
   service,
   store,
@@ -69,6 +73,9 @@ export async function generateImageIntoNode({
 }): Promise<GenerateIntoNodeOutcome> {
   const before = checkImage(store, scope, nodeId);
   if ('error' in before) return { status: 'blocked', message: before.error.ok ? '' : before.error.message };
+  if (canEditImage(before.node)) {
+    return storePendingImage({ store, scope, nodeId, produce: () => service.generate(request, { signal }), fileNameBase: request.prompt, signal, database });
+  }
   let saved: SavedImageAsset | undefined;
   try {
     const image = await service.generate(request, { signal });
