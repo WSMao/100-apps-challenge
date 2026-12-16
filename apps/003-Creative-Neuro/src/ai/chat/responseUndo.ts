@@ -9,7 +9,7 @@
  * Undoing calls the store's own `undo()` once per batch, so ⌘Z / ⌘⇧Z keep working per batch.
  */
 import type { CanvasToolStore } from '../../canvasTools/index.ts';
-import type { ChatEvent } from './types.ts';
+import type { ChatEvent, UndoHistoryEntry } from './types.ts';
 
 /**
  * - `none`: the response changed nothing.
@@ -23,20 +23,20 @@ export type ResponseUndoState = 'none' | 'running' | 'available' | 'superseded' 
 type ToolBatchEvent = Extract<ChatEvent, { type: 'toolBatch' }>;
 
 /** The Undo entries a response pushed, oldest first. */
-export function responseHistoryEntries(batches: readonly ToolBatchEvent[]): object[] {
+export function responseHistoryEntries(batches: readonly ToolBatchEvent[]): UndoHistoryEntry[] {
   return batches.flatMap((batch) => (batch.historyEntry ? [batch.historyEntry] : []));
 }
 
 /** True when `entries` are exactly the newest Undo entries, in order. */
-export function isNewestHistory(store: CanvasToolStore, entries: readonly object[]): boolean {
+export function isNewestHistory(store: CanvasToolStore, entries: readonly UndoHistoryEntry[]): boolean {
   if (entries.length === 0) return false;
-  const past = store.temporal.getState().pastStates as readonly unknown[];
+  const past = store.temporal.getState().pastStates;
   const tail = past.slice(-entries.length);
   return tail.length === entries.length && tail.every((entry, index) => entry === entries[index]);
 }
 
 /** Undoes `entries` (one store `undo()` each) if they are the newest history; false otherwise. */
-export function undoHistoryEntries(store: CanvasToolStore, entries: readonly object[]): boolean {
+export function undoHistoryEntries(store: CanvasToolStore, entries: readonly UndoHistoryEntry[]): boolean {
   if (!isNewestHistory(store, entries) || store.getState().isDragging) return false;
   for (let i = 0; i < entries.length; i++) {
     const before = store.temporal.getState().pastStates.length;

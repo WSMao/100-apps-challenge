@@ -9,9 +9,16 @@ import type {
   CanvasToolBatchResult,
   CanvasToolCall,
   CanvasToolDefinition,
+  CanvasToolStore,
   PageSummary,
 } from '../../canvasTools/index.ts';
 import type { CanvasChanges } from './canvasChanges.ts';
+
+/**
+ * One entry of the store's Undo history (an item of `store.temporal.pastStates`). Compared by
+ * identity to tell whether a batch's entry is still the newest history.
+ */
+export type UndoHistoryEntry = ReturnType<CanvasToolStore['temporal']['getState']>['pastStates'][number];
 
 /** What the user typed (or said, once transcribed). */
 export interface UserEntry {
@@ -92,7 +99,7 @@ export type ChatEvent =
        * identity to tell whether the batch is still the newest history. Absent when the batch
        * changed nothing or failed.
        */
-      historyEntry?: object;
+      historyEntry?: UndoHistoryEntry;
     };
 
 /** How a response ended. */
