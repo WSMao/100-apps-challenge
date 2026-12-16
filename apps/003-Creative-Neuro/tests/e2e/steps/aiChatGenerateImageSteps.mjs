@@ -7,7 +7,7 @@
 import path from 'node:path';
 import fs from 'node:fs';
 import zlib from 'node:zlib';
-import { dispatchKey, evalExpr, pressModKey, sleep, waitForExpr } from './cdpHelpers.mjs';
+import { dispatchKey, evalExpr, sleep, waitForExpr } from './cdpHelpers.mjs';
 
 function assert(condition, message, detail) {
   if (!condition) throw new Error(`${message}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
@@ -123,9 +123,11 @@ export async function runStep92AiChatGenerateImage(pageSend, screenshotsDir) {
   }
   console.log('  ✓ The chat generated an Image on the Page with its settings');
 
-  await pressModKey(pageSend, 'z', 90);
-  await waitForExpr(pageSend, `${imagesOnPage}.length === 0`, '⌘Z to remove the generated Image');
-  console.log('  ✓ ⌘Z removes it as one step');
+  const undoState = await evalExpr(pageSend, `[...document.querySelectorAll('[data-testid="ai-chat-undo-response"]')].at(-1)?.dataset.state`);
+  assert(undoState === 'available', 'The response can be undone', undoState);
+  await evalExpr(pageSend, `([...document.querySelectorAll('[data-testid="ai-chat-undo-response-btn"]')].at(-1).click(), true)`);
+  await waitForExpr(pageSend, `${imagesOnPage}.length === 0`, '"Undo this response" to remove the generated Image');
+  console.log('  ✓ "Undo this response" removes it as one step');
 
   // A failing image service: the model is told, and the canvas stays as it was.
   await evalExpr(pageSend, `(window.__e2eFakeImage = ${fakeService('', true)}, window.__CREATIVE_NEURO_AI__.setImageService(window.__e2eFakeImage), true)`);
