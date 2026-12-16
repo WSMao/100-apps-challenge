@@ -56,8 +56,11 @@ export interface ChatSessionState {
 
 export interface ChatSession {
   state: ObservableValue<ChatSessionState>;
-  /** Sends a message and resolves when its response is over. Ignored while a response runs or when blank. */
-  send(text: string): Promise<void>;
+  /**
+   * Sends a message and resolves when its response is over. Ignored while a response runs or when blank.
+   * `context` (#280) goes to the model with the message but is not shown in the conversation.
+   */
+  send(text: string, options?: { context?: string }): Promise<void>;
   /** Stops the running response (no-op when idle). */
   stop(): void;
   /** Forgets the conversation (messages and what the model has seen) and stops a running response. */
@@ -97,7 +100,7 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
 
   const session: ChatSession = {
     state,
-    async send(raw) {
+    async send(raw, options) {
       const text = raw.trim();
       if (!text || state.get().running) return;
       const answerId = `m${nextId + 1}`;
@@ -119,6 +122,7 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
         store,
         model: getModel(),
         userText: text,
+        userContext: options?.context,
         history,
         signal: ownController.signal,
         loadAssets,

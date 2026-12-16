@@ -148,6 +148,7 @@ export default defineConfig({
       'tests/canvasToolsManualParity.test.ts',
       'tests/aiChatCreateDrawings.test.ts',
       'tests/aiChatBrainstorm.test.ts',
+      'tests/aiChatExpandTopic.test.ts',
     ],
   },
 });

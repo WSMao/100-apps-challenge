@@ -41,6 +41,8 @@ export interface RunChatResponseInput {
   store: CanvasToolStore;
   model: ChatModel;
   userText: string;
+  /** Sent to the model with the message but not part of what the user typed (#280). */
+  userContext?: string;
   /** The conversation so far (earlier turns), oldest first. */
   history?: readonly ConversationEntry[];
   onEvent?: (event: ChatEvent) => void;
@@ -67,7 +69,9 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
   } = input;
   const emit = (event: ChatEvent) => input.onEvent?.(event);
   const projectId = store.getState().project.id;
-  const added: ConversationEntry[] = [{ role: 'user', text: input.userText }];
+  const added: ConversationEntry[] = [
+    input.userContext ? { role: 'user', text: input.userText, context: input.userContext } : { role: 'user', text: input.userText },
+  ];
   // Every Diagram this response creates is laid out after each batch that draws in it (#279).
   const diagramAutoLayout = createDiagramAutoLayout();
   const finish = (end: ChatResponseEnd): ChatResponseResult => ({ end, added });

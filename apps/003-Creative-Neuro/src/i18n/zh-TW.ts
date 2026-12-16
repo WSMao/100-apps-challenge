@@ -821,6 +821,12 @@ export const zhTW: Messages = {
     undoResponseDone: '已復原這次回應',
     undoResponseRunning: '目前的回應結束後才能使用。',
     undoResponseSuperseded: '已無法一次復原：這次回應之後畫布又有變更。請用 ⌘Z 逐步復原。',
+    // #280 MindMap 節點右鍵「AI 延伸」
+    expandTopic: 'AI 延伸',
+    expandTopicTitle: '請 AI 在這個節點下長出新想法（送出前可修改請求）',
+    expandTopicLocked: '解除這個節點與其 MindMap 的鎖定後，才能讓 AI 延伸',
+    expandTopicRequest: (topic: string, levels: number, maxIdeas: number) =>
+      `延伸「${topic}」：往下長 ${levels} 層，最多 ${maxIdeas} 個想法。`,
     // 語音輸入（#272）
     voice: {
       hold: '按住說話',

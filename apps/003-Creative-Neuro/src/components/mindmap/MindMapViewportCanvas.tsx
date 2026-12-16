@@ -36,6 +36,7 @@ import {
   Minus,
   Plus,
   GripVertical,
+  Sparkles,
 } from 'lucide-react';
 import {
   DistributeHorizontalIcon,
@@ -126,6 +127,8 @@ import {
   renderInnerShapeBackdrop,
 } from './MindMapInnerItems.tsx';
 import { colorName, messages, mindMapSwatchName, useMessages } from '../../i18n/index.ts';
+import { topicExpansionAvailability } from '../../ai/chat/topicExpansion.ts';
+import { requestTopicExpansion } from '../aiChat/aiChatDraft.ts';
 
 export interface MindMapSurfaceStyle {
   isTransparent: boolean;
@@ -2690,7 +2693,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     }
     if (action.type === 'open-node') {
       selectInnerNode(action.nodeId);
-      const pos = computeClampedMenuPos(action.clientX, action.clientY, 212, 260);
+      const pos = computeClampedMenuPos(action.clientX, action.clientY, 212, 296);
       setViewportContextMenu(null);
       setNodeContextMenu({
         nodeId: action.nodeId,
@@ -3837,6 +3840,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         const currentNodeLayout: MindMapLayoutDirection =
           ctxNode.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
         const hasChildren = getMindMapDescendantCount(doc, ctxNode.id) > 0;
+        // #280: only MindMaps on the Page are reachable by the AI; disabled while locked
+        const aiExpand = topicExpansionAvailability(useProjectStore.getState(), mindmapPath, ctxNode.id);
         const LAYOUT_OPTIONS: { dir: MindMapLayoutDirection; label: string }[] = [
           { dir: 'left-to-right', label: m.mmCanvas.ltr },
           { dir: 'right-to-left', label: m.mmCanvas.rtl },
@@ -3861,6 +3866,25 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 : 'bg-white border-slate-200 text-slate-800'
             }`}
           >
+            {aiExpand !== 'unsupported' && (
+              <>
+                <button
+                  type="button"
+                  data-testid="mindmap-ctx-ai-expand"
+                  disabled={aiExpand === 'locked'}
+                  title={aiExpand === 'locked' ? m.aiChat.expandTopicLocked : m.aiChat.expandTopicTitle}
+                  onClick={() => {
+                    requestTopicExpansion({ mindmapId: mindmapPath[0], nodeId: ctxNode.id });
+                    setNodeContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left flex items-center gap-1.5 text-indigo-400 font-medium enabled:hover:bg-indigo-500/15 enabled:cursor-pointer disabled:opacity-40"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{m.aiChat.expandTopic}</span>
+                </button>
+                <div className="my-1 border-t border-slate-500/20" />
+              </>
+            )}
             <button
               type="button"
               data-testid="mindmap-ctx-add-child"
