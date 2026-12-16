@@ -244,5 +244,5 @@
 
 ## Further Notes
 
-- 相關領域詞彙定義請參見 [`GLOSSARY.md`](file:///Users/wsmao/Personal_Projects/100%20Apps%20Challenge/apps/003-Creative-Neuro/GLOSSARY.md)，重大架構取捨請參見 `docs/adr/0001 ~ 0006`。
+- 相關領域詞彙定義請參見 [`GLOSSARY.md`](file:///Users/wsmao/Personal_Projects/100%20Apps%20Challenge/apps/003-Creative-Neuro/GLOSSARY.md)，重大架構取捨請參見 `docs/adr/` 內的 ADR。
 - 檢閱無誤後，可依此份 `PRD.md` 為 Phase 1 各功能分類建立對應 GitHub Spec / Tracking Issues（透過 `/to-spec` 與 `/to-tickets`）。
