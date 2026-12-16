@@ -30,6 +30,20 @@ public struct DictionaryPipeline: Sendable {
         return DictionaryPipeline(offlineStore: store)
     }
 
+    public static func defaultWithCloudProxy(
+        baseURL: URL,
+        transport: any HTTPTransporting = URLSessionHTTPTransport(),
+        customProvider: (any CustomDictionaryProviding)? = nil
+    ) throws -> DictionaryPipeline {
+        let store = try SQLiteOfflineDictionaryStore.bundled()
+        let proxyClient = CloudDictionaryProxyClient(baseURL: baseURL, transport: transport)
+        return DictionaryPipeline(
+            offlineStore: store,
+            customProvider: customProvider,
+            cloudEnricher: proxyClient
+        )
+    }
+
     public func lookup(query: String) async -> DictionaryLookupResult {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         let normalized = trimmed.lowercased()
