@@ -21,7 +21,7 @@ describe('AI proxy forwarding', () => {
     const geminiBody = { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] };
 
     const result = await proxyAiRequest(
-      postBody({ model: 'gemini-2.5-flash', method: 'generateContent', body: geminiBody }),
+      postBody({ model: 'gemini-3.5-flash', method: 'generateContent', body: geminiBody }),
       { apiKey: DUMMY_KEY, fetch: fetchFake },
     );
 
@@ -29,7 +29,7 @@ describe('AI proxy forwarding', () => {
     expect(JSON.parse(result.bodyText)).toEqual(upstream);
     expect(fetchFake).toHaveBeenCalledTimes(1);
     const [url, init] = fetchFake.mock.calls[0] as unknown as [string, RequestInit];
-    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent');
+    expect(url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent');
     expect(init.method).toBe('POST');
     expect(new Headers(init.headers).get('x-goog-api-key')).toBe(DUMMY_KEY);
     expect(JSON.parse(String(init.body))).toEqual(geminiBody);
@@ -39,7 +39,7 @@ describe('AI proxy forwarding', () => {
     const fetchFake = vi.fn(async () => geminiReply(200, {}));
 
     const result = await proxyAiRequest(
-      postBody({ model: 'gemini-2.5-flash', method: 'generateContent', body: {} }),
+      postBody({ model: 'gemini-3.5-flash', method: 'generateContent', body: {} }),
       { apiKey, fetch: fetchFake },
     );
 
@@ -75,7 +75,7 @@ describe('AI proxy forwarding', () => {
     );
 
     const result = await proxyAiRequest(
-      postBody({ model: 'gemini-2.5-flash', method: 'generateContent', body: {} }),
+      postBody({ model: 'gemini-3.5-flash', method: 'generateContent', body: {} }),
       { apiKey: DUMMY_KEY, fetch: fetchFake },
     );
 
@@ -92,7 +92,7 @@ describe('AI proxy forwarding', () => {
     });
 
     const result = await proxyAiRequest(
-      postBody({ model: 'gemini-2.5-flash', method: 'generateContent', body: {} }),
+      postBody({ model: 'gemini-3.5-flash', method: 'generateContent', body: {} }),
       { apiKey: DUMMY_KEY, fetch: fetchFake },
     );
 
@@ -103,9 +103,9 @@ describe('AI proxy forwarding', () => {
   it.each([
     ['a GET request', { method: 'GET', bodyText: '' }, 405],
     ['a body that is not JSON', { method: 'POST', bodyText: 'not json' }, 400],
-    ['a method the proxy does not forward', postBody({ model: 'gemini-2.5-flash', method: 'deleteModel', body: {} }), 400],
+    ['a method the proxy does not forward', postBody({ model: 'gemini-3.5-flash', method: 'deleteModel', body: {} }), 400],
     ['a model ID that escapes the model path', postBody({ model: '../files', method: 'generateContent', body: {} }), 400],
-    ['a missing body', postBody({ model: 'gemini-2.5-flash', method: 'generateContent' }), 400],
+    ['a missing body', postBody({ model: 'gemini-3.5-flash', method: 'generateContent' }), 400],
   ] as const)('rejects %s as bad-request without calling Gemini', async (_label, input, status) => {
     const fetchFake = vi.fn(async () => geminiReply(200, {}));
 
@@ -132,7 +132,7 @@ describe('AI proxy forwarding', () => {
     try {
       for (const reply of replies) {
         const result = await proxyAiRequest(
-          postBody({ model: 'gemini-2.5-flash', method: 'generateContent', body: {} }),
+          postBody({ model: 'gemini-3.5-flash', method: 'generateContent', body: {} }),
           { apiKey: DUMMY_KEY, fetch: vi.fn(async () => reply()) },
         );
         expect(result.bodyText).not.toContain(DUMMY_KEY);
@@ -152,7 +152,7 @@ describe('AI proxy as a web Request handler (for a serverless function)', () => 
     const request = new Request('https://app.example/api/ai', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model: 'gemini-2.5-flash', method: 'generateContent', body: { contents: [] } }),
+      body: JSON.stringify({ model: 'gemini-3.5-flash', method: 'generateContent', body: { contents: [] } }),
     });
 
     const response = await handleAiRequest(request, { apiKey: DUMMY_KEY, fetch: fetchFake });
@@ -165,7 +165,7 @@ describe('AI proxy as a web Request handler (for a serverless function)', () => 
   it('answers no-key as a JSON error Response', async () => {
     const request = new Request('https://app.example/api/ai', {
       method: 'POST',
-      body: JSON.stringify({ model: 'gemini-2.5-flash', method: 'generateContent', body: {} }),
+      body: JSON.stringify({ model: 'gemini-3.5-flash', method: 'generateContent', body: {} }),
     });
 
     const response = await handleAiRequest(request, { apiKey: undefined, fetch: vi.fn() });

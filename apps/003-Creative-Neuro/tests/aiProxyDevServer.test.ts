@@ -36,7 +36,7 @@ async function startDevServer(envLocal: string | null, fetchFake: typeof fetch):
 }
 
 const chatRequest = JSON.stringify({
-  model: 'gemini-2.5-flash',
+  model: 'gemini-3.5-flash',
   method: 'generateContent',
   body: { contents: [{ role: 'user', parts: [{ text: 'Hello' }] }] },
 });

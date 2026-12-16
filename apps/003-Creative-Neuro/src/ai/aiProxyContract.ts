@@ -28,7 +28,7 @@ export const AI_PROXY_METHODS = ['generateContent'] as const;
 export type AiProxyMethod = (typeof AI_PROXY_METHODS)[number];
 
 export interface AiProxyRequest {
-  /** Gemini model ID, e.g. `gemini-2.5-flash`. */
+  /** Gemini model ID, e.g. `gemini-3.5-flash`. */
   model: string;
   method: AiProxyMethod;
   /** A Gemini request body (`contents`, `tools`, `systemInstruction`, ...), forwarded as is. */

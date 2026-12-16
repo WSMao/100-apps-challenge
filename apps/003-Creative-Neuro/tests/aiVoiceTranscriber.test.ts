@@ -30,7 +30,7 @@ describe('#272 Gemini transcription: request', () => {
 
     expect(sent).toHaveLength(1);
     const [{ model, method, body }] = sent;
-    expect(model).toBe('gemini-2.5-flash');
+    expect(model).toBe('gemini-3.5-flash');
     expect(method).toBe('generateContent');
     expect(body.contents).toHaveLength(1);
     expect(body.contents[0].role).toBe('user');

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { AiProxyError, checkAiProxyStatus, requestAi } from '../src/ai/aiProxyClient';
 
-const chat = { model: 'gemini-2.5-flash', method: 'generateContent', body: { contents: [] } } as const;
+const chat = { model: 'gemini-3.5-flash', method: 'generateContent', body: { contents: [] } } as const;
 
 describe('front-end AI proxy client', () => {
   it('POSTs the request to /api/ai and returns the Gemini response', async () => {
