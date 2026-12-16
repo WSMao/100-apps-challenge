@@ -2,12 +2,15 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
+import { aiProxyPlugin } from './server/viteAiProxyPlugin';
 
 export default defineConfig({
   base: './',
   plugins: [
     react(),
     tailwindcss(),
+    // `/api/ai`: adds GEMINI_API_KEY (server-side only, from .env.local) and forwards to Gemini.
+    aiProxyPlugin(),
     {
       name: 'client-error-logger',
       configureServer(server) {
@@ -126,6 +129,10 @@ export default defineConfig({
       'tests/canvasToolsOrganize.test.ts',
       'tests/canvasToolsMindMapExtras.test.ts',
       'tests/canvasToolsDiagramFrame.test.ts',
+      'tests/aiProxy.test.ts',
+      'tests/aiProxyDevServer.test.ts',
+      'tests/aiProxyClient.test.ts',
+      'tests/aiKeyBuildSafety.test.ts',
     ],
   },
 });

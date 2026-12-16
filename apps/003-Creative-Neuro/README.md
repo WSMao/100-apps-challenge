@@ -93,6 +93,15 @@ pnpm -C apps/003-Creative-Neuro test:e2e     # 原生 Headless Chrome CDP 測試
 pnpm -C apps/003-Creative-Neuro build
 ```
 
+### AI 設定 (Gemini API Key)
+
+瀏覽器不直接連 Gemini，而是呼叫 App 自己的 AI 代理 `/api/ai`，由代理在伺服器端加上 Key 後轉送。
+
+1. 把 `.env.example` 複製成 `.env.local`（已被 git 忽略），填入 `GEMINI_API_KEY=...`。**不可加 `VITE_` 前綴**，否則 Key 會被打包進前端。
+2. 重新啟動 dev server（`pnpm dev` 或 `pnpm preview`），`/api/ai` 就能使用。沒有設定 Key 時，代理回傳 `no-key` 錯誤。
+
+請求與錯誤格式見 `src/ai/aiProxyContract.ts`；轉送邏輯在 `server/aiProxy.ts`（與平台無關，上線時由託管平台的 serverless function 包一層 `handleAiRequest`）。
+
 ---
 
 ## 🔮 未來展望 (Roadmap)
