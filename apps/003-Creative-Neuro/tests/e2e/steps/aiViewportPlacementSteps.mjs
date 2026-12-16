@@ -1,5 +1,5 @@
 /**
- * E2E Step 82 (#278, spec #251): an AI-created object without a position lands in the part of
+ * E2E Step 84 (#278, spec #251): an AI-created object without a position lands in the part of
  * the Page the user sees. On a fresh Page the view is panned far from (100, 100); a fake model
  * (page test hook `window.__CREATIVE_NEURO_AI__`) creates a Diagram and a Shape without x/y;
  * both lie wholly inside the visible area and do not overlap.
@@ -52,8 +52,8 @@ const visibleArea = `(() => {
   return { x: -tx / zoom, y: -ty / zoom, width: rect.width / zoom, height: rect.height / zoom };
 })()`;
 
-export async function runStep82AiViewportPlacement(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 82] Verifying AI-created objects land in the visible area (#278)...');
+export async function runStep84AiViewportPlacement(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 84] Verifying AI-created objects land in the visible area (#278)...');
 
   const previousPageId = await evalExpr(pageSend, `${store}.activePageId`);
   const pageId = await evalExpr(pageSend, `${store}.addPage('AI placement (#278)')`);
@@ -99,7 +99,7 @@ export async function runStep82AiViewportPlacement(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(250);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '82_ai_viewport_placement.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '84_ai_viewport_placement.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   // Clean up: pan back (later steps expect the view they left), back to the earlier Page, drop the
