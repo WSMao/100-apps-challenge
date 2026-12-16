@@ -10,9 +10,8 @@
  */
 import { AiProxyError } from '../ai/aiProxyClient.ts';
 import { NotADiagramError, UnreadableImageError, type ImageRecognizer, type RecognitionTarget } from '../ai/recognition/types.ts';
-import { validateArgs } from '../canvasTools/schema.ts';
 import type { CanvasToolStore } from '../canvasTools/index.ts';
-import { convertImageTool, type ConvertImageArgs } from '../canvasTools/tools/convertImage.ts';
+import { convertImageTool } from '../canvasTools/tools/convertImage.ts';
 import { requireUnlockedPageObject } from '../canvasTools/pageObjects.ts';
 import type { CanvasToolCall, PreparedConversion } from '../canvasTools/types.ts';
 import { MAX_IMAGES_PER_BATCH } from '../aiImages/prepareImageBatch.ts';
@@ -51,6 +50,17 @@ export function describeConversionFailure(error: unknown): string {
   return 'converting the picture failed; try again later';
 }
 
+const TARGETS: readonly RecognitionTarget[] = ['diagram', 'mindmap', 'auto'];
+
+/** The call's `{id, target}` (target defaults to `auto`), or the error the model hears when they are not valid. */
+function parseConvertImageArgs(raw: unknown): { id: string; target: RecognitionTarget } | string {
+  const args = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : {};
+  if (typeof args.id !== 'string' || args.id === '') return 'convert_image_to_graphic needs "id", the id of an Image (a string)';
+  const target = args.target ?? 'auto';
+  if (typeof target !== 'string' || !TARGETS.includes(target as RecognitionTarget)) return `"target" must be one of ${TARGETS.join(', ')}`;
+  return { id: args.id, target: target as RecognitionTarget };
+}
+
 /** Recognizes the Images the `convert_image_to_graphic` calls of a batch need. Never throws. */
 export async function prepareConvertedImages({ calls, store, recognizer, signal, loadImage, prepareImage, rasterize, database }: PrepareConvertedImagesArgs): Promise<PreparedConvertedImages> {
   const conversions: PreparedConversion[] = [];
@@ -59,12 +69,12 @@ export async function prepareConvertedImages({ calls, store, recognizer, signal,
   for (const call of calls) {
     if (call.name !== convertImageTool.definition.name) continue;
     if (signal?.aborted) return { conversions, cancelled: true };
-    // A call the batch rejects before running it needs nothing, and the batch stops there.
-    if (validateArgs(convertImageTool.definition.parameters, call.args ?? {})) break;
-    const args = (call.args ?? {}) as unknown as ConvertImageArgs;
     const fail = (error: string) => {
       conversions.push({ ok: false, error });
     };
+    const parsed = parseConvertImageArgs(call.args);
+    if (typeof parsed === 'string') return fail(parsed), { conversions, cancelled: false };
+    const args = parsed;
     if (made >= MAX_CONVERTED_IMAGES_PER_BATCH) return fail(`at most ${MAX_CONVERTED_IMAGES_PER_BATCH} images can be converted in one reply; ask the user to continue`), { conversions, cancelled: false };
     if (!recognizer) return fail('converting images is not available'), { conversions, cancelled: false };
     if (seen.has(args.id)) return fail(`"${args.id}" is already converted by an earlier call of this reply; one conversion per Image`), { conversions, cancelled: false };
@@ -78,7 +88,7 @@ export async function prepareConvertedImages({ calls, store, recognizer, signal,
     const outcome = await runImageConversion({
       store,
       imageId: args.id,
-      target: (args.target ?? 'auto') as RecognitionTarget,
+      target: args.target,
       recognizer,
       loadImage,
       prepareImage,
