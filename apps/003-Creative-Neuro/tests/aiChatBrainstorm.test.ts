@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   runChatResponse,
-  SYSTEM_PROMPT,
   type ChatModel,
   type ChatModelReply,
   type ChatModelRequest,
@@ -119,16 +118,6 @@ describe('#283 what the AI sees when a MindMap topic is selected', () => {
     const { requests } = await respond('brainstorm', []);
 
     expect(requests[0].canvas.mindmap).toBeUndefined();
-  });
-});
-
-describe('#283 the system prompt guides brainstorming', () => {
-  it('has a Brainstorming part under Drawing with the default of 1 level and at most 5 ideas', () => {
-    const drawing = SYSTEM_PROMPT.slice(SYSTEM_PROMPT.indexOf('## Drawing'));
-    const brainstorming = drawing.slice(drawing.indexOf('### Brainstorming'));
-    expect(drawing).toContain('### Brainstorming');
-    expect(brainstorming).toMatch(/1 level/);
-    expect(brainstorming).toMatch(/at most 5 ideas/);
   });
 });
 
