@@ -52,7 +52,7 @@ export const AiChatChangeList: React.FC<{ report: ChangeReport; isDark: boolean 
       )}
       {groups.map(([change, label]) => (
         <div key={change} className="flex gap-1.5" data-testid={`ai-chat-changes-${change}`}>
-          <span className={`shrink-0 ${muted}`}>{m.aiChat[label]}:</span>
+          <span className={`shrink-0 ${muted}`}>{m.aiChat.changeGroup(m.aiChat[label])}</span>
           <ul className="flex flex-wrap gap-1 min-w-0">
             {changes[change].map((object) => (
               <li key={`${object.kind}:${object.id}`} className="min-w-0">
@@ -93,10 +93,10 @@ export const AiChatChangeList: React.FC<{ report: ChangeReport; isDark: boolean 
           <div className="flex items-start gap-1.5">
             <Lock size={12} className="mt-0.5 shrink-0" aria-hidden />
             <div>
-              {m.aiChat.lockRefused}{' '}
+              {m.aiChat.lockRefused}
               {locked.map((object, index) => (
                 <React.Fragment key={object.id}>
-                  {index > 0 && ', '}
+                  {index > 0 && m.aiChat.listSeparator}
                   <span className="font-medium">{objectName(object, m)}</span>
                 </React.Fragment>
               ))}
@@ -109,10 +109,10 @@ export const AiChatChangeList: React.FC<{ report: ChangeReport; isDark: boolean 
   );
 };
 
-/** e.g. `Shape "Start"`, or just `Connector` when it has no text. */
+/** e.g. `Shape "Start"` (zh-TW `圖形「Start」`), or just `Connector` when it has no text. */
 function objectName(object: ChangedObject, m: Messages): string {
   const kinds = m.aiChat.objectKinds;
   const kindKey = object.kind === 'connector' ? 'connector' : object.type;
   const kind = kindKey && kindKey in kinds ? kinds[kindKey as keyof typeof kinds] : kinds.object;
-  return object.name ? `${kind} "${object.name}"` : kind;
+  return object.name ? m.aiChat.namedObject(kind, object.name) : kind;
 }

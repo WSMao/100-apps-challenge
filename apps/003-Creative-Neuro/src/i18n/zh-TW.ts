@@ -775,6 +775,9 @@ export const zhTW: Messages = {
     changesDeleted: '刪除',
     changeShow: (object: string) => `在畫布上選取${object}`,
     changeGone: (object: string) => `${object}已刪除`,
+    changeGroup: (label: string) => `${label}：`,
+    listSeparator: '、',
+    namedObject: (kind: string, name: string) => `${kind}「${name}」`,
     lockRefused: '以下物件已鎖定，因此沒有變更：',
     lockRefusedHint: '若要讓 AI 修改，請先解除鎖定再說一次。',
     objectKinds: {

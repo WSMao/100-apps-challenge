@@ -778,7 +778,12 @@ export const en = {
     changesDeleted: 'Deleted',
     changeShow: (object: string) => `Select ${object} on the canvas`,
     changeGone: (object: string) => `${object} was deleted`,
-    lockRefused: 'Not changed, because these objects are locked:',
+    changeGroup: (label: string) => `${label}:`,
+    /** Between names in one list. */
+    listSeparator: ', ',
+    /** e.g. Shape "Start". */
+    namedObject: (kind: string, name: string) => `${kind} "${name}"`,
+    lockRefused: 'Not changed, because these objects are locked: ',
     lockRefusedHint: 'Unlock them and ask again if you want the AI to change them.',
     objectKinds: {
       shape: 'Shape',
