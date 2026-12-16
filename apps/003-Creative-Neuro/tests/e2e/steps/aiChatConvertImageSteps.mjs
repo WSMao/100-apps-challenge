@@ -121,6 +121,8 @@ export async function runStep103AiChatConvertImage(pageSend, screenshotsDir) {
 
   // A failing recognition first: nothing changes.
   await evalExpr(pageSend, '(window.__e2eRecognizer.fail = true, true)');
+  // Earlier steps fill the 100-step Undo limit, where the count stops growing; start from an empty history.
+  await evalExpr(pageSend, `(${STORE}.temporal.getState().clear(), true)`);
   const before = await evalExpr(pageSend, undoCount);
   await ask(pageSend, 'convert the picture to a diagram', REPLY_REFUSED);
   assert(JSON.stringify(await evalExpr(pageSend, pageTypes)) === '["image"]', 'A failed conversion leaves the Image', await evalExpr(pageSend, pageTypes));
