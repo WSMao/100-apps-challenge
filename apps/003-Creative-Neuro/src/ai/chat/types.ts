@@ -80,7 +80,17 @@ export type ChatEvent =
   /** Text from the model (also text that comes with tool calls). */
   | { type: 'text'; text: string }
   /** One batch of tool calls ran (one Undo step when `result.ok`; nothing changed otherwise). */
-  | { type: 'toolBatch'; calls: ChatToolCall[]; result: CanvasToolBatchResult };
+  | {
+      type: 'toolBatch';
+      calls: ChatToolCall[];
+      result: CanvasToolBatchResult;
+      /**
+       * The Undo entry this batch pushed (the store's `temporal.pastStates` item), compared by
+       * identity to tell whether the batch is still the newest history. Absent when the batch
+       * changed nothing or failed.
+       */
+      historyEntry?: object;
+    };
 
 /** How a response ended. */
 export type ChatResponseEnd =

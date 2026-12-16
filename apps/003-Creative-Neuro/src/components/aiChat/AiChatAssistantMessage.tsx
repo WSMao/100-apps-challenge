@@ -7,11 +7,13 @@ import React from 'react';
 import type { AssistantChatMessage } from '../../ai/chat/index.ts';
 import { useMessages } from '../../i18n/index.ts';
 import { aiChatEndNotice, type AiChatEndNotice } from './aiChatEndNotice.ts';
+import { AiChatUndoResponseButton } from './AiChatUndoResponseButton.tsx';
 
 export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; isDark: boolean }> = ({ message, isDark }) => {
   const m = useMessages();
   const notice = message.end ? aiChatEndNotice(message.end, m) : null;
-  if (!message.text && !notice) return null;
+  const changed = message.batches.some((b) => b.historyEntry);
+  if (!message.text && !notice && !changed) return null;
 
   return (
     <div className="flex justify-start" data-testid="ai-chat-message-assistant">
@@ -23,6 +25,7 @@ export const AiChatAssistantMessage: React.FC<{ message: AssistantChatMessage; i
       >
         {message.text && <div className="whitespace-pre-wrap break-words">{message.text}</div>}
         {notice && <EndNotice notice={notice} isDark={isDark} />}
+        {message.end && changed && <AiChatUndoResponseButton messageId={message.id} isDark={isDark} />}
       </div>
     </div>
   );

@@ -113,8 +113,12 @@ export async function runChatResponse(input: RunChatResponseInput): Promise<Chat
         return finish(late);
       }
     }
+    // The batch runs synchronously, so a new top of the Undo history is the batch's own entry.
+    const topBefore = store.temporal.getState().pastStates.at(-1);
     const result = executeCanvasToolCalls(store, reply.toolCalls, { assets });
-    emit({ type: 'toolBatch', calls: reply.toolCalls, result });
+    const topAfter = store.temporal.getState().pastStates.at(-1);
+    const historyEntry = result.ok && topAfter && topAfter !== topBefore ? (topAfter as object) : undefined;
+    emit({ type: 'toolBatch', calls: reply.toolCalls, result, ...(historyEntry ? { historyEntry } : {}) });
     added.push({ role: 'tool', results: toolResults(reply.toolCalls, result) });
   }
   return finish({ kind: 'step-limit', limit: maxModelCalls });

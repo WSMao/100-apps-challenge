@@ -139,6 +139,7 @@ export default defineConfig({
       'tests/aiChatEndNotice.test.ts',
       'tests/aiChatStopAndErrors.test.ts',
       'tests/aiChatConversation.test.ts',
+      'tests/aiChatUndoResponse.test.ts',
     ],
   },
 });

@@ -789,5 +789,11 @@ export const zhTW: Messages = {
     // #267 multi-turn conversation
     newConversation: '新對話',
     newConversationTitle: '新對話：AI 會忘記目前的對話內容',
+    // #270 復原整次回應
+    undoResponse: '復原這次回應',
+    undoResponseTitle: '一次復原這次回應的所有變更（⌘Z 則一次復原一步）',
+    undoResponseDone: '已復原這次回應',
+    undoResponseRunning: '目前的回應結束後才能使用。',
+    undoResponseSuperseded: '已無法一次復原：這次回應之後畫布又有變更。請用 ⌘Z 逐步復原。',
   },
 };

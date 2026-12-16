@@ -21,3 +21,4 @@ export {
   type UserChatMessage,
   type AssistantChatMessage,
 } from './chatSession.ts';
+export { type ResponseUndoState } from './responseUndo.ts';

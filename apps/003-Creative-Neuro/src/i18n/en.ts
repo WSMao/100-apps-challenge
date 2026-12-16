@@ -792,6 +792,12 @@ export const en = {
     // #267 multi-turn conversation
     newConversation: 'New conversation',
     newConversationTitle: 'New conversation: the AI forgets this chat',
+    // #270 Undo this response
+    undoResponse: 'Undo this response',
+    undoResponseTitle: 'Undo every change this response made (⌘Z undoes one step at a time)',
+    undoResponseDone: 'Response undone',
+    undoResponseRunning: 'Available when the current response finishes.',
+    undoResponseSuperseded: 'Can no longer be undone in one step: the canvas changed after this response. Use ⌘Z to undo step by step.',
   },
 };
 
