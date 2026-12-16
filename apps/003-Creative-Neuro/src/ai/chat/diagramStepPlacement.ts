@@ -17,6 +17,8 @@ import type { DiagramDocument, DiagramOrientation, NeuroNode, Point } from '../.
 import { withAbsolutePositions } from '../../engine/diagram/diagramDocumentEngine.ts';
 import { checkAABBCollision } from '../../engine/placement/collision.ts';
 import { findCollisionFreePosition, type PlacementDirection } from '../../engine/placement/smartPlacement.ts';
+import { objectSize } from '../../engine/placement/objectSize.ts';
+import { createdId, type CreatedDiagrams } from './createdInResponse.ts';
 
 /** Gaps between a node and the next spot, the same as a node spawned by hand. */
 const FLOW_GAP = { vertical: 40, horizontal: 80 };
@@ -26,24 +28,25 @@ const FLOW: Record<DiagramOrientation, PlacementDirection> = { TB: 'bottom', TD:
 const REVERSE: Record<PlacementDirection, PlacementDirection> = { bottom: 'top', top: 'bottom', right: 'left', left: 'right' };
 const BESIDE: Record<PlacementDirection, PlacementDirection> = { bottom: 'right', top: 'right', right: 'bottom', left: 'bottom' };
 
-/** A `followUp` for `executeCanvasToolCalls`, shared by every batch of one response. */
-export function createDiagramStepPlacement(store: CanvasToolStore): (ran: readonly RanCanvasToolCall[]) => CanvasToolCall[] {
-  const createdDiagrams = new Set<string>();
+/**
+ * A `followUp` for `executeCanvasToolCalls`, shared by every batch of one response. `created` must
+ * already know the Diagrams the batch created.
+ */
+export function createDiagramStepPlacement(
+  store: CanvasToolStore,
+  created: CreatedDiagrams
+): (ran: readonly RanCanvasToolCall[]) => CanvasToolCall[] {
   return (ran) => {
-    for (const call of ran) {
-      const id = call.name === 'create_diagram' ? (call.result as { id?: unknown } | undefined)?.id : undefined;
-      if (typeof id === 'string') createdDiagrams.add(id);
-    }
     const laidOut = new Set(ran.filter((c) => c.name === 'auto_layout_diagram').map((c) => c.args.diagramId));
 
     // New steps without a position, per Diagram, in the order they were created.
     const unplaced = new Map<string, string[]>();
     for (const call of ran) {
       const diagramId = call.args.diagramId;
-      const id = (call.result as { id?: unknown } | undefined)?.id;
-      if (call.name !== 'create_diagram_node' || typeof diagramId !== 'string' || typeof id !== 'string') continue;
+      const id = createdId(call);
+      if (call.name !== 'create_diagram_node' || typeof diagramId !== 'string' || !id) continue;
       if (call.args.x !== undefined || call.args.y !== undefined) continue;
-      if (createdDiagrams.has(diagramId) || laidOut.has(diagramId)) continue;
+      if (created.has(diagramId) || laidOut.has(diagramId)) continue;
       unplaced.set(diagramId, [...(unplaced.get(diagramId) ?? []), id]);
     }
 
@@ -93,12 +96,10 @@ function neighborOf(doc: DiagramDocument, id: string, isPlaced: (id: string) => 
   return to ? { id: to.target, after: false } : null;
 }
 
-const sizeOf = (n: NeuroNode) => ({ width: n.width ?? n.measured?.width ?? 160, height: n.height ?? n.measured?.height ?? 60 });
-
 /** The spot right next to `neighbor` in `direction`, or beside the neighbor when that one is taken. */
 function freeSpotNextTo(neighbor: NeuroNode, node: NeuroNode, direction: PlacementDirection, obstacles: NeuroNode[]): Point {
-  const n = { ...neighbor.position, ...sizeOf(neighbor) };
-  const size = sizeOf(node);
+  const n = { ...neighbor.position, ...objectSize(neighbor) };
+  const size = objectSize(node);
   const spot = {
     bottom: { x: n.x, y: n.y + n.height + FLOW_GAP.vertical },
     top: { x: n.x, y: n.y - size.height - FLOW_GAP.vertical },
@@ -106,7 +107,7 @@ function freeSpotNextTo(neighbor: NeuroNode, node: NeuroNode, direction: Placeme
     left: { x: n.x - size.width - FLOW_GAP.horizontal, y: n.y },
   }[direction];
   const blockers = obstacles.filter((o) => o.type !== 'frame');
-  const taken = blockers.some((o) => checkAABBCollision({ ...spot, ...size }, { ...o.position, ...sizeOf(o) }, MARGIN));
+  const taken = blockers.some((o) => checkAABBCollision({ ...spot, ...size }, { ...o.position, ...objectSize(o) }, MARGIN));
   if (!taken) return spot;
   return findCollisionFreePosition(neighbor, BESIDE[direction], blockers, {
     margin: MARGIN,

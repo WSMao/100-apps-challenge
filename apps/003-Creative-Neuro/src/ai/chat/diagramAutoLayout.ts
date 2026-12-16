@@ -11,19 +11,18 @@
  * change them keeps the user's own adjustments.
  */
 import type { CanvasToolCall, RanCanvasToolCall } from '../../canvasTools/index.ts';
+import { createdId, type CreatedDiagrams } from './createdInResponse.ts';
 
-/** A `followUp` for `executeCanvasToolCalls`, shared by every batch of one response. */
-export function createDiagramAutoLayout(): (ran: readonly RanCanvasToolCall[]) => CanvasToolCall[] {
-  const created = new Set<string>();
+/**
+ * A `followUp` for `executeCanvasToolCalls`, shared by every batch of one response. `created` must
+ * already know the Diagrams the batch created.
+ */
+export function createDiagramAutoLayout(created: CreatedDiagrams): (ran: readonly RanCanvasToolCall[]) => CanvasToolCall[] {
   return (ran) => {
     // Diagram id → the name of the last call in this batch that drew in it.
     const lastCall = new Map<string, string>();
     for (const call of ran) {
-      if (call.name === 'create_diagram') {
-        const id = (call.result as { id?: unknown } | undefined)?.id;
-        if (typeof id === 'string') created.add(id);
-      }
-      const diagramId = call.name === 'create_diagram' ? (call.result as { id?: unknown }).id : call.args.diagramId;
+      const diagramId = call.name === 'create_diagram' ? createdId(call) : call.args.diagramId;
       if (typeof diagramId === 'string' && created.has(diagramId)) lastCall.set(diagramId, call.name);
     }
     return [...lastCall]
