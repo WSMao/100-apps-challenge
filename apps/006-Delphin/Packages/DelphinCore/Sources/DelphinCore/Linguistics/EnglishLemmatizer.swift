@@ -169,7 +169,11 @@ public struct EnglishLemmatizer: WordLemmatizing, Sendable {
             let stem = String(normalized.dropLast(2))
             append(stem)
         }
-        if normalized.hasSuffix("s"), !normalized.hasSuffix("ss"), normalized.count > 2 {
+        if normalized.hasSuffix("s"),
+           !normalized.hasSuffix("ss"),
+           !normalized.hasSuffix("us"),
+           !normalized.hasSuffix("is"),
+           normalized.count > 2 {
             append(String(normalized.dropLast()))
         }
 
