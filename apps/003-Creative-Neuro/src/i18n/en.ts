@@ -440,6 +440,8 @@ export const en = {
     createFrame: 'Create Frame Container',
     createDiagram: 'Create Mermaid Diagram',
     createMindMap: 'Create MindMap',
+    // #286
+    generateImage: 'Generate image',
   },
   canvas: {
     zoomIn: 'Zoom In (⌘+)',
