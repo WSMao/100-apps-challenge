@@ -907,6 +907,17 @@ export const en = {
     confirmRegenerate: 'Regenerate',
     confirmCancel: 'Cancel',
   },
+  // #289 edit an Image with AI (spec #252)
+  aiImageEdit: {
+    edit: 'Edit with AI',
+    editTitle: 'Change this image with a short instruction',
+    dialogTitle: 'Edit image with AI',
+    instructionLabel: 'What should change?',
+    instructionPlaceholder: 'e.g. Make the background white, or use blue tones',
+    hint: 'The original stays until you choose the new image.',
+    submit: 'Edit',
+    cancel: 'Cancel',
+  },
 };
 
 export type Messages = typeof en;

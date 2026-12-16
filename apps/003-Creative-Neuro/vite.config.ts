@@ -159,6 +159,8 @@ export default defineConfig({
       'tests/aiImageTransparent.test.ts',
       // #288 pending new image
       'tests/aiImagePending.test.ts',
+      // #289 edit with AI
+      'tests/aiImageEdit.test.ts',
     ],
   },
 });

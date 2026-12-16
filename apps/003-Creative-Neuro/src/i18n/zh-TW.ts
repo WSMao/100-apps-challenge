@@ -901,4 +901,15 @@ export const zhTW: Messages = {
     confirmRegenerate: '重新生成',
     confirmCancel: '取消',
   },
+  // #289 用 AI 修改圖片（spec #252）
+  aiImageEdit: {
+    edit: '用 AI 修改',
+    editTitle: '用一句話修改這張圖片',
+    dialogTitle: '用 AI 修改圖片',
+    instructionLabel: '要修改什麼？',
+    instructionPlaceholder: '例如：把背景換成白色，或改成藍色系',
+    hint: '選擇新圖之前，原圖不會變。',
+    submit: '修改',
+    cancel: '取消',
+  },
 };

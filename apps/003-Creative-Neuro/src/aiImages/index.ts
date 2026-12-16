@@ -7,3 +7,5 @@ export * from './generatedImage.ts';
 export * from './pendingImage.ts';
 export * from './imageJobs.ts';
 export * from './regenerateImage.ts';
+// #289 edit with AI
+export * from './editImage.ts';
