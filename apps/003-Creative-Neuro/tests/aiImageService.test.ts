@@ -66,6 +66,16 @@ describe('#292 Gemini image service: request', () => {
     expect(parts.map((p: { text?: string }) => p.text ?? '').join(' ')).toContain('make it blue');
     expect(sent[0].body.generationConfig.responseModalities).toEqual(['IMAGE']);
   });
+
+  it('edit asks for a transparent background only when the source image is transparent', async () => {
+    const plain = fakeFetch(imageAnswer);
+    await createGeminiImageService({ fetch: plain.fetch }).edit({ image: { mimeType: 'image/png', base64: 'AAAA' }, instruction: 'x' });
+    expect(plain.sent[0].body.generationConfig.imageConfig.background).toBeUndefined();
+
+    const clear = fakeFetch(imageAnswer);
+    await createGeminiImageService({ fetch: clear.fetch }).edit({ image: { mimeType: 'image/png', base64: 'AAAA' }, instruction: 'x', transparent: true });
+    expect(clear.sent[0].body.generationConfig.imageConfig.background).toBe('TRANSPARENT');
+  });
 });
 
 describe('#292 Gemini image service: response', () => {

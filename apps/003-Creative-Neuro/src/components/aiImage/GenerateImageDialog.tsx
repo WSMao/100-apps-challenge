@@ -22,6 +22,7 @@ import {
 } from '../../ai/image/index.ts';
 import { generateImageIntoNode, generateImageOntoPage, type GeneratedImagePlacement } from '../../aiImages/index.ts';
 import { getVisiblePageArea, revealPageObjects } from '../canvas/visiblePageArea.ts';
+import { imageHasPicture, requestGenerateIntoImage } from './generateIntoImageAction.ts';
 import { aiImageErrorNotice } from './aiImageErrorNotice.ts';
 import { closeGenerateImageDialog, useGenerateImageTarget, type GenerateImageTarget } from './generateImageDialogState.ts';
 import type { AiChatEndNotice } from '../aiChat/aiChatEndNotice.ts';
@@ -97,6 +98,13 @@ export const GenerateImageDialog: React.FC = () => {
   const submit = async () => {
     if (!canSubmit) return;
     const request: ImageGenerationRequest = { prompt: prompt.trim(), aspectRatio, style, ...(transparent ? { transparent: true } : {}) };
+    // An Image that already shows a picture gets the result as a pending new image, run like regenerate (overlay, Compare).
+    if (target.image && imageHasPicture(target.image.scope, target.image.nodeId)) {
+      const { scope, nodeId } = target.image;
+      closeGenerateImageDialog();
+      await requestGenerateIntoImage(scope, nodeId, request);
+      return;
+    }
     const controller = new AbortController();
     running.current?.abort();
     running.current = controller;

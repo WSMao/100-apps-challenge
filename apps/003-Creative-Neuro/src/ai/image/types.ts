@@ -30,6 +30,8 @@ export interface ImageEditRequest {
   image: { mimeType: string; base64: string };
   /** What to change, in the user's words. */
   instruction: string;
+  /** The source picture is transparent: ask for a transparent result too. */
+  transparent?: boolean;
 }
 
 /** The image a service returns. */

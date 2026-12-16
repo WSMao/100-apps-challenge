@@ -15,3 +15,6 @@ export * from './innerImage.ts';
 export * from './prepareGeneratedImages.ts';
 // #290 chat edit_image
 export * from './prepareEditedImages.ts';
+// Shared by the flows above
+export * from './imageOutcome.ts';
+export * from './prepareImageBatch.ts';

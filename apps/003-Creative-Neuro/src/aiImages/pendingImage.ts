@@ -12,6 +12,7 @@
  * Each is ONE Undo step and refuses a locked Image (ADR-0001). They work on the Page and, with the matching
  * `ImageScope`, on Images inside a Diagram or a MindMap.
  */
+import { lockedMessage } from './imageOutcome.ts';
 import type { NeuroNode, NeuroNodeData, PendingImage } from '../types/index.ts';
 import type { CanvasToolStore } from '../canvasTools/index.ts';
 import { findLockReason, type LockScope } from '../canvasTools/lock.ts';
@@ -23,6 +24,12 @@ export type ImageScope =
   | { kind: 'page' }
   | { kind: 'diagram'; path: string[] }
   | { kind: 'mindmap'; path: string[] };
+
+/** One Image: where it lives and its id. */
+export interface ImageRef {
+  scope: ImageScope;
+  nodeId: string;
+}
 
 export const PAGE_SCOPE: ImageScope = { kind: 'page' };
 
@@ -92,6 +99,8 @@ export function chooseNewImagePatch(
       fileName: pending.fileName,
       naturalWidth: pending.naturalWidth,
       naturalHeight: pending.naturalHeight,
+      // `aiImage` is kept on purpose: a chosen edited image still offers 「重新生成」 from the original
+      // description. The regenerated result is only a pending image, so the user can discard it.
       pendingImage: undefined,
     },
   };
@@ -132,7 +141,7 @@ export function checkImage(store: CanvasToolStore, scope: ImageScope, nodeId: st
   if (!node) return { error: failure('missing', `no object with id "${nodeId}"`) };
   if (node.type !== 'image') return { error: failure('not-image', `"${nodeId}" is not an Image`) };
   const locked = imageLockReason(state, scope, nodeId);
-  if (locked) return { error: failure('locked', `${locked} (cannot change it)`) };
+  if (locked) return { error: failure('locked', lockedMessage(locked)) };
   return { node };
 }
 
