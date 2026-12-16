@@ -879,6 +879,29 @@ export const en = {
       failed: 'The image could not be generated. Please try again.',
     },
   },
+  // #288 regenerate and the pending new image (spec #252)
+  aiImagePending: {
+    regenerate: 'Regenerate',
+    regenerateTitle: 'Generate this image again with its description',
+    lockedTitle: 'This Image is locked',
+    generating: 'Generating a new image…',
+    cancel: 'Cancel',
+    newImageReady: 'New image ready',
+    compare: 'Compare',
+    compareTitle: 'Compare the original with the new image',
+    dismiss: 'Dismiss',
+    compareDialogTitle: 'Compare images',
+    original: 'Original',
+    newImage: 'New image',
+    chooseNew: 'Use new image',
+    discardNew: 'Discard new image',
+    close: 'Decide later',
+    lockedNotice: 'This Image is locked. Unlock it to use or discard the new image.',
+    confirmTitle: 'A new image is pending. Regenerate?',
+    confirmText: 'The new result will replace the pending new image.',
+    confirmRegenerate: 'Regenerate',
+    confirmCancel: 'Cancel',
+  },
 };
 
 export type Messages = typeof en;

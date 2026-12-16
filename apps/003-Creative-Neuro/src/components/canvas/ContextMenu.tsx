@@ -34,6 +34,9 @@ import {
   measureImageBlobDimensions,
 } from '../../utils/imageImport.ts';
 import { messages, useMessages } from '../../i18n/index.ts';
+import { RefreshCw } from 'lucide-react';
+import { canRegenerateImage, PAGE_SCOPE } from '../../aiImages/index.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 interface ContextMenuProps {
   x: number;
@@ -435,6 +438,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             {targetNode.type === 'image' && (
               <>
                 <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+                {/* #288: only an AI-generated Image on the Page can be generated again; a locked one cannot */}
+                {!diagramPath && canRegenerateImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      void requestRegenerateImage(PAGE_SCOPE, targetNode.id);
+                      onClose();
+                    }}
+                    data-testid="context-regenerate-image"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImagePending.regenerate}</span>
+                  </button>
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
