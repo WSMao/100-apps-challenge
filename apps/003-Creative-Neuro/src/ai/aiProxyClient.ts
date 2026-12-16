@@ -4,6 +4,8 @@
  */
 import {
   AI_PROXY_ENDPOINT,
+  AI_PROXY_STATUS_ENDPOINT,
+  type AiProxyStatus,
   type AiProxyErrorBody,
   type AiProxyErrorCode,
   type AiProxyRequest,
@@ -67,4 +69,23 @@ export async function requestAi(request: AiProxyRequest, options: RequestAiOptio
     'proxy-unreachable',
     `The AI proxy at ${AI_PROXY_ENDPOINT} did not answer (HTTP ${response.status}). It runs with the dev server.`,
   );
+}
+
+/**
+ * Asks the proxy whether a Gemini Key is configured (`GET /api/ai/status`; no Gemini call).
+ * Throws `AiProxyError('proxy-unreachable')` when there is no proxy to ask; an abort passes through.
+ */
+export async function checkAiProxyStatus(options: RequestAiOptions = {}): Promise<AiProxyStatus> {
+  const doFetch = options.fetch ?? fetch;
+  let body: unknown;
+  try {
+    const response = await doFetch(AI_PROXY_STATUS_ENDPOINT, { method: 'GET', signal: options.signal });
+    body = response.ok ? await response.json() : undefined;
+  } catch (error) {
+    if (isAbortError(error)) throw error;
+    body = undefined;
+  }
+  const configured = (body as Partial<AiProxyStatus> | undefined)?.configured;
+  if (typeof configured === 'boolean') return { configured };
+  throw new AiProxyError('proxy-unreachable', `Could not reach the AI proxy status check at ${AI_PROXY_STATUS_ENDPOINT}.`);
 }

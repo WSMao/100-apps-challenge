@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { AiProxyError, requestAi } from '../src/ai/aiProxyClient';
+import { AiProxyError, checkAiProxyStatus, requestAi } from '../src/ai/aiProxyClient';
 
 const chat = { model: 'gemini-2.5-flash', method: 'generateContent', body: { contents: [] } } as const;
 
@@ -61,5 +61,37 @@ describe('front-end AI proxy client', () => {
 
     expect(error).not.toBeInstanceOf(AiProxyError);
     expect((error as DOMException).name).toBe('AbortError');
+  });
+});
+
+describe('front-end AI proxy status check', () => {
+  it.each([true, false])('GETs /api/ai/status and returns { configured: %s }', async (configured) => {
+    const fetchFake = vi.fn(async () => Response.json({ configured }));
+
+    const status = await checkAiProxyStatus({ fetch: fetchFake });
+
+    expect(status).toEqual({ configured });
+    const [url, init] = fetchFake.mock.calls[0] as unknown as [string, RequestInit | undefined];
+    expect(url).toBe('/api/ai/status');
+    expect(init?.method ?? 'GET').toBe('GET');
+  });
+
+  it('throws proxy-unreachable when the network fails', async () => {
+    const fetchFake = vi.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    });
+
+    const error = await checkAiProxyStatus({ fetch: fetchFake }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(AiProxyError);
+    expect((error as AiProxyError).code).toBe('proxy-unreachable');
+  });
+
+  it('throws proxy-unreachable when the answer is not from the proxy (static server, no proxy)', async () => {
+    const fetchFake = vi.fn(async () => new Response('<html>index</html>', { status: 200 }));
+
+    const error = await checkAiProxyStatus({ fetch: fetchFake }).catch((e: unknown) => e);
+
+    expect((error as AiProxyError).code).toBe('proxy-unreachable');
   });
 });

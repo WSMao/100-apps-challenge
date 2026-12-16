@@ -9,9 +9,19 @@
  * - Success: HTTP 200 and Gemini's response JSON, passed through unchanged.
  * - Failure: a non-2xx status and an `AiProxyErrorBody`. Read `error.code`, not the status,
  *   to decide what to show; `error.message` is an English hint for developers and logs.
+ *
+ * Status check: `GET AI_PROXY_STATUS_ENDPOINT` answers `AiProxyStatus` (whether a Key is set).
+ * It never calls Gemini and never returns the Key.
  */
 
 export const AI_PROXY_ENDPOINT = '/api/ai';
+export const AI_PROXY_STATUS_ENDPOINT = '/api/ai/status';
+
+/** The answer of the status check. */
+export interface AiProxyStatus {
+  /** True when the server has a (non-blank) `GEMINI_API_KEY`. */
+  configured: boolean;
+}
 
 /** The Gemini methods the proxy forwards. Chat and voice transcription both use `generateContent`. */
 export const AI_PROXY_METHODS = ['generateContent'] as const;

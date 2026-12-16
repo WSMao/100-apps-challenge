@@ -1,7 +1,7 @@
 /**
  * The AI chat panel (spec #249): a column beside the canvas (the canvas stays usable), with the
- * messages and the input. Its parts live in their own files: message list, one AI message,
- * status line, composer.
+ * setup hint (checked on open), the messages and the input. Its parts live in their own files:
+ * setup hint, message list, one AI message, status line, composer.
  * Path: src/components/aiChat/AiChatPanel.tsx
  */
 import React from 'react';
@@ -13,6 +13,7 @@ import { aiChatPanelOpen } from './aiChatPanelState.ts';
 import { useAppChatSession } from './appChatSession.ts';
 import { AiChatMessageList } from './AiChatMessageList.tsx';
 import { AiChatComposer } from './AiChatComposer.tsx';
+import { AiChatSetupNotice } from './AiChatSetupNotice.tsx';
 
 export const AiChatPanel: React.FC = () => {
   const open = useObservable(aiChatPanelOpen);
@@ -70,6 +71,7 @@ const OpenPanel: React.FC = () => {
           </button>
         </div>
       </div>
+      <AiChatSetupNotice isDark={isDark} />
       <AiChatMessageList state={state} isDark={isDark} />
       <AiChatComposer
         disabled={state.running}

@@ -144,6 +144,7 @@ export default defineConfig({
       'tests/aiVoiceTranscriber.test.ts',
       'tests/aiVoiceInput.test.ts',
       'tests/aiVoiceMicrophone.test.ts',
+      'tests/aiChatSetupCheck.test.ts',
     ],
   },
 });

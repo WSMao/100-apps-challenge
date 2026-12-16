@@ -1,5 +1,6 @@
 /**
- * Development shell of the AI proxy: serves `/api/ai` from the Vite dev server (and `vite preview`).
+ * Development shell of the AI proxy: serves `/api/ai` and its status check `/api/ai/status` from the
+ * Vite dev server (and `vite preview`).
  *
  * The Key is read from the server environment as `GEMINI_API_KEY` (in development: the git-ignored
  * `.env.local`). It has no `VITE_` prefix, so Vite never bundles it into the front end. A change to
@@ -28,8 +29,10 @@ function createMiddleware(config: ResolvedConfig, options: AiProxyPluginOptions)
   const apiKey = loadEnv(config.mode, config.envDir || config.root, '').GEMINI_API_KEY;
   return (req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) => {
     void (async () => {
+      // Connect strips the mount path from `req.url`; `originalUrl` keeps it (e.g. /api/ai/status).
+      const url = (req as IncomingMessage & { originalUrl?: string }).originalUrl ?? req.url ?? '';
       const output = await proxyAiRequest(
-        { method: req.method ?? 'GET', bodyText: await readBody(req) },
+        { method: req.method ?? 'GET', path: url.split('?')[0], bodyText: await readBody(req) },
         { apiKey, fetch: options.fetch ?? fetch },
       );
       res.statusCode = output.status;

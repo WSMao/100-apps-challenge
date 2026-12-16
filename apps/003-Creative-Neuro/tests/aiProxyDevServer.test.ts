@@ -77,4 +77,27 @@ describe('AI proxy on the Vite dev server', () => {
 
     expect((await response.json()).error.code).toBe('no-key');
   });
+
+  it('answers the status check from .env.local without calling Gemini or returning the Key', async () => {
+    vi.stubEnv('GEMINI_API_KEY', undefined);
+    const fetchFake = vi.fn(async () => Response.json({}));
+    const url = await startDevServer(`GEMINI_API_KEY=${DUMMY_KEY}\n`, fetchFake);
+
+    const response = await fetch(`${url}/status`);
+    const text = await response.text();
+
+    expect(response.status).toBe(200);
+    expect(JSON.parse(text)).toEqual({ configured: true });
+    expect(text).not.toContain(DUMMY_KEY);
+    expect(fetchFake).not.toHaveBeenCalled();
+  });
+
+  it('the status check says not configured when .env.local has no Key', async () => {
+    vi.stubEnv('GEMINI_API_KEY', undefined);
+    const url = await startDevServer(null, vi.fn(async () => Response.json({})));
+
+    const response = await fetch(`${url}/status`);
+
+    expect(await response.json()).toEqual({ configured: false });
+  });
 });

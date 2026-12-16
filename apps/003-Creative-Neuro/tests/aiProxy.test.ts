@@ -174,3 +174,34 @@ describe('AI proxy as a web Request handler (for a serverless function)', () => 
     expect((await response.json()).error.code).toBe('no-key');
   });
 });
+
+describe('AI proxy status check: is a Key configured? (no Gemini call, never the Key)', () => {
+  it.each([
+    [DUMMY_KEY, true],
+    [undefined, false],
+    ['   ', false],
+  ] as const)('GET /api/ai/status with Key %j answers { configured: %s }', async (apiKey, configured) => {
+    const fetchFake = vi.fn(async () => geminiReply(200, {}));
+
+    const result = await proxyAiRequest({ method: 'GET', path: '/api/ai/status', bodyText: '' }, { apiKey, fetch: fetchFake });
+
+    expect(fetchFake).not.toHaveBeenCalled();
+    expect(result.status).toBe(200);
+    expect(JSON.parse(result.bodyText)).toEqual({ configured });
+    expect(result.bodyText).not.toContain(DUMMY_KEY);
+  });
+
+  it('only answers GET', async () => {
+    const result = await proxyAiRequest({ method: 'POST', path: '/api/ai/status', bodyText: '{}' }, { apiKey: DUMMY_KEY, fetch: vi.fn() });
+
+    expect(result.status).toBe(405);
+    expect(JSON.parse(result.bodyText).error.code).toBe('bad-request');
+  });
+
+  it('is served by the web Request handler too', async () => {
+    const response = await handleAiRequest(new Request('https://app.example/api/ai/status'), { apiKey: DUMMY_KEY, fetch: vi.fn() });
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ configured: true });
+  });
+});

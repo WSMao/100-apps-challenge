@@ -5,9 +5,17 @@
  * the Vite dev server middleware (`server/viteAiProxyPlugin.ts`) and, later, a hosting
  * platform's serverless function (`handleAiRequest` takes a web `Request`).
  *
+ * `GET /api/ai/status` says whether a Key is configured, without calling Gemini or returning the Key.
  * The proxy keeps no content and logs nothing.
  */
-import { AI_PROXY_METHODS, type AiProxyErrorBody, type AiProxyErrorCode, type AiProxyRequest } from '../src/ai/aiProxyContract';
+import {
+  AI_PROXY_METHODS,
+  AI_PROXY_STATUS_ENDPOINT,
+  type AiProxyErrorBody,
+  type AiProxyErrorCode,
+  type AiProxyRequest,
+  type AiProxyStatus,
+} from '../src/ai/aiProxyContract';
 
 const GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/models';
 
@@ -19,6 +27,8 @@ export interface AiProxyDeps {
 
 export interface AiProxyInput {
   method: string;
+  /** The request path; `AI_PROXY_STATUS_ENDPOINT` is the status check. Default: the forwarding endpoint. */
+  path?: string;
   bodyText: string;
 }
 
@@ -38,6 +48,7 @@ function errorOutput(status: number, code: AiProxyErrorCode, message: string, up
 }
 
 export async function proxyAiRequest(input: AiProxyInput, deps: AiProxyDeps): Promise<AiProxyOutput> {
+  if (input.path === AI_PROXY_STATUS_ENDPOINT) return statusOutput(input.method, deps);
   if (input.method !== 'POST') return errorOutput(405, 'bad-request', 'The AI proxy only accepts POST.');
   const request = parseRequest(input.bodyText);
   if (typeof request === 'string') return errorOutput(400, 'bad-request', request);
@@ -61,9 +72,17 @@ export async function proxyAiRequest(input: AiProxyInput, deps: AiProxyDeps): Pr
   };
 }
 
+/** Whether a Key is configured: no Gemini call, and only a boolean, never the Key. */
+function statusOutput(method: string, deps: AiProxyDeps): AiProxyOutput {
+  if (method !== 'GET') return errorOutput(405, 'bad-request', 'The AI proxy status check only accepts GET.');
+  const status: AiProxyStatus = { configured: Boolean(deps.apiKey?.trim()) };
+  return { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, bodyText: JSON.stringify(status) };
+}
+
 /** The same proxy for platforms that hand over a web `Request` (serverless functions). */
 export async function handleAiRequest(request: Request, deps: AiProxyDeps): Promise<Response> {
-  const output = await proxyAiRequest({ method: request.method, bodyText: await request.text() }, deps);
+  const path = new URL(request.url).pathname;
+  const output = await proxyAiRequest({ method: request.method, path, bodyText: await request.text() }, deps);
   return new Response(output.bodyText, { status: output.status, headers: output.headers });
 }
 

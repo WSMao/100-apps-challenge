@@ -84,6 +84,7 @@ import { runStep77AiChatStatus } from './steps/aiChatStatusSteps.mjs';
 import { runStep78AiChatConversation } from './steps/aiChatConversationSteps.mjs';
 import { runStep79AiUndoResponse } from './steps/aiChatUndoResponseSteps.mjs';
 import { runStep80AiChatVoice } from './steps/aiChatVoiceSteps.mjs';
+import { runStep81AiChatSetupCheck } from './steps/aiChatSetupCheckSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2540,6 +2541,7 @@ async function runE2EScenario() {
     await runStep78AiChatConversation(pageSend);
     await runStep79AiUndoResponse(pageSend, screenshotsDir);
     await runStep80AiChatVoice(pageSend, screenshotsDir);
+    await runStep81AiChatSetupCheck(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
