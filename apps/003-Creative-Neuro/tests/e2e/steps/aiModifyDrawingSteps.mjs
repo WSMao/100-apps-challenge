@@ -1,5 +1,5 @@
 /**
- * E2E Step 83 (#282, spec #251): changing an existing flowchart with a sentence. A fake model (page
+ * E2E Step 84 (#282, spec #251): changing an existing flowchart with a sentence. A fake model (page
  * test hook `window.__CREATIVE_NEURO_AI__`) first draws a flow; the user then locks one step and asks
  * to "make the error steps red and add a Verify email step after Log in". The model's first batch is
  * refused by the Lock (and undone), it sends the batch again without the locked step. Result: only
@@ -77,8 +77,8 @@ async function send(pageSend, text, reply) {
   );
 }
 
-export async function runStep83AiModifyDrawing(pageSend, screenshotsDir) {
-  console.log('\n[E2E Step 83] Verifying a flowchart changed with a sentence, keeping Lock and positions (#282)...');
+export async function runStep84AiModifyDrawing(pageSend, screenshotsDir) {
+  console.log('\n[E2E Step 84] Verifying a flowchart changed with a sentence, keeping Lock and positions (#282)...');
   await evalExpr(pageSend, `(() => {
     const s = ${STORE}.getState();
     s.setActivePage(s.addPage('AI modify E2E'));
@@ -129,7 +129,7 @@ export async function runStep83AiModifyDrawing(pageSend, screenshotsDir) {
   if (screenshotsDir) {
     await sleep(300);
     const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
-    fs.writeFileSync(path.join(screenshotsDir, '83_ai_modify_drawing.png'), Buffer.from(shot.result.data, 'base64'));
+    fs.writeFileSync(path.join(screenshotsDir, '84_ai_modify_drawing.png'), Buffer.from(shot.result.data, 'base64'));
   }
 
   await evalExpr(pageSend, `(() => {
