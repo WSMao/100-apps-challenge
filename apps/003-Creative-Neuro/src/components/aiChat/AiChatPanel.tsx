@@ -56,7 +56,12 @@ const OpenPanel: React.FC = () => {
         </button>
       </div>
       <AiChatMessageList state={state} isDark={isDark} />
-      <AiChatComposer disabled={state.running} onSend={(text) => void session.send(text)} isDark={isDark} />
+      <AiChatComposer
+        disabled={state.running}
+        onSend={(text) => void session.send(text)}
+        onStop={() => session.stop()}
+        isDark={isDark}
+      />
     </aside>
   );
 };
