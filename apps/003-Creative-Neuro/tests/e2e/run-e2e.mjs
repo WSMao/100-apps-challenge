@@ -11,7 +11,8 @@
  * 6. Verifies DOM node count progression (spawns 5 children + 5 siblings)
  * 7. Captures real browser view screenshots to tests/e2e/screenshots/
  *
- * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first.
+ * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first (it must
+ * be an E2E build, `pnpm build --mode e2e`, or the AI steps find no page test hook).
  * Env: E2E_HEADFUL=1 launches Chrome with a visible window (omits --headless=new, everything else is
  * identical). Default is headless. Useful for watching the run or probing behaviour that only a real
  * window has; the suite itself is not changed by it.
@@ -102,7 +103,8 @@ if (process.env.E2E_SKIP_BUILD === '1' && fs.existsSync(distHtmlPath)) {
   console.log('\n[E2E Step 1] E2E_SKIP_BUILD=1: using existing build bundle at:', distHtmlPath);
 } else {
   console.log('\n[E2E Step 1] Building production bundle for browser test...');
-  execSync('pnpm build', { cwd: appRoot, stdio: 'inherit' });
+  // `--mode e2e` keeps the AI page test hook (window.__CREATIVE_NEURO_AI__) in the bundle (#249).
+  execSync('pnpm build --mode e2e', { cwd: appRoot, stdio: 'inherit' });
 }
 
 // 2. Locate Google Chrome

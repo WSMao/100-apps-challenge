@@ -4,7 +4,8 @@
  *
  * - `getChatModel()`: the model the AI chat calls. Gemini through `/api/ai`, unless replaced.
  * - `installAiTestHook(window)`: exposes `window.__CREATIVE_NEURO_AI__` so E2E steps can inject
- *   fakes (the E2E build has no `/api/ai`):
+ *   fakes (the E2E build has no `/api/ai`). Installed only in development and in the E2E build
+ *   (`vite build --mode e2e`, see src/main.tsx); a normal production build has no hook:
  *     window.__CREATIVE_NEURO_AI__.setModel({ async generate(request) { return { text, toolCalls } } })
  *     window.__CREATIVE_NEURO_AI__.setModel(null) // back to Gemini
  *     window.__CREATIVE_NEURO_AI__.setTranscriber({ async transcribe(audio) { return 'text' } }) // #272
