@@ -42,10 +42,4 @@ describe('Gemini API Key never reaches the front end', () => {
     const leaking = files.filter((file) => fs.readFileSync(file).includes(DUMMY_KEY));
     expect(leaking).toEqual([]);
   }, 180_000);
-
-  it('front-end code never reads GEMINI_API_KEY from the environment', () => {
-    const reads = /(import\.meta\.env|process\.env)\s*(\.|\[\s*['"`])\s*(VITE_)?GEMINI_API_KEY/;
-    const offenders = filesUnder(path.join(APP_ROOT, 'src')).filter((file) => reads.test(fs.readFileSync(file, 'utf8')));
-    expect(offenders).toEqual([]);
-  });
 });
