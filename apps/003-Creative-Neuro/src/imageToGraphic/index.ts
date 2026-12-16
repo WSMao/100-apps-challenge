@@ -3,6 +3,8 @@
  * Path: src/imageToGraphic/index.ts
  */
 export * from './diagramFromRecognition.ts';
+export * from './diagramStyle.ts';
+export * from './diagramPlacement.ts';
 export * from './conversionJobs.ts';
 export * from './convertImage.ts';
 export * from './confirmConversion.ts';
