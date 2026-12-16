@@ -9,3 +9,5 @@ export * from './imageJobs.ts';
 export * from './regenerateImage.ts';
 // #289 edit with AI
 export * from './editImage.ts';
+// #287 chat generate_image
+export * from './prepareGeneratedImages.ts';
