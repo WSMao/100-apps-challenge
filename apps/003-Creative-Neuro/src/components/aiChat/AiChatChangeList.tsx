@@ -4,7 +4,7 @@
  * locked objects stopped it (#269).
  * Path: src/components/aiChat/AiChatChangeList.tsx
  */
-import React, { useMemo } from 'react';
+import React from 'react';
 import { Lock } from 'lucide-react';
 import {
   lockRefusals,
@@ -24,18 +24,25 @@ const GROUPS = [
   ['deleted', 'changesDeleted'],
 ] as const satisfies ReadonlyArray<readonly [keyof CanvasChanges, keyof Messages['aiChat']]>;
 
-/** True when a response has a change list or a Lock refusal to show. */
-export function hasChangeReport(message: AssistantChatMessage): boolean {
-  const changes = responseChanges(message.batches);
-  return GROUPS.some(([change]) => changes[change].length > 0) || lockRefusals(message.batches).length > 0;
+/** What one response changed and which locked objects stopped it, computed once per response. */
+export interface ChangeReport {
+  changes: CanvasChanges;
+  locked: ChangedObject[];
+  /** True when there is a change list or a Lock refusal to show. */
+  hasContent: boolean;
 }
 
-export const AiChatChangeList: React.FC<{ message: AssistantChatMessage; isDark: boolean }> = ({ message, isDark }) => {
+export function changeReport(batches: AssistantChatMessage['batches']): ChangeReport {
+  const changes = responseChanges(batches);
+  const locked = lockRefusals(batches);
+  return { changes, locked, hasContent: GROUPS.some(([change]) => changes[change].length > 0) || locked.length > 0 };
+}
+
+export const AiChatChangeList: React.FC<{ report: ChangeReport; isDark: boolean }> = ({ report, isDark }) => {
   const m = useMessages();
-  const changes = useMemo(() => responseChanges(message.batches), [message.batches]);
-  const locked = useMemo(() => lockRefusals(message.batches), [message.batches]);
+  const { changes, locked } = report;
+  if (!report.hasContent) return null;
   const groups = GROUPS.filter(([change]) => changes[change].length > 0);
-  if (groups.length === 0 && locked.length === 0) return null;
 
   const muted = isDark ? 'text-slate-400' : 'text-slate-500';
   return (
