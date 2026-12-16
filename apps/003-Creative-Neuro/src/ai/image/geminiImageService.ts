@@ -48,7 +48,7 @@ export function createGeminiImageService(options: GeminiImageServiceOptions = {}
     edit(request, { signal } = {}) {
       return ask(
         [{ text: request.instruction.trim() }, { inlineData: { mimeType: request.image.mimeType, data: request.image.base64 } }],
-        { imageSize: GEMINI_IMAGE_SIZE },
+        { imageSize: GEMINI_IMAGE_SIZE, ...(request.transparent ? { background: 'TRANSPARENT' } : {}) },
         signal
       );
     },

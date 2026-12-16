@@ -64,6 +64,18 @@ beforeEach(() => {
 });
 
 describe('#289 editing an Image with AI', () => {
+  it('asks for a transparent result when the source Image is a transparent AI image', async () => {
+    const id = await generatedImage();
+    store.setState((s) => {
+      s.nodes[id].data.aiImage!.transparent = true;
+    });
+    const { service, asked } = fakeService(EDITED);
+
+    await editImage({ service, store, scope: PAGE_SCOPE, nodeId: id, instruction: 'add a hat', database });
+
+    expect(asked[0].transparent).toBe(true);
+  });
+
   it('sends the original picture and the instruction; the result is a pending image, not a new object', async () => {
     const id = await generatedImage();
     const objects = store.getState().pages[store.getState().activePageId].nodeIds.length;
