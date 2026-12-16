@@ -25,9 +25,16 @@ public struct DictionaryPipeline: Sendable {
         self.suggester = suggester
     }
 
-    public static func defaultOffline() throws -> DictionaryPipeline {
+    public static func defaultOffline(
+        customProvider: (any CustomDictionaryProviding)? = nil,
+        cloudEnricher: (any CloudDictionaryEnriching)? = nil
+    ) throws -> DictionaryPipeline {
         let store = try SQLiteOfflineDictionaryStore.bundled()
-        return DictionaryPipeline(offlineStore: store)
+        return DictionaryPipeline(
+            offlineStore: store,
+            customProvider: customProvider,
+            cloudEnricher: cloudEnricher
+        )
     }
 
     public static func defaultWithCloudProxy(
