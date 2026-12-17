@@ -123,6 +123,14 @@ export const zhTW: Messages = {
     confirmDeleteElsewhere: (name: string) => `「${name}」正在其他分頁開啟。確定要刪除這個草稿嗎？刪除後無法復原。`,
     confirmDelete: (name: string) => `確定要刪除草稿「${name}」嗎？刪除後無法復原。`,
   },
+  links: {
+    copyProjectLink: '複製連結',
+    copyPageLink: '複製頁面連結',
+    linkCopied: '已複製連結',
+    projectUnavailable: '找不到專案或沒有權限開啟。',
+    pageMissing: '找不到該頁面，已顯示專案的第一頁。',
+    dismiss: '關閉提示',
+  },
   files: {
     pickerDescription: 'Creative-Neuro 專案',
     cannotWrite: (name: string, message: string) => `無法寫入「${name}」：${message}`,

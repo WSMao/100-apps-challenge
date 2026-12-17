@@ -48,6 +48,7 @@ export default defineConfig({
       'tests/cloudSupabaseFiles.test.ts',
       'tests/cloudStorageCrossAccount.test.ts',
       'tests/cloudProjectTabs.test.ts',
+      'tests/cloudLinks.test.ts',
       'tests/cloudCrossAccount.test.ts',
       'tests/engineDefaultLabels.test.ts',
       'tests/projectFiles.test.ts',
