@@ -5,6 +5,9 @@
  * the Vite dev server middleware (`server/viteAiProxyPlugin.ts`) and, later, a hosting
  * platform's serverless function (`handleAiRequest` takes a web `Request`).
  *
+ * Every request, the status check included, must carry a valid sign-in token (`Authorization: Bearer ...`);
+ * otherwise the answer is 401 `unauthorized` and Gemini is never called.
+ *
  * `GET /api/ai/status` says whether a Key is configured, without calling Gemini or returning the Key.
  * The proxy keeps no content and logs nothing.
  */
@@ -23,6 +26,11 @@ export interface AiProxyDeps {
   /** `GEMINI_API_KEY` from the server environment; empty or missing means "not configured". */
   apiKey: string | undefined;
   fetch: typeof fetch;
+  /**
+   * Says whether a bearer token belongs to a signed-in user (see `server/aiProxyAuth.ts`). Required in
+   * practice: when missing, every request is refused.
+   */
+  verifyAccessToken: ((token: string) => Promise<boolean>) | undefined;
 }
 
 export interface AiProxyInput {
@@ -30,6 +38,8 @@ export interface AiProxyInput {
   /** The request path; `AI_PROXY_STATUS_ENDPOINT` is the status check. Default: the forwarding endpoint. */
   path?: string;
   bodyText: string;
+  /** The request's `Authorization` header: `Bearer <access token>`. */
+  authorization?: string | null;
 }
 
 export interface AiProxyOutput {
@@ -47,7 +57,23 @@ function errorOutput(status: number, code: AiProxyErrorCode, message: string, up
   return { status, headers: { 'content-type': 'application/json' }, bodyText: JSON.stringify(body) };
 }
 
+const UNAUTHORIZED_MESSAGE = 'Sign in again: the AI proxy only serves signed-in requests.';
+
+/** Null when the caller is signed in; otherwise the error answer to send (before anything else happens). */
+async function rejectUnlessSignedIn(input: AiProxyInput, deps: AiProxyDeps): Promise<AiProxyOutput | null> {
+  const token = /^Bearer\s+(\S+)\s*$/i.exec(input.authorization ?? '')?.[1];
+  if (!token || !deps.verifyAccessToken) return errorOutput(401, 'unauthorized', UNAUTHORIZED_MESSAGE);
+  try {
+    if (await deps.verifyAccessToken(token)) return null;
+  } catch {
+    return errorOutput(502, 'upstream-unreachable', 'The AI proxy could not check your sign-in. Try again in a moment.');
+  }
+  return errorOutput(401, 'unauthorized', UNAUTHORIZED_MESSAGE);
+}
+
 export async function proxyAiRequest(input: AiProxyInput, deps: AiProxyDeps): Promise<AiProxyOutput> {
+  const rejected = await rejectUnlessSignedIn(input, deps);
+  if (rejected) return rejected;
   if (input.path === AI_PROXY_STATUS_ENDPOINT) return statusOutput(input.method, deps);
   if (input.method !== 'POST') return errorOutput(405, 'bad-request', 'The AI proxy only accepts POST.');
   const request = parseRequest(input.bodyText);
@@ -82,7 +108,7 @@ function statusOutput(method: string, deps: AiProxyDeps): AiProxyOutput {
 /** The same proxy for platforms that hand over a web `Request` (serverless functions). */
 export async function handleAiRequest(request: Request, deps: AiProxyDeps): Promise<Response> {
   const path = new URL(request.url).pathname;
-  const output = await proxyAiRequest({ method: request.method, path, bodyText: await request.text() }, deps);
+  const output = await proxyAiRequest({ method: request.method, path, bodyText: await request.text(), authorization: request.headers.get('authorization') }, deps);
   return new Response(output.bodyText, { status: output.status, headers: output.headers });
 }
 
