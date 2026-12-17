@@ -6,13 +6,13 @@ extension DelphinAppContainer {
         screenCapturer: any ScreenRegionCapturing = LiveScreenRegionCapturer(),
         ocrRecognizer: any LocalVisionOCRRecognizing = AppleVisionOCRRecognizer(),
         clipboardWriter: any OCRClipboardWriting = SystemOCRClipboardWriter(),
-        overlayPresenter: any OCROverlayPresenting = OCROverlayWindowController()
+        overlayPresenter: (any OCROverlayPresenting)? = nil
     ) -> RegionOCRCoordinator {
         RegionOCRCoordinator(
             screenCapturer: screenCapturer,
             ocrRecognizer: ocrRecognizer,
             clipboardWriter: clipboardWriter,
-            overlayPresenter: overlayPresenter,
+            overlayPresenter: overlayPresenter ?? OCROverlayWindowController(settingsStore: settingsStore),
             lookupCoordinator: lookupCoordinator
         )
     }

@@ -115,6 +115,8 @@ private final class SpyOCROverlayPresenter: OCROverlayPresenting {
     func showResultOverlay(
         _ result: OCRRecognitionResult,
         onWordClicked: @escaping @MainActor (OCRWordHit) -> Void,
+        onTextLookup: @escaping @MainActor (_ query: String, _ contextSentence: String?, _ screenPoint: CGPoint) -> Void,
+        onTranslateAll: @escaping @MainActor (_ screenPoint: CGPoint) -> Void,
         onCopyAll: @escaping @MainActor () -> Void,
         onDismiss: @escaping @MainActor () -> Void
     ) {
@@ -300,5 +302,44 @@ struct RegionOCRCoordinatorTests {
         #expect(fixture.capturer.capturedRegions.isEmpty)
         #expect(fixture.recognizer.recognizeCallCount == 0)
         #expect(fixture.overlay.dismissCount == 1)
+    }
+
+    @Test("Routes highlighted sentence lookup from OCR reader text view to lookup coordinator")
+    func handlesHighlightedSentenceLookupFromReader() async throws {
+        let fixture = try makeFixture(permissionGranted: true)
+        defer { fixture.cleanup() }
+
+        fixture.coordinator.beginRegionSelection()
+        await fixture.coordinator.handleRegionSelected(fixture.sampleResult.regionRect)
+
+        let anchor = CGPoint(x: 320, y: 260)
+        await fixture.coordinator.handleTextLookup(
+            query: "  Read video subtitles, easily.  ",
+            contextSentence: "Read video subtitles, easily.",
+            at: anchor
+        )
+
+        #expect(fixture.lookupPanelSpy.presentedPoints == [anchor])
+        #expect(fixture.lookupViewModel.lookupHistory.first?.query == "Read video subtitles, easily.")
+        #expect(fixture.lookupViewModel.currentContextSentence == "Read video subtitles, easily.")
+        #expect(fixture.lookupViewModel.currentSourceApp == RegionOCRCoordinator.ocrSourceAppIdentifier)
+    }
+
+    @Test("Translates full OCR paragraph in one action via translateFullText")
+    func translatesFullOCRParagraph() async throws {
+        let fixture = try makeFixture(permissionGranted: true)
+        defer { fixture.cleanup() }
+
+        fixture.coordinator.beginRegionSelection()
+        await fixture.coordinator.handleRegionSelected(fixture.sampleResult.regionRect)
+
+        let anchor = CGPoint(x: 410, y: 310)
+        let didTranslate = await fixture.coordinator.translateFullText(at: anchor)
+
+        #expect(didTranslate == true)
+        #expect(fixture.lookupPanelSpy.presentedPoints == [anchor])
+        #expect(fixture.lookupViewModel.lookupHistory.first?.query == "Read video subtitles, easily.")
+        #expect(fixture.lookupViewModel.currentContextSentence == "Read video subtitles, easily.")
+        #expect(fixture.lookupViewModel.currentSourceApp == RegionOCRCoordinator.ocrSourceAppIdentifier)
     }
 }

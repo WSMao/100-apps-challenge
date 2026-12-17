@@ -8,6 +8,7 @@ public struct DictionaryPipeline: Sendable {
     private let offlineStore: any OfflineDictionaryStoring
     private let customProvider: (any CustomDictionaryProviding)?
     private let cloudEnricher: (any CloudDictionaryEnriching)?
+    private let sentenceTranslator: (any SentenceTranslating)?
     private let lemmatizer: any WordLemmatizing
     private let suggester: SpellingSuggester
 
@@ -15,39 +16,45 @@ public struct DictionaryPipeline: Sendable {
         offlineStore: any OfflineDictionaryStoring,
         customProvider: (any CustomDictionaryProviding)? = nil,
         cloudEnricher: (any CloudDictionaryEnriching)? = nil,
+        sentenceTranslator: (any SentenceTranslating)? = nil,
         lemmatizer: any WordLemmatizing = EnglishLemmatizer(),
         suggester: SpellingSuggester = SpellingSuggester()
     ) {
         self.offlineStore = offlineStore
         self.customProvider = customProvider
         self.cloudEnricher = cloudEnricher
+        self.sentenceTranslator = sentenceTranslator
         self.lemmatizer = lemmatizer
         self.suggester = suggester
     }
 
     public static func defaultOffline(
         customProvider: (any CustomDictionaryProviding)? = nil,
-        cloudEnricher: (any CloudDictionaryEnriching)? = nil
+        cloudEnricher: (any CloudDictionaryEnriching)? = nil,
+        sentenceTranslator: (any SentenceTranslating)? = nil
     ) throws -> DictionaryPipeline {
         let store = try SQLiteOfflineDictionaryStore.bundled()
         return DictionaryPipeline(
             offlineStore: store,
             customProvider: customProvider,
-            cloudEnricher: cloudEnricher
+            cloudEnricher: cloudEnricher,
+            sentenceTranslator: sentenceTranslator
         )
     }
 
     public static func defaultWithCloudProxy(
         baseURL: URL,
         transport: any HTTPTransporting = URLSessionHTTPTransport(),
-        customProvider: (any CustomDictionaryProviding)? = nil
+        customProvider: (any CustomDictionaryProviding)? = nil,
+        sentenceTranslator: (any SentenceTranslating)? = nil
     ) throws -> DictionaryPipeline {
         let store = try SQLiteOfflineDictionaryStore.bundled()
         let proxyClient = CloudDictionaryProxyClient(baseURL: baseURL, transport: transport)
         return DictionaryPipeline(
             offlineStore: store,
             customProvider: customProvider,
-            cloudEnricher: proxyClient
+            cloudEnricher: proxyClient,
+            sentenceTranslator: sentenceTranslator
         )
     }
 
@@ -76,6 +83,27 @@ public struct DictionaryPipeline: Sendable {
                 additionalEntries: customEntry.additionalEntries + additional
             )
             return .found(mergedCustom)
+        }
+
+        // Multi-word sentence/phrase translation (runs after Layer 1 Custom Dictionary so custom multi-word terms win)
+        if Self.isMultiWordQuery(trimmed),
+           let sentenceTranslator,
+           let translated = try? await sentenceTranslator.translateToTraditionalChinese(trimmed) {
+            let cleanedTranslation = translated.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !cleanedTranslation.isEmpty {
+                let sentenceEntry = DictionaryEntry(
+                    word: trimmed,
+                    lemma: normalized,
+                    kkPhonetic: nil,
+                    definitions: [
+                        DictionaryDefinition(partOfSpeech: "整句翻譯", meaning: cleanedTranslation)
+                    ],
+                    examples: [],
+                    audioURL: nil,
+                    source: .cloud
+                )
+                return .found(sentenceEntry)
+            }
         }
 
         // Layer 2: Offline Dictionary (+ optional Layer 3 Cloud Enrichment)
@@ -133,5 +161,12 @@ public struct DictionaryPipeline: Sendable {
             }
         }
         return nil
+    }
+
+    private static func isMultiWordQuery(_ trimmed: String) -> Bool {
+        let tokens = trimmed
+            .components(separatedBy: .whitespacesAndNewlines)
+            .filter { !$0.isEmpty }
+        return tokens.count >= 2
     }
 }

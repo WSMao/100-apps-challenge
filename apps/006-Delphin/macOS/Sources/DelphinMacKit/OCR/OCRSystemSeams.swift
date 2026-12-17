@@ -50,6 +50,8 @@ public protocol OCROverlayPresenting: AnyObject {
     func showResultOverlay(
         _ result: OCRRecognitionResult,
         onWordClicked: @escaping @MainActor (OCRWordHit) -> Void,
+        onTextLookup: @escaping @MainActor (_ query: String, _ contextSentence: String?, _ screenPoint: CGPoint) -> Void,
+        onTranslateAll: @escaping @MainActor (_ screenPoint: CGPoint) -> Void,
         onCopyAll: @escaping @MainActor () -> Void,
         onDismiss: @escaping @MainActor () -> Void
     )

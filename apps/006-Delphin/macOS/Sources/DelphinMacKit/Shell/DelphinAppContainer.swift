@@ -103,7 +103,8 @@ public final class DelphinAppContainer {
         }
         if let pipeline = try? DictionaryPipeline.defaultOffline(
             customProvider: customProvider,
-            cloudEnricher: enricher
+            cloudEnricher: enricher,
+            sentenceTranslator: FreeSentenceTranslationClient()
         ) {
             return pipeline
         }

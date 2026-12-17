@@ -37,4 +37,17 @@ struct DelphinAppContainerOCRIntegrationTests {
         #expect(panel.level == .screenSaver)
         #expect(panel.frame == secondaryMonitorFrame)
     }
+
+    @Test("OCROverlayWindowController creates a keyable floating movable reader panel for OCR text selection")
+    func configuresKeyableFloatingReaderPanel() {
+        let readerFrame = CGRect(x: 200, y: 240, width: 520, height: 320)
+        let panel = OCROverlayWindowController.makeResultReaderPanel(frame: readerFrame)
+
+        #expect(panel.level == .floating)
+        #expect(panel.canBecomeKey == true)
+        #expect(panel.becomesKeyOnlyIfNeeded == false)
+        #expect(panel.isMovableByWindowBackground == true)
+        #expect(panel.isOpaque == false)
+        #expect(panel.frame == readerFrame)
+    }
 }

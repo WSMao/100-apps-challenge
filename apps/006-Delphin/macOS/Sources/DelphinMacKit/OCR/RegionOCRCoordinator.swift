@@ -109,6 +109,22 @@ public final class RegionOCRCoordinator {
                         await self.handleWordHit(hit)
                     }
                 },
+                onTextLookup: { [weak self] query, contextSentence, screenPoint in
+                    guard let self else { return }
+                    Task { @MainActor in
+                        await self.handleTextLookup(
+                            query: query,
+                            contextSentence: contextSentence,
+                            at: screenPoint
+                        )
+                    }
+                },
+                onTranslateAll: { [weak self] screenPoint in
+                    guard let self else { return }
+                    Task { @MainActor in
+                        _ = await self.translateFullText(at: screenPoint)
+                    }
+                },
                 onCopyAll: { [weak self] in
                     _ = self?.copyFullText()
                 },
@@ -157,6 +173,45 @@ public final class RegionOCRCoordinator {
             at: hit.anchorPoint,
             ignoreBlacklist: true
         )
+    }
+
+    /// Presents the standard floating lookup/translation card for a word or highlighted sentence
+    /// triggered directly inside the selectable OCR text reader window.
+    public func handleTextLookup(
+        query: String,
+        contextSentence: String?,
+        at screenPoint: CGPoint
+    ) async {
+        let cleaned = SentenceContextExtractor.normalizeWhitespace(query)
+        guard !cleaned.isEmpty else { return }
+        await lookupCoordinator.present(
+            query: cleaned,
+            contextSentence: contextSentence,
+            sourceApp: Self.ocrSourceAppIdentifier,
+            at: screenPoint,
+            ignoreBlacklist: true
+        )
+    }
+
+    /// Translates the entire recognized OCR paragraph in one action via the lookup pipeline.
+    @discardableResult
+    public func translateFullText(at screenPoint: CGPoint? = nil) async -> Bool {
+        guard case .showingOverlay(let result) = state else {
+            return false
+        }
+        let cleaned = SentenceContextExtractor.normalizeWhitespace(result.fullText)
+        guard !cleaned.isEmpty else {
+            return false
+        }
+        let anchor = screenPoint ?? CGPoint(x: result.regionRect.midX, y: result.regionRect.midY)
+        await lookupCoordinator.present(
+            query: cleaned,
+            contextSentence: cleaned,
+            sourceApp: Self.ocrSourceAppIdentifier,
+            at: anchor,
+            ignoreBlacklist: true
+        )
+        return true
     }
 
     /// Copies the entire recognized paragraph to the clipboard in a single action.

@@ -2,15 +2,25 @@ import AppKit
 import CoreGraphics
 import SwiftUI
 
+/// Borderless `NSPanel` subclass that can become key so `NSTextView` inside the OCR reader window
+/// supports smooth mouse drag selection, Copy (`⌘C`), and keyboard focus.
+private final class KeyableOCRPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+}
+
 /// AppKit window controller implementing `OCROverlayPresenting` across single and multi-monitor macOS setups.
 @MainActor
 public final class OCROverlayWindowController: OCROverlayPresenting {
+    private let settingsStore: DelphinSettingsStore?
     private var overlayPanels: [NSPanel] = []
     private var escapeKeyMonitor: Any?
 
-    public init() {}
+    public init(settingsStore: DelphinSettingsStore? = nil) {
+        self.settingsStore = settingsStore
+    }
 
-    /// Creates a borderless, transparent `.screenSaver`-level `NSPanel` for full-screen region selection or OCR overlay.
+    /// Creates a borderless, transparent `.screenSaver`-level `NSPanel` for full-screen region selection or HUD overlays.
     public static func makeOverlayPanel(frame: CGRect) -> NSPanel {
         let panel = NSPanel(
             contentRect: frame,
@@ -25,6 +35,29 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
         panel.hidesOnDeactivate = false
         panel.ignoresMouseEvents = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        panel.setFrame(frame, display: false)
+        return panel
+    }
+
+    /// Creates a borderless, movable, keyable `.floating` `NSPanel` for the OCR Text Reader Window
+    /// so users can smoothly drag-select sentences, press `⌥` to translate, and dismiss with `Esc`.
+    public static func makeResultReaderPanel(frame: CGRect) -> NSPanel {
+        let panel = KeyableOCRPanel(
+            contentRect: frame,
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        panel.level = .floating
+        panel.isFloatingPanel = true
+        panel.becomesKeyOnlyIfNeeded = false
+        panel.isMovableByWindowBackground = true
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.ignoresMouseEvents = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.setFrame(frame, display: false)
         return panel
     }
@@ -85,36 +118,49 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
     public func showResultOverlay(
         _ result: OCRRecognitionResult,
         onWordClicked: @escaping @MainActor (OCRWordHit) -> Void,
+        onTextLookup: @escaping @MainActor (_ query: String, _ contextSentence: String?, _ screenPoint: CGPoint) -> Void,
+        onTranslateAll: @escaping @MainActor (_ screenPoint: CGPoint) -> Void,
         onCopyAll: @escaping @MainActor () -> Void,
         onDismiss: @escaping @MainActor () -> Void
     ) {
         dismissOverlay()
         installEscapeMonitor(onEscape: onDismiss)
 
-        let toolbarSpace = OCRResultOverlayView.toolbarHeight + 8
-        let panelWidth = max(result.regionRect.width, 340)
-        let panelHeight = result.regionRect.height + toolbarSpace
+        let cardWidth = max(420, min(620, result.regionRect.width + 60))
+        let estimatedLines = max(3, Int(ceil(Double(max(result.fullText.count, 40)) / 52.0)))
+        let cardHeight = max(220, min(420, max(result.regionRect.height + 96, CGFloat(estimatedLines) * 26 + 120)))
 
-        // Align the bottom of the panel with `result.regionRect.minY` so the OCR region canvas sits
-        // pixel-for-pixel over the original screen text while the toolbar floats directly above it.
-        let panelFrame = CGRect(
-            x: result.regionRect.minX,
-            y: result.regionRect.minY,
-            width: panelWidth,
-            height: panelHeight
-        )
+        // Add outer margin for drop shadow padding inside OCRResultOverlayView.
+        let panelWidth = cardWidth + 24
+        let panelHeight = cardHeight + 24
 
-        let panel = Self.makeOverlayPanel(frame: panelFrame)
-        panel.level = .floating
+        let targetScreen = NSScreen.screens.first(where: { $0.frame.intersects(result.regionRect) }) ?? NSScreen.main
+        let visibleFrame = targetScreen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+
+        let rawX = result.regionRect.midX - panelWidth / 2
+        let rawY = result.regionRect.midY - panelHeight / 2
+        let clampedX = min(max(rawX, visibleFrame.minX + 8), max(visibleFrame.minX + 8, visibleFrame.maxX - panelWidth - 8))
+        let clampedY = min(max(rawY, visibleFrame.minY + 8), max(visibleFrame.minY + 8, visibleFrame.maxY - panelHeight - 8))
+
+        let panelFrame = CGRect(x: clampedX, y: clampedY, width: panelWidth, height: panelHeight)
+        let panel = Self.makeResultReaderPanel(frame: panelFrame)
+        panel.appearance = settingsStore?.themePreference.preferredNSAppearance
 
         let view = OCRResultOverlayView(
             result: result,
-            onWordClicked: onWordClicked,
+            settingsStore: settingsStore,
+            onTextLookup: onTextLookup,
+            onTranslateAll: onTranslateAll,
             onCopyAll: onCopyAll,
             onDismiss: onDismiss
         )
-        panel.contentView = NSHostingView(rootView: view)
-        panel.orderFrontRegardless()
+        let hostingView = NSHostingView(rootView: view)
+        hostingView.frame = CGRect(origin: .zero, size: panelFrame.size)
+        hostingView.autoresizingMask = [.width, .height]
+        panel.contentView = hostingView
+
+        NSApp.activate(ignoringOtherApps: true)
+        panel.makeKeyAndOrderFront(nil)
         overlayPanels.append(panel)
     }
 
