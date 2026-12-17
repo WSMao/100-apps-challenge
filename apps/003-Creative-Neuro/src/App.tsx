@@ -21,6 +21,12 @@ import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
 import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
+import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
+import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
+import { CompareImagesDialog } from './components/aiImage/CompareImagesDialog.tsx';
+import { watchConversionImages } from './imageToGraphic/index.ts'; // #308
+import { ConvertPreviewDialog } from './components/imageToGraphic/ConvertPreviewDialog.tsx'; // #305
+import { ReplacePendingImageDialog } from './components/aiImage/ReplacePendingImageDialog.tsx';
 import {
   ProjectFileShortcuts,
   SaveNotices,
@@ -131,6 +137,9 @@ export default function App() {
   const isDark = themeMode === 'dark';
   const activePage = pages[activePageId];
 
+  // #308: deleting an Image ends its conversion job.
+  useEffect(() => watchConversionImages(useProjectStore), []);
+
   useEffect(() => {
     void (async () => {
       try {
@@ -186,6 +195,13 @@ export default function App() {
       <AiChatShortcut />
       <SaveNotices />
       <LeaveDraftDialog />
+      <GenerateImageDialog />
+      {/* #288 pending new image */}
+      <CompareImagesDialog />
+      <ConvertPreviewDialog />
+      <ReplacePendingImageDialog />
+      {/* #289 edit with AI */}
+      <EditImageDialog />
 
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />

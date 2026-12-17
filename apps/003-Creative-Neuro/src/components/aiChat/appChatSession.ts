@@ -3,7 +3,7 @@
  * project's image Assets and what the user sees of the Page (#278). Created on first use; lives in memory for this tab only.
  * Path: src/components/aiChat/appChatSession.ts
  */
-import { getChatModel } from '../../ai/aiServices.ts';
+import { getChatModel, getImageService, getRecognizer } from '../../ai/aiServices.ts';
 import { createChatSession, type ChatSession, type ChatSessionState } from '../../ai/chat/index.ts';
 import { loadProjectAssets } from '../../canvasTools/index.ts';
 import { getVisiblePageArea, revealPageObjects } from '../canvas/visiblePageArea.ts';
@@ -19,6 +19,8 @@ export function getAppChatSession(): ChatSession {
     loadAssets: (projectId) => loadProjectAssets(projectId),
     getVisibleArea: getVisiblePageArea,
     revealObjects: revealPageObjects,
+    getImageService,
+    getRecognizer,
   }));
 }
 

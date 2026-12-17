@@ -57,6 +57,8 @@ export interface ObjectSummary {
   /** Frame only: folded to its title bar (everything inside is hidden). */
   folded?: true;
   logicalGroupId?: string;
+  /** Image only: an AI made a new image for it that waits for the user to choose or discard (#290). */
+  pendingImage?: true;
   selected?: true;
 }
 
@@ -142,6 +144,7 @@ export function summarizeObject(
     frameId: node.parentId && nodesById[node.parentId] ? node.parentId : undefined,
     folded: (node.type === 'frame' && data.collapsed) || undefined,
     logicalGroupId: groupId,
+    pendingImage: (node.type === 'image' && data.pendingImage) ? true : undefined,
     selected: selectedIds.has(node.id) || undefined,
   });
 }

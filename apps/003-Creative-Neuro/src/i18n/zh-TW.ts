@@ -437,6 +437,8 @@ export const zhTW: Messages = {
     createFrame: '建立容器外框',
     createDiagram: '建立 Mermaid 圖表',
     createMindMap: '建立心智圖',
+    // #286
+    generateImage: '生成圖片',
   },
   canvas: {
     zoomIn: '放大（⌘+）',
@@ -845,4 +847,109 @@ export const zhTW: Messages = {
       notSent: (text: string) => `回應仍在進行中，所以沒有送出。你說的是：「${text}」`,
     },
   },
+  // #292 AI 生成圖片（spec #252）
+  aiImage: {
+    generate: '生成圖片',
+    generateTitle: '用 AI 生成圖片',
+    dialogTitle: '生成圖片',
+    close: '關閉',
+    promptLabel: '描述',
+    promptPlaceholder: '描述想要的圖片，例如「清晨在雪地裡睡覺的紅狐狸」',
+    aspectRatioLabel: '比例',
+    styleLabel: '風格',
+    styles: {
+      photo: '照片',
+      illustration: '插畫',
+      'flat-icon': '扁平 icon',
+      'hand-drawn': '手繪',
+      'line-art': '線稿',
+    },
+    submit: '生成',
+    submitHint: '⌘/Ctrl + Enter',
+    generating: '正在生成圖片…可能需要一分鐘左右。',
+    cancel: '取消',
+    done: '已加入畫布',
+    generateAnother: '再生成一張',
+    // #285
+    transparentLabel: '透明背景',
+    transparentHint: '適合圖示與貼紙，圖片不帶底色。',
+    errors: {
+      refused: 'AI 拒絕生成這張圖，或沒有回傳圖片。請換個方式描述。',
+      failed: '圖片生成失敗，請再試一次。',
+    },
+  },
+  // #288 重新生成與待決定的新圖（spec #252）
+  aiImagePending: {
+    regenerate: '重新生成',
+    regenerateTitle: '用原本的描述再生成一張',
+    lockedTitle: '這張圖片已鎖定',
+    generating: '正在生成新圖…',
+    cancel: '取消',
+    newImageReady: '新圖完成',
+    compare: '比較',
+    compareTitle: '並排比較原圖與新圖',
+    dismiss: '關閉',
+    compareDialogTitle: '比較圖片',
+    original: '原圖',
+    newImage: '新圖',
+    chooseNew: '選擇新圖',
+    discardNew: '放棄新圖',
+    close: '稍後再決定',
+    lockedNotice: '這張圖片已鎖定，解鎖後才能選擇或放棄新圖。',
+    confirmTitle: '有一張新圖待決定，是否要重新生成？',
+    confirmText: '新結果會取代目前待決定的新圖。',
+    confirmRegenerate: '重新生成',
+    confirmCancel: '取消',
+  },
+  // #289 用 AI 修改圖片（spec #252）
+  aiImageEdit: {
+    edit: '用 AI 修改',
+    editTitle: '用一句話修改這張圖片',
+    dialogTitle: '用 AI 修改圖片',
+    instructionLabel: '要修改什麼？',
+    instructionPlaceholder: '例如：把背景換成白色，或改成藍色系',
+    hint: '選擇新圖之前，原圖不會變。',
+    submit: '修改',
+    cancel: '取消',
+  },
+  // #291 Diagram / MindMap 內 Image 的 AI 圖片（規格 #252）
+  aiImageInner: {
+    generate: '用 AI 生成',
+    generateTitle: '用 AI 生成圖片並放進這個圖片節點',
+  },
+  // #305 圖片轉 Diagram（規格 #253）
+  aiImageConvert: {
+    menu: '圖片轉圖形',
+    menuTitle: '用 AI 把這張圖片轉成可編輯的圖形',
+    diagram: 'Diagram',
+    // #307
+    mindmap: 'MindMap',
+    auto: '自動判斷',
+    converting: '轉換中…',
+    cancel: '取消',
+    converted: '已轉換',
+    preview: '預覽',
+    previewTitle: '並排比較原圖與轉換結果',
+    failedTitle: '無法轉換',
+    // #308
+    retry: '重試',
+    retryTitle: '再轉換一次這張圖片',
+    dismiss: '關閉',
+    dialogTitle: '圖片轉圖形',
+    original: '原圖',
+    result: '轉換結果',
+    resultHint: '確認前可在此修改',
+    confirm: '確認',
+    discard: '取消',
+    close: '關閉',
+    lockedNotice: '這張圖片已鎖定，請先解鎖才能取代。',
+    errors: {
+      failed: '無法轉換這張圖片，請再試一次。',
+      notADiagram: '這張圖看起來不是流程圖或心智圖。',
+      unreadable: '讀不懂辨識結果，請再試一次。',
+      // #309
+      svgUnreadable: '這個 SVG 無法轉成圖片，因此無法轉換。',
+    },
+  },
 };
+

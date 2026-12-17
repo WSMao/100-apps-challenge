@@ -152,6 +152,31 @@ export default defineConfig({
       'tests/aiChatExpandTopic.test.ts',
       'tests/viewportPlacement.test.ts',
       'tests/blockPlacement.test.ts',
+      // #292 AI image generation
+      'tests/aiImageService.test.ts',
+      'tests/aiImageGenerate.test.ts',
+      'tests/aiImageErrorNotice.test.ts',
+      'tests/aiImageTransparent.test.ts',
+      // #288 pending new image
+      'tests/aiImagePending.test.ts',
+      // #289 edit with AI
+      'tests/aiImageEdit.test.ts',
+      'tests/aiImageInner.test.ts',
+      // #287 chat generates images
+      'tests/aiChatGenerateImage.test.ts',
+      // #290 chat edits images
+      'tests/aiChatEditImage.test.ts',
+      // #305 image to Diagram (spec #253)
+      'tests/imageRecognition.test.ts',
+      'tests/imageToDiagramConvert.test.ts',
+      'tests/imageToDiagramFidelity.test.ts', // #306
+      'tests/imageConversionJob.test.ts',
+      'tests/imageToMindMapConvert.test.ts',
+      'tests/conversionFailures.test.ts', // #308
+      'tests/imageToGraphicFormats.test.ts',
+      'tests/aiChatConvertImage.test.ts',
+      'tests/prepareConvertedImagesArgs.test.ts',
+      'tests/imageConvertEditablePreview.test.ts', // #310
     ],
   },
 });

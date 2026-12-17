@@ -5,6 +5,8 @@
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ToolObjectSchema } from './schema.ts';
 import type { BatchPlacement } from './placement.ts';
+import type { ImageGenerationRequest } from '../ai/image/types.ts';
+import type { DiagramDocument, MindMapDocument } from '../types/index.ts';
 
 /** The store the tools act on (the app passes `useProjectStore`; nothing else is imported). */
 export type CanvasToolStore = BoundProjectStore;
@@ -70,10 +72,40 @@ export interface ImageAssetInfo {
   /** Natural size of the image in px, when known. */
   width?: number;
   height?: number;
+  /**
+   * What the image was generated from, when an AI generated it (#292). `create_image` records it on the
+   * new Image as `data.aiImage`, so only AI-generated Images can be regenerated (#288). The caller that
+   * generated the image puts it here; it is not a tool argument, so a model cannot make it up.
+   */
+  generation?: ImageGenerationRequest;
 }
 
 /** The current project's image Assets by id. */
 export type ImageAssetLookup = ReadonlyMap<string, ImageAssetInfo>;
+
+/**
+ * An image a caller made before the batch ran, for a tool that needs the network (#287): batches are
+ * synchronous, so the caller does the async work first and the tool only places the result.
+ * `ExecuteOptions.preparedImages` holds one per such call, in call order; the tool takes the next one.
+ */
+export type PreparedImage =
+  | { ok: true; assetId: string; info: ImageAssetInfo }
+  | { ok: false; error: string };
+
+/**
+ * A converted Image a caller made before the batch (#305, spec #253), for `convert_image_to_graphic`:
+ * `ExecuteOptions.preparedConversions` holds one per call, in call order. `kind: 'mindmap'` places a MindMap (#307).
+ */
+export type PreparedConversion =
+  | { ok: true; kind: 'diagram'; document: DiagramDocument; nodeData?: PreparedConversionNodeData }
+  | { ok: true; kind: 'mindmap'; document: MindMapDocument; nodeData?: PreparedConversionNodeData }
+  | { ok: false; error: string };
+
+/** The title / label the placed object carries (#253 review: the editable preview's header fields), set in the same step. */
+export interface PreparedConversionNodeData {
+  title?: string;
+  label?: string;
+}
 
 export interface CanvasToolContext {
   store: CanvasToolStore;
@@ -81,6 +113,12 @@ export interface CanvasToolContext {
   assets: ImageAssetLookup;
   /** Where the batch's new objects go (`ExecuteOptions.visibleArea`; see ./placement.ts). Tools use `placeFromPayload`. */
   placement: BatchPlacement;
+  /** Images made before the batch for `generate_image` calls, in call order (a queue the tools consume). */
+  preparedImages: PreparedImage[];
+  /** Edited pictures made before the batch for `edit_image` calls, in call order (#290). */
+  preparedEdits: PreparedImage[];
+  /** Converted Images made before the batch for `convert_image_to_graphic` calls, in call order (#305). */
+  preparedConversions: PreparedConversion[];
 }
 
 /**
