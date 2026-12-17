@@ -43,11 +43,20 @@ export function createCloudAssetStore(files: CloudFiles, currentUserId: () => st
   const folder = (projectId: string) => `${owner()}/${encodeURIComponent(projectId)}/`;
   const pathOf = (projectId: string, assetId: string) => `${folder(projectId)}${encodeURIComponent(assetId)}`;
 
+  /** The details file next to an image; missing, unreadable or broken means defaults, never a failed read of the image. */
+  const readMeta = async (path: string): Promise<Partial<Meta>> => {
+    try {
+      const metaBlob = await files.get(path + META_SUFFIX);
+      return metaBlob ? (JSON.parse(await metaBlob.text()) as Partial<Meta>) : {};
+    } catch {
+      return {};
+    }
+  };
+
   const get = async (projectId: string, assetId: string): Promise<AssetRecord | null> => {
     const path = pathOf(projectId, assetId);
-    const [blob, metaBlob] = await Promise.all([files.get(path), files.get(path + META_SUFFIX)]);
+    const [blob, meta] = await Promise.all([files.get(path), readMeta(path)]);
     if (!blob) return null;
-    const meta: Partial<Meta> = metaBlob ? JSON.parse(await metaBlob.text()) : {};
     return {
       id: assetId,
       projectId,
@@ -95,8 +104,7 @@ export function createCloudAssetStore(files: CloudFiles, currentUserId: () => st
     async describe(projectId) {
       return Promise.all(
         (await assetIdsOf(projectId)).map(async (id) => {
-          const metaBlob = await files.get(pathOf(projectId, id) + META_SUFFIX);
-          const meta: Partial<Meta> = metaBlob ? JSON.parse(await metaBlob.text()) : {};
+          const meta = await readMeta(pathOf(projectId, id));
           return { id, createdAt: typeof meta.createdAt === 'number' ? meta.createdAt : null };
         })
       );

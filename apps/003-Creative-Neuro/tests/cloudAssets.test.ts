@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { CreativeNeuroDB, saveAsset, getAsset, deleteAsset, getAssetsForProject, deleteProjectWithAssets, registerCloudRepository, registerCloudAssets, repositoryFor, copyAssets, type AssetRecord } from '../src/db/index.ts';
-import { createCloudAssetStore } from '../src/cloud/cloudAssets.ts';
+import { createCloudAssetStore, type CloudFiles } from '../src/cloud/cloudAssets.ts';
 import { createFakeCloudFiles, createMemoryCloudStorage } from '../src/cloud/fakeCloudFiles.ts';
 import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
 import { createFakeCloudRows } from '../src/cloud/fakeCloudRows.ts';
@@ -187,5 +187,25 @@ describe('#321 owner-only cloud storage (fake)', () => {
   it('nobody signed in is refused', async () => {
     const files = createFakeCloudFiles({ storage: createMemoryCloudStorage(), currentUserId: () => null });
     await expect(files.put('x/y/z', png())).rejects.toThrow();
+  });
+});
+
+describe('review fix: a broken or missing details file does not fail the read of the image', () => {
+  const blob = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' });
+  const filesWith = (meta: () => Promise<Blob | null>): CloudFiles => ({
+    put: async () => {},
+    get: async (path) => (path.endsWith('.meta.json') ? meta() : blob),
+    list: async () => [],
+    remove: async () => {},
+  });
+  it.each([
+    ['missing', async () => null],
+    ['unreadable', async () => { throw new Error('storage hiccup'); }],
+    ['not JSON', async () => new Blob(['<html>'])],
+  ])('details file %s: the image still reads, with defaults', async (_name, meta) => {
+    const store = createCloudAssetStore(filesWith(meta), () => 'u');
+    const asset = await store.get('p', 'a');
+    expect(asset?.blob).toBeDefined();
+    expect(asset).toMatchObject({ id: 'a', projectId: 'p', mimeType: 'image/png', createdAt: 0 });
   });
 });
