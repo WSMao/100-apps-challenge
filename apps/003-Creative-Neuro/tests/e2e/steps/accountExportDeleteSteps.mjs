@@ -35,6 +35,7 @@ export async function runStep155AccountExportDelete(pageSend, screenshotsDir) {
     await clickAt(pageSend, box.x, box.y);
   };
   const openWorkspace = async () => {
+    await waitFor(`Boolean(${el('top-left-logo-btn')})`, 'the logo button');
     await click('top-left-logo-btn');
     await waitFor(`Boolean(${el('menu-workspace-btn')})`, 'the logo menu');
     await click('menu-workspace-btn');
