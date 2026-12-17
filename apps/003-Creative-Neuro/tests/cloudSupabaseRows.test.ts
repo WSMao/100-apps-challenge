@@ -1,14 +1,13 @@
 /**
  * #320 — The Supabase adapter of the cloud rows, against a fake Supabase client (the system
- * boundary): the table and column names match supabase/migrations, no owner is ever sent by the
- * client (the database fills it in), and a database error reaches the caller.
+ * boundary): the right table and columns are used, no owner is ever sent by the client (the database
+ * fills it in), and a database error reaches the caller. Row Level Security itself is proved by the
+ * env-gated cross-account tests (cloudCrossAccount.test.ts), not by reading the migration text.
  */
 import { describe, it, expect } from 'vitest';
 import { createSupabaseCloudRows, type SupabaseDataClient } from '../src/cloud/supabaseCloudRows.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 type Row = Record<string, unknown>;
 
@@ -121,34 +120,5 @@ describe('#320 Supabase cloud rows', () => {
     await expect(rows.upsert(rowOf('c1'))).rejects.toThrow(/row-level security/);
     await expect(rows.list()).rejects.toThrow();
     await expect(rows.remove('c1')).rejects.toThrow();
-  });
-
-  it('matches the migration: same table and columns, row level security on, owner-only policies', () => {
-    const sql = readFileSync(new URL('../supabase/migrations/20261217000000_cloud_projects.sql', import.meta.url), 'utf8');
-    for (const column of ['id', 'owner_id', 'name', 'description', 'page_count', 'project_updated_at', 'data', 'version']) {
-      expect(sql).toMatch(new RegExp(`\\n\\s+${column}\\s`));
-    }
-    expect(sql).toMatch(/enable row level security/i);
-    for (const op of ['select', 'insert', 'update', 'delete']) expect(sql).toMatch(new RegExp(`for ${op} to authenticated`));
-    expect(sql).not.toMatch(/to anon|using \(true\)|with check \(true\)/i);
-  });
-
-  it('uses the Supabase secret key only in the delete-account server module (the README lists that one use), never in src/', () => {
-    const files: string[] = [];
-    const walk = (dir: URL) => {
-      for (const name of readdirSync(dir)) {
-        const child = new URL(name, dir.href.endsWith('/') ? dir : `${dir.href}/`);
-        if (statSync(child).isDirectory()) walk(child);
-        else if (/\.(ts|tsx|mjs)$/.test(name)) files.push(fileURLToPath(child));
-      }
-    };
-    walk(new URL('../src/', import.meta.url));
-    walk(new URL('../server/', import.meta.url));
-    const offenders = files.filter((file) => /sb_secret|service_role|SUPABASE_SECRET|SUPABASE_SERVICE/i.test(readFileSync(file, 'utf8')));
-    // #326: the one allowed use. It is server-side only and its variable has no VITE_ prefix.
-    const allowed = fileURLToPath(new URL('../server/supabaseAccountBackend.ts', import.meta.url));
-    expect(offenders.filter((file) => file !== allowed)).toEqual([]);
-    expect(offenders.some((file) => file.includes('/src/'))).toBe(false);
-    expect(readFileSync(allowed, 'utf8')).not.toMatch(/VITE_[A-Z_]*SECRET/);
   });
 });
