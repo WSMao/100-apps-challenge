@@ -12,6 +12,28 @@ import { cloudRowOfRecord, recordOfCloudRow, summaryOfCloudRow } from '../src/cl
 import type { CloudProjectRows } from '../src/cloud/cloudRows.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 
+export interface PageOutline {
+  id: string;
+  title: string;
+  order: number;
+  hidden: boolean;
+}
+
+/** A project without its content: what `list_projects` shows. */
+export interface ProjectOutline {
+  id: string;
+  name: string;
+  description: string;
+  updatedAt: number;
+  pages: PageOutline[];
+}
+
+export function pageOutlinesOf(pages: ProjectRecord['pages']): PageOutline[] {
+  return Object.values(pages ?? {})
+    .sort((a, b) => a.order - b.order)
+    .map((page) => ({ id: page.id, title: page.title ?? page.name ?? '', order: page.order, hidden: page.hidden === true }));
+}
+
 export interface VersionedProject {
   record: ProjectRecord;
   /** The cloud version the record was read at. */
@@ -19,6 +41,8 @@ export interface VersionedProject {
 }
 
 export interface VersionedProjectRepository extends ProjectRepository {
+  /** Every project's outline (name, pages), newest first, without loading the projects' content. Absent: callers load each project. */
+  listOutlines?(): Promise<ProjectOutline[]>;
   /** The project and the cloud version it was read at; null when it is not one of the user's cloud projects. */
   loadVersioned(projectId: string): Promise<VersionedProject | null>;
   /** Adds a NEW project; rejects when the id is already taken. */
@@ -58,6 +82,11 @@ export function createRowsProjectRepository(rows: CloudProjectRows): VersionedPr
     async list() {
       // Last updated first, whatever order the database adapter returns.
       return (await rows.list()).map(summaryOfCloudRow).sort((a, b) => b.updatedAt - a.updatedAt);
+    },
+    async listOutlines() {
+      return (await rows.listWithPages())
+        .map((row) => ({ id: row.id, name: row.name, description: row.description, updatedAt: row.projectUpdatedAt, pages: pageOutlinesOf(row.pages) }))
+        .sort((a, b) => b.updatedAt - a.updatedAt);
     },
     async delete(projectId) {
       await rows.remove(projectId);

@@ -31,6 +31,8 @@ export interface CloudProjectRows {
    */
   getVersion(id: string): Promise<number | null>;
   list(): Promise<CloudProjectSummaryRow[]>;
+  /** Like `list`, plus each project's `pages` (not its nodes or edges): enough to show a project's Pages without loading it (#250 review). */
+  listWithPages(): Promise<Array<CloudProjectSummaryRow & { pages: ProjectRecord['pages'] }>>;
   /**
    * Inserts a NEW row for the account; rejects when the id already exists, whoever owns it, so a first
    * upload can never overwrite anything. Resolves to the row's `version`.

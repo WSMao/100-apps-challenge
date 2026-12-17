@@ -188,11 +188,11 @@ describe('over HTTP with authorization', () => {
     const cloud = fakeCloud();
     await cloud.repositoryFor('user-1').save(blank(PROJECT, ['Intro']));
     const supabase = fakeSupabase({ [TOKEN]: 'user-1' });
-    const limiter = createMemoryRequestLimiter({ limit: 1 });
+    const limiter = createMemoryRequestLimiter({ limit: 2 });
     return createMcpFunction(env, { fetch: supabase.fetch, createRepository: ({ userId }) => cloud.repositoryFor(userId), createLimiter: () => limiter });
   };
 
-  it('links to the address the app is served from, and counts a screenshot against the request limit', async () => {
+  it('links to the address the app is served from, and counts the link and the screenshot against the request limit', async () => {
     const handle = await setup();
     const link = await rpcResultOf(await handle(call(TOKEN, 'get_link', { projectId: PROJECT })));
     expect(JSON.parse(link.result.content[0].text).url).toBe('https://neuro.test/?project=proj-1&page=proj-1-page-1');

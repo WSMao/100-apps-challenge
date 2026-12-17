@@ -159,6 +159,7 @@ describe('over HTTP with a verified token', () => {
     const handler = createMcpFunction(SUPABASE_ENV, {
       fetch: fakeSupabase({ [token]: 'user-1' }).fetch,
       createRepository: ({ userId }) => cloud.repositoryFor(userId),
+      createLimiter: () => createMemoryRequestLimiter(),
     });
     const response = await handler(
       new Request('https://neuro.example/mcp', {

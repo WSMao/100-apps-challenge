@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'vite';
+import { createMemoryRequestLimiter } from '../server/mcpRequestLimit';
 import { mcpPlugin } from '../server/viteMcpPlugin';
 import vercelMcp from '../api/mcp';
 import vercelMetadata from '../api/oauth-protected-resource';
@@ -34,7 +35,7 @@ async function start(envLocal: string, token: string) {
     root,
     configFile: false,
     logLevel: 'silent',
-    plugins: [mcpPlugin({ fetch: fakeSupabase({ [token]: 'user-1' }).fetch, createRepository: ({ userId }) => cloud.repositoryFor(userId) })],
+    plugins: [mcpPlugin({ fetch: fakeSupabase({ [token]: 'user-1' }).fetch, createRepository: ({ userId }) => cloud.repositoryFor(userId), createLimiter: () => createMemoryRequestLimiter() })],
     appType: 'custom',
     optimizeDeps: { noDiscovery: true, include: [] },
     server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },

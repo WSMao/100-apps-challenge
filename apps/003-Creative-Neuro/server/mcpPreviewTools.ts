@@ -4,6 +4,7 @@
  */
 import { fromJsonSchema, type McpServer } from '@modelcontextprotocol/server';
 import { shareableLink } from '../src/workspace/cloudLinks.ts';
+import { refusalByLimit } from './mcpRequestLimit';
 import { buildPreviewSvg } from './previewSvg';
 import { renderSvgToPng } from './svgToPng';
 import type { McpScope } from './mcpServer';
@@ -31,6 +32,8 @@ export function registerPreviewTools(server: McpServer, scope: McpScope): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ projectId, pageId }) => {
+      const limited = await refusalByLimit(scope.limiter);
+      if (limited) return limited;
       const record = await scope.repository.load(projectId);
       if (!record) return failure(`Project "${projectId}" was not found among your cloud projects. Use list_projects to see the ids that exist.`);
       const page = pageId ?? record.activePageId;
@@ -62,14 +65,8 @@ export function registerPreviewTools(server: McpServer, scope: McpScope): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ projectId, pageId, objectIds }) => {
-      try {
-        const decision = await scope.limiter?.take();
-        if (decision && !decision.allowed) {
-          return failure(`Request limit reached: at most ${decision.limit} requests every ${decision.windowSeconds} seconds. Wait a moment and try again.`);
-        }
-      } catch {
-        return failure('Neuro could not check the request limit right now. Try again in a moment.');
-      }
+      const limited = await refusalByLimit(scope.limiter);
+      if (limited) return limited;
       const record = await scope.repository.load(projectId);
       if (!record) return notFound(projectId);
       const page = pageId ?? record.activePageId;
