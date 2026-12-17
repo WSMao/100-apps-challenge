@@ -11,6 +11,7 @@
  */
 import { OAuthError, OAuthErrorCode, type AuthInfo, type OAuthTokenVerifier } from '@modelcontextprotocol/server';
 import type { UserResolver } from './aiProxyAuth';
+import { claimsOf } from './tokenClaims';
 
 /** Who made a verified request; the part of `AuthInfo.extra` the tools read through `principalOf`. */
 export interface McpPrincipal {
@@ -19,17 +20,6 @@ export interface McpPrincipal {
 }
 
 const invalid = (message: string) => new OAuthError(OAuthErrorCode.InvalidToken, message);
-
-function claimsOf(token: string): Record<string, unknown> | null {
-  const payload = token.split('.')[1];
-  if (!payload) return null;
-  try {
-    const claims: unknown = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-    return claims && typeof claims === 'object' && !Array.isArray(claims) ? (claims as Record<string, unknown>) : null;
-  } catch {
-    return null;
-  }
-}
 
 /** Thrown when Supabase cannot be asked; the caller answers 503, not "your authorization expired". */
 export class McpAuthUnavailableError extends Error {}

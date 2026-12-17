@@ -11,6 +11,8 @@
  * stays, so the user can sign in and try again instead of leaving orphaned data nobody can reach.
  */
 
+import { isMcpClientToken } from './tokenClaims';
+
 /** Who the token belongs to (user id), or null when it is invalid or expired; rejects when it cannot tell. */
 export type UserResolver = (token: string) => Promise<string | null>;
 
@@ -40,6 +42,8 @@ export async function handleDeleteAccount(request: Request, deps: DeleteAccountD
   const header = request.headers.get('authorization') ?? '';
   const token = /^Bearer\s+(.+)$/i.exec(header)?.[1]?.trim();
   if (!token || !deps.resolveUser) return fail(401, 'unauthorized', 'Sign in to delete your account.');
+  // A token issued to an MCP client (an outside AI app) is never enough to delete the account: only the web app's own sign-in is.
+  if (isMcpClientToken(token)) return fail(403, 'forbidden', 'This sign-in cannot delete the account. Sign in to Neuro itself.');
   let userId: string | null;
   try {
     userId = await deps.resolveUser(token);
