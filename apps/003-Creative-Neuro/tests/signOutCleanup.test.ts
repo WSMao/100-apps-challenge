@@ -49,8 +49,10 @@ describe('sign out of this device', () => {
   it('confirmed (or nothing unsynced): signs out, removes only this account cloud cache, keeps local projects and other accounts', async () => {
     const s = setup(true);
     await s.run();
-    const done = await signOutOfThisDevice({ auth: s.auth, database: s.database, hasUnsynced: s.hasUnsynced, confirmDiscard: () => true });
+    const forget = vi.fn();
+    const done = await signOutOfThisDevice({ auth: s.auth, database: s.database, hasUnsynced: s.hasUnsynced, confirmDiscard: () => true, forgetSyncState: forget });
     expect(done).toBe(true);
+    expect(forget).toHaveBeenCalledTimes(1);
     expect(s.signOut).toHaveBeenCalledTimes(1);
     expect(await s.database.cloudCache.get('c1')).toBeUndefined();
     expect(await s.database.cloudCache.get('c3')).toBeDefined();

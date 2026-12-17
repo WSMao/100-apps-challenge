@@ -44,6 +44,8 @@ export interface CloudSync {
   changes: ObservableValue<number>;
   /** Reads the cache for the signed-in account and uploads what was left over (call after sign-in). */
   resume(): Promise<void>;
+  /** After sign-out: drops the in-memory sync state (unsynced list, retry timers) of the account that left. */
+  forgetAccount(): void;
   /** Resolves when no upload is running. */
   whenIdle(): Promise<void>;
 }

@@ -13,6 +13,8 @@ export interface SignOutDeps {
   hasUnsynced: () => boolean;
   /** Asked only when unsynced edits exist; true = sign out anyway. */
   confirmDiscard: () => boolean | Promise<boolean>;
+  /** Forgets the in-memory sync state of the account that just left (its unsynced list, retry timers). */
+  forgetSyncState?: () => void;
 }
 
 /** Resolves to false when the user declined (nothing changed). */
@@ -21,5 +23,6 @@ export async function signOutOfThisDevice(deps: SignOutDeps): Promise<boolean> {
   const state = deps.auth.getState();
   await deps.auth.signOut();
   if (state.status === 'signedIn') await removeCloudCacheOf(deps.database, state.user.id);
+  deps.forgetSyncState?.();
   return true;
 }

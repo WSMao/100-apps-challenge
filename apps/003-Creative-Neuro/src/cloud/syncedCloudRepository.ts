@@ -353,6 +353,13 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       goneListeners.add(listener);
       return () => goneListeners.delete(listener);
     },
+    forgetAccount() {
+      for (const id of [...retryTimers.keys()]) clearRetry(id);
+      dirty.clear();
+      failures.clear();
+      hydratedFor = null;
+      changed();
+    },
     hasUnsynced: () => dirty.size > 0,
     changes,
     async resume() {

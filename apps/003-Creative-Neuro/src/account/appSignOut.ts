@@ -10,6 +10,7 @@ export function signOutInApp(): Promise<boolean> {
     auth: getAuth(),
     database: db,
     hasUnsynced: () => getCloudSync()?.hasUnsynced() ?? false,
+    forgetSyncState: () => getCloudSync()?.forgetAccount(),
     confirmDiscard: () => window.confirm(messages().auth.signOutUnsyncedWarning),
   });
 }
