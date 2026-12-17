@@ -10,7 +10,9 @@ import { ProjectRow } from './ProjectRow.tsx';
 import { ProjectRowList } from './ProjectRowList.tsx';
 import { useWorkspaceRefresh } from './WorkspaceSelection.tsx';
 import { deleteDraftItem, detailsSaver, rowMenuItems } from './rowActions.ts';
-import { useMessages } from '../../i18n/index.ts';
+import { useMessages, messages } from '../../i18n/index.ts';
+import { exportAllCloudProjects } from '../../workspace/cloudExport.ts';
+import { notify } from '../../workspace/notify.ts';
 
 interface CloudProjectsPanelProps {
   isDark: boolean;
@@ -42,6 +44,18 @@ export const CloudProjectsPanel: React.FC<CloudProjectsPanelProps> = ({ isDark, 
           {m.workspace.cloud}
         </h4>
         <span className={`text-sm ${muted}`}>{m.workspace.cloudHint}</span>
+        <button
+          type="button"
+          data-testid="cloud-export-all"
+          onClick={() =>
+            void exportAllCloudProjects()
+              .then((count) => notify(count === 0 ? messages().workspace.exportAllNone : messages().workspace.exportAllDone(count)))
+              .catch(() => notify(messages().workspace.exportFailed))
+          }
+          className="text-sm text-indigo-500 hover:underline cursor-pointer"
+        >
+          {m.workspace.exportAll}
+        </button>
       </div>
 
       {rows.length === 0 ? (
