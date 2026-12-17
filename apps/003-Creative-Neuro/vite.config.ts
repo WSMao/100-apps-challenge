@@ -26,6 +26,8 @@ export default defineConfig({
       },
     },
   ],
+  // One fixed port, and fail when it is taken: the sign-in is remembered per web address (ADR-0011).
+  server: { port: 5173, strictPort: true },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
