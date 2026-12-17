@@ -61,6 +61,7 @@ export function createFakeCloudRows(deps: {
       }
       const stored: StoredRow = { ...row, ownerId: me, version: (existing?.version ?? 0) + 1 };
       writeAll(existing ? all.map((r) => (r.id === row.id ? stored : r)) : [...all, stored]);
+      return stored.version;
     },
     async remove(id) {
       const me = owner();

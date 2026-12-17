@@ -29,6 +29,7 @@ import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { registerExportStore } from '../../utils/exportUtils.ts';
 import { ExportModal } from './ExportModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
+import { CloudSyncBadge } from './CloudSyncBadge.tsx';
 import { PageTabs } from './PageTabs.tsx';
 import { AppLogoMenu } from './AppLogoMenu.tsx';
 import { PageAutoLayoutControls } from './PageAutoLayoutControls.tsx';
@@ -115,6 +116,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Demo'
                 : project.name}
             </span>
+            <CloudSyncBadge />
           </div>
         </div>
 

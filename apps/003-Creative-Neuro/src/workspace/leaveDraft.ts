@@ -6,6 +6,7 @@
  * the tab can only trigger the browser's own warning. The dialog's state is in `leaveDraftQuestion.ts`.
  */
 
+import { getCloudSync } from '../cloud/cloudSync.ts';
 import { askLeaveChoice } from './leaveDraftQuestion.ts';
 import type { ProjectLocation } from '../types/index.ts';
 
@@ -74,7 +75,7 @@ export async function confirmLeavingCurrentProject(): Promise<boolean> {
 export async function warnBeforeClosingEditedDraft(): Promise<void> {
   const needsReminder = await currentNeedsReminder();
   window.addEventListener('beforeunload', (event) => {
-    if (!needsReminder()) return;
+    if (!needsReminder() && !getCloudSync()?.hasUnsynced()) return; // #323: not uploaded yet
     event.preventDefault();
     event.returnValue = '';
   });

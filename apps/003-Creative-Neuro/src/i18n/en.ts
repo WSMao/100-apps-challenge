@@ -133,6 +133,19 @@ export const en = {
     pageMissing: 'That page was not found; showing the first page of the project.',
     dismiss: 'Dismiss',
   },
+  cloudSync: {
+    synced: 'Synced',
+    syncing: 'Syncing…',
+    offline: 'Offline',
+    unsynced: 'Changes not uploaded yet',
+    title: {
+      synced: 'Everything is saved to the cloud',
+      syncing: 'Uploading your latest edits to the cloud',
+      offline: 'You are offline. Edits are kept on this device and upload when you are back online.',
+      unsynced: 'Your edits are kept on this device and have not reached the cloud yet. They upload automatically when possible.',
+      newerCloud: 'The cloud copy was changed elsewhere, so your edits were not uploaded. They are kept on this device.',
+    },
+  },
   files: {
     pickerDescription: 'Creative-Neuro project',
     cannotWrite: (name: string, message: string) => `Cannot write "${name}": ${message}`,
