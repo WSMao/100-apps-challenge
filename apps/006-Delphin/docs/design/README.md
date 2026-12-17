@@ -1,23 +1,18 @@
-# Delphin UI 設計定案（Design System）
+# Delphin 設計文件與定稿索引（Design System）
 
-* **互動式 UI 設計稿**：[delphin-ui-concepts.html](./delphin-ui-concepts.html)
+## 最終設計定稿（Single Source of Truth）
+
+* **統一設計定稿（只含最終選定項目）**：[delphin-design-final.html](./delphin-design-final.html)
+  * **最終 Logo**：**C1 · Orbit Pulse**（極簡負空間圓環躍影＋電光青記憶點，搭配 18px Menu Bar 單色剪影）
+  * **最終 UI 風格（設定頁可切換）**：
+    1. **Ocean Mist（版本 A，淺色主題）**：純白卡片 `#FFFFFF`、柔和次層 `#F8FBFF`、側邊欄 `#F0F6FC`、細緻冷藍灰邊框 `rgba(14, 116, 144, 0.14)`、主文字 `#0F172A`、海豚湛藍重點色 `#0284C7`
+    2. **Midnight Ray（版本 C，暗黑主題）**：深邃石墨 `#131924`、次層 `#1A2232`、側邊欄 `#0E131C`、細緻描邊 `rgba(148, 163, 184, 0.18)`、主文字 `#F1F5F9`、電光青重點色 `#22D3EE`
+    3. **跟隨系統（System Auto）**：系統淺色自動套用 Ocean Mist、深色自動套用 Midnight Ray
+
+---
+
+## 過程提案與全場景模擬歸檔（保留參考）
+
+* **全場景 Logo 實景模擬（F3 / M5 / C1）**：[delphin-logo-placements.html](./delphin-logo-placements.html) — **備註：最終選定 C1 · Orbit Pulse**
 * **Logo 精選三強（F3 / M5 / C1）**：[delphin-logo-concepts.html](./delphin-logo-concepts.html)
-
-## 已定案視覺風格（設定頁可切換）
-
-1. **Ocean Mist（版本 A，淺色主題）**
-   * 背景 / 卡片：純白卡片 `#FFFFFF`、柔和次層 `#F8FBFF`、側邊欄 `#F0F6FC`
-   * 邊框與文字：細緻冷藍灰邊框 `rgba(14, 116, 144, 0.14)`、主文字 `#0F172A`、次文字 `#475569` / `#64748B`
-   * 重點色：海豚湛藍 `#0284C7`（柔和底 `rgba(2, 132, 199, 0.12)`）
-2. **Midnight Ray（版本 C，暗黑主題）**
-   * 背景 / 卡片：深邃石墨 `#131924`、次層 `#1A2232`、側邊欄 `#0E131C`
-   * 邊框與文字：細緻描邊 `rgba(148, 163, 184, 0.18)`、主文字 `#F1F5F9`、次文字 `#CBD5E1` / `#94A3B8`
-   * 重點色：電光青 `#22D3EE`（柔和底 `rgba(34, 211, 238, 0.14)`，按鈕文字 `#04131A`）
-3. **跟隨系統（System Auto）**
-   * 系統淺色模式自動套用 **Ocean Mist**，深色模式自動套用 **Midnight Ray**；使用者亦可於設定頁手動鎖定其中一種風格。
-
-## 涵蓋核心畫面
-1. **macOS 浮動查詞彈卡**：固定置頂 Header（單字、自建詞庫標籤、KK 音標、朗讀鈕、圓形關閉鈕 `✕` 永不裁切）＋ 中段可捲動釋義與例句卡片 ＋ 固定置底 Footer（收錄狀態與「加入生字卡」主按鈕）。
-2. **主視窗：FSRS 複習與側邊欄**：左側同步狀態與今日進度條卡片 ＋ 右側置中翻卡複習區（累積原始上下文卡片、4 級彩色 FSRS 評分按鈕）。
-3. **自建詞庫管理**：左列表（即時搜尋＋卡片化詞條）＋ 右側快速新增表單（單詞/句、音標、解釋、例句）。
-4. **區域截圖 OCR 覆蓋層**：頂部浮動 HUD（辨識計數、複製全文、`Esc` 關閉）＋ 虛線框內可點擊單字高亮框 ＋ 點選即開同風格迷你查詞卡。
+* **UI 三風格初稿（A / B / C）**：[delphin-ui-concepts.html](./delphin-ui-concepts.html) — **備註：最終選定 A（Ocean Mist）與 C（Midnight Ray）**

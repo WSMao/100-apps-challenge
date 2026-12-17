@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delphin — 設計定稿（Final Design Spec：C1 + Ocean Mist & Midnight Ray）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    .squircle { border-radius: 22.5%; }
+    .stage-ocean {
+      --s-bg: linear-gradient(135deg, #eef6ff 0%, #f5f9ff 50%, #ecfeff 100%);
+      --s-card: #ffffff;
+      --s-elev: #f8fbff;
+      --s-side: #f0f6fc;
+      --s-border: rgba(14, 116, 144, 0.14);
+      --s-fg: #0f172a;
+      --s-muted: #475569;
+      --s-subtle: #64748b;
+      --s-accent: #0284c7;
+      --s-accent-soft: rgba(2, 132, 199, 0.12);
+      --s-accent-fg: #ffffff;
+      --s-badge-bg: rgba(14, 165, 233, 0.12);
+      --s-badge-fg: #0369a1;
+      --s-shadow: 0 20px 46px -12px rgba(2, 132, 199, 0.18), 0 4px 14px -4px rgba(15, 23, 42, 0.06);
+    }
+    .stage-midnight {
+      --s-bg: radial-gradient(circle at 20% 10%, #162238 0%, #0b0f17 55%, #070a10 100%);
+      --s-card: #131924;
+      --s-elev: #1a2232;
+      --s-side: #0e131c;
+      --s-border: rgba(148, 163, 184, 0.18);
+      --s-fg: #f1f5f9;
+      --s-muted: #cbd5e1;
+      --s-subtle: #94a3b8;
+      --s-accent: #22d3ee;
+      --s-accent-soft: rgba(34, 211, 238, 0.14);
+      --s-accent-fg: #04131a;
+      --s-badge-bg: rgba(56, 189, 248, 0.16);
+      --s-badge-fg: #7dd3fc;
+      --s-shadow: 0 24px 56px -12px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.06);
+    }
+    .s-card { background: var(--s-card); border: 1px solid var(--s-border); box-shadow: var(--s-shadow); color: var(--s-fg); }
+    .s-elev { background: var(--s-elev); border: 1px solid var(--s-border); color: var(--s-fg); }
+    .s-side { background: var(--s-side); border-right: 1px solid var(--s-border); }
+    .s-btn-accent { background: var(--s-accent); color: var(--s-accent-fg); }
+    .s-btn-soft { background: var(--s-accent-soft); color: var(--s-accent); }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Final Spec Header -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+          <div class="w-11 h-11 squircle overflow-hidden shadow-md shrink-0" id="header-logo"></div>
+          <div>
+            <div class="flex items-center gap-2 flex-wrap">
+              <h1 class="text-lg font-bold tracking-tight">Delphin 設計定稿（Final Design Spec）</h1>
+              <span class="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-semibold">已定案 · 006-Delphin</span>
+            </div>
+            <p class="text-xs text-[var(--muted-foreground)] mt-0.5">
+              僅收錄最終選定項目：<strong>Logo C1（Orbit Pulse）</strong> ＋ <strong>Ocean Mist（淺色）</strong> / <strong>Midnight Ray（暗黑）</strong> 雙風格系統
+            </p>
+          </div>
+        </div>
+
+        <!-- Theme Switch -->
+        <div class="flex items-center gap-1 p-1 rounded-xl bg-[var(--secondary)] border border-[var(--border)]">
+          <button onclick="setTheme('ocean')" id="btn-ocean" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">🌊 Ocean Mist（A）</button>
+          <button onclick="setTheme('midnight')" id="btn-midnight" class="px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition-all">🌌 Midnight Ray（C）</button>
+        </div>
+      </div>
+
+      <!-- Section Tabs -->
+      <div class="flex items-center gap-2 overflow-x-auto pt-2 border-t border-[var(--border)]">
+        <button onclick="setTab('brand')" data-tab="brand" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">1. 品牌 Logo（C1）與色彩系統</button>
+        <button onclick="setTab('popup')" data-tab="popup" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">2. 浮動查詞彈卡</button>
+        <button onclick="setTab('main')" data-tab="main" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">3. 主視窗：FSRS 複習＆自建詞庫</button>
+        <button onclick="setTab('ocr')" data-tab="ocr" class="px-3.5 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap cursor-pointer">4. 區域截圖 OCR 與跨端實景</button>
+      </div>
+    </div>
+
+    <!-- Main Stage -->
+    <div id="stage" class="stage-ocean rounded-2xl border border-[var(--border)] p-5 sm:p-7 transition-all duration-300" style="background: var(--s-bg);">
+      <div id="content"></div>
+    </div>
+
+  </div>
+
+  <script>
+    let theme = 'ocean';
+    let tab = 'brand';
+    let flipped = false;
+    let saved = false;
+
+    function c1Svg(t, mode = 'app', cls = 'w-full h-full') {
+      const isDark = t === 'midnight';
+      const uid = `c1-${t}-${Math.random().toString(36).slice(2, 6)}`;
+      if (mode === 'mono') {
+        return `<svg viewBox="0 0 24 24" fill="none" class="${cls}">
+          <circle cx="12" cy="12" r="9.2" stroke="currentColor" stroke-width="1.9"/>
+          <path d="M7.2 14.8C8.2 10.6 11.6 8.2 15.6 8.6C16.8 8.7 17.8 9.4 18.2 10.3C16.9 10.2 15.6 10.7 14.7 11.6C13.5 12.8 13 14.4 11.8 15.6C10.9 16.5 9.6 16.8 8.5 16.3C9.4 15.4 9.5 14.4 8.9 13.8C8.3 14.2 7.7 14.6 7.2 14.8Z" fill="currentColor"/>
+        </svg>`;
+      }
+      const bg1 = isDark ? '#090E18' : '#0284C7';
+      const bg2 = isDark ? '#131D2E' : '#0F172A';
+      const c1 = isDark ? '#22D3EE' : '#7DD3FC';
+      const fg = isDark ? '#F1F5F9' : '#FFFFFF';
+      return `<svg viewBox="0 0 120 120" class="${cls}">
+        <defs>
+          <linearGradient id="${uid}-bg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="${bg1}"/>
+            <stop offset="100%" stop-color="${bg2}"/>
+          </linearGradient>
+          <linearGradient id="${uid}-ac" x1="0" y1="1" x2="1" y2="0">
+            <stop offset="0%" stop-color="${c1}"/>
+            <stop offset="100%" stop-color="#FFFFFF"/>
+          </linearGradient>
+        </defs>
+        <rect width="120" height="120" fill="url(#${uid}-bg)"/>
+        <circle cx="60" cy="60" r="41" fill="none" stroke="url(#${uid}-ac)" stroke-width="6.5" opacity="0.92"/>
+        <path d="M35 73 C40.5 51.5 58 39 78 41.5 C84 42.3 88.8 45.5 91 50 C84.2 49.4 77.6 51.8 73 56.5 C66.8 62.8 63.8 70.8 57.8 76.8 C52.8 81.8 45.8 82.8 40.5 80.5 C45.2 75.8 46.2 70.4 43.2 67.6 C40 70 37.2 72 35 73 Z" fill="${fg}"/>
+        <circle cx="85" cy="77" r="4" fill="${c1}"/>
+      </svg>`;
+    }
+
+    function setTheme(t) {
+      theme = t;
+      const st = document.getElementById('stage');
+      st.classList.remove('stage-ocean', 'stage-midnight');
+      st.classList.add('stage-' + t);
+      render();
+    }
+
+    function setTab(next) {
+      tab = next;
+      render();
+    }
+
+    function render() {
+      const isDark = theme === 'midnight';
+      document.getElementById('header-logo').innerHTML = c1Svg(theme);
+
+      document.getElementById('btn-ocean').style.background = !isDark ? 'var(--primary)' : 'transparent';
+      document.getElementById('btn-ocean').style.color = !isDark ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      document.getElementById('btn-midnight').style.background = isDark ? 'var(--primary)' : 'transparent';
+      document.getElementById('btn-midnight').style.color = isDark ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+
+      document.querySelectorAll('[data-tab]').forEach(btn => {
+        const active = btn.dataset.tab === tab;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      });
+
+      const tokens = isDark
+        ? [
+            { name: 'Card Surface', hex: '#131924' },
+            { name: 'Elevated Surface', hex: '#1A2232' },
+            { name: 'Sidebar Surface', hex: '#0E131C' },
+            { name: 'Primary Text', hex: '#F1F5F9' },
+            { name: 'Secondary Text', hex: '#CBD5E1' },
+            { name: 'Accent Cyan', hex: '#22D3EE' }
+          ]
+        : [
+            { name: 'Card Surface', hex: '#FFFFFF' },
+            { name: 'Elevated Surface', hex: '#F8FBFF' },
+            { name: 'Sidebar Surface', hex: '#F0F6FC' },
+            { name: 'Primary Text', hex: '#0F172A' },
+            { name: 'Secondary Text', hex: '#475569' },
+            { name: 'Accent Ocean', hex: '#0284C7' }
+          ];
+
+      const el = document.getElementById('content');
+
+      if (tab === 'brand') {
+        el.innerHTML = `
+          <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+            <!-- Logo C1 Showcase -->
+            <div class="lg:col-span-7 s-card rounded-2xl p-6 space-y-5">
+              <div class="flex items-center justify-between">
+                <div>
+                  <div class="text-base font-bold">最終定案 Logo：C1 · Orbit Pulse</div>
+                  <div class="text-xs mt-0.5" style="color:var(--s-subtle);">極簡負空間圓環躍影＋單顆電光青記憶點</div>
+                </div>
+                <span class="text-xs px-2.5 py-1 rounded-full font-semibold" style="background:var(--s-badge-bg); color:var(--s-badge-fg);">Final Mark</span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-4 items-center s-elev rounded-2xl p-5">
+                <div class="flex flex-col items-center gap-2">
+                  <div class="w-24 h-24 squircle overflow-hidden shadow-xl">${c1Svg(theme)}</div>
+                  <span class="text-[11px] font-mono" style="color:var(--s-subtle);">1024px App Icon</span>
+                </div>
+                <div class="flex flex-col items-center gap-2">
+                  <div class="w-12 h-12 squircle overflow-hidden shadow-md">${c1Svg(theme)}</div>
+                  <span class="text-[11px] font-mono" style="color:var(--s-subtle);">48px Dock / Share</span>
+                </div>
+                <div class="flex flex-col items-center gap-2">
+                  <div class="w-11 h-11 rounded-xl s-card flex items-center justify-center" style="box-shadow:none;">${c1Svg(theme, 'mono', 'w-5 h-5')}</div>
+                  <span class="text-[11px] font-mono" style="color:var(--s-subtle);">18px Menu Bar</span>
+                </div>
+              </div>
+
+              <!-- Horizontal Wordmark + Showcase Cover -->
+              <div class="rounded-2xl p-5 flex items-center justify-between gap-4 text-white"
+                   style="background:${isDark ? 'linear-gradient(135deg,#090e18 0%,#132038 60%,#0b2b3c 100%)' : 'linear-gradient(135deg,#0284c7 0%,#0369a1 55%,#0f172a 100%)'};">
+                <div class="space-y-1">
+                  <span class="text-[10px] font-mono px-2 py-0.5 rounded-full bg-white/15">APP #006 · macOS / iOS</span>
+                  <div class="text-xl font-bold tracking-tight">Delphin</div>
+                  <div class="text-xs text-sky-100/90">無干擾英文語境查詞、本地 OCR 與 FSRS 記憶系統</div>
+                </div>
+                <div class="w-16 h-16 squircle overflow-hidden shadow-2xl border border-white/20 shrink-0">${c1Svg(theme)}</div>
+              </div>
+            </div>
+
+            <!-- Color Tokens -->
+            <div class="lg:col-span-5 s-card rounded-2xl p-6 space-y-4">
+              <div>
+                <div class="text-base font-bold">${isDark ? 'Midnight Ray（版本 C）' : 'Ocean Mist（版本 A）'} 色票規範</div>
+                <div class="text-xs mt-0.5" style="color:var(--s-subtle);">設定頁支援「跟隨系統 / Ocean Mist / Midnight Ray」三段切換</div>
+              </div>
+              <div class="space-y-2.5">
+                ${tokens.map(tk => `
+                  <div class="s-elev rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+                    <div class="flex items-center gap-3">
+                      <span class="w-7 h-7 rounded-lg border" style="background:${tk.hex}; border-color:var(--s-border);"></span>
+                      <span class="text-xs font-semibold">${tk.name}</span>
+                    </div>
+                    <span class="text-xs font-mono" style="color:var(--s-subtle);">${tk.hex}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (tab === 'popup') {
+        el.innerHTML = `
+          <div class="flex flex-col items-center gap-4">
+            <div class="text-xs" style="color:var(--s-muted);">三段式固定排版：置頂 Header（含 ✕ 關閉鈕）與置底 Footer 永不裁切，中段例句可獨立捲動</div>
+            <div class="s-card w-full max-w-[390px] rounded-2xl overflow-hidden">
+              <!-- Pinned Header -->
+              <div class="px-4 pt-4 pb-3 flex items-start justify-between gap-3 border-b" style="border-color:var(--s-border);">
+                <div>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xl font-bold tracking-tight">ubiquitous</span>
+                    <span class="text-[11px] px-2 py-0.5 rounded-full font-semibold" style="background:var(--s-badge-bg); color:var(--s-badge-fg);">離線＋雲端</span>
+                  </div>
+                  <div class="text-xs font-mono mt-1" style="color:var(--s-subtle);">KK [juˋbɪkwətəs]</div>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <button class="w-8 h-8 rounded-full flex items-center justify-center text-sm s-btn-soft cursor-pointer">🔈</button>
+                  <button class="w-8 h-8 rounded-full flex items-center justify-center text-xs s-elev cursor-pointer" style="color:var(--s-muted);">✕</button>
+                </div>
+              </div>
+              <!-- Scrollable Middle -->
+              <div class="px-4 py-3.5 space-y-3 max-h-[240px] overflow-y-auto">
+                <div class="flex items-baseline gap-2">
+                  <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md s-btn-soft">adj.</span>
+                  <span class="text-sm font-medium">無所不在的；普遍存在的；隨處可見的</span>
+                </div>
+                <div class="pt-2.5 border-t space-y-2" style="border-color:var(--s-border);">
+                  <div class="text-[11px] font-semibold" style="color:var(--s-subtle);">精選雙語例句</div>
+                  <div class="s-elev rounded-xl p-2.5 flex items-start justify-between gap-2">
+                    <div class="text-xs space-y-0.5">
+                      <div>Smartphones have become ubiquitous in modern daily life.</div>
+                      <div style="color:var(--s-subtle);">智慧型手機在現代日常生活中已變得無所不在。</div>
+                    </div>
+                    <span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] s-btn-soft shrink-0">🔈</span>
+                  </div>
+                  <div class="s-elev rounded-xl p-2.5 flex items-start justify-between gap-2">
+                    <div class="text-xs space-y-0.5">
+                      <div>Cloud sync makes your flashcards ubiquitous across devices.</div>
+                      <div style="color:var(--s-subtle);">雲端同步讓你的生字卡在各裝置間無所不在。</div>
+                    </div>
+                    <span class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] s-btn-soft shrink-0">🔈</span>
+                  </div>
+                </div>
+              </div>
+              <!-- Pinned Footer -->
+              <div class="px-4 py-3 flex items-center justify-between border-t" style="border-color:var(--s-border); background:var(--s-elev);">
+                <div class="flex items-center gap-1.5 text-xs" style="color:var(--s-subtle);">
+                  <span class="w-4 h-4 squircle overflow-hidden inline-block">${c1Svg(theme)}</span>
+                  <span>Delphin</span>
+                </div>
+                <button onclick="saved=!saved;render();" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold s-btn-accent cursor-pointer">
+                  ${saved ? '✓ 已收錄至生字卡' : '＋ 加入生字卡'}
+                </button>
+              </div>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      if (tab === 'main') {
+        el.innerHTML = `
+          <div class="s-card rounded-2xl overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[420px]">
+            <!-- Sidebar with C1 Logo -->
+            <div class="md:col-span-3 s-side p-4 flex flex-col justify-between gap-4">
+              <div class="space-y-4">
+                <div class="flex items-center gap-2.5 px-1">
+                  <div class="w-8 h-8 squircle overflow-hidden shrink-0">${c1Svg(theme)}</div>
+                  <div>
+                    <div class="text-sm font-bold leading-none">Delphin</div>
+                    <div class="text-[11px] mt-1" style="color:var(--s-subtle);">iCloud 同步中 ✓</div>
+                  </div>
+                </div>
+                <div class="space-y-1 text-xs font-medium">
+                  <div class="px-3 py-2 rounded-xl s-btn-soft font-semibold flex justify-between"><span>⚡ FSRS 複習</span><span class="px-1.5 rounded s-btn-accent text-[11px]">3</span></div>
+                  <div class="px-3 py-2 rounded-xl flex justify-between" style="color:var(--s-muted);"><span>📚 自建詞庫</span><span>4</span></div>
+                  <div class="px-3 py-2 rounded-xl flex justify-between" style="color:var(--s-muted);"><span>🗂️ 生字本</span><span>42</span></div>
+                  <div class="px-3 py-2 rounded-xl" style="color:var(--s-muted);">⚙️ 設定與風格</div>
+                </div>
+              </div>
+              <div class="s-elev rounded-xl p-3 space-y-1.5">
+                <div class="flex justify-between text-xs"><span style="color:var(--s-muted);">今日進度</span><span class="font-mono font-semibold">12 / 15</span></div>
+                <div class="h-1.5 rounded-full overflow-hidden" style="background:var(--s-border);"><div class="h-full w-4/5 rounded-full" style="background:var(--s-accent);"></div></div>
+                <div class="text-[11px]" style="color:var(--s-subtle);">留存率 92% · 連續 7 天</div>
+              </div>
+            </div>
+
+            <!-- Right FSRS Review -->
+            <div class="md:col-span-9 p-6 flex flex-col justify-between gap-4">
+              <div class="flex items-center justify-between text-xs">
+                <span style="color:var(--s-subtle);">FSRS 智慧排程 · 卡片 1 / 3</span>
+                <span class="px-2.5 py-1 rounded-full font-medium" style="background:var(--s-badge-bg); color:var(--s-badge-fg);">閱讀中遇過 4 次</span>
+              </div>
+              <div class="s-elev rounded-2xl p-6 space-y-3 text-center">
+                <div class="text-3xl font-bold tracking-tight">ubiquitous</div>
+                <div class="text-xs font-mono" style="color:var(--s-subtle);">KK [juˋbɪkwətəs]</div>
+                ${flipped
+                  ? `<div class="pt-3 border-t text-left space-y-2" style="border-color:var(--s-border);">
+                       <div class="text-sm font-semibold">adj. 無所不在的；普遍存在的</div>
+                       <div class="s-card rounded-xl p-3 text-xs" style="box-shadow:none;">
+                         <div class="text-[11px] font-semibold" style="color:var(--s-accent);">Safari · The Future of Reading</div>
+                         <div class="mt-0.5">Modern software tools are becoming ubiquitous across desktop and mobile devices.</div>
+                       </div>
+                     </div>`
+                  : `<div class="text-xs italic pt-2" style="color:var(--s-muted);">「Modern software tools are becoming ubiquitous across desktop and mobile devices.」</div>`
+                }
+              </div>
+              ${flipped
+                ? `<div class="grid grid-cols-4 gap-2">
+                     <button onclick="flipped=false;render();" class="py-2 rounded-xl text-xs font-semibold border border-rose-400/40 bg-rose-500/12 text-rose-500 cursor-pointer">Again · 10分</button>
+                     <button onclick="flipped=false;render();" class="py-2 rounded-xl text-xs font-semibold border border-amber-400/40 bg-amber-500/12 text-amber-500 cursor-pointer">Hard · 1天</button>
+                     <button onclick="flipped=false;render();" class="py-2 rounded-xl text-xs font-semibold border border-emerald-400/40 bg-emerald-500/12 text-emerald-500 cursor-pointer">Good · 4天</button>
+                     <button onclick="flipped=false;render();" class="py-2 rounded-xl text-xs font-semibold s-btn-soft cursor-pointer">Easy · 9天</button>
+                   </div>`
+                : `<button onclick="flipped=true;render();" class="w-full py-2.5 rounded-xl text-sm font-semibold s-btn-accent cursor-pointer">顯示釋義與累積語境（Space）</button>`
+              }
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      // Tab 4: OCR + Cross-platform C1 placements
+      el.innerHTML = `
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- OCR HUD -->
+          <div class="lg:col-span-7 rounded-2xl p-5 flex flex-col justify-between min-h-[280px] text-white border"
+               style="background:linear-gradient(155deg,#0f172a,#1e293b,#0c4a6e); border-color:var(--s-border);">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="px-3 py-1 rounded-full bg-black/55 text-xs border border-white/15">🟢 Apple Vision 本地辨識 · 182ms</span>
+              <div class="flex gap-2 text-xs">
+                <span class="px-3 py-1 rounded-full bg-white/15 border border-white/20">📋 複製全文</span>
+                <span class="px-3 py-1 rounded-full bg-black/50 border border-white/15">Esc 關閉</span>
+              </div>
+            </div>
+            <div class="rounded-xl border-2 border-dashed border-sky-400/90 bg-black/50 p-4 text-center text-base font-medium">
+              Building <span class="px-1.5 py-0.5 rounded bg-sky-400/30 border border-sky-400">resilient</span> local-first apps reduces <span class="px-1.5 py-0.5 rounded bg-sky-400/30 border border-sky-400">latency</span> dramatically.
+            </div>
+          </div>
+
+          <!-- iOS Widget & Share Sheet with C1 -->
+          <div class="lg:col-span-5 s-card rounded-2xl p-5 space-y-4">
+            <div class="text-xs font-bold">iOS 桌面 Widget 與 Share Sheet（C1 定案）</div>
+            <div class="s-elev rounded-2xl p-4 space-y-1.5">
+              <div class="flex items-center justify-between">
+                <div class="flex items-center gap-2">
+                  <div class="w-5 h-5 squircle overflow-hidden">${c1Svg(theme)}</div>
+                  <span class="text-xs font-bold">Delphin 每日複習</span>
+                </div>
+                <span class="text-[11px] font-mono" style="color:var(--s-accent);">3 待複習</span>
+              </div>
+              <div class="text-base font-bold pt-1">resilient</div>
+              <div class="text-xs" style="color:var(--s-subtle);">adj. 有彈性的；具容錯能力的</div>
+            </div>
+            <div class="s-elev rounded-2xl p-3.5 flex items-center gap-4">
+              <div class="w-11 h-11 squircle overflow-hidden shadow-md shrink-0">${c1Svg(theme)}</div>
+              <div class="text-xs space-y-0.5">
+                <div class="font-bold">Safari Share Sheet · Delphin 查詞</div>
+                <div style="color:var(--s-subtle);">一鍵擷取上下文與生字卡，透過 iCloud 自動同步回 macOS</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    render();
+  </script>
+</body>
+</html>
