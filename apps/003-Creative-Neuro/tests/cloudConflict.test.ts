@@ -39,6 +39,7 @@ describe('#325 newer cloud version: conflict copy or reload', () => {
     const base = asAlice();
     const rows: CloudProjectRows = {
       get: (id) => base.get(id),
+      getVersion: (id) => base.getVersion(id),
       list: () => base.list(),
       insert: (row) => (calls.push('insert'), base.insert(row)),
       updateIfVersion: async (row, version) => {

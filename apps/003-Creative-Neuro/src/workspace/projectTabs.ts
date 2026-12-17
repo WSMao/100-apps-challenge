@@ -10,6 +10,8 @@
  * - A cloud project the cloud changed meanwhile (another device, an external AI) is reloaded the same
  *   way when the tab gains focus (#325). Unsynced local edits meeting a newer cloud version are saved as
  *   a Conflict copy instead; this tab then shows the cloud version and tells the user.
+ * - While the page is visible, an open cloud project is checked every `CLOUD_POLL_INTERVAL_MS` (#331): only its
+ *   version number is read, and the same reload / Conflict copy path as above runs when it changed.
  * - Each tab holds a shared Web Lock on its project. Shared locks never block; they only tell which
  *   tabs have which project open (`isOpenElsewhere`).
  *
@@ -21,7 +23,7 @@ import { observableValue } from '../utils/observableValue.ts';
 import { notify } from './notify.ts';
 import { linkNotice } from './cloudLinks.ts';
 import { conflictNotice } from './conflictNotice.ts';
-import { getCloudSync, type ConflictResolution } from '../cloud/cloudSync.ts';
+import { CLOUD_POLL_INTERVAL_MS, getCloudSync, type ConflictResolution } from '../cloud/cloudSync.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
@@ -55,6 +57,14 @@ export interface TabChannel {
   onMessage(listener: (data: unknown) => void): void;
 }
 
+/** The browser pieces of the live cloud check (#331); absent = no live check (older tests, no DOM). */
+export interface LivePollingEnv {
+  isVisible(): boolean;
+  onVisibilityChange(listener: () => void): () => void;
+  setInterval(fn: () => void, ms: number): unknown;
+  clearInterval(handle: unknown): void;
+}
+
 export interface ProjectTabsEnv {
   locks: LockManagerLike;
   channel: TabChannel;
@@ -63,6 +73,7 @@ export interface ProjectTabsEnv {
   hasFocus(): boolean;
   onFocusChange(listener: (focused: boolean) => void): void;
   notify(message: string): void;
+  livePolling?: LivePollingEnv;
 }
 
 export type ProjectTabStatus =
@@ -255,6 +266,36 @@ export function createProjectTabs(
     showRecord(record);
   };
 
+  /** One live check (#331): the version number only; the project is downloaded (by the focus path) just when it changed. */
+  let checking = false;
+  const checkCloudVersion = async () => {
+    const sync = getCloudSync();
+    const projectId = owned?.projectId;
+    if (checking || !sync || !projectId || store.getState().projectLocation.kind !== 'cloud') return;
+    checking = true;
+    try {
+      if (!(await sync.hasCloudChange(projectId)) || owned?.projectId !== projectId) return;
+      await reloadIfCloudIsNewer();
+    } catch {
+      // A failed check is just a missed beat; the next one tries again.
+    } finally {
+      checking = false;
+    }
+  };
+  let pollHandle: unknown = null;
+  const syncPolling = () => {
+    const live = env.livePolling;
+    if (!live) return;
+    const shouldRun = live.isVisible();
+    if (shouldRun && pollHandle === null) pollHandle = live.setInterval(() => void checkCloudVersion(), CLOUD_POLL_INTERVAL_MS);
+    else if (!shouldRun && pollHandle !== null) {
+      live.clearInterval(pollHandle);
+      pollHandle = null;
+    }
+  };
+  syncPolling();
+  const unsubscribeVisibility = env.livePolling?.onVisibilityChange(syncPolling);
+
   /** Unsynced edits became a Conflict copy: tell the user, and bring this tab's project in line. */
   const onConflictResolved = async (resolution: ConflictResolution) => {
     conflictNotice.set(resolution);
@@ -422,6 +463,9 @@ export function createProjectTabs(
       unsubscribeChanges();
       unsubscribeConflicts?.();
       unsubscribeGone?.();
+      unsubscribeVisibility?.();
+      if (pollHandle !== null) env.livePolling?.clearInterval(pollHandle);
+      pollHandle = null;
       if (reloadOnSaved) clearTimeout(reloadOnSaved);
       pauseAutoSave();
       owned?.release();
@@ -480,6 +524,15 @@ export function createBrowserProjectTabsEnv(): ProjectTabsEnv {
       document.addEventListener('visibilitychange', () => listener(document.visibilityState === 'visible'));
     },
     notify,
+    livePolling: {
+      isVisible: () => document.visibilityState === 'visible',
+      onVisibilityChange: (listener) => {
+        document.addEventListener('visibilitychange', listener);
+        return () => document.removeEventListener('visibilitychange', listener);
+      },
+      setInterval: (fn, ms) => window.setInterval(fn, ms),
+      clearInterval: (handle) => window.clearInterval(handle as number),
+    },
   };
 }
 

@@ -8,6 +8,7 @@ import { CreativeNeuroDB, getAsset, getAssetsForProject, openProjectId } from '.
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { runChatResponse, SYSTEM_PROMPT, type ChatModel, type ChatModelReply, type ChatModelRequest } from '../src/ai/chat/index.ts';
 import { canvasToolDefinitions, executeCanvasToolCalls, loadProjectAssets } from '../src/canvasTools/index.ts';
+import { appAssetSource } from '../src/canvasTools/appAssetSource.ts';
 import { ImageRefusedError, IMAGE_ASPECT_RATIOS, IMAGE_STYLES, type GeneratedImage, type ImageGenerationRequest, type ImageService } from '../src/ai/image/index.ts';
 import { AiProxyError } from '../src/ai/aiProxyClient.ts';
 import { pngHeaderBase64 } from './helpers/imageSamples.ts';
@@ -68,7 +69,7 @@ async function chat(model: ChatModel, service: ImageService, extra: Partial<Para
     model: spy,
     userText: 'make me a picture',
     getImageService: () => service,
-    loadAssets: (projectId) => loadProjectAssets(projectId, database),
+    loadAssets: (projectId) => loadProjectAssets(projectId, appAssetSource(database)),
     imageDatabase: database,
     ...extra,
   });
