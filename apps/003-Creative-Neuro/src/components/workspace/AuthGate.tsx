@@ -1,0 +1,49 @@
+/**
+ * Everyone signs in before using Neuro (#317): signed out shows only the sign-in screen, and the
+ * app (its storage, projects, AI) starts only once someone is signed in.
+ */
+import React, { useState } from 'react';
+import { getAuth, useAuth } from '../../auth/index.ts';
+import { useMessages } from '../../i18n/index.ts';
+import logoImg from '../../../assets/logo_circle.png';
+
+function SignInScreen() {
+  const m = useMessages();
+  const [error, setError] = useState<string | null>(null);
+  const signIn = () => {
+    setError(null);
+    // Come back to the link that was opened, including ?project=<id>.
+    getAuth()
+      .signIn(window.location.href)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  };
+  return (
+    <div
+      className="w-screen h-screen flex flex-col items-center justify-center gap-5 bg-slate-950 text-slate-100 font-sans"
+      data-testid="sign-in-screen"
+    >
+      <img src={logoImg} alt="" className="w-20 h-20 rounded-full" />
+      <h1 className="text-xl font-bold">Creative-Neuro</h1>
+      <button
+        type="button"
+        onClick={signIn}
+        className="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold cursor-pointer transition"
+        data-testid="sign-in-google"
+      >
+        {m.auth.signInWithGoogle}
+      </button>
+      {error && (
+        <p role="alert" className="text-xs text-rose-400 max-w-sm text-center" data-testid="sign-in-error">
+          {m.auth.signInFailed}: {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
+export function AuthGate({ children }: { children: React.ReactNode }) {
+  const state = useAuth();
+  if (state.status === 'loading') return <div className="w-screen h-screen bg-slate-950" data-testid="auth-loading" />;
+  if (state.status === 'signedOut') return <SignInScreen />;
+  return <>{children}</>;
+}

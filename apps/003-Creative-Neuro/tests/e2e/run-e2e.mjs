@@ -106,6 +106,7 @@ import { runStep101AiImageFormats } from './steps/aiImageFormatsSteps.mjs';
 import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.mjs';
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
 import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
+import { runStep104SignIn } from './steps/signInSteps.mjs'; // #317
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -290,6 +291,15 @@ async function runE2EScenario() {
     await pageSend('DOM.enable');
     await pageSend('Runtime.enable');
     await pageSend('Input.enable');
+
+    // Everyone signs in first (#317). The E2E build uses the fake sign-in, whose session is a
+    // localStorage entry: start every tab signed in (once; the sign-in step signs out and in again).
+    await pageSend('Page.addScriptToEvaluateOnNewDocument', {
+      source: `if (!localStorage.getItem('creative-neuro:e2e-seeded')) {
+        localStorage.setItem('creative-neuro:e2e-seeded', '1');
+        localStorage.setItem('creative-neuro:fake-session', 'fake-access-token');
+      }`,
+    });
 
     const appFileUrl = `file://${distHtmlPath}`;
     console.log(`\n[E2E Step 4] Navigating real Chrome to: ${appFileUrl}`);
@@ -2586,6 +2596,7 @@ async function runE2EScenario() {
     await runStep101AiImageFormats(pageSend);
     await runStep103AiChatConvertImage(pageSend, screenshotsDir);
     await runStep102EditablePreview(pageSend, screenshotsDir);
+    await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

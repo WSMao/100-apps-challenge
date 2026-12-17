@@ -26,6 +26,8 @@ export default defineConfig({
       },
     },
   ],
+  // One fixed port, and fail when it is taken: the sign-in is remembered per web address (ADR-0011).
+  server: { port: 5173, strictPort: true },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -177,6 +179,10 @@ export default defineConfig({
       'tests/aiChatConvertImage.test.ts',
       'tests/prepareConvertedImagesArgs.test.ts',
       'tests/imageConvertEditablePreview.test.ts', // #310
+      // #317 sign-in
+      'tests/auth.test.ts',
+      'tests/authSupabase.test.ts',
+      'tests/devServerPort.test.ts',
     ],
   },
 });

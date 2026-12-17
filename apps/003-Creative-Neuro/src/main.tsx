@@ -2,6 +2,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { AuthGate } from './components/workspace/AuthGate.tsx';
 import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
 import { initBrowserLanguage } from './i18n/index.ts';
@@ -68,6 +69,8 @@ if (!container) {
 const root = createRoot(container);
 root.render(
   <StrictMode>
-    <App />
+    <AuthGate>
+      <App />
+    </AuthGate>
   </StrictMode>
 );

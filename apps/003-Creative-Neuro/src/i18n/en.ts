@@ -19,6 +19,12 @@ export const en = {
     darkHint: 'Classic dark slate canvas',
     aboutText: 'An all-in-one visual thinking tool unifying Mind Maps, Mermaid Flowcharts, and Infinite Whiteboard Canvases into a single cohesive Scene Graph.',
   },
+  auth: {
+    signInWithGoogle: 'Sign in with Google',
+    signInFailed: 'Sign-in failed',
+    account: 'Account',
+    signOut: 'Sign out',
+  },
   header: {
     undo: 'Undo (Cmd/Ctrl+Z)',
     undoLabel: 'Undo',
