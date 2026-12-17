@@ -50,6 +50,7 @@ export default defineConfig({
       'tests/cloudConflictRows.test.ts',
       'tests/cloudConflict.test.ts',
       'tests/cloudConflictTabs.test.ts',
+      'tests/cloudDeletedElsewhere.test.ts',
       'tests/projectRouting.test.ts',
       'tests/cloudSupabaseRows.test.ts',
       'tests/cloudAssets.test.ts',

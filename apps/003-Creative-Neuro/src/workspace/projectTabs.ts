@@ -275,6 +275,15 @@ export function createProjectTabs(
   };
   const unsubscribeConflicts = getCloudSync()?.onConflictResolved((r) => void onConflictResolved(r));
 
+  /** The open cloud project was deleted on another device: stop editing it (nothing may recreate it), like "deleted elsewhere". */
+  const onProjectGone = async (projectId: string) => {
+    if (owned?.projectId !== projectId) return;
+    pauseAutoSave();
+    env.notify(messages().files.deletedElsewhere);
+    await openDefaultProject();
+  };
+  const unsubscribeGone = getCloudSync()?.onProjectGone((id) => void onProjectGone(id));
+
   const onFocus = () => {
     if (elsewhere.saving) {
       // The other tab is still writing what it just announced: reload once it lands.
@@ -412,6 +421,7 @@ export function createProjectTabs(
       unsubscribeStore();
       unsubscribeChanges();
       unsubscribeConflicts?.();
+      unsubscribeGone?.();
       if (reloadOnSaved) clearTimeout(reloadOnSaved);
       pauseAutoSave();
       owned?.release();

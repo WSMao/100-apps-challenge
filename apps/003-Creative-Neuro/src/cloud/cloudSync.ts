@@ -33,6 +33,11 @@ export interface CloudSync {
    * meeting a newer cloud version become a Conflict copy first (see `onConflictResolved`).
    */
   refreshFromCloud(projectId: string): Promise<ProjectRecord | null>;
+  /**
+   * Tells the listener when a project the user may have open was deleted from the cloud elsewhere and had no
+   * unsynced edits (the cloud row is gone). Nothing is recreated; the tab must stop editing it. Returns the unsubscribe function.
+   */
+  onProjectGone(listener: (projectId: string) => void): () => void;
   /** Whether any edit of the signed-in account has not reached the cloud yet. */
   hasUnsynced(): boolean;
   /** A counter that changes whenever any status changes. */

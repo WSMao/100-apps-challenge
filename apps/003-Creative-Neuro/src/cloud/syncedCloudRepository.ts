@@ -93,7 +93,23 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
   }
 
   const cachedFor = async (me: string): Promise<CloudCacheEntry[]> =>
-    (await cache.toArray()).filter((entry) => entry.ownerId === me);
+    (await cache.toArray()).filter((entry) => entry.ownerId === me && !entry.gone);
+
+  const goneListeners = new Set<(projectId: string) => void>();
+  /** The cloud row of a synced, unedited project is gone: leave a tombstone (so no save recreates it) and tell the tabs. */
+  async function markGone(entry: CloudCacheEntry): Promise<void> {
+    await cache.put({ ...entry, dirty: false, gone: true, seq: entry.seq + 1 });
+    dirty.delete(entry.id);
+    clearRetry(entry.id);
+    changed();
+    for (const listener of [...goneListeners]) {
+      try {
+        listener(entry.id);
+      } catch (error) {
+        console.warn('[CloudSync] A deleted-project listener failed:', error);
+      }
+    }
+  }
 
   function scheduleRetry(id: string): void {
     if (retryTimers.has(id)) return;
@@ -305,6 +321,10 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       await hydrate(me);
       const entry = await cache.get(projectId);
       if (!entry || entry.ownerId !== me) return null;
+      if (entry.gone) {
+        for (const listener of [...goneListeners]) listener(projectId); // another tab of this browser found it deleted
+        return null;
+      }
       let row: CloudProjectRow | null;
       try {
         row = await rows.get(projectId);
@@ -314,7 +334,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       if (!row) {
         if (entry.baseVersion === null) return null; // created here, not uploaded yet
         if (entry.dirty) await resolveConflict(projectId, 'orphaned', null);
-        else await cache.delete(projectId);
+        else await markGone(entry);
         changed();
         return null;
       }
@@ -328,6 +348,10 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       const record = recordOfCloudRow(row);
       if (record) await cache.put({ ...entry, record, baseVersion: row.version, dirty: false, seq: entry.seq + 1 });
       return record;
+    },
+    onProjectGone(listener) {
+      goneListeners.add(listener);
+      return () => goneListeners.delete(listener);
     },
     hasUnsynced: () => dirty.size > 0,
     changes,
@@ -352,6 +376,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       await hydrate(me);
       const prior = await cache.get(record.id);
       const mine = prior && prior.ownerId === me ? prior : null;
+      if (mine?.gone) throw new Error('This project was deleted from the cloud on another device; it is not saved again.');
       const { data } = cloudRowOfRecord(record);
       // Local cache first: if this fails the caller is told, because the edit would be lost.
       await cache.put({ id: record.id, ownerId: me, record: data, baseVersion: mine?.baseVersion ?? null, dirty: true, seq: (mine?.seq ?? 0) + 1 });
@@ -365,6 +390,15 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       await hydrate(me);
       const cached = await cache.get(projectId);
       const mine = cached && cached.ownerId === me ? cached : null;
+      if (mine?.gone) {
+        // Deleted elsewhere: only a row that is back in the cloud (the same id made again) makes it a project again.
+        if (!network.isOnline()) return null;
+        const back = await rows.get(projectId).catch(() => null);
+        if (!back) return null;
+        const record = recordOfCloudRow(back);
+        if (record) await cache.put({ id: projectId, ownerId: me, record, baseVersion: back.version, dirty: false, seq: mine.seq + 1 });
+        return record;
+      }
       if (!network.isOnline()) {
         if (!mine) throw new Error('Offline, and this cloud project was never opened on this device.');
         return recordOfCloudRow({ data: mine.record });
@@ -380,7 +414,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
         // Online and the row is gone or not visible to this account: unavailable, whatever the cache holds.
         // Unsynced edits are kept as a Conflict copy under a new id; a clean cache entry is just dropped.
         if (mine.dirty) await resolveConflict(projectId, 'orphaned', null);
-        else await cache.delete(projectId);
+        else await markGone(mine);
         changed();
         return null;
       }

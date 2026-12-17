@@ -50,6 +50,11 @@ export interface CloudCacheEntry {
   dirty: boolean;
   /** Raised by every local edit, so an upload only clears `dirty` when no newer edit arrived meanwhile. */
   seq: number;
+  /**
+   * A tombstone: this project was synced before and its cloud row is gone (deleted on another device).
+   * It stays so no later save can insert the row again; it is never listed, loaded or uploaded.
+   */
+  gone?: true;
 }
 
 export interface AssetRecord {
