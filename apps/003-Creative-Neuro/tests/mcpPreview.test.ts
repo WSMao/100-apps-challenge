@@ -33,7 +33,7 @@ const blank = (id: string, titles: string[]): ProjectRecord => {
 
 const files = () => createFakeCloudFiles({ storage: createMemoryCloudStorage(), currentUserId: () => 'user-1' });
 
-async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT, ['Intro', 'Second']), cloudFiles = files()) {
+async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT, ['Intro', 'Second']), cloudFiles = files(), limiter?: ReturnType<typeof createMemoryRequestLimiter>) {
   const cloud = fakeCloud();
   await cloud.repositoryFor(userId).save(record);
   const imageStore = createCloudAssetStore(cloudFiles, () => userId);
@@ -42,6 +42,7 @@ async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT,
     clientId: 'claude-desktop',
     repository: cloud.repositoryFor(userId) as never,
     appUrl: APP,
+    limiter,
     assets: createCloudAssetSource(cloudFiles, userId),
     images: async (projectId, assetId) => {
       const asset = await imageStore.get(projectId, assetId);
@@ -54,6 +55,16 @@ async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT,
   await client.connect(clientSide);
   return { client, call: (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args }) };
 }
+
+describe('get_link and the request limit', () => {
+  it('counts as a request and is refused over the limit', async () => {
+    const { call } = await connect('user-1', undefined, undefined, createMemoryRequestLimiter({ limit: 1 }));
+    expect((await call('get_link', { projectId: PROJECT })).isError).toBeFalsy();
+    const refused = await call('get_link', { projectId: PROJECT });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toMatch(/request limit/i);
+  });
+});
 
 describe('get_link', () => {
   it('returns the project link of the chosen Page, in the format the app opens', async () => {
