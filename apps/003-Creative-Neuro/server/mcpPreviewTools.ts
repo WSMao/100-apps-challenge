@@ -73,6 +73,13 @@ export function registerPreviewTools(server: McpServer, scope: McpScope): void {
       const built = await buildPreviewSvg({ record, pageId: page, objectIds, images: scope.images });
       if (built.kind === 'page-not-found') return failure(`Page "${page}" does not exist in project "${projectId}". Use get_project to see its pages.`);
       if (built.kind === 'objects-not-found') return failure(`No object with id ${built.ids.map((id) => `"${id}"`).join(', ')} on Page "${page}". Use read_canvas to see the ids.`);
+      if (built.kind === 'too-complex') {
+        return failure(
+          built.reason === 'objects'
+            ? 'This Page has too many objects for a screenshot. Pass objectIds to show only some of them.'
+            : 'The drawing is too detailed for a screenshot. Pass objectIds to show only some of the objects.',
+        );
+      }
       let png: Uint8Array;
       try {
         png = renderSvgToPng(built.svg);

@@ -8,19 +8,23 @@ import type { NeuroNode, NeuroEdge } from '../src/types/index.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 import { exportCanvasAsSvg } from '../src/utils/exportUtils.ts';
 import { storeOfRecord } from './mcpCanvasBatch';
-import { PREVIEW_LIMITS } from './mcpPreviewLimits';
+import { imageSizeFromBytes } from '../src/ai/image/imageSize.ts';
+import { PREVIEW_LIMITS, type PreviewLimits } from './mcpPreviewLimits';
 
 /** An image of a cloud project: its bytes are read only after the size is known to be allowed. */
 export type PreviewImageSource = (projectId: string, assetId: string) => Promise<{ mimeType: string; blob: Blob } | null>;
 
 export interface SkippedImage {
   assetId: string;
-  reason: 'too-large' | 'too-many' | 'missing' | 'unsupported' | 'unreadable';
+  reason: 'too-large' | 'too-many-pixels' | 'too-many' | 'missing' | 'unsupported' | 'unreadable';
 }
+
+/** Enough of a file for any image header we read (JPEG metadata can come before the frame header). */
+const HEADER_BYTES = 64 * 1024;
 
 const DRAWABLE = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 
-export type PreviewSvgResult = { kind: 'ok'; svg: string; skippedImages: SkippedImage[] } | { kind: 'page-not-found' } | { kind: 'objects-not-found'; ids: string[] };
+export type PreviewSvgResult = { kind: 'ok'; svg: string; skippedImages: SkippedImage[] } | { kind: 'page-not-found' } | { kind: 'too-complex'; reason: 'objects' | 'size' } | { kind: 'objects-not-found'; ids: string[] };
 
 /** Every `{type:'image', data:{assetId}}` without a `src` in `value`, also inside Diagrams and MindMaps. */
 function collectImages(value: unknown, into: Array<{ data: Record<string, unknown> }>): void {
@@ -39,8 +43,10 @@ export async function buildPreviewSvg(request: {
   pageId: string;
   objectIds?: readonly string[];
   images?: PreviewImageSource;
+  /** Default `PREVIEW_LIMITS`; tests pass smaller ones. */
+  limits?: PreviewLimits;
 }): Promise<PreviewSvgResult> {
-  const { record, pageId, objectIds, images } = request;
+  const { record, pageId, objectIds, images, limits = PREVIEW_LIMITS } = request;
   if (!record.pages[pageId]) return { kind: 'page-not-found' };
   const state = storeOfRecord(record).getState();
   const page = state.pages[pageId];
@@ -49,6 +55,7 @@ export async function buildPreviewSvg(request: {
   const wanted = objectIds ? [...new Set(objectIds)] : [...page.nodeIds];
   const unknown = wanted.filter((id) => !onPage.has(id));
   if (unknown.length > 0) return { kind: 'objects-not-found', ids: unknown };
+  if (wanted.length > limits.maxObjects) return { kind: 'too-complex', reason: 'objects' };
   const chosen = new Set(wanted);
 
   // Copies: the images are put into the copies only, the loaded project is not touched.
@@ -70,11 +77,12 @@ export async function buildPreviewSvg(request: {
   }
 
   let total = 0;
+  let totalPixels = 0;
   let count = 0;
   for (const [assetId, owners] of byAsset) {
     const skip = (reason: SkippedImage['reason']) => void skippedImages.push({ assetId, reason });
     if (!images) { skip('missing'); continue; }
-    if (count >= PREVIEW_LIMITS.maxImages) { skip('too-many'); continue; }
+    if (count >= limits.maxImages) { skip('too-many'); continue; }
     let found: Awaited<ReturnType<PreviewImageSource>>;
     try {
       found = await images(record.id, assetId);
@@ -84,7 +92,18 @@ export async function buildPreviewSvg(request: {
     }
     if (!found) { skip('missing'); continue; }
     if (!DRAWABLE.has(found.mimeType)) { skip('unsupported'); continue; }
-    if (found.blob.size > PREVIEW_LIMITS.maxImageBytes || total + found.blob.size > PREVIEW_LIMITS.maxTotalImageBytes) { skip('too-large'); continue; }
+    if (found.blob.size > limits.maxImageBytes || total + found.blob.size > limits.maxTotalImageBytes) { skip('too-large'); continue; }
+    // A small file can decode to a huge bitmap: the size in the header is checked before anything decodes it.
+    let size: ReturnType<typeof imageSizeFromBytes>;
+    try {
+      size = imageSizeFromBytes(new Uint8Array(await found.blob.slice(0, HEADER_BYTES).arrayBuffer()));
+    } catch {
+      skip('unreadable');
+      continue;
+    }
+    if (!size) { skip('unreadable'); continue; }
+    const pixels = size.width * size.height;
+    if (pixels > limits.maxImagePixels || totalPixels + pixels > limits.maxTotalImagePixels) { skip('too-many-pixels'); continue; }
     let src: string;
     try {
       src = `data:${found.mimeType};base64,${Buffer.from(await found.blob.arrayBuffer()).toString('base64')}`;
@@ -93,10 +112,13 @@ export async function buildPreviewSvg(request: {
       continue;
     }
     total += found.blob.size;
+    totalPixels += pixels;
     count += 1;
     for (const owner of owners) owner.data.src = src;
   }
 
   const svg = exportCanvasAsSvg({ ...page, nodes, edges }, state);
+  // The inlined images are limited above; what is left is the drawing itself.
+  if (svg.replace(/data:image\/[a-z]+;base64,[A-Za-z0-9+/=]*/g, '').length > limits.maxSvgBytes) return { kind: 'too-complex', reason: 'size' };
   return { kind: 'ok', svg, skippedImages };
 }
