@@ -39,6 +39,7 @@ export default defineConfig({
     include: [
       'tests/store.test.ts',
       'tests/cloudProjects.test.ts',
+      'tests/cloudOfflineSync.test.ts',
       'tests/projectRouting.test.ts',
       'tests/cloudSupabaseRows.test.ts',
       'tests/cloudProjectTabs.test.ts',

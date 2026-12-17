@@ -26,7 +26,7 @@ function fakeClient(options: { failWith?: string } = {}) {
         const at = table.findIndex((r) => r.id === state.payload!.id);
         if (at >= 0) table[at] = { ...table[at], ...state.payload };
         else table.push({ ...state.payload, version: 1 });
-        return { data: null, error: null };
+        return { data: [{ version: table[at >= 0 ? at : table.length - 1].version }], error: null };
       }
       if (state.op === 'delete') {
         for (const row of matching) table.splice(table.indexOf(row), 1);

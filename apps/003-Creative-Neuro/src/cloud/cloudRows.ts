@@ -26,8 +26,11 @@ export interface CloudProjectRows {
   /** Null when the row does not exist or belongs to another account. */
   get(id: string): Promise<CloudProjectRow | null>;
   list(): Promise<CloudProjectSummaryRow[]>;
-  /** Inserts or replaces the account's own row; rejects when the id belongs to another account. */
-  upsert(row: Omit<CloudProjectRow, 'version'>): Promise<void>;
+  /**
+   * Inserts or replaces the account's own row; rejects when the id belongs to another account.
+   * Resolves to the row's new `version`, which the offline cache keeps as the last-synced one (#323).
+   */
+  upsert(row: Omit<CloudProjectRow, 'version'>): Promise<number>;
   /** Removes the account's own row; another account's row is untouched. */
   remove(id: string): Promise<void>;
 }

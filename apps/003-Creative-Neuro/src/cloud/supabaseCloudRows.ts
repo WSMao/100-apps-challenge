@@ -51,7 +51,7 @@ export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjec
       return (rows ?? []).map(summaryOf);
     },
     async upsert(row) {
-      check(
+      const written = check(
         await client.from('projects').upsert(
           {
             id: row.id,
@@ -62,8 +62,11 @@ export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjec
             data: row.data,
           },
           { onConflict: 'id' }
-        )
+        ).select('version')
       );
+      const version = Number(written?.[0]?.version);
+      if (!Number.isFinite(version)) throw new Error('The cloud did not report the saved version.');
+      return version;
     },
     async remove(id) {
       check(await client.from('projects').delete().eq('id', id));

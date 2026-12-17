@@ -40,6 +40,18 @@ export interface SettingRecord {
   value: unknown;
 }
 
+/** One cloud project's local copy (#323). `baseVersion` is the cloud `version` it was last synced at (#325 compares it). */
+export interface CloudCacheEntry {
+  id: string;
+  ownerId: string;
+  record: ProjectRecord;
+  baseVersion: number | null;
+  /** True while the record has edits the cloud does not have yet. */
+  dirty: boolean;
+  /** Raised by every local edit, so an upload only clears `dirty` when no newer edit arrived meanwhile. */
+  seq: number;
+}
+
 export interface AssetRecord {
   id: string;
   projectId: string;
@@ -116,6 +128,8 @@ export class CreativeNeuroDB extends Dexie {
   assets!: Table<AssetRecord, string>;
   /** One light row per project for listing without reading project content (#129). */
   summaries!: Table<ProjectSummary, string>;
+  /** The local copy of each cloud project, written before every upload (#323). */
+  cloudCache!: Table<CloudCacheEntry, string>;
   /** False when the browser offers no IndexedDB: data lives in memory and is lost on close. */
   readonly persistent: boolean = hasNativeIndexedDB();
 
@@ -138,7 +152,17 @@ export class CreativeNeuroDB extends Dexie {
       summaries: 'id, updatedAt',
     });
 
+    // v4 adds `cloudCache`: cloud projects' local copies, with what still has to be uploaded (#323).
+    this.version(4).stores({
+      projects: 'id, name, updatedAt, createdAt',
+      settings: 'key',
+      assets: 'id, projectId, createdAt',
+      summaries: 'id, updatedAt',
+      cloudCache: 'id, ownerId',
+    });
+
     if (!hasNativeIndexedDB()) {
+      this.cloudCache = createInMemoryTable<CloudCacheEntry, string>('id');
       this.projects = createInMemoryTable<ProjectRecord, string>('id');
       this.settings = createInMemoryTable<SettingRecord, string>('key');
       this.assets = createInMemoryTable<AssetRecord, string>('id');
