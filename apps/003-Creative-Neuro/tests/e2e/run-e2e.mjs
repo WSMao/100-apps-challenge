@@ -117,6 +117,7 @@ import { runStep160ReviewFixes } from './steps/reviewFixesSteps.mjs'; // #275 re
 import { runStep135CloudOfflineSync } from './steps/cloudOfflineSyncSteps.mjs'; // #323
 import { runStep145UploadToCloud } from './steps/uploadToCloudSteps.mjs'; // #324
 import { runStep150CloudConflict } from './steps/cloudConflictSteps.mjs'; // #325
+import { runStep170CloudLiveUpdates } from './steps/cloudLiveUpdatesSteps.mjs'; // #331
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2622,6 +2623,7 @@ async function runE2EScenario() {
     await runStep135CloudOfflineSync(pageSend, screenshotsDir); // #323 (steps 135-136)
     await runStep145UploadToCloud(pageSend, screenshotsDir); // #324 (steps 145-149)
     await runStep150CloudConflict(pageSend, screenshotsDir); // #325 (steps 150-154)
+    await runStep170CloudLiveUpdates(pageSend, screenshotsDir); // #331 (steps 170-174)
     await runStep155AccountExportDelete(pageSend, screenshotsDir); // #326 (steps 155-159)
     await runStep160ReviewFixes(pageSend, screenshotsDir); // #275 review fixes (steps 160-164)
     await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319

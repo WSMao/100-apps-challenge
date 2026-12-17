@@ -46,6 +46,10 @@ export function createFakeCloudRows(deps: {
       const row = readAll().find((r) => r.id === id && r.ownerId === me);
       return row ? strip(row) : null;
     },
+    async getVersion(id) {
+      const me = owner();
+      return readAll().find((r) => r.id === id && r.ownerId === me)?.version ?? null;
+    },
     async list() {
       const me = owner();
       return readAll()
