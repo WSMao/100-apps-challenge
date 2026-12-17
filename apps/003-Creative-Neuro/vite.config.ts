@@ -43,6 +43,8 @@ export default defineConfig({
       'tests/store.test.ts',
       'tests/cloudProjects.test.ts',
       'tests/cloudOfflineSync.test.ts',
+      'tests/cloudConflictRows.test.ts',
+      'tests/cloudConflict.test.ts',
       'tests/projectRouting.test.ts',
       'tests/cloudSupabaseRows.test.ts',
       'tests/cloudAssets.test.ts',

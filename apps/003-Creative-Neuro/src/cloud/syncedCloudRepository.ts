@@ -6,19 +6,24 @@
  * returns, when the page is opened again, or when a retry timer fires. Opening a project that was
  * opened before works offline from the cache.
  *
- * The cache remembers the cloud `version` each project was last synced at (`baseVersion`). Before an
- * upload the cloud's current version is compared with it: if the cloud is newer (another device or
- * an external AI edited it), the upload is NOT done and the edit stays local and `unsynced`.
- * TODO(#325): replace that hold with the "conflict copy" behaviour (ADR-0010 point 4).
+ * The cache remembers the cloud `version` each project was last synced at (`baseVersion`). An upload
+ * of a synced project is ONE conditional update in the database (`updateIfVersion`): it only succeeds
+ * while the cloud still has that version, so nothing can overwrite a newer cloud copy (#325).
+ * When it is refused because the cloud is newer (another device or an external AI edited it), or the
+ * row is gone, the local edits become a new cloud project, the Conflict copy (ADR-0010 points 4 and 5):
+ * the original takes the cloud version, the copy keeps the local one, images included.
  *
  * Network and timers are injected (`NetworkMonitor`, `SyncTimers`) so tests can drive them.
  */
-import type { CreativeNeuroDB, CloudCacheEntry, ProjectRepository } from '../db/index.ts';
+import { copyAssets, deleteAsset, markCloudProject, type CreativeNeuroDB, type CloudCacheEntry, type ProjectRepository } from '../db/index.ts';
+import { messages } from '../i18n/index.ts';
 import type { ProjectSummary } from '../types/index.ts';
+import type { ProjectRecord } from '../types/projectRecord.ts';
+import { collectAssetIdsFromNode, remapNodeAssetIds } from '../utils/pageClipboard.ts';
 import { observableValue } from '../utils/observableValue.ts';
 import { cloudRowOfRecord, recordOfCloudRow, summaryOfCloudRow } from './cloudProjectRepository.ts';
-import type { CloudSync, SyncStatus } from './cloudSync.ts';
-import type { CloudProjectRows } from './cloudRows.ts';
+import type { CloudSync, ConflictResolution, SyncStatus } from './cloudSync.ts';
+import type { CloudProjectRow, CloudProjectRows } from './cloudRows.ts';
 import type { NetworkMonitor } from './networkMonitor.ts';
 
 export interface SyncTimers {
@@ -41,11 +46,25 @@ export interface SyncedCloudDeps {
   /** The signed-in account's id; null when signed out. */
   currentUserId: () => string | null;
   timers?: SyncTimers;
+  /** The clock, for the time in a Conflict copy's name. */
+  now?: () => number;
+  /** Makes the id of a new Conflict copy. */
+  newId?: () => string;
 }
+
+const twoDigits = (n: number) => String(n).padStart(2, '0');
+/** `2026-12-17 14:05`, local time. */
+const formatLocalTime = (ms: number): string => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${twoDigits(d.getMonth() + 1)}-${twoDigits(d.getDate())} ${twoDigits(d.getHours())}:${twoDigits(d.getMinutes())}`;
+};
+const randomId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
 export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepository & { sync: CloudSync } {
   const { rows, database, network, currentUserId } = deps;
   const timers = deps.timers ?? browserTimers;
+  const now = deps.now ?? Date.now;
+  const newCopyId = deps.newId ?? (() => randomId('proj'));
   const cache = database.cloudCache;
 
   const changes = observableValue(0);
@@ -54,8 +73,6 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
   // What the UI needs synchronously, mirrored from the cache for the signed-in account.
   let hydratedFor: string | null = null;
   const dirty = new Set<string>();
-  const blocked = new Set<string>();
-  const orphaned = new Set<string>();
   const uploading = new Set<string>();
   const failures = new Map<string, number>();
   const retryTimers = new Map<string, unknown>();
@@ -70,8 +87,6 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
   async function hydrate(me: string): Promise<void> {
     if (hydratedFor === me) return;
     dirty.clear();
-    blocked.clear();
-    orphaned.clear();
     for (const entry of await cache.toArray()) if (entry.ownerId === me && entry.dirty) dirty.add(entry.id);
     hydratedFor = me;
     changed();
@@ -107,6 +122,101 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
     return run;
   }
 
+  const listeners = new Set<(resolution: ConflictResolution) => void>();
+  const resolving = new Map<string, Promise<ConflictResolution | null>>();
+
+  /**
+   * Turns the project's unsynced local edits into a new cloud project (the Conflict copy) and brings the
+   * original back in line with the cloud: the cloud's version when it is newer, nothing when its row is
+   * gone. Neither side loses an edit: the copy is written to the cache (dirty, so it uploads even after a
+   * crash) before the original is touched. Resolves to null when there was nothing to resolve.
+   */
+  function resolveConflict(
+    id: string,
+    reason: ConflictResolution['reason'],
+    cloudRow: CloudProjectRow | null
+  ): Promise<ConflictResolution | null> {
+    const running = resolving.get(id);
+    if (running) return running;
+    const run = doResolve(id, reason, cloudRow);
+    resolving.set(id, run);
+    void run.then(
+      () => resolving.delete(id),
+      () => resolving.delete(id)
+    );
+    return run;
+  }
+
+  async function doResolve(
+    id: string,
+    reason: ConflictResolution['reason'],
+    cloudRow: CloudProjectRow | null
+  ): Promise<ConflictResolution | null> {
+    const me = currentUserId();
+    const first = await cache.get(id);
+    if (!me || !first || !first.dirty || first.ownerId !== me) return null;
+
+    const copyId = newCopyId();
+    markCloudProject(copyId); // its images go to cloud storage
+    // Images first (they may live in cloud storage, outside any database transaction).
+    const assetIds = new Set<string>();
+    for (const node of Object.values(first.record.nodes)) collectAssetIdsFromNode(node, assetIds);
+    const remap = await copyAssets(assetIds, id, copyId, database, () => randomId('asset'));
+
+    // One database transaction: another tab resolving the same project at the same time finds nothing left
+    // to resolve, so there is exactly one copy. The newest local edit goes into it, even one that arrived
+    // while the images were copied.
+    const stamp = now();
+    const done = await database.transaction('rw', cache, async () => {
+      const latest = await cache.get(id);
+      if (!latest || !latest.dirty || latest.ownerId !== me) return null;
+      const name = messages().cloudSync.conflictCopyName(latest.record.name, formatLocalTime(stamp));
+      const nodes = structuredClone(latest.record.nodes);
+      for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
+      const copy: ProjectRecord = {
+        ...latest.record,
+        id: copyId,
+        name,
+        pages: Object.fromEntries(Object.entries(latest.record.pages).map(([pageId, page]) => [pageId, { ...page, projectId: copyId }])),
+        nodes,
+        location: { kind: 'cloud' },
+        createdAt: stamp,
+        updatedAt: stamp,
+      };
+      // The copy is written (dirty, so it uploads even after a crash) before the original is touched.
+      await cache.put({ id: copyId, ownerId: me, record: copy, baseVersion: null, dirty: true, seq: 1 });
+      if (reason === 'newer-cloud' && cloudRow) {
+        const cloudRecord = recordOfCloudRow(cloudRow);
+        // An unreadable cloud copy cannot be shown: keep the local edits on the original as well.
+        await cache.put({ id, ownerId: me, record: cloudRecord ?? latest.record, baseVersion: cloudRow.version, dirty: !cloudRecord, seq: latest.seq + 1 });
+        return { name, originalClean: Boolean(cloudRecord) };
+      }
+      await cache.delete(id);
+      return { name, originalClean: true };
+    });
+    if (!done) {
+      for (const copiedId of remap.values()) await deleteAsset(copiedId, copyId, database).catch(() => undefined);
+      return null;
+    }
+    const copyName = done.name;
+    dirty.add(copyId);
+    if (done.originalClean) dirty.delete(id);
+    failures.delete(id);
+    clearRetry(id);
+    changed();
+
+    const resolution: ConflictResolution = { reason, originalId: id, copyId, copyName };
+    for (const listener of [...listeners]) {
+      try {
+        listener(resolution);
+      } catch (error) {
+        console.warn('[CloudSync] A conflict listener failed:', error);
+      }
+    }
+    void upload(copyId); // a first upload (insert); on failure it stays unsynced and retries
+    return resolution;
+  }
+
   async function uploadOnce(id: string): Promise<void> {
     const me = currentUserId();
     if (!me || !network.isOnline()) return;
@@ -120,25 +230,29 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
           dirty.delete(id);
           return;
         }
-        const inCloud = await rows.get(id);
-        // Not overwriting what another device or an AI wrote. TODO(#325): conflict copy instead.
-        if (inCloud && (entry.baseVersion === null || inCloud.version > entry.baseVersion)) {
-          blocked.add(id);
-          clearRetry(id);
-          return;
-        }
-        if (inCloud) orphaned.delete(id);
-        else if (entry.baseVersion !== null) {
-          // Synced before, but the row is gone or not ours any more: never recreate it.
-          // TODO(#325): conflict copy. The edits stay in the cache, unlisted.
-          orphaned.add(id);
-          clearRetry(id);
-          return;
-        }
-        blocked.delete(id);
         const row = cloudRowOfRecord(entry.record);
-        // Only a project that was never uploaded inserts a row, and an insert cannot overwrite.
-        const version = inCloud ? await rows.upsert(row) : await rows.insert(row);
+        let version: number | null;
+        if (entry.baseVersion === null) {
+          // A project never uploaded inserts its row, and an insert cannot overwrite anything.
+          try {
+            version = await rows.insert(row);
+          } catch (error) {
+            const existing = await rows.get(id);
+            if (!existing) throw error; // not a clash with our own row: a network or permission problem, retry later
+            await resolveConflict(id, 'newer-cloud', existing); // never synced here, yet the cloud has it
+            return;
+          }
+        } else {
+          // Atomic in the database: only succeeds while the cloud still has the version we synced.
+          version = await rows.updateIfVersion(row, entry.baseVersion);
+          if (version === null) {
+            const current = await rows.get(id);
+            if (!current) await resolveConflict(id, 'orphaned', null); // the row is gone or not ours any more
+            else if (current.version > entry.baseVersion) await resolveConflict(id, 'newer-cloud', current);
+            else throw new Error('The cloud refused the update although its version is unchanged.');
+            return;
+          }
+        }
         const latest = (await cache.get(id)) ?? entry;
         const upToDate = latest.seq === entry.seq;
         await cache.put({ ...latest, baseVersion: version, dirty: !upToDate });
@@ -181,8 +295,40 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       if (!network.isOnline()) return 'offline';
       return dirty.has(id) ? 'unsynced' : 'synced';
     },
-    isBlockedByNewerCloud: (id) => blocked.has(id),
-    isOrphanedLocalEdits: (id) => orphaned.has(id),
+    onConflictResolved(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    async refreshFromCloud(projectId) {
+      const me = currentUserId();
+      if (!me || !network.isOnline()) return null;
+      await hydrate(me);
+      const entry = await cache.get(projectId);
+      if (!entry || entry.ownerId !== me) return null;
+      let row: CloudProjectRow | null;
+      try {
+        row = await rows.get(projectId);
+      } catch {
+        return null;
+      }
+      if (!row) {
+        if (entry.baseVersion === null) return null; // created here, not uploaded yet
+        if (entry.dirty) await resolveConflict(projectId, 'orphaned', null);
+        else await cache.delete(projectId);
+        changed();
+        return null;
+      }
+      if (entry.dirty) {
+        // Local edits: uploading finds out whether the cloud is newer, and resolves it if so.
+        await upload(projectId);
+        const after = await cache.get(projectId);
+        return after && !after.dirty && after.seq !== entry.seq ? recordOfCloudRow({ data: after.record }) : null;
+      }
+      if (entry.baseVersion !== null && row.version <= entry.baseVersion) return null;
+      const record = recordOfCloudRow(row);
+      if (record) await cache.put({ ...entry, record, baseVersion: row.version, dirty: false, seq: entry.seq + 1 });
+      return record;
+    },
     hasUnsynced: () => dirty.size > 0,
     changes,
     async resume() {
@@ -232,14 +378,14 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       }
       if (!row && mine && mine.baseVersion !== null) {
         // Online and the row is gone or not visible to this account: unavailable, whatever the cache holds.
-        if (mine.dirty) orphaned.add(projectId); // TODO(#325): conflict copy; the edits are kept, not deleted
+        // Unsynced edits are kept as a Conflict copy under a new id; a clean cache entry is just dropped.
+        if (mine.dirty) await resolveConflict(projectId, 'orphaned', null);
         else await cache.delete(projectId);
         changed();
         return null;
       }
-      if (row) orphaned.delete(projectId);
       if (mine?.dirty) {
-        void upload(projectId); // the local edits win until they are uploaded (or #325 resolves a conflict)
+        void upload(projectId); // the local edits show until they are uploaded (a newer cloud makes a Conflict copy)
         return recordOfCloudRow({ data: mine.record });
       }
       if (!row) {
@@ -253,7 +399,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
     async list() {
       const me = owner();
       await hydrate(me);
-      const local = (await cachedFor(me)).filter((entry) => !orphaned.has(entry.id));
+      const local = await cachedFor(me);
       const pending = local.filter((entry) => entry.dirty).map(cachedSummary);
       if (!network.isOnline()) return local.map(cachedSummary);
       let listed: ProjectSummary[];
@@ -264,14 +410,18 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
         return local.map(cachedSummary);
       }
       const listedIds = new Set(listed.map((s) => s.id));
-      const kept = pending.filter((p) => {
+      const kept: ProjectSummary[] = [];
+      for (const p of pending) {
         const baseVersion = local.find((entry) => entry.id === p.id)?.baseVersion ?? null;
-        if (listedIds.has(p.id)) return true;
-        if (baseVersion === null) return true; // created here, not uploaded yet
-        orphaned.add(p.id); // synced before but gone from the cloud: held, not listed (TODO(#325))
-        return false;
-      });
-      for (const id of listedIds) orphaned.delete(id);
+        if (listedIds.has(p.id) || baseVersion === null) {
+          kept.push(p); // still in the cloud, or created here and not uploaded yet
+          continue;
+        }
+        // Synced before but gone from the cloud: its edits become a Conflict copy.
+        const resolution = await resolveConflict(p.id, 'orphaned', null);
+        const copy = resolution && (await cache.get(resolution.copyId));
+        if (copy) kept.push(cachedSummary(copy));
+      }
       const keptIds = new Set(kept.map((p) => p.id));
       return [...listed.filter((s) => !keptIds.has(s.id)), ...kept];
     },
@@ -280,8 +430,6 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       await rows.remove(projectId);
       await cache.delete(projectId);
       dirty.delete(projectId);
-      blocked.delete(projectId);
-      orphaned.delete(projectId);
       clearRetry(projectId);
       changed();
       void me;

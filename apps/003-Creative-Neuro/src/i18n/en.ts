@@ -143,7 +143,16 @@ export const en = {
       syncing: 'Uploading your latest edits to the cloud',
       offline: 'You are offline. Edits are kept on this device and upload when you are back online.',
       unsynced: 'Your edits are kept on this device and have not reached the cloud yet. They upload automatically when possible.',
-      newerCloud: 'The cloud copy was changed elsewhere, so your edits were not uploaded. They are kept on this device.',
+    },
+    /** Name of the new cloud project that keeps this device's edits when the cloud has a newer version (#325). */
+    conflictCopyName: (name: string, time: string) => `${name} (Conflict copy ${time})`,
+    conflict: {
+      newerCloud: (copyName: string) =>
+        `This project was changed elsewhere. Your edits were saved as a new project, "${copyName}", and this project now shows the latest cloud version.`,
+      orphaned: (copyName: string) =>
+        `This project is no longer in the cloud. Your edits were saved as a new project, "${copyName}".`,
+      openCopy: 'Open conflict copy',
+      dismiss: 'Dismiss',
     },
   },
   files: {
