@@ -20,6 +20,7 @@ import { getProjectFiles } from './workspace/projectFiles.ts';
 import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
 import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
+import { LinkNotices } from './components/workspace/LinkNotices.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
 import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
@@ -194,6 +195,7 @@ export default function App() {
       <ProjectFileShortcuts />
       <AiChatShortcut />
       <SaveNotices />
+      <LinkNotices />
       <LeaveDraftDialog />
       <GenerateImageDialog />
       {/* #288 pending new image */}
