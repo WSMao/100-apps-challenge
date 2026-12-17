@@ -24,6 +24,8 @@ export type UndoHistoryEntry = ReturnType<CanvasToolStore['temporal']['getState'
 export interface UserEntry {
   role: 'user';
   text: string;
+  /** Context the app adds for the model only (#280, e.g. the MindMap topic to expand); never shown. */
+  context?: string;
 }
 
 /** One model reply. `providerContent` is the provider's own copy, replayed as is when the provider needs it. */

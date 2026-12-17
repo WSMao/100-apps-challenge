@@ -33,6 +33,7 @@ import {
 // schema bump). The single declaration lives with the store types.
 export type { ProjectRecord } from '../types/projectRecord.ts';
 import type { ProjectRecord } from '../types/projectRecord.ts';
+import { sameNodesIgnoringTemporary, withoutTemporaryNodes } from '../utils/temporaryNodes.ts';
 
 export interface SettingRecord {
   key: string;
@@ -226,6 +227,8 @@ export function createIndexedDbProjectRepository(
       return raw ? validateAndSanitizeProjectRecord(raw) : null;
     },
     async save(record) {
+      // A temporary preview node (#310) never reaches storage, so no other tab, copy or file sees it.
+      record = { ...record, nodes: withoutTemporaryNodes(record.nodes) };
       // Project and summary together, or a failed second write would leave the list stale (#168).
       await database.transaction('rw', [database.projects, database.summaries], async () => {
         await database.projects.put(record);
@@ -330,7 +333,7 @@ export function sameDocument(a: DocumentRefs, b: DocumentRefs): boolean {
     a.project === b.project &&
     a.boards === b.boards &&
     a.pages === b.pages &&
-    a.nodes === b.nodes &&
+    sameNodesIgnoringTemporary(a.nodes, b.nodes) &&
     a.edges === b.edges &&
     a.activePageId === b.activePageId &&
     a.projectLocation === b.projectLocation

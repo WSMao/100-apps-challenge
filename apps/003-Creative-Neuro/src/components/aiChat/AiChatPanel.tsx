@@ -14,6 +14,7 @@ import { useAppChatSession } from './appChatSession.ts';
 import { AiChatMessageList } from './AiChatMessageList.tsx';
 import { AiChatComposer } from './AiChatComposer.tsx';
 import { AiChatSetupNotice } from './AiChatSetupNotice.tsx';
+import { sendAiChatDraft } from './aiChatDraft.ts';
 
 export const AiChatPanel: React.FC = () => {
   const open = useObservable(aiChatPanelOpen);
@@ -75,7 +76,7 @@ const OpenPanel: React.FC = () => {
       <AiChatMessageList state={state} isDark={isDark} />
       <AiChatComposer
         disabled={state.running}
-        onSend={(text) => void session.send(text)}
+        onSend={() => sendAiChatDraft(session)}
         onStop={() => session.stop()}
         isDark={isDark}
       />

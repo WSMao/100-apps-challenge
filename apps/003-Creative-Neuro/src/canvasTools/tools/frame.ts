@@ -9,6 +9,7 @@ import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { requirePageObject, requireUnlockedPageObject } from '../pageObjects.ts';
 import { assertFrameAcceptsObject } from '../lock.ts';
 import { refArgument } from '../refs.ts';
+import { placeFromPayload, positionProperties } from '../placement.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
 
 /**
@@ -52,8 +53,7 @@ export const createFrameTool: CanvasTool<CreateFrameArgs> = {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Title shown on the Frame.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates. Default: 100.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward). Default: 100.' },
+        ...positionProperties,
         width: { type: 'number', description: 'Width in px. Default: 400.' },
         height: { type: 'number', description: 'Height in px. Default: 300.' },
         style: styleSchema,
@@ -61,9 +61,9 @@ export const createFrameTool: CanvasTool<CreateFrameArgs> = {
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
-    return { id: state.addNode(framePayload({ x: args.x ?? 100, y: args.y ?? 100 }, args, state.themeMode === 'dark')) };
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    return { id: placeFromPayload(ctx, args, framePayload({ x: 0, y: 0 }, args, state.themeMode === 'dark')) };
   },
 };
 

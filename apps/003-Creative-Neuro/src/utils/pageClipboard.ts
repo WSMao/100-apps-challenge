@@ -46,6 +46,9 @@ export function collectAssetIdsFromNode(node: NeuroNode, targetSet: Set<string>)
   if (typeof aid === 'string' && aid) {
     targetSet.add(aid);
   }
+  // The undecided new image of an Image (#288) is project data too.
+  const pendingId = node?.data?.pendingImage?.assetId;
+  if (typeof pendingId === 'string' && pendingId) targetSet.add(pendingId);
   for (const inner of innerNodesOf(node)) {
     collectAssetIdsFromNode(inner, targetSet);
   }
@@ -55,6 +58,10 @@ export function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, strin
   const aid = node?.data?.assetId;
   if (typeof aid === 'string' && assetIdMap.has(aid)) {
     node.data.assetId = assetIdMap.get(aid);
+  }
+  const pendingId = node?.data?.pendingImage?.assetId;
+  if (typeof pendingId === 'string' && assetIdMap.has(pendingId)) {
+    node.data.pendingImage = { ...node.data.pendingImage!, assetId: assetIdMap.get(pendingId)! };
   }
   for (const inner of innerNodesOf(node)) {
     remapNodeAssetIds(inner, assetIdMap);

@@ -36,6 +36,9 @@ import {
   Minus,
   Plus,
   GripVertical,
+  Sparkles,
+  RefreshCw,
+  Wand2,
 } from 'lucide-react';
 import {
   DistributeHorizontalIcon,
@@ -110,6 +113,11 @@ import {
   runClipboardAction,
 } from '../workspace/nodeClipboardController.ts';
 import { NodeFloatingActionBar } from '../canvas/NodeFloatingActionBar.tsx';
+// #291 AI images in MindMap Images
+import { canEditImage, canRegenerateImage, type ImageScope } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 import {
   ResizeHandles,
   computeResizedBounds,
@@ -126,6 +134,8 @@ import {
   renderInnerShapeBackdrop,
 } from './MindMapInnerItems.tsx';
 import { colorName, messages, mindMapSwatchName, useMessages } from '../../i18n/index.ts';
+import { topicExpansionAvailability } from '../../ai/chat/topicExpansion.ts';
+import { requestTopicExpansion } from '../aiChat/aiChatDraft.ts';
 
 export interface MindMapSurfaceStyle {
   isTransparent: boolean;
@@ -2690,7 +2700,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
     }
     if (action.type === 'open-node') {
       selectInnerNode(action.nodeId);
-      const pos = computeClampedMenuPos(action.clientX, action.clientY, 212, 260);
+      const pos = computeClampedMenuPos(action.clientX, action.clientY, 212, 296);
       setViewportContextMenu(null);
       setNodeContextMenu({
         nodeId: action.nodeId,
@@ -3587,6 +3597,7 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                   isDark={isDark}
                   isReading={doc.mode === 'reading'}
                   projectId={projectId}
+                  imageScope={{ kind: 'mindmap', path: mindmapPath }}
                   onUpdateImageData={(patch, dims) =>
                     updateMindMapInnerNode(
                       mindmapPath,
@@ -3837,6 +3848,8 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
         const currentNodeLayout: MindMapLayoutDirection =
           ctxNode.data.mindMapLayout || doc.defaultLayout || 'left-to-right';
         const hasChildren = getMindMapDescendantCount(doc, ctxNode.id) > 0;
+        // #280: only MindMaps on the Page are reachable by the AI; disabled while locked
+        const aiExpand = topicExpansionAvailability(useProjectStore.getState(), mindmapPath, ctxNode.id);
         const LAYOUT_OPTIONS: { dir: MindMapLayoutDirection; label: string }[] = [
           { dir: 'left-to-right', label: m.mmCanvas.ltr },
           { dir: 'right-to-left', label: m.mmCanvas.rtl },
@@ -3861,6 +3874,25 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                 : 'bg-white border-slate-200 text-slate-800'
             }`}
           >
+            {aiExpand !== 'unsupported' && (
+              <>
+                <button
+                  type="button"
+                  data-testid="mindmap-ctx-ai-expand"
+                  disabled={aiExpand === 'locked'}
+                  title={aiExpand === 'locked' ? m.aiChat.expandTopicLocked : m.aiChat.expandTopicTitle}
+                  onClick={() => {
+                    requestTopicExpansion({ mindmapId: mindmapPath[0], nodeId: ctxNode.id });
+                    setNodeContextMenu(null);
+                  }}
+                  className="w-full px-3 py-1.5 text-left flex items-center gap-1.5 text-indigo-400 font-medium enabled:hover:bg-indigo-500/15 enabled:cursor-pointer disabled:opacity-40"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{m.aiChat.expandTopic}</span>
+                </button>
+                <div className="my-1 border-t border-slate-500/20" />
+              </>
+            )}
             <button
               type="button"
               data-testid="mindmap-ctx-add-child"
@@ -4012,6 +4044,56 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
             <div className="my-1 border-t border-slate-500/20" />
             {ctxNode.type === 'image' && (
               <>
+                {/* #291: AI image entries for an Image inside this MindMap (a locked one cannot change) */}
+                {(() => {
+                  const imageScope: ImageScope = { kind: 'mindmap', path: [...mindmapPath] };
+                  const locked = Boolean(ctxNode.locked || ctxNode.data.locked);
+                  const item = 'w-full px-3 py-1.5 text-left hover:bg-indigo-500/15 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40';
+                  return (
+                    <>
+                      <button
+                        type="button"
+                        disabled={locked}
+                        data-testid="mindmap-ctx-generate-image"
+                        onClick={() => {
+                          openGenerateImageDialog({ image: { scope: imageScope, nodeId: ctxNode.id } });
+                          setNodeContextMenu(null);
+                        }}
+                        className={item}
+                      >
+                        {m.aiImageInner.generate}
+                      </button>
+                      {canRegenerateImage(ctxNode) && (
+                        <button
+                          type="button"
+                          disabled={locked}
+                          data-testid="mindmap-ctx-regenerate-image"
+                          onClick={() => {
+                            void requestRegenerateImage(imageScope, ctxNode.id);
+                            setNodeContextMenu(null);
+                          }}
+                          className={item}
+                        >
+                          {m.aiImagePending.regenerate}
+                        </button>
+                      )}
+                      {canEditImage(ctxNode) && (
+                        <button
+                          type="button"
+                          disabled={locked}
+                          data-testid="mindmap-ctx-edit-image"
+                          onClick={() => {
+                            openEditImageDialog({ scope: imageScope, nodeId: ctxNode.id });
+                            setNodeContextMenu(null);
+                          }}
+                          className={item}
+                        >
+                          {m.aiImageEdit.edit}
+                        </button>
+                      )}
+                    </>
+                  );
+                })()}
                 <button
                   type="button"
                   data-testid="mindmap-ctx-replace-image-file"
@@ -4817,6 +4899,44 @@ export const MindMapViewportCanvas: React.FC<MindMapViewportCanvasProps> = ({
                     >
                       {m.mmCanvas.dash}
                     </button>
+                  </>
+                );
+              })()}
+              {/* #291: regenerate / edit with AI for an Image inside this MindMap */}
+              {selectedSingleNode.type === 'image' && (() => {
+                const imageScope: ImageScope = { kind: 'mindmap', path: [...mindmapPath] };
+                const locked = Boolean(selectedSingleNode.locked || selectedSingleNode.data.locked);
+                const btn = `px-1.5 py-0.5 rounded text-[10px] font-semibold flex items-center gap-1 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40 ${
+                  isDark ? 'hover:bg-slate-800 text-slate-200' : 'hover:bg-slate-100 text-slate-700'
+                }`;
+                return (
+                  <>
+                    {canRegenerateImage(selectedSingleNode) && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        title={locked ? m.aiImagePending.lockedTitle : m.aiImagePending.regenerateTitle}
+                        data-testid="mindmap-inner-image-regenerate"
+                        onClick={() => void requestRegenerateImage(imageScope, selectedSingleNode.id)}
+                        className={btn}
+                      >
+                        <RefreshCw className="w-3.5 h-3.5" />
+                        <span>{m.aiImagePending.regenerate}</span>
+                      </button>
+                    )}
+                    {canEditImage(selectedSingleNode) && (
+                      <button
+                        type="button"
+                        disabled={locked}
+                        title={locked ? m.aiImagePending.lockedTitle : m.aiImageEdit.editTitle}
+                        data-testid="mindmap-inner-image-edit"
+                        onClick={() => openEditImageDialog({ scope: imageScope, nodeId: selectedSingleNode.id })}
+                        className={btn}
+                      >
+                        <Wand2 className="w-3.5 h-3.5" />
+                        <span>{m.aiImageEdit.edit}</span>
+                      </button>
+                    )}
                   </>
                 );
               })()}

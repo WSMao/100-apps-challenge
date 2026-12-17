@@ -36,6 +36,7 @@ export {
 } from '../../engine/interaction/focusDoublePress.ts';
 import { handleFocusMindMapKeyDown } from '../../engine/interaction/focusDoublePress.ts';
 import { useMessages } from '../../i18n/index.ts';
+import { isTemporaryNodeId } from '../../utils/temporaryNodes.ts';
 
 export interface ResolveSyncedMermaidDraftParams {
   doc: MindMapDocument;
@@ -101,7 +102,10 @@ export function resolveMindMapFocusZIndex(
   return nodes[focusPath[0]]?.type === 'diagram' ? 1000060 : 1000000;
 }
 
-export const MindMapFocusModal: React.FC = () => {
+export const MindMapFocusModal: React.FC<{
+  /** Fills its parent instead of the whole screen, never leaves Focus (the editable conversion preview, #310). */
+  embedded?: boolean;
+}> = ({ embedded = false }) => {
   const m = useMessages();
   const focusedMindMapId = useProjectStore((s) => s.focusedMindMapId);
   const focusedMindMapPath = useProjectStore((s) => s.focusedMindMapPath);
@@ -277,6 +281,8 @@ export const MindMapFocusModal: React.FC = () => {
 
   useEffect(() => {
     if (!focusedMindMapId) return;
+    // The page-level instance stays out of the preview's temporary MindMap; the embedded one handles it (#310).
+    if (!embedded && isTemporaryNodeId(focusedMindMapId)) return;
 
     const onKeyDown = (e: KeyboardEvent) => {
       // Yield to FocusDiagramModal when editing a nested Mermaid diagram on top
@@ -333,7 +339,7 @@ export const MindMapFocusModal: React.FC = () => {
           } else {
             window.dispatchEvent(new CustomEvent('creative-neuro:mindmap-dismiss-transient'));
           }
-        } else if (res.shouldClose) {
+        } else if (res.shouldClose && !embedded) {
           setFocusedMindMapId(null);
         }
       } else {
@@ -349,6 +355,7 @@ export const MindMapFocusModal: React.FC = () => {
   }, [
     focusedMindMapId,
     focusedNestedDiagramTarget,
+    embedded,
     escArmed,
     mermaidImportPrompt,
     setActiveMindMapSelection,
@@ -399,7 +406,8 @@ export const MindMapFocusModal: React.FC = () => {
     docMainRootRef,
   ]);
 
-  if (!focusedMindMapId || !resolved) {
+  // The editable conversion preview shows its own embedded copy of a temporary MindMap (#310).
+  if (!focusedMindMapId || !resolved || (!embedded && isTemporaryNodeId(focusedMindMapId))) {
     return null;
   }
 
@@ -464,8 +472,8 @@ export const MindMapFocusModal: React.FC = () => {
       data-testid="mindmap-focus-modal"
       // A MindMap hosted in a Diagram opens above the Diagram Focus overlay (z-[1000050]);
       // a Page MindMap keeps its original layer.
-      style={{ zIndex: resolveMindMapFocusZIndex(nodes, effectivePath) }}
-      className={`fixed inset-0 flex flex-col ${
+      style={embedded ? undefined : { zIndex: resolveMindMapFocusZIndex(nodes, effectivePath) }}
+      className={`${embedded ? 'relative h-full w-full' : 'fixed inset-0'} flex flex-col ${
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
     >
@@ -729,6 +737,7 @@ export const MindMapFocusModal: React.FC = () => {
             <span>{m.mindmap.fit}</span>
           </button>
 
+          {!embedded && (
           <button
             type="button"
             onClick={() => setFocusedMindMapId(null)}
@@ -738,6 +747,7 @@ export const MindMapFocusModal: React.FC = () => {
             <X className="w-3.5 h-3.5" />
             <span>{m.mindmap.exitFocus}</span>
           </button>
+          )}
         </div>
       </header>
 

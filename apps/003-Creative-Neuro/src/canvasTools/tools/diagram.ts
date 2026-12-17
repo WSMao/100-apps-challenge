@@ -12,6 +12,7 @@ import { buildToolCreationPayload } from '../../engine/interaction/interactionCr
 import type { NeuroEdgeData, NeuroNode, NeuroNodeData } from '../../types/index.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeFromPayload, positionProperties } from '../placement.ts';
 import {
   diagramIdArgument,
   editDiagram,
@@ -29,9 +30,6 @@ import { withLogicalGroupMates } from '../logicalGroups.ts';
 import { lookProperties, lookToEdgeData, type ConnectorLookArgs } from './connector.ts';
 import { SHAPE_TYPES, type ToolShapeType } from './createShape.ts';
 import { styleSchema, styleToNodeData, type StyleArgs } from './style.ts';
-
-/** Where a new object goes when the model gives no position (same as `create_shape`). */
-const DEFAULT_POSITION = { x: 100, y: 100 };
 
 interface CreateDiagramArgs {
   title?: string;
@@ -53,23 +51,16 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       type: 'object',
       properties: {
         title: { type: 'string', description: 'Title shown on the Diagram.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
+        ...positionProperties,
         width: { type: 'number', description: 'Width in px. Default: 520.' },
         height: { type: 'number', description: 'Height in px. Default: 340.' },
         ref: refArgument,
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
-    const payload = buildToolCreationPayload(
-      'diagram',
-      { x: args.x ?? DEFAULT_POSITION.x, y: args.y ?? DEFAULT_POSITION.y },
-      { isDark: state.themeMode === 'dark' }
-    )!;
-    if (args.width !== undefined) payload.width = args.width;
-    if (args.height !== undefined) payload.height = args.height;
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    const payload = buildToolCreationPayload('diagram', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
     const data: Partial<NeuroNodeData> = { ...payload.data };
     // Mermaid sync on, so the Mermaid text follows what the AI draws (and later manual edits).
     if (data.diagram) data.diagram = { ...data.diagram, mermaidSyncEnabled: true };
@@ -77,8 +68,7 @@ export const createDiagramTool: CanvasTool<CreateDiagramArgs> = {
       data.title = args.title;
       data.label = args.title;
     }
-    const id = state.addNode({ ...payload, data });
-    return { id };
+    return { id: placeFromPayload(ctx, args, { ...payload, data }) };
   },
 };
 

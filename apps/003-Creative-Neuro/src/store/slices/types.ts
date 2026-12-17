@@ -89,6 +89,7 @@ export interface FocusedNestedDiagramTarget {
 
 export type { ProjectRecord } from '../../types/projectRecord.ts';
 import type { ProjectDetails, ProjectRecord } from '../../types/projectRecord.ts';
+import type { PageObjectsLayout } from './pageLayout.ts';
 
 export interface ProjectState {
   // --- Persistent Graph State (Tracked by Zundo) ---
@@ -409,6 +410,13 @@ export interface ProjectActions {
   setNodeLocked: (nodeId: string, locked: boolean) => void;
   batchSetNodeLocked: (nodeIds: string[], locked: boolean) => void;
   autoLayoutPage: (direction?: string) => void;
+  /**
+   * Where the Page Auto Layout of only these objects of the active Page would put them (unconnected
+   * ones gathered; nothing else on the Page counts), without changing anything (#281). Null if none.
+   */
+  previewPageObjectsLayout: (ids: readonly string[]) => PageObjectsLayout | null;
+  /** Applies a `previewPageObjectsLayout` result to the active Page; one Undo step. */
+  applyPageObjectsLayout: (layout: PageObjectsLayout) => void;
   setDefaultEdgeRoutingType: (type: EdgeRoutingType) => void;
   handleConnectorNodeClick: (nodeId: string) => string | null;
   resetConnector: () => void;

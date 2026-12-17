@@ -14,6 +14,7 @@ import { defaultLabels } from '../../engine/defaultLabels.ts';
 import type { ToolObjectSchema } from '../schema.ts';
 import { CanvasToolError, type CanvasTool, type CanvasToolStore } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeFromPayload, positionProperties } from '../placement.ts';
 import {
   parentTopicId,
   requireMindMap,
@@ -31,9 +32,6 @@ interface CreateMindMapArgs {
   ref?: string;
 }
 
-/** Where a MindMap goes when the model gives no position (same as create_shape). */
-const DEFAULT_POSITION = { x: 100, y: 100 };
-
 export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
   definition: {
     name: 'create_mindmap',
@@ -43,21 +41,16 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
     parameters: {
       type: 'object',
       properties: {
-        x: { type: 'number', description: 'Left edge in Page coordinates.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward).' },
+        ...positionProperties,
         text: { type: 'string', description: 'Text of the central topic.' },
         title: { type: 'string', description: 'Title of the MindMap object itself.' },
         ref: refArgument,
       },
     },
   },
-  run: ({ store }, args) => {
-    const state = store.getState();
-    const payload = buildToolCreationPayload(
-      'mindmap',
-      { x: args.x ?? DEFAULT_POSITION.x, y: args.y ?? DEFAULT_POSITION.y },
-      { isDark: state.themeMode === 'dark' }
-    )!;
+  run: (ctx, args) => {
+    const state = ctx.store.getState();
+    const payload = buildToolCreationPayload('mindmap', { x: 0, y: 0 }, { isDark: state.themeMode === 'dark' })!;
     const data: Partial<NeuroNodeData> = { ...payload.data };
     // The central topic's text is baked into the new document (and its Mermaid code) the way the
     // engine names it, rather than renamed afterwards.
@@ -69,8 +62,7 @@ export const createMindMapTool: CanvasTool<CreateMindMapArgs> = {
       data.label = args.title;
     }
     const rootId = data.mindmap!.mainRootId!;
-    const id = state.addNode({ ...payload, data });
-    return { id, rootId };
+    return { id: placeFromPayload(ctx, args, { ...payload, data }), rootId };
   },
 };
 

@@ -4,19 +4,22 @@
  * send button becomes Stop (#268).
  * The microphone button (#272) records while held and sends the transcribed text; meanwhile typed
  * sending is disabled, so the transcript is never refused.
+ * The text lives in the shared draft (#280), so "AI expand" can prefill it and focus the input.
  * Path: src/components/aiChat/AiChatComposer.tsx
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
 import { SendHorizontal, Square } from 'lucide-react';
 import { useMessages } from '../../i18n/index.ts';
 import { useObservable } from '../../utils/observableValue.ts';
 import { AiChatVoiceButton, AiChatVoiceStatus } from './AiChatVoiceInput.tsx';
 import { getAppVoiceInput } from './appVoiceInput.ts';
+import { aiChatDraft } from './aiChatDraft.ts';
 
 export interface AiChatComposerProps {
   /** True while a response runs: typing is allowed, sending is not. */
   disabled: boolean;
-  onSend: (text: string) => void;
+  /** Sends the draft (`aiChatDraft`); the composer only says when. */
+  onSend: () => void;
   /** Stops the running response; shown instead of Send while `disabled`. */
   onStop?: () => void;
   isDark: boolean;
@@ -24,21 +27,25 @@ export interface AiChatComposerProps {
 
 export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend, onStop, isDark }) => {
   const m = useMessages();
-  const [text, setText] = useState('');
+  const { text, focusRequest } = useObservable(aiChatDraft.state);
   const input = useRef<HTMLTextAreaElement>(null);
   // While the microphone records or transcribes, a typed send would start a response and the
   // transcript would then be refused: typed sending waits until the voice input is idle.
   const voiceBusy = useObservable(getAppVoiceInput().state).phase !== 'idle';
   const canSend = !disabled && !voiceBusy && text.trim().length > 0;
 
+  // Focus on open, and whenever a prefill asks for it (#280), with the caret after the text.
   useEffect(() => {
-    input.current?.focus();
-  }, []);
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+    el.scrollTop = el.scrollHeight;
+  }, [focusRequest]);
 
   const send = () => {
     if (!canSend) return;
-    onSend(text);
-    setText('');
+    onSend();
   };
 
   return (
@@ -52,7 +59,7 @@ export const AiChatComposer: React.FC<AiChatComposerProps> = ({ disabled, onSend
         <textarea
           ref={input}
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => aiChatDraft.setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
             event.preventDefault();

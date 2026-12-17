@@ -6,6 +6,7 @@ import { defaultLabels } from '../../engine/defaultLabels.ts';
 import { fitWithinMaxDimension } from '../../utils/imageImport.ts';
 import { CanvasToolError, type CanvasTool } from '../types.ts';
 import { refArgument } from '../refs.ts';
+import { placeFromPayload, positionProperties } from '../placement.ts';
 
 interface CreateImageArgs {
   assetId: string;
@@ -26,8 +27,7 @@ export const createImageTool: CanvasTool<CreateImageArgs> = {
       type: 'object',
       properties: {
         assetId: { type: 'string', description: 'Id of an image Asset of the current project.' },
-        x: { type: 'number', description: 'Left edge in Page coordinates. Default: 100.' },
-        y: { type: 'number', description: 'Top edge in Page coordinates (y grows downward). Default: 100.' },
+        ...positionProperties,
         width: { type: 'number', description: 'Width in px.' },
         height: { type: 'number', description: 'Height in px.' },
         ref: refArgument,
@@ -35,17 +35,16 @@ export const createImageTool: CanvasTool<CreateImageArgs> = {
       required: ['assetId'],
     },
   },
-  run: ({ store, assets }, args) => {
-    const asset = assets.get(args.assetId);
+  run: (ctx, args) => {
+    const asset = ctx.assets.get(args.assetId);
     if (!asset) throw new CanvasToolError(`no image Asset with id "${args.assetId}" in the current project`);
     const naturalWidth = asset.width ?? 240;
     const naturalHeight = asset.height ?? 180;
     const fitted = fitWithinMaxDimension(naturalWidth, naturalHeight);
-    const id = store.getState().addNode({
+    const id = placeFromPayload(ctx, args, {
       type: 'image',
-      position: { x: args.x ?? 100, y: args.y ?? 100 },
-      width: args.width ?? fitted.width,
-      height: args.height ?? fitted.height,
+      width: fitted.width,
+      height: fitted.height,
       locked: false,
       data: {
         label: asset.fileName || defaultLabels().image,
@@ -55,6 +54,7 @@ export const createImageTool: CanvasTool<CreateImageArgs> = {
         naturalHeight,
         objectFit: 'contain',
         locked: false,
+        ...(asset.generation ? { aiImage: { ...asset.generation } } : {}),
       },
     });
     return { id };

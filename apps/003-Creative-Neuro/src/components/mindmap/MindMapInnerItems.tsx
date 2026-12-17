@@ -4,6 +4,9 @@
  * and arbitrary-depth nested MindMaps.
  */
 
+import { PendingImageOverlay } from '../aiImage/PendingImageOverlay.tsx';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
+import type { ImageScope } from '../../aiImages/index.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
@@ -14,6 +17,7 @@ import {
   Trash2,
   ArrowRight,
   Spline,
+  Sparkles,
 } from 'lucide-react';
 import type {
   EdgeRoutingType,
@@ -155,16 +159,17 @@ export function renderInnerShapeBackdrop(
   return null;
 }
 
-export const MindMapInnerImageContent: React.FC<{
+const MindMapInnerImageBody: React.FC<{
   node: NeuroNode;
   isDark: boolean;
+  imageScope?: ImageScope;
   isReading?: boolean;
   projectId?: string;
   onUpdateImageData?: (
     patch: Partial<NeuroNodeData>,
     dims?: { width: number; height: number }
   ) => void;
-}> = ({ node, isDark, isReading = false, projectId = 'default', onUpdateImageData }) => {
+}> = ({ node, isDark, isReading = false, projectId = 'default', onUpdateImageData, imageScope }) => {
   const m = useMessages();
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(
     node.data.src || null
@@ -267,6 +272,23 @@ export const MindMapInnerImageContent: React.FC<{
                 URL
               </button>
             </div>
+            {/* #291: put an AI-generated picture into this Image */}
+            {imageScope && (
+              <button
+                type="button"
+                data-testid={`inner-image-generate-${node.id}`}
+                title={m.aiImageInner.generateTitle}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openGenerateImageDialog({ image: { scope: imageScope, nodeId: node.id } });
+                }}
+                className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-600 text-white hover:bg-indigo-500 flex items-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                {m.aiImageInner.generate}
+              </button>
+            )}
             {showUrlPrompt && (
               <form
                 data-mindmap-transient="true"
@@ -332,6 +354,29 @@ export const MindMapInnerImageContent: React.FC<{
       style={{ objectFit: node.data.objectFit || 'contain' }}
       className="w-full h-full rounded-lg pointer-events-none select-none"
     />
+  );
+};
+
+/**
+ * The picture of an Image inside a Diagram or MindMap. With `imageScope` it also shows what an AI job
+ * does to it (progress, error, the pending new image offset over the original, Compare; #291) and offers
+ * "generate with AI" while it is empty.
+ */
+export const MindMapInnerImageContent: React.FC<React.ComponentProps<typeof MindMapInnerImageBody>> = (props) => {
+  const { node, imageScope, isDark } = props;
+  if (!imageScope) return <MindMapInnerImageBody {...props} />;
+  return (
+    <div className="relative w-full h-full overflow-visible">
+      <MindMapInnerImageBody {...props} />
+      <PendingImageOverlay
+        scope={imageScope}
+        nodeId={node.id}
+        pendingImage={node.data.pendingImage}
+        width={node.width ?? 240}
+        height={node.height ?? 180}
+        isDark={isDark}
+      />
+    </div>
   );
 };
 

@@ -7,7 +7,9 @@
  * user can refine step by step. Opening another project, or `newConversation`, clears it.
  * The panel reads `state` and calls `send` / `stop` / `newConversation`; `dispose` ends a session.
  */
-import type { CanvasToolStore, ImageAssetLookup } from '../../canvasTools/index.ts';
+import type { ImageService } from '../image/types.ts';
+import type { ImageRecognizer } from '../recognition/types.ts';
+import type { CanvasToolStore, ImageAssetLookup, VisibleArea } from '../../canvasTools/index.ts';
 import { observableValue, type ObservableValue } from '../../utils/observableValue.ts';
 import { runChatResponse } from './runChatResponse.ts';
 import {
@@ -56,8 +58,11 @@ export interface ChatSessionState {
 
 export interface ChatSession {
   state: ObservableValue<ChatSessionState>;
-  /** Sends a message and resolves when its response is over. Ignored while a response runs or when blank. */
-  send(text: string): Promise<void>;
+  /**
+   * Sends a message and resolves when its response is over. Ignored while a response runs or when blank.
+   * `context` (#280) goes to the model with the message but is not shown in the conversation.
+   */
+  send(text: string, options?: { context?: string }): Promise<void>;
   /** Stops the running response (no-op when idle). */
   stop(): void;
   /** Forgets the conversation (messages and what the model has seen) and stops a running response. */
@@ -75,9 +80,17 @@ export interface ChatSessionOptions {
   /** Asked at each send, so a model injected later (tests) is used. */
   getModel: () => ChatModel;
   loadAssets?: (projectId: string) => Promise<ImageAssetLookup>;
+  /** What the user sees of the current Page, so new objects land there (#278; see `runChatResponse`). */
+  getVisibleArea?: () => VisibleArea | undefined;
+  /** Brings objects placed beside a full visible area into view. */
+  revealObjects?: (ids: string[]) => void;
+  /** The image service for the chat's `generate_image` tool (#287). */
+  getImageService?: () => ImageService;
+  /** The image recognizer for the chat's `convert_image_to_graphic` tool (#311). */
+  getRecognizer?: () => ImageRecognizer;
 }
 
-export function createChatSession({ store, getModel, loadAssets }: ChatSessionOptions): ChatSession {
+export function createChatSession({ store, getModel, loadAssets, getVisibleArea, revealObjects, getImageService, getRecognizer }: ChatSessionOptions): ChatSession {
   const state = observableValue<ChatSessionState>({ messages: [], running: false, status: null });
   let controller: AbortController | null = null;
   let nextId = 1;
@@ -97,7 +110,7 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
 
   const session: ChatSession = {
     state,
-    async send(raw) {
+    async send(raw, options) {
       const text = raw.trim();
       if (!text || state.get().running) return;
       const answerId = `m${nextId + 1}`;
@@ -119,9 +132,14 @@ export function createChatSession({ store, getModel, loadAssets }: ChatSessionOp
         store,
         model: getModel(),
         userText: text,
+        userContext: options?.context,
         history,
         signal: ownController.signal,
         loadAssets,
+        getVisibleArea,
+        revealObjects,
+        getImageService,
+        getRecognizer,
         onEvent: (event) => {
           if (conversation !== ownConversation) return;
           if (event.type === 'status') update((s) => ({ ...s, status: event.status }));

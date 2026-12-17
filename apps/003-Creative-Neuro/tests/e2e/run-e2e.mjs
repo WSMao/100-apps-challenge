@@ -86,6 +86,27 @@ import { runStep78AiChatConversation } from './steps/aiChatConversationSteps.mjs
 import { runStep79AiUndoResponse } from './steps/aiChatUndoResponseSteps.mjs';
 import { runStep80AiChatVoice } from './steps/aiChatVoiceSteps.mjs';
 import { runStep81AiChatSetupCheck } from './steps/aiChatSetupCheckSteps.mjs';
+import { runStep82AiCreateDrawing } from './steps/aiCreateDrawingSteps.mjs';
+import { runStep83AiBrainstorm } from './steps/aiBrainstormSteps.mjs';
+import { runStep84AiExpandTopic } from './steps/aiExpandTopicSteps.mjs';
+import { runStep85AiModifyDrawing } from './steps/aiModifyDrawingSteps.mjs';
+import { runStep86AiViewportPlacement } from './steps/aiViewportPlacementSteps.mjs';
+import { runStep87AiBlockPlacement } from './steps/aiBlockPlacementSteps.mjs';
+import { runStep88AiRevealBlock } from './steps/aiRevealBlockSteps.mjs';
+import { runStep89AiGenerateImage } from './steps/aiGenerateImageSteps.mjs';
+import { runStep90AiTransparentImage } from './steps/aiTransparentImageSteps.mjs';
+import { runStep93AiRegeneratePendingImage } from './steps/aiRegeneratePendingImageSteps.mjs';
+import { runStep94AiEditImage } from './steps/aiEditImageSteps.mjs';
+import { runStep96AiInnerImages } from './steps/aiInnerImageSteps.mjs';
+import { runStep97AiImageToDiagram } from './steps/aiImageToDiagramSteps.mjs';
+import { runStep99AiImageToMindMap } from './steps/aiImageToMindMapSteps.mjs';
+import { runStep100AiConversionFailures } from './steps/aiConversionFailuresSteps.mjs'; // #308
+import { runStep103AiChatConvertImage } from './steps/aiChatConvertImageSteps.mjs';
+import { runStep101AiImageFormats } from './steps/aiImageFormatsSteps.mjs';
+import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.mjs';
+import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
+import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
+import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -2544,6 +2565,27 @@ async function runE2EScenario() {
     await runStep79AiUndoResponse(pageSend, screenshotsDir);
     await runStep80AiChatVoice(pageSend, screenshotsDir);
     await runStep81AiChatSetupCheck(pageSend, screenshotsDir);
+    await runStep82AiCreateDrawing(pageSend, screenshotsDir);
+    await runStep83AiBrainstorm(pageSend, screenshotsDir);
+    await runStep84AiExpandTopic(pageSend, screenshotsDir);
+    await runStep85AiModifyDrawing(pageSend, screenshotsDir);
+    await runStep86AiViewportPlacement(pageSend, screenshotsDir);
+    await runStep87AiBlockPlacement(pageSend, screenshotsDir);
+    await runStep88AiRevealBlock(pageSend, screenshotsDir);
+    await runStep89AiGenerateImage(pageSend, screenshotsDir);
+    await runStep90AiTransparentImage(pageSend, screenshotsDir);
+    await runStep93AiRegeneratePendingImage(pageSend, screenshotsDir);
+    await runStep94AiEditImage(pageSend, screenshotsDir);
+    await runStep96AiInnerImages(pageSend, screenshotsDir);
+    await runStep91AiContextMenuGenerate(pageSend);
+    await runStep92AiChatGenerateImage(pageSend, screenshotsDir);
+    await runStep95AiChatEditImage(pageSend, screenshotsDir);
+    await runStep97AiImageToDiagram(pageSend, screenshotsDir);
+    await runStep99AiImageToMindMap(pageSend, screenshotsDir);
+    await runStep100AiConversionFailures(pageSend, screenshotsDir); // #308
+    await runStep101AiImageFormats(pageSend);
+    await runStep103AiChatConvertImage(pageSend, screenshotsDir);
+    await runStep102EditablePreview(pageSend, screenshotsDir);
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

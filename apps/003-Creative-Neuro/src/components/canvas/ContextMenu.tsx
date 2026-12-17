@@ -1,3 +1,5 @@
+import { ConvertImageMenuItems } from '../imageToGraphic/ConvertImageMenuItems.tsx'; // #305
+import { canConvertImage } from '../../imageToGraphic/index.ts'; // #305
 import React, { useRef, useState } from 'react';
 import {
   Square,
@@ -8,7 +10,9 @@ import {
   FileCode2,
   Upload,
   Link2,
+  ImagePlus,
 } from 'lucide-react';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import type { EdgeRoutingType, ShapeType, ToolMode } from '../../types/index.ts';
 import {
@@ -34,6 +38,10 @@ import {
   measureImageBlobDimensions,
 } from '../../utils/imageImport.ts';
 import { messages, useMessages } from '../../i18n/index.ts';
+import { RefreshCw, Wand2 } from 'lucide-react';
+import { canEditImage, canRegenerateImage, PAGE_SCOPE, type ImageScope } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 interface ContextMenuProps {
   x: number;
@@ -121,6 +129,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
     return s.nodes[targetNodeId];
   });
+  // #288/#291: where the right-clicked Image lives
+  const imageScope: ImageScope = diagramPath ? { kind: 'diagram', path: diagramPath } : PAGE_SCOPE;
   const selectionCount = diagramPath ? diagramSelectedIds.length : selectedNodeIds.length;
   const barScope = () => buildDiagramNodeBarScope(diagramPath!, diagramDoc!, diagramSelectedIds, 1);
 
@@ -435,6 +445,69 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             {targetNode.type === 'image' && (
               <>
                 <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+                {/* #288: only an AI-generated Image on the Page can be generated again; a locked one cannot */}
+                {canRegenerateImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      void requestRegenerateImage(imageScope, targetNode.id);
+                      onClose();
+                    }}
+                    data-testid="context-regenerate-image"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImagePending.regenerate}</span>
+                  </button>
+                )}
+                {/* #291: put an AI-generated picture into an Image inside a Diagram */}
+                {diagramPath && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      openGenerateImageDialog({ image: { scope: imageScope, nodeId: targetNode.id } });
+                      onClose();
+                    }}
+                    data-testid="context-generate-image-into"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImageInner.generate}</span>
+                  </button>
+                )}
+                {/* #289: any Image on the Page (imported or generated) can be edited with AI */}
+                {canEditImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      openEditImageDialog({ scope: imageScope, nodeId: targetNode.id });
+                      onClose();
+                    }}
+                    data-testid="context-edit-image"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImageEdit.edit}</span>
+                  </button>
+                )}
+                {/* #305: turn the picture of a flowchart into a Diagram (Page Images only) */}
+                {!diagramPath && canConvertImage(targetNode) && (
+                  <ConvertImageMenuItems
+                    imageId={targetNode.id}
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    isDark={isDark}
+                    onClose={onClose}
+                  />
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -692,6 +765,22 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             >
               <span>{m.contextMenu.createMindMap}</span>
             </button>
+
+            {/* #286: generate an image with its top-left corner where the menu was opened. */}
+            {!diagramPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  openGenerateImageDialog({ position: { x: flowX, y: flowY } });
+                  onClose();
+                }}
+                data-testid="context-generate-image"
+                className={menuItemClass}
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{m.contextMenu.generateImage}</span>
+              </button>
+            )}
           </>
         )}
       </div>

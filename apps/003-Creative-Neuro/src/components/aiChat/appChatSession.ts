@@ -1,11 +1,12 @@
 /**
- * The app's one AI chat session (spec #249): the real store, the injected-or-Gemini model and the
- * project's image Assets. Created on first use; lives in memory for this tab only.
+ * The app's one AI chat session (spec #249): the real store, the injected-or-Gemini model, the
+ * project's image Assets and what the user sees of the Page (#278). Created on first use; lives in memory for this tab only.
  * Path: src/components/aiChat/appChatSession.ts
  */
-import { getChatModel } from '../../ai/aiServices.ts';
+import { getChatModel, getImageService, getRecognizer } from '../../ai/aiServices.ts';
 import { createChatSession, type ChatSession, type ChatSessionState } from '../../ai/chat/index.ts';
 import { loadProjectAssets } from '../../canvasTools/index.ts';
+import { getVisiblePageArea, revealPageObjects } from '../canvas/visiblePageArea.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { useObservable } from '../../utils/observableValue.ts';
 
@@ -16,6 +17,10 @@ export function getAppChatSession(): ChatSession {
     store: useProjectStore,
     getModel: getChatModel,
     loadAssets: (projectId) => loadProjectAssets(projectId),
+    getVisibleArea: getVisiblePageArea,
+    revealObjects: revealPageObjects,
+    getImageService,
+    getRecognizer,
   }));
 }
 

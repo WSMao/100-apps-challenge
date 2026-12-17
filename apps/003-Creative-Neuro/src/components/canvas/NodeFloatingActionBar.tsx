@@ -60,6 +60,10 @@ import {
 } from './nodes/nodeStyleUtils.ts';
 import { computeFabClearance, resolveFabPlacement } from './fabClearance.ts';
 import { colorName, messages, useMessages } from '../../i18n/index.ts';
+import { RefreshCw, Wand2 } from 'lucide-react';
+import { canEditImage, canRegenerateImage, PAGE_SCOPE, type ImageScope } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 /**
  * Container-agnostic bindings for the Floating Action Bar. The Page uses the global store;
@@ -88,6 +92,8 @@ export interface NodeBarScope {
   /** Group styles of this scope (the Page reads its own page when omitted). */
   groupStyles?: Record<string, NodeStyle>;
   setGroupStyle?: (groupId: string, style: Partial<NodeStyle> | null) => void;
+  /** Where this scope's Images live, for the AI image buttons (#291); the Page when omitted. */
+  imageScope?: ImageScope;
 }
 
 export interface NodeFloatingActionBarProps {
@@ -671,6 +677,8 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
   const hasLineNodes = targetNodes.some((n) => n.type === 'line');
   const isOnlyLineNodes = hasLineNodes && targetNodes.every((n) => n.type === 'line');
   const hasImageNodes = targetNodes.some((n) => n.type === 'image');
+  // #288/#291: the Page's Images, or those of the Diagram this bar is bound to
+  const aiImageScope: ImageScope | undefined = scope ? scope.imageScope : PAGE_SCOPE;
   const primaryCaptionConfig = resolveImageCaptionConfig(primaryNode?.data);
   const firstShape = shapeNodes[0]?.data?.shapeType || 'rounded';
   const isUniformShape = shapeNodes.every((n) => (n.data?.shapeType || 'rounded') === firstShape);
@@ -994,6 +1002,40 @@ export const NodeFloatingActionBar: React.FC<NodeFloatingActionBarProps> = ({
           </div>
         )}
       </div>
+
+      {/* #288: an AI-generated Image on the Page can be generated again; a locked one cannot */}
+      {aiImageScope && !isMulti && canRegenerateImage(primaryNode) && (
+        <button
+          type="button"
+          disabled={isAllLocked}
+          onClick={() => void requestRegenerateImage(aiImageScope!, targetIds[0])}
+          title={isAllLocked ? m.aiImagePending.lockedTitle : m.aiImagePending.regenerateTitle}
+          data-testid="action-image-regenerate"
+          className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+          }`}
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>{m.aiImagePending.regenerate}</span>
+        </button>
+      )}
+
+      {/* #289: any Image on the Page (imported or generated) can be edited with AI; a locked one cannot */}
+      {aiImageScope && !isMulti && canEditImage(primaryNode) && (
+        <button
+          type="button"
+          disabled={isAllLocked}
+          onClick={() => openEditImageDialog({ scope: aiImageScope!, nodeId: targetIds[0] })}
+          title={isAllLocked ? m.aiImagePending.lockedTitle : m.aiImageEdit.editTitle}
+          data-testid="action-image-edit"
+          className={`px-2 py-1 rounded-lg flex items-center gap-1 text-[11px] font-medium cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+            isDark ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-700'
+          }`}
+        >
+          <Wand2 className="w-3.5 h-3.5" />
+          <span>{m.aiImageEdit.edit}</span>
+        </button>
+      )}
 
       {hasImageNodes && (
         <div className="relative">
