@@ -12,9 +12,11 @@ import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 import { createFakeNetwork, createManualTimers } from './helpers/cloudSyncFakes.ts';
 
-const record = (id: string, name: string): ProjectRecord => {
+const record = (id: string, name: string, images: string[] = []): ProjectRecord => {
   const seed = createSeedProject();
-  return { ...seed.project, id, name, boards: seed.boards, pages: seed.pages, nodes: seed.nodes, edges: seed.edges, location: { kind: 'cloud' } };
+  const nodes = { ...seed.nodes } as Record<string, any>;
+  for (const assetId of images) nodes[`img-${assetId}`] = { id: `img-${assetId}`, type: 'image', position: { x: 0, y: 0 }, data: { assetId } };
+  return { ...seed.project, id, name, boards: seed.boards, pages: seed.pages, nodes, edges: seed.edges, location: { kind: 'cloud' } };
 };
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -25,6 +27,7 @@ describe('cloud sync races', () => {
   let hooks: { afterWrite?: () => Promise<void>; failInsertResponse?: boolean; beforeUpdate?: () => Promise<void> } = {};
   const alice = () => createFakeCloudRows({ storage, currentUserId: () => 'alice' });
   let timers = createManualTimers();
+  let network = createFakeNetwork(true);
   const openRepo = () => {
     const base = alice();
     const rows: CloudProjectRows = {
@@ -50,7 +53,7 @@ describe('cloud sync races', () => {
       remove: (id) => base.remove(id),
     };
     return createSyncedCloudRepository({
-      rows, database, network: createFakeNetwork(true), timers, currentUserId: () => 'alice', newId: () => 'copy-1',
+      rows, database, network, timers, currentUserId: () => 'alice', newId: () => 'copy-1',
     });
   };
 
@@ -60,6 +63,7 @@ describe('cloud sync races', () => {
     calls = [];
     hooks = {};
     timers = createManualTimers();
+    network = createFakeNetwork(true);
   });
 
   it('a save that lands just as an upload finishes is not overwritten by the upload result', async () => {
@@ -128,5 +132,39 @@ describe('cloud sync races', () => {
     await repo.sync.whenIdle();
     expect((await alice().list()).map((p) => p.id).sort()).toEqual(['c1', 'copy-1']);
     expect((await alice().get('c1'))?.name).toBe('Other device');
+  });
+
+  it('an image added while the conflict copy is being made is copied too, and the copy points to its own copy of it', async () => {
+    const repo = openRepo();
+    await repo.save(record('c1', 'Alpha', ['a1']));
+    await database.assets.put({ id: 'a1', projectId: 'c1', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AAAA', createdAt: 1 });
+    network.set(false);
+    await repo.save(record('c1', 'Offline edit', ['a1']));
+    const row = (await alice().get('c1'))!;
+    await alice().updateIfVersion({ ...row, name: 'Other device', data: { ...row.data, name: 'Other device' } }, row.version);
+
+    // While the first image is being copied, the user adds a second image (saved to the cache).
+    const assets = database.assets;
+    const originalGet = assets.get.bind(assets);
+    let injected = false;
+    (assets as unknown as { get: typeof assets.get }).get = (async (key: string) => {
+      if (!injected && key === 'a1') {
+        injected = true;
+        await assets.put({ id: 'a2', projectId: 'c1', mimeType: 'image/png', dataUrl: 'data:image/png;base64,BBBB', createdAt: 2 });
+        const entry = (await database.cloudCache.get('c1'))!;
+        await database.cloudCache.put({ ...entry, record: record('c1', 'Offline edit', ['a1', 'a2']), seq: entry.seq + 1 });
+      }
+      return originalGet(key);
+    }) as typeof assets.get;
+    network.set(true);
+    await repo.sync.whenIdle();
+
+    const copyRow = (await alice().get('copy-1'))!;
+    const nodes = copyRow.data.nodes as Record<string, any>;
+    const copied = (await database.assets.toArray()).filter((a) => a.projectId === 'copy-1').map((a) => a.id);
+    expect(copied).toHaveLength(2);
+    expect(copied).toContain(nodes['img-a1'].data.assetId);
+    expect(copied).toContain(nodes['img-a2'].data.assetId); // remapped, not still pointing into the original project
+    expect(nodes['img-a2'].data.assetId).not.toBe('a2');
   });
 });

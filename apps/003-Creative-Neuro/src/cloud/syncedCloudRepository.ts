@@ -206,42 +206,59 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
 
     const copyId = newCopyId();
     markCloudProject(copyId); // its images go to cloud storage
-    // Images first (they may live in cloud storage, outside any database transaction).
-    const assetIds = new Set<string>();
-    for (const node of Object.values(first.record.nodes)) collectAssetIdsFromNode(node, assetIds);
-    const remap = await copyAssets(assetIds, id, copyId, database, () => randomId('asset'));
-
-    // One database transaction: another tab resolving the same project at the same time finds nothing left
-    // to resolve, so there is exactly one copy. The newest local edit goes into it, even one that arrived
-    // while the images were copied.
+    const assetIdsOf = (record: ProjectRecord): Set<string> => {
+      const found = new Set<string>();
+      for (const node of Object.values(record.nodes)) collectAssetIdsFromNode(node, found);
+      return found;
+    };
+    // Images first (they may live in cloud storage, outside any database transaction). The edit that is written
+    // below can differ from `first` (the user kept editing): if it holds an image not copied yet, copy that too and
+    // look again, so every image of the written record is remapped.
+    const remap = new Map<string, string>();
+    const tried = new Set<string>();
     const stamp = now();
-    const done = await database.transaction('rw', cache, async () => {
-      const latest = await cache.get(id);
-      if (!latest || !latest.dirty || latest.ownerId !== me) return null;
-      const name = messages().cloudSync.conflictCopyName(latest.record.name, formatLocalTime(stamp));
-      const nodes = structuredClone(latest.record.nodes);
-      for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
-      const copy: ProjectRecord = {
-        ...latest.record,
-        id: copyId,
-        name,
-        pages: Object.fromEntries(Object.entries(latest.record.pages).map(([pageId, page]) => [pageId, { ...page, projectId: copyId }])),
-        nodes,
-        location: { kind: 'cloud' },
-        createdAt: stamp,
-        updatedAt: stamp,
-      };
-      // The copy is written (dirty, so it uploads even after a crash) before the original is touched.
-      await cache.put({ id: copyId, ownerId: me, record: copy, baseVersion: null, dirty: true, seq: 1 });
-      if (reason === 'newer-cloud' && cloudRow) {
-        const cloudRecord = recordOfCloudRow(cloudRow);
-        // An unreadable cloud copy cannot be shown: keep the local edits on the original as well.
-        await cache.put({ id, ownerId: me, record: cloudRecord ?? latest.record, baseVersion: cloudRow.version, dirty: !cloudRecord, seq: latest.seq + 1 });
-        return { name, originalClean: Boolean(cloudRecord) };
-      }
-      await cache.delete(id);
-      return { name, originalClean: true };
-    });
+    let done: { name: string; originalClean: boolean } | null = null;
+    for (let round = 0; ; round++) {
+      const snapshot = round === 0 ? first : await cache.get(id);
+      if (!snapshot || !snapshot.dirty || snapshot.ownerId !== me) break;
+      const missing = [...assetIdsOf(snapshot.record)].filter((assetId) => !tried.has(assetId));
+      for (const assetId of missing) tried.add(assetId);
+      if (missing.length > 0) for (const [from, to] of await copyAssets(missing, id, copyId, database, () => randomId('asset'))) remap.set(from, to);
+
+      // One database transaction: another tab resolving the same project at the same time finds nothing left
+      // to resolve, so there is exactly one copy. The newest local edit goes into it.
+      const outcome = await database.transaction('rw', cache, async () => {
+        const latest = await cache.get(id);
+        if (!latest || !latest.dirty || latest.ownerId !== me) return 'nothing' as const;
+        if ([...assetIdsOf(latest.record)].some((assetId) => !tried.has(assetId))) return 'more-images' as const;
+        const name = messages().cloudSync.conflictCopyName(latest.record.name, formatLocalTime(stamp));
+        const nodes = structuredClone(latest.record.nodes);
+        for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
+        const copy: ProjectRecord = {
+          ...latest.record,
+          id: copyId,
+          name,
+          pages: Object.fromEntries(Object.entries(latest.record.pages).map(([pageId, page]) => [pageId, { ...page, projectId: copyId }])),
+          nodes,
+          location: { kind: 'cloud' },
+          createdAt: stamp,
+          updatedAt: stamp,
+        };
+        // The copy is written (dirty, so it uploads even after a crash) before the original is touched.
+        await cache.put({ id: copyId, ownerId: me, record: copy, baseVersion: null, dirty: true, seq: 1 });
+        if (reason === 'newer-cloud' && cloudRow) {
+          const cloudRecord = recordOfCloudRow(cloudRow);
+          // An unreadable cloud copy cannot be shown: keep the local edits on the original as well.
+          await cache.put({ id, ownerId: me, record: cloudRecord ?? latest.record, baseVersion: cloudRow.version, dirty: !cloudRecord, seq: latest.seq + 1 });
+          return { name, originalClean: Boolean(cloudRecord) };
+        }
+        await cache.delete(id);
+        return { name, originalClean: true };
+      });
+      if (outcome === 'more-images') continue;
+      if (outcome !== 'nothing') done = outcome;
+      break;
+    }
     if (!done) {
       for (const copiedId of remap.values()) await deleteAsset(copiedId, copyId, database).catch(() => undefined);
       return null;
