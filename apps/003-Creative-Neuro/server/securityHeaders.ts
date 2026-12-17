@@ -5,7 +5,7 @@
  *
  * Content-Security-Policy, as far as the built app allows:
  * - scripts: only the app's own files (no inline, no eval).
- * - styles: own files plus inline styles (React `style=` attributes and CodeMirror inject them).
+ * - styles: own files plus inline styles (the Mermaid text editor, CodeMirror, injects <style> elements; checked: without 'unsafe-inline' it is blocked).
  * - images: own, `data:` and `blob:` (imported and exported pictures), and https (a picture can be pasted by URL).
  * - connect: the app itself (`/api/*`) and Supabase. `*.supabase.co` because `vercel.json` cannot read the
  *   project's URL from the environment; Preview and Production projects both live there.

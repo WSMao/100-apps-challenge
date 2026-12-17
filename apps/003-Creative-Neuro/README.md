@@ -120,6 +120,34 @@ pnpm -C apps/003-Creative-Neuro build
 
 請求與錯誤格式見 `src/ai/aiProxyContract.ts`；轉送邏輯在 `server/aiProxy.ts`（與平台無關，上線時由託管平台的 serverless function 包一層 `handleAiRequest`）。
 
+### 部署到 Vercel
+
+前端與 AI 代理一起部署：靜態檔來自 `pnpm build`（`dist/`），`/api/ai` 與 `/api/ai/status` 是 `api/ai/` 底下的 Vercel 伺服器函式，只是一層一般的網頁 `Request` → `Response` 處理函式（`server/aiFunction.ts` 包 `handleAiRequest`），不使用任何 Vercel 專屬套件。函式只用 `createSupabaseTokenVerifier` 驗證登入，**假登入的憑證在線上永遠不被接受**；沒設 Supabase 變數時一律回 401。
+
+部署步驟：
+
+1. Vercel 新增專案，匯入這個 repo，**Root Directory 設為 `apps/003-Creative-Neuro`**（Framework 會自動辨識為 Vite；`vercel.json` 已寫好建置指令與輸出資料夾）。
+2. 在 Project Settings → Environment Variables 設定下表的變數，**Preview 與 Production 各填各的值**（變數名稱相同，值不同）。改了變數要重新部署才會生效。
+3. Supabase（Authentication → URL Configuration）與 Google OAuth 的允許網址照「登入設定」第 3 點，只列固定網址、不用萬用字元。Preview 要用一個固定的 Preview 網址（例如固定的分支網址）。
+4. 部署後確認：能用 Google 登入、AI 對話有回應、DevTools Console 沒有 Content-Security-Policy 錯誤。
+
+| 變數 | Preview | Production | 說明 |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | 測試用 Key | 正式 Key | 只有伺服器函式讀取，不加 `VITE_` 前綴 |
+| `VITE_SUPABASE_URL` | 測試用 Supabase 專案 | 正式 Supabase 專案 | 建置時打包進前端，**同時**給伺服器函式驗證登入用，兩邊一定連到同一個專案 |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | 測試用專案的 `sb_publishable_...` | 正式專案的 `sb_publishable_...` | 公開金鑰；絕不放 `sb_secret_...` |
+
+Preview 只讀 Preview 的變數，所以不會連到正式 Supabase；請不要把 Production 的值勾選給 Preview 環境。
+
+**安全標頭**（所有頁面）定義在 `server/securityHeaders.ts` 一處，`vercel.json` 照抄同一份（單元測試確認兩者相同），`pnpm preview` 也送出同樣的標頭：
+
+- Content-Security-Policy：腳本只能來自自己（無 inline、無 eval）；連線只能到自己（`/api/*`）與 `https://*.supabase.co`（`vercel.json` 讀不到環境變數，所以用網域萬用字元，涵蓋測試與正式專案）；Web Worker 與錄音允許 `blob:`；圖片允許自己、`data:`、`blob:` 與 `https:`（可貼圖片網址）；樣式需要 `'unsafe-inline'`（Mermaid 文字編輯器 CodeMirror 會插入 `<style>`）；`object-src 'none'`、`base-uri 'self'`。
+- `frame-ancestors 'none'`：不能被其他網站嵌入。
+- `Strict-Transport-Security`（HSTS）、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`（只開麥克風給自己）。
+- Google 登入是整頁跳轉，不需要額外放行來源。若之後加了新的外部來源（字型、分析等），要同時改 `server/securityHeaders.ts` 與 `vercel.json`，並跑 E2E Step 120。
+
+**本機驗證 CSP**：`pnpm build --mode e2e && pnpm preview`，在 Chrome 開 `http://localhost:4173`，用各功能時 Console 不應有 CSP 錯誤。E2E Step 120 會自動做這件事（以 http 載入、帶同一份標頭、偵測 `securitypolicyviolation`）。
+
 ---
 
 ## 🔮 未來展望 (Roadmap)
