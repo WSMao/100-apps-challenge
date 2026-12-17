@@ -93,6 +93,21 @@ pnpm -C apps/003-Creative-Neuro test:e2e     # 原生 Headless Chrome CDP 測試
 pnpm -C apps/003-Creative-Neuro build
 ```
 
+### 登入設定 (Supabase + Google，ADR-0011)
+
+所有人都要用 Google 帳號登入才能使用 Neuro。登入只經過 `src/auth/`（`getAuth()`／`useAuth()`），其他程式不直接呼叫 Supabase 登入。
+
+1. 在 `.env.local` 填入 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY`（`sb_publishable_...`，見 `.env.example`）。本機開發與 Vercel Preview 用**測試用** Supabase 專案，Production 用**正式用**專案。**絕不可把 `sb_secret_...` 放進前端或加 `VITE_` 前綴。**
+2. Supabase 後台 Authentication 開啟 Google 登入。
+3. **允許網址只列這三種，不要加萬用字元**（Google OAuth 的 Authorized redirect URIs 與 JavaScript origins，以及 Supabase 的 Redirect URLs）：
+   - 正式環境的固定網址（Vercel Production）
+   - Vercel Preview 的固定網址（不用 `*.vercel.app` 這類萬用字元）
+   - 本機固定網址 `http://localhost:5173`
+4. `pnpm dev` 固定使用 5173 埠，埠被占用時直接失敗、不自動換埠：登入狀態依網址來源保存，換埠就要重新登入。
+5. 沒填上述兩個變數時：`pnpm dev` 與 E2E 版本用**假登入**（登入畫面的按鈕直接登入，不經網路、不需要帳號）；正式打包版本會顯示設定錯誤。
+
+登入狀態由 Supabase 用戶端存在瀏覽器並自動更新；重新整理、重開瀏覽器或重啟 `pnpm dev` 都不必重新登入。登出在「設定」視窗。伺服器函式需要使用者身分時，用 `await getAuth().getAccessToken()` 取得 Bearer token。
+
 ### AI 設定 (Gemini API Key)
 
 瀏覽器不直接連 Gemini，而是呼叫 App 自己的 AI 代理 `/api/ai`，由代理在伺服器端加上 Key 後轉送。

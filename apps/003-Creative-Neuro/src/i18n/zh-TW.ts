@@ -17,6 +17,12 @@ export const zhTW: Messages = {
     darkHint: '經典深灰畫布',
     aboutText: '整合心智圖、Mermaid 流程圖與無限白板的視覺化思考工具，全部放在同一個場景圖中。',
   },
+  auth: {
+    signInWithGoogle: '用 Google 登入',
+    signInFailed: '登入失敗',
+    account: '帳號',
+    signOut: '登出',
+  },
   header: {
     undo: '復原（Cmd/Ctrl+Z）',
     undoLabel: '復原',
