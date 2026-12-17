@@ -805,6 +805,7 @@ export const zhTW: Messages = {
     // #268: stop and error messages
     stop: '停止回應',
     errors: {
+      unauthorized: '登入已失效或尚未登入，請重新登入後再使用 AI。',
       invalidKey: 'Gemini 拒絕了這個 API Key。請檢查 .env.local 裡的 GEMINI_API_KEY，再重新啟動 dev server。',
       quotaExceeded: 'Gemini 的用量配額或速率上限已用完。請稍候再試。',
       badRequest: 'Gemini 無法處理這個請求。請換個說法再試一次。',

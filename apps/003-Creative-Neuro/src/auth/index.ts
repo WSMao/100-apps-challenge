@@ -8,7 +8,7 @@
 import { useSyncExternalStore } from 'react';
 import { createClient } from '@supabase/supabase-js';
 import type { AuthService, AuthState } from './types.ts';
-import { createBrowserAuthStorage, createFakeAuthService } from './fakeAuthService.ts';
+import { createBrowserAuthStorage, createFakeAuthService, createMemoryAuthStorage } from './fakeAuthService.ts';
 import { createSupabaseAuthService } from './supabaseAuthService.ts';
 
 export type { AuthService, AuthState, SignedInUser } from './types.ts';
@@ -33,7 +33,8 @@ function createAuth(): AuthService {
   }
   if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
     return createFakeAuthService({
-      storage: createBrowserAuthStorage(),
+      // Without a browser (unit tests of code that only asks for a token) there is nothing to remember: signed out.
+      storage: typeof window === 'undefined' ? createMemoryAuthStorage() : createBrowserAuthStorage(),
       // The real sign-in comes back from Google by a redirect; the fake reloads at the same link.
       navigate: (url) => window.location.assign(url),
     });

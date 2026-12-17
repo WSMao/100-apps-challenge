@@ -95,3 +95,45 @@ describe('front-end AI proxy status check', () => {
     expect((error as AiProxyError).code).toBe('proxy-unreachable');
   });
 });
+
+describe('#318 the sign-in token goes with every AI request', () => {
+  const unauthorized = () =>
+    Response.json({ error: { code: 'unauthorized', message: 'Sign in again' } }, { status: 401 });
+
+  it('requestAi sends the current access token as a Bearer header', async () => {
+    const fetchFake = vi.fn(async () => Response.json({ ok: true }));
+
+    await requestAi(chat, { fetch: fetchFake, getAccessToken: async () => 'user-token' });
+
+    const [, init] = fetchFake.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer user-token');
+  });
+
+  it('checkAiProxyStatus sends it too', async () => {
+    const fetchFake = vi.fn(async () => Response.json({ configured: true }));
+
+    await checkAiProxyStatus({ fetch: fetchFake, getAccessToken: async () => 'user-token' });
+
+    const [, init] = fetchFake.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).get('authorization')).toBe('Bearer user-token');
+  });
+
+  it('sends no Authorization header when signed out (the proxy then answers 401)', async () => {
+    const fetchFake = vi.fn(async () => Response.json({ ok: true }));
+
+    await requestAi(chat, { fetch: fetchFake, getAccessToken: async () => null });
+
+    const [, init] = fetchFake.mock.calls[0] as unknown as [string, RequestInit];
+    expect(new Headers(init.headers).has('authorization')).toBe(false);
+  });
+
+  it('a 401 becomes an AiProxyError with the unauthorized code, for requests and the status check', async () => {
+    const fetchFake = vi.fn(async () => unauthorized());
+
+    const a = await requestAi(chat, { fetch: fetchFake, getAccessToken: async () => 't' }).catch((e: unknown) => e);
+    const b = await checkAiProxyStatus({ fetch: fetchFake, getAccessToken: async () => 't' }).catch((e: unknown) => e);
+
+    expect((a as AiProxyError).code).toBe('unauthorized');
+    expect((b as AiProxyError).code).toBe('unauthorized');
+  });
+});

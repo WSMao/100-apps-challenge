@@ -10,6 +10,8 @@
  * - Failure: a non-2xx status and an `AiProxyErrorBody`. Read `error.code`, not the status,
  *   to decide what to show; `error.message` is an English hint for developers and logs.
  *
+ * Every request (the status check too) sends `Authorization: Bearer <access token>` of the signed-in user.
+ *
  * Status check: `GET AI_PROXY_STATUS_ENDPOINT` answers `AiProxyStatus` (whether a Key is set).
  * It never calls Gemini and never returns the Key.
  */
@@ -44,6 +46,8 @@ export interface AiProxyRequest {
  * - `bad-request`: the request was malformed (by the front end, or Gemini rejected its content).
  * - `upstream-error`: Gemini failed for another reason (5xx, unknown model, ...).
  * - `upstream-unreachable`: the proxy could not reach Gemini.
+ * - `unauthorized`: HTTP 401. The request carried no valid sign-in token (signed out, or the token expired);
+ *   the user must sign in again. Gemini was not called.
  * - `proxy-unreachable`: client side only. The browser could not reach `/api/ai`, or got an answer
  *   that is not from the proxy (for example a static build served without a proxy).
  */
@@ -54,6 +58,7 @@ export type AiProxyErrorCode =
   | 'bad-request'
   | 'upstream-error'
   | 'upstream-unreachable'
+  | 'unauthorized'
   | 'proxy-unreachable';
 
 export interface AiProxyErrorBody {

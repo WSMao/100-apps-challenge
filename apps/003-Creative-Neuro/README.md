@@ -105,6 +105,7 @@ pnpm -C apps/003-Creative-Neuro build
    - 本機固定網址 `http://localhost:5173`
 4. `pnpm dev` 固定使用 5173 埠，埠被占用時直接失敗、不自動換埠：登入狀態依網址來源保存，換埠就要重新登入。
 5. 沒填上述兩個變數時：`pnpm dev` 與 E2E 版本用**假登入**（登入畫面的按鈕直接登入，不經網路、不需要帳號）；正式打包版本會顯示設定錯誤。
+6. AI 代理 `/api/ai`（含 `/api/ai/status`）只接受已登入的請求：前端帶 `Authorization: Bearer <登入憑證>`，伺服器向 Supabase（`/auth/v1/user`，用 publishable key 與使用者憑證，不用 secret key）確認；未登入、無效或過期回 401。假登入的憑證 `fake-access-token` 只有本機 `pnpm dev` 在**沒設** Supabase 變數時才被接受；設了 Supabase 變數、`vite preview` 與線上部署一律不接受。
 
 登入狀態由 Supabase 用戶端存在瀏覽器並自動更新；重新整理、重開瀏覽器或重啟 `pnpm dev` 都不必重新登入。登出在「設定」視窗。伺服器函式需要使用者身分時，用 `await getAuth().getAccessToken()` 取得 Bearer token。
 

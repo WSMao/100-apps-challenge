@@ -10,6 +10,7 @@ import {
   type AiProxyErrorCode,
   type AiProxyRequest,
 } from './aiProxyContract';
+import { getAuth } from '../auth/index.ts';
 import { isAbortError } from './isAbortError.ts';
 
 /** A failure reported by (or about) the AI proxy. Show a message chosen by `code`. */
@@ -30,6 +31,14 @@ export interface RequestAiOptions {
   fetch?: typeof fetch;
   /** Aborting rejects with the platform's `AbortError`, not an `AiProxyError`. */
   signal?: AbortSignal;
+  /** Replaces the sign-in token lookup (tests). Defaults to the current user's token from the auth seam. */
+  getAccessToken?: () => Promise<string | null>;
+}
+
+/** The `Authorization` header of the signed-in user; empty when signed out (the proxy then answers 401). */
+async function authHeaders(options: RequestAiOptions): Promise<Record<string, string>> {
+  const token = await (options.getAccessToken ?? (() => getAuth().getAccessToken()))();
+  return token ? { authorization: `Bearer ${token}` } : {};
 }
 
 function isErrorBody(value: unknown): value is AiProxyErrorBody {
@@ -47,7 +56,7 @@ export async function requestAi(request: AiProxyRequest, options: RequestAiOptio
   try {
     response = await doFetch(AI_PROXY_ENDPOINT, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: { 'content-type': 'application/json', ...(await authHeaders(options)) },
       body: JSON.stringify(request),
       signal: options.signal,
     });
@@ -78,14 +87,21 @@ export async function requestAi(request: AiProxyRequest, options: RequestAiOptio
 export async function checkAiProxyStatus(options: RequestAiOptions = {}): Promise<AiProxyStatus> {
   const doFetch = options.fetch ?? fetch;
   let body: unknown;
+  let ok = false;
   try {
-    const response = await doFetch(AI_PROXY_STATUS_ENDPOINT, { method: 'GET', signal: options.signal });
-    body = response.ok ? await response.json() : undefined;
+    const response = await doFetch(AI_PROXY_STATUS_ENDPOINT, {
+      method: 'GET',
+      headers: await authHeaders(options),
+      signal: options.signal,
+    });
+    body = await response.json().catch(() => undefined);
+    ok = response.ok;
   } catch (error) {
     if (isAbortError(error)) throw error;
     body = undefined;
   }
-  const configured = (body as Partial<AiProxyStatus> | undefined)?.configured;
+  if (!ok && isErrorBody(body)) throw new AiProxyError(body.error.code, body.error.message, body.error.upstreamStatus);
+  const configured = ok ? (body as Partial<AiProxyStatus> | undefined)?.configured : undefined;
   if (typeof configured === 'boolean') return { configured };
   throw new AiProxyError('proxy-unreachable', `Could not reach the AI proxy status check at ${AI_PROXY_STATUS_ENDPOINT}.`);
 }

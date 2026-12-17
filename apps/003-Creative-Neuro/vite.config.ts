@@ -132,6 +132,7 @@ export default defineConfig({
       'tests/canvasToolsMindMapExtras.test.ts',
       'tests/canvasToolsDiagramFrame.test.ts',
       'tests/aiProxy.test.ts',
+      'tests/aiProxyAuth.test.ts',
       'tests/aiProxyDevServer.test.ts',
       'tests/aiProxyClient.test.ts',
       'tests/aiKeyBuildSafety.test.ts',
