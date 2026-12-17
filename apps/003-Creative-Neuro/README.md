@@ -152,6 +152,7 @@ pnpm -C apps/003-Creative-Neuro build
 | 變數 | Preview | Production | 說明 |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | 測試用 Key | 正式 Key | 只有伺服器函式讀取，不加 `VITE_` 前綴 |
+| `SUPABASE_SECRET_KEY` | 測試專案的 `sb_secret_...` | 正式專案的 `sb_secret_...` | 只給刪除帳號函式；伺服器端專用，絕不加 `VITE_`，勿勾選暴露給前端 |
 | `VITE_SUPABASE_URL` | 測試用 Supabase 專案 | 正式 Supabase 專案 | 建置時打包進前端，**同時**給伺服器函式驗證登入用，兩邊一定連到同一個專案 |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | 測試用專案的 `sb_publishable_...` | 正式專案的 `sb_publishable_...` | 公開金鑰；絕不放 `sb_secret_...` |
 
