@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { aiProxyPlugin } from './server/viteAiProxyPlugin';
+import { securityHeadersPlugin } from './server/viteSecurityHeadersPlugin';
 
 export default defineConfig({
   base: './',
@@ -11,6 +12,8 @@ export default defineConfig({
     tailwindcss(),
     // `/api/ai`: adds GEMINI_API_KEY (server-side only, from .env.local) and forwards to Gemini.
     aiProxyPlugin(),
+    // `vite preview` sends the same security headers as production (see server/securityHeaders.ts).
+    securityHeadersPlugin(),
     {
       name: 'client-error-logger',
       configureServer(server) {
@@ -136,6 +139,8 @@ export default defineConfig({
       'tests/aiProxyDevServer.test.ts',
       'tests/aiProxyClient.test.ts',
       'tests/aiKeyBuildSafety.test.ts',
+      'tests/vercelAiFunction.test.ts',
+      'tests/securityHeaders.test.ts',
       'tests/aiChat.test.ts',
       'tests/aiGeminiChatModel.test.ts',
       'tests/aiChatSession.test.ts',
