@@ -99,6 +99,9 @@ export async function runStep145UploadToCloud(pageSend, screenshotsDir) {
   const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(`${screenshotsDir}/step145-upload-notice.png`, Buffer.from(shot.result.data, 'base64'));
   await click('upload-notice-open');
+  // Leaving an edited draft asks first (#137); "Don't save" keeps it as a draft.
+  await waitFor(`Boolean(${el('leave-draft-dialog')})`, 'the leave-draft question');
+  await click('leave-draft-discard');
   await waitFor(`${STORE}.getState().project.id === '${cloud.id}' && ${STORE}.getState().projectLocation.kind === 'cloud'`, 'the cloud project to open');
   await waitFor(`${el('cloud-sync-status')}?.dataset.syncStatus === 'synced'`, 'Synced');
   const cloudImageNode = await evaluate(`(() => Object.values(${STORE}.getState().nodes).find((n) => n.type === 'image')?.id)()`);
