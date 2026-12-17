@@ -68,7 +68,7 @@ export async function runImageConversion(args: RunImageConversionArgs): Promise<
   if (!job) return { status: 'blocked', message: `"${imageId}" is already converting or converted` };
   try {
     const assetId = node.data.assetId as string;
-    const loaded = await (args.loadImage ?? ((id) => loadImagePayload(id, database)))(assetId);
+    const loaded = await (args.loadImage ?? ((id) => loadImagePayload(id, store.getState().project.id, database)))(assetId);
     if (!loaded) throw new Error(`The picture of "${imageId}" is not available`);
     const picture = await (args.prepareImage ?? ((p) => prepareRecognitionImage(p, { rasterize: args.rasterize })))(loaded);
     const recognition = await recognizer.recognize({ image: picture, target }, { signal: job.signal });

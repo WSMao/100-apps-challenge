@@ -4,7 +4,7 @@
  * route by the project's location, with the fake cloud files (the system boundary) behind them.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { CreativeNeuroDB, saveAsset, getAsset, deleteAsset, getAssetsForProject, deleteProjectWithAssets, registerCloudRepository, registerCloudAssets, repositoryFor, type AssetRecord } from '../src/db/index.ts';
+import { CreativeNeuroDB, saveAsset, getAsset, deleteAsset, getAssetsForProject, deleteProjectWithAssets, registerCloudRepository, registerCloudAssets, repositoryFor, copyAssets, type AssetRecord } from '../src/db/index.ts';
 import { createCloudAssetStore } from '../src/cloud/cloudAssets.ts';
 import { createFakeCloudFiles, createMemoryCloudStorage } from '../src/cloud/fakeCloudFiles.ts';
 import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
@@ -12,6 +12,7 @@ import { createFakeCloudRows } from '../src/cloud/fakeCloudRows.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
+import { duplicateProject } from '../src/workspace/duplicateProject.ts';
 import { exportProjectAsJsonWithAssets } from '../src/utils/exportUtils.ts';
 
 const png = (name = 'a.png') => new Blob([new Uint8Array([137, 80, 78, 71, 1, 2, 3])], { type: 'image/png' });
@@ -57,7 +58,7 @@ describe('#321 assets of a cloud project', () => {
     const read: string[] = [];
     const originalGet = ctx.database.assets.get.bind(ctx.database.assets);
     ctx.database.assets.get = ((key: string) => (read.push(key), originalGet(key))) as typeof ctx.database.assets.get;
-    const back = await getAsset('img-1', ctx.database);
+    const back = await getAsset('img-1', 'cloud-1', ctx.database);
     expect(back).toMatchObject({ id: 'img-1', projectId: 'cloud-1', mimeType: 'image/png', fileName: 'a.png', width: 40, height: 30 });
     expect(back?.blob?.size).toBe(7);
     expect(read).toEqual([]);
@@ -75,8 +76,8 @@ describe('#321 assets of a cloud project', () => {
     await saveAsset(asset('img-1', 'cloud-1'), ctx.database);
     await saveAsset(asset('img-2', 'cloud-1'), ctx.database);
     expect((await getAssetsForProject('cloud-1', ctx.database)).map((a) => a.id).sort()).toEqual(['img-1', 'img-2']);
-    await deleteAsset('img-1', ctx.database);
-    expect(await getAsset('img-1', ctx.database)).toBeUndefined();
+    await deleteAsset('img-1', 'cloud-1', ctx.database);
+    expect(await getAsset('img-1', 'cloud-1', ctx.database)).toBeUndefined();
     expect((await getAssetsForProject('cloud-1', ctx.database)).map((a) => a.id)).toEqual(['img-2']);
   });
 
@@ -110,7 +111,60 @@ describe('#321 assets of a local project are unchanged', () => {
     await saveAsset(asset('img-1', 'draft-1'), ctx.database);
     expect((await ctx.database.assets.toArray()).map((a) => a.id)).toEqual(['img-1']);
     expect(await ctx.files.list('user-a/')).toEqual([]);
-    expect((await getAsset('img-1', ctx.database))?.id).toBe('img-1');
+    expect((await getAsset('img-1', 'draft-1', ctx.database))?.id).toBe('img-1');
+  });
+});
+
+describe('#321 assets are read and deleted by project, not by the open project', () => {
+  let ctx: ReturnType<typeof setup>;
+  beforeEach(() => { ctx = setup(); });
+  afterEach(() => { registerCloudRepository(null); registerCloudAssets(null); });
+
+  it('a cloud project\'s image can be read and deleted while a local project is open', async () => {
+    await openCloudProject(ctx.database, 'cloud-1');
+    await saveAsset(asset('img-c', 'cloud-1'), ctx.database);
+    useProjectStore.getState().setProject(recordOf('draft-1', { kind: 'draft' }));
+    expect((await getAsset('img-c', 'cloud-1', ctx.database))?.projectId).toBe('cloud-1');
+    await deleteAsset('img-c', 'cloud-1', ctx.database);
+    expect(await getAsset('img-c', 'cloud-1', ctx.database)).toBeUndefined();
+  });
+
+  it('a local project\'s image can be read while a cloud project is open', async () => {
+    await saveAsset(asset('img-l', 'draft-1'), ctx.database);
+    await openCloudProject(ctx.database, 'cloud-1');
+    expect((await getAsset('img-l', 'draft-1', ctx.database))?.projectId).toBe('draft-1');
+  });
+
+  it('copies images between any two locations under new ids and returns the id mapping', async () => {
+    await repositoryFor(ctx.database).save(recordOf('cloud-1', { kind: 'cloud' }));
+    await repositoryFor(ctx.database).save(recordOf('cloud-2', { kind: 'cloud' }));
+    await saveAsset(asset('img-l', 'draft-1'), ctx.database);
+    await saveAsset(asset('img-c', 'cloud-1'), ctx.database);
+    const up = await copyAssets(['img-l', 'missing'], 'draft-1', 'cloud-1', ctx.database);
+    expect([...up.keys()]).toEqual(['img-l']);
+    expect((await getAsset(up.get('img-l')!, 'cloud-1', ctx.database))?.projectId).toBe('cloud-1');
+    const across = await copyAssets(['img-c'], 'cloud-1', 'cloud-2', ctx.database);
+    expect((await getAsset(across.get('img-c')!, 'cloud-2', ctx.database))?.projectId).toBe('cloud-2');
+    const down = await copyAssets(['img-c'], 'cloud-1', 'draft-2', ctx.database);
+    expect((await ctx.database.assets.get(down.get('img-c')!))?.projectId).toBe('draft-2');
+    expect(down.get('img-c')).not.toBe('img-c');
+    expect(await getAsset('img-c', 'cloud-1', ctx.database)).toBeDefined();
+  });
+
+  it('duplicating a cloud project that is not open copies its images into a local draft', async () => {
+    const record = recordOf('cloud-1', { kind: 'cloud' });
+    const imageNode = Object.values(record.nodes)[0];
+    imageNode.data = { ...imageNode.data, assetId: 'img-c' };
+    await repositoryFor(ctx.database).save(record);
+    await saveAsset(asset('img-c', 'cloud-1'), ctx.database);
+    useProjectStore.getState().setProject(recordOf('draft-1', { kind: 'draft' }));
+    const copyId = await duplicateProject(ctx.database, 'cloud-1');
+    expect(copyId).not.toBeNull();
+    const copy = await repositoryFor(ctx.database).load(copyId!);
+    const newAssetId = Object.values(copy!.nodes).find((n) => n.data?.assetId)!.data.assetId as string;
+    expect(newAssetId).not.toBe('img-c');
+    expect((await ctx.database.assets.get(newAssetId))?.projectId).toBe(copyId);
+    expect(await getAsset('img-c', 'cloud-1', ctx.database)).toBeDefined();
   });
 });
 

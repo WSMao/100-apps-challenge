@@ -35,7 +35,7 @@ import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboa
 import { scopesUnderPointer } from '../../utils/clipboardSurfaces.ts';
 import { buildExternalImageClip, buildExternalTextClip } from '../../utils/externalPaste.ts';
 import { importImageFile, type ImportedImageFile } from '../../utils/imageImport.ts';
-import { getAsset } from '../../db/index.ts';
+import { getAsset, openProjectId } from '../../db/index.ts';
 import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
 import {
@@ -287,7 +287,7 @@ async function asPng(image: Blob): Promise<Blob | null> {
 async function copiedImageSource(clip: NodeClipboardPayload): Promise<Blob | null> {
   if (clip.nodes.length !== 1 || clip.nodes[0].type !== 'image') return null;
   const assetId = singleImageAssetId(clip);
-  const asset = assetId ? await getAsset(assetId) : undefined;
+  const asset = assetId ? await getAsset(assetId, openProjectId()) : undefined;
   if (asset?.blob) return asset.blob;
   const dataUrl = asset?.dataUrl ?? clip.nodes[0].data?.src;
   return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? (await fetch(dataUrl)).blob() : null;
@@ -413,7 +413,7 @@ async function contentFromClipboard(target: ClipTarget): Promise<PasteContent | 
  */
 async function restoreMissingImage(clip: NodeClipboardPayload, image: Blob | undefined): Promise<NodeClipboardPayload> {
   const assetId = singleImageAssetId(clip);
-  if (!assetId || !image || (await getAsset(assetId))) return clip;
+  if (!assetId || !image || (await getAsset(assetId, openProjectId()))) return clip;
   const imported = await importPastedImage(image);
   return imported ? withImageAsset(clip, imported.assetId) : clip;
 }

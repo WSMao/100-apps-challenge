@@ -99,7 +99,8 @@ export async function runStep125CloudImages(pageSend, screenshotsDir) {
   await evalExpr(pageSend, `window.confirm = () => true`);
   await evalExpr(pageSend, `${el('cloud-item-' + projectId)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
   await waitFor(`Boolean(${el('cloud-item-' + projectId + '-menu-delete')})`, 'the row menu');
-  assert(!(await evalExpr(pageSend, `Boolean(${el('cloud-item-' + projectId + '-menu-duplicate')})`)), 'A cloud row still has no Duplicate');
+  assert(await evalExpr(pageSend, `Boolean(${el('cloud-item-' + projectId + '-menu-duplicate')})`), 'A cloud row has Duplicate (#321)');
+  assert(!(await evalExpr(pageSend, `Boolean(${el('cloud-item-' + projectId + '-menu-save-as')})`)), 'A cloud row has no Save as');
   await click('cloud-item-' + projectId + '-menu-delete');
   await waitFor(`!${el('cloud-item-' + projectId)}`, 'the cloud project to leave the list');
   await waitFor(`!${files}.some((p) => p.includes('/${projectId}/'))`, 'the image files to be deleted');

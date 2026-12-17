@@ -820,12 +820,6 @@ function isCloudProject(projectId: string): boolean {
   return state.project.id === projectId && state.projectLocation.kind === 'cloud';
 }
 
-/** The open project, when it is a cloud project: reads and deletes by asset id alone refer to it. */
-function openCloudProjectId(): string | null {
-  const state = useProjectStore.getState();
-  return cloudAssets && state.projectLocation.kind === 'cloud' ? state.project.id : null;
-}
-
 export async function saveAsset(
   asset: AssetRecord,
   database: CreativeNeuroDB = db
@@ -838,22 +832,51 @@ export async function saveAsset(
   return asset.id;
 }
 
+/** The id of the project open in this tab: what image readers use when they mean "the project I am looking at". */
+export function openProjectId(): string {
+  return useProjectStore.getState().project.id;
+}
+
+/** Reads one image of `projectId` (any project, open or not): cloud projects from cloud storage, the rest from IndexedDB. */
 export async function getAsset(
   assetId: string,
+  projectId: string,
   database: CreativeNeuroDB = db
 ): Promise<AssetRecord | undefined> {
-  const cloudProjectId = openCloudProjectId();
-  if (cloudProjectId) return (await cloudAssets!.get(cloudProjectId, assetId)) ?? undefined;
+  if (isCloudProject(projectId)) return (await cloudAssets!.get(projectId, assetId)) ?? undefined;
   return database.assets.get(assetId);
 }
 
+/** Deletes one image of `projectId`, routed by that project's location like `getAsset`. */
 export async function deleteAsset(
   assetId: string,
+  projectId: string,
   database: CreativeNeuroDB = db
 ): Promise<void> {
-  const cloudProjectId = openCloudProjectId();
-  if (cloudProjectId) return cloudAssets!.remove(cloudProjectId, assetId);
+  if (isCloudProject(projectId)) return cloudAssets!.remove(projectId, assetId);
   await database.assets.delete(assetId);
+}
+
+/**
+ * Copies images from project `fromProjectId` into `toProjectId` under new ids, across any two locations
+ * (local or cloud). Returns old id -> new id; an id that cannot be read is left out of the map.
+ */
+export async function copyAssets(
+  assetIds: Iterable<string>,
+  fromProjectId: string,
+  toProjectId: string,
+  database: CreativeNeuroDB = db,
+  newAssetId: () => string = () => `asset-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+): Promise<Map<string, string>> {
+  const mapping = new Map<string, string>();
+  for (const assetId of assetIds) {
+    const asset = await getAsset(assetId, fromProjectId, database);
+    if (!asset) continue;
+    const copiedId = newAssetId();
+    await saveAsset({ ...asset, id: copiedId, projectId: toProjectId, createdAt: Date.now() }, database);
+    mapping.set(assetId, copiedId);
+  }
+  return mapping;
 }
 
 /** Deletes a project together with the image assets that belong to it. */
@@ -868,7 +891,7 @@ export async function deleteProjectWithAssets(
     return;
   }
   for (const asset of await getAssetsForProject(projectId, database)) {
-    await deleteAsset(asset.id, database);
+    await deleteAsset(asset.id, projectId, database);
   }
 }
 

@@ -5,10 +5,9 @@
 
 import {
   flushAutoSave,
-  projectWriteTables,
-  getAsset,
+  copyAssets,
+  deleteAsset,
   repositoryFor,
-  saveAsset,
   type CreativeNeuroDB,
   type ProjectRecord,
 } from '../db/index.ts';
@@ -35,16 +34,10 @@ export async function duplicateProject(
   const assetIds = new Set<string>();
   for (const node of Object.values(nodes)) collectAssetIdsFromNode(node, assetIds);
 
-  // One transaction: a failure part-way leaves no copied images without their project (#177).
-  return database.transaction('rw', [database.assets, ...projectWriteTables(database)], async () => {
-    const remap = new Map<string, string>();
-    for (const assetId of assetIds) {
-      const asset = await getAsset(assetId, database);
-      if (!asset) continue;
-      const copiedId = newId('asset');
-      await saveAsset({ ...asset, id: copiedId, projectId: copyId, createdAt: Date.now() }, database);
-      remap.set(assetId, copiedId);
-    }
+  // Images are copied first (they may come from cloud storage, which a database transaction cannot span);
+  // a failure part-way deletes the copies again, so no copied images are left without their project (#177).
+  const remap = await copyAssets(assetIds, projectId, copyId, database, () => newId('asset'));
+  try {
     for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
 
     const now = Date.now();
@@ -60,5 +53,8 @@ export async function duplicateProject(
     };
     await repo.save(copy);
     return copyId;
-  });
+  } catch (error) {
+    for (const copiedId of remap.values()) await deleteAsset(copiedId, copyId, database).catch(() => undefined);
+    throw error;
+  }
 }

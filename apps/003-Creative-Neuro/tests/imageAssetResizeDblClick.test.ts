@@ -9,8 +9,7 @@ import {
   getAsset,
   deleteAsset,
   assetToDataUrl,
-  dataUrlToBlob,
-} from '../src/db/index.ts';
+  dataUrlToBlob, openProjectId } from '../src/db/index.ts';
 import {
   exportProjectAsJsonWithAssets,
   importProjectFromJson,
@@ -54,7 +53,7 @@ describe('Ticket #44 — Slice 1: IndexedDB Asset Store & .neuro.json Round-Trip
     );
 
     expect(assetId).toBe('asset-test-1');
-    const fetched = await getAsset('asset-test-1', testDb);
+    const fetched = await getAsset('asset-test-1', openProjectId(), testDb);
     expect(fetched).toBeDefined();
     expect(fetched?.fileName).toBe('pixel.png');
     expect(fetched?.mimeType).toBe('image/png');
@@ -62,8 +61,8 @@ describe('Ticket #44 — Slice 1: IndexedDB Asset Store & .neuro.json Round-Trip
     const roundTrippedUrl = await assetToDataUrl(fetched!);
     expect(roundTrippedUrl.startsWith('data:image/png;base64,')).toBe(true);
 
-    await deleteAsset('asset-test-1', testDb);
-    const afterDelete = await getAsset('asset-test-1', testDb);
+    await deleteAsset('asset-test-1', openProjectId(), testDb);
+    const afterDelete = await getAsset('asset-test-1', openProjectId(), testDb);
     expect(afterDelete).toBeUndefined();
   });
 
@@ -127,7 +126,7 @@ describe('Ticket #44 — Slice 1: IndexedDB Asset Store & .neuro.json Round-Trip
     const importedPayload = importProjectFromJson(jsonStr);
     await restoreAssetsFromPayload(importedPayload, freshDb);
 
-    const restoredAsset = await getAsset('asset-img-42', freshDb);
+    const restoredAsset = await getAsset('asset-img-42', openProjectId(), freshDb);
     expect(restoredAsset).toBeDefined();
     expect(restoredAsset?.mimeType).toBe('image/png');
     expect(restoredAsset?.fileName).toBe('diagram-ref.png');
@@ -419,7 +418,7 @@ describe('Ticket #44 — Slice 3: Universal 8-Direction Resize & Image Import + 
     expect(fileNode.data.assetId).toBe(assetId);
     expect(fileNode.data.fileName).toBe('architecture.png');
 
-    const storedAsset = await getAsset(assetId, testDb);
+    const storedAsset = await getAsset(assetId, openProjectId(), testDb);
     expect(storedAsset).toBeDefined();
     expect(storedAsset?.fileName).toBe('architecture.png');
 
@@ -491,7 +490,7 @@ describe('#99 follow-up: one shared image source / file-import implementation', 
     expect(imported.fileName).toBe('shared.png');
     expect(imported.label).toBe('shared.png');
     expect(imported.naturalWidth).toBeGreaterThan(0);
-    const stored = await getAsset(imported.assetId, testDb);
+    const stored = await getAsset(imported.assetId, openProjectId(), testDb);
     expect(stored?.projectId).toBe('proj-1');
     expect(stored?.fileName).toBe('shared.png');
   });

@@ -42,6 +42,7 @@ export async function storePendingImage({
   database = db,
 }: StorePendingImageArgs): Promise<PendingImageOutcome> {
   let savedId: string | undefined;
+  let savedProjectId = '';
   try {
     const image = await produce();
     if (signal?.aborted) return { status: 'cancelled' };
@@ -51,8 +52,9 @@ export async function storePendingImage({
       database,
     });
     savedId = saved.assetId;
+    savedProjectId = saved.projectId;
     if (signal?.aborted || store.getState().project.id !== projectId) {
-      await deleteAsset(saved.assetId, database);
+      await deleteAsset(saved.assetId, saved.projectId, database);
       return { status: 'cancelled' };
     }
     // Nothing can change between this check and the write: both are synchronous.
@@ -63,12 +65,12 @@ export async function storePendingImage({
       naturalHeight: saved.height,
     });
     if (!result.ok) {
-      await deleteAsset(saved.assetId, database);
+      await deleteAsset(saved.assetId, saved.projectId, database);
       return { status: 'blocked', message: result.message };
     }
     return { status: 'pending', assetId: saved.assetId };
   } catch (error) {
-    if (savedId) await deleteAsset(savedId, database).catch(() => undefined);
+    if (savedId) await deleteAsset(savedId, savedProjectId, database).catch(() => undefined);
     if (signal?.aborted || isAbortError(error)) return { status: 'cancelled' };
     return { status: 'failed', error };
   }

@@ -80,11 +80,11 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       }),
     },
   ].filter(
-    // Save as / Duplicate of a cloud project stay hidden (#321): copying needs the source project's images by project, but asset reads go by the open project. Only a cloud project has a link to share (#322); a local one opens in this browser only.
+    // Save as of a cloud project stays hidden: it would turn the project into a file project while its images stay in the cloud. Only a cloud project has a link to share (#322); a local one opens in this browser only.
     (item) =>
       item.testId.endsWith('-menu-copy-link')
         ? row.location === 'cloud'
-        : row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as') && !item.testId.endsWith('-menu-duplicate')
+        : row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as')
   );
   if (remove) {
     items.push({

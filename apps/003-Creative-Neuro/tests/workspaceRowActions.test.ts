@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { db, getAsset, repositoryFor, saveAsset, saveProjectToDb, type ProjectRecord } from '../src/db/index.ts';
+import { db, getAsset, repositoryFor, saveAsset, saveProjectToDb, type ProjectRecord, openProjectId } from '../src/db/index.ts';
 import { createProjectTabs, type ProjectTabs } from '../src/workspace/projectTabs.ts';
 import { createProjectFiles, type ProjectFiles } from '../src/workspace/projectFiles.ts';
 import { duplicateProject } from '../src/workspace/duplicateProject.ts';
@@ -100,12 +100,12 @@ describe('#175 Workspace row actions', () => {
     expect(Object.values(copy.pages).every((page) => page.projectId === copyId)).toBe(true);
     const copiedAssetId = copy.nodes.img.data.assetId as string;
     expect(copiedAssetId).not.toBe('asset-1');
-    expect(await getAsset(copiedAssetId, db)).toMatchObject({ projectId: copyId, dataUrl: 'data:image/png;base64,AA==' });
+    expect(await getAsset(copiedAssetId, openProjectId(), db)).toMatchObject({ projectId: copyId, dataUrl: 'data:image/png;base64,AA==' });
 
     // The original is untouched, and deleting it does not take the copy's images along.
     expect((await repositoryFor(db).load('orig'))!.nodes.img.data.assetId).toBe('asset-1');
     await tabs.deleteProject('orig');
-    expect(await getAsset(copiedAssetId, db)).toBeDefined();
+    expect(await getAsset(copiedAssetId, openProjectId(), db)).toBeDefined();
   });
 
   it('Duplicate of a project that is gone does nothing', async () => {

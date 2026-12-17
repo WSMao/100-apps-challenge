@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { CreativeNeuroDB, getAsset, saveAsset } from '../src/db/index.ts';
+import { CreativeNeuroDB, getAsset, saveAsset, openProjectId } from '../src/db/index.ts';
 import * as exportUtils from '../src/utils/exportUtils.ts';
 import { ImportPageModal } from '../src/components/workspace/ImportPageModal.tsx';
 
@@ -317,11 +317,11 @@ describe('Issue #52: Import Page Modal & Selective Page Import', () => {
     expect(newAssetId).not.toBe(collidingAssetId);
 
     // Existing asset in DB must remain intact
-    const originalAsset = await getAsset(collidingAssetId, testDb);
+    const originalAsset = await getAsset(collidingAssetId, openProjectId(), testDb);
     expect(originalAsset?.fileName).toBe('existing.png');
 
     // Newly restored asset must exist in DB under remapped ID and current projectId
-    const restoredAsset = await getAsset(newAssetId, testDb);
+    const restoredAsset = await getAsset(newAssetId, openProjectId(), testDb);
     expect(restoredAsset).toBeDefined();
     expect(restoredAsset?.fileName).toBe('imported.png');
     expect(restoredAsset?.projectId).toBe(after.project.id);

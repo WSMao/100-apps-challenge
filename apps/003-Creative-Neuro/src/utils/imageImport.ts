@@ -10,6 +10,7 @@ import {
   saveAsset,
   getAsset,
   assetToDataUrl,
+  openProjectId,
 } from '../db/index.ts';
 import { messages } from '../i18n/index.ts';
 
@@ -52,12 +53,13 @@ export function cacheAssetPreviewUrl(assetId: string, url: string): void {
 
 export async function resolveAssetPreviewUrl(
   assetId: string,
-  database: CreativeNeuroDB = db
+  database: CreativeNeuroDB = db,
+  projectId: string = openProjectId()
 ): Promise<string | null> {
   const cached = previewUrlCache.get(assetId);
   if (cached) return cached;
 
-  const asset = await getAsset(assetId, database);
+  const asset = await getAsset(assetId, projectId, database);
   if (!asset) return null;
 
   let url: string;
@@ -121,11 +123,12 @@ export function fitWithinMaxDimension(
  */
 export async function resolveImageSource(
   data: { assetId?: string; src?: string },
-  database: CreativeNeuroDB = db
+  database: CreativeNeuroDB = db,
+  projectId: string = openProjectId()
 ): Promise<string | null> {
   if (data.assetId) {
     try {
-      const url = await resolveAssetPreviewUrl(data.assetId, database);
+      const url = await resolveAssetPreviewUrl(data.assetId, database, projectId);
       if (url) return url;
     } catch {
       // an unreadable asset falls through to `src`

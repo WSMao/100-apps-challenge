@@ -9,7 +9,7 @@
  * - assets created in the last hour are kept (their node may not be saved yet).
  */
 
-import { deleteAsset, repositoryFor, type CreativeNeuroDB } from '../db/index.ts';
+import { repositoryFor, type CreativeNeuroDB } from '../db/index.ts';
 import { collectAssetIdsFromNode } from '../utils/pageClipboard.ts';
 
 const RECENT_ASSET_MS = 60 * 60 * 1000;
@@ -43,6 +43,6 @@ export async function sweepUnreferencedAssets(
   const unreferenced = assets
     .filter((asset) => !referenced.has(asset.id) && now - (asset.createdAt ?? 0) > RECENT_ASSET_MS)
     .map((asset) => asset.id);
-  for (const id of unreferenced) await deleteAsset(id, database);
+  for (const id of unreferenced) await database.assets.delete(id); // the local table only
   return unreferenced;
 }

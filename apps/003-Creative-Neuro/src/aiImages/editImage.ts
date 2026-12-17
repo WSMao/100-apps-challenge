@@ -30,8 +30,8 @@ export interface EditImageArgs {
 }
 
 /** The Asset's bytes as the service wants them. */
-export async function loadImagePayload(assetId: string, database: CreativeNeuroDB): Promise<{ mimeType: string; base64: string } | null> {
-  const asset = await getAsset(assetId, database);
+export async function loadImagePayload(assetId: string, projectId: string, database: CreativeNeuroDB): Promise<{ mimeType: string; base64: string } | null> {
+  const asset = await getAsset(assetId, projectId, database);
   if (!asset) return null;
   const match = /^data:([^;,]+)(?:;[^,]*)?;base64,(.*)$/s.exec(await assetToDataUrl(asset));
   if (!match) return null;
@@ -53,7 +53,7 @@ export async function editImage({ service, store, scope, nodeId, instruction, si
     scope,
     nodeId,
     produce: async () => {
-      const image = await loadImagePayload(assetId, database);
+      const image = await loadImagePayload(assetId, state.project.id, database);
       if (!image) throw new Error(`The picture of "${nodeId}" is not available`);
       return service.edit({ image, instruction: text, ...(node.data.aiImage?.transparent ? { transparent: true } : {}) }, { signal });
     },
