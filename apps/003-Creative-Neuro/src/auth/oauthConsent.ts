@@ -29,6 +29,18 @@ export interface OAuthConsentService {
   approve(authorizationId: string): Promise<string>;
   /** Resolves to the URL of the AI app to go back to (with `error=access_denied`). */
   deny(authorizationId: string): Promise<string>;
+  /** The external AIs the signed-in user authorized (#333). Only their own: Supabase scopes it to the session. */
+  listGrants(): Promise<OAuthGrant[]>;
+  /** Takes the authorization back: that AI has to be authorized again (#333). */
+  revokeGrant(options: { clientId: string }): Promise<void>;
+}
+
+/** One external AI the user authorized (the shape Supabase's OAuth server returns). */
+export interface OAuthGrant {
+  client: { id: string; name: string; uri: string; logo_uri: string };
+  scopes: string[];
+  /** ISO time. */
+  granted_at: string;
 }
 
 /** `?authorization_id=...`: the page is recognised by this query on ANY path (Supabase appends it to the configured consent path). */
@@ -94,6 +106,61 @@ export function createConsentController(deps: {
   };
 }
 
+// ---- Authorized apps (#333): the list in Settings, with revoke after confirmation ----
+
+export type AuthorizedAppsState =
+  | { status: 'loading' }
+  | { status: 'error'; message: string }
+  | { status: 'ready'; grants: OAuthGrant[]; /** The app the user is being asked to confirm revoking. */ confirming: OAuthGrant | undefined; busy: boolean; error: string | undefined };
+
+export interface AuthorizedAppsController {
+  state: ObservableValue<AuthorizedAppsState>;
+  load(): Promise<void>;
+  requestRevoke(clientId: string): void;
+  cancelRevoke(): void;
+  confirmRevoke(): Promise<void>;
+}
+
+export function createAuthorizedAppsController(deps: { service: OAuthConsentService }): AuthorizedAppsController {
+  const { service } = deps;
+  const state = observableValue<AuthorizedAppsState>({ status: 'loading' });
+  const ready = (current: AuthorizedAppsState & { status: 'ready' }, change: Partial<AuthorizedAppsState & { status: 'ready' }>) => state.set({ ...current, ...change });
+
+  return {
+    state,
+    async load() {
+      try {
+        const grants = await service.listGrants();
+        state.set({ status: 'ready', grants, confirming: undefined, busy: false, error: undefined });
+      } catch (error) {
+        state.set({ status: 'error', message: messageOf(error) });
+      }
+    },
+    requestRevoke(clientId) {
+      const current = state.get();
+      if (current.status !== 'ready' || current.busy) return;
+      const grant = current.grants.find((g) => g.client.id === clientId);
+      if (grant) ready(current, { confirming: grant, error: undefined });
+    },
+    cancelRevoke() {
+      const current = state.get();
+      if (current.status === 'ready' && !current.busy) ready(current, { confirming: undefined });
+    },
+    async confirmRevoke() {
+      const current = state.get();
+      if (current.status !== 'ready' || current.busy || !current.confirming) return;
+      const target = current.confirming;
+      ready(current, { busy: true, error: undefined });
+      try {
+        await service.revokeGrant({ clientId: target.client.id });
+        ready(current, { grants: current.grants.filter((g) => g.client.id !== target.client.id), confirming: undefined, busy: false });
+      } catch (error) {
+        ready(current, { busy: false, error: messageOf(error) });
+      }
+    },
+  };
+}
+
 // ---- Supabase adapter ----
 
 type Failure = { message: string } | null;
@@ -108,6 +175,8 @@ export interface SupabaseOAuthClient {
       }>;
       approveAuthorization(id: string, options: { skipBrowserRedirect: boolean }): PromiseLike<{ data: { redirect_url: string } | null; error: Failure }>;
       denyAuthorization(id: string, options: { skipBrowserRedirect: boolean }): PromiseLike<{ data: { redirect_url: string } | null; error: Failure }>;
+      listGrants(): PromiseLike<{ data: OAuthGrant[] | null; error: Failure }>;
+      revokeGrant(options: { clientId: string }): PromiseLike<{ data: unknown; error: Failure }>;
     };
   };
 }
@@ -148,16 +217,54 @@ export function createSupabaseOAuthConsent(client: SupabaseOAuthClient): OAuthCo
     async deny(authorizationId) {
       return redirectOf(await oauth.denyAuthorization(authorizationId, { skipBrowserRedirect: true }));
     },
+    async listGrants() {
+      const { data, error } = await oauth.listGrants();
+      if (error) throw new Error(error.message);
+      return data ?? [];
+    },
+    async revokeGrant({ clientId }) {
+      const { error } = await oauth.revokeGrant({ clientId });
+      if (error) throw new Error(error.message);
+    },
   };
 }
 
 // ---- Fake (pnpm dev and the E2E build without Supabase) ----
 
 /**
+ * Who authorized which AI app, per user. Shared by the fake consent service and (in tests) the fake Supabase that the
+ * MCP token check asks, so revoking in one stops the AI in the other.
+ */
+export interface FakeGrantStore {
+  add(userId: string, grant: OAuthGrant): void;
+  list(userId: string): OAuthGrant[];
+  has(userId: string, clientId: string): boolean;
+  revoke(userId: string, clientId: string): void;
+}
+
+export function createFakeGrantStore(): FakeGrantStore {
+  const byUser = new Map<string, OAuthGrant[]>();
+  const list = (userId: string) => byUser.get(userId) ?? [];
+  return {
+    add(userId, grant) {
+      byUser.set(userId, [...list(userId).filter((g) => g.client.id !== grant.client.id), grant]);
+    },
+    list: (userId) => [...list(userId)],
+    has: (userId, clientId) => list(userId).some((g) => g.client.id === clientId),
+    revoke(userId, clientId) {
+      byUser.set(userId, list(userId).filter((g) => g.client.id !== clientId));
+    },
+  };
+}
+
+/**
  * Knows `fake-auth-<anything>`; every other id is "not found". Its AI app calls itself "Fake MCP client".
  * `fake-auth-already-...` is an app the user authorized before: no question, straight back.
+ * Approving records the app as authorized for `currentUserId()` in `store`.
  */
-export function createFakeOAuthConsent(): OAuthConsentService {
+export function createFakeOAuthConsent(options: { store?: FakeGrantStore; currentUserId?: () => string } = {}): OAuthConsentService {
+  const store = options.store ?? createFakeGrantStore();
+  const currentUserId = options.currentUserId ?? (() => 'fake-user');
   const callback = 'https://client.example/callback';
   const known = (id: string) => {
     if (!id.startsWith('fake-auth-')) throw new Error('Authorization request not found or expired.');
@@ -173,11 +280,22 @@ export function createFakeOAuthConsent(): OAuthConsentService {
     },
     async approve(authorizationId) {
       known(authorizationId);
+      store.add(currentUserId(), {
+        client: { id: 'fake-mcp-client', name: 'Fake MCP client', uri: 'https://client.example', logo_uri: '' },
+        scopes: ['openid', 'email', 'profile'],
+        granted_at: new Date().toISOString(),
+      });
       return `${callback}?code=fake-code`;
     },
     async deny(authorizationId) {
       known(authorizationId);
       return `${callback}?error=access_denied`;
+    },
+    async listGrants() {
+      return store.list(currentUserId());
+    },
+    async revokeGrant({ clientId }) {
+      store.revoke(currentUserId(), clientId);
     },
   };
 }

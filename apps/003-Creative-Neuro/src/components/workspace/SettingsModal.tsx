@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { DeleteAccountDialog } from './DeleteAccountDialog.tsx';
+import { AuthorizedAppsSection } from './AuthorizedAppsSection.tsx';
 import { HomeFolderSetting } from './HomeFolderControls.tsx';
 import { languagePreference, setLanguagePreference, useMessages, type LanguagePreference } from '../../i18n/index.ts';
 import { useAuth } from '../../auth/index.ts';
@@ -203,6 +204,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   </button>
                 </div>
               )}
+
+              {/* External AI apps this account authorized (#333) */}
+              {auth.status === 'signedIn' && <AuthorizedAppsSection isDark={isDark} />}
             </div>
           )}
 
