@@ -7,7 +7,13 @@
     <title>Creative-Neuro | Any Chart Visual Thinking Tool</title>
   </head>
   <body class="bg-slate-950 text-slate-100 antialiased overflow-hidden select-none">
-    <div id="root"></div>
+    <!-- Shown until the app mounts (React replaces everything inside #root), so a reload is never a blank page. -->
+    <div id="root">
+      <div data-testid="boot-loading" role="status" style="display:flex;width:100vw;height:100vh;align-items:center;justify-content:center;gap:12px;font-family:system-ui,sans-serif;font-size:14px;color:#94a3b8">
+        <img src="./assets/logo_circle.png" alt="" width="40" height="40" style="border-radius:9999px" />
+        <span>Creative-Neuro</span>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

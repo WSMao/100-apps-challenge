@@ -21,6 +21,7 @@ export const en = {
   },
   auth: {
     signInWithGoogle: 'Sign in with Google',
+    restoringSession: 'Restoring your sign-in...',
     signInFailed: 'Sign-in failed',
     account: 'Account',
     signOut: 'Sign out',

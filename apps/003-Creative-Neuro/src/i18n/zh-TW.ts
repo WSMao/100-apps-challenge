@@ -19,6 +19,7 @@ export const zhTW: Messages = {
   },
   auth: {
     signInWithGoogle: '用 Google 登入',
+    restoringSession: '正在恢復登入狀態⋯',
     signInFailed: '登入失敗',
     account: '帳號',
     signOut: '登出',
