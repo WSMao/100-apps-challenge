@@ -18,7 +18,7 @@ export interface CloudProjectSummaryRow {
 
 export interface CloudProjectRow extends CloudProjectSummaryRow {
   data: ProjectRecord;
-  /** Raised by the database on every write. #325 compares it to detect a newer cloud version. */
+  /** Raised by the database on every write. #325 compares it (atomically, in the database) to detect a newer cloud version. */
   version: number;
 }
 
@@ -36,6 +36,12 @@ export interface CloudProjectRows {
    * Resolves to the row's new `version`, which the offline cache keeps as the last-synced one (#323).
    */
   upsert(row: Omit<CloudProjectRow, 'version'>): Promise<number>;
+  /**
+   * Replaces the account's own row ONLY when its stored `version` still equals `baseVersion` (#325): one
+   * conditional update in the database, so nothing can slip in between a check and the write. Resolves to
+   * the new `version`, or null when no row matched (the cloud is newer, the row is gone, or not ours).
+   */
+  updateIfVersion(row: Omit<CloudProjectRow, 'version'>, baseVersion: number): Promise<number | null>;
   /** Removes the account's own row; another account's row is untouched. */
   remove(id: string): Promise<void>;
 }

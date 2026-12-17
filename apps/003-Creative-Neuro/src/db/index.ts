@@ -301,6 +301,11 @@ let cloudRepository: ProjectRepository | null = null;
 /** Ids of projects known to be in the cloud (seen by a cloud load, list or save): where their images live. */
 const cloudProjectIds = new Set<string>();
 
+/** Records that a project (e.g. a Conflict copy about to be uploaded, #325) lives in the cloud, so its images go to cloud storage. */
+export function markCloudProject(projectId: string): void {
+  cloudProjectIds.add(projectId);
+}
+
 /** Installs (or with null removes) the cloud backend that `Cloud` projects are saved to. */
 export function registerCloudRepository(repository: ProjectRepository | null): void {
   cloudRepository = repository;

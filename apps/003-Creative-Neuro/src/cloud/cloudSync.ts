@@ -3,21 +3,36 @@
  * projects, and whether anything is still waiting to be uploaded. The implementation lives in
  * `syncedCloudRepository.ts`; `main.tsx` registers it, so UI code never imports the cloud backend.
  */
+import type { ProjectRecord } from '../types/projectRecord.ts';
 import { useObservable, type ObservableValue } from '../utils/observableValue.ts';
 
-/** synced = cloud has everything; syncing = uploading now; offline = no network; unsynced = edits wait for an upload that failed or is on hold. */
+/** synced = cloud has everything; syncing = uploading now; offline = no network; unsynced = edits wait for an upload that failed. */
 export type SyncStatus = 'synced' | 'syncing' | 'offline' | 'unsynced';
+
+/** What happened to one project's unsynced local edits (#325, ADR-0010 points 4 and 5). */
+export interface ConflictResolution {
+  /** `newer-cloud`: the cloud version changed elsewhere; `orphaned`: the cloud row is gone or not visible. */
+  reason: 'newer-cloud' | 'orphaned';
+  originalId: string;
+  /** The new cloud project holding the local edits (the Conflict copy). */
+  copyId: string;
+  copyName: string;
+}
 
 export interface CloudSync {
   status(projectId: string): SyncStatus;
-  /** True when the cloud refused to be overwritten because it has a newer version (resolved by #325). */
-  isBlockedByNewerCloud(projectId: string): boolean;
   /**
-   * True when the project's cloud row is gone or no longer visible to this account but local edits are
-   * kept in the cache (never deleted, never uploaded). Such a project is unavailable and not listed.
-   * TODO(#325): turn these edits into a conflict copy.
+   * Tells the listener whenever unsynced local edits were turned into a Conflict copy (#325): the cloud had a
+   * newer version of the project, or its row is gone. Returns the unsubscribe function.
    */
-  isOrphanedLocalEdits(projectId: string): boolean;
+  onConflictResolved(listener: (resolution: ConflictResolution) => void): () => void;
+  /**
+   * Looks at the cloud for a version newer than this device last synced (the focus check, ADR-0008 extended to
+   * the cloud). Resolves to the record to show instead of what this tab has, or null when nothing changed
+   * (the tab then keeps its Undo history), when offline, or when the project is unknown. Unsynced local edits
+   * meeting a newer cloud version become a Conflict copy first (see `onConflictResolved`).
+   */
+  refreshFromCloud(projectId: string): Promise<ProjectRecord | null>;
   /** Whether any edit of the signed-in account has not reached the cloud yet. */
   hasUnsynced(): boolean;
   /** A counter that changes whenever any status changes. */

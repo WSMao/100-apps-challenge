@@ -7,6 +7,9 @@
  *   when it gains focus after another tab saved the project. Nothing changed → no reload (undo kept).
  * - While another tab holds newer changes, this tab's auto-save is paused, so a stale copy is never
  *   written over them.
+ * - A cloud project the cloud changed meanwhile (another device, an external AI) is reloaded the same
+ *   way when the tab gains focus (#325). Unsynced local edits meeting a newer cloud version are saved as
+ *   a Conflict copy instead; this tab then shows the cloud version and tells the user.
  * - Each tab holds a shared Web Lock on its project. Shared locks never block; they only tell which
  *   tabs have which project open (`isOpenElsewhere`).
  *
@@ -17,6 +20,8 @@ import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
 import { observableValue } from '../utils/observableValue.ts';
 import { notify } from './notify.ts';
 import { linkNotice } from './cloudLinks.ts';
+import { conflictNotice } from './conflictNotice.ts';
+import { getCloudSync, type ConflictResolution } from '../cloud/cloudSync.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
@@ -225,6 +230,7 @@ export function createProjectTabs(
       // this tab saves again, or its edits would silently stop being saved (#168).
       elsewhere.saving = false;
       startAutoSave();
+      await reloadIfCloudIsNewer();
       return;
     }
     const record = elsewhere.deleted ? null : await repo.load(owned.projectId);
@@ -237,6 +243,37 @@ export function createProjectTabs(
     env.notify(messages().files.deletedElsewhere);
     await openDefaultProject();
   };
+
+  /** A cloud project another device changed: show the newer version (Undo cleared); nothing changed → nothing reloads. */
+  const reloadIfCloudIsNewer = async () => {
+    const sync = getCloudSync();
+    const projectId = owned?.projectId;
+    if (!sync || !projectId || store.getState().projectLocation.kind !== 'cloud') return;
+    if (hasPendingAutoSave(store, database)) return; // this tab's own newest edit is not in the cache yet
+    const record = await sync.refreshFromCloud(projectId);
+    if (!record || owned?.projectId !== projectId || hasPendingAutoSave(store, database)) return;
+    showRecord(record);
+  };
+
+  /** Unsynced edits became a Conflict copy: tell the user, and bring this tab's project in line. */
+  const onConflictResolved = async (resolution: ConflictResolution) => {
+    conflictNotice.set(resolution);
+    if (owned?.projectId !== resolution.originalId) return;
+    pauseAutoSave(); // this tab's copy of the project is out of date: never write it back
+    if (resolution.reason === 'newer-cloud') {
+      const record = await repo.load(resolution.originalId);
+      if (record) showRecord(record);
+      elsewhere = { changed: false, deleted: false, saving: false };
+      startAutoSave();
+      // Other tabs of this browser that show the project catch up when they gain focus.
+      env.channel.postMessage({ type: 'project-saved', projectId: resolution.originalId } satisfies TabMessage);
+      return;
+    }
+    // The project is gone from the cloud: this tab carries on with the copy that holds its edits.
+    const copy = await repo.load(resolution.copyId);
+    if (copy) await openRecord(copy);
+  };
+  const unsubscribeConflicts = getCloudSync()?.onConflictResolved((r) => void onConflictResolved(r));
 
   const onFocus = () => {
     if (elsewhere.saving) {
@@ -374,6 +411,7 @@ export function createProjectTabs(
     dispose() {
       unsubscribeStore();
       unsubscribeChanges();
+      unsubscribeConflicts?.();
       if (reloadOnSaved) clearTimeout(reloadOnSaved);
       pauseAutoSave();
       owned?.release();
