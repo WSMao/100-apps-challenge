@@ -127,6 +127,9 @@ public struct MenuBarContentView: View {
         .frame(width: 290)
         .background(p.cardBackground)
         .preferredColorScheme(container.settingsStore.themePreference.preferredColorScheme)
+        .onExitCommand {
+            NSApp.keyWindow?.close()
+        }
         .onAppear {
             container.flashcardReviewViewModel.refresh()
             container.captureCoordinator.refreshAccessibilityPermission()

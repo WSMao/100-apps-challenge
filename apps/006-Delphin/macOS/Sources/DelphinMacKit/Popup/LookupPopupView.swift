@@ -12,6 +12,12 @@ public struct LookupPopupView: View {
     private let onFlashcardSaved: (() -> Void)?
     private let onContentSizeMayHaveChanged: (() -> Void)?
 
+    @State private var isShowingCustomAddForm: Bool = false
+    @State private var customPhonetic: String = ""
+    @State private var customDefinition: String = ""
+    @State private var customExamples: String = ""
+    @State private var customAddError: String?
+
     public init(
         viewModel: LookupPopupViewModel,
         settingsStore: DelphinSettingsStore? = nil,
@@ -66,7 +72,15 @@ public struct LookupPopupView: View {
         .shadow(color: p.cardShadowColor, radius: 18, x: 0, y: 10)
         .preferredColorScheme(themePreference.preferredColorScheme)
         .onChange(of: viewModel.state) { _, _ in
+            isShowingCustomAddForm = false
+            customAddError = nil
             onContentSizeMayHaveChanged?()
+        }
+        .onChange(of: isShowingCustomAddForm) { _, _ in
+            onContentSizeMayHaveChanged?()
+        }
+        .onExitCommand {
+            onDismiss()
         }
     }
 
@@ -311,7 +325,7 @@ public struct LookupPopupView: View {
             }
 
             if !query.isEmpty {
-                Text("找不到「\(query)」的字典釋義，你是不是要找：")
+                Text(suggestions.isEmpty ? "找不到「\(query)」的字典釋義。" : "找不到「\(query)」的字典釋義，你是不是要找：")
                     .font(.caption)
                     .foregroundStyle(p.secondaryText)
             }
@@ -332,6 +346,112 @@ public struct LookupPopupView: View {
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(p.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if !query.isEmpty && viewModel.canAddToCustomDictionary {
+                Rectangle()
+                    .fill(p.border)
+                    .frame(height: 1)
+
+                if isShowingCustomAddForm {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("將「\(query)」加入自建詞庫")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(p.primaryText)
+
+                        TextField("音標（選填，例：[kənˋfɪg]）", text: $customPhonetic)
+                            .textFieldStyle(.plain)
+                            .font(.caption.monospaced())
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(p.elevatedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.border, lineWidth: 1))
+
+                        TextField("解釋 *（例：組態；配置）", text: $customDefinition)
+                            .textFieldStyle(.plain)
+                            .font(.caption)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(p.elevatedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.border, lineWidth: 1))
+
+                        TextField("例句（選填）", text: $customExamples)
+                            .textFieldStyle(.plain)
+                            .font(.caption)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 6)
+                            .background(p.elevatedBackground, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(p.border, lineWidth: 1))
+
+                        if let customAddError {
+                            Text(customAddError)
+                                .font(.caption2)
+                                .foregroundStyle(p.ratingAgainForeground)
+                        }
+
+                        HStack(spacing: 8) {
+                            Spacer()
+                            Button("取消") {
+                                isShowingCustomAddForm = false
+                                customAddError = nil
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption)
+                            .foregroundStyle(p.secondaryText)
+
+                            Button {
+                                Task {
+                                    do {
+                                        _ = try await viewModel.addWordToCustomDictionary(
+                                            term: query,
+                                            phonetic: customPhonetic,
+                                            definition: customDefinition,
+                                            examplesText: customExamples
+                                        )
+                                        customPhonetic = ""
+                                        customDefinition = ""
+                                        customExamples = ""
+                                        customAddError = nil
+                                        isShowingCustomAddForm = false
+                                    } catch {
+                                        customAddError = error.localizedDescription
+                                    }
+                                }
+                            } label: {
+                                Text("儲存並查詢")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(p.accentForeground)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 6)
+                                    .background(p.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                } else {
+                    HStack {
+                        Text("要將「\(query)」加入自建詞庫嗎？")
+                            .font(.caption)
+                            .foregroundStyle(p.subtleText)
+                            .lineLimit(1)
+                        Spacer()
+                        Button {
+                            customPhonetic = ""
+                            customDefinition = ""
+                            customExamples = ""
+                            customAddError = nil
+                            isShowingCustomAddForm = true
+                        } label: {
+                            Text("＋ 加入字典")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(p.accentForeground)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(p.accent, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                         }
                         .buttonStyle(.plain)
                     }

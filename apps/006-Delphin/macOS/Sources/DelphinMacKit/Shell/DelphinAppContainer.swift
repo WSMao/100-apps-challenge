@@ -43,7 +43,8 @@ public final class DelphinAppContainer {
         self.lookupViewModel = LookupPopupViewModel(
             dictionaryLookup: pipeline,
             flashcardRepository: flashcardRepository,
-            pronunciationService: pronunciationService
+            pronunciationService: pronunciationService,
+            customDictionaryRepository: customDictionaryRepository
         )
         self.customDictionaryViewModel = CustomDictionaryViewModel(repository: customDictionaryRepository)
         self.flashcardReviewViewModel = FlashcardReviewViewModel(

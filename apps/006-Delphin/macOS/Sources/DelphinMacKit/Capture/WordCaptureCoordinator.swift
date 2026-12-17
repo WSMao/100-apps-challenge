@@ -92,7 +92,14 @@ public final class WordCaptureCoordinator {
             return false
         }
 
-        return await captureSelectionAndPresent(at: point, ignoreBlacklist: false)
+        // Never synthesize Cmd+C on a bare Option key press: in editors/Finder/chat apps,
+        // Cmd+C with no selection copies the current line/item and causes phantom popups.
+        // Only act on genuine active Accessibility text selections.
+        return await captureSelectionAndPresent(
+            at: point,
+            ignoreBlacklist: false,
+            allowClipboardFallback: false
+        )
     }
 
     private func handleKeyDown(
@@ -105,15 +112,20 @@ public final class WordCaptureCoordinator {
             return false
         }
 
-        return await captureSelectionAndPresent(at: point, ignoreBlacklist: true)
+        return await captureSelectionAndPresent(
+            at: point,
+            ignoreBlacklist: true,
+            allowClipboardFallback: true
+        )
     }
 
-    /// Captures currently highlighted text via Accessibility API, falling back to clipboard synthesis
-    /// when the frontmost app does not expose AX selected text attributes.
+    /// Captures currently highlighted text via Accessibility API, optionally falling back to
+    /// clipboard synthesis (`allowClipboardFallback: true`) for explicit global shortcuts.
     @discardableResult
     public func captureSelectionAndPresent(
         at point: CGPoint,
-        ignoreBlacklist: Bool
+        ignoreBlacklist: Bool,
+        allowClipboardFallback: Bool = true
     ) async -> Bool {
         let frontmost = accessibilityReader.frontmostApplicationBundleID()
         let snapshot: CapturedTextSnapshot?
@@ -121,7 +133,8 @@ public final class WordCaptureCoordinator {
         if let axSnapshot = accessibilityReader.readSelectedText(),
            !SentenceContextExtractor.normalizeWhitespace(axSnapshot.text).isEmpty {
             snapshot = axSnapshot
-        } else if let copied = await clipboardFallback.captureSelectedTextViaClipboard(),
+        } else if allowClipboardFallback,
+                  let copied = await clipboardFallback.captureSelectedTextViaClipboard(),
                   !SentenceContextExtractor.normalizeWhitespace(copied).isEmpty {
             snapshot = CapturedTextSnapshot(
                 text: copied,

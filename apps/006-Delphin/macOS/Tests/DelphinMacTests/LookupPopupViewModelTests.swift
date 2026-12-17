@@ -211,4 +211,50 @@ struct LookupPopupViewModelTests {
         #expect(speechSpy.spokenTexts[0].text == "serendipity")
         #expect(speechSpy.spokenTexts[1].text == "Many scientific breakthroughs happen by serendipity.")
     }
+
+    @Test("Not-found word can be added to Custom Dictionary and immediately re-queried")
+    func addsNotFoundWordToCustomDictionaryAndRequeries() async throws {
+        let modelContainer = DelphinAppContainer.makeUnifiedModelContainer(inMemory: true)
+        let flashcardRepo = FlashcardRepository(modelContainer: modelContainer)
+        let customRepo = CustomDictionaryRepository(modelContainer: modelContainer)
+        let customProvider = SwiftDataCustomDictionaryProvider(repository: customRepo)
+        let pipeline = try DictionaryPipeline.defaultOffline(customProvider: customProvider)
+        let pronunciation = PronunciationService(
+            audioPlayer: SpyAudioPlayer(),
+            speechSynthesizer: SpySpeechSynthesizer()
+        )
+
+        let vm = LookupPopupViewModel(
+            dictionaryLookup: pipeline,
+            flashcardRepository: flashcardRepo,
+            pronunciationService: pronunciation,
+            customDictionaryRepository: customRepo
+        )
+
+        #expect(vm.canAddToCustomDictionary == true)
+
+        await vm.lookup(query: "DelphinTestTerm")
+        if case .notFound(let query, _, _) = vm.state {
+            #expect(query == "DelphinTestTerm")
+        } else {
+            Issue.record("Expected .notFound before adding to custom dictionary, got \(vm.state)")
+        }
+
+        let created = try await vm.addWordToCustomDictionary(
+            term: "DelphinTestTerm",
+            phonetic: "/ˈdɛl.fɪn/",
+            definition: "自定義專有名詞釋義",
+            examplesText: "DelphinTestTerm is stored locally.\nSecond example line."
+        )
+        #expect(created.term == "DelphinTestTerm")
+
+        if case .found(let entry) = vm.state {
+            #expect(entry.word == "DelphinTestTerm")
+            #expect(entry.definitions.first?.meaning == "自定義專有名詞釋義")
+            #expect(entry.examples.count == 2)
+            #expect(vm.isCustomEntry == true)
+        } else {
+            Issue.record("Expected .found after adding to custom dictionary, got \(vm.state)")
+        }
+    }
 }

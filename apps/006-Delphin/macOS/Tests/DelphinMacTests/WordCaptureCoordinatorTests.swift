@@ -234,8 +234,8 @@ struct WordCaptureCoordinatorTests {
         #expect(f.lookupCoordinator.viewModel.currentContextSentence == "People often take it for granted that oceans are vast.")
     }
 
-    @Test("Highlight+Option falls back to clipboard when Accessibility selected text is unavailable")
-    func highlightPlusOptionFallsBackToClipboard() async throws {
+    @Test("Bare Option press without Accessibility selection does not synthesize Cmd+C clipboard capture")
+    func bareOptionPressDoesNotTriggerClipboardFallback() async throws {
         let f = try makeFixture()
         defer { f.cleanup() }
 
@@ -246,10 +246,9 @@ struct WordCaptureCoordinatorTests {
         let point = CGPoint(x: 350, y: 420)
         let triggered = await f.coordinator.handle(.optionPressed(point: point))
 
-        #expect(triggered == true)
-        #expect(f.clipboard.captureCallCount == 1)
-        #expect(f.presenter.presentedPoints == [point])
-        #expect(f.lookupCoordinator.viewModel.lookupHistory.first?.query == "serendipitous discovery")
+        #expect(triggered == false)
+        #expect(f.clipboard.captureCallCount == 0)
+        #expect(f.presenter.presentedPoints.isEmpty)
     }
 
     @Test("Suppresses automatic Highlight+Option in blacklisted apps without touching clipboard")

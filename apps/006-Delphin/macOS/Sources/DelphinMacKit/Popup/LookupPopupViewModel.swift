@@ -67,8 +67,13 @@ public final class LookupPopupViewModel {
 
     private var dictionaryLookup: any DictionaryLookingUp
     private let flashcardRepository: FlashcardRepository
+    private let customDictionaryRepository: CustomDictionaryRepository?
     private let maxHistoryCount: Int
     private var lookupGeneration: UInt64 = 0
+
+    public var canAddToCustomDictionary: Bool {
+        customDictionaryRepository != nil
+    }
 
     public var isCustomEntry: Bool {
         if case .found(let entry) = state {
@@ -85,12 +90,45 @@ public final class LookupPopupViewModel {
         dictionaryLookup: any DictionaryLookingUp,
         flashcardRepository: FlashcardRepository,
         pronunciationService: PronunciationService,
+        customDictionaryRepository: CustomDictionaryRepository? = nil,
         maxHistoryCount: Int = 100
     ) {
         self.dictionaryLookup = dictionaryLookup
         self.flashcardRepository = flashcardRepository
         self.pronunciationService = pronunciationService
+        self.customDictionaryRepository = customDictionaryRepository
         self.maxHistoryCount = maxHistoryCount
+    }
+
+    /// Adds a missing term directly into the Custom Dictionary and immediately re-queries it
+    /// so the popup transitions to the newly created custom entry.
+    @discardableResult
+    public func addWordToCustomDictionary(
+        term: String,
+        phonetic: String,
+        definition: String,
+        examplesText: String
+    ) async throws -> CustomDictionaryItem {
+        guard let customDictionaryRepository else {
+            throw CustomDictionaryError.emptyTerm
+        }
+        let examples = examplesText
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let created = try await customDictionaryRepository.create(
+            term: term,
+            phonetic: phonetic,
+            definition: definition,
+            examples: examples
+        )
+        await lookup(
+            query: created.term,
+            contextSentence: currentContextSentence,
+            sourceApp: currentSourceApp,
+            sourceURL: currentSourceURL
+        )
+        return created
     }
 
     /// Replaces the underlying lookup pipeline (e.g., when proxy URL setting changes).

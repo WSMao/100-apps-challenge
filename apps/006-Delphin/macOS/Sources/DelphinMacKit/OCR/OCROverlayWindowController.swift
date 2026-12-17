@@ -14,7 +14,7 @@ private final class KeyableOCRPanel: NSPanel {
 public final class OCROverlayWindowController: OCROverlayPresenting {
     private let settingsStore: DelphinSettingsStore?
     private var overlayPanels: [NSPanel] = []
-    private var escapeKeyMonitor: Any?
+    private var escapeKeyMonitors: [Any] = []
 
     public init(settingsStore: DelphinSettingsStore? = nil) {
         self.settingsStore = settingsStore
@@ -204,7 +204,7 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
 
     private func installEscapeMonitor(onEscape: @escaping @MainActor () -> Void) {
         removeEscapeMonitor()
-        escapeKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
             if event.keyCode == 53 { // Esc
                 Task { @MainActor in
                     onEscape()
@@ -213,12 +213,20 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
             }
             return event
         }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == 53 { // Esc
+                Task { @MainActor in
+                    onEscape()
+                }
+            }
+        }
+        escapeKeyMonitors = [local, global].compactMap { $0 }
     }
 
     private func removeEscapeMonitor() {
-        if let monitor = escapeKeyMonitor {
+        for monitor in escapeKeyMonitors {
             NSEvent.removeMonitor(monitor)
-            escapeKeyMonitor = nil
         }
+        escapeKeyMonitors.removeAll()
     }
 }

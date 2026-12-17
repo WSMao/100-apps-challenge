@@ -55,6 +55,11 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
         self.panelSize = panelSize
         self.onAutoDismiss = onAutoDismiss
         self.panel = Self.makePanel(size: panelSize)
+        if let lookupPanel = self.panel as? LookupFloatingPanel {
+            lookupPanel.onEscape = { [weak self] in
+                self?.dismiss()
+            }
+        }
         self.panel.appearance = settingsStore?.themePreference.preferredNSAppearance
 
         let rootView = LookupPopupView(
@@ -86,14 +91,16 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
         return CGSize(width: width, height: height)
     }
 
-    /// Creates a borderless, non-activating floating `NSPanel` that never steals focus from the reader app.
-    public static func makePanel(size: CGSize) -> NSPanel {
-        let panel = NSPanel(
+    /// Creates a borderless, non-activating floating `NSPanel` that never steals focus from the reader app,
+    /// while still allowing keyboard input when the user explicitly clicks an inline form field and closing on `Esc`.
+    public static func makePanel(size: CGSize, onEscape: (@MainActor () -> Void)? = nil) -> NSPanel {
+        let panel = LookupFloatingPanel(
             contentRect: CGRect(origin: .zero, size: size),
             styleMask: [.nonactivatingPanel, .borderless],
             backing: .buffered,
             defer: false
         )
+        panel.onEscape = onEscape
         panel.level = .floating
         panel.isFloatingPanel = true
         panel.becomesKeyOnlyIfNeeded = true
@@ -254,5 +261,19 @@ public final class LookupPopupCoordinator {
     public func dismiss() {
         viewModel.stopAudio()
         panelPresenter.dismiss()
+    }
+}
+
+/// Custom `NSPanel` subclass allowing inline form editing when clicked and closing cleanly on `Esc`.
+final class LookupFloatingPanel: NSPanel {
+    var onEscape: (@MainActor () -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        Task { @MainActor [weak self] in
+            self?.onEscape?()
+        }
     }
 }
