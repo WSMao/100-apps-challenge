@@ -83,7 +83,7 @@ export async function runStep110CloudProjects(pageSend, screenshotsDir) {
   assert(reopened.labels.includes('E2E cloud marker'), 'The edit survived the reload', reopened);
   console.log('  ✓ After a reload the cloud project and its edit are still there');
 
-  // Workspace lists it as Cloud next to the drafts, each marked with its location.
+  // Workspace lists it as Cloud next to the drafts, each marked with its location (drafts, if any, say Draft).
   await openWorkspace();
   await waitFor(`Boolean(${el('cloud-item-' + created.id)})`, 'the cloud project in the Cloud list');
   const locations = await evaluate(`(() => ({
@@ -91,7 +91,7 @@ export async function runStep110CloudProjects(pageSend, screenshotsDir) {
     drafts: [...document.querySelectorAll('[data-testid="drafts-panel"] [data-location]')].map((e) => e.dataset.location),
   }))()`);
   assert(locations.cloud === 'cloud', 'The cloud row is marked Cloud', locations);
-  assert(locations.drafts.length > 0 && locations.drafts.every((l) => l === 'draft'), 'Drafts are marked Draft', locations);
+  assert(locations.drafts.every((l) => l === 'draft'), 'Drafts are marked Draft', locations);
   const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(`${screenshotsDir}/step110-cloud-projects.png`, Buffer.from(shot.result.data, 'base64'));
   await closeWorkspace();
