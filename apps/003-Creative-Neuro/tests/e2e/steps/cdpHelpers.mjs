@@ -56,6 +56,30 @@ export async function waitForExpr(pageSend, expression, label, timeoutMs = 8000)
 }
 
 /**
+ * One browser tab as `{ evaluate, waitFor, click }` over its CDP `send(method, params)`: the main page (`pageSend`) or a tab opened
+ * with `Target.createTarget` (a session-bound `send`). One place for what the steps of several tickets used to copy.
+ */
+export function makeTab(send) {
+  const evaluate = async (expression) => {
+    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+    const failure = cdpFailure(res);
+    if (failure) throw new Error(failure);
+    return res.result?.result?.value;
+  };
+  /** Polls until the expression is truthy; a failing evaluation (page navigating) counts as "not yet". */
+  const waitFor = async (expression, label, timeoutMs = 10000) => {
+    const start = Date.now();
+    while (Date.now() - start < timeoutMs) {
+      if (await evaluate(expression).catch(() => false)) return;
+      await sleep(100);
+    }
+    throw new Error(`Timed out waiting for ${label}`);
+  };
+  const click = (testId) => evaluate(`(document.querySelector('[data-testid="${testId}"]').click(), true)`);
+  return { evaluate, waitFor, click, sleep };
+}
+
+/**
  * Page expression: the project record IndexedDB holds for the open project, or null. Lets a step
  * wait until auto-save has written a change instead of sleeping a fixed time before a reload.
  */

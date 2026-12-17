@@ -9,8 +9,7 @@
  */
 
 import fs from 'node:fs';
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+import { makeTab, storedProjectExpr } from './cdpHelpers.mjs';
 
 function assert(condition, message, detail) {
   if (!condition) throw new Error(`${message}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
@@ -20,27 +19,13 @@ const el = (testId) => `document.querySelector('[data-testid="${testId}"]')`;
 const APP_READY = `${el('creative-neuro-app')}?.getAttribute('data-db-ready') === 'true' && !${el('sign-in-screen')}`;
 const CLOUD_KEY = 'creative-neuro:fake-cloud';
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
-/** A little more than the check interval (5 s). */
+/** Time allowed for something to happen within a few checks of the 5 s interval (a limit, not a wait). */
 const A_FEW_CHECKS_MS = 12000;
+const POLL_TICKS = 'window.__CREATIVE_NEURO_POLL_TICKS__ ?? 0';
 
 export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
   console.log('\n[E2E Step 170] A visible cloud tab shows a newer cloud version by itself (#331)...');
-  const evaluate = async (expression) => {
-    const res = await pageSend('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
-    if (res.result?.exceptionDetails) {
-      throw new Error(res.result.exceptionDetails.exception?.description ?? res.result.exceptionDetails.text);
-    }
-    return res.result?.result?.value;
-  };
-  const waitFor = async (expression, label, timeoutMs = 10000) => {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      if (await evaluate(expression).catch(() => false)) return;
-      await sleep(100);
-    }
-    throw new Error(`Timed out waiting for ${label}`);
-  };
-  const click = (testId) => evaluate(`(${el(testId)}.click(), true)`);
+  const { evaluate, waitFor, click, sleep } = makeTab(pageSend);
   const syncStatus = `${el('cloud-sync-status')}?.dataset.syncStatus`;
   const setOffline = (offline) =>
     pageSend('Network.emulateNetworkConditions', { offline, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
@@ -52,6 +37,12 @@ export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
     evaluate(`JSON.parse(localStorage.getItem('${CLOUD_KEY}') ?? '[]').map((r) => ({ id: r.id, name: r.name, labels: Object.values(r.data.nodes).map((n) => n.data?.label) }))`);
   const setVisibility = (state) =>
     evaluate(`(Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => '${state}' }), document.dispatchEvent(new Event('visibilitychange')), true)`);
+
+  /** Resolves once `count` more live checks have run (the e2e build counts them); that is the proof that "nothing happened" was checked. */
+  const waitForChecks = async (count, label) => {
+    const target = (await evaluate(POLL_TICKS)) + count;
+    await waitFor(`(${POLL_TICKS}) >= ${target}`, `${count} live checks while ${label}`, (count + 2) * 5000);
+  };
 
   await pageSend('Network.enable');
   await waitFor(APP_READY, 'the app to be ready');
@@ -67,7 +58,7 @@ export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
   await waitFor(`${STORE}.getState().projectLocation.kind === 'cloud'`, 'the cloud project to open');
   const id = await evaluate(`${STORE}.getState().project.id`);
   await evaluate(`${STORE}.getState().addNode({ type: 'shape', position: { x: 20, y: 20 }, data: { label: 'E2E live base', layoutMode: 'manual' } })`);
-  await sleep(800);
+  await waitFor(`JSON.parse(localStorage.getItem('${CLOUD_KEY}') ?? '[]').some((r) => r.id === '${id}' && Object.values(r.data.nodes).some((n) => n.data?.label === 'E2E live base'))`, 'the edit to reach the cloud');
   await waitFor(`${syncStatus} === 'synced'`, 'Synced after the edit');
   assert((await undoDepth()) > 0, 'The edit left Undo history');
 
@@ -82,18 +73,21 @@ export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
 
   console.log('\n[E2E Step 171] Nothing changed in the cloud: Undo is kept across checks (#331)...');
   await evaluate(`${STORE}.getState().addNode({ type: 'shape', position: { x: 60, y: 60 }, data: { label: 'E2E live second', layoutMode: 'manual' } })`);
-  await sleep(800);
+  await waitFor(`JSON.parse(localStorage.getItem('${CLOUD_KEY}') ?? '[]').some((r) => r.id === '${id}' && Object.values(r.data.nodes).some((n) => n.data?.label === 'E2E live second'))`, 'the second edit to reach the cloud');
   await waitFor(`${syncStatus} === 'synced'`, 'Synced after the second edit');
   const depth = await undoDepth();
   assert(depth > 0, 'The second edit left Undo history');
-  await sleep(A_FEW_CHECKS_MS);
+  await waitForChecks(3, 'nothing changed');
   assert((await undoDepth()) === depth, 'Several checks with nothing new keep Undo');
   console.log('  ✓ No change, no reload');
 
   console.log('\n[E2E Step 172] A hidden page makes no checks (#331)...');
   await setVisibility('hidden');
+  const ticksWhenHidden = await evaluate(POLL_TICKS);
   await otherDeviceRenames(id, 'E2E changed while hidden');
-  await sleep(A_FEW_CHECKS_MS);
+  // A hidden page has no timer, so no positive signal can arrive: wait one whole check interval and see that no check ran.
+  await sleep(5500);
+  assert((await evaluate(POLL_TICKS)) === ticksWhenHidden, 'A hidden page ran no live check', await evaluate(POLL_TICKS));
   assert((await projectName()) === 'E2E live renamed', 'A hidden page did not pick up the change', await projectName());
   await setVisibility('visible');
   await waitFor(`${STORE}.getState().project.name === 'E2E changed while hidden'`, 'the change to show once visible', A_FEW_CHECKS_MS);
@@ -103,7 +97,7 @@ export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
   await setOffline(true);
   await waitFor(`${syncStatus} === 'offline'`, 'the status to become Offline');
   await otherDeviceRenames(id, 'E2E changed while offline');
-  await sleep(A_FEW_CHECKS_MS);
+  await waitForChecks(2, 'offline');
   assert((await projectName()) === 'E2E changed while hidden', 'Offline did not pick up the change', await projectName());
   await setOffline(false);
   await waitFor(`${STORE}.getState().project.name === 'E2E changed while offline'`, 'the change to show after reconnecting', A_FEW_CHECKS_MS);
@@ -113,7 +107,7 @@ export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
   await setOffline(true);
   await waitFor(`${syncStatus} === 'offline'`, 'the status to become Offline');
   await evaluate(`${STORE}.getState().addNode({ type: 'shape', position: { x: 90, y: 90 }, data: { label: 'E2E live offline edit', layoutMode: 'manual' } })`);
-  await sleep(900);
+  await waitFor(`(${storedProjectExpr}).then((record) => Boolean(record) && Object.values(record.nodes).some((n) => n.data?.label === 'E2E live offline edit'))`, 'the offline edit to be stored on this device');
   await otherDeviceRenames(id, 'E2E changed under unsynced edits');
   await setOffline(false);
   await waitFor(`Boolean(${el('conflict-notice')})`, 'the conflict notice', A_FEW_CHECKS_MS + 5000);
