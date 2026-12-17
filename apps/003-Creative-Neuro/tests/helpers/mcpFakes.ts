@@ -27,7 +27,7 @@ export const mcpToken = (userId: string, extra: Record<string, unknown> = {}) =>
 export const webSessionToken = (userId: string) => makeToken({ sub: userId, aud: 'authenticated', role: 'authenticated', exp: inOneHour() });
 
 /** Supabase `GET /auth/v1/user`: knows the tokens in `users` (token -> user id), refuses everything else. */
-export function fakeSupabase(users: Record<string, string>) {
+export function fakeSupabase(users: Record<string, string>, grants?: { has(userId: string, clientId: string): boolean }) {
   const calls: string[] = [];
   const fetchFake = (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input);
@@ -35,6 +35,9 @@ export function fakeSupabase(users: Record<string, string>) {
     if (!url.endsWith('/auth/v1/user')) return new Response('{}', { status: 404 });
     const token = (new Headers(init?.headers).get('authorization') ?? '').replace(/^Bearer /, '');
     const id = users[token];
+    // A revoked grant ends the AI app's sessions: its token stops being accepted (#333).
+    const clientId = (JSON.parse(Buffer.from(token.split('.')[1] ?? 'e30', 'base64url').toString('utf8')) as { client_id?: string }).client_id;
+    if (id && grants && clientId && !grants.has(id, clientId)) return new Response('{}', { status: 401 });
     return id ? Response.json({ id }) : new Response('{}', { status: 401 });
   }) as unknown as typeof fetch;
   return { fetch: fetchFake, calls };

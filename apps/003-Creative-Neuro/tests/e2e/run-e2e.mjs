@@ -115,6 +115,7 @@ import { runStep130CloudLinks } from './steps/cloudLinksSteps.mjs'; // #322
 import { runStep155AccountExportDelete } from './steps/accountExportDeleteSteps.mjs'; // #326
 import { runStep160ReviewFixes } from './steps/reviewFixesSteps.mjs'; // #275 review fixes
 import { runStep175OAuthConsent } from './steps/oauthConsentSteps.mjs'; // #330
+import { runStep180AuthorizedApps } from './steps/authorizedAppsSteps.mjs'; // #333
 import { runStep135CloudOfflineSync } from './steps/cloudOfflineSyncSteps.mjs'; // #323
 import { runStep145UploadToCloud } from './steps/uploadToCloudSteps.mjs'; // #324
 import { runStep150CloudConflict } from './steps/cloudConflictSteps.mjs'; // #325
@@ -2628,6 +2629,7 @@ async function runE2EScenario() {
     await runStep155AccountExportDelete(pageSend, screenshotsDir); // #326 (steps 155-159)
     await runStep160ReviewFixes(pageSend, screenshotsDir); // #275 review fixes (steps 160-164)
     await runStep175OAuthConsent(pageSend, screenshotsDir); // #330 (steps 175-179)
+    await runStep180AuthorizedApps(pageSend, screenshotsDir); // #333 (steps 180-184)
     await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
