@@ -21,11 +21,15 @@ import { createDiagramStepPlacement } from '../src/ai/chat/diagramStepPlacement.
 import { CreatedDiagrams } from '../src/ai/chat/createdInResponse.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 import type { VersionedProjectRepository } from './rowsProjectRepository';
+import { createDiagramFromMermaidTool } from './mcpMermaidTool';
 
 /** Canvas tools that call Gemini: they come with the image tools ticket (#337), not here. */
 const GEMINI_TOOLS = new Set(['generate_image', 'edit_image', 'convert_image_to_graphic']);
 
-export const MCP_CANVAS_TOOLS: readonly CanvasTool[] = canvasTools.filter((tool) => !GEMINI_TOOLS.has(tool.definition.name));
+export const MCP_CANVAS_TOOLS: readonly CanvasTool[] = [
+  ...canvasTools.filter((tool) => !GEMINI_TOOLS.has(tool.definition.name)),
+  createDiagramFromMermaidTool, // MCP-only (#334)
+];
 
 type State = ReturnType<BoundProjectStore['getState']>;
 
