@@ -23,6 +23,7 @@ This repository is organized as a multi-app monorepo (`apps/001-*`, `apps/002-*`
 
 - **`GLOSSARY-MAP.md`** at the repo root (finds the relevant subproject glossary).
 - **`apps/<app-id>/GLOSSARY.md`**: Read the glossary for the subproject being touched.
+- **`docs/COMMON-GLOSSARY.md`**: Terms shared by all apps. The app's own glossary wins; use this one only for terms the app does not define.
 - **`docs/adr/`** and **`apps/<app-id>/docs/adr/`**: Read ADRs that touch the area you are about to work in.
 
 If any of these files don't exist, **proceed silently**. Don't flag their absence; don't suggest creating them upfront. The `/domain-modeling` skill (reached via `/grill-with-docs` and `/improve-codebase-architecture`) creates them lazily as decisions or terms get resolved.
