@@ -7,7 +7,7 @@ import { getAuth, useAuth } from '../../auth/index.ts';
 import { useMessages } from '../../i18n/index.ts';
 import logoImg from '../../../assets/logo_circle.png';
 
-function SignInScreen() {
+function SignInScreen({ hint }: { hint?: string }) {
   const m = useMessages();
   const [error, setError] = useState<string | null>(null);
   const signIn = () => {
@@ -24,6 +24,11 @@ function SignInScreen() {
     >
       <img src={logoImg} alt="" className="w-20 h-20 rounded-full" />
       <h1 className="text-xl font-bold">Creative-Neuro</h1>
+      {hint && (
+        <p className="text-sm text-slate-300 max-w-sm text-center" data-testid="sign-in-hint">
+          {hint}
+        </p>
+      )}
       <button
         type="button"
         onClick={signIn}
@@ -56,9 +61,10 @@ function SigningInLoading() {
   );
 }
 
-export function AuthGate({ children }: { children: React.ReactNode }) {
+/** `signInHint`: why the user is asked to sign in (e.g. an AI app is waiting for their authorization). */
+export function AuthGate({ children, signInHint }: { children: React.ReactNode; signInHint?: string }) {
   const state = useAuth();
   if (state.status === 'loading') return <SigningInLoading />;
-  if (state.status === 'signedOut') return <SignInScreen />;
+  if (state.status === 'signedOut') return <SignInScreen hint={signInHint} />;
   return <>{children}</>;
 }
