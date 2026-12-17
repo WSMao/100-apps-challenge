@@ -8,6 +8,8 @@ import { useProjectStore } from '../../store/projectStore.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { duplicateProject } from '../../workspace/duplicateProject.ts';
+import { uploadAndNotify } from '../../workspace/uploadToCloud.ts';
+import { getCloudSync } from '../../cloud/cloudSync.ts';
 import { notify } from '../../workspace/notify.ts';
 import { shareableLink } from '../../workspace/cloudLinks.ts';
 import { exportCloudProject } from '../../workspace/cloudExport.ts';
@@ -91,7 +93,18 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
         refreshAll();
       }),
     },
+    {
+      label: m.workspace.menuUploadToCloud,
+      testId: `${testId}-menu-upload`,
+      onSelect: withProject(async (projectId) => {
+        await uploadAndNotify({ database: db, projectId, store: useProjectStore, name: row.name });
+        refreshAll();
+      }),
+    },
   ].filter(
+    // Upload to cloud is for Draft and File projects, and only where there is a cloud (#324).
+    (item) => !item.testId.endsWith('-menu-upload') || (row.location !== 'cloud' && getCloudSync() !== null)
+  ).filter(
     // Save as of a cloud project stays hidden: it would turn the project into a file project while its images stay in the cloud. Only a cloud project has a link to share (#322); a local one opens in this browser only.
     (item) =>
       item.testId.endsWith('-menu-copy-link') || item.testId.endsWith('-menu-download')

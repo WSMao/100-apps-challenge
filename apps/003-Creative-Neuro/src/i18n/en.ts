@@ -131,6 +131,7 @@ export const en = {
     exportAllDone: (count: number) => `Downloaded ${count} cloud project${count === 1 ? '' : 's'}`,
     exportAllNone: 'You have no cloud projects to export',
     exportFailed: 'The download failed. Try again.',
+    menuUploadToCloud: 'Upload to cloud',
     menuDelete: 'Delete',
     menuRemoveFromRecent: 'Remove from Recent',
     cannotRead: (name: string) => `Cannot read "${name}"`,
@@ -148,6 +149,15 @@ export const en = {
     projectUnavailable: 'Project not found or no permission to open it.',
     pageMissing: 'That page was not found; showing the first page of the project.',
     dismiss: 'Dismiss',
+  },
+  upload: {
+    uploaded: (name: string) => `Uploaded "${name}" to the cloud as a new project. The local project is unchanged.`,
+    open: 'Open cloud project',
+    dismiss: 'Dismiss',
+    offline: (name: string) => `Cannot upload "${name}" while offline. Connect to the internet and try again.`,
+    notFound: (name: string) => `Cannot find "${name}" to upload.`,
+    unavailable: 'Cloud projects are not available.',
+    failed: (name: string) => `Could not upload "${name}" to the cloud. Nothing was created; the local project is unchanged. Try again.`,
   },
   cloudSync: {
     synced: 'Synced',

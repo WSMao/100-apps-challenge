@@ -305,6 +305,10 @@ const cloudProjectIds = new Set<string>();
 export function markCloudProject(projectId: string): void {
   cloudProjectIds.add(projectId);
 }
+/** Undoes `markCloudProject` when an upload is abandoned (#324), so nothing treats the id as a cloud project. */
+export function forgetCloudProject(projectId: string): void {
+  cloudProjectIds.delete(projectId);
+}
 
 /** Installs (or with null removes) the cloud backend that `Cloud` projects are saved to. */
 export function registerCloudRepository(repository: ProjectRepository | null): void {

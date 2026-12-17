@@ -46,6 +46,7 @@ export default defineConfig({
       'tests/store.test.ts',
       'tests/cloudProjects.test.ts',
       'tests/cloudOfflineSync.test.ts',
+      'tests/uploadToCloud.test.ts',
       'tests/cloudConflictRows.test.ts',
       'tests/cloudConflict.test.ts',
       'tests/cloudConflictTabs.test.ts',

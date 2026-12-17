@@ -74,7 +74,7 @@ export async function runStep70WorkspaceRowMenu(sendCdp, pageSend, screenshotsDi
   await evaluate(pageSend, `(${el(row)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 400, clientY: 300 })), true)`);
   await waitFor(pageSend, exists(`${row}-menu`), 'the menu on right-click');
   const labels = await evaluate(pageSend, `[...${el(`${row}-menu`)}.querySelectorAll('[role="menuitem"]')].map((b) => b.textContent)`);
-  assert(JSON.stringify(labels) === JSON.stringify(['Open', 'Open in new tab', 'Save as', 'Duplicate', 'Delete']), 'Row menu actions (a local project has no shareable link, #322)', labels);
+  assert(JSON.stringify(labels) === JSON.stringify(['Open', 'Open in new tab', 'Save as', 'Duplicate', 'Upload to cloud', 'Delete']), 'Row menu actions (a local project has no shareable link, #322; it can be uploaded, #324)', labels);
   const shot = await pageSend('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(screenshotsDir, '70_workspace_row_menu.png'), Buffer.from(shot.result.data, 'base64'));
   await pageSend('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });

@@ -18,6 +18,9 @@ import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { getProjectTabs, useProjectTabStatus } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
+import { uploadAndNotify } from '../../workspace/uploadToCloud.ts';
+import { getCloudSync } from '../../cloud/cloudSync.ts';
+import { db } from '../../db/index.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { getProjectFiles, projectNameFromFileName } from '../../workspace/projectFiles.ts';
 import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
@@ -205,6 +208,14 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     setProjectNameInput('untitled');
     setInputError(null);
     setIsNewProjectModalOpen(true);
+  };
+
+  const projectLocationKind = useProjectStore((s) => s.projectLocation.kind);
+  const projectName = useProjectStore((s) => s.project.name);
+  const canUploadToCloud = projectLocationKind !== 'cloud' && currentProjectId !== '' && getCloudSync() !== null;
+  const handleUploadToCloud = () => {
+    setIsMenuOpen(false);
+    void uploadAndNotify({ database: db, projectId: currentProjectId, store: useProjectStore, name: projectName });
   };
 
   const handleOpenWorkspace = () => {
@@ -410,6 +421,22 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             <FolderKanban className="w-4 h-4 text-cyan-400 shrink-0" />
             <span>{m.appMenu.workspace}</span>
           </button>
+
+          {canUploadToCloud && (
+            <button
+              type="button"
+              onClick={handleUploadToCloud}
+              className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium cursor-pointer transition text-left ${
+                isDark
+                  ? 'hover:bg-slate-800 text-slate-200 hover:text-white'
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900'
+              }`}
+              data-testid="menu-upload-cloud-btn"
+            >
+              <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>{m.workspace.menuUploadToCloud}</span>
+            </button>
+          )}
 
           <div
             className={`my-1 h-px ${

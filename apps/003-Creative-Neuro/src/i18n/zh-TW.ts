@@ -129,6 +129,7 @@ export const zhTW: Messages = {
     exportAllDone: (count: number) => `已下載 ${count} 個雲端專案`,
     exportAllNone: '沒有可匯出的雲端專案',
     exportFailed: '下載失敗，請再試一次。',
+    menuUploadToCloud: '上傳到雲端',
     menuDelete: '刪除',
     menuRemoveFromRecent: '從最近開啟移除',
     cannotRead: (name: string) => `無法讀取「${name}」`,
@@ -146,6 +147,15 @@ export const zhTW: Messages = {
     projectUnavailable: '找不到專案或沒有權限開啟。',
     pageMissing: '找不到該頁面，已顯示專案的第一頁。',
     dismiss: '關閉提示',
+  },
+  upload: {
+    uploaded: (name: string) => `已把「${name}」上傳到雲端，成為一個新的雲端專案。本機專案維持不變。`,
+    open: '開啟雲端專案',
+    dismiss: '關閉提示',
+    offline: (name: string) => `目前離線，無法上傳「${name}」。請連上網路後再試一次。`,
+    notFound: (name: string) => `找不到要上傳的「${name}」。`,
+    unavailable: '目前無法使用雲端專案。',
+    failed: (name: string) => `無法把「${name}」上傳到雲端。沒有建立任何雲端內容，本機專案維持不變，請再試一次。`,
   },
   cloudSync: {
     synced: '已同步',
