@@ -9,7 +9,7 @@
  */
 
 import fs from 'node:fs';
-import { makeTab, storedProjectExpr } from './cdpHelpers.mjs';
+import { makeTab } from './cdpHelpers.mjs';
 
 function assert(condition, message, detail) {
   if (!condition) throw new Error(`${message}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
@@ -107,7 +107,10 @@ export async function runStep170CloudLiveUpdates(pageSend, screenshotsDir) {
   await setOffline(true);
   await waitFor(`${syncStatus} === 'offline'`, 'the status to become Offline');
   await evaluate(`${STORE}.getState().addNode({ type: 'shape', position: { x: 90, y: 90 }, data: { label: 'E2E live offline edit', layoutMode: 'manual' } })`);
-  await waitFor(`(${storedProjectExpr}).then((record) => Boolean(record) && Object.values(record.nodes).some((n) => n.data?.label === 'E2E live offline edit'))`, 'the offline edit to be stored on this device');
+  await waitFor(
+    `new Promise((resolve) => { const r = indexedDB.open('CreativeNeuroDB'); r.onsuccess = () => { const g = r.result.transaction('cloudCache').objectStore('cloudCache').get('${id}'); g.onsuccess = () => { r.result.close(); const v = g.result; resolve(Boolean(v) && v.dirty === true && Object.values(v.record.nodes).some((n) => n.data?.label === 'E2E live offline edit')); }; }; })`,
+    'the offline edit to be kept on this device, not yet synced',
+  );
   await otherDeviceRenames(id, 'E2E changed under unsynced edits');
   await setOffline(false);
   await waitFor(`Boolean(${el('conflict-notice')})`, 'the conflict notice', A_FEW_CHECKS_MS + 5000);
