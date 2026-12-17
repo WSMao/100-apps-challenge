@@ -107,11 +107,12 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
       return json(challenge.status, { error: original.error ?? 'invalid_token', error_description: reason }, headers);
     }
 
+    const appUrl = originOf(env, request);
     const handler = createMcpHandler((ctx) => {
       const principal = principalOf(ctx.authInfo);
       const access = { token: authInfo.token, userId: principal.userId };
       return createNeuroMcpServer(
-        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access) },
+        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access), appUrl },
         modules,
       );
     });

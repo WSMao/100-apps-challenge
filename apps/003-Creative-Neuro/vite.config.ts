@@ -230,6 +230,8 @@ export default defineConfig({
       'tests/mcpAuth.test.ts',
       'tests/mcpProjects.test.ts',
       'tests/mcpCanvasTools.test.ts',
+      'tests/exportExplicitState.test.ts',
+      'tests/mcpPreview.test.ts',
       'tests/mcpRequestLimit.test.ts',
       'tests/mcpDevServer.test.ts',
       'tests/oauthConsent.test.ts',

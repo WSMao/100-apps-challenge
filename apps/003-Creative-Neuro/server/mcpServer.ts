@@ -12,6 +12,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { ImageAssetSource } from '../src/canvasTools/index.ts';
 import type { McpPrincipal } from './mcpAuth';
 import { registerCanvasTools } from './mcpCanvasTools';
+import { registerPreviewTools } from './mcpPreviewTools';
 import { registerProjectTools } from './mcpProjectTools';
 import type { RequestLimiter } from './mcpRequestLimit';
 import type { VersionedProjectRepository } from './rowsProjectRepository';
@@ -23,11 +24,13 @@ export interface McpScope extends McpPrincipal {
   assets?: ImageAssetSource;
   /** Counts the user's tool requests against the request limit (#332). Absent: no limit. */
   limiter?: RequestLimiter;
+  /** The public address of the Neuro web app (origin), for links that open a project (#335). Absent: no links. */
+  appUrl?: string;
 }
 
 export type McpToolModule = (server: McpServer, scope: McpScope) => void;
 
-export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools];
+export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools, registerPreviewTools];
 
 export const MCP_SERVER_NAME = 'creative-neuro';
 
