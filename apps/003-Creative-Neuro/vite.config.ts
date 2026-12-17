@@ -38,6 +38,7 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/store.test.ts',
+      'tests/cloudProjects.test.ts',
       'tests/engineDefaultLabels.test.ts',
       'tests/projectFiles.test.ts',
       'tests/adversarial_store.test.ts',

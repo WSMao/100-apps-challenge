@@ -227,12 +227,13 @@ export type SpawnDirection = 'top' | 'right' | 'bottom' | 'left';
  * Where a project's master copy lives (#133).
  * - `draft`: only in IndexedDB, no file yet.
  * - `file`: a local `.neuro.json`; `handle` is a FileSystemFileHandle when the browser supports it.
- * A `cloud` kind is reserved for a future cloud backend.
+ * - `cloud`: the master copy is the signed-in user's project in the cloud database (#320, ADR-0010).
  * Kept outside `Project` so undo/redo (which tracks `project`) never reverts it.
  */
 export type ProjectLocation =
   | { kind: 'draft' }
-  | { kind: 'file'; fileName: string; handle?: unknown };
+  | { kind: 'file'; fileName: string; handle?: unknown }
+  | { kind: 'cloud' };
 
 export function normalizeProjectLocation(value: unknown): ProjectLocation {
   if (value && typeof value === 'object') {
@@ -242,6 +243,9 @@ export function normalizeProjectLocation(value: unknown): ProjectLocation {
         ? { kind: 'file', fileName: v.fileName }
         : { kind: 'file', fileName: v.fileName, handle: v.handle };
     }
+  }
+  if (value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'cloud') {
+    return { kind: 'cloud' };
   }
   return { kind: 'draft' };
 }
