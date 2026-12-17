@@ -11,6 +11,7 @@ import {
   type CanvasToolCall,
   type ExecuteOptions,
 } from '../src/canvasTools/index.ts';
+import { appAssetSource } from '../src/canvasTools/appAssetSource.ts';
 import { CreativeNeuroDB, saveAsset } from '../src/db/index.ts';
 import { ENGLISH_DEFAULT_LABELS, provideDefaultLabels } from '../src/engine/defaultLabels.ts';
 
@@ -80,7 +81,7 @@ describe('#260 create_image', () => {
         database
       );
     }
-    return loadProjectAssets(store.getState().project.id, database);
+    return loadProjectAssets(store.getState().project.id, appAssetSource(database));
   }
 
   it('creates an Image of an existing Asset, sized like an imported image', async () => {

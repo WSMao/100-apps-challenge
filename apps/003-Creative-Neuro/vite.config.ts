@@ -159,6 +159,7 @@ export default defineConfig({
       'tests/canvasToolsMindMap.test.ts',
       'tests/canvasToolsLayout.test.ts',
       'tests/canvasToolsOrganize.test.ts',
+      'tests/projectStoreFactory.test.ts',
       'tests/canvasToolsMindMapExtras.test.ts',
       'tests/canvasToolsDiagramFrame.test.ts',
       'tests/aiProxy.test.ts',
