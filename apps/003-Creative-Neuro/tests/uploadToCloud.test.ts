@@ -3,9 +3,10 @@
  * System boundaries are fakes (cloud rows, cloud files, network, timers); the cache and the
  * Project Repository routing are the real ones.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import {
-  CreativeNeuroDB,
+  db,
+  type CreativeNeuroDB,
   saveAsset,
   getAsset,
   registerCloudRepository,
@@ -23,6 +24,9 @@ import { createSeedProject } from '../src/store/seedData.ts';
 import { collectAssetIdsFromNode } from '../src/utils/pageClipboard.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 import { uploadToCloud } from '../src/workspace/uploadToCloud.ts';
+import { rowMenuItems } from '../src/components/workspace/rowActions.ts';
+import type { WorkspaceRow } from '../src/workspace/workspaceRows.ts';
+import { uploadNotice } from '../src/workspace/uploadToCloud.ts';
 import { createFakeNetwork, createManualTimers } from './helpers/cloudSyncFakes.ts';
 
 const png = () => new Blob([new Uint8Array([137, 80, 78, 71, 1, 2, 3])], { type: 'image/png' });
@@ -56,8 +60,10 @@ describe('#324 upload to cloud', () => {
   const cloudRows = () => createFakeCloudRows({ storage: rowsStorage, currentUserId: () => 'alice' });
   const cloudFiles = () => createFakeCloudFiles({ storage: filesStorage, currentUserId: () => 'alice' });
 
-  beforeEach(() => {
-    database = new CreativeNeuroDB();
+  beforeEach(async () => {
+    // The app's own database: the row menu uses it.
+    database = db;
+    await Promise.all([db.projects.clear(), db.assets.clear(), db.summaries.clear(), db.cloudCache.clear()]);
     rowsStorage = createMemoryCloudStorage();
     filesStorage = createFilesStorage();
     network = createFakeNetwork(true);
@@ -159,5 +165,28 @@ describe('#324 upload to cloud', () => {
 
   it('a project that no longer exists is reported, not uploaded', async () => {
     expect(await upload()).toEqual({ status: 'failed', reason: 'not-found' });
+  });
+
+  describe('menus', () => {
+    const row = (location: WorkspaceRow['location']): WorkspaceRow => ({ key: 'k', zone: 'drafts', projectId: 'local-1', name: 'My map', description: '', modifiedAt: 1, openedAt: null, location, isOpenHere: false } as WorkspaceRow);
+    const labels = (location: WorkspaceRow['location']) =>
+      rowMenuItems({ row: row(location), testId: 't', open: () => {}, ensureProjectId: async () => 'local-1', refreshAll: () => {} }).map((i) => i.testId);
+
+    it('Draft and File rows offer Upload to cloud; a Cloud row does not', () => {
+      expect(labels('draft')).toContain('t-menu-upload');
+      expect(labels('file')).toContain('t-menu-upload');
+      expect(labels('cloud')).not.toContain('t-menu-upload');
+    });
+
+    it('choosing it uploads and leaves a notice that names the new cloud project', async () => {
+      await seedLocal({ kind: 'draft' });
+      const item = rowMenuItems({ row: row('draft'), testId: 't', open: () => {}, ensureProjectId: async () => 'local-1', refreshAll: () => {} }).find((i) => i.testId === 't-menu-upload')!;
+      uploadNotice.set(null);
+      item.onSelect();
+      await vi.waitFor(() => expect(uploadNotice.get()).not.toBeNull());
+      const notice = uploadNotice.get()!;
+      expect(notice).toMatchObject({ kind: 'uploaded' });
+      if (notice.kind === 'uploaded') expect(await cloudRows().get(notice.cloudId)).not.toBeNull();
+    });
   });
 });
