@@ -24,6 +24,10 @@ export interface CloudAssetStore {
   remove(projectId: string, assetId: string): Promise<void>;
   /** Deletes every image of a project. */
   removeProject(projectId: string): Promise<void>;
+  /** Ids of every project folder that holds files for the signed-in account (also folders of projects that no longer exist). */
+  projectIds(): Promise<string[]>;
+  /** The images of a project without downloading them; `createdAt` is null while the details file is not there yet. */
+  describe(projectId: string): Promise<Array<{ id: string; createdAt: number | null }>>;
 }
 
 type Meta = Pick<AssetRecord, 'mimeType' | 'fileName' | 'width' | 'height' | 'createdAt'>;
@@ -78,6 +82,24 @@ export function createCloudAssetStore(files: CloudFiles, currentUserId: () => st
     async remove(projectId, assetId) {
       const path = pathOf(projectId, assetId);
       await files.remove([path, path + META_SUFFIX]);
+    },
+    async projectIds() {
+      const me = owner();
+      const found = new Set<string>();
+      for (const path of await files.list(`${me}/`)) {
+        const projectSegment = path.slice(me.length + 1).split('/')[0];
+        if (projectSegment) found.add(decodeURIComponent(projectSegment));
+      }
+      return [...found];
+    },
+    async describe(projectId) {
+      return Promise.all(
+        (await assetIdsOf(projectId)).map(async (id) => {
+          const metaBlob = await files.get(pathOf(projectId, id) + META_SUFFIX);
+          const meta: Partial<Meta> = metaBlob ? JSON.parse(await metaBlob.text()) : {};
+          return { id, createdAt: typeof meta.createdAt === 'number' ? meta.createdAt : null };
+        })
+      );
     },
     async removeProject(projectId) {
       const paths = await files.list(folder(projectId));

@@ -10,9 +10,9 @@
 
 import React, { useEffect, useState } from 'react';
 import type { ShapeType } from './types/index.ts';
-import { db, ensureSeeded } from './db/index.ts';
+import { db, ensureSeeded, getCloudAssets, getCloudRepository, hasPendingAutoSave } from './db/index.ts';
 import { purgeExpiredDrafts, trackOpenProject } from './workspace/drafts.ts';
-import { sweepUnreferencedAssets } from './workspace/assetCleanup.ts';
+import { sweepUnreferencedAssets, sweepUnreferencedCloudFiles } from './workspace/assetCleanup.ts';
 import { trackRecentProjects } from './workspace/recentProjects.ts';
 import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
@@ -165,14 +165,28 @@ export default function App() {
             projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId)),
         });
         // Images no project uses any more (#128); skipped while other tabs are open.
-        await sweepUnreferencedAssets(db, {
-          referencedInMemory: () => {
-            const inThisTab = new Set<string>();
-            Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
-            return inThisTab;
-          },
-          otherTabsOpen: () => tabs.otherTabsOpen(),
-        });
+        const referencedInMemory = () => {
+          const inThisTab = new Set<string>();
+          Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
+          return inThisTab;
+        };
+        await sweepUnreferencedAssets(db, { referencedInMemory, otherTabsOpen: () => tabs.otherTabsOpen() });
+        // The same for cloud images, only when nothing is waiting to be saved or uploaded.
+        const cloud = getCloudRepository();
+        const cloudStore = getCloudAssets();
+        if (cloud && cloudStore) {
+          try {
+            await sweepUnreferencedCloudFiles(db, {
+              store: cloudStore,
+              cloud,
+              referencedInMemory,
+              otherTabsOpen: () => tabs.otherTabsOpen(),
+              isIdle: () => !hasPendingAutoSave() && !getCloudSync()?.hasUnsynced(),
+            });
+          } catch (error) {
+            console.warn('[Workspace] Cloud image cleanup skipped:', error); // never costs the user their project
+          }
+        }
       } catch (error) {
         console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);
         useProjectStore.getState().resetToSeed();
