@@ -215,7 +215,7 @@ describe('images of the cloud project in the preview', () => {
       record,
       pageId: record.activePageId,
       images: async (projectId, assetId) => ((await imageStore.get(projectId, assetId))?.blob ? { mimeType: 'image/png', blob: (await imageStore.get(projectId, assetId))!.blob! } : null),
-      limits: { ...PREVIEW_LIMITS, maxImagePixels: 500, maxTotalImagePixels: 700 },
+      limits: { ...PREVIEW_LIMITS, maxImagePixels: 2_000, maxTotalImagePixels: 2_500 },
     });
     expect(built.kind === 'ok' && built.skippedImages).toEqual([{ assetId: 'b', reason: 'too-many-pixels' }]);
   });
