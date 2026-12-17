@@ -363,6 +363,14 @@ async function runE2EScenario() {
     }
     console.log(`  ✓ Start-up opened stored project ${startup.id} (URL + IndexedDB)`);
 
+    // Developer shortcut while working on the review-fix steps: E2E_ONLY_REVIEW_FIXES=1 (with E2E_SKIP_BUILD=1)
+    // runs only steps 160-164 on the fresh app. The full run is still what counts.
+    if (process.env.E2E_ONLY_REVIEW_FIXES === '1') {
+      await runStep160ReviewFixes(pageSend, screenshotsDir);
+      console.log('\nOnly steps 160-164 were run (E2E_ONLY_REVIEW_FIXES=1).');
+      return;
+    }
+
     // Capture initial screenshot
     const initialSs = await pageSend('Page.captureScreenshot', { format: 'png' });
     const initialSsPath = path.join(screenshotsDir, '01_initial_canvas.png');

@@ -37,7 +37,13 @@ export async function runStep160ReviewFixes(pageSend, screenshotsDir) {
     await click('workspace-new-cloud-project');
     await waitFor(`Boolean(${el('new-project-modal')})`, 'the New Cloud Project dialog');
     await click('create-project-confirm-btn');
-    await waitFor(`${STORE}.getState().projectLocation.kind === 'cloud'`, 'the cloud project to open');
+    // An edited draft asks before it is left (#137): leave it, it stays in the Workspace.
+    await waitFor(`${STORE}.getState().projectLocation.kind === 'cloud' || Boolean(${el('leave-draft-dialog')})`, 'the cloud project or the leave-draft question');
+    if (await evalExpr(pageSend, `Boolean(${el('leave-draft-dialog')})`)) await click('leave-draft-discard');
+    await waitFor(`${STORE}.getState().projectLocation.kind === 'cloud'`, 'the cloud project to open').catch(async (error) => {
+      const visible = await evalExpr(pageSend, `[...document.querySelectorAll('[data-testid]')].map((e) => e.dataset.testid).filter((t) => /dialog|modal|notice|confirm/.test(t)).join(',')`);
+      throw new Error(`${error.message}; dialogs on screen: ${visible}`);
+    });
     return evalExpr(pageSend, `${STORE}.getState().project.id`);
   };
   const setOffline = (offline) =>
@@ -60,14 +66,12 @@ export async function runStep160ReviewFixes(pageSend, screenshotsDir) {
   // --- 161: nothing recreates it.
   await evalExpr(pageSend, `${STORE}.getState().addNode({ type: 'shape', position: { x: 30, y: 30 }, data: { label: 'after the deletion', layoutMode: 'manual' } })`);
   await new Promise((r) => setTimeout(r, 1500)); // the debounced save has run
-  await click('header-ai-chat-btn').catch(() => undefined);
   await evalExpr(pageSend, `(window.dispatchEvent(new Event('focus')), true)`);
   await new Promise((r) => setTimeout(r, 800));
   assert(!(await rowIds()).includes(id), 'The deleted project was not recreated in the cloud', await rowIds());
   const tomb = (await evalExpr(pageSend, idbAll('cloudCache'))).find((e) => e.id === id);
   assert(!tomb || (tomb.gone === true && tomb.dirty === false), 'Only a clean tombstone remains in the cache', tomb);
   console.log('  ✓ [161] Later saves never recreate the deleted cloud project (a tombstone stays)');
-  await evalExpr(pageSend, `(${el('ai-chat-close-btn')}?.click(), true)`);
 
   // --- 162: sign out with unsynced edits asks first.
   const localBefore = (await evalExpr(pageSend, idbAll('projects'))).length;
