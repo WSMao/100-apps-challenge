@@ -55,6 +55,7 @@ export function aiProxyErrorNotice(code: AiProxyErrorCode, m: Messages): AiChatE
     'bad-request': { tone: 'error', text: e.badRequest },
     'upstream-error': { tone: 'error', text: e.upstreamError },
     'upstream-unreachable': { tone: 'error', text: e.upstreamUnreachable },
+    unauthorized: { tone: 'error', text: e.unauthorized },
   };
   return byCode[code] ?? { tone: 'error', text: m.aiChat.failed };
 }

@@ -93,6 +93,44 @@ pnpm -C apps/003-Creative-Neuro test:e2e     # 原生 Headless Chrome CDP 測試
 pnpm -C apps/003-Creative-Neuro build
 ```
 
+### 登入設定 (Supabase + Google，ADR-0011)
+
+所有人都要用 Google 帳號登入才能使用 Neuro。登入只經過 `src/auth/`（`getAuth()`／`useAuth()`），其他程式不直接呼叫 Supabase 登入。
+
+> **設定精靈**：`./scripts/setup-cloud.sh` 一步一步帶你建立兩個 Supabase 專案、Google 登入、Vercel 部署與測試帳號（#316），並把本機需要的值寫進下面的檔案。重建環境時再跑一次即可；已存的值按 Enter 沿用。
+
+1. 在 `.env.development.local` 填入 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY`（`sb_publishable_...`，見 `.env.example`）。**不要放在 `.env.local`**：E2E 版本（`--mode e2e`）也會讀 `.env.local`，放了就不再用假登入，E2E 會失敗；`.env.development.local` 只有 `pnpm dev` 讀。本機開發與 Vercel Preview 用**測試用** Supabase 專案，Production 用**正式用**專案。**絕不可把 `sb_secret_...` 放進前端或加 `VITE_` 前綴。**
+2. Supabase 後台 Authentication 開啟 Google 登入。
+3. **允許網址只列固定網址，不用網域萬用字元**（#315）：
+   - **Google OAuth 用戶端**的 Authorized redirect URIs 只有 Supabase 的回呼網址 `https://<專案 ref>.supabase.co/auth/v1/callback`（測試用與正式用各一個用戶端）；JavaScript origins 留空。Google 只把使用者送回 Supabase，不直接回到 App。
+   - **Supabase** 的 Authentication → URL Configuration（Redirect URLs）才列 App 的網址，`/**` 代表該網址底下任何路徑：
+     - 測試用專案：`http://localhost:5173/**` 與 Vercel Preview 的固定網址（003 分支網址，不用 `*.vercel.app`）
+     - 正式用專案：Vercel Production 的固定網址
+   - 正式用專案關閉 Email 登入，只允許 Google。
+4. `pnpm dev` 固定使用 5173 埠，埠被占用時直接失敗、不自動換埠：登入狀態依網址來源保存，換埠就要重新登入。
+5. 沒填上述兩個變數時：`pnpm dev` 與 E2E 版本用**假登入**（登入畫面的按鈕直接登入，不經網路、不需要帳號）；正式打包版本會顯示設定錯誤。
+6. AI 代理 `/api/ai`（含 `/api/ai/status`）只接受已登入的請求：前端帶 `Authorization: Bearer <登入憑證>`，伺服器向 Supabase（`/auth/v1/user`，用 publishable key 與使用者憑證，不用 secret key）確認；未登入、無效或過期回 401。假登入的憑證 `fake-access-token` 只有本機 `pnpm dev` 在**沒設** Supabase 變數時才被接受；設了 Supabase 變數、`vite preview` 與線上部署一律不接受。
+
+登入狀態由 Supabase 用戶端存在瀏覽器並自動更新；重新整理、重開瀏覽器或重啟 `pnpm dev` 都不必重新登入。登出在「設定」視窗。伺服器函式需要使用者身分時，用 `await getAuth().getAccessToken()` 取得 Bearer token。
+
+### 雲端專案設定 (Supabase 資料庫，ADR-0010 / ADR-0011)
+
+雲端專案是 `Project Location` 的第三種位置（`Cloud`）。資料存取只經過 `Project Repository`：`src/db/index.ts` 的 `repositoryFor()` 依專案位置選擇本機（IndexedDB）或雲端（`src/cloud/`），Store 與畫布工具不直接碰 Supabase。這一版只處理連線中的情況，離線與衝突見後續票。
+
+1. **資料表結構**在 `supabase/migrations/`，可重複套用。把檔案內容貼到測試用與正式用 Supabase 專案的 SQL Editor 執行（或用 Supabase CLI 的 `supabase db push`）。結構只用一般 PostgreSQL；唯一的 Supabase 專屬部分是 `auth.uid()` 與 `auth.users`，集中在 migration 檔案內。
+2. **資料列權限（RLS）預設全部拒絕**：`projects` 表開啟 RLS 並 `force`，每一列記錄擁有者 `owner_id`（由資料庫以 `auth.uid()` 填入，前端不傳），只有擁有者能讀、寫、刪；未登入（`anon`）沒有任何權限。表上有 `version` 欄位（每次寫入由資料庫加一）與 `updated_at`，給之後的衝突處理（#325）使用。
+3. 前端只用 publishable 金鑰，以登入使用者的身分連線，與登入共用 `src/auth/index.ts` 的同一個 Supabase 用戶端（`getSupabaseClient()`）。沒填 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY` 時，`pnpm dev` 與 E2E 版本改用**假雲端資料庫**（存在瀏覽器 `localStorage` 的 `creative-neuro:fake-cloud`，只有登入的假帳號看得到自己的專案）。
+4. **跨帳號測試**（`tests/cloudCrossAccount.test.ts`）要在**測試用** Supabase 專案執行，需要兩個 Email＋密碼的測試帳號（Google 登入無法自動化），並設定 `SUPABASE_TEST_URL`、`SUPABASE_TEST_PUBLISHABLE_KEY`、`SUPABASE_TEST_USER_A_EMAIL`、`SUPABASE_TEST_USER_A_PASSWORD`、`SUPABASE_TEST_USER_B_EMAIL`、`SUPABASE_TEST_USER_B_PASSWORD`（放在 git 忽略的 `.env.test.local` 或 shell）。沒設定時整個檔案會略過並印出缺少哪些變數。**絕不可指向正式環境。**
+5. **雲端專案的圖片**（#321）存在 Supabase Storage 的私有 bucket `project-assets`（建立與存取規則在 `supabase/migrations/20261217010000_cloud_project_assets.sql`，同樣貼進 SQL Editor 執行）。檔案路徑是 `<擁有者 id>/<專案 id>/<圖片 id>`（旁邊多一個 `.meta.json` 記錄尺寸與檔名），規則只允許路徑第一層等於自己 `auth.uid()` 的檔案被讀、寫、刪。圖片的存取在 `src/db/index.ts` 的 `saveAsset` / `getAsset` / `deleteAsset` / `getAssetsForProject` 依專案位置分流（雲端專案走 `src/cloud/cloudAssets.ts`，本機專案維持 IndexedDB）；畫布與 AI 圖片功能不需知道圖片在哪。刪除雲端專案時一併刪掉它的圖片。沒設定 Supabase 時改用**假檔案儲存**（`localStorage` 的 `creative-neuro:fake-cloud-files`，容量有限，只適合開發與 E2E）。跨帳號圖片測試是 `tests/cloudStorageCrossAccount.test.ts`，使用與第 4 點相同的環境變數，沒設定時略過。雲端專案暫時沒有「另存新檔」與「複製」（圖片需依專案複製，尚未支援）。
+
+**Supabase secret 金鑰（`sb_secret_...`）的使用處：只有一處。**
+
+1. `server/supabaseAccountBackend.ts`（#326 刪除帳號）：環境變數 `SUPABASE_SECRET_KEY`（只放伺服器環境，不加 `VITE_`；本機放 git 忽略的 `.env.development.local`，Vercel 放 Preview／Production 各自的環境變數）。理由：刪除登入帳號（`auth.admin.deleteUser`）必須跨越使用者權限。函式 `POST /api/account/delete`（本機是 Vite 外掛 `server/viteDeleteAccountPlugin.ts`，線上是 `api/account/delete.ts`，同一份核心 `server/deleteAccount.ts`）先用 publishable 金鑰向 Supabase 驗證 Bearer 憑證、得到使用者本人 id，**只刪該 id** 的專案列與 Storage 檔案，最後才刪登入帳號；請求內容裡的任何 id 一律忽略。沒設金鑰回 503；沒有 Supabase 變數一律 401。`tests/cloudSupabaseRows.test.ts` 的守門測試確保 `src/` 沒有任何 secret 金鑰，`server/` 也只有這一個檔案能出現它。
+
+其餘所有雲端專案的讀寫都以登入使用者的身分、受 RLS 限制。日後若有伺服器端工作必須跨使用者，要先在這裡登記使用處與理由。
+
+**匯出與刪除帳號（#326）**：雲端專案列的選單有「下載」（含圖片的 `.neuro.json`，可直接匯入成本機專案）；工作區「雲端」區的「匯出全部資料」會為每個雲端專案各下載一個 `.neuro.json`（不需要壓縮套件、每個檔案本身就能匯入；瀏覽器可能詢問是否允許多個下載）。刪除帳號在「設定」視窗：要輸入確認文字，會刪除雲端專案、雲端圖片與登入帳號，無法復原；這台裝置上的本機資料不受影響。沒設定 Supabase 時（`pnpm dev`、E2E）用假帳號：由瀏覽器清掉假雲端的列、檔案與該帳號的雲端快取後登出。
+
 ### AI 設定 (Gemini API Key)
 
 瀏覽器不直接連 Gemini，而是呼叫 App 自己的 AI 代理 `/api/ai`，由代理在伺服器端加上 Key 後轉送。
@@ -103,6 +141,35 @@ pnpm -C apps/003-Creative-Neuro build
 打開 AI 對話面板時，App 會呼叫 `GET /api/ai/status`（只回傳 `{ configured }`，不呼叫 Gemini、不回傳 Key）；尚未設定 Key 或找不到代理時，面板頂端直接顯示上述設定步驟。
 
 請求與錯誤格式見 `src/ai/aiProxyContract.ts`；轉送邏輯在 `server/aiProxy.ts`（與平台無關，上線時由託管平台的 serverless function 包一層 `handleAiRequest`）。
+
+### 部署到 Vercel
+
+前端與 AI 代理一起部署：靜態檔來自 `pnpm build`（`dist/`），`/api/ai` 與 `/api/ai/status` 是 `api/ai/` 底下的 Vercel 伺服器函式，只是一層一般的網頁 `Request` → `Response` 處理函式（`server/aiFunction.ts` 包 `handleAiRequest`），不使用任何 Vercel 專屬套件。函式只用 `createSupabaseTokenVerifier` 驗證登入，**假登入的憑證在線上永遠不被接受**；沒設 Supabase 變數時一律回 401。
+
+部署步驟：
+
+1. Vercel 新增專案，匯入這個 repo，**Root Directory 設為 `apps/003-Creative-Neuro`**（Framework 會自動辨識為 Vite；`vercel.json` 已寫好建置指令與輸出資料夾）。
+2. 在 Project Settings → Environment Variables 設定下表的變數，**Preview 與 Production 各填各的值**（變數名稱相同，值不同）。改了變數要重新部署才會生效。
+3. Supabase（Authentication → URL Configuration）與 Google OAuth 的允許網址照「登入設定」第 3 點，只列固定網址、不用網域萬用字元。Production 追蹤 `main`，Preview 用 `003-Creative-Neuro` 分支的固定網址。
+4. 部署後確認：能用 Google 登入、AI 對話有回應、DevTools Console 沒有 Content-Security-Policy 錯誤。
+
+| 變數 | Preview | Production | 說明 |
+| --- | --- | --- | --- |
+| `GEMINI_API_KEY` | 測試用 Key | 正式 Key | 只有伺服器函式讀取，不加 `VITE_` 前綴 |
+| `SUPABASE_SECRET_KEY` | 測試專案的 `sb_secret_...` | 正式專案的 `sb_secret_...` | 只給刪除帳號函式；伺服器端專用，絕不加 `VITE_`，勿勾選暴露給前端 |
+| `VITE_SUPABASE_URL` | 測試用 Supabase 專案 | 正式 Supabase 專案 | 建置時打包進前端，**同時**給伺服器函式驗證登入用，兩邊一定連到同一個專案 |
+| `VITE_SUPABASE_PUBLISHABLE_KEY` | 測試用專案的 `sb_publishable_...` | 正式專案的 `sb_publishable_...` | 公開金鑰；絕不放 `sb_secret_...` |
+
+Preview 只讀 Preview 的變數，所以不會連到正式 Supabase；請不要把 Production 的值勾選給 Preview 環境。
+
+**安全標頭**（所有頁面）定義在 `server/securityHeaders.ts` 一處，`vercel.json` 照抄同一份（單元測試確認兩者相同），`pnpm preview` 也送出同樣的標頭：
+
+- Content-Security-Policy：腳本只能來自自己（無 inline、無 eval）；連線只能到自己（`/api/*`）與 `https://*.supabase.co`（`vercel.json` 讀不到環境變數，所以標頭用網域萬用字元，涵蓋測試與正式專案；建置時再由 `server/viteCspMetaPlugin.ts` 加一個 CSP `<meta>`，把連線收窄到 `VITE_SUPABASE_URL` 的確切網域，瀏覽器會同時遵守標頭與 meta）；Web Worker 與錄音允許 `blob:`；圖片允許自己、`data:`、`blob:` 與 `https:`（可貼圖片網址）；樣式需要 `'unsafe-inline'`（Mermaid 文字編輯器 CodeMirror 會插入 `<style>`）；`object-src 'none'`、`base-uri 'self'`。
+- `frame-ancestors 'none'`：不能被其他網站嵌入。
+- `Strict-Transport-Security`（HSTS）、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`（只開麥克風給自己）。
+- Google 登入是整頁跳轉，不需要額外放行來源。若之後加了新的外部來源（字型、分析等），要同時改 `server/securityHeaders.ts` 與 `vercel.json`，並跑 E2E Step 120。
+
+**本機驗證 CSP**：`pnpm build --mode e2e && pnpm preview`，在 Chrome 開 `http://localhost:4173`，用各功能時 Console 不應有 CSP 錯誤。E2E Step 120 會自動做這件事（以 http 載入、帶同一份標頭、偵測 `securitypolicyviolation`）。
 
 ---
 

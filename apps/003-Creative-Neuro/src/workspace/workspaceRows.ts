@@ -14,7 +14,7 @@ import type { DirectoryHandleLike, HomeFile } from './homeFolder.ts';
 import { projectNameFromFileName, type FileHandleLike } from './projectFiles.ts';
 import { messages } from '../i18n/index.ts';
 
-export type WorkspaceZone = 'home' | 'recent' | 'drafts';
+export type WorkspaceZone = 'home' | 'recent' | 'cloud' | 'drafts';
 
 export interface WorkspaceRow {
   /** Unique within the window: the same project may appear in several zones. */
@@ -59,9 +59,11 @@ const summaryRow = (
   description: summary.description ?? '',
   modifiedAt: summary.updatedAt,
   openedAt,
-  location: summary.locationKind === 'file' ? 'file' : 'draft',
+  location: summary.locationKind === 'file' || summary.locationKind === 'cloud' ? summary.locationKind : 'draft',
   ...(summary.fileName ? { fileName: summary.fileName } : {}),
-  ...(summary.locationKind === 'file' ? {} : { path: draftPathLabel() }),
+  ...(summary.locationKind === 'file'
+    ? {}
+    : { path: summary.locationKind === 'cloud' ? messages().workspace.cloudPath : draftPathLabel() }),
   isOpenHere: summary.id === openHereId,
 });
 
@@ -78,6 +80,10 @@ export function draftRow(draft: DraftSummary, openHereId: string, openedAt: numb
     ...summaryRow('drafts', draft, openHereId, openedAt),
     daysLeft: draft.open ? undefined : draft.daysLeft,
   };
+}
+
+export function cloudRow(summary: ProjectSummary, openHereId: string, openedAt: number | null): WorkspaceRow {
+  return summaryRow('cloud', summary, openHereId, openedAt);
 }
 
 export function recentRow(recent: RecentProject, openHereId: string): WorkspaceRow {
@@ -136,6 +142,7 @@ export async function savedPathOf(
   home: DirectoryHandleLike | undefined
 ): Promise<string> {
   const location = (await repositoryFor(database).load(projectId))?.location;
+  if (location?.kind === 'cloud') return messages().workspace.cloudPath;
   if (!location || location.kind !== 'file') return draftPathLabel();
   const segments = location.handle && home?.resolve ? await home.resolve(location.handle) : null;
   return segments ? [home!.name, ...segments].join('/') : location.fileName;

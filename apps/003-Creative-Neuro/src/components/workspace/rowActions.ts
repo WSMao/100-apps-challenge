@@ -8,8 +8,11 @@ import { useProjectStore } from '../../store/projectStore.ts';
 import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { duplicateProject } from '../../workspace/duplicateProject.ts';
+import { uploadAndNotify } from '../../workspace/uploadToCloud.ts';
+import { getCloudSync } from '../../cloud/cloudSync.ts';
 import { notify } from '../../workspace/notify.ts';
-import { projectTabUrl } from '../../workspace/workspaceNavigation.ts';
+import { shareableLink } from '../../workspace/cloudLinks.ts';
+import { exportCloudProject } from '../../workspace/cloudExport.ts';
 import type { WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import type { RowMenuItem } from './RowMenu.tsx';
 import type { ProjectDetails } from '../../types/projectRecord.ts';
@@ -29,10 +32,17 @@ export interface RowActionContext {
 }
 
 /** Deleting a draft (#139, #172, #175): always confirmed; the draft open here can be deleted too. */
-export async function confirmAndDeleteDraft(projectId: string, name: string, openHereId: string): Promise<void> {
+export async function confirmAndDeleteDraft(
+  projectId: string,
+  name: string,
+  openHereId: string,
+  location: WorkspaceRow['location'] = 'draft'
+): Promise<void> {
   const tabs = await getProjectTabs();
   const question =
-    projectId === openHereId
+    location === 'cloud'
+      ? messages().workspace.confirmDeleteCloud(name)
+      : projectId === openHereId
       ? messages().workspace.confirmDeleteOpen(name)
       : (await tabs.isOpenElsewhere(projectId))
       ? messages().workspace.confirmDeleteElsewhere(name)
@@ -52,8 +62,19 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       label: m.workspace.menuCopyLink,
       testId: `${testId}-menu-copy-link`,
       onSelect: withProject(async (projectId) => {
-        await navigator.clipboard.writeText(projectTabUrl(new URL(window.location.href), projectId));
+        await navigator.clipboard.writeText(shareableLink(new URL(window.location.href), projectId));
         notify(messages().workspace.linkCopied);
+      }),
+    },
+    {
+      label: m.workspace.menuDownload,
+      testId: `${testId}-menu-download`,
+      onSelect: withProject(async (projectId) => {
+        try {
+          if (!(await exportCloudProject(projectId))) notify(messages().workspace.cannotRead(row.name));
+        } catch {
+          notify(messages().workspace.exportFailed);
+        }
       }),
     },
     {
@@ -72,7 +93,24 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
         refreshAll();
       }),
     },
-  ];
+    {
+      label: m.workspace.menuUploadToCloud,
+      testId: `${testId}-menu-upload`,
+      onSelect: withProject(async (projectId) => {
+        await uploadAndNotify({ database: db, projectId, store: useProjectStore, name: row.name });
+        refreshAll();
+      }),
+    },
+  ].filter(
+    // Upload to cloud is for Draft and File projects, and only where there is a cloud (#324).
+    (item) => !item.testId.endsWith('-menu-upload') || (row.location !== 'cloud' && getCloudSync() !== null)
+  ).filter(
+    // Save as of a cloud project stays hidden: it would turn the project into a file project while its images stay in the cloud. Only a cloud project has a link to share (#322); a local one opens in this browser only.
+    (item) =>
+      item.testId.endsWith('-menu-copy-link') || item.testId.endsWith('-menu-download')
+        ? row.location === 'cloud'
+        : row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as')
+  );
   if (remove) {
     items.push({
       label: remove.label,
@@ -98,7 +136,12 @@ export const detailsSaver =
   };
 
 /** The Delete item of a draft row, wherever the draft is listed. */
-export const deleteDraftItem = (projectId: string, name: string, openHereId: string): NonNullable<RowActionContext['remove']> => ({
+export const deleteDraftItem = (
+  projectId: string,
+  name: string,
+  openHereId: string,
+  location: WorkspaceRow['location'] = 'draft'
+): NonNullable<RowActionContext['remove']> => ({
   label: messages().workspace.menuDelete,
-  run: () => confirmAndDeleteDraft(projectId, name, openHereId),
+  run: () => confirmAndDeleteDraft(projectId, name, openHereId, location),
 });

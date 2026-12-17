@@ -19,7 +19,7 @@ import {
   resolveDiagramByPath,
   resolveMindMapByPath,
 } from '../src/engine/index.ts';
-import { getAsset } from '../src/db/index.ts';
+import { getAsset, openProjectId } from '../src/db/index.ts';
 
 const store = () => useProjectStore.getState();
 const PNG_BASE64 =
@@ -173,7 +173,7 @@ describe('external image and priority', () => {
     expect(n.type).toBe('image');
     expect(n.width!).toBeLessThanOrEqual(400);
     expect(typeof n.data.assetId).toBe('string');
-    expect((await getAsset(n.data.assetId as string))?.blob.size).toBeGreaterThan(0);
+    expect((await getAsset(n.data.assetId as string, openProjectId()))?.blob.size).toBeGreaterThan(0);
     store().undo();
     expect(pageNodes().length).toBe(before);
   });

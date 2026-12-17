@@ -6,7 +6,7 @@
 
 import { describe, it, expect, beforeEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
-import { db, getAsset, repositoryFor, saveAsset, type ProjectRecord } from '../src/db/index.ts';
+import { db, getAsset, repositoryFor, saveAsset, type ProjectRecord, openProjectId } from '../src/db/index.ts';
 import { collectAssetIdsFromNode } from '../src/utils/pageClipboard.ts';
 import { exportProjectAsJsonWithAssets, importProjectFromJson } from '../src/utils/exportUtils.ts';
 import { sweepUnreferencedAssets } from '../src/workspace/assetCleanup.ts';
@@ -99,7 +99,7 @@ describe('#128 sweeping unreferenced assets', () => {
 
     expect(removed).toEqual(['asset-orphan']);
     for (const kept of ['asset-on-page', 'asset-in-diagram', 'asset-deep', 'asset-only-in-memory']) {
-      expect(await getAsset(kept)).toBeDefined();
+      expect(await getAsset(kept, openProjectId())).toBeDefined();
     }
   });
 
@@ -143,6 +143,6 @@ describe('#128 sweeping unreferenced assets', () => {
       otherTabsOpen: async () => true,
     });
     expect(removed).toEqual([]);
-    expect(await getAsset('asset-orphan')).toBeDefined();
+    expect(await getAsset('asset-orphan', openProjectId())).toBeDefined();
   });
 });

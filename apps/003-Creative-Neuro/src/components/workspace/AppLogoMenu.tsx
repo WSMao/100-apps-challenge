@@ -12,11 +12,15 @@ import {
   ChevronDown,
   Upload,
   FolderOpen,
+  Cloud,
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { getProjectTabs, useProjectTabStatus } from '../../workspace/projectTabs.ts';
 import { notify } from '../../workspace/notify.ts';
+import { uploadAndNotify } from '../../workspace/uploadToCloud.ts';
+import { getCloudSync } from '../../cloud/cloudSync.ts';
+import { db } from '../../db/index.ts';
 import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { getProjectFiles, projectNameFromFileName } from '../../workspace/projectFiles.ts';
 import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
@@ -31,6 +35,7 @@ import { ImportPageModal } from './ImportPageModal.tsx';
 import { DraftsPanel } from './DraftsPanel.tsx';
 import { RecentProjectsPanel } from './RecentProjectsPanel.tsx';
 import { HomePanel } from './HomeFolderControls.tsx';
+import { CloudProjectsPanel } from './CloudProjectsPanel.tsx';
 import { WorkspaceSelectionProvider } from './WorkspaceSelection.tsx';
 import { messages, useMessages } from '../../i18n/index.ts';
 
@@ -79,6 +84,8 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const m = useMessages();
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
+  /** Where the project being named is created: this browser, or the cloud (#320). */
+  const [newProjectKind, setNewProjectKind] = useState<'draft' | 'cloud'>('draft');
   const [isWorkspaceModalOpen, setIsWorkspaceModalOpen] = useState(false);
   const [importPagePayload, setImportPagePayload] = useState<UnifiedExportPayload | null>(null);
   const [selectedImportPageIds, setSelectedImportPageIds] = useState<string[]>([]);
@@ -103,9 +110,10 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const tabStatus = useProjectTabStatus();
   const currentProjectId = tabStatus.kind === 'editing' ? tabStatus.projectId : '';
 
-  const createProject = async (name: string) => {
+  const createProject = async (name: string, kind: 'draft' | 'cloud' = 'draft') => {
     if (!(await confirmLeavingCurrentProject())) return; // #137
-    await (await getProjectTabs()).createProject(name);
+    const tabs = await getProjectTabs();
+    await (kind === 'cloud' ? tabs.createCloudProject(name) : tabs.createProject(name));
   };
 
   /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
@@ -119,6 +127,16 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       return false;
     }
     return true;
+  };
+
+  /** Opening a row of the Cloud or Drafts list. */
+  const openFromWorkspaceList = (projectId: string, newTab: boolean) => {
+    if (newTab) {
+      openProjectInNewTab(projectId); // #141
+      return;
+    }
+    // Close only once it opened: cancelled or not found keeps the window (#178).
+    void switchProject(projectId).then((opened) => opened && setIsWorkspaceModalOpen(false));
   };
 
   /** 從檔案開啟 from the Workspace window (#141, #174). */
@@ -184,11 +202,20 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     }
   };
 
-  const handleOpenNewProject = () => {
+  const handleOpenNewProject = (kind: 'draft' | 'cloud' = 'draft') => {
     setIsMenuOpen(false);
+    setNewProjectKind(kind);
     setProjectNameInput('untitled');
     setInputError(null);
     setIsNewProjectModalOpen(true);
+  };
+
+  const projectLocationKind = useProjectStore((s) => s.projectLocation.kind);
+  const projectName = useProjectStore((s) => s.project.name);
+  const canUploadToCloud = projectLocationKind !== 'cloud' && currentProjectId !== '' && getCloudSync() !== null;
+  const handleUploadToCloud = () => {
+    setIsMenuOpen(false);
+    void uploadAndNotify({ database: db, projectId: currentProjectId, store: useProjectStore, name: projectName });
   };
 
   const handleOpenWorkspace = () => {
@@ -304,7 +331,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       return;
     }
 
-    void createProject(finalName);
+    void createProject(finalName, newProjectKind);
     setIsNewProjectModalOpen(false);
     setProjectNameInput('untitled');
     setInputError(null);
@@ -368,7 +395,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
           {/* 1. New Project */}
           <button
             type="button"
-            onClick={handleOpenNewProject}
+            onClick={() => handleOpenNewProject()}
             className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium cursor-pointer transition text-left ${
               isDark
                 ? 'hover:bg-slate-800 text-slate-200 hover:text-white'
@@ -394,6 +421,22 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             <FolderKanban className="w-4 h-4 text-cyan-400 shrink-0" />
             <span>{m.appMenu.workspace}</span>
           </button>
+
+          {canUploadToCloud && (
+            <button
+              type="button"
+              onClick={handleUploadToCloud}
+              className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium cursor-pointer transition text-left ${
+                isDark
+                  ? 'hover:bg-slate-800 text-slate-200 hover:text-white'
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900'
+              }`}
+              data-testid="menu-upload-cloud-btn"
+            >
+              <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>{m.workspace.menuUploadToCloud}</span>
+            </button>
+          )}
 
           <div
             className={`my-1 h-px ${
@@ -468,7 +511,9 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
               <div className="flex items-center justify-between border-b pb-3 border-slate-800/60">
                 <div className="flex items-center gap-2">
                   <FolderPlus className="w-5 h-5 text-indigo-400" />
-                  <h3 className="font-semibold text-base">{m.appMenu.createTitle}</h3>
+                  <h3 className="font-semibold text-base" data-testid="new-project-title">
+                    {newProjectKind === 'cloud' ? m.appMenu.createCloudTitle : m.appMenu.createTitle}
+                  </h3>
                 </div>
                 <button
                   type="button"
@@ -514,7 +559,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   )}
                   {!inputError && (
                     <p className="text-[11px] text-slate-400 mt-1.5">
-                      {m.appMenu.nameHint}
+                      {newProjectKind === 'cloud' ? m.appMenu.cloudNameHint : m.appMenu.nameHint}
                     </p>
                   )}
                 </div>
@@ -602,6 +647,18 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setIsWorkspaceModalOpen(false);
+                      handleOpenNewProject('cloud');
+                    }}
+                    className={headerButton}
+                    data-testid="workspace-new-cloud-project"
+                  >
+                    <Cloud className="w-4 h-4" />
+                    {m.appMenu.newCloudProject}
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => void closeWorkspace()}
                     aria-label={m.appMenu.close}
                     className={`p-2 rounded-xl transition cursor-pointer ${
@@ -628,18 +685,9 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     onOpened={() => setIsWorkspaceModalOpen(false)}
                   />
 
-                  <DraftsPanel
-                    isDark={isDark}
-                    currentProjectId={currentProjectId}
-                    onOpen={(projectId, newTab) => {
-                      if (newTab) {
-                        openProjectInNewTab(projectId); // #141
-                        return;
-                      }
-                      // Close only once it opened: cancelled or not found keeps the window (#178).
-                      void switchProject(projectId).then((opened) => opened && setIsWorkspaceModalOpen(false));
-                    }}
-                  />
+                  <CloudProjectsPanel isDark={isDark} currentProjectId={currentProjectId} onOpen={openFromWorkspaceList} />
+
+                  <DraftsPanel isDark={isDark} currentProjectId={currentProjectId} onOpen={openFromWorkspaceList} />
                 </div>
               </WorkspaceSelectionProvider>
             </div>

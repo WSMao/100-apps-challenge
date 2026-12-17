@@ -189,6 +189,7 @@ export function clonePageGraph(options: ClonePageGraphOptions): ClonedPageGraph 
 export async function serializePageForClipboard(
   pageId: string,
   state: {
+    project: { id: string };
     pages: Record<string, Page>;
     nodes: Record<string, NeuroNode>;
     edges: Record<string, NeuroEdge>;
@@ -218,7 +219,7 @@ export async function serializePageForClipboard(
 
   const embeddedAssets: Record<string, SerializedAsset> = {};
   for (const assetId of referencedAssetIds) {
-    const record = await getAsset(assetId, database);
+    const record = await getAsset(assetId, state.project.id, database);
     if (!record) continue;
     const dataUrl = await assetToDataUrl(record);
     embeddedAssets[assetId] = {

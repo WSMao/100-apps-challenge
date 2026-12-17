@@ -24,6 +24,16 @@ describe('AI chat panel: setup check on open (#249 review D1)', () => {
     expect(notice?.setup?.steps).toHaveLength(en.aiChat.errors.setupSteps.length);
   });
 
+  it('signed out or expired (401): the sign-in-again notice, not the setup steps (#318)', async () => {
+    const unauthorized = answering(() =>
+      Response.json({ error: { code: 'unauthorized', message: 'Sign in again' } }, { status: 401 }));
+
+    const notice = await aiChatSetupCheck({ fetch: unauthorized, getAccessToken: async () => null }, en);
+
+    expect(notice?.text).toMatch(/sign in again/i);
+    expect(notice?.setup).toBeUndefined();
+  });
+
   it('no proxy (e.g. the file:// build): the proxy-unreachable hint, without logging an error', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

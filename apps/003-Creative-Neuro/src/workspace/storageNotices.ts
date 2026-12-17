@@ -9,7 +9,8 @@ import { messages } from '../i18n/index.ts';
 export interface StorageNotice {
   id: 'save-failed' | 'unavailable';
   text: string;
-  action: 'save-as-file';
+  /** Absent when saving as a file cannot help (a cloud project has no browser copy). */
+  action?: 'save-as-file';
   /** Unavailable storage can be dismissed for this page (it comes back after a reload). */
   dismissible: boolean;
 }
@@ -32,7 +33,9 @@ export function storageNotices({
       dismissible: true,
     });
   }
-  if (persistent && saveProblem) {
+  if (saveProblem?.reason === 'cloud') {
+    notices.push({ id: 'save-failed', text: messages().files.cloudSaveFailed, dismissible: false });
+  } else if (persistent && saveProblem) {
     const why = saveProblem.reason === 'quota' ? messages().files.storageFull : messages().files.storageFailed;
     notices.push({
       id: 'save-failed',

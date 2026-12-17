@@ -4,7 +4,7 @@
  * the real store and an in-memory IndexedDB. Also: the tool offers what the generate dialog offers.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CreativeNeuroDB, getAsset, getAssetsForProject } from '../src/db/index.ts';
+import { CreativeNeuroDB, getAsset, getAssetsForProject, openProjectId } from '../src/db/index.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { runChatResponse, SYSTEM_PROMPT, type ChatModel, type ChatModelReply, type ChatModelRequest } from '../src/ai/chat/index.ts';
 import { canvasToolDefinitions, executeCanvasToolCalls, loadProjectAssets } from '../src/canvasTools/index.ts';
@@ -99,7 +99,7 @@ describe('#287 generate_image in the AI chat', () => {
     expect(image.data.naturalWidth).toBe(1344);
     expect(image.data.aiImage).toEqual({ prompt: 'a red fox', aspectRatio: '16:9', style: 'photo', transparent: false });
     expect(undoSteps()).toBe(1);
-    const asset = await getAsset(image.data.assetId as string, database);
+    const asset = await getAsset(image.data.assetId as string, openProjectId(), database);
     expect(asset?.projectId).toBe(store.getState().project.id);
     expect(toolAnswer(requests).status).toBe('ok');
     expect(toolAnswer(requests).result?.id).toBe(image.id);

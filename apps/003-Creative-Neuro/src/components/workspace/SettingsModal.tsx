@@ -7,8 +7,11 @@ import {
   Info,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { DeleteAccountDialog } from './DeleteAccountDialog.tsx';
 import { HomeFolderSetting } from './HomeFolderControls.tsx';
 import { languagePreference, setLanguagePreference, useMessages, type LanguagePreference } from '../../i18n/index.ts';
+import { useAuth } from '../../auth/index.ts';
+import { signOutInApp } from '../../account/appSignOut.ts';
 import { useObservable } from '../../utils/observableValue.ts';
 import type { ThemeMode } from '../../types/index.ts';
 
@@ -24,6 +27,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const setThemeMode = useProjectStore((s) => s.setThemeMode);
   const m = useMessages();
   const language = useObservable(languagePreference);
+  const auth = useAuth();
+  const [deletingAccount, setDeletingAccount] = React.useState(false);
 
   if (!isOpen) return null;
 
@@ -166,6 +171,38 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               </div>
 
               <HomeFolderSetting isDark={isDark} />
+
+              {/* Account (#317) */}
+              {auth.status === 'signedIn' && (
+                <div>
+                  <label className="block text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3">
+                    {m.auth.account}
+                  </label>
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="text-sm truncate" data-testid="settings-account-email">
+                      {auth.user.email}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void signOutInApp()}
+                      className={`px-3 py-2 rounded-xl border text-sm cursor-pointer ${
+                        isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'
+                      }`}
+                      data-testid="settings-sign-out"
+                    >
+                      {m.auth.signOut}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingAccount(true)}
+                    className="mt-3 text-xs text-red-500 hover:underline cursor-pointer"
+                    data-testid="settings-delete-account"
+                  >
+                    {m.auth.deleteAccount}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -183,6 +220,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           )}
         </div>
       </div>
+      {deletingAccount && <DeleteAccountDialog isDark={isDark} onClose={() => setDeletingAccount(false)} />}
     </div>
   );
 };

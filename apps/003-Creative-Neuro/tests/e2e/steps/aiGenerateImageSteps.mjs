@@ -19,7 +19,7 @@ const el = (testId) => `document.querySelector('[data-testid="${testId}"]')`;
 const PROMPT = 'a red fox sleeping in the snow';
 
 /** A real, decodable `width`×`height` RGB PNG (an indigo fill), as base64. */
-function solidPngBase64(width, height) {
+export function solidPngBase64(width, height) {
   const crcTable = Array.from({ length: 256 }, (_, n) => {
     let c = n;
     for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;

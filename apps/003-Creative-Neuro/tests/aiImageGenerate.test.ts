@@ -7,7 +7,7 @@
  * - `installAiTestHook(window).setImageService(fake)` / `getImageService()`: the injection E2E uses.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CreativeNeuroDB, getAsset, getAssetsForProject } from '../src/db/index.ts';
+import { CreativeNeuroDB, getAsset, getAssetsForProject, openProjectId } from '../src/db/index.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { generateImageOntoPage } from '../src/aiImages/index.ts';
 import { ImageRefusedError, type GeneratedImage, type ImageGenerationRequest, type ImageService } from '../src/ai/image/index.ts';
@@ -70,7 +70,7 @@ describe('#292 generating an image onto the Page', () => {
     expect(node.data.naturalWidth).toBe(1344);
     expect(node.data.naturalHeight).toBe(756);
 
-    const asset = await getAsset(node.data.assetId as string, database);
+    const asset = await getAsset(node.data.assetId as string, openProjectId(), database);
     expect(asset).toBeDefined();
     expect(asset!.projectId).toBe(store.getState().project.id);
     expect(asset!.mimeType).toBe('image/png');

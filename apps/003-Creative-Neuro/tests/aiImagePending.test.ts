@@ -5,7 +5,7 @@
  * Real store, in-memory IndexedDB, fake image service.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CreativeNeuroDB, getAsset, getAssetsForProject, repositoryFor } from '../src/db/index.ts';
+import { CreativeNeuroDB, getAsset, getAssetsForProject, repositoryFor, openProjectId } from '../src/db/index.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   canRegenerateImage,
@@ -92,7 +92,7 @@ describe('#288 regenerating an Image', () => {
     expect(node.data.assetId).toBe(original.data.assetId);
     expect([node.position, node.width, node.height]).toEqual([original.position, original.width, original.height]);
     expect(node.data.pendingImage).toMatchObject({ assetId: outcome.assetId, naturalWidth: 756, naturalHeight: 1344 });
-    const asset = await getAsset(outcome.assetId, database);
+    const asset = await getAsset(outcome.assetId, openProjectId(), database);
     expect(asset?.projectId).toBe(store.getState().project.id);
   });
 
@@ -348,7 +348,7 @@ describe('#288 the pending image is project data', () => {
     const copy = await repositoryFor(database).load(copyId!);
     const pendingId = copy!.nodes[id].data.pendingImage!.assetId;
     expect(pendingId).not.toBe(outcome.assetId);
-    expect((await getAsset(pendingId, database))?.projectId).toBe(copyId);
+    expect((await getAsset(pendingId, openProjectId(), database))?.projectId).toBe(copyId);
   });
 
   it('is not carried by a copied Image (node copy / paste)', async () => {

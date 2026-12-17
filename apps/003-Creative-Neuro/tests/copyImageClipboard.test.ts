@@ -9,7 +9,7 @@ import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandle
 import { recordPointerPosition } from '../src/components/workspace/nodeClipboardController.ts';
 import { setClipboardPortForTests, whenClipboardIdle, type ClipboardPort } from '../src/components/workspace/systemClipboard.ts';
 import { registerClipboardSurface } from '../src/utils/clipboardSurfaces.ts';
-import { db, deleteAsset, getAsset, saveAsset } from '../src/db/index.ts';
+import { db, deleteAsset, getAsset, saveAsset, openProjectId } from '../src/db/index.ts';
 
 const store = () => useProjectStore.getState();
 const PNG_BASE64 =
@@ -106,7 +106,7 @@ describe('#176 pasting it back', () => {
     store().setSelectedNodes([id]);
     await press('c');
     store().deleteNodes([id]);
-    await deleteAsset('asset-gone', db);
+    await deleteAsset('asset-gone', openProjectId(), db);
 
     await press('v');
 
@@ -114,7 +114,7 @@ describe('#176 pasting it back', () => {
     expect(pasted).toHaveLength(1);
     const assetId = pasted[0].data.assetId as string;
     expect(assetId).not.toBe('asset-gone');
-    expect(await getAsset(assetId, db)).toBeDefined();
+    expect(await getAsset(assetId, openProjectId(), db)).toBeDefined();
     expect(pasted[0]).toMatchObject({ width: 80, height: 60, data: { label: 'Photo' } });
   });
 });

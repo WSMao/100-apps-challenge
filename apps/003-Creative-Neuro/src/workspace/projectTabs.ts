@@ -7,6 +7,9 @@
  *   when it gains focus after another tab saved the project. Nothing changed → no reload (undo kept).
  * - While another tab holds newer changes, this tab's auto-save is paused, so a stale copy is never
  *   written over them.
+ * - A cloud project the cloud changed meanwhile (another device, an external AI) is reloaded the same
+ *   way when the tab gains focus (#325). Unsynced local edits meeting a newer cloud version are saved as
+ *   a Conflict copy instead; this tab then shows the cloud version and tells the user.
  * - Each tab holds a shared Web Lock on its project. Shared locks never block; they only tell which
  *   tabs have which project open (`isOpenElsewhere`).
  *
@@ -16,10 +19,14 @@
 import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
 import { observableValue } from '../utils/observableValue.ts';
 import { notify } from './notify.ts';
+import { linkNotice } from './cloudLinks.ts';
+import { conflictNotice } from './conflictNotice.ts';
+import { getCloudSync, type ConflictResolution } from '../cloud/cloudSync.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
   deleteProjectWithAssets,
+  flushAutoSave,
   flushPendingAutoSaves,
   hasPendingAutoSave,
   markAutoSaveSynced,
@@ -74,6 +81,8 @@ export interface ProjectTabs {
   /** Replaces this tab's project. */
   openProject(projectId: string): Promise<OpenProjectResult>;
   createProject(name: string): Promise<string>;
+  /** A new project whose master copy is in the cloud (#320); saved there before this resolves. */
+  createCloudProject(name: string): Promise<string>;
   /**
    * Deletes a project with its images. Deleting the one open here (#172) first stops this tab's
    * auto-save, so it is never written back; the tab then has no project until one is opened.
@@ -147,6 +156,7 @@ export function createProjectTabs(
     elsewhere = { changed: false, deleted: false, saving: false };
     const url = env.getUrl();
     url.searchParams.set('project', projectId);
+    url.searchParams.set('page', store.getState().activePageId);
     env.replaceUrl(url);
     startAutoSave();
     setStatus({ kind: 'editing', projectId });
@@ -184,6 +194,18 @@ export function createProjectTabs(
     return projectId;
   };
 
+  const createCloudProject = async (name: string): Promise<string> => {
+    let projectId = '';
+    replaceStoreProject(() => {
+      projectId = store.getState().createProject(name);
+      store.getState().setProjectLocation({ kind: 'cloud' });
+    });
+    own(projectId, await register(projectId));
+    // Written now, not after the debounce: a reload right after creating must still find it.
+    await flushAutoSave(store, database);
+    return projectId;
+  };
+
   const openDefaultProject = async (): Promise<OpenProjectResult> => {
     const lastActive = (await database.settings.get('lastActiveProjectId'))?.value;
     const byRecency = (await repo.list()).sort((a, b) => b.updatedAt - a.updatedAt);
@@ -208,6 +230,7 @@ export function createProjectTabs(
       // this tab saves again, or its edits would silently stop being saved (#168).
       elsewhere.saving = false;
       startAutoSave();
+      await reloadIfCloudIsNewer();
       return;
     }
     const record = elsewhere.deleted ? null : await repo.load(owned.projectId);
@@ -220,6 +243,46 @@ export function createProjectTabs(
     env.notify(messages().files.deletedElsewhere);
     await openDefaultProject();
   };
+
+  /** A cloud project another device changed: show the newer version (Undo cleared); nothing changed → nothing reloads. */
+  const reloadIfCloudIsNewer = async () => {
+    const sync = getCloudSync();
+    const projectId = owned?.projectId;
+    if (!sync || !projectId || store.getState().projectLocation.kind !== 'cloud') return;
+    if (hasPendingAutoSave(store, database)) return; // this tab's own newest edit is not in the cache yet
+    const record = await sync.refreshFromCloud(projectId);
+    if (!record || owned?.projectId !== projectId || hasPendingAutoSave(store, database)) return;
+    showRecord(record);
+  };
+
+  /** Unsynced edits became a Conflict copy: tell the user, and bring this tab's project in line. */
+  const onConflictResolved = async (resolution: ConflictResolution) => {
+    conflictNotice.set(resolution);
+    if (owned?.projectId !== resolution.originalId) return;
+    pauseAutoSave(); // this tab's copy of the project is out of date: never write it back
+    if (resolution.reason === 'newer-cloud') {
+      const record = await repo.load(resolution.originalId);
+      if (record) showRecord(record);
+      elsewhere = { changed: false, deleted: false, saving: false };
+      startAutoSave();
+      // Other tabs of this browser that show the project catch up when they gain focus.
+      env.channel.postMessage({ type: 'project-saved', projectId: resolution.originalId } satisfies TabMessage);
+      return;
+    }
+    // The project is gone from the cloud: this tab carries on with the copy that holds its edits.
+    const copy = await repo.load(resolution.copyId);
+    if (copy) await openRecord(copy);
+  };
+  const unsubscribeConflicts = getCloudSync()?.onConflictResolved((r) => void onConflictResolved(r));
+
+  /** The open cloud project was deleted on another device: stop editing it (nothing may recreate it), like "deleted elsewhere". */
+  const onProjectGone = async (projectId: string) => {
+    if (owned?.projectId !== projectId) return;
+    pauseAutoSave();
+    env.notify(messages().files.deletedElsewhere);
+    await openDefaultProject();
+  };
+  const unsubscribeGone = getCloudSync()?.onProjectGone((id) => void onProjectGone(id));
 
   const onFocus = () => {
     if (elsewhere.saving) {
@@ -278,6 +341,11 @@ export function createProjectTabs(
 
   const unsubscribeStore = store.subscribe((current, previous) => {
     if (replacing || status.get().kind === 'loading') return;
+    if (owned && current.activePageId !== previous.activePageId) {
+      const url = env.getUrl();
+      url.searchParams.set('page', current.activePageId);
+      env.replaceUrl(url);
+    }
     const projectId = current.project.id;
     if (projectId === previous.project.id || projectId === owned?.projectId) return;
     void adoptStoreProject(projectId);
@@ -285,9 +353,24 @@ export function createProjectTabs(
 
   return {
     async openInitialProject() {
-      const requested = env.getUrl().searchParams.get('project');
+      const params = env.getUrl().searchParams;
+      const requested = params.get('project');
       const record = requested ? await repo.load(requested) : null;
-      return record ? openRecord(record) : openDefaultProject();
+      if (!record) {
+        // Missing and not-yours look the same (#322).
+        if (requested) linkNotice.set({ kind: 'project-unavailable' });
+        return openDefaultProject();
+      }
+      const result = await openRecord(record);
+      const page = params.get('page');
+      if (page) {
+        if (store.getState().pages[page]) store.getState().setActivePage(page);
+        else {
+          store.getState().setActivePage(store.getState().project.pageIds[0]);
+          linkNotice.set({ kind: 'page-missing' });
+        }
+      }
+      return result;
     },
 
     async openProject(projectId) {
@@ -297,6 +380,7 @@ export function createProjectTabs(
     },
 
     createProject,
+    createCloudProject,
 
     async deleteProject(projectId) {
       const isOpenHere = owned?.projectId === projectId;
@@ -307,6 +391,7 @@ export function createProjectTabs(
         elsewhere = { changed: false, deleted: false, saving: false };
         const url = env.getUrl();
         url.searchParams.delete('project');
+        url.searchParams.delete('page');
         env.replaceUrl(url);
         setStatus({ kind: 'no-project' });
       }
@@ -335,6 +420,8 @@ export function createProjectTabs(
     dispose() {
       unsubscribeStore();
       unsubscribeChanges();
+      unsubscribeConflicts?.();
+      unsubscribeGone?.();
       if (reloadOnSaved) clearTimeout(reloadOnSaved);
       pauseAutoSave();
       owned?.release();

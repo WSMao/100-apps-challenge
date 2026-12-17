@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
-import { handleAiRequest, proxyAiRequest } from '../server/aiProxy';
+import * as core from '../server/aiProxy';
+
+// These tests are about forwarding; sign-in is covered in aiProxyAuth.test.ts. Every call here is signed in.
+const signedIn = { verifyAccessToken: async () => true };
+const proxyAiRequest = (input: core.AiProxyInput, deps: Omit<core.AiProxyDeps, 'verifyAccessToken'>) =>
+  core.proxyAiRequest({ authorization: 'Bearer t', ...input }, { ...signedIn, ...deps });
+const handleAiRequest = (request: Request, deps: Omit<core.AiProxyDeps, 'verifyAccessToken'>) => {
+  const headers = new Headers(request.headers);
+  headers.set('authorization', 'Bearer t');
+  return core.handleAiRequest(new Request(request, { headers }), { ...signedIn, ...deps });
+};
 
 const DUMMY_KEY = 'dummy-key-for-tests-0000';
 

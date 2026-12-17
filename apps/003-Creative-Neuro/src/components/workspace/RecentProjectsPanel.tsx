@@ -79,7 +79,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
           {rows.map((row) => {
             const projectId = row.projectId!;
             const testId = `recent-item-${projectId}`;
-            const isDraft = row.location === 'draft';
+            const isDraft = row.location !== 'file'; // a draft or a cloud project: deleted here, not just removed from Recent
             const ensureProjectId = async () => projectId;
             const saveDetails = detailsSaver(ensureProjectId, refreshAll);
             return (
@@ -98,7 +98,7 @@ export const RecentProjectsPanel: React.FC<RecentProjectsPanelProps> = ({ isDark
                   ensureProjectId,
                   refreshAll,
                   remove: isDraft
-                    ? deleteDraftItem(projectId, row.name, currentProjectId)
+                    ? deleteDraftItem(projectId, row.name, currentProjectId, row.location)
                     : { label: m.workspace.menuRemoveFromRecent, run: () => removeRecentProject(db, projectId) },
                 })}
                 onSaveName={isDraft ? (name) => saveDetails({ name }) : undefined}

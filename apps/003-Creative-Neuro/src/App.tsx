@@ -10,16 +10,20 @@
 
 import React, { useEffect, useState } from 'react';
 import type { ShapeType } from './types/index.ts';
-import { db, ensureSeeded } from './db/index.ts';
+import { db, ensureSeeded, getCloudAssets, getCloudRepository, hasPendingAutoSave } from './db/index.ts';
 import { purgeExpiredDrafts, trackOpenProject } from './workspace/drafts.ts';
-import { sweepUnreferencedAssets } from './workspace/assetCleanup.ts';
+import { sweepUnreferencedAssets, sweepUnreferencedCloudFiles } from './workspace/assetCleanup.ts';
 import { trackRecentProjects } from './workspace/recentProjects.ts';
 import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
+import { getCloudSync } from './cloud/cloudSync.ts';
 import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
 import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
+import { LinkNotices } from './components/workspace/LinkNotices.tsx';
+import { UploadNotices } from './components/workspace/UploadNotices.tsx';
+import { ConflictNotices } from './components/workspace/ConflictNotices.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
 import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
@@ -144,6 +148,7 @@ export default function App() {
     void (async () => {
       try {
         await ensureSeeded();
+        void getCloudSync()?.resume(); // upload what an earlier visit left unsynced (#323)
         const tabs = await getProjectTabs();
         trackRecentProjects(tabs, db); // #138
         // Start writing file projects back before the first edit can happen (#136).
@@ -160,14 +165,28 @@ export default function App() {
             projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId)),
         });
         // Images no project uses any more (#128); skipped while other tabs are open.
-        await sweepUnreferencedAssets(db, {
-          referencedInMemory: () => {
-            const inThisTab = new Set<string>();
-            Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
-            return inThisTab;
-          },
-          otherTabsOpen: () => tabs.otherTabsOpen(),
-        });
+        const referencedInMemory = () => {
+          const inThisTab = new Set<string>();
+          Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
+          return inThisTab;
+        };
+        await sweepUnreferencedAssets(db, { referencedInMemory, otherTabsOpen: () => tabs.otherTabsOpen() });
+        // The same for cloud images, only when nothing is waiting to be saved or uploaded.
+        const cloud = getCloudRepository();
+        const cloudStore = getCloudAssets();
+        if (cloud && cloudStore) {
+          try {
+            await sweepUnreferencedCloudFiles(db, {
+              store: cloudStore,
+              cloud,
+              referencedInMemory,
+              otherTabsOpen: () => tabs.otherTabsOpen(),
+              isIdle: () => !hasPendingAutoSave() && !getCloudSync()?.hasUnsynced(),
+            });
+          } catch (error) {
+            console.warn('[Workspace] Cloud image cleanup skipped:', error); // never costs the user their project
+          }
+        }
       } catch (error) {
         console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);
         useProjectStore.getState().resetToSeed();
@@ -194,6 +213,9 @@ export default function App() {
       <ProjectFileShortcuts />
       <AiChatShortcut />
       <SaveNotices />
+      <LinkNotices />
+      <UploadNotices />
+      <ConflictNotices />
       <LeaveDraftDialog />
       <GenerateImageDialog />
       {/* #288 pending new image */}

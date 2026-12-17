@@ -106,6 +106,17 @@ import { runStep101AiImageFormats } from './steps/aiImageFormatsSteps.mjs';
 import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.mjs';
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
 import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
+import { runStep105AiProxyAuth } from './steps/aiProxyAuthSteps.mjs'; // #318
+import { runStep120SecurityHeaders } from './steps/securityHeadersSteps.mjs'; // #319
+import { runStep104SignIn } from './steps/signInSteps.mjs'; // #317
+import { runStep110CloudProjects } from './steps/cloudProjectsSteps.mjs'; // #320
+import { runStep125CloudImages } from './steps/cloudImagesSteps.mjs'; // #321
+import { runStep130CloudLinks } from './steps/cloudLinksSteps.mjs'; // #322
+import { runStep155AccountExportDelete } from './steps/accountExportDeleteSteps.mjs'; // #326
+import { runStep160ReviewFixes } from './steps/reviewFixesSteps.mjs'; // #275 review fixes
+import { runStep135CloudOfflineSync } from './steps/cloudOfflineSyncSteps.mjs'; // #323
+import { runStep145UploadToCloud } from './steps/uploadToCloudSteps.mjs'; // #324
+import { runStep150CloudConflict } from './steps/cloudConflictSteps.mjs'; // #325
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -291,6 +302,15 @@ async function runE2EScenario() {
     await pageSend('Runtime.enable');
     await pageSend('Input.enable');
 
+    // Everyone signs in first (#317). The E2E build uses the fake sign-in, whose session is a
+    // localStorage entry: start every tab signed in (once; the sign-in step signs out and in again).
+    await pageSend('Page.addScriptToEvaluateOnNewDocument', {
+      source: `if (!localStorage.getItem('creative-neuro:e2e-seeded')) {
+        localStorage.setItem('creative-neuro:e2e-seeded', '1');
+        localStorage.setItem('creative-neuro:fake-session', 'fake-access-token');
+      }`,
+    });
+
     const appFileUrl = `file://${distHtmlPath}`;
     console.log(`\n[E2E Step 4] Navigating real Chrome to: ${appFileUrl}`);
     await pageSend('Page.navigate', { url: appFileUrl });
@@ -342,6 +362,14 @@ async function runE2EScenario() {
       throw new Error(`Start-up did not open a stored project: ${JSON.stringify(startup)}`);
     }
     console.log(`  ✓ Start-up opened stored project ${startup.id} (URL + IndexedDB)`);
+
+    // Developer shortcut while working on the review-fix steps: E2E_ONLY_REVIEW_FIXES=1 (with E2E_SKIP_BUILD=1)
+    // runs only steps 160-164 on the fresh app. The full run is still what counts.
+    if (process.env.E2E_ONLY_REVIEW_FIXES === '1') {
+      await runStep160ReviewFixes(pageSend, screenshotsDir);
+      console.log('\nOnly steps 160-164 were run (E2E_ONLY_REVIEW_FIXES=1).');
+      return;
+    }
 
     // Capture initial screenshot
     const initialSs = await pageSend('Page.captureScreenshot', { format: 'png' });
@@ -2586,6 +2614,17 @@ async function runE2EScenario() {
     await runStep101AiImageFormats(pageSend);
     await runStep103AiChatConvertImage(pageSend, screenshotsDir);
     await runStep102EditablePreview(pageSend, screenshotsDir);
+    await runStep105AiProxyAuth(pageSend); // #318
+    await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
+    await runStep110CloudProjects(pageSend, screenshotsDir); // #320
+    await runStep125CloudImages(pageSend, screenshotsDir); // #321
+    await runStep130CloudLinks(sendCdp, pageSend, screenshotsDir); // #322
+    await runStep135CloudOfflineSync(pageSend, screenshotsDir); // #323 (steps 135-136)
+    await runStep145UploadToCloud(pageSend, screenshotsDir); // #324 (steps 145-149)
+    await runStep150CloudConflict(pageSend, screenshotsDir); // #325 (steps 150-154)
+    await runStep155AccountExportDelete(pageSend, screenshotsDir); // #326 (steps 155-159)
+    await runStep160ReviewFixes(pageSend, screenshotsDir); // #275 review fixes (steps 160-164)
+    await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

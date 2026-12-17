@@ -3,6 +3,9 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { aiProxyPlugin } from './server/viteAiProxyPlugin';
+import { securityHeadersPlugin } from './server/viteSecurityHeadersPlugin';
+import { deleteAccountPlugin } from './server/viteDeleteAccountPlugin';
+import { cspMetaPlugin } from './server/viteCspMetaPlugin';
 
 export default defineConfig({
   base: './',
@@ -11,6 +14,12 @@ export default defineConfig({
     tailwindcss(),
     // `/api/ai`: adds GEMINI_API_KEY (server-side only, from .env.local) and forwards to Gemini.
     aiProxyPlugin(),
+    // `/api/account/delete`: deletes the signed-in user's account (secret key from .env.local, server-side only).
+    deleteAccountPlugin(),
+    // `vite preview` sends the same security headers as production (see server/securityHeaders.ts).
+    securityHeadersPlugin(),
+    // Build only: a CSP <meta> narrowing connect-src to the exact VITE_SUPABASE_URL origin (the header must say *.supabase.co).
+    cspMetaPlugin(),
     {
       name: 'client-error-logger',
       configureServer(server) {
@@ -26,6 +35,8 @@ export default defineConfig({
       },
     },
   ],
+  // One fixed port, and fail when it is taken: the sign-in is remembered per web address (ADR-0011).
+  server: { port: 5173, strictPort: true },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
@@ -36,6 +47,27 @@ export default defineConfig({
     environment: 'node',
     include: [
       'tests/store.test.ts',
+      'tests/cloudProjects.test.ts',
+      'tests/cloudOfflineSync.test.ts',
+      'tests/uploadToCloud.test.ts',
+      'tests/cloudConflictRows.test.ts',
+      'tests/cloudConflict.test.ts',
+      'tests/cloudConflictTabs.test.ts',
+      'tests/duplicateTransaction.test.ts',
+      'tests/cloudBuildSafety.test.ts',
+      'tests/cspMeta.test.ts',
+      'tests/cloudAssetCleanup.test.ts',
+      'tests/cloudSyncRaces.test.ts',
+      'tests/signOutCleanup.test.ts',
+      'tests/cloudDeletedElsewhere.test.ts',
+      'tests/projectRouting.test.ts',
+      'tests/cloudSupabaseRows.test.ts',
+      'tests/cloudAssets.test.ts',
+      'tests/cloudSupabaseFiles.test.ts',
+      'tests/cloudStorageCrossAccount.test.ts',
+      'tests/cloudProjectTabs.test.ts',
+      'tests/cloudLinks.test.ts',
+      'tests/cloudCrossAccount.test.ts',
       'tests/engineDefaultLabels.test.ts',
       'tests/projectFiles.test.ts',
       'tests/adversarial_store.test.ts',
@@ -130,9 +162,17 @@ export default defineConfig({
       'tests/canvasToolsMindMapExtras.test.ts',
       'tests/canvasToolsDiagramFrame.test.ts',
       'tests/aiProxy.test.ts',
+      'tests/aiProxyAuth.test.ts',
+      'tests/deleteAccountServer.test.ts',
+      'tests/deleteAccountSupabase.test.ts',
+      'tests/deleteAccountClient.test.ts',
+      'tests/cloudExport.test.ts',
+      'tests/deleteAccountDevServer.test.ts',
       'tests/aiProxyDevServer.test.ts',
       'tests/aiProxyClient.test.ts',
       'tests/aiKeyBuildSafety.test.ts',
+      'tests/vercelAiFunction.test.ts',
+      'tests/securityHeaders.test.ts',
       'tests/aiChat.test.ts',
       'tests/aiGeminiChatModel.test.ts',
       'tests/aiChatSession.test.ts',
@@ -177,6 +217,10 @@ export default defineConfig({
       'tests/aiChatConvertImage.test.ts',
       'tests/prepareConvertedImagesArgs.test.ts',
       'tests/imageConvertEditablePreview.test.ts', // #310
+      // #317 sign-in
+      'tests/auth.test.ts',
+      'tests/authSupabase.test.ts',
+      'tests/devServerPort.test.ts',
     ],
   },
 });

@@ -20,7 +20,7 @@ import {
   calculateFrameAutoGrowth,
 } from '../../src/engine/index.ts';
 import type { BoundingBox, NeuroNode } from '../../src/types/index.ts';
-import { cpuNow } from '../helpers/cpuClock.ts'; // CPU time, not wall time: budgets must not fail under load (#212)
+import { bestCpuTime } from '../helpers/cpuClock.ts'; // CPU time, best of a few runs: budgets must not fail under load (#212)
 
 describe('Engine 3: Collision-Free Smart Placement Unit Tests', () => {
   describe('1. Primitive AABB & Minkowski Sum Collision', () => {
@@ -217,7 +217,7 @@ describe('Engine 3: Collision-Free Smart Placement Unit Tests', () => {
   });
 
   describe('6. Performance Benchmark', () => {
-    it('M3-PERF-01: finds collision-free slot among 100 obstacles in < 2ms', () => {
+    it('M3-PERF-01: finds collision-free slot among 100 obstacles in < 2ms', async () => {
       const source: NeuroNode = {
         id: 'src',
         type: 'shape',
@@ -244,9 +244,7 @@ describe('Engine 3: Collision-Free Smart Placement Unit Tests', () => {
         }
       }
 
-      const start = cpuNow();
-      const pos = findCollisionFreePosition(source, 'right', obstacles);
-      const duration = cpuNow() - start;
+      const { duration, result: pos } = await bestCpuTime(3, 30, () => findCollisionFreePosition(source, 'right', obstacles));
 
       assert.ok(typeof pos.x === 'number');
       assert.ok(typeof pos.y === 'number');

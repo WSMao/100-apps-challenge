@@ -12,8 +12,7 @@ import {
   repositoryFor,
   saveAsset,
   saveProjectToDb,
-  type ProjectRecord,
-} from '../src/db/index.ts';
+  type ProjectRecord, openProjectId } from '../src/db/index.ts';
 import { createProjectTabs, projectLockName, type ProjectTabs } from '../src/workspace/projectTabs.ts';
 import { createProjectFiles, type ProjectFiles } from '../src/workspace/projectFiles.ts';
 import {
@@ -104,8 +103,8 @@ describe('#139 draft listing and expiry', () => {
 
     expect(removed).toEqual(['expired']);
     expect((await repo.list()).map((s) => s.id).sort()).toEqual(['expired-but-open', 'fresh', 'old-file']);
-    expect(await getAsset('asset-expired')).toBeUndefined();
-    expect(await getAsset('asset-fresh')).toBeDefined();
+    expect(await getAsset('asset-expired', openProjectId())).toBeUndefined();
+    expect(await getAsset('asset-fresh', openProjectId())).toBeDefined();
   });
 });
 

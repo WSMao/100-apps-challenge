@@ -68,7 +68,7 @@ export function prepareEditedImages({ calls, store, service, signal, database = 
       };
       try {
         const node = store.getState().nodes[args.id];
-        const picture = await loadImagePayload(node.data.assetId as string, database);
+        const picture = await loadImagePayload(node.data.assetId as string, store.getState().project.id, database);
         if (!picture) throw new Error('the picture is not available');
         const edited = await service.edit(
           { image: picture, instruction: args.instruction.trim(), ...(node.data.aiImage?.transparent ? { transparent: true } : {}) },

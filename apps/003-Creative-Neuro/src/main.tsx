@@ -2,10 +2,18 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
+import { AuthGate } from './components/workspace/AuthGate.tsx';
 import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
 import { initBrowserLanguage } from './i18n/index.ts';
 import { installAiTestHook } from './ai/aiServices.ts';
+import { registerCloudAssets, registerCloudRepository } from './db/index.ts';
+import { createAppCloudAssets, createAppCloudRepository } from './cloud/index.ts';
+
+// Cloud projects (#320): the real Supabase database, or the fake one without Supabase.
+registerCloudRepository(createAppCloudRepository());
+registerCloudAssets(createAppCloudAssets()); // #321: their images
+
 
 // Interface language: the remembered choice, else the browser's languages (#189).
 initBrowserLanguage();
@@ -68,6 +76,8 @@ if (!container) {
 const root = createRoot(container);
 root.render(
   <StrictMode>
-    <App />
+    <AuthGate>
+      <App />
+    </AuthGate>
   </StrictMode>
 );
