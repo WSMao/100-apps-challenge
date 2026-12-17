@@ -16,6 +16,10 @@ function fakeSupabase(opts: { failStorage?: boolean } = {}) {
       { id: 1, user_id: 'user-a' },
       { id: 2, user_id: 'user-b' },
     ],
+    snapshots: [
+      { id: 1, user_id: 'user-a' },
+      { id: 2, user_id: 'user-b' },
+    ],
     files: ['user-a/p1/img1', 'user-a/p1/img1.meta.json', 'user-a/p2/img2', 'user-b/p3/img3', 'user-b/p3/img3.meta.json'],
     users: new Set(['user-a', 'user-b']),
   };
@@ -23,7 +27,8 @@ function fakeSupabase(opts: { failStorage?: boolean } = {}) {
     from: (table: string) => ({
       delete: () => ({
         eq: async (column, value): Promise<Result> => {
-          if (table === 'mcp_requests') state.requests = state.requests.filter((r) => (r as Record<string, unknown>)[column] !== value);
+          if (table === 'mcp_undo_snapshots') state.snapshots = state.snapshots.filter((r) => (r as Record<string, unknown>)[column] !== value);
+          else if (table === 'mcp_requests') state.requests = state.requests.filter((r) => (r as Record<string, unknown>)[column] !== value);
           else state.rows = state.rows.filter((r) => (r as Record<string, string>)[column] !== value);
           return { error: null };
         },
@@ -70,6 +75,8 @@ describe('Supabase account backend', () => {
     expect(state.rows).toEqual([{ id: 'p3', owner_id: 'user-b' }]);
     // The MCP request-limit log goes with the account (#332).
     expect(state.requests).toEqual([{ id: 2, user_id: 'user-b' }]);
+    // So do the versions kept for undo (#336).
+    expect(state.snapshots).toEqual([{ id: 2, user_id: 'user-b' }]);
     expect(state.files).toEqual(['user-b/p3/img3', 'user-b/p3/img3.meta.json']);
     expect([...state.users]).toEqual(['user-b']);
   });

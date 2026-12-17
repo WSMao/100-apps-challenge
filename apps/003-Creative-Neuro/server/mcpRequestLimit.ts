@@ -68,3 +68,15 @@ export function createSupabaseRequestLimiter(client: SupabaseLimitClient, { limi
     },
   };
 }
+
+/** Counts one request; null when it may go on, else the tool answer that refuses it (shared by every tool that counts). */
+export async function refusalByLimit(limiter: RequestLimiter | undefined): Promise<{ isError: true; content: Array<{ type: 'text'; text: string }> } | null> {
+  const refuse = (text: string) => ({ isError: true as const, content: [{ type: 'text' as const, text }] });
+  try {
+    const decision = await limiter?.take();
+    if (decision && !decision.allowed) return refuse(`Request limit reached: at most ${decision.limit} requests every ${decision.windowSeconds} seconds. Wait a moment and try again.`);
+  } catch {
+    return refuse('Neuro could not check the request limit right now. Try again in a moment.');
+  }
+  return null;
+}

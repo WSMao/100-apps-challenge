@@ -14,6 +14,8 @@ import { createSupabaseUserResolver } from './aiProxyAuth';
 const PROJECTS_TABLE = 'projects';
 /** The MCP request-limit log (#332): also removed with the login by `on delete cascade`, deleted here too so nothing waits on that. */
 const MCP_REQUESTS_TABLE = 'mcp_requests';
+/** The versions kept for undo (#336): removed with the project (foreign key) and with the login; deleted here too. */
+const MCP_UNDO_TABLE = 'mcp_undo_snapshots';
 const ASSETS_BUCKET = 'project-assets';
 const PAGE = 1000;
 
@@ -58,6 +60,7 @@ export function createSupabaseAccountBackend(client: SecretClient): AccountBacke
   return {
     async deleteUserData(userId) {
       check(await client.from(PROJECTS_TABLE).delete().eq('owner_id', userId));
+      check(await client.from(MCP_UNDO_TABLE).delete().eq('user_id', userId));
       check(await client.from(MCP_REQUESTS_TABLE).delete().eq('user_id', userId));
       const paths = await filesUnder(userId);
       for (let i = 0; i < paths.length; i += PAGE) check(await bucket().remove(paths.slice(i, i + PAGE)));

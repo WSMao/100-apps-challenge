@@ -22,6 +22,8 @@ import { CreatedDiagrams } from '../src/ai/chat/createdInResponse.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 import type { VersionedProjectRepository } from './rowsProjectRepository';
 import { createDiagramFromMermaidTool } from './mcpMermaidTool';
+import { saveKeepingUndo } from './mcpUndo';
+import type { UndoSnapshots } from './mcpUndoSnapshots';
 
 /** Canvas tools that call Gemini: they come with the image tools ticket (#337), not here. */
 const GEMINI_TOOLS = new Set(['generate_image', 'edit_image', 'convert_image_to_graphic']);
@@ -60,12 +62,14 @@ export type BatchOutcome =
   | { kind: 'project-not-found' }
   | { kind: 'page-not-found'; pageId: string }
   | { kind: 'conflict' }
-  | { kind: 'ran'; batch: CanvasToolBatchResult; saved: boolean };
+  | { kind: 'ran'; batch: CanvasToolBatchResult; saved: boolean; /** Saved, and the previous version was kept for undo (#336). */ undoKept?: boolean };
 
 export interface BatchRequest {
   repository: VersionedProjectRepository;
   /** Where `create_image` finds the project's images (cloud files); loaded only when a call needs them. */
   assets?: ImageAssetSource;
+  /** Where the project's previous version is kept before a changing batch (#336). Absent: no undo. */
+  snapshots?: UndoSnapshots;
   projectId: string;
   /** The Page to draw on; default: the project's active Page. */
   pageId?: string;
@@ -73,7 +77,7 @@ export interface BatchRequest {
   now?: () => number;
 }
 
-export async function runCanvasBatch({ repository, assets, projectId, pageId, calls, now = Date.now }: BatchRequest): Promise<BatchOutcome> {
+export async function runCanvasBatch({ repository, assets, snapshots, projectId, pageId, calls, now = Date.now }: BatchRequest): Promise<BatchOutcome> {
   const loaded = await repository.loadVersioned(projectId);
   if (!loaded) return { kind: 'project-not-found' };
   const { record, version } = loaded;
@@ -82,7 +86,8 @@ export async function runCanvasBatch({ repository, assets, projectId, pageId, ca
   const store = storeOfRecord(record);
   const originalPageId = store.getState().activePageId;
   const before = fingerprintOf(store.getState());
-  const wasHidden = pageId !== undefined ? record.pages[pageId].hidden : undefined;
+  // Choosing a Page un-hides it; a batch must leave each Page's `hidden` as it found it (a read must not look like a change).
+  const hiddenBefore = Object.fromEntries([originalPageId, ...(pageId !== undefined ? [pageId] : [])].map((id) => [id, record.pages[id]?.hidden] as const));
   if (pageId !== undefined) store.getState().setActivePage(pageId);
 
   let lookup: ImageAssetLookup | undefined;
@@ -110,14 +115,16 @@ export async function runCanvasBatch({ repository, assets, projectId, pageId, ca
 
   // The Page the user has open stays what it was: targeting a Page for a batch is not choosing it for the app.
   store.getState().setActivePage(originalPageId);
-  if (pageId !== undefined) {
-    store.setState((state) => {
-      if (wasHidden === undefined) delete state.pages[pageId].hidden;
-      else state.pages[pageId].hidden = wasHidden;
-    });
-  }
+  store.setState((state) => {
+    for (const [id, hidden] of Object.entries(hiddenBefore)) {
+      if (!state.pages[id]) continue;
+      if (hidden === undefined) delete state.pages[id].hidden;
+      else state.pages[id].hidden = hidden;
+    }
+  });
   const after = store.getState();
   if (fingerprintOf(after) === before) return { kind: 'ran', batch, saved: false };
-  if (!(await repository.saveIfVersion(recordOfStore(after, now()), version))) return { kind: 'conflict' };
-  return { kind: 'ran', batch, saved: true };
+  const kept = await saveKeepingUndo({ repository, snapshots, before: record, after: recordOfStore(after, now()), baseVersion: version });
+  if (!kept.saved) return { kind: 'conflict' };
+  return { kind: 'ran', batch, saved: true, undoKept: kept.undoKept };
 }

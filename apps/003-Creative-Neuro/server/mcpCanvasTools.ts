@@ -13,6 +13,8 @@ import type { CanvasTool, CanvasToolCall } from '../src/canvasTools/index.ts';
 import type { ToolObjectSchema } from '../src/canvasTools/schema.ts';
 import { createProjectStore } from '../src/store/projectStore.ts';
 import type { McpScope } from './mcpServer';
+import { refusalByLimit } from './mcpRequestLimit';
+import { saveKeepingUndo } from './mcpUndo';
 import { MCP_CANVAS_TOOLS, recordOfStore, runCanvasBatch, storeOfRecord, type BatchOutcome } from './mcpCanvasBatch';
 
 const text = (value: unknown, isError = false) => ({ ...(isError ? { isError: true } : {}), content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
@@ -37,7 +39,7 @@ function outcomeResult(outcome: BatchOutcome, projectId: string) {
       return failure(CONFLICT);
     case 'ran':
       // The batch result is the one the built-in AI gets (statuses, errors, the Lock that refused a call).
-      return text({ saved: outcome.saved, ...outcome.batch }, !outcome.batch.ok);
+      return text({ saved: outcome.saved, ...(outcome.saved && outcome.undoKept === false ? { undoKept: false } : {}), ...outcome.batch }, !outcome.batch.ok);
   }
 }
 
@@ -54,19 +56,11 @@ function withTarget(parameters: ToolObjectSchema) {
 export function registerCanvasTools(server: McpServer, scope: McpScope): void {
   /** Counts the request in the limit table; a refusal is the tool's answer. */
   const guarded = <A>(handler: (args: A) => Promise<ReturnType<typeof text>>) => async (args: A) => {
-    try {
-      const decision = await scope.limiter?.take();
-      if (decision && !decision.allowed) {
-        return failure(`Request limit reached: at most ${decision.limit} requests every ${decision.windowSeconds} seconds. Wait a moment and try again.`);
-      }
-    } catch {
-      return failure('Neuro could not check the request limit right now. Try again in a moment.');
-    }
-    return handler(args);
+    return (await refusalByLimit(scope.limiter)) ?? handler(args);
   };
 
   const run = (projectId: string, pageId: string | undefined, calls: readonly CanvasToolCall[]) =>
-    runCanvasBatch({ repository: scope.repository, assets: scope.assets, projectId, pageId, calls }).then((outcome) => outcomeResult(outcome, projectId));
+    runCanvasBatch({ repository: scope.repository, assets: scope.assets, snapshots: scope.snapshots, projectId, pageId, calls }).then((outcome) => outcomeResult(outcome, projectId));
 
   for (const tool of MCP_CANVAS_TOOLS) registerOne(tool);
   function registerOne(tool: CanvasTool) {
@@ -155,7 +149,8 @@ export function registerCanvasTools(server: McpServer, scope: McpScope): void {
       store.getState().addPage(title?.trim() || undefined);
       const pageId = store.getState().activePageId;
       store.getState().setActivePage(original);
-      if (!(await scope.repository.saveIfVersion(recordOfStore(store.getState()), loaded.version))) return failure(CONFLICT);
+      const kept = await saveKeepingUndo({ repository: scope.repository, snapshots: scope.snapshots, before: loaded.record, after: recordOfStore(store.getState()), baseVersion: loaded.version });
+      if (!kept.saved) return failure(CONFLICT);
       return text({ projectId, pageId, title: store.getState().pages[pageId].title });
     }),
   );
@@ -180,7 +175,8 @@ export function registerCanvasTools(server: McpServer, scope: McpScope): void {
       if (!loaded.record.pages[pageId]) return failure(`Page "${pageId}" does not exist in project "${projectId}". Use get_project to see its pages.`);
       const store = storeOfRecord(loaded.record);
       store.getState().setActivePage(pageId);
-      if (!(await scope.repository.saveIfVersion(recordOfStore(store.getState()), loaded.version))) return failure(CONFLICT);
+      const kept = await saveKeepingUndo({ repository: scope.repository, snapshots: scope.snapshots, before: loaded.record, after: recordOfStore(store.getState()), baseVersion: loaded.version });
+      if (!kept.saved) return failure(CONFLICT);
       return text({ projectId, pageId });
     }),
   );
