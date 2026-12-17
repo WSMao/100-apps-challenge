@@ -7,6 +7,7 @@ import {
   flushAutoSave,
   copyAssets,
   deleteAsset,
+  projectWriteTables,
   repositoryFor,
   type CreativeNeuroDB,
   type ProjectRecord,
@@ -34,14 +35,10 @@ export async function duplicateProject(
   const assetIds = new Set<string>();
   for (const node of Object.values(nodes)) collectAssetIdsFromNode(node, assetIds);
 
-  // Images are copied first (they may come from cloud storage, which a database transaction cannot span);
-  // a failure part-way deletes the copies again, so no copied images are left without their project (#177).
-  const remap = await copyAssets(assetIds, projectId, copyId, database, () => newId('asset'));
-  try {
+  const buildCopy = (remap: Map<string, string>): ProjectRecord => {
     for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);
-
     const now = Date.now();
-    const copy: ProjectRecord = {
+    return {
       ...source,
       id: copyId,
       name: messages().workspace.copyName(source.name),
@@ -51,7 +48,29 @@ export async function duplicateProject(
       createdAt: now,
       updatedAt: now,
     };
-    await repo.save(copy);
+  };
+
+  // Local to local: one transaction, so a failure part-way leaves no copied images without their project (#177).
+  if (await database.projects.get(projectId)) {
+    const copiedIds = new Map<string, string>();
+    try {
+      return await database.transaction('rw', [database.assets, ...projectWriteTables(database)], async () => {
+        for (const [from, to] of await copyAssets(assetIds, projectId, copyId, database, () => newId('asset'))) copiedIds.set(from, to);
+        await repo.save(buildCopy(copiedIds));
+        return copyId;
+      });
+    } catch (error) {
+      // The database rolls the transaction back; the in-memory fallback of a browser without IndexedDB cannot.
+      for (const copiedId of copiedIds.values()) await deleteAsset(copiedId, copyId, database).catch(() => undefined);
+      throw error;
+    }
+  }
+
+  // A cloud source: its images are in cloud storage, which a database transaction cannot span. Images are copied
+  // first; a failure part-way deletes the copies again.
+  const remap = await copyAssets(assetIds, projectId, copyId, database, () => newId('asset'));
+  try {
+    await repo.save(buildCopy(remap));
     return copyId;
   } catch (error) {
     for (const copiedId of remap.values()) await deleteAsset(copiedId, copyId, database).catch(() => undefined);

@@ -53,6 +53,7 @@ export default defineConfig({
       'tests/cloudConflictRows.test.ts',
       'tests/cloudConflict.test.ts',
       'tests/cloudConflictTabs.test.ts',
+      'tests/duplicateTransaction.test.ts',
       'tests/cloudBuildSafety.test.ts',
       'tests/cspMeta.test.ts',
       'tests/cloudAssetCleanup.test.ts',
