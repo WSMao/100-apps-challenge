@@ -16,6 +16,7 @@
 import { lazySingleton, useControllerStatus } from './lazySingleton.ts';
 import { observableValue } from '../utils/observableValue.ts';
 import { notify } from './notify.ts';
+import { linkNotice } from './cloudLinks.ts';
 import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
@@ -150,6 +151,7 @@ export function createProjectTabs(
     elsewhere = { changed: false, deleted: false, saving: false };
     const url = env.getUrl();
     url.searchParams.set('project', projectId);
+    url.searchParams.set('page', store.getState().activePageId);
     env.replaceUrl(url);
     startAutoSave();
     setStatus({ kind: 'editing', projectId });
@@ -293,6 +295,11 @@ export function createProjectTabs(
 
   const unsubscribeStore = store.subscribe((current, previous) => {
     if (replacing || status.get().kind === 'loading') return;
+    if (owned && current.activePageId !== previous.activePageId) {
+      const url = env.getUrl();
+      url.searchParams.set('page', current.activePageId);
+      env.replaceUrl(url);
+    }
     const projectId = current.project.id;
     if (projectId === previous.project.id || projectId === owned?.projectId) return;
     void adoptStoreProject(projectId);
@@ -300,9 +307,24 @@ export function createProjectTabs(
 
   return {
     async openInitialProject() {
-      const requested = env.getUrl().searchParams.get('project');
+      const params = env.getUrl().searchParams;
+      const requested = params.get('project');
       const record = requested ? await repo.load(requested) : null;
-      return record ? openRecord(record) : openDefaultProject();
+      if (!record) {
+        // Missing and not-yours look the same (#322).
+        if (requested) linkNotice.set({ kind: 'project-unavailable' });
+        return openDefaultProject();
+      }
+      const result = await openRecord(record);
+      const page = params.get('page');
+      if (page) {
+        if (store.getState().pages[page]) store.getState().setActivePage(page);
+        else {
+          store.getState().setActivePage(store.getState().project.pageIds[0]);
+          linkNotice.set({ kind: 'page-missing' });
+        }
+      }
+      return result;
     },
 
     async openProject(projectId) {
@@ -323,6 +345,7 @@ export function createProjectTabs(
         elsewhere = { changed: false, deleted: false, saving: false };
         const url = env.getUrl();
         url.searchParams.delete('project');
+        url.searchParams.delete('page');
         env.replaceUrl(url);
         setStatus({ kind: 'no-project' });
       }

@@ -13,7 +13,7 @@ let current: ProjectTabs | null = null;
 export async function openTab(
   database: CreativeNeuroDB,
   url = 'file:///app/index.html'
-): Promise<{ tabs: ProjectTabs; record: ProjectRecord | null }> {
+): Promise<{ tabs: ProjectTabs; record: ProjectRecord | null; address: () => URL }> {
   closeTab();
   await ensureSeeded(database);
   let href = new URL(url);
@@ -31,7 +31,7 @@ export async function openTab(
   current = tabs;
   await tabs.openInitialProject();
   const record = await repositoryFor(database).load(useProjectStore.getState().project.id);
-  return { tabs, record };
+  return { tabs, record, address: () => new URL(href) };
 }
 
 /** Closes the simulated tab: releases its lock and stops its auto-save. */

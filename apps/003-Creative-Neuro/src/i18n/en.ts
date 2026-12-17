@@ -125,6 +125,14 @@ export const en = {
     confirmDeleteElsewhere: (name: string) => `"${name}" is open in another tab. Delete this draft? This cannot be undone.`,
     confirmDelete: (name: string) => `Delete the draft "${name}"? This cannot be undone.`,
   },
+  links: {
+    copyProjectLink: 'Copy link',
+    copyPageLink: 'Copy page link',
+    linkCopied: 'Link copied',
+    projectUnavailable: 'Project not found or no permission to open it.',
+    pageMissing: 'That page was not found; showing the first page of the project.',
+    dismiss: 'Dismiss',
+  },
   files: {
     pickerDescription: 'Creative-Neuro project',
     cannotWrite: (name: string, message: string) => `Cannot write "${name}": ${message}`,
