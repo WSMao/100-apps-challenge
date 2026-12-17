@@ -107,6 +107,7 @@ import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.m
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
 import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
 import { runStep105AiProxyAuth } from './steps/aiProxyAuthSteps.mjs'; // #318
+import { runStep120SecurityHeaders } from './steps/securityHeadersSteps.mjs'; // #319
 import { runStep104SignIn } from './steps/signInSteps.mjs'; // #317
 import { runStep110CloudProjects } from './steps/cloudProjectsSteps.mjs'; // #320
 import { runStep135CloudOfflineSync } from './steps/cloudOfflineSyncSteps.mjs'; // #323
@@ -2603,6 +2604,7 @@ async function runE2EScenario() {
     await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
     await runStep110CloudProjects(pageSend, screenshotsDir); // #320
     await runStep135CloudOfflineSync(pageSend, screenshotsDir); // #323 (steps 135-136)
+    await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
