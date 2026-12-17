@@ -23,6 +23,7 @@ import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
 import { LinkNotices } from './components/workspace/LinkNotices.tsx';
 import { UploadNotices } from './components/workspace/UploadNotices.tsx';
+import { ConflictNotices } from './components/workspace/ConflictNotices.tsx';
 import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
 import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
 import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
@@ -200,6 +201,7 @@ export default function App() {
       <SaveNotices />
       <LinkNotices />
       <UploadNotices />
+      <ConflictNotices />
       <LeaveDraftDialog />
       <GenerateImageDialog />
       {/* #288 pending new image */}

@@ -12,7 +12,7 @@ import {
   copyAssets,
   deleteAsset,
   getAssetsForProject,
-  declareCloudProject,
+  markCloudProject,
   forgetCloudProject,
   repositoryFor,
   type CreativeNeuroDB,
@@ -52,7 +52,7 @@ export async function uploadToCloud({ database, projectId, store, isOnline = () 
   const assetIds = new Set<string>();
   for (const node of Object.values(nodes)) collectAssetIdsFromNode(node, assetIds);
 
-  declareCloudProject(cloudId);
+  markCloudProject(cloudId);
   try {
     const remap = await copyAssets(assetIds, projectId, cloudId, database, () => newId('asset'));
     for (const node of Object.values(nodes)) remapNodeAssetIds(node, remap);

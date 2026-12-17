@@ -301,13 +301,11 @@ let cloudRepository: ProjectRepository | null = null;
 /** Ids of projects known to be in the cloud (seen by a cloud load, list or save): where their images live. */
 const cloudProjectIds = new Set<string>();
 
-/**
- * Declares a project id as a cloud project before its row exists, so images copied into it go to cloud
- * storage (#324 upload). `forgetCloudProject` undoes it when the upload is abandoned.
- */
-export function declareCloudProject(projectId: string): void {
+/** Records that a project (e.g. a Conflict copy about to be uploaded, #325) lives in the cloud, so its images go to cloud storage. */
+export function markCloudProject(projectId: string): void {
   cloudProjectIds.add(projectId);
 }
+/** Undoes `markCloudProject` when an upload is abandoned (#324), so nothing treats the id as a cloud project. */
 export function forgetCloudProject(projectId: string): void {
   cloudProjectIds.delete(projectId);
 }

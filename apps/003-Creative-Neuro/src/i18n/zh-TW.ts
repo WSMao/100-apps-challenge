@@ -151,7 +151,14 @@ export const zhTW: Messages = {
       syncing: '正在把最新的編輯上傳到雲端',
       offline: '目前離線。編輯會保留在這台裝置，恢復連線後自動上傳。',
       unsynced: '編輯保留在這台裝置，尚未上傳到雲端，會在可行時自動上傳。',
-      newerCloud: '雲端的版本已在其他地方被修改，因此你的編輯沒有上傳，仍保留在這台裝置。',
+    },
+    conflictCopyName: (name: string, time: string) => `${name}（衝突副本 ${time}）`,
+    conflict: {
+      newerCloud: (copyName: string) =>
+        `這個專案已在其他地方被修改。你的修改已另存成新專案「${copyName}」，目前的專案已更新為雲端最新版本。`,
+      orphaned: (copyName: string) => `這個專案已不在雲端。你的修改已另存成新專案「${copyName}」。`,
+      openCopy: '開啟衝突副本',
+      dismiss: '關閉',
     },
   },
   files: {

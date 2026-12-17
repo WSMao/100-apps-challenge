@@ -14,10 +14,11 @@ interface QueryResult<T> {
 /** The part of the Supabase query builder this adapter uses (awaiting it runs the query). */
 interface Query extends PromiseLike<QueryResult<Array<Record<string, unknown>>>> {
   select(columns: string): Query;
-  eq(column: string, value: string): Query;
+  eq(column: string, value: string | number): Query;
   order(column: string, options: { ascending: boolean }): Query;
   maybeSingle(): PromiseLike<QueryResult<Record<string, unknown>>>;
   insert(values: Record<string, unknown>): Query;
+  update(values: Record<string, unknown>): Query;
   upsert(values: Record<string, unknown>, options?: { onConflict: string }): Query;
   delete(): Query;
 }
@@ -74,6 +75,16 @@ export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjec
         ).select('version')
       );
       const version = Number(written?.[0]?.version);
+      if (!Number.isFinite(version)) throw new Error('The cloud did not report the saved version.');
+      return version;
+    },
+    async updateIfVersion(row, baseVersion) {
+      // One statement: the database applies it only to the row whose version still equals the base.
+      const written = check(
+        await client.from('projects').update(columnsOf(row)).eq('id', row.id).eq('version', baseVersion).select('version')
+      );
+      if (!written || written.length === 0) return null;
+      const version = Number(written[0].version);
       if (!Number.isFinite(version)) throw new Error('The cloud did not report the saved version.');
       return version;
     },

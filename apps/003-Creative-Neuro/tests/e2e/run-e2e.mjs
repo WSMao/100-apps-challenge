@@ -114,6 +114,7 @@ import { runStep125CloudImages } from './steps/cloudImagesSteps.mjs'; // #321
 import { runStep130CloudLinks } from './steps/cloudLinksSteps.mjs'; // #322
 import { runStep135CloudOfflineSync } from './steps/cloudOfflineSyncSteps.mjs'; // #323
 import { runStep145UploadToCloud } from './steps/uploadToCloudSteps.mjs'; // #324
+import { runStep150CloudConflict } from './steps/cloudConflictSteps.mjs'; // #325
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -2610,6 +2611,7 @@ async function runE2EScenario() {
     await runStep130CloudLinks(sendCdp, pageSend, screenshotsDir); // #322
     await runStep135CloudOfflineSync(pageSend, screenshotsDir); // #323 (steps 135-136)
     await runStep145UploadToCloud(pageSend, screenshotsDir); // #324 (steps 145-149)
+    await runStep150CloudConflict(pageSend, screenshotsDir); // #325 (steps 150-154)
     await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
