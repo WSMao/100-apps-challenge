@@ -10,7 +10,8 @@ import { useProjectStore } from '../../store/projectStore.ts';
 import { DeleteAccountDialog } from './DeleteAccountDialog.tsx';
 import { HomeFolderSetting } from './HomeFolderControls.tsx';
 import { languagePreference, setLanguagePreference, useMessages, type LanguagePreference } from '../../i18n/index.ts';
-import { getAuth, useAuth } from '../../auth/index.ts';
+import { useAuth } from '../../auth/index.ts';
+import { signOutInApp } from '../../account/appSignOut.ts';
 import { useObservable } from '../../utils/observableValue.ts';
 import type { ThemeMode } from '../../types/index.ts';
 
@@ -183,7 +184,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     </span>
                     <button
                       type="button"
-                      onClick={() => void getAuth().signOut()}
+                      onClick={() => void signOutInApp()}
                       className={`px-3 py-2 rounded-xl border text-sm cursor-pointer ${
                         isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-300 hover:bg-slate-100'
                       }`}

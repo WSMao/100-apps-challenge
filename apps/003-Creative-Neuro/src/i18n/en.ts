@@ -24,6 +24,7 @@ export const en = {
     signInFailed: 'Sign-in failed',
     account: 'Account',
     signOut: 'Sign out',
+    signOutUnsyncedWarning: 'Some of your changes have not reached the cloud yet. If you sign out now they are lost from this device and cannot be recovered. Sign out anyway?',
     deleteAccount: 'Delete account...',
     deleteAccountTitle: 'Delete your account',
     deleteAccountExplain: 'This permanently deletes your cloud projects, their images and your sign-in account. It cannot be undone. Download your data first if you want to keep it.',
