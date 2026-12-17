@@ -27,8 +27,9 @@ import { createCloudAssetSource } from './cloudAssetSource';
 import type { PreviewImageSource } from './previewSvg';
 import { createMcpTokenVerifier, McpAuthUnavailableError, principalOf } from './mcpAuth';
 import { createNeuroMcpServer, DEFAULT_TOOL_MODULES, type McpToolModule } from './mcpServer';
-import { createSupabaseRequestLimiter, type RequestLimiter, type SupabaseLimitClient } from './mcpRequestLimit';
+import { createSupabaseRequestLimiter, type RequestLimiter } from './mcpRequestLimit';
 import { createSupabaseUndoSnapshots, type SupabaseSnapshotClient, type UndoSnapshots } from './mcpUndoSnapshots';
+import type { SupabaseRpcClient } from './supabaseRpc';
 import { createRowsProjectRepository, type VersionedProjectRepository } from './rowsProjectRepository';
 
 export const MCP_PATH = '/mcp';
@@ -99,7 +100,7 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
         return asset?.blob ? { mimeType: asset.mimeType, blob: asset.blob } : null;
       };
     });
-  const createLimiter = deps.createLimiter ?? (({ token }) => createSupabaseRequestLimiter(clientFor(token) as unknown as SupabaseLimitClient, { now: deps.now }));
+  const createLimiter = deps.createLimiter ?? (({ token }) => createSupabaseRequestLimiter(clientFor(token) as unknown as SupabaseRpcClient));
   const createSnapshots = deps.createSnapshots ?? (({ token }) => createSupabaseUndoSnapshots(clientFor(token) as unknown as SupabaseSnapshotClient));
 
   return async (request) => {

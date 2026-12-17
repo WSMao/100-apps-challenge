@@ -1,8 +1,10 @@
 /**
  * The request limit of the MCP server (#332): how many tool requests one user's external AI may make in a time window.
- * Counted in the Supabase table `mcp_requests` (supabase/migrations), as the USER (publishable key + the user's token, Row
- * Level Security): no secret key. Behind a seam so tests use `createMemoryRequestLimiter`.
+ * Counted in the Supabase table `mcp_requests` through a database function (supabase/migrations), as the USER (publishable key
+ * + the user's token): no secret key. Behind a seam so tests use `createMemoryRequestLimiter`.
  */
+
+import { callRpc, type SupabaseRpcClient } from './supabaseRpc';
 
 export const MCP_REQUEST_LIMIT = 60;
 export const MCP_REQUEST_WINDOW_MS = 60_000;
@@ -32,39 +34,22 @@ export function createMemoryRequestLimiter({ limit = MCP_REQUEST_LIMIT, windowMs
   };
 }
 
-interface QueryResult {
-  count?: number | null;
-  error: { message: string } | null;
+export interface SupabaseLimitOptions {
+  limit?: number;
+  windowMs?: number;
 }
 
-/** The part of the Supabase query builder used here (awaiting it runs the query). */
-interface LimitQuery extends PromiseLike<QueryResult> {
-  select(columns: string, options: { count: 'exact'; head: true }): LimitQuery;
-  insert(values: Record<string, unknown>): LimitQuery;
-  delete(): LimitQuery;
-  gte(column: string, value: string): LimitQuery;
-  lt(column: string, value: string): LimitQuery;
-}
-
-export interface SupabaseLimitClient {
-  from(table: 'mcp_requests'): LimitQuery;
-}
-
-const check = ({ error }: QueryResult): void => {
-  if (error) throw new Error(error.message);
-};
-
-export function createSupabaseRequestLimiter(client: SupabaseLimitClient, { limit = MCP_REQUEST_LIMIT, windowMs = MCP_REQUEST_WINDOW_MS, now = Date.now }: LimitOptions = {}): RequestLimiter {
+/**
+ * Counts in the database function `mcp_take_request` (SECURITY DEFINER, owner = auth.uid()): the table is closed to the user's
+ * own token, so an outside AI holding it cannot delete its rows or add rows for someone else. The function drops the user's
+ * rows older than the window, records this request, and says whether the count is still within the limit.
+ */
+export function createSupabaseRequestLimiter(client: SupabaseRpcClient, { limit = MCP_REQUEST_LIMIT, windowMs = MCP_REQUEST_WINDOW_MS }: SupabaseLimitOptions = {}): RequestLimiter {
+  const windowSeconds = Math.round(windowMs / 1000);
   return {
     async take() {
-      const since = new Date(now() - windowMs).toISOString();
-      // The owner column is filled in by the database (auth.uid()), so this row is always the caller's own.
-      check(await client.from('mcp_requests').insert({}));
-      const counted = await client.from('mcp_requests').select('id', { count: 'exact', head: true }).gte('created_at', since);
-      check(counted);
-      // Old rows are of no use any more: keep the table small.
-      await client.from('mcp_requests').delete().lt('created_at', since);
-      return (counted.count ?? 0) > limit ? { allowed: false, limit, windowSeconds: Math.round(windowMs / 1000) } : { allowed: true };
+      const allowed = await callRpc(client, 'mcp_take_request', { p_limit: limit, p_window_seconds: windowSeconds });
+      return allowed === true ? { allowed: true } : { allowed: false, limit, windowSeconds };
     },
   };
 }
