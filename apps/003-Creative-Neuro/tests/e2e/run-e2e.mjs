@@ -2603,11 +2603,8 @@ async function runE2EScenario() {
     await runStep105AiProxyAuth(pageSend); // #318
     await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
     await runStep110CloudProjects(pageSend, screenshotsDir); // #320
-<<<<<<< HEAD
     await runStep130CloudLinks(sendCdp, pageSend, screenshotsDir); // #322
-=======
     await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
->>>>>>> origin/feat/003-Creative-Neuro/#275-accounts-cloud
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];
