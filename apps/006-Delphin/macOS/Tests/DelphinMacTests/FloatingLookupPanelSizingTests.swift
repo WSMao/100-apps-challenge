@@ -91,6 +91,36 @@ struct FloatingLookupPanelSizingTests {
         #expect(controller.contentViewAutoresizingMask.contains(.width))
         #expect(controller.contentViewAutoresizingMask.contains(.height))
 
+        // Verify Esc & outside-click dismiss predicates while visible vs after dismiss
+        let insidePoint = CGPoint(x: controller.panelFrame.midX, y: controller.panelFrame.midY)
+        let outsidePoint = CGPoint(x: controller.panelFrame.maxX + 120, y: controller.panelFrame.maxY + 120)
+        #expect(controller.shouldDismissForKeyCode(53) == true)
+        #expect(controller.shouldDismissForKeyCode(36) == false)
+        #expect(controller.shouldDismissForClick(at: insidePoint) == false)
+        #expect(controller.shouldDismissForClick(at: outsidePoint) == true)
+
         controller.dismiss()
+        #expect(controller.shouldDismissForKeyCode(53) == false)
+        #expect(controller.shouldDismissForClick(at: outsidePoint) == false)
+    }
+
+    @Test("Rejects structural container AX roles and distant blank-space hover bounds to prevent phantom lookups")
+    func rejectsContainerRolesAndDistantBlankSpaceBounds() {
+        // Container roles carrying hidden ARIA titles like "conversation" must be rejected
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXGroup") == false)
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXScrollArea") == false)
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXWebArea") == false)
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXWindow") == false)
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed(nil) == false)
+
+        // Genuine visible leaf text/label roles are allowed
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXStaticText") == true)
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXLink") == true)
+        #expect(LiveAccessibilityTextReader.isTextFallbackRoleAllowed("AXButton") == true)
+
+        // Cursor must be near the resolved character bounding box
+        let charBounds = CGRect(x: 200, y: 300, width: 12, height: 18)
+        #expect(LiveAccessibilityTextReader.isPointNearCharacterBounds(CGPoint(x: 206, y: 308), bounds: charBounds) == true)
+        #expect(LiveAccessibilityTextReader.isPointNearCharacterBounds(CGPoint(x: 450, y: 308), bounds: charBounds) == false)
     }
 }

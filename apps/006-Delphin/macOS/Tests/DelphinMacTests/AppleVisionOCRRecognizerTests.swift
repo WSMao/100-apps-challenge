@@ -4,7 +4,7 @@ import Foundation
 import Testing
 @testable import DelphinMacKit
 
-@Suite("AppleVisionOCRRecognizer & ScreenCaptureCoordinateConverter")
+@Suite("AppleVisionOCRRecognizer & ScreenCaptureCoordinateConverter", .serialized)
 struct AppleVisionOCRRecognizerTests {
 
     private func renderSyntheticEnglishImage(

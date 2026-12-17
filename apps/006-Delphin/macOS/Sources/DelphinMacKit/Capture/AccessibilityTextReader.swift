@@ -89,6 +89,14 @@ public final class LiveAccessibilityTextReader: AccessibilityTextReading {
                 var cfRange = CFRange(location: 0, length: 0)
                 if AXValueGetValue(rangeValue as! AXValue, .cfRange, &cfRange),
                    cfRange.location >= 0 {
+                    // Guard against empty-margin snapping: when bounds for the resolved character are available,
+                    // require the cursor to actually lie near that character rather than in blank whitespace.
+                    var charRange = CFRange(location: cfRange.location, length: max(1, cfRange.length))
+                    if let charBounds = Self.copyBoundsForRange(&charRange, from: element),
+                       !Self.isPointNearCharacterBounds(axPoint, bounds: charBounds) {
+                        return nil
+                    }
+
                     if let fullText = Self.copyStringAttribute(kAXValueAttribute, from: element),
                        let extraction = SentenceContextExtractor.extractWordAndSentence(
                            from: fullText,
@@ -129,7 +137,13 @@ public final class LiveAccessibilityTextReader: AccessibilityTextReading {
             }
         }
 
-        // 2. Fallback for static text elements with a single word or short label
+        // 2. Fallback ONLY for leaf visible text/label roles (never structural containers like AXGroup /
+        // AXScrollArea / AXWebArea whose hidden ARIA AXTitle may be e.g. "conversation" on empty space).
+        let role = Self.copyStringAttribute(kAXRoleAttribute, from: element)
+        guard Self.isTextFallbackRoleAllowed(role) else {
+            return nil
+        }
+
         if let rawValue = Self.copyStringAttribute(kAXValueAttribute, from: element)
             ?? Self.copyStringAttribute(kAXTitleAttribute, from: element) {
             let normalized = SentenceContextExtractor.normalizeWhitespace(rawValue)
@@ -191,13 +205,60 @@ public final class LiveAccessibilityTextReader: AccessibilityTextReading {
         )
     }
 
+    /// Only leaf visible text/label roles may fall back to single-word `AXTitle`/`AXValue` lookup.
+    /// Structural containers (`AXGroup`, `AXScrollArea`, `AXWebArea`, `AXWindow`, etc.) often expose
+    /// non-visible ARIA labels such as `"conversation"` when hovering empty space.
+    public static func isTextFallbackRoleAllowed(_ role: String?) -> Bool {
+        guard let role else { return false }
+        let allowed: Set<String> = [
+            kAXStaticTextRole as String,
+            "AXLink",
+            kAXButtonRole as String,
+            kAXMenuItemRole as String
+        ]
+        return allowed.contains(role)
+    }
+
+    /// Returns `true` when `point` falls within `tolerance` points of the resolved character's bounding box.
+    public static func isPointNearCharacterBounds(
+        _ point: CGPoint,
+        bounds: CGRect,
+        tolerance: CGFloat = 10.0
+    ) -> Bool {
+        guard !bounds.isNull, bounds.width > 0 || bounds.height > 0 else {
+            return true
+        }
+        return bounds.insetBy(dx: -tolerance, dy: -tolerance).contains(point)
+    }
+
     /// Converts AppKit global screen coordinates (origin at bottom-left of primary screen)
     /// to Accessibility/Quartz global coordinates (origin at top-left of primary screen).
     private static func convertToAccessibilityPoint(_ appKitPoint: CGPoint) -> CGPoint {
-        guard let primaryHeight = NSScreen.screens.first?.frame.height else {
+        let primaryHeight = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+            ?? NSScreen.screens.first?.frame.height
+        guard let primaryHeight else {
             return appKitPoint
         }
         return CGPoint(x: appKitPoint.x, y: primaryHeight - appKitPoint.y)
+    }
+
+    private static func copyBoundsForRange(_ range: inout CFRange, from element: AXUIElement) -> CGRect? {
+        guard let rangeValue = AXValueCreate(.cfRange, &range) else { return nil }
+        var boundsRef: CFTypeRef?
+        let status = AXUIElementCopyParameterizedAttributeValue(
+            element,
+            kAXBoundsForRangeParameterizedAttribute as CFString,
+            rangeValue,
+            &boundsRef
+        )
+        guard status == .success,
+              let value = boundsRef,
+              CFGetTypeID(value) == AXValueGetTypeID() else {
+            return nil
+        }
+        var rect = CGRect.zero
+        guard AXValueGetValue(value as! AXValue, .cgRect, &rect) else { return nil }
+        return rect
     }
 
     private static func copyStringAttribute(_ attribute: String, from element: AXUIElement) -> String? {

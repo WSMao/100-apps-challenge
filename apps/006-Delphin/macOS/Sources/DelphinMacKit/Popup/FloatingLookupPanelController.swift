@@ -22,7 +22,9 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
     private let positioner: FloatingLookupPanelPositioner
     private let panelSize: CGSize
     private let settingsStore: DelphinSettingsStore?
+    private let onAutoDismiss: (() -> Void)?
     private var lastAnchorPoint: CGPoint?
+    private var dismissMonitors: [Any] = []
 
     public var isVisible: Bool {
         panel.isVisible
@@ -45,11 +47,13 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
         settingsStore: DelphinSettingsStore? = nil,
         positioner: FloatingLookupPanelPositioner = FloatingLookupPanelPositioner(),
         panelSize: CGSize = FloatingLookupPanelController.defaultPanelSize,
-        onFlashcardSaved: (() -> Void)? = nil
+        onFlashcardSaved: (() -> Void)? = nil,
+        onAutoDismiss: (() -> Void)? = nil
     ) {
         self.settingsStore = settingsStore
         self.positioner = positioner
         self.panelSize = panelSize
+        self.onAutoDismiss = onAutoDismiss
         self.panel = Self.makePanel(size: panelSize)
         self.panel.appearance = settingsStore?.themePreference.preferredNSAppearance
 
@@ -102,14 +106,66 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
         return panel
     }
 
+    /// Returns `true` when clicking at `screenPoint` should dismiss the visible popup (click fell outside panel).
+    public func shouldDismissForClick(at screenPoint: CGPoint) -> Bool {
+        panel.isVisible && !panel.frame.contains(screenPoint)
+    }
+
+    /// Returns `true` when pressing `keyCode` should dismiss the visible popup (`Esc` = 53).
+    public func shouldDismissForKeyCode(_ keyCode: UInt16) -> Bool {
+        panel.isVisible && keyCode == 53
+    }
+
     public func show(at screenPoint: CGPoint) {
         lastAnchorPoint = screenPoint
         applyLayout(at: screenPoint)
         panel.orderFrontRegardless()
+        installDismissMonitors()
     }
 
     public func dismiss() {
+        removeDismissMonitors()
         panel.orderOut(nil)
+        onAutoDismiss?()
+    }
+
+    private func installDismissMonitors() {
+        guard dismissMonitors.isEmpty else { return }
+
+        let globalKey = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            Task { @MainActor [weak self] in
+                guard let self, self.shouldDismissForKeyCode(event.keyCode) else { return }
+                self.dismiss()
+            }
+        }
+        let localKey = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.shouldDismissForKeyCode(event.keyCode) else { return event }
+            self.dismiss()
+            return nil
+        }
+        let globalClick = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            let location = NSEvent.mouseLocation
+            Task { @MainActor [weak self] in
+                guard let self, self.shouldDismissForClick(at: location) else { return }
+                self.dismiss()
+            }
+        }
+        let localClick = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+            let location = NSEvent.mouseLocation
+            if let self, self.shouldDismissForClick(at: location) {
+                self.dismiss()
+            }
+            return event
+        }
+
+        dismissMonitors = [globalKey, localKey, globalClick, localClick].compactMap { $0 }
+    }
+
+    private func removeDismissMonitors() {
+        for monitor in dismissMonitors {
+            NSEvent.removeMonitor(monitor)
+        }
+        dismissMonitors.removeAll()
     }
 
     /// Synchronously recomputes panel and hosting view bounds at the last anchor point.
