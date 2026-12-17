@@ -229,6 +229,8 @@ export default defineConfig({
       // #330 MCP connection, authorization and listing cloud projects
       'tests/mcpAuth.test.ts',
       'tests/mcpProjects.test.ts',
+      'tests/mcpCanvasTools.test.ts',
+      'tests/mcpRequestLimit.test.ts',
       'tests/mcpDevServer.test.ts',
       'tests/oauthConsent.test.ts',
     ],
