@@ -26,6 +26,7 @@ import { createCloudAssetSource } from './cloudAssetSource';
 import { createMcpTokenVerifier, McpAuthUnavailableError, principalOf } from './mcpAuth';
 import { createNeuroMcpServer, DEFAULT_TOOL_MODULES, type McpToolModule } from './mcpServer';
 import { createSupabaseRequestLimiter, type RequestLimiter, type SupabaseLimitClient } from './mcpRequestLimit';
+import { createSupabaseUndoSnapshots, type SupabaseSnapshotClient, type UndoSnapshots } from './mcpUndoSnapshots';
 import { createRowsProjectRepository, type VersionedProjectRepository } from './rowsProjectRepository';
 
 export const MCP_PATH = '/mcp';
@@ -45,6 +46,8 @@ export interface McpFunctionDeps {
   createAssetSource?: (access: { token: string; userId: string }) => ImageAssetSource;
   /** Counts the user's tool requests; default: the `mcp_requests` table as that user. Replaced in tests. */
   createLimiter?: (access: { token: string; userId: string }) => RequestLimiter;
+  /** The previous versions kept for undo; default: the `mcp_undo_snapshots` table as that user. Replaced in tests. */
+  createSnapshots?: (access: { token: string; userId: string }) => UndoSnapshots;
   /** Tool groups to register; default `DEFAULT_TOOL_MODULES`. */
   toolModules?: readonly McpToolModule[];
   now?: () => number;
@@ -84,6 +87,7 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
     deps.createAssetSource ??
     (({ token, userId }): ImageAssetSource => createCloudAssetSource(createSupabaseCloudFiles(clientFor(token) as unknown as SupabaseStorageClient), userId));
   const createLimiter = deps.createLimiter ?? (({ token }) => createSupabaseRequestLimiter(clientFor(token) as unknown as SupabaseLimitClient, { now: deps.now }));
+  const createSnapshots = deps.createSnapshots ?? (({ token }) => createSupabaseUndoSnapshots(clientFor(token) as unknown as SupabaseSnapshotClient));
 
   return async (request) => {
     if (!supabase) return json(503, NOT_CONFIGURED);
@@ -111,7 +115,7 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
       const principal = principalOf(ctx.authInfo);
       const access = { token: authInfo.token, userId: principal.userId };
       return createNeuroMcpServer(
-        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access) },
+        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access), snapshots: createSnapshots(access) },
         modules,
       );
     });

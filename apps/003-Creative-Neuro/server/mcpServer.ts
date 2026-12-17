@@ -14,6 +14,8 @@ import type { McpPrincipal } from './mcpAuth';
 import { registerCanvasTools } from './mcpCanvasTools';
 import { registerProjectTools } from './mcpProjectTools';
 import type { RequestLimiter } from './mcpRequestLimit';
+import { registerUndoTools } from './mcpUndoTools';
+import type { UndoSnapshots } from './mcpUndoSnapshots';
 import type { VersionedProjectRepository } from './rowsProjectRepository';
 
 export interface McpScope extends McpPrincipal {
@@ -23,11 +25,13 @@ export interface McpScope extends McpPrincipal {
   assets?: ImageAssetSource;
   /** Counts the user's tool requests against the request limit (#332). Absent: no limit. */
   limiter?: RequestLimiter;
+  /** The previous versions kept before each batch (#336). Absent: nothing is kept and undo says so. */
+  snapshots?: UndoSnapshots;
 }
 
 export type McpToolModule = (server: McpServer, scope: McpScope) => void;
 
-export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools];
+export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools, registerUndoTools];
 
 export const MCP_SERVER_NAME = 'creative-neuro';
 

@@ -25,6 +25,8 @@ export interface VersionedProjectRepository extends ProjectRepository {
   create(record: ProjectRecord): Promise<void>;
   /** Replaces the project only when the cloud is still at `baseVersion`. False when it changed (or is gone): nothing was written. */
   saveIfVersion(record: ProjectRecord, baseVersion: number): Promise<boolean>;
+  /** Like `saveIfVersion`, but resolves to the new cloud version (#336), or null when nothing was written. */
+  saveVersioned(record: ProjectRecord, baseVersion: number): Promise<number | null>;
 }
 
 export function createRowsProjectRepository(rows: CloudProjectRows): VersionedProjectRepository {
@@ -43,6 +45,9 @@ export function createRowsProjectRepository(rows: CloudProjectRows): VersionedPr
     },
     async saveIfVersion(record, baseVersion) {
       return (await rows.updateIfVersion(cloudRowOfRecord(record), baseVersion)) !== null;
+    },
+    async saveVersioned(record, baseVersion) {
+      return rows.updateIfVersion(cloudRowOfRecord(record), baseVersion);
     },
     async save(record) {
       const row = cloudRowOfRecord(record);

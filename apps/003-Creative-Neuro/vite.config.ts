@@ -231,6 +231,8 @@ export default defineConfig({
       'tests/mcpProjects.test.ts',
       'tests/mcpCanvasTools.test.ts',
       'tests/mcpRequestLimit.test.ts',
+      'tests/mcpUndo.test.ts',
+      'tests/mcpUndoSupabase.test.ts',
       'tests/mcpDevServer.test.ts',
       'tests/oauthConsent.test.ts',
     ],
