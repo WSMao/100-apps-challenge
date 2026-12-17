@@ -184,7 +184,8 @@ describe('over HTTP with authorization', () => {
     const cloud = fakeCloud();
     await cloud.repositoryFor('user-1').save(blank(PROJECT, ['Intro']));
     const store = createMemoryUndoSnapshots();
-    const supabase = fakeSupabase({ [mcpToken('user-1')]: 'user-1' });
+    const token = mcpToken('user-1'); // made once: the fake Supabase knows this exact string (a second call can fall into the next second)
+    const supabase = fakeSupabase({ [token]: 'user-1' });
     const handle = createMcpFunction(SUPABASE_ENV, {
       fetch: supabase.fetch,
       createRepository: ({ userId }) => cloud.repositoryFor(userId),
@@ -195,7 +196,7 @@ describe('over HTTP with authorization', () => {
       handle(
         new Request('https://neuro.test/mcp', {
           method: 'POST',
-          headers: { authorization: `Bearer ${mcpToken('user-1')}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
           body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
         }),
       ).then(rpcResultOf);
