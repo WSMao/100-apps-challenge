@@ -160,7 +160,7 @@ Preview 只讀 Preview 的變數，所以不會連到正式 Supabase；請不要
 
 **安全標頭**（所有頁面）定義在 `server/securityHeaders.ts` 一處，`vercel.json` 照抄同一份（單元測試確認兩者相同），`pnpm preview` 也送出同樣的標頭：
 
-- Content-Security-Policy：腳本只能來自自己（無 inline、無 eval）；連線只能到自己（`/api/*`）與 `https://*.supabase.co`（`vercel.json` 讀不到環境變數，所以用網域萬用字元，涵蓋測試與正式專案）；Web Worker 與錄音允許 `blob:`；圖片允許自己、`data:`、`blob:` 與 `https:`（可貼圖片網址）；樣式需要 `'unsafe-inline'`（Mermaid 文字編輯器 CodeMirror 會插入 `<style>`）；`object-src 'none'`、`base-uri 'self'`。
+- Content-Security-Policy：腳本只能來自自己（無 inline、無 eval）；連線只能到自己（`/api/*`）與 `https://*.supabase.co`（`vercel.json` 讀不到環境變數，所以標頭用網域萬用字元，涵蓋測試與正式專案；建置時再由 `server/viteCspMetaPlugin.ts` 加一個 CSP `<meta>`，把連線收窄到 `VITE_SUPABASE_URL` 的確切網域，瀏覽器會同時遵守標頭與 meta）；Web Worker 與錄音允許 `blob:`；圖片允許自己、`data:`、`blob:` 與 `https:`（可貼圖片網址）；樣式需要 `'unsafe-inline'`（Mermaid 文字編輯器 CodeMirror 會插入 `<style>`）；`object-src 'none'`、`base-uri 'self'`。
 - `frame-ancestors 'none'`：不能被其他網站嵌入。
 - `Strict-Transport-Security`（HSTS）、`X-Content-Type-Options: nosniff`、`Referrer-Policy`、`Permissions-Policy`（只開麥克風給自己）。
 - Google 登入是整頁跳轉，不需要額外放行來源。若之後加了新的外部來源（字型、分析等），要同時改 `server/securityHeaders.ts` 與 `vercel.json`，並跑 E2E Step 120。
