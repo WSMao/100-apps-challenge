@@ -116,7 +116,7 @@ describe('#320 Supabase cloud rows', () => {
     expect(sql).not.toMatch(/to anon|using \(true\)|with check \(true\)/i);
   });
 
-  it('uses no Supabase secret key anywhere in src/ or server/ (the README lists zero uses)', () => {
+  it('uses the Supabase secret key only in the delete-account server module (the README lists that one use), never in src/', () => {
     const files: string[] = [];
     const walk = (dir: URL) => {
       for (const name of readdirSync(dir)) {
@@ -128,6 +128,10 @@ describe('#320 Supabase cloud rows', () => {
     walk(new URL('../src/', import.meta.url));
     walk(new URL('../server/', import.meta.url));
     const offenders = files.filter((file) => /sb_secret|service_role|SUPABASE_SECRET|SUPABASE_SERVICE/i.test(readFileSync(file, 'utf8')));
-    expect(offenders).toEqual([]);
+    // #326: the one allowed use. It is server-side only and its variable has no VITE_ prefix.
+    const allowed = fileURLToPath(new URL('../server/supabaseAccountBackend.ts', import.meta.url));
+    expect(offenders.filter((file) => file !== allowed)).toEqual([]);
+    expect(offenders.some((file) => file.includes('/src/'))).toBe(false);
+    expect(readFileSync(allowed, 'utf8')).not.toMatch(/VITE_[A-Z_]*SECRET/);
   });
 });
