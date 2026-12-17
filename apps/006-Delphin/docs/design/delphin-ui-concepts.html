@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Delphin — 互動式 UI 設計稿（3 種現代風格）</title>
+  <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
+  <style>
+    /* Theme tokens scoped strictly to the preview stage so host chrome stays semantic */
+    .stage-v1 {
+      --s-bg: linear-gradient(135deg, #eef6ff 0%, #f5f9ff 50%, #ecfeff 100%);
+      --s-card: #ffffff;
+      --s-card-elev: #f8fbff;
+      --s-sidebar: #f0f6fc;
+      --s-border: rgba(14, 116, 144, 0.14);
+      --s-text: #0f172a;
+      --s-muted: #475569;
+      --s-subtle: #64748b;
+      --s-accent: #0284c7;
+      --s-accent-soft: rgba(2, 132, 199, 0.12);
+      --s-accent-text: #ffffff;
+      --s-badge-bg: rgba(14, 165, 233, 0.12);
+      --s-badge-fg: #0369a1;
+      --s-shadow: 0 20px 50px -12px rgba(2, 132, 199, 0.18), 0 4px 16px -4px rgba(15, 23, 42, 0.06);
+      --s-radius: 18px;
+      --s-font-head: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    }
+
+    .stage-v2 {
+      --s-bg: linear-gradient(135deg, #f5f1e8 0%, #faf7f0 55%, #f0ebe0 100%);
+      --s-card: #fffdf9;
+      --s-card-elev: #f7f3ea;
+      --s-sidebar: #f3eee3;
+      --s-border: rgba(120, 96, 68, 0.18);
+      --s-text: #1f1b16;
+      --s-muted: #5c5346;
+      --s-subtle: #7c7162;
+      --s-accent: #b45309;
+      --s-accent-soft: rgba(180, 83, 9, 0.11);
+      --s-accent-text: #fffdf9;
+      --s-badge-bg: rgba(21, 128, 61, 0.11);
+      --s-badge-fg: #166534;
+      --s-shadow: 0 22px 48px -14px rgba(68, 52, 32, 0.16), 0 2px 10px -2px rgba(68, 52, 32, 0.06);
+      --s-radius: 16px;
+      --s-font-head: "New York", Georgia, "Songti TC", serif;
+    }
+
+    .stage-v3 {
+      --s-bg: radial-gradient(circle at 20% 10%, #162238 0%, #0b0f17 55%, #070a10 100%);
+      --s-card: #131924;
+      --s-card-elev: #1a2232;
+      --s-sidebar: #0e131c;
+      --s-border: rgba(148, 163, 184, 0.18);
+      --s-text: #f1f5f9;
+      --s-muted: #cbd5e1;
+      --s-subtle: #94a3b8;
+      --s-accent: #22d3ee;
+      --s-accent-soft: rgba(34, 211, 238, 0.14);
+      --s-accent-text: #04131a;
+      --s-badge-bg: rgba(56, 189, 248, 0.16);
+      --s-badge-fg: #7dd3fc;
+      --s-shadow: 0 24px 60px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.06);
+      --s-radius: 16px;
+      --s-font-head: ui-sans-serif, -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+    }
+
+    .s-card {
+      background: var(--s-card);
+      border: 1px solid var(--s-border);
+      box-shadow: var(--s-shadow);
+      border-radius: var(--s-radius);
+      color: var(--s-text);
+    }
+    .s-elev {
+      background: var(--s-card-elev);
+      border: 1px solid var(--s-border);
+    }
+    .s-sidebar {
+      background: var(--s-sidebar);
+      border-right: 1px solid var(--s-border);
+    }
+    .s-title {
+      font-family: var(--s-font-head);
+    }
+    .s-btn-accent {
+      background: var(--s-accent);
+      color: var(--s-accent-text);
+    }
+    .s-btn-soft {
+      background: var(--s-accent-soft);
+      color: var(--s-accent);
+    }
+    .pulse-ring {
+      animation: pulseRing 1s ease-out infinite;
+    }
+    @keyframes pulseRing {
+      0% { box-shadow: 0 0 0 0 rgba(14, 165, 233, 0.45); }
+      100% { box-shadow: 0 0 0 8px rgba(14, 165, 233, 0); }
+    }
+  </style>
+</head>
+<body class="bg-[var(--background)] text-[var(--foreground)] antialiased m-0 p-0">
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-5 space-y-5">
+
+    <!-- Top Header & Theme Selector -->
+    <div class="bg-[var(--card)] border border-[var(--border)] rounded-2xl p-4 sm:p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2.5">
+            <span class="inline-flex items-center justify-center w-8 h-8 rounded-xl bg-sky-500/15 text-sky-500 font-bold text-base">🐬</span>
+            <h1 class="text-lg font-bold tracking-tight">Delphin UI 互動設計稿</h1>
+            <span class="text-xs px-2.5 py-0.5 rounded-full bg-[var(--secondary)] text-[var(--muted-foreground)] font-medium">Phase 1 MVP · 3 種現代風格</span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1.5">
+            先切換上方 <strong>3 種視覺風格</strong>，再點選下方 <strong>4 個核心畫面</strong> 實際操作彈卡、翻卡複習、自建詞庫與 OCR 點詞。
+          </p>
+        </div>
+      </div>
+
+      <!-- 3 Theme Cards -->
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="theme-switcher">
+        <button onclick="setTheme('v1')" data-theme-btn="v1" class="text-left p-3.5 rounded-xl border-2 transition-all cursor-pointer">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-sm">版本 A · Ocean Mist</span>
+            <span class="flex items-center gap-1">
+              <span class="w-3 h-3 rounded-full bg-[#eef6ff] border border-sky-300"></span>
+              <span class="w-3 h-3 rounded-full bg-[#0284c7]"></span>
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed">
+            Apple 原生輕海洋風：純淨高對比白卡、海豚湛藍重點色、柔和層次陰影（似 Things 3 / Bear）。
+          </p>
+        </button>
+
+        <button onclick="setTheme('v2')" data-theme-btn="v2" class="text-left p-3.5 rounded-xl border-2 transition-all cursor-pointer">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-sm">版本 B · Editorial Paper</span>
+            <span class="flex items-center gap-1">
+              <span class="w-3 h-3 rounded-full bg-[#faf7f0] border border-amber-300"></span>
+              <span class="w-3 h-3 rounded-full bg-[#b45309]"></span>
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed">
+            現代閱讀紙感：象牙暖白底＋優雅襯線標題＋陶土暖橘，久讀不刺眼（似 Readwise Reader / Craft）。
+          </p>
+        </button>
+
+        <button onclick="setTheme('v3')" data-theme-btn="v3" class="text-left p-3.5 rounded-xl border-2 transition-all cursor-pointer">
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-sm">版本 C · Midnight Ray</span>
+            <span class="flex items-center gap-1">
+              <span class="w-3 h-3 rounded-full bg-[#131924] border border-slate-500"></span>
+              <span class="w-3 h-3 rounded-full bg-[#22d3ee]"></span>
+            </span>
+          </div>
+          <p class="text-xs text-[var(--muted-foreground)] mt-1 leading-relaxed">
+            極致暗黑效率工具風：深邃石墨底＋細緻描邊＋電光青高光，俐落科技感（似 Raycast / Linear）。
+          </p>
+        </button>
+      </div>
+
+      <!-- Screen Tabs -->
+      <div class="flex items-center gap-2 overflow-x-auto pt-1 border-t border-[var(--border)]">
+        <button onclick="setScreen('popup')" data-screen-btn="popup" class="px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer">
+          1. 浮動查詞彈卡
+        </button>
+        <button onclick="setScreen('review')" data-screen-btn="review" class="px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer">
+          2. 主視窗：FSRS 複習
+        </button>
+        <button onclick="setScreen('custom')" data-screen-btn="custom" class="px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer">
+          3. 自建詞庫管理
+        </button>
+        <button onclick="setScreen('ocr')" data-screen-btn="ocr" class="px-3.5 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer">
+          4. 區域截圖 OCR 覆蓋層
+        </button>
+      </div>
+    </div>
+
+    <!-- Interactive Preview Stage -->
+    <div id="stage" class="stage-v1 rounded-2xl border border-[var(--border)] p-5 sm:p-8 transition-all duration-300" style="background: var(--s-bg);">
+
+      <!-- ==================== SCREEN 1: FLOATING LOOKUP POPUP ==================== -->
+      <div id="screen-popup" class="space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div class="text-xs font-medium" style="color: var(--s-muted);">
+            模擬場景：在瀏覽器閱讀英文文章時，按住 <kbd class="px-1.5 py-0.5 rounded s-elev font-mono">⌥ Option</kbd> 懸停單字或反白句子
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button onclick="setPopupMode('standard')" data-pmode="standard" class="px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-all">標準查詞 (ubiquitous)</button>
+            <button onclick="setPopupMode('custom')" data-pmode="custom" class="px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-all">自建詞庫優先 (Zero-Config)</button>
+            <button onclick="setPopupMode('notfound')" data-pmode="notfound" class="px-2.5 py-1 rounded-lg text-xs font-medium cursor-pointer transition-all">查無此字 (Configg)</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <!-- Simulated Reader Background -->
+          <div class="lg:col-span-5 s-elev rounded-2xl p-5 space-y-3 opacity-85">
+            <div class="flex items-center gap-1.5 pb-2 border-b" style="border-color: var(--s-border);">
+              <span class="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+              <span class="w-2.5 h-2.5 rounded-full bg-emerald-400"></span>
+              <span class="text-xs ml-2 font-mono" style="color: var(--s-subtle);">Safari — The Future of Reading</span>
+            </div>
+            <p class="text-sm leading-7" style="color: var(--s-muted);">
+              Modern software tools are becoming
+              <span onclick="setPopupMode('standard')" class="px-1.5 py-0.5 rounded-md font-semibold cursor-pointer" style="background: var(--s-accent-soft); color: var(--s-accent);">ubiquitous</span>
+              across desktop and mobile devices. A truly
+              <span onclick="setPopupMode('custom')" class="px-1.5 py-0.5 rounded-md font-semibold cursor-pointer" style="background: var(--s-badge-bg); color: var(--s-badge-fg);">Zero-Config</span>
+              architecture eliminates setup friction, so readers never have to inspect a manual
+              <span onclick="setPopupMode('notfound')" class="px-1.5 py-0.5 rounded-md underline decoration-wavy decoration-rose-400 cursor-pointer">Configg</span>
+              file before looking up their first word.
+            </p>
+            <div class="text-xs pt-1" style="color: var(--s-subtle);">
+              💡 點擊上方文章中的高亮詞彙，右側浮動卡片會即時切換！
+            </div>
+          </div>
+
+          <!-- Floating Popup Card -->
+          <div class="lg:col-span-7 flex justify-center lg:justify-start">
+            <div id="popup-card" class="s-card w-full max-w-[390px] overflow-hidden transition-all duration-200">
+              <!-- Rendered dynamically by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== SCREEN 2: MAIN WINDOW + FSRS REVIEW ==================== -->
+      <div id="screen-review" class="hidden">
+        <div class="s-card overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[470px]">
+          <!-- Sidebar -->
+          <div class="md:col-span-3 s-sidebar p-4 flex flex-col justify-between gap-4">
+            <div class="space-y-4">
+              <div class="flex items-center gap-2 px-2">
+                <span class="text-lg">🐬</span>
+                <div>
+                  <div class="text-sm font-bold leading-none">Delphin</div>
+                  <div class="text-[11px] mt-0.5" style="color: var(--s-subtle);">iCloud 同步中 ✓</div>
+                </div>
+              </div>
+              <nav class="space-y-1 text-xs font-medium">
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl s-btn-soft font-semibold">
+                  <span>⚡ FSRS 複習</span>
+                  <span id="due-pill" class="px-1.5 py-0.5 rounded-md text-[11px] s-btn-accent">3</span>
+                </div>
+                <div onclick="setScreen('custom')" class="flex items-center justify-between px-3 py-2 rounded-xl cursor-pointer hover:opacity-80" style="color: var(--s-muted);">
+                  <span>📚 自建詞庫</span>
+                  <span style="color: var(--s-subtle);">4</span>
+                </div>
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl" style="color: var(--s-muted);">
+                  <span>🗂️ 生字本</span>
+                  <span style="color: var(--s-subtle);">42</span>
+                </div>
+                <div class="flex items-center justify-between px-3 py-2 rounded-xl" style="color: var(--s-muted);">
+                  <span>⚙️ 設定與黑名單</span>
+                </div>
+              </nav>
+            </div>
+            <!-- Mini Progress -->
+            <div class="s-elev rounded-xl p-3 space-y-2">
+              <div class="flex items-center justify-between text-xs">
+                <span style="color: var(--s-muted);">今日進度</span>
+                <span id="review-progress-text" class="font-semibold font-mono">12 / 15</span>
+              </div>
+              <div class="w-full h-1.5 rounded-full overflow-hidden" style="background: var(--s-border);">
+                <div id="review-progress-bar" class="h-full rounded-full transition-all duration-300" style="width: 80%; background: var(--s-accent);"></div>
+              </div>
+              <div class="text-[11px]" style="color: var(--s-subtle);">記憶留存率 92% · 連續 7 天</div>
+            </div>
+          </div>
+
+          <!-- Review Canvas -->
+          <div class="md:col-span-9 p-5 sm:p-7 flex flex-col justify-between gap-5">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-medium" style="color: var(--s-subtle);">
+                FSRS 智慧排程 · 卡片 <span id="card-index-label" class="font-mono font-semibold" style="color: var(--s-text);">1 / 3</span>
+              </div>
+              <div class="flex items-center gap-2 text-xs">
+                <span id="card-encounter-badge" class="px-2.5 py-1 rounded-full font-medium" style="background: var(--s-badge-bg); color: var(--s-badge-fg);">已在閱讀中遇過 4 次</span>
+              </div>
+            </div>
+
+            <!-- Flashcard Body -->
+            <div id="review-card-body" class="s-elev rounded-2xl p-6 space-y-4 transition-all">
+              <!-- Rendered dynamically -->
+            </div>
+
+            <!-- Action Bar -->
+            <div id="review-actions" class="pt-1">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== SCREEN 3: CUSTOM DICTIONARY ==================== -->
+      <div id="screen-custom" class="hidden">
+        <div class="s-card overflow-hidden grid grid-cols-1 md:grid-cols-12 min-h-[470px]">
+          <!-- Left List -->
+          <div class="md:col-span-7 p-5 space-y-4 border-b md:border-b-0 md:border-r" style="border-color: var(--s-border);">
+            <div class="flex items-center justify-between gap-3">
+              <div>
+                <h2 class="s-title text-base font-bold">自建詞庫（優先比對）</h2>
+                <p class="text-xs mt-0.5" style="color: var(--s-subtle);">收錄領域專有名詞、公司縮寫與自訂片語，查詞時置頂顯示</p>
+              </div>
+              <span id="custom-count-badge" class="text-xs px-2.5 py-1 rounded-full font-semibold" style="background: var(--s-accent-soft); color: var(--s-accent);">3 筆</span>
+            </div>
+
+            <input id="custom-search" oninput="renderCustomList()" type="text" placeholder="搜尋專有名詞、釋義或例句…"
+              class="w-full px-3.5 py-2 rounded-xl text-xs outline-none s-elev" style="color: var(--s-text);" />
+
+            <div id="custom-list" class="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+              <!-- Rendered dynamically -->
+            </div>
+          </div>
+
+          <!-- Right Quick Add Form -->
+          <div class="md:col-span-5 p-5 space-y-3.5" style="background: var(--s-sidebar);">
+            <div class="text-sm font-bold">＋ 新增自建詞條</div>
+            <div class="space-y-2.5 text-xs">
+              <div>
+                <label class="block mb-1 font-medium" style="color: var(--s-muted);">單詞 / 句子 *</label>
+                <input id="in-term" type="text" placeholder="例：Zero-Config / CloudKit" class="w-full px-3 py-2 rounded-xl outline-none s-card" style="box-shadow: none;" />
+              </div>
+              <div>
+                <label class="block mb-1 font-medium" style="color: var(--s-muted);">音標（選填）</label>
+                <input id="in-phonetic" type="text" placeholder="例：[ˋzɪro kənˋfɪg]" class="w-full px-3 py-2 rounded-xl outline-none font-mono s-card" style="box-shadow: none;" />
+              </div>
+              <div>
+                <label class="block mb-1 font-medium" style="color: var(--s-muted);">解釋 *</label>
+                <textarea id="in-def" rows="2" placeholder="輸入你的專屬繁中解釋或技術含意…" class="w-full px-3 py-2 rounded-xl outline-none s-card" style="box-shadow: none;"></textarea>
+              </div>
+              <div>
+                <label class="block mb-1 font-medium" style="color: var(--s-muted);">例句（一行一句）</label>
+                <textarea id="in-ex" rows="2" placeholder="Delphin offers a Zero-Config lookup pipeline." class="w-full px-3 py-2 rounded-xl outline-none s-card" style="box-shadow: none;"></textarea>
+              </div>
+              <button onclick="addCustomEntry()" class="w-full py-2.5 rounded-xl font-semibold text-xs s-btn-accent cursor-pointer hover:opacity-90 transition-opacity">
+                儲存至自建詞庫並同步 iCloud
+              </button>
+              <div id="custom-feedback" class="text-xs min-h-[16px]" style="color: var(--s-accent);"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ==================== SCREEN 4: LOCAL OCR OVERLAY ==================== -->
+      <div id="screen-ocr" class="hidden space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs" style="color: var(--s-muted);">
+          <span>模擬場景：按下 <kbd class="px-1.5 py-0.5 rounded s-elev font-mono">⌥⇧O</kbd> 框選影片字幕，Apple Vision 本地 180ms 完成辨識（不傳原圖上雲）</span>
+          <span class="px-2.5 py-1 rounded-full font-mono text-[11px]" style="background: var(--s-badge-bg); color: var(--s-badge-fg);">On-Device Vision · 182ms</span>
+        </div>
+
+        <!-- Simulated Video Frame with OCR Overlay -->
+        <div class="relative rounded-2xl overflow-hidden border min-h-[380px] flex flex-col justify-between p-5"
+             style="background: linear-gradient(160deg, #0f172a 0%, #1e293b 45%, #0c4a6e 100%); border-color: var(--s-border);">
+          <!-- Top Floating HUD -->
+          <div class="flex flex-wrap items-center justify-between gap-2 z-10">
+            <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-black/60 backdrop-blur text-white text-xs border border-white/15">
+              <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+              <span>已辨識 11 個英文單字 · 點擊任意單字直接查詞</span>
+            </div>
+            <div class="flex items-center gap-2">
+              <button onclick="copyOcrText()" id="ocr-copy-btn" class="px-3 py-1.5 rounded-full bg-white/15 hover:bg-white/25 text-white text-xs font-medium backdrop-blur border border-white/20 cursor-pointer transition-all">
+                📋 複製全文
+              </button>
+              <button onclick="clearOcrSelection()" class="px-3 py-1.5 rounded-full bg-black/50 hover:bg-black/70 text-white/85 text-xs backdrop-blur border border-white/15 cursor-pointer">
+                Esc 關閉
+              </button>
+            </div>
+          </div>
+
+          <!-- Middle Interactive OCR Popup Preview -->
+          <div class="my-4 flex justify-center z-10">
+            <div id="ocr-mini-popup" class="hidden s-card w-full max-w-[340px] p-4 space-y-2.5">
+              <!-- Populated when user clicks a word -->
+            </div>
+            <div id="ocr-hint-box" class="text-center text-white/75 text-xs bg-black/30 px-4 py-2.5 rounded-xl border border-white/10">
+              👆 點擊下方字幕框中的任一高亮英文單字（例如 <strong class="text-sky-300">resilient</strong> 或 <strong class="text-sky-300">latency</strong>）體驗即時查詞
+            </div>
+          </div>
+
+          <!-- Bottom Subtitle Bounding Box Selection -->
+          <div class="mx-auto w-full max-w-2xl rounded-xl border-2 border-dashed border-sky-400/90 bg-black/55 backdrop-blur-sm p-4 z-10">
+            <div class="flex flex-wrap items-center justify-center gap-1.5 text-base sm:text-lg font-medium text-white">
+              <button onclick="clickOcrWord('Building')" class="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-400/15 hover:bg-sky-400/40 transition cursor-pointer">Building</button>
+              <button onclick="clickOcrWord('resilient')" class="px-1.5 py-0.5 rounded border border-sky-400/70 bg-sky-400/25 hover:bg-sky-400/50 transition cursor-pointer font-semibold">resilient</button>
+              <button onclick="clickOcrWord('local-first')" class="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-400/15 hover:bg-sky-400/40 transition cursor-pointer">local-first</button>
+              <button onclick="clickOcrWord('apps')" class="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-400/15 hover:bg-sky-400/40 transition cursor-pointer">apps</button>
+              <button onclick="clickOcrWord('reduces')" class="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-400/15 hover:bg-sky-400/40 transition cursor-pointer">reduces</button>
+              <button onclick="clickOcrWord('latency')" class="px-1.5 py-0.5 rounded border border-sky-400/70 bg-sky-400/25 hover:bg-sky-400/50 transition cursor-pointer font-semibold">latency</button>
+              <button onclick="clickOcrWord('dramatically.')" class="px-1.5 py-0.5 rounded border border-sky-400/40 bg-sky-400/15 hover:bg-sky-400/40 transition cursor-pointer">dramatically.</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    // ==================== STATE ====================
+    let currentTheme = 'v1';
+    let currentScreen = 'popup';
+    let popupMode = 'standard';
+    let savedWords = { ubiquitous: 0, 'Zero-Config': 1 };
+    let playingKey = null;
+
+    const popupData = {
+      standard: {
+        word: 'ubiquitous',
+        kk: '[juˋbɪkwətəs]',
+        isCustom: false,
+        defs: [
+          { pos: 'adj.', meaning: '無所不在的；普遍存在的；隨處可見的' }
+        ],
+        examples: [
+          { en: 'Smartphones have become ubiquitous in modern daily life.', zh: '智慧型手機在現代日常生活中已變得無所不在。' },
+          { en: 'Coffee shops are ubiquitous throughout the neighborhood.', zh: '這個社區裡隨處可見咖啡店。' },
+          { en: 'Cloud sync makes your flashcards ubiquitous across devices.', zh: '雲端同步讓你的生字卡在各裝置間無所不在。' }
+        ]
+      },
+      custom: {
+        word: 'Zero-Config',
+        kk: '[ˋzɪro kənˋfɪg]',
+        isCustom: true,
+        defs: [
+          { pos: '自訂', meaning: '零設定架構：安裝完成即可使用，無需使用者手動填寫 API Key 或伺服器設定。' }
+        ],
+        examples: [
+          { en: 'Delphin uses a Zero-Config dictionary pipeline for instant lookups.', zh: 'Delphin 採用零設定查詞管線以達成毫秒級查詢。' }
+        ]
+      }
+    };
+
+    const reviewCards = [
+      {
+        word: 'ubiquitous',
+        kk: '[juˋbɪkwətəs]',
+        encounters: 4,
+        def: 'adj. 無所不在的；普遍存在的',
+        contexts: [
+          { src: 'Safari · The Future of Reading', text: 'Modern software tools are becoming ubiquitous across desktop and mobile devices.' },
+          { src: 'PDF · Designing Data-Intensive Apps', text: 'Distributed caches are now ubiquitous in high-throughput web architectures.' }
+        ],
+        intervals: { again: '10 分', hard: '1 天', good: '4 天', easy: '9 天' }
+      },
+      {
+        word: 'resilient',
+        kk: '[rɪˋzɪljənt]',
+        encounters: 2,
+        def: 'adj. 有彈性的；能迅速恢復的；具容錯能力的',
+        contexts: [
+          { src: 'YouTube OCR · SwiftConf', text: 'Building resilient local-first apps reduces latency dramatically.' }
+        ],
+        intervals: { again: '10 分', hard: '2 天', good: '6 天', easy: '12 天' }
+      },
+      {
+        word: 'ephemeral',
+        kk: '[ɪˋfɛmərəl]',
+        encounters: 3,
+        def: 'adj. 短暫的；朝生暮死的；轉瞬即逝的',
+        contexts: [
+          { src: 'Apple News · Design Essay', text: 'The ephemeral glow of dusk faded behind the harbor.' }
+        ],
+        intervals: { again: '10 分', hard: '1 天', good: '3 天', easy: '7 天' }
+      }
+    ];
+    let reviewIdx = 0;
+    let isFlipped = false;
+    let reviewedToday = 12;
+
+    let customEntries = [
+      { term: 'Zero-Config', phonetic: '[ˋzɪro kənˋfɪg]', def: '零設定架構：安裝完成即可順暢使用，免設定 API Key。', examples: ['Delphin adopts a Zero-Config pipeline.'] },
+      { term: 'FSRS', phonetic: '', def: 'Free Spaced Repetition Scheduler，現代間歇性重複記憶演算法。', examples: ['FSRS schedules flashcards with 4 rating grades.'] },
+      { term: 'CloudKit Private DB', phonetic: '', def: 'Apple iCloud 私有資料庫，免登入自動跨端加密同步。', examples: ['Flashcards sync via CloudKit Private DB within 5 seconds.'] }
+    ];
+
+    const ocrDict = {
+      resilient: { kk: '[rɪˋzɪljənt]', pos: 'adj.', meaning: '具容錯能力的；有彈性的；能迅速恢復的' },
+      latency: { kk: '[ˋletənsɪ]', pos: 'n.', meaning: '延遲時間；潛伏期' },
+      'local-first': { kk: '[ˋlokəl fɝst]', pos: '自建詞庫', meaning: '本地優先架構：資料優先存於裝置端，離線也能毫秒回應。' },
+      Building: { kk: '[ˋbɪldɪŋ]', pos: 'v.', meaning: '建構；打造（build 的現在分詞）' },
+      apps: { kk: '[æps]', pos: 'n.', meaning: '應用程式（app 的複數）' },
+      reduces: { kk: '[rɪˋdjusɪz]', pos: 'v.', meaning: '減少；降低（reduce 的第三人稱單數）' },
+      'dramatically.': { kk: '[drəˋmætɪklɪ]', pos: 'adv.', meaning: '顯著地；戲劇性地；大幅地' }
+    };
+
+    // ==================== THEME & SCREEN SWITCHING ====================
+    function setTheme(theme) {
+      currentTheme = theme;
+      const stage = document.getElementById('stage');
+      stage.classList.remove('stage-v1', 'stage-v2', 'stage-v3');
+      stage.classList.add('stage-' + theme);
+
+      document.querySelectorAll('[data-theme-btn]').forEach(btn => {
+        const active = btn.dataset.themeBtn === theme;
+        btn.style.borderColor = active ? 'var(--primary)' : 'var(--border)';
+        btn.style.background = active ? 'var(--secondary)' : 'transparent';
+      });
+      renderPopup();
+      renderReview();
+      renderCustomList();
+    }
+
+    function setScreen(screen) {
+      currentScreen = screen;
+      ['popup', 'review', 'custom', 'ocr'].forEach(s => {
+        document.getElementById('screen-' + s).classList.toggle('hidden', s !== screen);
+      });
+      document.querySelectorAll('[data-screen-btn]').forEach(btn => {
+        const active = btn.dataset.screenBtn === screen;
+        btn.style.background = active ? 'var(--primary)' : 'transparent';
+        btn.style.color = active ? 'var(--primary-foreground)' : 'var(--muted-foreground)';
+      });
+    }
+
+    function setPopupMode(mode) {
+      popupMode = mode;
+      document.querySelectorAll('[data-pmode]').forEach(btn => {
+        const active = btn.dataset.pmode === mode;
+        btn.style.background = active ? 'var(--s-accent)' : 'var(--s-card)';
+        btn.style.color = active ? 'var(--s-accent-text)' : 'var(--s-muted)';
+        btn.style.border = '1px solid var(--s-border)';
+      });
+      renderPopup();
+    }
+
+    function playAudio(key) {
+      playingKey = key;
+      renderPopup();
+      setTimeout(() => {
+        if (playingKey === key) {
+          playingKey = null;
+          renderPopup();
+        }
+      }, 900);
+    }
+
+    function savePopupWord(word) {
+      savedWords[word] = (savedWords[word] || 0) + 1;
+      renderPopup();
+    }
+
+    // ==================== RENDER POPUP ====================
+    function renderPopup() {
+      const card = document.getElementById('popup-card');
+      if (popupMode === 'notfound') {
+        card.innerHTML = `
+          <div class="p-4 space-y-3.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="w-7 h-7 rounded-lg flex items-center justify-center text-sm" style="background: var(--s-accent-soft); color: var(--s-accent);">?</span>
+                <span class="s-title text-base font-bold">查無此單字</span>
+              </div>
+              <button onclick="setPopupMode('standard')" title="關閉彈卡" class="w-7 h-7 rounded-full flex items-center justify-center text-xs cursor-pointer s-elev hover:opacity-80" style="color: var(--s-muted);">✕</button>
+            </div>
+            <p class="text-xs leading-relaxed" style="color: var(--s-muted);">找不到「<strong style="color: var(--s-text);">Configg</strong>」的字典釋義，你是不是要找：</p>
+            <div class="flex flex-wrap gap-2">
+              <button onclick="setPopupMode('standard')" class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer s-btn-soft hover:opacity-85">config</button>
+              <button onclick="setPopupMode('standard')" class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer s-btn-soft hover:opacity-85">confirm</button>
+              <button onclick="setPopupMode('custom')" class="px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer s-btn-soft hover:opacity-85">Zero-Config</button>
+            </div>
+          </div>
+        `;
+        return;
+      }
+
+      const d = popupData[popupMode];
+      const count = savedWords[d.word] || 0;
+      const isPlayingMain = playingKey === 'word';
+
+      card.innerHTML = `
+        <!-- Pinned Header (Never Clipped!) -->
+        <div class="px-4 pt-4 pb-3 flex items-start justify-between gap-3 border-b" style="border-color: var(--s-border);">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2 flex-wrap">
+              <span class="s-title text-xl font-bold tracking-tight">${d.word}</span>
+              ${d.isCustom ? `<span class="text-[11px] px-2 py-0.5 rounded-full font-semibold" style="background: var(--s-badge-bg); color: var(--s-badge-fg);">★ 自建詞庫</span>` : ''}
+            </div>
+            <div class="text-xs font-mono mt-1" style="color: var(--s-subtle);">KK ${d.kk}</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button onclick="playAudio('word')" title="播放單字發音"
+              class="w-8 h-8 rounded-full flex items-center justify-center text-sm cursor-pointer transition-all s-btn-soft ${isPlayingMain ? 'pulse-ring' : ''}">
+              ${isPlayingMain ? '🔊' : '🔈'}
+            </button>
+            <button onclick="setPopupMode('notfound')" title="關閉彈卡 (Esc)"
+              class="w-8 h-8 rounded-full flex items-center justify-center text-xs cursor-pointer s-elev hover:opacity-80" style="color: var(--s-muted);">
+              ✕
+            </button>
+          </div>
+        </div>
+
+        <!-- Scrollable Middle Definitions & Examples -->
+        <div class="px-4 py-3.5 space-y-3.5 max-h-[250px] overflow-y-auto">
+          <div class="space-y-2">
+            ${d.defs.map(def => `
+              <div class="flex items-baseline gap-2">
+                <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md shrink-0" style="background: var(--s-accent-soft); color: var(--s-accent);">${def.pos}</span>
+                <span class="text-sm leading-relaxed font-medium">${def.meaning}</span>
+              </div>
+            `).join('')}
+          </div>
+
+          <div class="pt-3 border-t space-y-2.5" style="border-color: var(--s-border);">
+            <div class="text-[11px] font-semibold tracking-wide uppercase" style="color: var(--s-subtle);">精選雙語例句</div>
+            ${d.examples.map((ex, idx) => {
+              const pKey = 'ex-' + idx;
+              const isP = playingKey === pKey;
+              return `
+                <div class="s-elev rounded-xl p-2.5 flex items-start justify-between gap-2.5">
+                  <div class="space-y-0.5 min-w-0">
+                    <div class="text-xs leading-relaxed">${ex.en}</div>
+                    <div class="text-xs leading-relaxed" style="color: var(--s-subtle);">${ex.zh}</div>
+                  </div>
+                  <button onclick="playAudio('${pKey}')" title="朗讀例句"
+                    class="w-6 h-6 rounded-full flex items-center justify-center text-[11px] shrink-0 cursor-pointer s-btn-soft ${isP ? 'pulse-ring' : ''}">
+                    ${isP ? '🔊' : '🔈'}
+                  </button>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        </div>
+
+        <!-- Pinned Footer (Never Clipped!) -->
+        <div class="px-4 py-3 flex items-center justify-between gap-3 border-t" style="border-color: var(--s-border); background: var(--s-card-elev);">
+          <span class="text-xs" style="color: var(--s-subtle);">
+            ${count > 0 ? `已累積收錄 <strong style="color: var(--s-text);">${count}</strong> 次語境` : 'Phase 1 極簡卡片'}
+          </span>
+          <button onclick="savePopupWord('${d.word}')" class="px-3.5 py-1.5 rounded-xl text-xs font-semibold cursor-pointer s-btn-accent hover:opacity-90 transition-opacity">
+            ${count > 0 ? '✓ 再次收錄語境' : '＋ 加入生字卡'}
+          </button>
+        </div>
+      `;
+    }
+
+    // ==================== RENDER REVIEW ====================
+    function renderReview() {
+      const card = reviewCards[reviewIdx];
+      document.getElementById('card-index-label').textContent = `${reviewIdx + 1} / ${reviewCards.length}`;
+      document.getElementById('due-pill').textContent = `${reviewCards.length}`;
+      document.getElementById('card-encounter-badge').textContent = `已在閱讀中遇過 ${card.encounters} 次`;
+      document.getElementById('review-progress-text').textContent = `${reviewedToday} / 15`;
+      document.getElementById('review-progress-bar').style.width = `${Math.min(100, (reviewedToday / 15) * 100)}%`;
+
+      const body = document.getElementById('review-card-body');
+      if (!isFlipped) {
+        body.innerHTML = `
+          <div class="py-8 text-center space-y-3">
+            <div class="s-title text-3xl sm:text-4xl font-bold tracking-tight">${card.word}</div>
+            <div class="text-sm font-mono" style="color: var(--s-subtle);">KK ${card.kk}</div>
+            <div class="pt-3 max-w-md mx-auto text-xs italic leading-relaxed" style="color: var(--s-muted);">
+              「${card.contexts[0].text}」
+            </div>
+          </div>
+        `;
+        document.getElementById('review-actions').innerHTML = `
+          <button onclick="flipCard()" class="w-full py-3 rounded-xl text-sm font-semibold s-btn-accent cursor-pointer hover:opacity-90 transition-opacity">
+            顯示釋義與累積語境（Space）
+          </button>
+        `;
+      } else {
+        body.innerHTML = `
+          <div class="space-y-4">
+            <div class="flex items-baseline justify-between gap-3">
+              <div>
+                <span class="s-title text-2xl font-bold">${card.word}</span>
+                <span class="text-xs font-mono ml-2" style="color: var(--s-subtle);">KK ${card.kk}</span>
+              </div>
+              <button onclick="playAudio('rev')" class="px-2.5 py-1 rounded-lg text-xs font-medium s-btn-soft cursor-pointer">🔈 朗讀</button>
+            </div>
+            <div class="text-base font-semibold">${card.def}</div>
+            <div class="pt-3 border-t space-y-2" style="border-color: var(--s-border);">
+              <div class="text-[11px] font-semibold uppercase tracking-wide" style="color: var(--s-subtle);">累積的原始閱讀上下文（${card.contexts.length} 筆）</div>
+              ${card.contexts.map(c => `
+                <div class="p-3 rounded-xl s-card space-y-1" style="box-shadow: none;">
+                  <div class="text-[11px] font-medium" style="color: var(--s-accent);">${c.src}</div>
+                  <div class="text-xs leading-relaxed">${c.text}</div>
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        `;
+        document.getElementById('review-actions').innerHTML = `
+          <div class="grid grid-cols-4 gap-2">
+            <button onclick="rateCard()" class="py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-rose-400/40 bg-rose-500/12 text-rose-500 hover:bg-rose-500/20">
+              Again<div class="text-[11px] opacity-80 font-mono mt-0.5">${card.intervals.again}</div>
+            </button>
+            <button onclick="rateCard()" class="py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-amber-400/40 bg-amber-500/12 text-amber-500 hover:bg-amber-500/20">
+              Hard<div class="text-[11px] opacity-80 font-mono mt-0.5">${card.intervals.hard}</div>
+            </button>
+            <button onclick="rateCard()" class="py-2.5 rounded-xl text-xs font-semibold cursor-pointer border border-emerald-400/40 bg-emerald-500/12 text-emerald-500 hover:bg-emerald-500/20">
+              Good<div class="text-[11px] opacity-80 font-mono mt-0.5">${card.intervals.good}</div>
+            </button>
+            <button onclick="rateCard()" class="py-2.5 rounded-xl text-xs font-semibold cursor-pointer s-btn-soft hover:opacity-85">
+              Easy<div class="text-[11px] opacity-80 font-mono mt-0.5">${card.intervals.easy}</div>
+            </button>
+          </div>
+        `;
+      }
+    }
+
+    function flipCard() {
+      isFlipped = true;
+      renderReview();
+    }
+
+    function rateCard() {
+      isFlipped = false;
+      reviewIdx = (reviewIdx + 1) % reviewCards.length;
+      reviewedToday = Math.min(15, reviewedToday + 1);
+      renderReview();
+    }
+
+    // ==================== RENDER CUSTOM DICTIONARY ====================
+    function renderCustomList() {
+      const q = (document.getElementById('custom-search')?.value || '').trim().toLowerCase();
+      const filtered = customEntries.filter(e =>
+        !q || e.term.toLowerCase().includes(q) || e.def.toLowerCase().includes(q) || e.examples.join(' ').toLowerCase().includes(q)
+      );
+      document.getElementById('custom-count-badge').textContent = `${filtered.length} 筆`;
+      document.getElementById('custom-list').innerHTML = filtered.map((e, i) => `
+        <div class="s-elev rounded-xl p-3.5 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-baseline gap-2 flex-wrap">
+              <span class="s-title text-sm font-bold">${e.term}</span>
+              ${e.phonetic ? `<span class="text-xs font-mono" style="color: var(--s-subtle);">${e.phonetic}</span>` : ''}
+            </div>
+            <button onclick="deleteCustom(${i})" class="text-xs px-2 py-0.5 rounded-md cursor-pointer hover:opacity-80" style="color: var(--s-subtle);">刪除</button>
+          </div>
+          <div class="text-xs leading-relaxed" style="color: var(--s-muted);">${e.def}</div>
+          ${e.examples.length ? `<div class="text-[11px] italic pt-0.5" style="color: var(--s-subtle);">「${e.examples[0]}」</div>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function addCustomEntry() {
+      const term = document.getElementById('in-term').value.trim();
+      const phonetic = document.getElementById('in-phonetic').value.trim();
+      const def = document.getElementById('in-def').value.trim();
+      const exRaw = document.getElementById('in-ex').value.trim();
+      const fb = document.getElementById('custom-feedback');
+
+      if (!term || !def) {
+        fb.textContent = '請至少填寫「單詞 / 句子」與「解釋」。';
+        return;
+      }
+      customEntries.unshift({
+        term,
+        phonetic,
+        def,
+        examples: exRaw ? exRaw.split('\n').map(s => s.trim()).filter(Boolean) : []
+      });
+      document.getElementById('in-term').value = '';
+      document.getElementById('in-phonetic').value = '';
+      document.getElementById('in-def').value = '';
+      document.getElementById('in-ex').value = '';
+      fb.textContent = `✓ 已新增「${term}」至自建詞庫！`;
+      renderCustomList();
+    }
+
+    function deleteCustom(idx) {
+      customEntries.splice(idx, 1);
+      renderCustomList();
+    }
+
+    // ==================== OCR OVERLAY ====================
+    function clickOcrWord(word) {
+      const info = ocrDict[word] || { kk: '[—]', pos: 'n.', meaning: '（示範單字）' };
+      document.getElementById('ocr-hint-box').classList.add('hidden');
+      const box = document.getElementById('ocr-mini-popup');
+      box.classList.remove('hidden');
+      box.innerHTML = `
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="s-title text-lg font-bold">${word.replace('.', '')}</div>
+            <div class="text-xs font-mono" style="color: var(--s-subtle);">KK ${info.kk}</div>
+          </div>
+          <button onclick="clearOcrSelection()" class="w-7 h-7 rounded-full flex items-center justify-center text-xs cursor-pointer s-elev" style="color: var(--s-muted);">✕</button>
+        </div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md" style="background: var(--s-accent-soft); color: var(--s-accent);">${info.pos}</span>
+          <span class="text-xs leading-relaxed font-medium">${info.meaning}</span>
+        </div>
+        <div class="text-[11px] p-2 rounded-lg s-elev" style="color: var(--s-subtle);">
+          自動擷取語境："Building resilient local-first apps reduces latency dramatically."
+        </div>
+        <div class="flex justify-end">
+          <button onclick="this.textContent='✓ 已加入生字卡'" class="px-3 py-1.5 rounded-lg text-xs font-semibold s-btn-accent cursor-pointer">＋ 加入生字卡</button>
+        </div>
+      `;
+    }
+
+    function clearOcrSelection() {
+      document.getElementById('ocr-mini-popup').classList.add('hidden');
+      document.getElementById('ocr-hint-box').classList.remove('hidden');
+    }
+
+    function copyOcrText() {
+      const btn = document.getElementById('ocr-copy-btn');
+      btn.textContent = '✓ 已複製整段字幕';
+      setTimeout(() => { btn.textContent = '📋 複製全文'; }, 1500);
+    }
+
+    // Init
+    setTheme('v1');
+    setScreen('popup');
+    setPopupMode('standard');
+  </script>
+</body>
+</html>
