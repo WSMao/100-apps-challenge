@@ -45,8 +45,11 @@ export async function runStep175OAuthConsent(pageSend, screenshotsDir) {
   await waitFor(SIGN_IN_SHOWN, 'the sign-in screen for a signed-out visitor');
   assert(await evalExpr(pageSend, `Boolean(${el('sign-in-hint')}) && ${el('sign-in-hint')}.textContent.length > 0`), 'The sign-in screen says an AI app is waiting for authorization');
   assert(!(await evalExpr(pageSend, `Boolean(${el('oauth-consent')})`)), 'No authorization is possible before signing in');
+  // The fake sign-in shows the signed-in page and THEN reloads at the same address: wait for the reloaded page
+  // (the marker is gone), not for the page that is about to be replaced.
+  await evalExpr(pageSend, '(window.__beforeSignInReload = true, true)');
   await click('sign-in-google');
-  await waitFor(CONSENT_READY, 'the consent page after signing in');
+  await waitFor(`window.__beforeSignInReload === undefined && ${CONSENT_READY}`, 'the consent page after signing in and the reload');
   assert((await evalExpr(pageSend, 'location.search')) === '?authorization_id=fake-auth-1', 'Signing in comes back to the authorization request');
   console.log('  ✓ [175] Signed out: asked to sign in first, then the consent page shows for the same request');
 
