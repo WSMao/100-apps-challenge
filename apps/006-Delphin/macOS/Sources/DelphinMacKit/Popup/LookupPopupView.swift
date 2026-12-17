@@ -7,15 +7,18 @@ public struct LookupPopupView: View {
     @Bindable private var viewModel: LookupPopupViewModel
     private let onDismiss: () -> Void
     private let onFlashcardSaved: (() -> Void)?
+    private let onContentSizeMayHaveChanged: (() -> Void)?
 
     public init(
         viewModel: LookupPopupViewModel,
         onDismiss: @escaping () -> Void,
-        onFlashcardSaved: (() -> Void)? = nil
+        onFlashcardSaved: (() -> Void)? = nil,
+        onContentSizeMayHaveChanged: (() -> Void)? = nil
     ) {
         self.viewModel = viewModel
         self.onDismiss = onDismiss
         self.onFlashcardSaved = onFlashcardSaved
+        self.onContentSizeMayHaveChanged = onContentSizeMayHaveChanged
     }
 
     public var body: some View {
@@ -38,12 +41,18 @@ public struct LookupPopupView: View {
         }
         .padding(14)
         .frame(width: 360)
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(
+            Color(nsColor: .windowBackgroundColor),
+            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+        )
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color.primary.opacity(0.12), lineWidth: 1)
+                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.18), radius: 14, x: 0, y: 8)
+        .shadow(color: .black.opacity(0.24), radius: 14, x: 0, y: 8)
+        .onChange(of: viewModel.state) { _, _ in
+            onContentSizeMayHaveChanged?()
+        }
     }
 
     private var idleView: some View {
@@ -61,7 +70,7 @@ public struct LookupPopupView: View {
                 .controlSize(.small)
             Text("查詢「\(query)」中…")
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: .labelColor))
             Spacer()
             dismissButton
         }
@@ -91,7 +100,7 @@ public struct LookupPopupView: View {
                     if let phonetic = entry.kkPhonetic, !phonetic.isEmpty {
                         Text("KK \(phonetic)")
                             .font(.callout.monospaced())
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
                     }
                 }
 
@@ -102,6 +111,7 @@ public struct LookupPopupView: View {
                 } label: {
                     Image(systemName: isPlayingWord(entry.word) ? "speaker.wave.3.fill" : "speaker.wave.2")
                         .font(.body)
+                        .foregroundStyle(Color(nsColor: .labelColor))
                 }
                 .buttonStyle(.borderless)
                 .help("播放單字發音")
@@ -111,65 +121,13 @@ public struct LookupPopupView: View {
 
             Divider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    // Definitions (POS + Traditional Chinese)
-                    VStack(alignment: .leading, spacing: 5) {
-                        ForEach(Array(entry.definitions.enumerated()), id: \.offset) { _, def in
-                            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                if !def.partOfSpeech.isEmpty {
-                                    Text(def.partOfSpeech)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.secondary)
-                                        .padding(.horizontal, 5)
-                                        .padding(.vertical, 1)
-                                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
-                                }
-                                Text(def.meaning)
-                                    .font(.body)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                    }
-
-                    // Bilingual Example Sentences (>= 3 when available)
-                    if !entry.examples.isEmpty {
-                        Divider()
-
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("例句")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-
-                            ForEach(Array(entry.examples.enumerated()), id: \.offset) { index, example in
-                                HStack(alignment: .top, spacing: 6) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(example.english)
-                                            .font(.callout)
-                                            .fixedSize(horizontal: false, vertical: true)
-                                        if !example.traditionalChinese.isEmpty {
-                                            Text(example.traditionalChinese)
-                                                .font(.caption)
-                                                .foregroundStyle(.secondary)
-                                                .fixedSize(horizontal: false, vertical: true)
-                                        }
-                                    }
-                                    Spacer(minLength: 4)
-                                    Button {
-                                        Task { await viewModel.playExample(at: index) }
-                                    } label: {
-                                        Image(systemName: isPlayingSentence(lemma: entry.lemma, index: index) ? "speaker.wave.2.fill" : "speaker.wave.1")
-                                            .font(.caption)
-                                    }
-                                    .buttonStyle(.borderless)
-                                    .help("播放例句發音")
-                                }
-                            }
-                        }
-                    }
+            ViewThatFits(in: .vertical) {
+                definitionsAndExamplesContent(entry: entry)
+                ScrollView {
+                    definitionsAndExamplesContent(entry: entry)
                 }
+                .frame(height: 240)
             }
-            .frame(maxHeight: 240)
 
             Divider()
 
@@ -204,11 +162,78 @@ public struct LookupPopupView: View {
         }
     }
 
+    private func definitionsAndExamplesContent(entry: DictionaryEntry) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            // Definitions (POS + Traditional Chinese / English)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(entry.definitions.enumerated()), id: \.offset) { _, def in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        if !def.partOfSpeech.isEmpty {
+                            Text(def.partOfSpeech)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(Color(nsColor: .labelColor))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1)
+                                .background(
+                                    Color(nsColor: .quaternaryLabelColor).opacity(0.45),
+                                    in: RoundedRectangle(cornerRadius: 4)
+                                )
+                        }
+                        Text(def.meaning)
+                            .font(.body)
+                            .foregroundStyle(Color(nsColor: .labelColor))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+
+            // Bilingual Example Sentences (>= 3 when available)
+            if !entry.examples.isEmpty {
+                Divider()
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("例句")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+
+                    ForEach(Array(entry.examples.enumerated()), id: \.offset) { index, example in
+                        HStack(alignment: .top, spacing: 6) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(example.english)
+                                    .font(.callout)
+                                    .foregroundStyle(Color(nsColor: .labelColor))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                if !example.traditionalChinese.isEmpty {
+                                    Text(example.traditionalChinese)
+                                        .font(.caption)
+                                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                            Spacer(minLength: 4)
+                            Button {
+                                Task { await viewModel.playExample(at: index) }
+                            } label: {
+                                Image(systemName: isPlayingSentence(lemma: entry.lemma, index: index) ? "speaker.wave.2.fill" : "speaker.wave.1")
+                                    .font(.caption)
+                                    .foregroundStyle(Color(nsColor: .labelColor))
+                            }
+                            .buttonStyle(.borderless)
+                            .help("播放例句發音")
+                        }
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func notFoundView(query: String, message: String, suggestions: [String]) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Label(message, systemImage: "questionmark.circle")
                     .font(.headline)
+                    .foregroundStyle(Color(nsColor: .labelColor))
                 Spacer()
                 dismissButton
             }
@@ -216,14 +241,14 @@ public struct LookupPopupView: View {
             if !query.isEmpty {
                 Text("找不到「\(query)」的字典釋義。")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Color(nsColor: .labelColor).opacity(0.85))
             }
 
             if !suggestions.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Did you mean...")
                         .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
 
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], alignment: .leading, spacing: 6) {
                         ForEach(suggestions, id: \.self) { suggestion in
@@ -242,7 +267,7 @@ public struct LookupPopupView: View {
     private var dismissButton: some View {
         Button(action: onDismiss) {
             Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
         }
         .buttonStyle(.borderless)
         .help("關閉彈卡")

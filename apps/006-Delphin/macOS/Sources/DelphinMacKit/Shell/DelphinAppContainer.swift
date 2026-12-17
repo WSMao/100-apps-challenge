@@ -91,15 +91,20 @@ public final class DelphinAppContainer {
         proxyURL: URL?,
         customProvider: any CustomDictionaryProviding
     ) -> any DictionaryLookingUp {
-        if let proxyURL,
-           let pipeline = try? DictionaryPipeline.defaultWithCloudProxy(
-               baseURL: proxyURL,
-               customProvider: customProvider
-           ) {
-            return pipeline
+        let directFallback = FreeDictionaryDirectClient()
+        let enricher: any CloudDictionaryEnriching = if let proxyURL {
+            FallbackCloudEnricher(
+                primary: CloudDictionaryProxyClient(baseURL: proxyURL),
+                fallback: directFallback
+            )
+        } else {
+            directFallback
         }
-        if let offlinePipeline = try? DictionaryPipeline.defaultOffline(customProvider: customProvider) {
-            return offlinePipeline
+        if let pipeline = try? DictionaryPipeline.defaultOffline(
+            customProvider: customProvider,
+            cloudEnricher: enricher
+        ) {
+            return pipeline
         }
         return EmptyFallbackLookup()
     }

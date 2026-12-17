@@ -19,6 +19,7 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
     private let panel: NSPanel
     private let positioner: FloatingLookupPanelPositioner
     private let panelSize: CGSize
+    private var lastAnchorPoint: CGPoint?
 
     public var isVisible: Bool {
         panel.isVisible
@@ -39,9 +40,13 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
             onDismiss: { [weak self] in
                 self?.dismiss()
             },
-            onFlashcardSaved: onFlashcardSaved
+            onFlashcardSaved: onFlashcardSaved,
+            onContentSizeMayHaveChanged: { [weak self] in
+                self?.relayoutIfVisible()
+            }
         )
         let hostingView = NSHostingView(rootView: rootView)
+        hostingView.sizingOptions = [.intrinsicContentSize]
         hostingView.frame = CGRect(origin: .zero, size: panelSize)
         self.panel.contentView = hostingView
     }
@@ -67,12 +72,31 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
     }
 
     public func show(at screenPoint: CGPoint) {
+        lastAnchorPoint = screenPoint
+        applyLayout(at: screenPoint)
+        panel.orderFrontRegardless()
+    }
+
+    public func dismiss() {
+        panel.orderOut(nil)
+    }
+
+    private func relayoutIfVisible() {
+        guard panel.isVisible, let anchor = lastAnchorPoint else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.panel.isVisible else { return }
+            self.applyLayout(at: anchor)
+        }
+    }
+
+    private func applyLayout(at screenPoint: CGPoint) {
         let targetScreen = NSScreen.screens.first(where: { $0.frame.contains(screenPoint) }) ?? NSScreen.main
         let visibleFrame = targetScreen?.visibleFrame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
+        panel.contentView?.layoutSubtreeIfNeeded()
         let fittedSize = panel.contentView?.fittingSize ?? panelSize
         let resolvedSize = CGSize(
             width: max(panelSize.width, fittedSize.width),
-            height: max(180, min(460, fittedSize.height))
+            height: max(140, min(480, fittedSize.height))
         )
 
         let origin = positioner.origin(
@@ -81,11 +105,6 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
             visibleFrame: visibleFrame
         )
         panel.setFrame(CGRect(origin: origin, size: resolvedSize), display: true)
-        panel.orderFrontRegardless()
-    }
-
-    public func dismiss() {
-        panel.orderOut(nil)
     }
 }
 

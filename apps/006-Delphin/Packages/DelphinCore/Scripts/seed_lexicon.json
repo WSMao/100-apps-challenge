@@ -537,5 +537,14 @@
   {"word": "year", "kkPhonetic": "[jɪr]", "definitions": [{"partOfSpeech": "n.", "meaning": "年；年度"}]},
   {"word": "young", "kkPhonetic": "[jʌŋ]", "definitions": [{"partOfSpeech": "adj.", "meaning": "年輕的；幼小的"}]},
   {"word": "zero", "kkPhonetic": "[ˋzɪro]", "definitions": [{"partOfSpeech": "n.", "meaning": "零"}]},
-  {"word": "zone", "kkPhonetic": "[zon]", "definitions": [{"partOfSpeech": "n.", "meaning": "區域；地帶"}]}
+  {"word": "zone", "kkPhonetic": "[zon]", "definitions": [{"partOfSpeech": "n.", "meaning": "區域；地帶"}]},
+  {"word": "config", "kkPhonetic": "[kənˋfɪg]", "definitions": [{"partOfSpeech": "n.", "meaning": "組態；配置；設定（configuration 的縮寫）"}]},
+  {"word": "configure", "kkPhonetic": "[kənˋfɪgjɚ]", "definitions": [{"partOfSpeech": "v.", "meaning": "配置；設定；安裝"}]},
+  {"word": "configuration", "kkPhonetic": "[kən͵fɪgjəˋreʃən]", "definitions": [{"partOfSpeech": "n.", "meaning": "組態；結構；配置"}]},
+  {"word": "default", "kkPhonetic": "[dɪˋfɔlt]", "definitions": [{"partOfSpeech": "n.", "meaning": "預設值；違約"}, {"partOfSpeech": "v.", "meaning": "預設；未履行"}]},
+  {"word": "permission", "kkPhonetic": "[pɚˋmɪʃən]", "definitions": [{"partOfSpeech": "n.", "meaning": "權限；允許；許可"}]},
+  {"word": "popup", "kkPhonetic": "[ˋpɑp͵ʌp]", "definitions": [{"partOfSpeech": "n.", "meaning": "彈出式視窗；浮動卡片"}]},
+  {"word": "setting", "kkPhonetic": "[ˋsɛtɪŋ]", "definitions": [{"partOfSpeech": "n.", "meaning": "設定；環境；背景"}]},
+  {"word": "shortcut", "kkPhonetic": "[ˋʃɔrt͵kʌt]", "definitions": [{"partOfSpeech": "n.", "meaning": "快捷鍵；捷徑"}]},
+  {"word": "capture", "kkPhonetic": "[ˋkæptʃɚ]", "definitions": [{"partOfSpeech": "v.", "meaning": "擷取；捕獲；記錄"}, {"partOfSpeech": "n.", "meaning": "擷取；捕獲"}]}
 ]
