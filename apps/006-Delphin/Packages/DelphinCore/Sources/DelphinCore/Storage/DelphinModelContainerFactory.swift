@@ -1,5 +1,8 @@
 import Foundation
 import SwiftData
+#if os(macOS)
+import Security
+#endif
 
 /// Unified CloudKit & SwiftData configuration shared across macOS and iOS so both platforms
 /// synchronize against the exact same iCloud Private Database container and store name.
@@ -85,23 +88,78 @@ public enum DelphinModelContainerFactory {
         return try ModelContainer(for: schema, configurations: [configuration])
     }
 
+    /// Checks whether the running process carries the `com.apple.developer.icloud-container-identifiers`
+    /// entitlement for the target CloudKit container.
+    ///
+    /// Unsigned SwiftPM binaries (e.g., `swift run DelphinMac`) lack embedded CloudKit entitlements;
+    /// calling `CKContainer` without this entitlement causes `CloudKit.framework` to abort with `SIGTRAP`.
+    public static func hasCloudKitEntitlement(
+        for containerIdentifier: String = DelphinCloudConfiguration.cloudKitContainerIdentifier
+    ) -> Bool {
+        #if os(macOS)
+        guard let task = SecTaskCreateFromSelf(nil) else {
+            return false
+        }
+        guard let rawValue = SecTaskCopyValueForEntitlement(
+            task,
+            "com.apple.developer.icloud-container-identifiers" as CFString,
+            nil
+        ) else {
+            return false
+        }
+        if let containers = rawValue as? [String] {
+            return containers.contains(containerIdentifier)
+        }
+        return false
+        #else
+        return Bundle.main.bundlePath.hasSuffix(".app")
+        #endif
+    }
+
+    /// Selects the CloudKit Private Database configuration when the binary is entitled,
+    /// or falls back to a local on-disk SwiftData store (`cloudKitDatabase: .none`) when unsigned.
+    public static func makePreferredDiskConfiguration(
+        cloudKitContainerIdentifier: String = DelphinCloudConfiguration.cloudKitContainerIdentifier,
+        storeName: String = DelphinCloudConfiguration.storeName,
+        appGroupIdentifier: String? = nil,
+        isCloudKitEntitled: (String) -> Bool = Self.hasCloudKitEntitlement(for:)
+    ) -> ModelConfiguration {
+        if isCloudKitEntitled(cloudKitContainerIdentifier) {
+            return makeProductionConfiguration(
+                cloudKitContainerIdentifier: cloudKitContainerIdentifier,
+                storeName: storeName,
+                appGroupIdentifier: appGroupIdentifier
+            )
+        }
+        return ModelConfiguration(
+            "DelphinLocalStore",
+            schema: makeSchema(),
+            isStoredInMemoryOnly: false,
+            allowsSave: true,
+            cloudKitDatabase: .none
+        )
+    }
+
     /// Constructs a `ModelContainer` with graceful degradation:
-    /// CloudKit Private Database -> local on-disk fallback -> in-memory fallback.
+    /// CloudKit Private Database (only when entitled) -> local on-disk fallback -> in-memory fallback.
     public static func makeContainerWithFallback(
         inMemory: Bool = false,
         cloudKitContainerIdentifier: String = DelphinCloudConfiguration.cloudKitContainerIdentifier,
         storeName: String = DelphinCloudConfiguration.storeName,
-        appGroupIdentifier: String? = nil
+        appGroupIdentifier: String? = nil,
+        isCloudKitEntitled: (String) -> Bool = Self.hasCloudKitEntitlement(for:)
     ) -> ModelContainer {
         let schema = makeSchema()
 
         if !inMemory {
-            if let cloudContainer = try? makeProductionContainer(
+            let preferredConfig = makePreferredDiskConfiguration(
                 cloudKitContainerIdentifier: cloudKitContainerIdentifier,
                 storeName: storeName,
-                appGroupIdentifier: appGroupIdentifier
-            ) {
-                return cloudContainer
+                appGroupIdentifier: appGroupIdentifier,
+                isCloudKitEntitled: isCloudKitEntitled
+            )
+            if let preferredContainer = try? ModelContainer(for: schema, configurations: [preferredConfig]) {
+                return preferredContainer
             }
 
             let localFallbackConfig = ModelConfiguration(

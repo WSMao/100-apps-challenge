@@ -59,4 +59,26 @@ struct DelphinModelContainerFactoryTests {
         #expect(try flashcardRepo.fetchAll().count == 1)
         #expect(try await customRepo.fetchAll().count == 1)
     }
+
+    @Test("Fallback disk configuration disables CloudKit when binary lacks iCloud entitlement")
+    func fallbackConfigurationRespectsCloudKitEntitlement() {
+        let entitledConfig = DelphinModelContainerFactory.makePreferredDiskConfiguration(
+            isCloudKitEntitled: { _ in true }
+        )
+        #expect(entitledConfig.name == "DelphinCloudStore")
+        #expect(entitledConfig.cloudKitContainerIdentifier == "iCloud.com.wsmao.delphin")
+
+        let unentitledConfig = DelphinModelContainerFactory.makePreferredDiskConfiguration(
+            isCloudKitEntitled: { _ in false }
+        )
+        #expect(unentitledConfig.name == "DelphinLocalStore")
+        #expect(unentitledConfig.isStoredInMemoryOnly == false)
+        #expect(unentitledConfig.cloudKitContainerIdentifier == nil)
+
+        #expect(
+            DelphinModelContainerFactory.hasCloudKitEntitlement(
+                for: DelphinCloudConfiguration.cloudKitContainerIdentifier
+            ) == false
+        )
+    }
 }
