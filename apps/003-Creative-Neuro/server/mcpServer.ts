@@ -9,18 +9,25 @@
  * (or pass their own list to `createMcpFunction`); this file does not change.
  */
 import { McpServer } from '@modelcontextprotocol/server';
-import type { ProjectRepository } from '../src/db/index.ts';
+import type { ImageAssetSource } from '../src/canvasTools/index.ts';
 import type { McpPrincipal } from './mcpAuth';
+import { registerCanvasTools } from './mcpCanvasTools';
 import { registerProjectTools } from './mcpProjectTools';
+import type { RequestLimiter } from './mcpRequestLimit';
+import type { VersionedProjectRepository } from './rowsProjectRepository';
 
 export interface McpScope extends McpPrincipal {
   /** The user's own cloud projects (Row Level Security applies underneath). */
-  repository: ProjectRepository;
+  repository: VersionedProjectRepository;
+  /** The images of the user's cloud projects (#332), for tools that place an existing image. Absent: none. */
+  assets?: ImageAssetSource;
+  /** Counts the user's tool requests against the request limit (#332). Absent: no limit. */
+  limiter?: RequestLimiter;
 }
 
 export type McpToolModule = (server: McpServer, scope: McpScope) => void;
 
-export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools];
+export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools];
 
 export const MCP_SERVER_NAME = 'creative-neuro';
 
@@ -30,7 +37,7 @@ export function createNeuroMcpServer(scope: McpScope, modules: readonly McpToolM
     {
       instructions:
         'Creative-Neuro is a visual thinking tool. These tools work on the signed-in user\'s cloud projects only: ' +
-        'start with list_projects to find a project and its pages.',
+        'start with list_projects to find a project and its pages, then draw with the canvas tools (read_canvas first to see what is there).',
     },
   );
   for (const register of modules) register(server, scope);

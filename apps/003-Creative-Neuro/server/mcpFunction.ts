@@ -19,11 +19,14 @@ import {
   type AuthInfo,
 } from '@modelcontextprotocol/server';
 import { createSupabaseCloudRows, type SupabaseDataClient } from '../src/cloud/supabaseCloudRows.ts';
-import type { ProjectRepository } from '../src/db/index.ts';
+import { createSupabaseCloudFiles, type SupabaseStorageClient } from '../src/cloud/supabaseCloudFiles.ts';
+import type { ImageAssetSource } from '../src/canvasTools/index.ts';
 import { createSupabaseUserResolver } from './aiProxyAuth';
+import { createCloudAssetSource } from './cloudAssetSource';
 import { createMcpTokenVerifier, McpAuthUnavailableError, principalOf } from './mcpAuth';
 import { createNeuroMcpServer, DEFAULT_TOOL_MODULES, type McpToolModule } from './mcpServer';
-import { createRowsProjectRepository } from './rowsProjectRepository';
+import { createSupabaseRequestLimiter, type RequestLimiter, type SupabaseLimitClient } from './mcpRequestLimit';
+import { createRowsProjectRepository, type VersionedProjectRepository } from './rowsProjectRepository';
 
 export const MCP_PATH = '/mcp';
 export const PROTECTED_RESOURCE_PATH = '/.well-known/oauth-protected-resource';
@@ -37,7 +40,11 @@ export interface McpFunctionEnv {
 export interface McpFunctionDeps {
   fetch: typeof fetch;
   /** The user's own cloud repository for one request; default: Supabase as that user. Replaced in tests. */
-  createRepository?: (access: { token: string; userId: string }) => ProjectRepository;
+  createRepository?: (access: { token: string; userId: string }) => VersionedProjectRepository;
+  /** The images of the user's cloud projects for one request; default: Supabase Storage as that user. Replaced in tests. */
+  createAssetSource?: (access: { token: string; userId: string }) => ImageAssetSource;
+  /** Counts the user's tool requests; default: the `mcp_requests` table as that user. Replaced in tests. */
+  createLimiter?: (access: { token: string; userId: string }) => RequestLimiter;
   /** Tool groups to register; default `DEFAULT_TOOL_MODULES`. */
   toolModules?: readonly McpToolModule[];
   now?: () => number;
@@ -65,16 +72,18 @@ const NOT_CONFIGURED = { error: 'server_error', error_description: 'MCP is not c
 export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (request: Request) => Promise<Response> {
   const supabase = supabaseOf(env);
   const modules = deps.toolModules ?? DEFAULT_TOOL_MODULES;
-  const createRepository =
-    deps.createRepository ??
-    (({ token }) => {
-      // As the user: the publishable key plus the user's access token, so Row Level Security applies. Nothing persisted.
-      const client = createClient(supabase!.url, supabase!.publishableKey, {
-        global: { headers: { Authorization: `Bearer ${token}` } },
-        auth: { persistSession: false, autoRefreshToken: false },
-      });
-      return createRowsProjectRepository(createSupabaseCloudRows(client as unknown as SupabaseDataClient));
+  // As the user: the publishable key plus the user's access token, so Row Level Security applies. Nothing persisted.
+  const clientFor = (token: string) =>
+    createClient(supabase!.url, supabase!.publishableKey, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false, autoRefreshToken: false },
     });
+  const createRepository =
+    deps.createRepository ?? (({ token }) => createRowsProjectRepository(createSupabaseCloudRows(clientFor(token) as unknown as SupabaseDataClient)));
+  const createAssetSource =
+    deps.createAssetSource ??
+    (({ token, userId }): ImageAssetSource => createCloudAssetSource(createSupabaseCloudFiles(clientFor(token) as unknown as SupabaseStorageClient), userId));
+  const createLimiter = deps.createLimiter ?? (({ token }) => createSupabaseRequestLimiter(clientFor(token) as unknown as SupabaseLimitClient, { now: deps.now }));
 
   return async (request) => {
     if (!supabase) return json(503, NOT_CONFIGURED);
@@ -100,7 +109,11 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
 
     const handler = createMcpHandler((ctx) => {
       const principal = principalOf(ctx.authInfo);
-      return createNeuroMcpServer({ ...principal, repository: createRepository({ token: authInfo.token, userId: principal.userId }) }, modules);
+      const access = { token: authInfo.token, userId: principal.userId };
+      return createNeuroMcpServer(
+        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access) },
+        modules,
+      );
     });
     return handler.fetch(request, { authInfo });
   };
