@@ -50,7 +50,7 @@ export async function runStep155AccountExportDelete(pageSend, screenshotsDir) {
   };
   // Downloads are captured as blobs (the page makes them with URL.createObjectURL).
   const captureDownloads = () =>
-    evalExpr(pageSend, `(() => { window.__dl = []; const orig = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__dl.push({ blob: b }); return orig(b); }; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl[window.__dl.length - 1].name = this.download; return click.call(this); }; return true; })()`);
+    evalExpr(pageSend, `(() => { window.__dl = []; if (window.__dlPatched) return true; window.__dlPatched = true; const orig = URL.createObjectURL.bind(URL); URL.createObjectURL = (b) => { window.__dl.push({ blob: b }); return orig(b); }; const click = HTMLAnchorElement.prototype.click; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__dl[window.__dl.length - 1].name = this.download; return click.call(this); }; return true; })()`);
   const downloaded = () =>
     evalExpr(pageSend, `Promise.all(window.__dl.map(async (d) => ({ name: d.name, text: await d.blob.text() })))`);
 
