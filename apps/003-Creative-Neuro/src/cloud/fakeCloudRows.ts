@@ -52,6 +52,14 @@ export function createFakeCloudRows(deps: {
         .filter((r) => r.ownerId === me)
         .map(({ data: _data, version: _version, ownerId: _ownerId, ...summary }): CloudProjectSummaryRow => summary);
     },
+    async insert(row) {
+      const me = owner();
+      const all = readAll();
+      if (all.some((r) => r.id === row.id)) throw new Error('The cloud refused the insert: a project with this id already exists.');
+      const stored: StoredRow = { ...row, ownerId: me, version: 1 };
+      writeAll([...all, stored]);
+      return stored.version;
+    },
     async upsert(row) {
       const me = owner();
       const all = readAll();

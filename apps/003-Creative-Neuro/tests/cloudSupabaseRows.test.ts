@@ -22,6 +22,11 @@ function fakeClient(options: { failWith?: string } = {}) {
       log.push({ op: state.op, table: name, payload: state.payload });
       if (options.failWith) return { data: null, error: { message: options.failWith } };
       const matching = table.filter((r) => state.filters.every(([c, v]) => r[c] === v));
+      if (state.op === 'insert') {
+        if (table.some((r) => r.id === state.payload!.id)) return { data: null, error: { message: 'duplicate key value' } };
+        table.push({ ...state.payload, version: 1 });
+        return { data: [{ version: 1 }], error: null };
+      }
       if (state.op === 'upsert') {
         const at = table.findIndex((r) => r.id === state.payload!.id);
         if (at >= 0) table[at] = { ...table[at], ...state.payload };
@@ -36,6 +41,7 @@ function fakeClient(options: { failWith?: string } = {}) {
     };
     const builder: Record<string, unknown> = {
       select: (columns: string) => ((state.columns = columns), builder),
+      insert: (payload: Row) => ((state.op = 'insert'), (state.payload = payload), builder),
       upsert: (payload: Row) => ((state.op = 'upsert'), (state.payload = payload), builder),
       delete: () => ((state.op = 'delete'), builder),
       eq: (column: string, value: unknown) => (state.filters.push([column, value]), builder),
@@ -71,6 +77,15 @@ describe('#320 Supabase cloud rows', () => {
     expect(got).toMatchObject({ id: 'c1', pageCount: 1, projectUpdatedAt: 5, version: 1 });
     expect(got?.data.id).toBe('c1');
     expect(await rows.get('nope')).toBeNull();
+  });
+
+  it('insert creates a new row and refuses an id that already exists', async () => {
+    const { client, table, log } = fakeClient();
+    const rows = createSupabaseCloudRows(client);
+    expect(await rows.insert(rowOf('c1'))).toBe(1);
+    expect(log[0]).toMatchObject({ op: 'insert', table: 'projects' });
+    await expect(rows.insert({ ...rowOf('c1'), name: 'Clash' })).rejects.toThrow(/duplicate/);
+    expect(table[0]).toMatchObject({ name: 'Alpha' });
   });
 
   it('lists summaries without project content and removes by id', async () => {

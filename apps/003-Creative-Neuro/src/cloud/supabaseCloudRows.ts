@@ -17,6 +17,7 @@ interface Query extends PromiseLike<QueryResult<Array<Record<string, unknown>>>>
   eq(column: string, value: string): Query;
   order(column: string, options: { ascending: boolean }): Query;
   maybeSingle(): PromiseLike<QueryResult<Record<string, unknown>>>;
+  insert(values: Record<string, unknown>): Query;
   upsert(values: Record<string, unknown>, options?: { onConflict: string }): Query;
   delete(): Query;
 }
@@ -40,6 +41,15 @@ const check = <T>(result: QueryResult<T>): T | null => {
   return result.data;
 };
 
+const columnsOf = (row: Omit<CloudProjectRow, 'version'>): Record<string, unknown> => ({
+  id: row.id,
+  name: row.name,
+  description: row.description,
+  page_count: row.pageCount,
+  project_updated_at: row.projectUpdatedAt,
+  data: row.data,
+});
+
 export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjectRows {
   return {
     async get(id): Promise<CloudProjectRow | null> {
@@ -50,17 +60,16 @@ export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjec
       const rows = check(await client.from('projects').select(SUMMARY_COLUMNS).order('project_updated_at', { ascending: false }));
       return (rows ?? []).map(summaryOf);
     },
+    async insert(row) {
+      const written = check(await client.from('projects').insert(columnsOf(row)).select('version'));
+      const version = Number(written?.[0]?.version);
+      if (!Number.isFinite(version)) throw new Error('The cloud did not report the saved version.');
+      return version;
+    },
     async upsert(row) {
       const written = check(
         await client.from('projects').upsert(
-          {
-            id: row.id,
-            name: row.name,
-            description: row.description,
-            page_count: row.pageCount,
-            project_updated_at: row.projectUpdatedAt,
-            data: row.data,
-          },
+          columnsOf(row),
           { onConflict: 'id' }
         ).select('version')
       );

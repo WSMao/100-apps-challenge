@@ -12,6 +12,12 @@ export interface CloudSync {
   status(projectId: string): SyncStatus;
   /** True when the cloud refused to be overwritten because it has a newer version (resolved by #325). */
   isBlockedByNewerCloud(projectId: string): boolean;
+  /**
+   * True when the project's cloud row is gone or no longer visible to this account but local edits are
+   * kept in the cache (never deleted, never uploaded). Such a project is unavailable and not listed.
+   * TODO(#325): turn these edits into a conflict copy.
+   */
+  isOrphanedLocalEdits(projectId: string): boolean;
   /** Whether any edit of the signed-in account has not reached the cloud yet. */
   hasUnsynced(): boolean;
   /** A counter that changes whenever any status changes. */

@@ -49,6 +49,11 @@ export async function runStep135CloudOfflineSync(pageSend, screenshotsDir) {
   await waitFor(APP_READY, 'the app to be ready');
   const originalUrl = await evaluate('location.href');
   await evaluate(`localStorage.removeItem('${CLOUD_KEY}')`);
+  // The cloud was just emptied, so cached copies of earlier steps' projects would be held as orphaned
+  // local edits (ADR-0010) and keep the close-tab warning on: start from an empty cache too.
+  await evaluate(`new Promise((resolve) => { const r = indexedDB.open('CreativeNeuroDB'); r.onsuccess = () => { const t = r.result.transaction('cloudCache', 'readwrite'); t.objectStore('cloudCache').clear(); t.oncomplete = () => { r.result.close(); resolve(true); }; }; })`);
+  await pageSend('Page.navigate', { url: originalUrl });
+  await waitFor(APP_READY, 'the app after resetting the cache');
 
   // A draft shows no sync status; a new cloud project does, and it is Synced.
   assert(!(await evaluate(`Boolean(${el('cloud-sync-status')})`)), 'A draft or file project shows no sync status');

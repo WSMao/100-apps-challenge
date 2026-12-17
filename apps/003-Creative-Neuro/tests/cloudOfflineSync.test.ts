@@ -35,6 +35,7 @@ describe('#323 cloud offline editing and sync status', () => {
     const rows: CloudProjectRows = {
       get: (id) => guard(() => base.get(id))(),
       list: () => guard(() => base.list())(),
+      insert: (row) => guard(() => base.insert(row))(),
       upsert: (row) => guard(() => base.upsert(row))(),
       remove: (id) => guard(() => base.remove(id))(),
     };
@@ -164,6 +165,85 @@ describe('#323 cloud offline editing and sync status', () => {
     expect(repo.sync.isBlockedByNewerCloud('c1')).toBe(true);
     expect((await database.cloudCache.get('c1'))?.record.name).toBe('My offline edit');
     expect(timers.pending()).toBe(0); // no point retrying until #325 decides
+  });
+
+  describe('the cloud row is gone or not visible to this account (ADR-0010: keep both, never overwrite)', () => {
+    const hideRow = async () => createFakeCloudRows({ storage, currentUserId: () => 'alice' }).remove('c1');
+
+    it('online: a project whose row is missing is unavailable even with dirty local edits; the edits are kept', async () => {
+      const repo = openRepo();
+      await repo.save(record('c1', 'Alpha'));
+      network.set(false);
+      await repo.save(record('c1', 'My offline edit'));
+      await hideRow();
+      network.set(true);
+      await repo.sync.whenIdle();
+      expect(await repo.load('c1')).toBeNull();
+      expect((await database.cloudCache.get('c1'))?.record.name).toBe('My offline edit'); // TODO(#325) conflict copy
+      expect(repo.sync.isOrphanedLocalEdits('c1')).toBe(true);
+      expect((await repo.list()).map((p) => p.id)).not.toContain('c1');
+    });
+
+    it('online: a clean cached project whose row is gone is also not found', async () => {
+      const repo = openRepo();
+      await repo.save(record('c1', 'Alpha'));
+      await hideRow();
+      expect(await repo.load('c1')).toBeNull();
+      expect((await repo.list()).map((p) => p.id)).not.toContain('c1');
+    });
+
+    it('upload never recreates the row of a project that was synced before', async () => {
+      const repo = openRepo();
+      await repo.save(record('c1', 'Alpha'));
+      await hideRow();
+      await repo.save(record('c1', 'Edited after the row vanished'));
+      await repo.sync.whenIdle();
+      expect(await cloudRow('c1')).toBeNull();
+      expect(repo.sync.isOrphanedLocalEdits('c1')).toBe(true);
+      expect(repo.sync.status('c1')).toBe('unsynced');
+      expect(timers.pending()).toBe(0);
+    });
+
+    it('after a reload the held edits are still kept out of the list', async () => {
+      const first = openRepo();
+      await first.save(record('c1', 'Alpha'));
+      await hideRow();
+      await database.cloudCache.put({ ...(await database.cloudCache.get('c1'))!, dirty: true });
+      const second = openRepo();
+      expect((await second.list()).map((p) => p.id)).not.toContain('c1');
+      expect(second.sync.isOrphanedLocalEdits('c1')).toBe(true);
+    });
+
+    it('offline: still opens from the cache (the cloud cannot be checked)', async () => {
+      const repo = openRepo();
+      await repo.save(record('c1', 'Alpha'));
+      await hideRow();
+      network.set(false);
+      expect((await repo.load('c1'))?.name).toBe('Alpha');
+    });
+
+    it('a project created here and never uploaded inserts its row when it first uploads', async () => {
+      const repo = openRepo();
+      network.set(false);
+      await repo.save(record('n1', 'Brand new'));
+      network.set(true);
+      await repo.sync.whenIdle();
+      expect((await cloudRow('n1'))?.name).toBe('Brand new');
+      expect(repo.sync.isOrphanedLocalEdits('n1')).toBe(false);
+    });
+
+    it('the first upload can never overwrite another account’s row with the same id', async () => {
+      await createFakeCloudRows({ storage, currentUserId: () => 'bob' }).insert({
+        id: 'n1', name: 'Bob’s', description: '', pageCount: 1, projectUpdatedAt: 1, data: record('n1', 'Bob’s'),
+      });
+      const repo = openRepo();
+      await repo.save(record('n1', 'Alice’s clash'));
+      await repo.sync.whenIdle();
+      const bobs = await createFakeCloudRows({ storage, currentUserId: () => 'bob' }).get('n1');
+      expect(bobs?.name).toBe('Bob’s');
+      expect(bobs?.version).toBe(1);
+      expect(repo.sync.status('n1')).toBe('unsynced');
+    });
   });
 
   it('never uploads another account’s cached edits', async () => {

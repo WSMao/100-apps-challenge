@@ -55,6 +55,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
   let hydratedFor: string | null = null;
   const dirty = new Set<string>();
   const blocked = new Set<string>();
+  const orphaned = new Set<string>();
   const uploading = new Set<string>();
   const failures = new Map<string, number>();
   const retryTimers = new Map<string, unknown>();
@@ -70,6 +71,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
     if (hydratedFor === me) return;
     dirty.clear();
     blocked.clear();
+    orphaned.clear();
     for (const entry of await cache.toArray()) if (entry.ownerId === me && entry.dirty) dirty.add(entry.id);
     hydratedFor = me;
     changed();
@@ -125,8 +127,18 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
           clearRetry(id);
           return;
         }
+        if (inCloud) orphaned.delete(id);
+        else if (entry.baseVersion !== null) {
+          // Synced before, but the row is gone or not ours any more: never recreate it.
+          // TODO(#325): conflict copy. The edits stay in the cache, unlisted.
+          orphaned.add(id);
+          clearRetry(id);
+          return;
+        }
         blocked.delete(id);
-        const version = await rows.upsert(cloudRowOfRecord(entry.record));
+        const row = cloudRowOfRecord(entry.record);
+        // Only a project that was never uploaded inserts a row, and an insert cannot overwrite.
+        const version = inCloud ? await rows.upsert(row) : await rows.insert(row);
         const latest = (await cache.get(id)) ?? entry;
         const upToDate = latest.seq === entry.seq;
         await cache.put({ ...latest, baseVersion: version, dirty: !upToDate });
@@ -170,6 +182,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       return dirty.has(id) ? 'unsynced' : 'synced';
     },
     isBlockedByNewerCloud: (id) => blocked.has(id),
+    isOrphanedLocalEdits: (id) => orphaned.has(id),
     hasUnsynced: () => dirty.size > 0,
     changes,
     async resume() {
@@ -217,6 +230,14 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
         if (!mine) throw error;
         return recordOfCloudRow({ data: mine.record });
       }
+      if (!row && mine && mine.baseVersion !== null) {
+        // Online and the row is gone or not visible to this account: unavailable, whatever the cache holds.
+        if (mine.dirty) orphaned.add(projectId); // TODO(#325): conflict copy; the edits are kept, not deleted
+        else await cache.delete(projectId);
+        changed();
+        return null;
+      }
+      if (row) orphaned.delete(projectId);
       if (mine?.dirty) {
         void upload(projectId); // the local edits win until they are uploaded (or #325 resolves a conflict)
         return recordOfCloudRow({ data: mine.record });
@@ -232,7 +253,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
     async list() {
       const me = owner();
       await hydrate(me);
-      const local = await cachedFor(me);
+      const local = (await cachedFor(me)).filter((entry) => !orphaned.has(entry.id));
       const pending = local.filter((entry) => entry.dirty).map(cachedSummary);
       if (!network.isOnline()) return local.map(cachedSummary);
       let listed: ProjectSummary[];
@@ -242,8 +263,17 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
         console.warn('[CloudSync] Cloud list unavailable, showing the cached projects:', error);
         return local.map(cachedSummary);
       }
-      const pendingIds = new Set(pending.map((p) => p.id));
-      return [...listed.filter((s) => !pendingIds.has(s.id)), ...pending];
+      const listedIds = new Set(listed.map((s) => s.id));
+      const kept = pending.filter((p) => {
+        const baseVersion = local.find((entry) => entry.id === p.id)?.baseVersion ?? null;
+        if (listedIds.has(p.id)) return true;
+        if (baseVersion === null) return true; // created here, not uploaded yet
+        orphaned.add(p.id); // synced before but gone from the cloud: held, not listed (TODO(#325))
+        return false;
+      });
+      for (const id of listedIds) orphaned.delete(id);
+      const keptIds = new Set(kept.map((p) => p.id));
+      return [...listed.filter((s) => !keptIds.has(s.id)), ...kept];
     },
     async delete(projectId) {
       const me = owner();
@@ -251,6 +281,7 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       await cache.delete(projectId);
       dirty.delete(projectId);
       blocked.delete(projectId);
+      orphaned.delete(projectId);
       clearRetry(projectId);
       changed();
       void me;
