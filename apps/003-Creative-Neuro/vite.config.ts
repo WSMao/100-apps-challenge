@@ -232,6 +232,7 @@ export default defineConfig({
       'tests/mcpCanvasTools.test.ts',
       'tests/exportExplicitState.test.ts',
       'tests/mcpPreview.test.ts',
+      'tests/svgToPng.test.ts',
       'tests/mcpRequestLimit.test.ts',
       'tests/mcpDevServer.test.ts',
       'tests/oauthConsent.test.ts',
