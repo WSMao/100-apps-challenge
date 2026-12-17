@@ -22,7 +22,9 @@ import { createSupabaseCloudRows, type SupabaseDataClient } from '../src/cloud/s
 import { createSupabaseCloudFiles, type SupabaseStorageClient } from '../src/cloud/supabaseCloudFiles.ts';
 import type { ImageAssetSource } from '../src/canvasTools/index.ts';
 import { createSupabaseUserResolver } from './aiProxyAuth';
+import { createCloudAssetStore } from '../src/cloud/cloudAssets.ts';
 import { createCloudAssetSource } from './cloudAssetSource';
+import type { PreviewImageSource } from './previewSvg';
 import { createMcpTokenVerifier, McpAuthUnavailableError, principalOf } from './mcpAuth';
 import { createNeuroMcpServer, DEFAULT_TOOL_MODULES, type McpToolModule } from './mcpServer';
 import { createSupabaseRequestLimiter, type RequestLimiter, type SupabaseLimitClient } from './mcpRequestLimit';
@@ -44,6 +46,8 @@ export interface McpFunctionDeps {
   createRepository?: (access: { token: string; userId: string }) => VersionedProjectRepository;
   /** The images of the user's cloud projects for one request; default: Supabase Storage as that user. Replaced in tests. */
   createAssetSource?: (access: { token: string; userId: string }) => ImageAssetSource;
+  /** Reads one image of the user's cloud projects for the preview screenshot; default: Supabase Storage as that user. Replaced in tests. */
+  createImageSource?: (access: { token: string; userId: string }) => PreviewImageSource;
   /** Counts the user's tool requests; default: the `mcp_requests` table as that user. Replaced in tests. */
   createLimiter?: (access: { token: string; userId: string }) => RequestLimiter;
   /** The previous versions kept for undo; default: the `mcp_undo_snapshots` table as that user. Replaced in tests. */
@@ -86,6 +90,15 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
   const createAssetSource =
     deps.createAssetSource ??
     (({ token, userId }): ImageAssetSource => createCloudAssetSource(createSupabaseCloudFiles(clientFor(token) as unknown as SupabaseStorageClient), userId));
+  const createImageSource =
+    deps.createImageSource ??
+    (({ token, userId }): PreviewImageSource => {
+      const store = createCloudAssetStore(createSupabaseCloudFiles(clientFor(token) as unknown as SupabaseStorageClient), () => userId);
+      return async (projectId, assetId) => {
+        const asset = await store.get(projectId, assetId);
+        return asset?.blob ? { mimeType: asset.mimeType, blob: asset.blob } : null;
+      };
+    });
   const createLimiter = deps.createLimiter ?? (({ token }) => createSupabaseRequestLimiter(clientFor(token) as unknown as SupabaseLimitClient, { now: deps.now }));
   const createSnapshots = deps.createSnapshots ?? (({ token }) => createSupabaseUndoSnapshots(clientFor(token) as unknown as SupabaseSnapshotClient));
 
@@ -111,11 +124,12 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
       return json(challenge.status, { error: original.error ?? 'invalid_token', error_description: reason }, headers);
     }
 
+    const appUrl = originOf(env, request);
     const handler = createMcpHandler((ctx) => {
       const principal = principalOf(ctx.authInfo);
       const access = { token: authInfo.token, userId: principal.userId };
       return createNeuroMcpServer(
-        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access), snapshots: createSnapshots(access) },
+        { ...principal, repository: createRepository(access), assets: createAssetSource(access), limiter: createLimiter(access), snapshots: createSnapshots(access), appUrl, images: createImageSource(access) },
         modules,
       );
     });

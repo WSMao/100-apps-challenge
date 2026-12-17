@@ -12,7 +12,9 @@ import { McpServer } from '@modelcontextprotocol/server';
 import type { ImageAssetSource } from '../src/canvasTools/index.ts';
 import type { McpPrincipal } from './mcpAuth';
 import { registerCanvasTools } from './mcpCanvasTools';
+import { registerPreviewTools } from './mcpPreviewTools';
 import { registerProjectTools } from './mcpProjectTools';
+import type { PreviewImageSource } from './previewSvg';
 import type { RequestLimiter } from './mcpRequestLimit';
 import { registerUndoTools } from './mcpUndoTools';
 import type { UndoSnapshots } from './mcpUndoSnapshots';
@@ -27,11 +29,15 @@ export interface McpScope extends McpPrincipal {
   limiter?: RequestLimiter;
   /** The previous versions kept before each batch (#336). Absent: nothing is kept and undo says so. */
   snapshots?: UndoSnapshots;
+  /** The public address of the Neuro web app (origin), for links that open a project (#335). Absent: no links. */
+  appUrl?: string;
+  /** Reads one image of a cloud project for the preview screenshot (#335). Absent: images are left out of it. */
+  images?: PreviewImageSource;
 }
 
 export type McpToolModule = (server: McpServer, scope: McpScope) => void;
 
-export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools, registerUndoTools];
+export const DEFAULT_TOOL_MODULES: readonly McpToolModule[] = [registerProjectTools, registerCanvasTools, registerUndoTools, registerPreviewTools];
 
 export const MCP_SERVER_NAME = 'creative-neuro';
 

@@ -1454,9 +1454,13 @@ function renderGraphSvgBody(
   return { minX, minY, viewWidth, viewHeight, edgeSvgs, nodeSvgs, markerColors };
 }
 
-/** Generates a standalone vector SVG image of a page (default: the active page), with line jumps. */
-export function exportCanvasAsSvg(pageOrSource?: Page | Partial<ProjectState>): string {
-  const state = getStoreStateFallback();
+/**
+ * Generates a standalone vector SVG image of a page (default: the active page), with line jumps.
+ * `explicitState` is where the objects, Pages and theme come from; without it the app's global store is read, which
+ * is wrong on a server (no global store there): a server passes the state of the Project Store it loaded the project into.
+ */
+export function exportCanvasAsSvg(pageOrSource?: Page | Partial<ProjectState>, explicitState?: Partial<ProjectState>): string {
+  const state = explicitState ?? getStoreStateFallback();
 
   let nodes: NeuroNode[] = [];
   let edges: NeuroEdge[] = [];
