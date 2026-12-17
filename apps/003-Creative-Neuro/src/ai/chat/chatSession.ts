@@ -8,6 +8,7 @@
  * The panel reads `state` and calls `send` / `stop` / `newConversation`; `dispose` ends a session.
  */
 import type { ImageService } from '../image/types.ts';
+import type { ImageRecognizer } from '../recognition/types.ts';
 import type { CanvasToolStore, ImageAssetLookup, VisibleArea } from '../../canvasTools/index.ts';
 import { observableValue, type ObservableValue } from '../../utils/observableValue.ts';
 import { runChatResponse } from './runChatResponse.ts';
@@ -85,9 +86,11 @@ export interface ChatSessionOptions {
   revealObjects?: (ids: string[]) => void;
   /** The image service for the chat's `generate_image` tool (#287). */
   getImageService?: () => ImageService;
+  /** The image recognizer for the chat's `convert_image_to_graphic` tool (#311). */
+  getRecognizer?: () => ImageRecognizer;
 }
 
-export function createChatSession({ store, getModel, loadAssets, getVisibleArea, revealObjects, getImageService }: ChatSessionOptions): ChatSession {
+export function createChatSession({ store, getModel, loadAssets, getVisibleArea, revealObjects, getImageService, getRecognizer }: ChatSessionOptions): ChatSession {
   const state = observableValue<ChatSessionState>({ messages: [], running: false, status: null });
   let controller: AbortController | null = null;
   let nextId = 1;
@@ -136,6 +139,7 @@ export function createChatSession({ store, getModel, loadAssets, getVisibleArea,
         getVisibleArea,
         revealObjects,
         getImageService,
+        getRecognizer,
         onEvent: (event) => {
           if (conversation !== ownConversation) return;
           if (event.type === 'status') update((s) => ({ ...s, status: event.status }));

@@ -1,3 +1,5 @@
+import { ConvertImageMenuItems } from '../imageToGraphic/ConvertImageMenuItems.tsx'; // #305
+import { canConvertImage } from '../../imageToGraphic/index.ts'; // #305
 import React, { useRef, useState } from 'react';
 import {
   Square,
@@ -496,6 +498,15 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
                     <span>{m.aiImageEdit.edit}</span>
                   </button>
+                )}
+                {/* #305: turn the picture of a flowchart into a Diagram (Page Images only) */}
+                {!diagramPath && canConvertImage(targetNode) && (
+                  <ConvertImageMenuItems
+                    imageId={targetNode.id}
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    isDark={isDark}
+                    onClose={onClose}
+                  />
                 )}
                 <input
                   ref={fileInputRef}

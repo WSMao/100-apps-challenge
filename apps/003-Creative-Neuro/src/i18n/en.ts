@@ -923,6 +923,40 @@ export const en = {
     generate: 'Generate with AI',
     generateTitle: 'Generate an image with AI and put it in this Image',
   },
+  // #305 image to Diagram (spec #253)
+  aiImageConvert: {
+    menu: 'Image to graphic',
+    menuTitle: 'Turn this picture into an editable graphic with AI',
+    diagram: 'Diagram',
+    // #307
+    mindmap: 'MindMap',
+    auto: 'Auto detect',
+    converting: 'Converting...',
+    cancel: 'Cancel',
+    converted: 'Converted',
+    preview: 'Preview',
+    previewTitle: 'Compare the picture with the converted result',
+    failedTitle: 'Could not convert',
+    // #308
+    retry: 'Retry',
+    retryTitle: 'Convert this picture again',
+    dismiss: 'Dismiss',
+    dialogTitle: 'Image to graphic',
+    original: 'Original',
+    result: 'Converted result',
+    resultHint: 'Edit it here before confirming',
+    confirm: 'Confirm',
+    discard: 'Cancel',
+    close: 'Close',
+    lockedNotice: 'This Image is locked. Unlock it to replace it.',
+    errors: {
+      failed: 'Could not convert this image. Please try again.',
+      notADiagram: 'This picture does not look like a flowchart or a mind map.',
+      unreadable: 'The result could not be read. Please try again.',
+      // #309
+      svgUnreadable: 'This SVG could not be turned into a picture, so it cannot be converted.',
+    },
+  },
 };
 
 export type Messages = typeof en;

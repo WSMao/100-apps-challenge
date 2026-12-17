@@ -110,4 +110,11 @@ describe('AI image tools have a matching manual entry (#252)', () => {
     expect(source('../src/components/canvas/NodeFloatingActionBar.tsx')).toContain('action-image-edit');
     expect(source('../src/components/canvas/ContextMenu.tsx')).toContain('context-edit-image');
   });
+
+  it('convert_image_to_graphic: the Image context menu entry and the preview dialog Confirm button (#305)', () => {
+    expect(offered('convert_image_to_graphic')).toBe(true);
+    expect(source('../src/components/imageToGraphic/ConvertImageMenuItems.tsx')).toContain('context-convert-image-diagram');
+    expect(source('../src/components/canvas/ContextMenu.tsx')).toContain('ConvertImageMenuItems');
+    expect(source('../src/components/imageToGraphic/ConvertPreviewDialog.tsx')).toContain('convert-preview-confirm');
+  });
 });

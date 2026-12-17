@@ -44,11 +44,13 @@ export interface DiagramDocumentFocusWorkspaceProps {
   node: NeuroNode;
   /** Leaves Focus entirely (Back to Canvas / Done). `Esc` x2 climbs one level instead. */
   onClose: () => void;
+  /** Fills its parent instead of the whole screen and has no Back / Done (the editable conversion preview, #310). */
+  embedded?: boolean;
 }
 
 export const DiagramDocumentFocusWorkspace: React.FC<
   DiagramDocumentFocusWorkspaceProps
-> = ({ diagramPath: diagramPathProp, diagramId: diagramIdProp, node, onClose }) => {
+> = ({ diagramPath: diagramPathProp, diagramId: diagramIdProp, node, onClose, embedded = false }) => {
   const m = useMessages();
   const diagramPath = diagramPathProp ?? [diagramIdProp ?? node.id];
   const diagramId = diagramPath[diagramPath.length - 1];
@@ -143,7 +145,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   return (
     <div
       data-testid="focus-diagram-modal"
-      className={`fixed inset-0 z-[1000050] flex flex-col backdrop-blur-xl ${
+      className={`${embedded ? 'relative h-full w-full' : 'fixed inset-0 z-[1000050]'} flex flex-col backdrop-blur-xl ${
         isDark
           ? 'bg-slate-950/95 text-slate-100'
           : 'bg-slate-100/95 text-slate-900'
@@ -158,6 +160,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
+          {!embedded && (
           <button
             type="button"
             onClick={onClose}
@@ -170,6 +173,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>{m.diagram.backToCanvas}</span>
           </button>
+          )}
 
           <div className="flex items-center gap-2 min-w-0" data-testid="focus-diagram-breadcrumb">
             {diagramPath.slice(0, -1).map((_, idx) => {
@@ -274,6 +278,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             variant="focus"
           />
 
+          {!embedded && (
           <button
             type="button"
             data-testid="focus-diagram-done"
@@ -283,6 +288,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             <Check className="w-3.5 h-3.5" />
             <span>{m.diagram.done}</span>
           </button>
+          )}
         </div>
       </header>
 

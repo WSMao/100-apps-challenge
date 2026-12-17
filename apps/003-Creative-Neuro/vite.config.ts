@@ -166,6 +166,17 @@ export default defineConfig({
       'tests/aiChatGenerateImage.test.ts',
       // #290 chat edits images
       'tests/aiChatEditImage.test.ts',
+      // #305 image to Diagram (spec #253)
+      'tests/imageRecognition.test.ts',
+      'tests/imageToDiagramConvert.test.ts',
+      'tests/imageToDiagramFidelity.test.ts', // #306
+      'tests/imageConversionJob.test.ts',
+      'tests/imageToMindMapConvert.test.ts',
+      'tests/conversionFailures.test.ts', // #308
+      'tests/imageToGraphicFormats.test.ts',
+      'tests/aiChatConvertImage.test.ts',
+      'tests/prepareConvertedImagesArgs.test.ts',
+      'tests/imageConvertEditablePreview.test.ts', // #310
     ],
   },
 });

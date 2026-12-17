@@ -35,6 +35,10 @@ import {
   resolvePerimeterAnchorPoint,
 } from '../geometry/graphRoutingEngine.ts';
 
+/** Size assumed for a topic that has not been measured yet. */
+export const DEFAULT_MINDMAP_NODE_WIDTH = 156;
+export const DEFAULT_MINDMAP_NODE_HEIGHT = 48;
+
 export const DEFAULT_MINDMAP_THEME: MindMapThemeConfig = {
   level1: {
     backgroundColor: '#4f46e5',
@@ -1049,7 +1053,7 @@ export function layoutMindMapDocument(
     radialWingSide?: 'left-to-right' | 'right-to-left'
   ): SubtreeLayoutCalc => {
     const u = nodeMap.get(uId)!;
-    const uw = u.width ?? u.measured?.width ?? 156;
+    const uw = u.width ?? u.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const uh = u.height ?? u.measured?.height ?? 48;
 
     const offsets = new Map<string, Point>();
@@ -1627,7 +1631,7 @@ export interface MindMapDragPreview {
 }
 
 function pointToNodeDistance(pt: Point, node: NeuroNode): number {
-  const w = node.width ?? node.measured?.width ?? 156;
+  const w = node.width ?? node.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const h = node.height ?? node.measured?.height ?? 48;
   const clampedX = Math.max(node.position.x, Math.min(pt.x, node.position.x + w));
   const clampedY = Math.max(node.position.y, Math.min(pt.y, node.position.y + h));
@@ -1640,7 +1644,7 @@ function boxToNodeDistance(
   h: number,
   node: NeuroNode
 ): number {
-  const nw = node.width ?? node.measured?.width ?? 156;
+  const nw = node.width ?? node.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const nh = node.height ?? node.measured?.height ?? 48;
   const dx = Math.max(0, node.position.x - (pos.x + w), pos.x - (node.position.x + nw));
   const dy = Math.max(0, node.position.y - (pos.y + h), pos.y - (node.position.y + nh));
@@ -1678,7 +1682,7 @@ function computeMindMapDragPreviewCore(
     return { kind: 'none', draggedNodeId };
   }
 
-  const dw = dragged.width ?? dragged.measured?.width ?? 156;
+  const dw = dragged.width ?? dragged.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const dh = dragged.height ?? dragged.measured?.height ?? 48;
   const draggedCenter = {
     x: proposedPosition.x + dw / 2,
@@ -1713,7 +1717,7 @@ function computeMindMapDragPreviewCore(
       if (moving.includes(sid)) continue;
       const sib = doc.nodes.find((n) => n.id === sid);
       if (!sib || sib.hidden) continue;
-      const sw = sib.width ?? sib.measured?.width ?? 156;
+      const sw = sib.width ?? sib.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
       const sh = sib.height ?? sib.measured?.height ?? 48;
       const scx = sib.position.x + sw / 2;
       const scy = sib.position.y + sh / 2;
@@ -1766,7 +1770,7 @@ function computeMindMapDragPreviewCore(
     ) {
       continue;
     }
-    const cw = cand.width ?? cand.measured?.width ?? 156;
+    const cw = cand.width ?? cand.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const ch = cand.height ?? cand.measured?.height ?? 48;
     const candCx = cand.position.x + cw / 2;
     const candCy = cand.position.y + ch / 2;
@@ -1804,7 +1808,7 @@ function computeMindMapDragPreviewCore(
   }
 
   if (bestAttach) {
-    const cw = bestAttach.node.width ?? bestAttach.node.measured?.width ?? 156;
+    const cw = bestAttach.node.width ?? bestAttach.node.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const ch = bestAttach.node.height ?? bestAttach.node.measured?.height ?? 48;
     return {
       kind: 'attach',
@@ -1835,7 +1839,7 @@ function computeMindMapDragPreviewCore(
       const mover = doc.nodes.find((n) => n.id === m.id);
       const parent = doc.nodes.find((p) => p.id === m.parentId);
       if (!mover || !parent) return false;
-      const mw = mover.width ?? mover.measured?.width ?? 156;
+      const mw = mover.width ?? mover.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
       const mh = mover.height ?? mover.measured?.height ?? 48;
       const c = { x: mover.position.x + dxMove + mw / 2, y: mover.position.y + dyMove + mh / 2 };
       return pointToNodeDistance(c, parent) >= 150;
@@ -2342,7 +2346,7 @@ export function addMindMapChildNode(
     typeof labelOrOptions === 'string' ? { label: labelOrOptions } : labelOrOptions;
   const parent = doc.nodes.find((n) => n.id === parentId);
   const startPos = parent
-    ? { x: parent.position.x + (parent.width ?? 156) + 56, y: parent.position.y }
+    ? { x: parent.position.x + (parent.width ?? DEFAULT_MINDMAP_NODE_WIDTH) + 56, y: parent.position.y }
     : { x: 240, y: 120 };
 
   let prepared = doc;
@@ -2451,7 +2455,7 @@ export function navigateMindMapSelection(
   const current = doc.nodes.find((n) => n.id === currentId && !n.hidden);
   if (!current) return null;
 
-  const cw = current.width ?? current.measured?.width ?? 156;
+  const cw = current.width ?? current.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const ch = current.height ?? current.measured?.height ?? 48;
   const cx = current.position.x + cw / 2;
   const cy = current.position.y + ch / 2;
@@ -2466,7 +2470,7 @@ export function navigateMindMapSelection(
 
   for (const cand of doc.nodes) {
     if (cand.hidden || cand.id === currentId) continue;
-    const kw = cand.width ?? cand.measured?.width ?? 156;
+    const kw = cand.width ?? cand.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const kh = cand.height ?? cand.measured?.height ?? 48;
     const kx = cand.position.x + kw / 2;
     const ky = cand.position.y + kh / 2;
@@ -2632,7 +2636,7 @@ export function computeMindMapSummaryBounds(
   let contentMaxY = -Infinity;
 
   for (const n of visibleSpanNodes) {
-    const nw = n.width ?? n.measured?.width ?? 156;
+    const nw = n.width ?? n.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const nh = n.height ?? n.measured?.height ?? 48;
     contentMinX = Math.min(contentMinX, n.position.x);
     contentMinY = Math.min(contentMinY, n.position.y);
@@ -2651,7 +2655,7 @@ export function computeMindMapSummaryBounds(
   else if (parentLayout === 'top-to-bottom') side = 'bottom';
   else if (parentLayout === 'bottom-to-top') side = 'top';
   else if (parentLayout === 'radial' && parentNode) {
-    const pCx = parentNode.position.x + (parentNode.width ?? 156) / 2;
+    const pCx = parentNode.position.x + (parentNode.width ?? DEFAULT_MINDMAP_NODE_WIDTH) / 2;
     const spanCx = (contentMinX + contentMaxX) / 2;
     side = spanCx < pCx ? 'left' : 'right';
   }
@@ -2772,7 +2776,7 @@ export function computeMindMapBoundaryBounds(
   let maxY = -Infinity;
 
   for (const n of visibleNodes) {
-    const nw = n.width ?? n.measured?.width ?? 156;
+    const nw = n.width ?? n.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const nh = n.height ?? n.measured?.height ?? 48;
     minX = Math.min(minX, n.position.x);
     minY = Math.min(minY, n.position.y);
@@ -3105,7 +3109,7 @@ export function resolveSpanSiblingsFromBounds(
     for (const id of subIds) {
       const n = doc.nodes.find((it) => it.id === id && !it.hidden);
       if (!n) continue;
-      const nw = n.width ?? n.measured?.width ?? 156;
+      const nw = n.width ?? n.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
       const nh = n.height ?? n.measured?.height ?? 48;
       if (useHorizontalAxis) {
         sMin = Math.min(sMin, n.position.x);
@@ -3214,7 +3218,7 @@ function getPortPointOnSide(
   node: NeuroNode,
   side: MindMapPortSide
 ): { x: number; y: number } {
-  const w = node.width ?? node.measured?.width ?? 156;
+  const w = node.width ?? node.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const h = node.height ?? node.measured?.height ?? 48;
   const cx = node.position.x + w / 2;
   const cy = node.position.y + h / 2;
@@ -3238,9 +3242,9 @@ export function computeNodePortPoint(
   sourceSide: MindMapPortSide;
   targetSide: MindMapPortSide;
 } {
-  const sw = node.width ?? node.measured?.width ?? 156;
+  const sw = node.width ?? node.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const sh = node.height ?? node.measured?.height ?? 48;
-  const tw = other.width ?? other.measured?.width ?? 156;
+  const tw = other.width ?? other.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
   const th = other.height ?? other.measured?.height ?? 48;
 
   const scx = node.position.x + sw / 2;
@@ -3578,9 +3582,9 @@ export function buildMindMapEdgePath(
 
   // For MindMap internal connectors (`isBranch === false`), use the exact Page graphRoutingEngine
   if (!portOptions?.isBranch) {
-    const srcW = source.width ?? source.measured?.width ?? 156;
+    const srcW = source.width ?? source.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const srcH = source.height ?? source.measured?.height ?? 48;
-    const tgtW = target.width ?? target.measured?.width ?? 156;
+    const tgtW = target.width ?? target.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH;
     const tgtH = target.height ?? target.measured?.height ?? 48;
 
     const p1: Point = edgeData?.sourceAnchor
@@ -3606,7 +3610,7 @@ export function buildMindMapEdgePath(
       .map((n) => ({
         x: n.position.x,
         y: n.position.y,
-        width: n.width ?? n.measured?.width ?? 156,
+        width: n.width ?? n.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH,
         height: n.height ?? n.measured?.height ?? 48,
       }));
 
@@ -3676,7 +3680,7 @@ export function buildMindMapEdgePath(
     const toBox = (n: NeuroNode): StepRect => ({
       x: n.position.x,
       y: n.position.y,
-      w: n.width ?? n.measured?.width ?? 156,
+      w: n.width ?? n.measured?.width ?? DEFAULT_MINDMAP_NODE_WIDTH,
       h: n.height ?? n.measured?.height ?? 48,
     });
     const sourceBox = toBox(source);
