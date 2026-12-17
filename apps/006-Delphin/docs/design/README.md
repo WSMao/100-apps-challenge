@@ -1,6 +1,7 @@
 # Delphin UI 設計定案（Design System）
 
-* **互動式設計稿**：[delphin-ui-concepts.html](./delphin-ui-concepts.html)
+* **互動式 UI 設計稿**：[delphin-ui-concepts.html](./delphin-ui-concepts.html)
+* **Logo 精選三強（F3 / M5 / C1）**：[delphin-logo-concepts.html](./delphin-logo-concepts.html)
 
 ## 已定案視覺風格（設定頁可切換）
 
