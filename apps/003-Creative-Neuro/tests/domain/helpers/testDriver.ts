@@ -28,7 +28,7 @@ import type {
  * about once in a thousand times, the second silently replaced the first, and a test counted 8 nodes instead of 9.
  */
 let idSequence = 0;
-const nextId = (prefix: string): string => `${prefix}-${++idSequence}`;
+const nextId = (prefix: string): string => `${prefix}-gen-${++idSequence}`;
 
 export interface ParsedMermaidAST {
   direction: FlowDirection;
