@@ -52,6 +52,22 @@ export interface SyncedCloudDeps {
   newId?: () => string;
 }
 
+/** JSON with sorted keys: the same document compares equal whatever order a database stored its keys in. */
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(',')}]`;
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonicalJson(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+/** Whether the cloud row already holds exactly what we are about to send (an earlier attempt of ours got through). */
+const sameContent = (cloud: CloudProjectRow, sent: Omit<CloudProjectRow, 'version'>): boolean =>
+  cloud.projectUpdatedAt === sent.projectUpdatedAt && canonicalJson(cloud.data) === canonicalJson(sent.data);
+
 const twoDigits = (n: number) => String(n).padStart(2, '0');
 /** `2026-12-17 14:05`, local time. */
 const formatLocalTime = (ms: number): string => {
@@ -77,6 +93,22 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
   const failures = new Map<string, number>();
   const retryTimers = new Map<string, unknown>();
   const chains = new Map<string, Promise<void>>();
+  const cacheLocks = new Map<string, Promise<unknown>>();
+
+  /**
+   * One cache read-modify-write at a time per project in this tab (inside it also one database transaction, which
+   * protects against other tabs). Without it a save that lands between an upload's read and write is overwritten.
+   */
+  function withCacheLock<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const run = (cacheLocks.get(id) ?? Promise.resolve()).then(() => database.transaction('rw', cache, work));
+    const tail = run.then(
+      () => undefined,
+      () => undefined
+    );
+    cacheLocks.set(id, tail);
+    void tail.then(() => cacheLocks.get(id) === tail && cacheLocks.delete(id));
+    return run;
+  }
 
   const owner = (): string => {
     const id = currentUserId();
@@ -255,23 +287,35 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
           } catch (error) {
             const existing = await rows.get(id);
             if (!existing) throw error; // not a clash with our own row: a network or permission problem, retry later
-            await resolveConflict(id, 'newer-cloud', existing); // never synced here, yet the cloud has it
-            return;
+            if (!sameContent(existing, row)) {
+              await resolveConflict(id, 'newer-cloud', existing); // never synced here, yet the cloud has it
+              return;
+            }
+            version = existing.version; // our own earlier insert whose answer was lost: nothing to resolve
           }
         } else {
           // Atomic in the database: only succeeds while the cloud still has the version we synced.
           version = await rows.updateIfVersion(row, entry.baseVersion);
           if (version === null) {
             const current = await rows.get(id);
-            if (!current) await resolveConflict(id, 'orphaned', null); // the row is gone or not ours any more
-            else if (current.version > entry.baseVersion) await resolveConflict(id, 'newer-cloud', current);
-            else throw new Error('The cloud refused the update although its version is unchanged.');
-            return;
+            if (!current) {
+              await resolveConflict(id, 'orphaned', null); // the row is gone or not ours any more
+              return;
+            }
+            if (current.version <= entry.baseVersion) throw new Error('The cloud refused the update although its version is unchanged.');
+            if (!sameContent(current, row)) {
+              await resolveConflict(id, 'newer-cloud', current);
+              return;
+            }
+            version = current.version; // our own earlier write whose answer was lost (or finished while a save read the old version)
           }
         }
-        const latest = (await cache.get(id)) ?? entry;
-        const upToDate = latest.seq === entry.seq;
-        await cache.put({ ...latest, baseVersion: version, dirty: !upToDate });
+        const upToDate = await withCacheLock(id, async () => {
+          const latest = (await cache.get(id)) ?? entry;
+          const same = latest.seq === entry.seq;
+          await cache.put({ ...latest, baseVersion: version, dirty: !same });
+          return same;
+        });
         failures.delete(id);
         clearRetry(id);
         if (upToDate) {
@@ -381,12 +425,14 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
     async save(record) {
       const me = owner();
       await hydrate(me);
-      const prior = await cache.get(record.id);
-      const mine = prior && prior.ownerId === me ? prior : null;
-      if (mine?.gone) throw new Error('This project was deleted from the cloud on another device; it is not saved again.');
       const { data } = cloudRowOfRecord(record);
-      // Local cache first: if this fails the caller is told, because the edit would be lost.
-      await cache.put({ id: record.id, ownerId: me, record: data, baseVersion: mine?.baseVersion ?? null, dirty: true, seq: (mine?.seq ?? 0) + 1 });
+      await withCacheLock(record.id, async () => {
+        const prior = await cache.get(record.id);
+        const mine = prior && prior.ownerId === me ? prior : null;
+        if (mine?.gone) throw new Error('This project was deleted from the cloud on another device; it is not saved again.');
+        // Local cache first: if this fails the caller is told, because the edit would be lost.
+        await cache.put({ id: record.id, ownerId: me, record: data, baseVersion: mine?.baseVersion ?? null, dirty: true, seq: (mine?.seq ?? 0) + 1 });
+      });
       dirty.add(record.id);
       failures.delete(record.id);
       changed();
