@@ -9,7 +9,7 @@ import { getProjectFiles } from '../../workspace/projectFiles.ts';
 import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { duplicateProject } from '../../workspace/duplicateProject.ts';
 import { notify } from '../../workspace/notify.ts';
-import { projectTabUrl } from '../../workspace/workspaceNavigation.ts';
+import { shareableLink } from '../../workspace/cloudLinks.ts';
 import type { WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import type { RowMenuItem } from './RowMenu.tsx';
 import type { ProjectDetails } from '../../types/projectRecord.ts';
@@ -59,7 +59,7 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       label: m.workspace.menuCopyLink,
       testId: `${testId}-menu-copy-link`,
       onSelect: withProject(async (projectId) => {
-        await navigator.clipboard.writeText(projectTabUrl(new URL(window.location.href), projectId));
+        await navigator.clipboard.writeText(shareableLink(new URL(window.location.href), projectId));
         notify(messages().workspace.linkCopied);
       }),
     },
@@ -80,8 +80,12 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       }),
     },
   ].filter(
-    // Save as / Duplicate of a cloud project need its images copied too: #321 adds them.
-    (item) => row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as') && !item.testId.endsWith('-menu-duplicate')
+    // Save as / Duplicate of a cloud project need its images copied too: #321 adds them. Only a
+    // cloud project has a link to share (#322); a local one opens in this browser only.
+    (item) =>
+      item.testId.endsWith('-menu-copy-link')
+        ? row.location === 'cloud'
+        : row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as') && !item.testId.endsWith('-menu-duplicate')
   );
   if (remove) {
     items.push({

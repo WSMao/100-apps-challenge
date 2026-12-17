@@ -27,6 +27,7 @@ import {
   CopyPlus,
   FolderInput,
   ChevronRight,
+  Link2,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
 import type { ProjectSummary } from '../../types/index.ts';
@@ -35,6 +36,8 @@ import {
   parsePageClipboardPayload,
 } from '../../utils/pageClipboard.ts';
 import { useMessages } from '../../i18n/index.ts';
+import { shareableLink } from '../../workspace/cloudLinks.ts';
+import { notify } from '../../workspace/notify.ts';
 
 let fallbackPageClipboard: string | null = null;
 
@@ -47,6 +50,8 @@ export interface PageTabContextMenuProps {
   initialMoveOpen?: boolean;
   onRename: (pageId: string) => void;
   onCopy: (pageId: string) => void;
+  /** Present only in a cloud project: only then does a Page have a link to share (#322). */
+  onCopyLink?: (pageId: string) => void;
   onPaste: (pageId: string) => void;
   onDuplicate: (pageId: string) => void;
   onMoveToProject: (pageId: string, targetProjectId: string) => void;
@@ -64,6 +69,7 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
   initialMoveOpen = false,
   onRename,
   onCopy,
+  onCopyLink,
   onPaste,
   onDuplicate,
   onMoveToProject,
@@ -113,6 +119,22 @@ export const PageTabContextMenu: React.FC<PageTabContextMenuProps> = ({
         <Copy className="w-3.5 h-3.5 text-slate-400" />
         <span>{m.pages.copy}</span>
       </button>
+
+      {onCopyLink && (
+        <button
+          type="button"
+          role="menuitem"
+          onClick={() => {
+            onCopyLink(pageId);
+            onClose();
+          }}
+          className="w-full px-3 py-1.5 flex items-center gap-2 hover:bg-slate-800 text-left transition cursor-pointer"
+          data-testid="page-context-copy-link"
+        >
+          <Link2 className="w-3.5 h-3.5 text-slate-400" />
+          <span>{m.links.copyPageLink}</span>
+        </button>
+      )}
 
       <button
         type="button"
@@ -236,6 +258,7 @@ export interface PageTabsProps {
 
 export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
   const project = useProjectStore((s) => s.project);
+  const projectLocation = useProjectStore((s) => s.projectLocation);
   const pages = useProjectStore((s) => s.pages);
   const activePageId = useProjectStore((s) => s.activePageId);
   const setActivePage = useProjectStore((s) => s.setActivePage);
@@ -685,6 +708,15 @@ export const PageTabs: React.FC<PageTabsProps> = ({ className = '' }) => {
             onCopy={(pid) => {
               void handleCopyPage(pid);
             }}
+            onCopyLink={
+              projectLocation.kind === 'cloud'
+                ? (pid) => {
+                    void navigator.clipboard
+                      .writeText(shareableLink(new URL(window.location.href), project.id, pid))
+                      .then(() => notify(m.links.linkCopied));
+                  }
+                : undefined
+            }
             onPaste={(pid) => {
               void handlePastePage(pid);
             }}
