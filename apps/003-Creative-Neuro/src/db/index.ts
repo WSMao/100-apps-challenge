@@ -274,6 +274,9 @@ const repositories = new WeakMap<CreativeNeuroDB, ProjectRepository>();
 // The cloud backend (#320), set once at start-up by the app; unit tests set their own.
 let cloudRepository: ProjectRepository | null = null;
 
+/** Ids of projects known to be in the cloud (seen by a cloud load, list or save): where their images live. */
+const cloudProjectIds = new Set<string>();
+
 /** Installs (or with null removes) the cloud backend that `Cloud` projects are saved to. */
 export function registerCloudRepository(repository: ProjectRepository | null): void {
   cloudRepository = repository;
@@ -294,7 +297,9 @@ function createRoutedRepository(database: CreativeNeuroDB, local: ProjectReposit
       const found = await local.load(projectId);
       if (found || !cloud()) return found;
       try {
-        return await cloud()!.load(projectId);
+        const loaded = await cloud()!.load(projectId);
+        if (loaded) cloudProjectIds.add(projectId);
+        return loaded;
       } catch (error) {
         unreachable('opening a project', error);
         return null;
@@ -304,13 +309,16 @@ function createRoutedRepository(database: CreativeNeuroDB, local: ProjectReposit
       if (normalizeProjectLocation(record.location).kind !== 'cloud') return local.save(record);
       if (!cloud()) throw new Error('Cloud projects are not available.');
       await cloud()!.save(record);
+      cloudProjectIds.add(record.id);
       emitProjectChange(database, { kind: 'saved', projectId: record.id });
     },
     async list() {
       const localSummaries = await local.list();
       if (!cloud()) return localSummaries;
       try {
-        return [...localSummaries, ...(await cloud()!.list())];
+        const cloudSummaries = await cloud()!.list();
+        for (const summary of cloudSummaries) cloudProjectIds.add(summary.id);
+        return [...localSummaries, ...cloudSummaries];
       } catch (error) {
         unreachable('listing projects', error);
         return localSummaries;
@@ -319,6 +327,7 @@ function createRoutedRepository(database: CreativeNeuroDB, local: ProjectReposit
     async delete(projectId) {
       if ((await database.projects.get(projectId)) || !cloud()) return local.delete(projectId);
       await cloud()!.delete(projectId);
+      cloudProjectIds.delete(projectId);
       emitProjectChange(database, { kind: 'deleted', projectId });
     },
   };
@@ -760,11 +769,48 @@ export async function assetToDataUrl(asset: AssetRecord): Promise<string> {
   throw new Error(`Asset ${asset.id} has neither blob nor dataUrl`);
 }
 
+let cloudAssets: CloudAssetStoreLike | null = null;
+
+/** The part of the cloud asset store the routing needs (the full one lives in `src/cloud/cloudAssets.ts`). */
+interface CloudAssetStoreLike {
+  put(asset: AssetRecord): Promise<void>;
+  get(projectId: string, assetId: string): Promise<AssetRecord | null>;
+  list(projectId: string): Promise<AssetRecord[]>;
+  remove(projectId: string, assetId: string): Promise<void>;
+  removeProject(projectId: string): Promise<void>;
+}
+
+/** Installs (or with null removes) the cloud file storage that cloud projects' images go to (#321). */
+export function registerCloudAssets(store: CloudAssetStoreLike | null): void {
+  cloudAssets = store;
+}
+
+/**
+ * Where a project's images live (#321, ADR-0010): cloud projects use cloud file storage, everything
+ * else IndexedDB. This is the one place that decides; callers just save, read and delete assets.
+ */
+function isCloudProject(projectId: string): boolean {
+  if (!cloudAssets) return false;
+  if (cloudProjectIds.has(projectId)) return true;
+  const state = useProjectStore.getState();
+  return state.project.id === projectId && state.projectLocation.kind === 'cloud';
+}
+
+/** The open project, when it is a cloud project: reads and deletes by asset id alone refer to it. */
+function openCloudProjectId(): string | null {
+  const state = useProjectStore.getState();
+  return cloudAssets && state.projectLocation.kind === 'cloud' ? state.project.id : null;
+}
+
 export async function saveAsset(
   asset: AssetRecord,
   database: CreativeNeuroDB = db
 ): Promise<string> {
-  await database.assets.put(asset);
+  if (isCloudProject(asset.projectId)) {
+    await cloudAssets!.put(asset);
+  } else {
+    await database.assets.put(asset);
+  }
   return asset.id;
 }
 
@@ -772,6 +818,8 @@ export async function getAsset(
   assetId: string,
   database: CreativeNeuroDB = db
 ): Promise<AssetRecord | undefined> {
+  const cloudProjectId = openCloudProjectId();
+  if (cloudProjectId) return (await cloudAssets!.get(cloudProjectId, assetId)) ?? undefined;
   return database.assets.get(assetId);
 }
 
@@ -779,6 +827,8 @@ export async function deleteAsset(
   assetId: string,
   database: CreativeNeuroDB = db
 ): Promise<void> {
+  const cloudProjectId = openCloudProjectId();
+  if (cloudProjectId) return cloudAssets!.remove(cloudProjectId, assetId);
   await database.assets.delete(assetId);
 }
 
@@ -787,7 +837,12 @@ export async function deleteProjectWithAssets(
   projectId: string,
   database: CreativeNeuroDB = db
 ): Promise<void> {
+  const inCloud = isCloudProject(projectId);
   await repositoryFor(database).delete(projectId);
+  if (inCloud) {
+    await cloudAssets!.removeProject(projectId);
+    return;
+  }
   for (const asset of await getAssetsForProject(projectId, database)) {
     await deleteAsset(asset.id, database);
   }
@@ -797,6 +852,7 @@ export async function getAssetsForProject(
   projectId: string,
   database: CreativeNeuroDB = db
 ): Promise<AssetRecord[]> {
+  if (isCloudProject(projectId)) return cloudAssets!.list(projectId);
   const all = await database.assets.toArray();
   return all.filter((a) => a.projectId === projectId);
 }
