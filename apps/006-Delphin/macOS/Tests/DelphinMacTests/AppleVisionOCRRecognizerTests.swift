@@ -104,4 +104,16 @@ struct AppleVisionOCRRecognizerTests {
         // Quartz X stays -1000, Quartz Y = 1080 - (300 + 100) = 680
         #expect(quartzLeft == CGRect(x: -1000, y: 680, width: 300, height: 100))
     }
+
+    @Test("Extracts only genuine English words from mixed Chinese and English text without splitting CJK into garbage")
+    func extractsOnlyEnglishWordsFromMixedChineseEnglishImage() async throws {
+        let image = try renderSyntheticEnglishImage(text: "設定 Config 檔案")
+        let regionRect = CGRect(x: 100, y: 200, width: 640, height: 160)
+
+        let recognizer = AppleVisionOCRRecognizer()
+        let result = try await recognizer.recognize(image: image, regionRect: regionRect)
+
+        let words = result.allWords.map(\.text)
+        #expect(words == ["Config"])
+    }
 }

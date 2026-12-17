@@ -10,7 +10,7 @@ public struct AppleVisionOCRRecognizer: LocalVisionOCRRecognizing, Sendable {
 
     public init(
         hitTester: OCRWordHitTester = OCRWordHitTester(),
-        recognitionLanguages: [String] = ["en-US"]
+        recognitionLanguages: [String] = ["en-US", "zh-Hant", "zh-Hans"]
     ) {
         self.hitTester = hitTester
         self.recognitionLanguages = recognitionLanguages
@@ -26,7 +26,7 @@ public struct AppleVisionOCRRecognizer: LocalVisionOCRRecognizing, Sendable {
             request.recognitionLevel = .accurate
             request.usesLanguageCorrection = true
             request.recognitionLanguages = languages
-            request.automaticallyDetectsLanguage = false
+            request.automaticallyDetectsLanguage = true
 
             let handler = VNImageRequestHandler(cgImage: image, options: [:])
             try handler.perform([request])
@@ -93,22 +93,17 @@ public struct AppleVisionOCRRecognizer: LocalVisionOCRRecognizing, Sendable {
         hitTester: OCRWordHitTester
     ) -> [RecognizedOCRWord] {
         let string = candidate.string
+        guard let regex = try? NSRegularExpression(pattern: #"[A-Za-z]+(?:['’-][A-Za-z]+)*"#) else {
+            return []
+        }
+
+        let nsRange = NSRange(string.startIndex..<string.endIndex, in: string)
+        let matches = regex.matches(in: string, range: nsRange)
         var words: [RecognizedOCRWord] = []
+        words.reserveCapacity(matches.count)
 
-        var tokenStart = string.startIndex
-        while tokenStart < string.endIndex {
-            // Skip whitespace
-            while tokenStart < string.endIndex && string[tokenStart].isWhitespace {
-                tokenStart = string.index(after: tokenStart)
-            }
-            guard tokenStart < string.endIndex else { break }
-
-            var tokenEnd = tokenStart
-            while tokenEnd < string.endIndex && !string[tokenEnd].isWhitespace {
-                tokenEnd = string.index(after: tokenEnd)
-            }
-
-            let range = tokenStart..<tokenEnd
+        for match in matches {
+            guard let range = Range(match.range, in: string) else { continue }
             let tokenText = String(string[range])
             let normalizedBox: CGRect
             if let rectObservation = try? candidate.boundingBox(for: range) {
@@ -126,8 +121,6 @@ public struct AppleVisionOCRRecognizer: LocalVisionOCRRecognizing, Sendable {
                     blockIndex: blockIndex
                 )
             )
-
-            tokenStart = tokenEnd
         }
 
         return words

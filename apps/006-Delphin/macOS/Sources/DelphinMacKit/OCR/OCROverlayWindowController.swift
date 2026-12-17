@@ -91,8 +91,8 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
         dismissOverlay()
         installEscapeMonitor(onEscape: onDismiss)
 
-        let toolbarSpace = OCRResultOverlayView.toolbarHeight + 6
-        let panelWidth = max(result.regionRect.width, 220)
+        let toolbarSpace = OCRResultOverlayView.toolbarHeight + 8
+        let panelWidth = max(result.regionRect.width, 340)
         let panelHeight = result.regionRect.height + toolbarSpace
 
         // Align the bottom of the panel with `result.regionRect.minY` so the OCR region canvas sits

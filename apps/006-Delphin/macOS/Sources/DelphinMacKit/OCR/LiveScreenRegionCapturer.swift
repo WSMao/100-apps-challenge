@@ -45,7 +45,9 @@ public struct LiveScreenRegionCapturer: ScreenRegionCapturing, Sendable {
         }
 
         let (primaryHeight, scaleFactor) = await MainActor.run { () -> (CGFloat, CGFloat) in
-            let primary = NSScreen.screens.first?.frame.height ?? 1080
+            let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero })?.frame.height
+                ?? NSScreen.screens.first?.frame.height
+                ?? 1080
             let matchingScreen = NSScreen.screens.first(where: { $0.frame.intersects(standardized) })
                 ?? NSScreen.main
             let scale = matchingScreen?.backingScaleFactor ?? 2.0
@@ -89,11 +91,15 @@ public struct LiveScreenRegionCapturer: ScreenRegionCapturing, Sendable {
             height: intersectedQuartz.height
         )
 
-        let filter = SCContentFilter(display: display, excludingWindows: [])
+        // Explicitly exclude Delphin's own overlay/HUD windows so they can never be captured into the OCR image.
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let ownApps = content.applications.filter { $0.processID == ownPID }
+        let filter = SCContentFilter(display: display, excludingApplications: ownApps, exceptingWindows: [])
         let config = SCStreamConfiguration()
         config.sourceRect = displayLocalRect
         config.width = max(1, Int((displayLocalRect.width * scaleFactor).rounded()))
         config.height = max(1, Int((displayLocalRect.height * scaleFactor).rounded()))
+        config.captureResolution = .best
         config.showsCursor = false
 
         do {

@@ -94,10 +94,11 @@ public final class RegionOCRCoordinator {
 
         didCopyFullText = false
         state = .recognizing(region: standardized)
-        overlayPresenter.showRecognizing(in: standardized)
 
         do {
+            // Capture the clean screen region BEFORE showing any recognizing HUD overlay.
             let image = try await screenCapturer.capture(region: standardized)
+            overlayPresenter.showRecognizing(in: standardized)
             let result = try await ocrRecognizer.recognize(image: image, regionRect: standardized)
             state = .showingOverlay(result)
             overlayPresenter.showResultOverlay(
