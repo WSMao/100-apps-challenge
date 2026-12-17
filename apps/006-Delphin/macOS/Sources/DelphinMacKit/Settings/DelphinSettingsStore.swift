@@ -21,6 +21,7 @@ public final class DelphinSettingsStore {
         static let globalLookupShortcut = "delphin.settings.globalLookupShortcut"
         static let ocrShortcut = "delphin.settings.ocrShortcut"
         static let cloudProxyURLString = "delphin.settings.cloudProxyURLString"
+        static let themePreference = "delphin.settings.themePreference"
     }
 
     private let userDefaults: UserDefaults
@@ -48,6 +49,10 @@ public final class DelphinSettingsStore {
 
     public var cloudProxyURLString: String {
         didSet { userDefaults.set(cloudProxyURLString, forKey: Keys.cloudProxyURLString) }
+    }
+
+    public var themePreference: DelphinThemePreference {
+        didSet { userDefaults.set(themePreference.rawValue, forKey: Keys.themePreference) }
     }
 
     public var sortedAppBlacklist: [String] {
@@ -79,6 +84,12 @@ public final class DelphinSettingsStore {
             ?? Self.defaultOCRShortcut
         self.cloudProxyURLString = userDefaults.string(forKey: Keys.cloudProxyURLString)
             ?? resolvedDefaultProxy
+        if let storedTheme = userDefaults.string(forKey: Keys.themePreference),
+           let parsedTheme = DelphinThemePreference(rawValue: storedTheme) {
+            self.themePreference = parsedTheme
+        } else {
+            self.themePreference = .system
+        }
     }
 
     public func isAppBlacklisted(_ bundleIdentifier: String) -> Bool {
@@ -104,6 +115,7 @@ public final class DelphinSettingsStore {
         globalLookupShortcut = Self.defaultGlobalLookupShortcut
         ocrShortcut = Self.defaultOCRShortcut
         cloudProxyURLString = defaultProxyURLString
+        themePreference = .system
     }
 
     private func persistBlacklist() {

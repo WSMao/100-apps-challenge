@@ -2,36 +2,50 @@ import SwiftUI
 import DelphinCore
 
 /// Minimalist floating dictionary card presented near the cursor without stealing focus.
-/// Intentionally hides the bottom AI follow-up input box in Phase 1 (US-1.6).
+/// Structured as a 3-zone vertical layout (Pinned Header / Bounded Scrollable Middle / Pinned Footer)
+/// so the word title, speaker, close `✕` button, and "加入生字卡" CTA are never clipped.
 public struct LookupPopupView: View {
+    @Environment(\.colorScheme) private var systemColorScheme
     @Bindable private var viewModel: LookupPopupViewModel
+    private let settingsStore: DelphinSettingsStore?
     private let onDismiss: () -> Void
     private let onFlashcardSaved: (() -> Void)?
     private let onContentSizeMayHaveChanged: (() -> Void)?
 
     public init(
         viewModel: LookupPopupViewModel,
+        settingsStore: DelphinSettingsStore? = nil,
         onDismiss: @escaping () -> Void,
         onFlashcardSaved: (() -> Void)? = nil,
         onContentSizeMayHaveChanged: (() -> Void)? = nil
     ) {
         self.viewModel = viewModel
+        self.settingsStore = settingsStore
         self.onDismiss = onDismiss
         self.onFlashcardSaved = onFlashcardSaved
         self.onContentSizeMayHaveChanged = onContentSizeMayHaveChanged
     }
 
+    private var themePreference: DelphinThemePreference {
+        settingsStore?.themePreference ?? .system
+    }
+
+    private var palette: DelphinThemePalette {
+        themePreference.resolvedPalette(for: systemColorScheme)
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        let p = palette
+        VStack(alignment: .leading, spacing: 0) {
             switch viewModel.state {
             case .idle:
-                idleView
+                idleView(palette: p)
             case .loading(let query):
-                loadingView(query: query)
+                loadingView(query: query, palette: p)
             case .found(let entry):
-                foundView(entry: entry)
+                foundView(entry: entry, palette: p)
             case .notFound(let query, let message, let suggestions):
-                notFoundView(query: query, message: message, suggestions: suggestions)
+                notFoundView(query: query, message: message, suggestions: suggestions, palette: p)
             }
 
             // Phase 1 explicitly keeps the popup minimal: bottom AI follow-up input is hidden.
@@ -39,109 +53,136 @@ public struct LookupPopupView: View {
                 EmptyView()
             }
         }
-        .padding(14)
-        .frame(width: 360)
+        .frame(width: FloatingLookupPanelController.defaultPanelSize.width)
         .background(
-            Color(nsColor: .windowBackgroundColor),
-            in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            p.cardBackground,
+            in: RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
         )
+        .clipShape(RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(Color(nsColor: .separatorColor), lineWidth: 1)
+            RoundedRectangle(cornerRadius: p.cornerRadius, style: .continuous)
+                .strokeBorder(p.border, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.24), radius: 14, x: 0, y: 8)
+        .shadow(color: p.cardShadowColor, radius: 18, x: 0, y: 10)
+        .preferredColorScheme(themePreference.preferredColorScheme)
         .onChange(of: viewModel.state) { _, _ in
             onContentSizeMayHaveChanged?()
         }
     }
 
-    private var idleView: some View {
-        HStack {
+    private func idleView(palette p: DelphinThemePalette) -> some View {
+        HStack(spacing: 10) {
+            Text("🐬")
+                .font(.title3)
             Text("Delphin 查詞")
                 .font(.headline)
+                .foregroundStyle(p.primaryText)
             Spacer()
-            dismissButton
+            dismissButton(palette: p)
         }
+        .padding(16)
     }
 
-    private func loadingView(query: String) -> some View {
+    private func loadingView(query: String, palette p: DelphinThemePalette) -> some View {
         HStack(spacing: 10) {
             ProgressView()
                 .controlSize(.small)
+                .tint(p.accent)
             Text("查詢「\(query)」中…")
-                .font(.subheadline)
-                .foregroundStyle(Color(nsColor: .labelColor))
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(p.primaryText)
+                .lineLimit(1)
             Spacer()
-            dismissButton
+            dismissButton(palette: p)
         }
-        .padding(.vertical, 8)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 18)
     }
 
-    private func foundView(entry: DictionaryEntry) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Header: Word, Custom badge, KK phonetic, pronunciation & dismiss
-            HStack(alignment: .top, spacing: 8) {
+    private func foundView(entry: DictionaryEntry, palette p: DelphinThemePalette) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            // 1. Pinned Header (Never Clipped)
+            HStack(alignment: .top, spacing: 10) {
                 VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
+                    HStack(alignment: .center, spacing: 8) {
                         Text(entry.word)
-                            .font(.title3.bold())
+                            .font(.title2.bold())
+                            .foregroundStyle(p.primaryText)
                             .textSelection(.enabled)
+                            .lineLimit(2)
 
                         if viewModel.isCustomEntry {
-                            Text("自建詞庫")
+                            Text("★ 自建詞庫")
                                 .font(.caption2.weight(.semibold))
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 2)
-                                .background(Color.accentColor.opacity(0.16), in: Capsule())
-                                .foregroundStyle(Color.accentColor)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(p.badgeBackground, in: Capsule())
+                                .foregroundStyle(p.badgeForeground)
                         }
                     }
 
                     if let phonetic = entry.kkPhonetic, !phonetic.isEmpty {
                         Text("KK \(phonetic)")
-                            .font(.callout.monospaced())
-                            .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                            .font(.caption.monospaced())
+                            .foregroundStyle(p.subtleText)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                Spacer()
+                HStack(spacing: 6) {
+                    Button {
+                        Task { await viewModel.playWord() }
+                    } label: {
+                        Image(systemName: isPlayingWord(entry.word) ? "speaker.wave.3.fill" : "speaker.wave.2.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(p.accent)
+                            .frame(width: 30, height: 30)
+                            .background(p.accentSoft, in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("播放單字發音")
 
-                Button {
-                    Task { await viewModel.playWord() }
-                } label: {
-                    Image(systemName: isPlayingWord(entry.word) ? "speaker.wave.3.fill" : "speaker.wave.2")
-                        .font(.body)
-                        .foregroundStyle(Color(nsColor: .labelColor))
+                    dismissButton(palette: p)
                 }
-                .buttonStyle(.borderless)
-                .help("播放單字發音")
-
-                dismissButton
             }
+            .padding(.horizontal, 16)
+            .padding(.top, 16)
+            .padding(.bottom, 12)
+            .fixedSize(horizontal: false, vertical: true)
 
-            Divider()
+            Rectangle()
+                .fill(p.border)
+                .frame(height: 1)
 
+            // 2. Bounded Scrollable Middle Definitions & Bilingual Example Cards
             ViewThatFits(in: .vertical) {
-                definitionsAndExamplesContent(entry: entry)
-                ScrollView {
-                    definitionsAndExamplesContent(entry: entry)
+                definitionsAndExamplesContent(entry: entry, palette: p)
+                ScrollView(.vertical, showsIndicators: true) {
+                    definitionsAndExamplesContent(entry: entry, palette: p)
                 }
                 .frame(height: 240)
             }
+            .frame(minHeight: 44, maxHeight: 240)
 
-            Divider()
+            Rectangle()
+                .fill(p.border)
+                .frame(height: 1)
 
-            // Footer: One-click Add to Flashcards
-            HStack {
+            // 3. Pinned Footer (Never Clipped)
+            HStack(spacing: 12) {
                 if let errorMessage = viewModel.saveErrorMessage {
                     Text(errorMessage)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(p.ratingAgainForeground)
                         .lineLimit(1)
                 } else if viewModel.savedEncounterCount > 0 {
-                    Text("已收錄 \(viewModel.savedEncounterCount) 次")
+                    Text("已累積收錄 \(viewModel.savedEncounterCount) 次語境")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(p.subtleText)
+                } else {
+                    Text("Phase 1 極簡卡片")
+                        .font(.caption)
+                        .foregroundStyle(p.subtleText)
                 }
 
                 Spacer()
@@ -151,126 +192,164 @@ public struct LookupPopupView: View {
                         onFlashcardSaved?()
                     }
                 } label: {
-                    Label(
-                        viewModel.isSavedToFlashcards ? "已加入生字卡" : "加入生字卡",
-                        systemImage: viewModel.isSavedToFlashcards ? "checkmark.circle.fill" : "plus.circle.fill"
-                    )
+                    Text(viewModel.isSavedToFlashcards ? "✓ 再次收錄語境" : "＋ 加入生字卡")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(p.accentForeground)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(p.accent, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
+                .buttonStyle(.plain)
             }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 12)
+            .background(p.elevatedBackground)
+            .fixedSize(horizontal: false, vertical: true)
         }
     }
 
-    private func definitionsAndExamplesContent(entry: DictionaryEntry) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // Definitions (POS + Traditional Chinese / English)
-            VStack(alignment: .leading, spacing: 6) {
+    private func definitionsAndExamplesContent(entry: DictionaryEntry, palette p: DelphinThemePalette) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            // Definitions (POS pill + meaning)
+            VStack(alignment: .leading, spacing: 8) {
                 ForEach(Array(entry.definitions.enumerated()), id: \.offset) { _, def in
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
                         if !def.partOfSpeech.isEmpty {
                             Text(def.partOfSpeech)
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(Color(nsColor: .labelColor))
-                                .padding(.horizontal, 5)
-                                .padding(.vertical, 1)
-                                .background(
-                                    Color(nsColor: .quaternaryLabelColor).opacity(0.45),
-                                    in: RoundedRectangle(cornerRadius: 4)
-                                )
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(p.accent)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(p.accentSoft, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                         }
                         Text(def.meaning)
-                            .font(.body)
-                            .foregroundStyle(Color(nsColor: .labelColor))
+                            .font(.subheadline.weight(.medium))
+                            .foregroundStyle(p.primaryText)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
 
-            // Bilingual Example Sentences (>= 3 when available)
+            // Bilingual Example Cards
             if !entry.examples.isEmpty {
-                Divider()
+                Rectangle()
+                    .fill(p.border)
+                    .frame(height: 1)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("例句")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                    Text("精選雙語例句")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(p.subtleText)
 
                     ForEach(Array(entry.examples.enumerated()), id: \.offset) { index, example in
-                        HStack(alignment: .top, spacing: 6) {
-                            VStack(alignment: .leading, spacing: 2) {
+                        HStack(alignment: .top, spacing: 10) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(example.english)
-                                    .font(.callout)
-                                    .foregroundStyle(Color(nsColor: .labelColor))
+                                    .font(.caption)
+                                    .foregroundStyle(p.primaryText)
                                     .fixedSize(horizontal: false, vertical: true)
                                 if !example.traditionalChinese.isEmpty {
                                     Text(example.traditionalChinese)
                                         .font(.caption)
-                                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+                                        .foregroundStyle(p.subtleText)
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                             }
-                            Spacer(minLength: 4)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+
                             Button {
                                 Task { await viewModel.playExample(at: index) }
                             } label: {
-                                Image(systemName: isPlayingSentence(lemma: entry.lemma, index: index) ? "speaker.wave.2.fill" : "speaker.wave.1")
-                                    .font(.caption)
-                                    .foregroundStyle(Color(nsColor: .labelColor))
+                                Image(systemName: isPlayingSentence(lemma: entry.lemma, index: index) ? "speaker.wave.2.fill" : "speaker.wave.1.fill")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(p.accent)
+                                    .frame(width: 24, height: 24)
+                                    .background(p.accentSoft, in: Circle())
                             }
-                            .buttonStyle(.borderless)
+                            .buttonStyle(.plain)
                             .help("播放例句發音")
                         }
+                        .padding(10)
+                        .background(p.elevatedBackground, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(p.border, lineWidth: 1)
+                        )
                     }
                 }
             }
         }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func notFoundView(query: String, message: String, suggestions: [String]) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label(message, systemImage: "questionmark.circle")
-                    .font(.headline)
-                    .foregroundStyle(Color(nsColor: .labelColor))
+    private func notFoundView(
+        query: String,
+        message: String,
+        suggestions: [String],
+        palette p: DelphinThemePalette
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Text("?")
+                    .font(.subheadline.bold())
+                    .foregroundStyle(p.accent)
+                    .frame(width: 28, height: 28)
+                    .background(p.accentSoft, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+                Text(message)
+                    .font(.headline.bold())
+                    .foregroundStyle(p.primaryText)
+
                 Spacer()
-                dismissButton
+
+                dismissButton(palette: p)
             }
 
             if !query.isEmpty {
-                Text("找不到「\(query)」的字典釋義。")
-                    .font(.callout)
-                    .foregroundStyle(Color(nsColor: .labelColor).opacity(0.85))
+                Text("找不到「\(query)」的字典釋義，你是不是要找：")
+                    .font(.caption)
+                    .foregroundStyle(p.secondaryText)
             }
 
             if !suggestions.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Did you mean...")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(Color(nsColor: .secondaryLabelColor))
-
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 90), spacing: 6)], alignment: .leading, spacing: 6) {
-                        ForEach(suggestions, id: \.self) { suggestion in
-                            Button(suggestion) {
-                                Task { await viewModel.retryWithSuggestion(suggestion) }
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 90), spacing: 8)],
+                    alignment: .leading,
+                    spacing: 8
+                ) {
+                    ForEach(suggestions, id: \.self) { suggestion in
+                        Button {
+                            Task { await viewModel.retryWithSuggestion(suggestion) }
+                        } label: {
+                            Text(suggestion)
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(p.accent)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(p.accentSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
         }
+        .padding(16)
     }
 
-    private var dismissButton: some View {
+    private func dismissButton(palette p: DelphinThemePalette) -> some View {
         Button(action: onDismiss) {
-            Image(systemName: "xmark.circle.fill")
-                .foregroundStyle(Color(nsColor: .secondaryLabelColor))
+            Image(systemName: "xmark")
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(p.secondaryText)
+                .frame(width: 30, height: 30)
+                .background(p.elevatedBackground, in: Circle())
+                .overlay(Circle().strokeBorder(p.border, lineWidth: 1))
         }
-        .buttonStyle(.borderless)
-        .help("關閉彈卡")
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("popup-close-button")
+        .help("關閉彈卡 (Esc)")
     }
 
     private func isPlayingWord(_ word: String) -> Bool {

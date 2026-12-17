@@ -54,6 +54,7 @@ public final class DelphinAppContainer {
         let flashcardVM = self.flashcardReviewViewModel
         self.panelController = FloatingLookupPanelController(
             viewModel: lookupViewModel,
+            settingsStore: settingsStore,
             onFlashcardSaved: {
                 flashcardVM.refresh()
             }
