@@ -39,7 +39,7 @@ describe('#268 how a response ended, in words', () => {
 
   it('every error kind has a distinct message, never the developer hint', () => {
     const errors = [
-      ...(['invalid-key', 'quota-exceeded', 'bad-request', 'upstream-error', 'upstream-unreachable', 'no-key', 'proxy-unreachable'] as const).map(
+      ...(['invalid-key', 'quota-exceeded', 'bad-request', 'upstream-error', 'upstream-unreachable', 'no-key', 'proxy-unreachable', 'unauthorized'] as const).map(
         proxyError,
       ),
       failed(new ChatModelResponseError('Gemini blocked the request (SAFETY).')),
@@ -69,6 +69,14 @@ describe('#268 how a response ended, in words', () => {
     expect(notice?.text).toMatch(/AI proxy/);
     expect(notice?.text).not.toBe(aiChatEndNotice(proxyError('no-key'), en)?.text);
     expect(notice?.setup?.steps.join('\n')).toContain('.env.local');
+  });
+
+  it('401 unauthorized: asks the user to sign in again, not a generic error', () => {
+    const notice = aiChatEndNotice(proxyError('unauthorized'), en);
+
+    expect(notice?.text).toMatch(/sign in again/i);
+    expect(notice?.setup).toBeUndefined();
+    expect(aiChatEndNotice(proxyError('unauthorized'), zhTW)?.text).toContain('重新登入');
   });
 
   it('speaks Traditional Chinese too', () => {

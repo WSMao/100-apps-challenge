@@ -106,6 +106,7 @@ import { runStep101AiImageFormats } from './steps/aiImageFormatsSteps.mjs';
 import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.mjs';
 import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
 import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
+import { runStep105AiProxyAuth } from './steps/aiProxyAuthSteps.mjs'; // #318
 import { runStep104SignIn } from './steps/signInSteps.mjs'; // #317
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
@@ -2596,6 +2597,7 @@ async function runE2EScenario() {
     await runStep101AiImageFormats(pageSend);
     await runStep103AiChatConvertImage(pageSend, screenshotsDir);
     await runStep102EditablePreview(pageSend, screenshotsDir);
+    await runStep105AiProxyAuth(pageSend); // #318
     await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.

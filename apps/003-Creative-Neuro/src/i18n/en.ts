@@ -816,6 +816,7 @@ export const en = {
       upstreamError: 'Gemini had a problem answering. Please try again in a moment.',
       upstreamUnreachable: 'The AI proxy could not reach Gemini. Check your internet connection and try again.',
       badResponse: 'The AI gave no usable answer (it may have been blocked or cut off). Try rewording your message.',
+      unauthorized: 'Your sign-in has expired or is missing. Please sign in again to use the AI.',
       noKey: 'The AI proxy has no Gemini API Key, so the AI cannot answer yet.',
       proxyUnreachable: 'Could not reach the AI proxy (/api/ai). It runs only with the dev server.',
       setupTitle: 'To set up the AI:',
