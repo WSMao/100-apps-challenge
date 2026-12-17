@@ -10,6 +10,7 @@ import { getProjectTabs } from '../../workspace/projectTabs.ts';
 import { duplicateProject } from '../../workspace/duplicateProject.ts';
 import { notify } from '../../workspace/notify.ts';
 import { shareableLink } from '../../workspace/cloudLinks.ts';
+import { exportCloudProject } from '../../workspace/cloudExport.ts';
 import type { WorkspaceRow } from '../../workspace/workspaceRows.ts';
 import type { RowMenuItem } from './RowMenu.tsx';
 import type { ProjectDetails } from '../../types/projectRecord.ts';
@@ -64,6 +65,17 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       }),
     },
     {
+      label: m.workspace.menuDownload,
+      testId: `${testId}-menu-download`,
+      onSelect: withProject(async (projectId) => {
+        try {
+          if (!(await exportCloudProject(projectId))) notify(messages().workspace.cannotRead(row.name));
+        } catch {
+          notify(messages().workspace.exportFailed);
+        }
+      }),
+    },
+    {
       label: m.workspace.menuSaveAs,
       testId: `${testId}-menu-save-as`,
       onSelect: withProject(async (projectId) => {
@@ -82,7 +94,7 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
   ].filter(
     // Save as of a cloud project stays hidden: it would turn the project into a file project while its images stay in the cloud. Only a cloud project has a link to share (#322); a local one opens in this browser only.
     (item) =>
-      item.testId.endsWith('-menu-copy-link')
+      item.testId.endsWith('-menu-copy-link') || item.testId.endsWith('-menu-download')
         ? row.location === 'cloud'
         : row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as')
   );

@@ -21,18 +21,26 @@ export interface SupabaseVerifierConfig {
   fetch: typeof fetch;
 }
 
-export function createSupabaseTokenVerifier(config: SupabaseVerifierConfig): AccessTokenVerifier {
+/** Resolves the user id a token belongs to, null for an invalid or expired one; rejects when it cannot tell. */
+export type UserResolver = (token: string) => Promise<string | null>;
+
+export function createSupabaseUserResolver(config: SupabaseVerifierConfig): UserResolver {
   const endpoint = `${config.url.replace(/\/+$/, '')}/auth/v1/user`;
   return async (token) => {
     const response = await config.fetch(endpoint, {
       method: 'GET',
       headers: { apikey: config.publishableKey, authorization: `Bearer ${token}` },
     });
-    if (response.status === 401 || response.status === 403) return false;
+    if (response.status === 401 || response.status === 403) return null;
     if (!response.ok) throw new Error(`Supabase could not verify the token (HTTP ${response.status}).`);
     const user = (await response.json().catch(() => null)) as { id?: unknown } | null;
-    return typeof user?.id === 'string' && user.id.length > 0;
+    return typeof user?.id === 'string' && user.id.length > 0 ? user.id : null;
   };
+}
+
+export function createSupabaseTokenVerifier(config: SupabaseVerifierConfig): AccessTokenVerifier {
+  const resolve = createSupabaseUserResolver(config);
+  return async (token) => (await resolve(token)) !== null;
 }
 
 export interface DevVerifierEnv {

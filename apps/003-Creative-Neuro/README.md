@@ -119,7 +119,13 @@ pnpm -C apps/003-Creative-Neuro build
 4. **跨帳號測試**（`tests/cloudCrossAccount.test.ts`）要在**測試用** Supabase 專案執行，需要兩個 Email＋密碼的測試帳號（Google 登入無法自動化），並設定 `SUPABASE_TEST_URL`、`SUPABASE_TEST_PUBLISHABLE_KEY`、`SUPABASE_TEST_USER_A_EMAIL`、`SUPABASE_TEST_USER_A_PASSWORD`、`SUPABASE_TEST_USER_B_EMAIL`、`SUPABASE_TEST_USER_B_PASSWORD`（放在 git 忽略的 `.env.local` 或 shell）。沒設定時整個檔案會略過並印出缺少哪些變數。**絕不可指向正式環境。**
 5. **雲端專案的圖片**（#321）存在 Supabase Storage 的私有 bucket `project-assets`（建立與存取規則在 `supabase/migrations/20261217010000_cloud_project_assets.sql`，同樣貼進 SQL Editor 執行）。檔案路徑是 `<擁有者 id>/<專案 id>/<圖片 id>`（旁邊多一個 `.meta.json` 記錄尺寸與檔名），規則只允許路徑第一層等於自己 `auth.uid()` 的檔案被讀、寫、刪。圖片的存取在 `src/db/index.ts` 的 `saveAsset` / `getAsset` / `deleteAsset` / `getAssetsForProject` 依專案位置分流（雲端專案走 `src/cloud/cloudAssets.ts`，本機專案維持 IndexedDB）；畫布與 AI 圖片功能不需知道圖片在哪。刪除雲端專案時一併刪掉它的圖片。沒設定 Supabase 時改用**假檔案儲存**（`localStorage` 的 `creative-neuro:fake-cloud-files`，容量有限，只適合開發與 E2E）。跨帳號圖片測試是 `tests/cloudStorageCrossAccount.test.ts`，使用與第 4 點相同的環境變數，沒設定時略過。雲端專案暫時沒有「另存新檔」與「複製」（圖片需依專案複製，尚未支援）。
 
-**Supabase secret 金鑰（`sb_secret_...`）的使用處：目前沒有，零處。** 所有雲端專案的讀寫都以登入使用者的身分、受 RLS 限制；程式碼中沒有任何地方讀取 secret 金鑰。日後若有伺服器端工作必須跨使用者（例如全站用量統計），要先在這裡登記使用處與理由。
+**Supabase secret 金鑰（`sb_secret_...`）的使用處：只有一處。**
+
+1. `server/supabaseAccountBackend.ts`（#326 刪除帳號）：環境變數 `SUPABASE_SECRET_KEY`（只放伺服器環境，不加 `VITE_`；本機放 git 忽略的 `.env.local`，Vercel 放 Preview／Production 各自的環境變數）。理由：刪除登入帳號（`auth.admin.deleteUser`）必須跨越使用者權限。函式 `POST /api/account/delete`（本機是 Vite 外掛 `server/viteDeleteAccountPlugin.ts`，線上是 `api/account/delete.ts`，同一份核心 `server/deleteAccount.ts`）先用 publishable 金鑰向 Supabase 驗證 Bearer 憑證、得到使用者本人 id，**只刪該 id** 的專案列與 Storage 檔案，最後才刪登入帳號；請求內容裡的任何 id 一律忽略。沒設金鑰回 503；沒有 Supabase 變數一律 401。`tests/cloudSupabaseRows.test.ts` 的守門測試確保 `src/` 沒有任何 secret 金鑰，`server/` 也只有這一個檔案能出現它。
+
+其餘所有雲端專案的讀寫都以登入使用者的身分、受 RLS 限制。日後若有伺服器端工作必須跨使用者，要先在這裡登記使用處與理由。
+
+**匯出與刪除帳號（#326）**：雲端專案列的選單有「下載」（含圖片的 `.neuro.json`，可直接匯入成本機專案）；工作區「雲端」區的「匯出全部資料」會為每個雲端專案各下載一個 `.neuro.json`（不需要壓縮套件、每個檔案本身就能匯入；瀏覽器可能詢問是否允許多個下載）。刪除帳號在「設定」視窗：要輸入確認文字，會刪除雲端專案、雲端圖片與登入帳號，無法復原；這台裝置上的本機資料不受影響。沒設定 Supabase 時（`pnpm dev`、E2E）用假帳號：由瀏覽器清掉假雲端的列、檔案與該帳號的雲端快取後登出。
 
 ### AI 設定 (Gemini API Key)
 
@@ -146,6 +152,7 @@ pnpm -C apps/003-Creative-Neuro build
 | 變數 | Preview | Production | 說明 |
 | --- | --- | --- | --- |
 | `GEMINI_API_KEY` | 測試用 Key | 正式 Key | 只有伺服器函式讀取，不加 `VITE_` 前綴 |
+| `SUPABASE_SECRET_KEY` | 測試專案的 `sb_secret_...` | 正式專案的 `sb_secret_...` | 只給刪除帳號函式；伺服器端專用，絕不加 `VITE_`，勿勾選暴露給前端 |
 | `VITE_SUPABASE_URL` | 測試用 Supabase 專案 | 正式 Supabase 專案 | 建置時打包進前端，**同時**給伺服器函式驗證登入用，兩邊一定連到同一個專案 |
 | `VITE_SUPABASE_PUBLISHABLE_KEY` | 測試用專案的 `sb_publishable_...` | 正式專案的 `sb_publishable_...` | 公開金鑰；絕不放 `sb_secret_...` |
 

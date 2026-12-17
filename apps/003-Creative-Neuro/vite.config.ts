@@ -4,6 +4,7 @@ import tailwindcss from '@tailwindcss/vite';
 import path from 'path';
 import { aiProxyPlugin } from './server/viteAiProxyPlugin';
 import { securityHeadersPlugin } from './server/viteSecurityHeadersPlugin';
+import { deleteAccountPlugin } from './server/viteDeleteAccountPlugin';
 
 export default defineConfig({
   base: './',
@@ -12,6 +13,8 @@ export default defineConfig({
     tailwindcss(),
     // `/api/ai`: adds GEMINI_API_KEY (server-side only, from .env.local) and forwards to Gemini.
     aiProxyPlugin(),
+    // `/api/account/delete`: deletes the signed-in user's account (secret key from .env.local, server-side only).
+    deleteAccountPlugin(),
     // `vite preview` sends the same security headers as production (see server/securityHeaders.ts).
     securityHeadersPlugin(),
     {
@@ -149,6 +152,11 @@ export default defineConfig({
       'tests/canvasToolsDiagramFrame.test.ts',
       'tests/aiProxy.test.ts',
       'tests/aiProxyAuth.test.ts',
+      'tests/deleteAccountServer.test.ts',
+      'tests/deleteAccountSupabase.test.ts',
+      'tests/deleteAccountClient.test.ts',
+      'tests/cloudExport.test.ts',
+      'tests/deleteAccountDevServer.test.ts',
       'tests/aiProxyDevServer.test.ts',
       'tests/aiProxyClient.test.ts',
       'tests/aiKeyBuildSafety.test.ts',

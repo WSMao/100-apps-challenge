@@ -7,6 +7,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { DeleteAccountDialog } from './DeleteAccountDialog.tsx';
 import { HomeFolderSetting } from './HomeFolderControls.tsx';
 import { languagePreference, setLanguagePreference, useMessages, type LanguagePreference } from '../../i18n/index.ts';
 import { getAuth, useAuth } from '../../auth/index.ts';
@@ -26,6 +27,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   const m = useMessages();
   const language = useObservable(languagePreference);
   const auth = useAuth();
+  const [deletingAccount, setDeletingAccount] = React.useState(false);
 
   if (!isOpen) return null;
 
@@ -190,6 +192,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       {m.auth.signOut}
                     </button>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => setDeletingAccount(true)}
+                    className="mt-3 text-xs text-red-500 hover:underline cursor-pointer"
+                    data-testid="settings-delete-account"
+                  >
+                    {m.auth.deleteAccount}
+                  </button>
                 </div>
               )}
             </div>
@@ -209,6 +219,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           )}
         </div>
       </div>
+      {deletingAccount && <DeleteAccountDialog isDark={isDark} onClose={() => setDeletingAccount(false)} />}
     </div>
   );
 };
