@@ -37,7 +37,7 @@ export interface UploadDeps {
 
 const newId = (prefix: string) => `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
-export async function uploadToCloud({ database, projectId, store, isOnline = () => navigator.onLine }: UploadDeps): Promise<UploadResult> {
+export async function uploadToCloud({ database, projectId, store, isOnline = () => navigator.onLine !== false }: UploadDeps): Promise<UploadResult> {
   const sync = getCloudSync();
   if (!sync) return { status: 'failed', reason: 'unavailable' };
   if (!isOnline()) return { status: 'failed', reason: 'offline' };
