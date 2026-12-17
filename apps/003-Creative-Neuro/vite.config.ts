@@ -39,6 +39,7 @@ export default defineConfig({
     include: [
       'tests/store.test.ts',
       'tests/cloudProjects.test.ts',
+      'tests/projectRouting.test.ts',
       'tests/engineDefaultLabels.test.ts',
       'tests/projectFiles.test.ts',
       'tests/adversarial_store.test.ts',

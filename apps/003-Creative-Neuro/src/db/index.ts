@@ -271,11 +271,64 @@ export function createIndexedDbProjectRepository(
 
 const repositories = new WeakMap<CreativeNeuroDB, ProjectRepository>();
 
+// The cloud backend (#320), set once at start-up by the app; unit tests set their own.
+let cloudRepository: ProjectRepository | null = null;
+
+/** Installs (or with null removes) the cloud backend that `Cloud` projects are saved to. */
+export function registerCloudRepository(repository: ProjectRepository | null): void {
+  cloudRepository = repository;
+}
+
+/**
+ * The one place that chooses a backend (#320, ADR-0010): a project goes to the cloud when its
+ * Project Location is `cloud`, otherwise to IndexedDB (drafts, and file projects' browser cache).
+ * Callers just use a `ProjectRepository`. A cloud failure never hides local projects: listing and
+ * opening fall back to what is local; saving and deleting report the failure to the caller.
+ */
+function createRoutedRepository(database: CreativeNeuroDB, local: ProjectRepository): ProjectRepository {
+  const cloud = () => cloudRepository;
+  const unreachable = (action: string, error: unknown) =>
+    console.warn(`[CreativeNeuroDB] Cloud projects unavailable while ${action}:`, error);
+  return {
+    async load(projectId) {
+      const found = await local.load(projectId);
+      if (found || !cloud()) return found;
+      try {
+        return await cloud()!.load(projectId);
+      } catch (error) {
+        unreachable('opening a project', error);
+        return null;
+      }
+    },
+    async save(record) {
+      if (normalizeProjectLocation(record.location).kind !== 'cloud') return local.save(record);
+      if (!cloud()) throw new Error('Cloud projects are not available.');
+      await cloud()!.save(record);
+      emitProjectChange(database, { kind: 'saved', projectId: record.id });
+    },
+    async list() {
+      const localSummaries = await local.list();
+      if (!cloud()) return localSummaries;
+      try {
+        return [...localSummaries, ...(await cloud()!.list())];
+      } catch (error) {
+        unreachable('listing projects', error);
+        return localSummaries;
+      }
+    },
+    async delete(projectId) {
+      if ((await database.projects.get(projectId)) || !cloud()) return local.delete(projectId);
+      await cloud()!.delete(projectId);
+      emitProjectChange(database, { kind: 'deleted', projectId });
+    },
+  };
+}
+
 /** The repository for a database, created once and reused. */
 export function repositoryFor(database: CreativeNeuroDB = db): ProjectRepository {
   let repo = repositories.get(database);
   if (!repo) {
-    repo = createIndexedDbProjectRepository(database);
+    repo = createRoutedRepository(database, createIndexedDbProjectRepository(database));
     repositories.set(database, repo);
   }
   return repo;
@@ -592,7 +645,8 @@ export async function seedDatabase(
 
 /** Seeds the demo project on first launch (empty database). */
 export async function ensureSeeded(database: CreativeNeuroDB = db): Promise<void> {
-  if ((await repositoryFor(database).list()).length === 0) {
+  // Local projects only: a cloud project does not replace the demo draft (#320).
+  if ((await database.projects.count()) === 0) {
     console.log('[CreativeNeuroDB] First launch detected. Seeding interactive demo project...');
     await seedDatabase(database);
   }
