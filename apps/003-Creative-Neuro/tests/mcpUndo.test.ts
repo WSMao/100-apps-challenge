@@ -143,6 +143,42 @@ describe('undoing MCP batches', () => {
   });
 });
 
+describe('a snapshot that cannot be trusted', () => {
+  // The snapshot store can be written by the user's own token, so what comes back is checked before it is saved.
+  async function forge(record: unknown) {
+    const { call, cloud, store } = await setup();
+    const repo = cloud.repositoryFor('user-1');
+    await repo.save(blank('other-project', ['Other']));
+    await call('create_shape', { projectId: PROJECT, text: 'One' });
+    const versioned = createRowsRepository(cloud);
+    const current = (await versioned.loadVersioned(PROJECT))!;
+    const mine = store.forUser('user-1');
+    await mine.clear(PROJECT);
+    await mine.add(PROJECT, record as ProjectRecord, current.version);
+    return { call, repo };
+  }
+  const createRowsRepository = (cloud: ReturnType<typeof fakeCloud>) => cloud.repositoryFor('user-1') as unknown as import('../server/rowsProjectRepository').VersionedProjectRepository;
+
+  it('restores into the project asked for, even when the kept record names another project', async () => {
+    const { call, repo } = await forge({ ...blank('other-project', ['Forged']), name: 'Forged' });
+    const otherBefore = (await repo.load('other-project'))!;
+    const result = await call('undo_last_change', { projectId: PROJECT });
+    expect(result.isError, textOf(result)).toBeFalsy();
+    expect((await repo.load('other-project'))!.name).toBe(otherBefore.name);
+    const restored = (await repo.load(PROJECT))!;
+    expect([restored.id, restored.name]).toEqual([PROJECT, 'Forged']);
+  });
+
+  it('refuses a kept record that is not a project, saving nothing', async () => {
+    const { call, repo } = await forge({ id: PROJECT, junk: true });
+    const before = (await repo.load(PROJECT))!;
+    const result = await call('undo_last_change', { projectId: PROJECT });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/not valid|invalid/i);
+    expect(await repo.load(PROJECT)).toEqual(before);
+  });
+});
+
 describe('over HTTP with authorization', () => {
   it('keeps the version per request for the verified user and undoes it in a later request', async () => {
     const cloud = fakeCloud();
