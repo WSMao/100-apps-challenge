@@ -17,6 +17,7 @@ import { trackRecentProjects } from './workspace/recentProjects.ts';
 import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
 import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
 import { getProjectFiles } from './workspace/projectFiles.ts';
+import { getCloudSync } from './cloud/cloudSync.ts';
 import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
 import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
 import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
@@ -144,6 +145,7 @@ export default function App() {
     void (async () => {
       try {
         await ensureSeeded();
+        void getCloudSync()?.resume(); // upload what an earlier visit left unsynced (#323)
         const tabs = await getProjectTabs();
         trackRecentProjects(tabs, db); // #138
         // Start writing file projects back before the first edit can happen (#136).

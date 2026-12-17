@@ -4,8 +4,10 @@
  * only shows the signed-in account its own projects. `main.tsx` registers it with the db module.
  */
 import { getAuth, getSupabaseClient } from '../auth/index.ts';
-import type { ProjectRepository } from '../db/index.ts';
-import { createCloudProjectRepository } from './cloudProjectRepository.ts';
+import { db, type ProjectRepository } from '../db/index.ts';
+import { registerCloudSync } from './cloudSync.ts';
+import { createBrowserNetworkMonitor } from './networkMonitor.ts';
+import { createSyncedCloudRepository } from './syncedCloudRepository.ts';
 import { createBrowserCloudStorage, createFakeCloudRows } from './fakeCloudRows.ts';
 import { createSupabaseCloudRows } from './supabaseCloudRows.ts';
 import type { CloudProjectRows } from './cloudRows.ts';
@@ -23,5 +25,16 @@ export function createAppCloudRepository(): ProjectRepository | null {
           return state.status === 'signedIn' ? state.user.id : null;
         },
       });
-  return createCloudProjectRepository(rows);
+  // Edits go to the browser first and upload when online (#323); the sync status is shared with the UI.
+  const repository = createSyncedCloudRepository({
+    rows,
+    database: db,
+    network: createBrowserNetworkMonitor(),
+    currentUserId: () => {
+      const state = getAuth().getState();
+      return state.status === 'signedIn' ? state.user.id : null;
+    },
+  });
+  registerCloudSync(repository.sync);
+  return repository;
 }

@@ -123,6 +123,19 @@ export const zhTW: Messages = {
     confirmDeleteElsewhere: (name: string) => `「${name}」正在其他分頁開啟。確定要刪除這個草稿嗎？刪除後無法復原。`,
     confirmDelete: (name: string) => `確定要刪除草稿「${name}」嗎？刪除後無法復原。`,
   },
+  cloudSync: {
+    synced: '已同步',
+    syncing: '同步中…',
+    offline: '離線',
+    unsynced: '尚未同步的修改',
+    title: {
+      synced: '所有內容都已儲存到雲端',
+      syncing: '正在把最新的編輯上傳到雲端',
+      offline: '目前離線。編輯會保留在這台裝置，恢復連線後自動上傳。',
+      unsynced: '編輯保留在這台裝置，尚未上傳到雲端，會在可行時自動上傳。',
+      newerCloud: '雲端的版本已在其他地方被修改，因此你的編輯沒有上傳，仍保留在這台裝置。',
+    },
+  },
   files: {
     pickerDescription: 'Creative-Neuro 專案',
     cannotWrite: (name: string, message: string) => `無法寫入「${name}」：${message}`,
