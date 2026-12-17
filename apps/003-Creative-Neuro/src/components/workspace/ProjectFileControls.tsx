@@ -44,8 +44,8 @@ export const ProjectFileShortcuts: React.FC = () => {
 interface Notice {
   id: string;
   text: string;
-  actionLabel: string;
-  onAction: () => void;
+  actionLabel?: string;
+  onAction?: () => void;
   onDismiss?: () => void;
 }
 
@@ -79,8 +79,8 @@ export const SaveNotices: React.FC = () => {
     notices.push({
       id: notice.id,
       text: notice.text,
-      actionLabel: m.files.saveAsFile,
-      onAction: saveAsFile,
+      actionLabel: notice.action ? m.files.saveAsFile : undefined,
+      onAction: notice.action ? saveAsFile : undefined,
       onDismiss: notice.dismissible ? () => setUnavailableDismissed(true) : undefined,
     });
   }
@@ -98,14 +98,16 @@ export const SaveNotices: React.FC = () => {
           }`}
         >
           <span>{notice.text}</span>
-          <button
-            type="button"
-            onClick={notice.onAction}
-            className="shrink-0 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
-            data-testid={notice.id === 'project-file-status' ? 'project-file-reconnect' : `save-notice-action-${notice.id}`}
-          >
-            {notice.actionLabel}
-          </button>
+          {notice.onAction && (
+            <button
+              type="button"
+              onClick={notice.onAction}
+              className="shrink-0 px-3 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-semibold cursor-pointer"
+              data-testid={notice.id === 'project-file-status' ? 'project-file-reconnect' : `save-notice-action-${notice.id}`}
+            >
+              {notice.actionLabel}
+            </button>
+          )}
           {notice.onDismiss && (
             <button
               type="button"

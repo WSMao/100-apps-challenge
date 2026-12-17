@@ -29,10 +29,17 @@ export interface RowActionContext {
 }
 
 /** Deleting a draft (#139, #172, #175): always confirmed; the draft open here can be deleted too. */
-export async function confirmAndDeleteDraft(projectId: string, name: string, openHereId: string): Promise<void> {
+export async function confirmAndDeleteDraft(
+  projectId: string,
+  name: string,
+  openHereId: string,
+  location: WorkspaceRow['location'] = 'draft'
+): Promise<void> {
   const tabs = await getProjectTabs();
   const question =
-    projectId === openHereId
+    location === 'cloud'
+      ? messages().workspace.confirmDeleteCloud(name)
+      : projectId === openHereId
       ? messages().workspace.confirmDeleteOpen(name)
       : (await tabs.isOpenElsewhere(projectId))
       ? messages().workspace.confirmDeleteElsewhere(name)
@@ -72,7 +79,10 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
         refreshAll();
       }),
     },
-  ];
+  ].filter(
+    // Save as / Duplicate of a cloud project need its images copied too: #321 adds them.
+    (item) => row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as') && !item.testId.endsWith('-menu-duplicate')
+  );
   if (remove) {
     items.push({
       label: remove.label,
@@ -98,7 +108,12 @@ export const detailsSaver =
   };
 
 /** The Delete item of a draft row, wherever the draft is listed. */
-export const deleteDraftItem = (projectId: string, name: string, openHereId: string): NonNullable<RowActionContext['remove']> => ({
+export const deleteDraftItem = (
+  projectId: string,
+  name: string,
+  openHereId: string,
+  location: WorkspaceRow['location'] = 'draft'
+): NonNullable<RowActionContext['remove']> => ({
   label: messages().workspace.menuDelete,
-  run: () => confirmAndDeleteDraft(projectId, name, openHereId),
+  run: () => confirmAndDeleteDraft(projectId, name, openHereId, location),
 });

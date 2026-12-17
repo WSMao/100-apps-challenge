@@ -8,6 +8,10 @@ import { CreativeNeuroDB, flushAutoSave, registerCloudRepository, repositoryFor 
 import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
 import { createFakeCloudRows, createMemoryCloudStorage } from '../src/cloud/fakeCloudRows.ts';
 import { openTab, closeTab } from './helpers/workspaceTab.ts';
+import { createProjectFiles } from '../src/workspace/projectFiles.ts';
+import { saveProblem } from '../src/db/storageHealth.ts';
+import { storageNotices } from '../src/workspace/storageNotices.ts';
+import { messages } from '../src/i18n/index.ts';
 
 describe('#320 cloud projects in the Workspace flow', () => {
   let database: CreativeNeuroDB;
@@ -63,5 +67,45 @@ describe('#320 cloud projects in the Workspace flow', () => {
     await tabs.deleteProject(id);
     expect((await repositoryFor(database).list()).map((s) => s.id)).not.toContain(id);
     expect(await repositoryFor(database).load(id)).toBeNull();
+  });
+
+  it('a failed cloud save is reported as a cloud problem, not as a full browser storage', async () => {
+    saveProblem.set(null);
+    const { tabs } = await openTab(database);
+    await tabs.createCloudProject('Plans');
+    registerCloudRepository(
+      createCloudProjectRepository(createFakeCloudRows({ storage: cloudStorage, currentUserId: () => null })) // signed out
+    );
+    useProjectStore.getState().setProjectDetails({ description: 'offline edit' });
+    await flushAutoSave(useProjectStore, database);
+
+    expect(saveProblem.get()).toEqual({ reason: 'cloud' });
+    const [notice] = storageNotices({ persistent: true, saveProblem: saveProblem.get(), unavailableDismissed: false });
+    expect(notice.text).toBe(messages().files.cloudSaveFailed);
+    expect(notice.action).not.toBe('save-as-file'); // a cloud project has no browser copy to save as a file
+    saveProblem.set(null);
+  });
+
+  it('⌘S on a cloud project does not turn it into a local file: it is already saved to the cloud', async () => {
+    const { tabs } = await openTab(database);
+    const id = await tabs.createCloudProject('Plans');
+    let pickerAsked = false;
+    const messagesShown: string[] = [];
+    const files = createProjectFiles(useProjectStore, database, tabs, {
+      showSaveFilePicker: async () => {
+        pickerAsked = true;
+        throw new Error('must not ask for a file');
+      },
+      showOpenFilePicker: undefined,
+      pickFileWithInput: async () => null,
+      download: () => {},
+      notify: (message) => messagesShown.push(message),
+    });
+    useProjectStore.getState().setProjectDetails({ description: 'edited' });
+    expect(await files.save()).toBe('saved');
+    expect(pickerAsked).toBe(false);
+    expect(useProjectStore.getState().projectLocation).toEqual({ kind: 'cloud' });
+    expect((await repositoryFor(new CreativeNeuroDB()).load(id))?.description).toBe('edited');
+    files.dispose();
   });
 });

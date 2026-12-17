@@ -7,7 +7,8 @@ import { describe, it, expect } from 'vitest';
 import { createSupabaseCloudRows, type SupabaseDataClient } from '../src/cloud/supabaseCloudRows.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 type Row = Record<string, unknown>;
 
@@ -98,5 +99,20 @@ describe('#320 Supabase cloud rows', () => {
     expect(sql).toMatch(/enable row level security/i);
     for (const op of ['select', 'insert', 'update', 'delete']) expect(sql).toMatch(new RegExp(`for ${op} to authenticated`));
     expect(sql).not.toMatch(/to anon|using \(true\)|with check \(true\)/i);
+  });
+
+  it('uses no Supabase secret key anywhere in src/ or server/ (the README lists zero uses)', () => {
+    const files: string[] = [];
+    const walk = (dir: URL) => {
+      for (const name of readdirSync(dir)) {
+        const child = new URL(name, dir.href.endsWith('/') ? dir : `${dir.href}/`);
+        if (statSync(child).isDirectory()) walk(child);
+        else if (/\.(ts|tsx|mjs)$/.test(name)) files.push(fileURLToPath(child));
+      }
+    };
+    walk(new URL('../src/', import.meta.url));
+    walk(new URL('../server/', import.meta.url));
+    const offenders = files.filter((file) => /sb_secret|service_role|SUPABASE_SECRET|SUPABASE_SERVICE/i.test(readFileSync(file, 'utf8')));
+    expect(offenders).toEqual([]);
   });
 });

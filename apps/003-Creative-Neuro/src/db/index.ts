@@ -422,7 +422,7 @@ export async function saveProjectToDb(
   } catch (error) {
     // Shown to the user as a notice (#127); a warning here keeps the details for debugging.
     console.warn('[CreativeNeuroDB] Failed to save project to IndexedDB:', error);
-    reportSaveOutcome(error);
+    reportSaveOutcome(error, projectRecord.location?.kind === 'cloud' ? 'cloud' : 'browser');
     return false;
   }
 }
