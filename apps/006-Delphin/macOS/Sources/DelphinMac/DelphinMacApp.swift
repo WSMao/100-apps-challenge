@@ -28,7 +28,7 @@ struct DelphinMacApp: App {
     }
 
     var body: some Scene {
-        MenuBarExtra("Delphin", systemImage: "character.book.closed.fill") {
+        MenuBarExtra {
             MenuBarContentView(
                 container: container,
                 onOpenMainWindow: {
@@ -40,6 +40,9 @@ struct DelphinMacApp: App {
                     NSApp.terminate(nil)
                 }
             )
+        } label: {
+            Image(nsImage: DelphinMenuBarIcon.makeTemplateImage(pointSize: 18))
+                .accessibilityLabel("Delphin")
         }
         .menuBarExtraStyle(.window)
 

@@ -32,6 +32,9 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources"
 
 cp "$EXECUTABLE" "$APP_DIR/Contents/MacOS/DelphinMac"
 cp "$MACOS_DIR/Config/Info.plist" "$APP_DIR/Contents/Info.plist"
+if [[ -f "$MACOS_DIR/Config/AppIcon.icns" ]]; then
+  cp "$MACOS_DIR/Config/AppIcon.icns" "$APP_DIR/Contents/Resources/AppIcon.icns"
+fi
 
 # Copy SwiftPM resource bundles (including DelphinCore's bundled offline SQLite dictionary)
 shopt -s nullglob

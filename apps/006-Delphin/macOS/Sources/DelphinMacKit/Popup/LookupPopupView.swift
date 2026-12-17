@@ -180,9 +180,12 @@ public struct LookupPopupView: View {
                         .font(.caption)
                         .foregroundStyle(p.subtleText)
                 } else {
-                    Text("Phase 1 極簡卡片")
-                        .font(.caption)
-                        .foregroundStyle(p.subtleText)
+                    HStack(spacing: 6) {
+                        DelphinAppIconMark(size: 16, isDark: p.isDark)
+                        Text("Delphin")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(p.subtleText)
+                    }
                 }
 
                 Spacer()

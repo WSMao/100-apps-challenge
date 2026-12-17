@@ -28,8 +28,8 @@ public struct MenuBarContentView: View {
         let p = palette
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                HStack(spacing: 6) {
-                    Text("🐬")
+                HStack(spacing: 7) {
+                    DelphinAppIconMark(size: 22, isDark: p.isDark)
                     Text("Delphin")
                         .font(.headline.bold())
                         .foregroundStyle(p.primaryText)

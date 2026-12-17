@@ -74,8 +74,7 @@ public struct MainWindowView: View {
         VStack(alignment: .leading, spacing: 16) {
             // Branding & iCloud Sync Indicator
             HStack(spacing: 10) {
-                Text("🐬")
-                    .font(.title2)
+                DelphinAppIconMark(size: 30, isDark: p.isDark)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Delphin")
                         .font(.headline.bold())
