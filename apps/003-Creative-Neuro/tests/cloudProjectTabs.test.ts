@@ -5,7 +5,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { CreativeNeuroDB, flushAutoSave, registerCloudRepository, repositoryFor } from '../src/db/index.ts';
-import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
+import { createCloudProjectRepository } from './helpers/plainCloudRepository.ts';
 import { createFakeCloudRows, createMemoryCloudStorage } from '../src/cloud/fakeCloudRows.ts';
 import { openTab, closeTab } from './helpers/workspaceTab.ts';
 import { createProjectFiles } from '../src/workspace/projectFiles.ts';

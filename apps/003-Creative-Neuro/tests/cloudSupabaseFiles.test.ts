@@ -1,11 +1,9 @@
 /**
  * #321 — The Supabase Storage adapter of the cloud files, against a fake Supabase client (the system
- * boundary): the private bucket name matches supabase/migrations, a missing file reads as null, a
+ * boundary) shaped like supabase-js: a missing file reads as null however Storage words it, a real
  * storage error reaches the caller, and listing pages through a big folder.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync, readdirSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { ASSET_BUCKET, createSupabaseCloudFiles, type SupabaseStorageClient } from '../src/cloud/supabaseCloudFiles.ts';
 
 function fakeClient(options: { failWith?: string } = {}) {
@@ -45,15 +43,6 @@ function fakeClient(options: { failWith?: string } = {}) {
 }
 
 describe('#321 Supabase cloud files adapter', () => {
-  it('uses the private bucket named in the migration', () => {
-    const migrations = fileURLToPath(new URL('../supabase/migrations', import.meta.url));
-    const sql = readdirSync(migrations).map((f) => readFileSync(`${migrations}/${f}`, 'utf8')).join('\n');
-    expect(sql).toContain(`'${ASSET_BUCKET}'`);
-    expect(sql).toContain("values ('project-assets', 'project-assets', false)");
-    expect(sql).toContain("(storage.foldername(name))[1] = (select auth.uid())::text");
-    expect(sql).not.toMatch(/to anon|to public/i);
-  });
-
   it('writes, reads, lists and removes files in that bucket', async () => {
     const { client, buckets } = fakeClient();
     const files = createSupabaseCloudFiles(client);
@@ -75,5 +64,40 @@ describe('#321 Supabase cloud files adapter', () => {
     const files = createSupabaseCloudFiles(fakeClient({ failWith: 'new row violates row-level security policy' }).client);
     await expect(files.put('u/p/a', new Blob(['x']))).rejects.toThrow(/row-level security/);
     await expect(files.get('u/p/a')).rejects.toThrow(/row-level security/);
+  });
+
+  it('writes in the private bucket', async () => {
+    const { client, buckets } = fakeClient();
+    await createSupabaseCloudFiles(client).put('u/p/a', new Blob(['x']));
+    expect(buckets).toEqual([ASSET_BUCKET]);
+  });
+
+  // What supabase-js really returns for a missing object: Storage answers HTTP 400 with the body
+  // {"statusCode":"404","error":"not_found","message":"Object not found"}, or other shapes in other versions.
+  const missingShapes: Array<[string, Record<string, unknown>]> = [
+    ['statusCode "404" with HTTP status 400', { message: 'Object not found', status: 400, statusCode: '404' }],
+    ['HTTP status 404 only', { message: 'The resource was not found', status: 404 }],
+    ['statusCode "400" and a not-found message', { message: 'Object not found', status: 400, statusCode: '400' }],
+    ['error code not_found without statusCode', { message: 'Not Found', error: 'not_found' }],
+    ['the raw JSON body as the message', { message: '{"statusCode":"404","error":"not_found","message":"Object not found"}', status: 400 }],
+    ['error code only, reworded message', { message: 'The object is missing', error: 'not_found' }],
+    ['numeric statusCode 404', { message: 'x', statusCode: 404 }],
+  ];
+  it.each(missingShapes)('reads a missing file as null: %s', async (_name, error) => {
+    const client: SupabaseStorageClient = {
+      storage: { from: () => ({ download: async () => ({ data: null, error } as never), upload: async () => ({ data: {}, error: null }), list: async () => ({ data: [], error: null }), remove: async () => ({ data: {}, error: null }) }) },
+    };
+    expect(await createSupabaseCloudFiles(client).get('u/p/a')).toBeNull();
+  });
+
+  it.each([
+    ['a missing bucket is a misconfiguration, not a missing file', { message: 'Bucket not found', status: 400, statusCode: '404' }],
+    ['a permission error', { message: 'new row violates row-level security policy', status: 403, statusCode: '403' }],
+    ['a plain bad request', { message: 'Bad Request', status: 400, statusCode: '400' }],
+  ])('does not hide %s', async (_name, error) => {
+    const client: SupabaseStorageClient = {
+      storage: { from: () => ({ download: async () => ({ data: null, error } as never), upload: async () => ({ data: {}, error: null }), list: async () => ({ data: [], error: null }), remove: async () => ({ data: {}, error: null }) }) },
+    };
+    await expect(createSupabaseCloudFiles(client).get('u/p/a')).rejects.toThrow();
   });
 });

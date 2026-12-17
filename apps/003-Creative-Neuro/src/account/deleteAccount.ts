@@ -6,6 +6,7 @@
  */
 import type { AuthService } from '../auth/types.ts';
 import type { CreativeNeuroDB } from '../db/index.ts';
+import { removeCloudCacheOf } from './cloudCacheCleanup.ts';
 
 export const DELETE_ACCOUNT_ENDPOINT = '/api/account/delete';
 
@@ -47,8 +48,6 @@ export async function deleteMyAccount(deps: DeleteAccountDeps): Promise<void> {
       throw new DeleteAccountError(code, `Deleting the account failed (HTTP ${response.status}).`);
     }
   }
-  for (const entry of await deps.database.cloudCache.toArray()) {
-    if (entry.ownerId === userId) await deps.database.cloudCache.delete(entry.id);
-  }
+  await removeCloudCacheOf(deps.database, userId);
   await deps.auth.signOut();
 }

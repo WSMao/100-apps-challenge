@@ -41,9 +41,24 @@ function SignInScreen() {
   );
 }
 
+/** Shown while the saved sign-in is being restored (a real Supabase session is read asynchronously). */
+function SigningInLoading() {
+  const m = useMessages();
+  return (
+    <div
+      className="w-screen h-screen flex flex-col items-center justify-center gap-4 bg-slate-950 text-slate-400 font-sans text-sm"
+      data-testid="auth-loading"
+      role="status"
+    >
+      <img src={logoImg} alt="" className="w-16 h-16 rounded-full animate-pulse" />
+      <span>{m.auth.restoringSession}</span>
+    </div>
+  );
+}
+
 export function AuthGate({ children }: { children: React.ReactNode }) {
   const state = useAuth();
-  if (state.status === 'loading') return <div className="w-screen h-screen bg-slate-950" data-testid="auth-loading" />;
+  if (state.status === 'loading') return <SigningInLoading />;
   if (state.status === 'signedOut') return <SignInScreen />;
   return <>{children}</>;
 }

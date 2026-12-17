@@ -12,7 +12,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
 import { loadEnv } from 'vite';
 import { createClient } from '@supabase/supabase-js';
-import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
+import { createCloudProjectRepository } from './helpers/plainCloudRepository.ts';
 import { createSupabaseCloudRows, type SupabaseDataClient } from '../src/cloud/supabaseCloudRows.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';

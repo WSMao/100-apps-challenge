@@ -2,38 +2,49 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createServer, preview, type PreviewServer, type ViteDevServer } from 'vite';
+import { createServer, preview } from 'vite';
 import { aiProxyPlugin } from '../server/viteAiProxyPlugin';
+import { plainFetch } from './helpers/plainHttp';
 
 const DUMMY_KEY = 'dummy-dev-server-key-1111';
 
-let server: ViteDevServer | PreviewServer | undefined;
-let root: string | undefined;
-let previewServer: PreviewServer | undefined;
-
 const signedIn = { 'content-type': 'application/json', authorization: 'Bearer fake-access-token' };
 
+// Everything a test starts is registered here the moment it exists, so afterEach closes it even when an
+// assertion (or the start-up itself) threw; a server that stays open keeps the next test's port and timers busy.
+const cleanups: Array<() => Promise<void> | void> = [];
+
 afterEach(async () => {
-  await (server as ViteDevServer | undefined)?.close();
-  await (previewServer as unknown as { close(): Promise<void> } | undefined)?.close();
-  previewServer = undefined;
-  server = undefined;
-  if (root) fs.rmSync(root, { recursive: true, force: true });
-  root = undefined;
+  const pending = cleanups.splice(0).reverse();
+  for (const cleanup of pending) await Promise.resolve(cleanup()).catch(() => undefined);
   vi.unstubAllEnvs();
 });
 
+/** Options that keep a throw-away Vite server cheap and quiet: no file watcher, no dependency scan, no hot reload. */
+const quietServer = {
+  appType: 'custom' as const,
+  optimizeDeps: { noDiscovery: true, include: [] as string[] },
+  server: { host: '127.0.0.1', port: 0, watch: null, hmr: false as const },
+};
+
+function tempRoot(): string {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'neuro-ai-proxy-'));
+  cleanups.push(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
 async function startDevServer(envLocal: string | null, fetchFake: typeof fetch): Promise<string> {
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'neuro-ai-proxy-'));
+  const root = tempRoot();
   fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><title>t</title>');
   if (envLocal !== null) fs.writeFileSync(path.join(root, '.env.local'), envLocal);
-  server = await createServer({
+  const server = await createServer({
     root,
     configFile: false,
     logLevel: 'silent',
     plugins: [aiProxyPlugin({ fetch: fetchFake })],
-    server: { host: '127.0.0.1', port: 0 },
+    ...quietServer,
   });
+  cleanups.push(() => server.close());
   await server.listen();
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('dev server has no port');
@@ -55,7 +66,7 @@ describe('AI proxy on the Vite dev server', () => {
     const fetchFake = vi.fn(async () => Response.json(upstream));
     const url = await startDevServer(`GEMINI_API_KEY=${DUMMY_KEY}\n`, fetchFake);
 
-    const response = await fetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
+    const response = await plainFetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual(upstream);
@@ -70,7 +81,7 @@ describe('AI proxy on the Vite dev server', () => {
     const fetchFake = vi.fn(async () => Response.json({}));
     const url = await startDevServer(null, fetchFake);
 
-    const response = await fetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
+    const response = await plainFetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
 
     expect(response.status).toBe(503);
     expect((await response.json()).error.code).toBe('no-key');
@@ -84,7 +95,7 @@ describe('AI proxy on the Vite dev server', () => {
     const fetchFake = vi.fn(async () => Response.json({}));
     const url = await startDevServer(`VITE_GEMINI_API_KEY=${DUMMY_KEY}\n`, fetchFake);
 
-    const response = await fetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
+    const response = await plainFetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
 
     expect((await response.json()).error.code).toBe('no-key');
   });
@@ -96,7 +107,7 @@ describe('AI proxy on the Vite dev server', () => {
     const fetchFake = vi.fn(async () => Response.json({}));
     const url = await startDevServer(`GEMINI_API_KEY=${DUMMY_KEY}\n`, fetchFake);
 
-    const response = await fetch(`${url}/status`, { headers: signedIn });
+    const response = await plainFetch(`${url}/status`, { headers: signedIn });
     const text = await response.text();
 
     expect(response.status).toBe(200);
@@ -111,7 +122,7 @@ describe('AI proxy on the Vite dev server', () => {
     vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', undefined);
     const url = await startDevServer(null, vi.fn(async () => Response.json({})));
 
-    const response = await fetch(`${url}/status`, { headers: signedIn });
+    const response = await plainFetch(`${url}/status`, { headers: signedIn });
 
     expect(await response.json()).toEqual({ configured: false });
   });
@@ -123,9 +134,9 @@ describe('AI proxy on the Vite dev server', () => {
     const fetchFake = vi.fn(async () => Response.json({}));
     const url = await startDevServer(`GEMINI_API_KEY=${DUMMY_KEY}\n`, fetchFake);
 
-    const chat = await fetch(url, { method: 'POST', body: chatRequest });
-    const status = await fetch(`${url}/status`);
-    const wrong = await fetch(url, { method: 'POST', headers: { authorization: 'Bearer something-else' }, body: chatRequest });
+    const chat = await plainFetch(url, { method: 'POST', body: chatRequest });
+    const status = await plainFetch(`${url}/status`);
+    const wrong = await plainFetch(url, { method: 'POST', headers: { authorization: 'Bearer something-else' }, body: chatRequest });
 
     for (const response of [chat, status, wrong]) {
       expect(response.status).toBe(401);
@@ -155,7 +166,7 @@ describe('AI proxy on the Vite dev server', () => {
       const url = await startDevServer(`GEMINI_API_KEY=${DUMMY_KEY}\n${supabaseEnv}`, fetchFake as unknown as typeof fetch);
       const calls = () => fetchFake.mock.calls.map(([u]) => String(u));
 
-      const response = await fetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
+      const response = await plainFetch(url, { method: 'POST', headers: signedIn, body: chatRequest });
 
       expect(response.status).toBe(401);
       expect(calls().some((u) => u.includes('generativelanguage'))).toBe(false);
@@ -166,7 +177,7 @@ describe('AI proxy on the Vite dev server', () => {
       const fetchFake = fakeNetwork();
       const url = await startDevServer(`GEMINI_API_KEY=${DUMMY_KEY}\n${supabaseEnv}`, fetchFake as unknown as typeof fetch);
 
-      const response = await fetch(url, {
+      const response = await plainFetch(url, {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer real-user-token' },
         body: chatRequest,
@@ -183,22 +194,23 @@ describe('AI proxy on the Vite dev server', () => {
     vi.stubEnv('GEMINI_API_KEY', undefined);
     vi.stubEnv('VITE_SUPABASE_URL', undefined);
     vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', undefined);
-    root = fs.mkdtempSync(path.join(os.tmpdir(), 'neuro-ai-proxy-'));
+    const root = tempRoot();
     fs.mkdirSync(path.join(root, 'dist'));
     fs.writeFileSync(path.join(root, 'dist', 'index.html'), '<!doctype html><title>t</title>');
     fs.writeFileSync(path.join(root, '.env.local'), `GEMINI_API_KEY=${DUMMY_KEY}\n`);
     const fetchFake = vi.fn(async () => Response.json({}));
-    previewServer = await preview({
+    const previewServer = await preview({
       root,
       configFile: false,
       logLevel: 'silent',
       plugins: [aiProxyPlugin({ fetch: fetchFake })],
       preview: { host: '127.0.0.1', port: 0 },
     });
+    cleanups.push(() => (previewServer as unknown as { close(): Promise<void> }).close());
     const address = previewServer.httpServer.address();
     if (!address || typeof address === 'string') throw new Error('preview server has no port');
 
-    const response = await fetch(`http://127.0.0.1:${address.port}/api/ai`, { method: 'POST', headers: signedIn, body: chatRequest });
+    const response = await plainFetch(`http://127.0.0.1:${address.port}/api/ai`, { method: 'POST', headers: signedIn, body: chatRequest });
 
     expect(response.status).toBe(401);
     expect(fetchFake).not.toHaveBeenCalled();

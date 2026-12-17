@@ -5,6 +5,7 @@ import path from 'path';
 import { aiProxyPlugin } from './server/viteAiProxyPlugin';
 import { securityHeadersPlugin } from './server/viteSecurityHeadersPlugin';
 import { deleteAccountPlugin } from './server/viteDeleteAccountPlugin';
+import { cspMetaPlugin } from './server/viteCspMetaPlugin';
 
 export default defineConfig({
   base: './',
@@ -17,6 +18,8 @@ export default defineConfig({
     deleteAccountPlugin(),
     // `vite preview` sends the same security headers as production (see server/securityHeaders.ts).
     securityHeadersPlugin(),
+    // Build only: a CSP <meta> narrowing connect-src to the exact VITE_SUPABASE_URL origin (the header must say *.supabase.co).
+    cspMetaPlugin(),
     {
       name: 'client-error-logger',
       configureServer(server) {
@@ -50,6 +53,13 @@ export default defineConfig({
       'tests/cloudConflictRows.test.ts',
       'tests/cloudConflict.test.ts',
       'tests/cloudConflictTabs.test.ts',
+      'tests/duplicateTransaction.test.ts',
+      'tests/cloudBuildSafety.test.ts',
+      'tests/cspMeta.test.ts',
+      'tests/cloudAssetCleanup.test.ts',
+      'tests/cloudSyncRaces.test.ts',
+      'tests/signOutCleanup.test.ts',
+      'tests/cloudDeletedElsewhere.test.ts',
       'tests/projectRouting.test.ts',
       'tests/cloudSupabaseRows.test.ts',
       'tests/cloudAssets.test.ts',

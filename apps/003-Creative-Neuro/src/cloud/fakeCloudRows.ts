@@ -60,17 +60,6 @@ export function createFakeCloudRows(deps: {
       writeAll([...all, stored]);
       return stored.version;
     },
-    async upsert(row) {
-      const me = owner();
-      const all = readAll();
-      const existing = all.find((r) => r.id === row.id);
-      if (existing && existing.ownerId !== me) {
-        throw new Error('The cloud refused the write: the project belongs to another account.');
-      }
-      const stored: StoredRow = { ...row, ownerId: me, version: (existing?.version ?? 0) + 1 };
-      writeAll(existing ? all.map((r) => (r.id === row.id ? stored : r)) : [...all, stored]);
-      return stored.version;
-    },
     async updateIfVersion(row, baseVersion) {
       const me = owner();
       const all = readAll();

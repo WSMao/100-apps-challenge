@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { preview, type PreviewServer } from 'vite';
 import { SECURITY_HEADERS } from '../server/securityHeaders';
 import { securityHeadersPlugin } from '../server/viteSecurityHeadersPlugin';
+import { plainFetch } from './helpers/plainHttp';
 
 const header = (name: string) => SECURITY_HEADERS.find((h) => h.key.toLowerCase() === name.toLowerCase())?.value ?? '';
 const directive = (name: string) =>
@@ -58,7 +59,7 @@ describe('vite preview', () => {
     const address = server.httpServer.address();
     if (!address || typeof address === 'string') throw new Error('no port');
 
-    const response = await fetch(`http://127.0.0.1:${address.port}/`);
+    const response = await plainFetch(`http://127.0.0.1:${address.port}/`);
 
     for (const { key, value } of SECURITY_HEADERS) expect(response.headers.get(key)).toBe(value);
   });

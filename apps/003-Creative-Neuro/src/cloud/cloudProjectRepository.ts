@@ -1,13 +1,12 @@
 /**
- * The cloud backend of the Project Repository (#320, ADR-0010): Store and canvas tools reach cloud
- * projects only through this interface; the database behind it is a `CloudProjectRows`.
+ * Conversions between a Project Record and a cloud row (#320). The cloud Project Repository itself is
+ * `syncedCloudRepository.ts`.
  */
-import type { ProjectRepository } from '../db/index.ts';
 import { normalizeProjectRecord, isRepairableProjectRecord } from '../types/projectRecord.ts';
 import { withoutTemporaryNodes } from '../utils/temporaryNodes.ts';
 import type { ProjectSummary } from '../types/index.ts';
 import type { ProjectRecord } from '../types/projectRecord.ts';
-import type { CloudProjectRow, CloudProjectRows, CloudProjectSummaryRow } from './cloudRows.ts';
+import type { CloudProjectRow, CloudProjectSummaryRow } from './cloudRows.ts';
 
 /** The sanitized project inside a cloud row, or null when it cannot be repaired. */
 export function recordOfCloudRow(row: Pick<CloudProjectRow, 'data'>): ProjectRecord | null {
@@ -36,21 +35,3 @@ export const summaryOfCloudRow = (row: CloudProjectSummaryRow): ProjectSummary =
   pageCount: row.pageCount,
   locationKind: 'cloud',
 });
-
-export function createCloudProjectRepository(rows: CloudProjectRows): ProjectRepository {
-  return {
-    async load(projectId) {
-      const row = await rows.get(projectId);
-      return row ? recordOfCloudRow(row) : null;
-    },
-    async save(record) {
-      await rows.upsert(cloudRowOfRecord(record));
-    },
-    async list() {
-      return (await rows.list()).map(summaryOfCloudRow);
-    },
-    async delete(projectId) {
-      await rows.remove(projectId);
-    },
-  };
-}

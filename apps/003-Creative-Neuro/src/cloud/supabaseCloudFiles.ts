@@ -10,7 +10,7 @@ export const ASSET_BUCKET = 'project-assets';
 
 interface StorageResult<T> {
   data: T | null;
-  error: { message: string; statusCode?: string | number } | null;
+  error: { message: string; status?: number; statusCode?: string | number; error?: string } | null;
 }
 
 /** The part of the Supabase Storage client this adapter uses. */
@@ -27,8 +27,21 @@ export interface SupabaseStorageClient {
 
 const PAGE = 100;
 
-const isNotFound = (error: { message: string; statusCode?: string | number }) =>
-  String(error.statusCode) === '404' || /not found/i.test(error.message);
+/**
+ * Whether a download error means "there is no such file". Supabase Storage answers a missing object with
+ * HTTP 400 and the body {"statusCode":"404","error":"not_found","message":"Object not found"}, and other versions
+ * use 404 or other wording, so status, status code, error code and message are all read. A missing BUCKET is a
+ * setup mistake and stays an error.
+ */
+const isNotFound = (error: NonNullable<StorageResult<unknown>['error']>) => {
+  if (/bucket/i.test(error.message)) return false;
+  return (
+    String(error.statusCode) === '404' ||
+    error.status === 404 ||
+    error.error === 'not_found' ||
+    /not[ _-]?found|no such (object|file)|does not exist/i.test(error.message)
+  );
+};
 
 export function createSupabaseCloudFiles(client: SupabaseStorageClient): CloudFiles {
   const bucket = () => client.storage.from(ASSET_BUCKET);

@@ -41,7 +41,6 @@ describe('#325 newer cloud version: conflict copy or reload', () => {
       get: (id) => base.get(id),
       list: () => base.list(),
       insert: (row) => (calls.push('insert'), base.insert(row)),
-      upsert: (row) => (calls.push('upsert'), base.upsert(row)),
       updateIfVersion: async (row, version) => {
         calls.push('updateIfVersion');
         await beforeUpdate?.();

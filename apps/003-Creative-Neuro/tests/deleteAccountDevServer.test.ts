@@ -2,18 +2,16 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createServer, type ViteDevServer } from 'vite';
+import { createServer } from 'vite';
 import { deleteAccountPlugin } from '../server/viteDeleteAccountPlugin';
 import type { SecretClient } from '../server/supabaseAccountBackend';
 import vercelFunction from '../api/account/delete';
+import { plainFetch } from './helpers/plainHttp';
 
-let server: ViteDevServer | undefined;
-let root: string | undefined;
+// Registered the moment something exists, so afterEach closes it even when an assertion or the start-up threw.
+const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
-  await server?.close();
-  server = undefined;
-  if (root) fs.rmSync(root, { recursive: true, force: true });
-  root = undefined;
+  for (const cleanup of cleanups.splice(0).reverse()) await Promise.resolve(cleanup()).catch(() => undefined);
   vi.unstubAllEnvs();
 });
 
@@ -34,16 +32,20 @@ async function start(envLocal: string, recorder = recordingClient()) {
   vi.stubEnv('VITE_SUPABASE_URL', undefined);
   vi.stubEnv('VITE_SUPABASE_PUBLISHABLE_KEY', undefined);
   vi.stubEnv('SUPABASE_SECRET_KEY', undefined);
-  root = fs.mkdtempSync(path.join(os.tmpdir(), 'neuro-delete-account-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'neuro-delete-account-'));
+  cleanups.push(() => fs.rmSync(root, { recursive: true, force: true }));
   fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html><title>t</title>');
   fs.writeFileSync(path.join(root, '.env.local'), envLocal);
-  server = await createServer({
+  const server = await createServer({
     root,
     configFile: false,
     logLevel: 'silent',
     plugins: [deleteAccountPlugin({ fetch: supabaseFetch, createSecretClient: () => recorder.client })],
-    server: { host: '127.0.0.1', port: 0 },
+    appType: 'custom',
+    optimizeDeps: { noDiscovery: true, include: [] },
+    server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   });
+  cleanups.push(() => server.close());
   await server.listen();
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('no port');
@@ -54,7 +56,7 @@ const SUPABASE = 'VITE_SUPABASE_URL=https://x.supabase.co\nVITE_SUPABASE_PUBLISH
 describe('delete account on the Vite dev server', () => {
   it('deletes the signed-in user with the secret key from .env.local', async () => {
     const s = await start(SUPABASE);
-    const res = await fetch(s.url, { method: 'POST', headers: { authorization: 'Bearer good-token' } });
+    const res = await plainFetch(s.url, { method: 'POST', headers: { authorization: 'Bearer good-token' } });
     expect(res.status).toBe(200);
     expect(s.deletedRowsOf).toEqual(['user-1']);
     expect(s.deletedUsers).toEqual(['user-1']);
@@ -63,7 +65,7 @@ describe('delete account on the Vite dev server', () => {
   it('refuses a bad token and the fake sign-in token', async () => {
     const s = await start(SUPABASE);
     for (const token of ['bad', 'fake-access-token']) {
-      const res = await fetch(s.url, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
+      const res = await plainFetch(s.url, { method: 'POST', headers: { authorization: `Bearer ${token}` } });
       expect(res.status).toBe(401);
     }
     expect(s.deletedUsers).toEqual([]);
@@ -71,7 +73,7 @@ describe('delete account on the Vite dev server', () => {
 
   it('answers 503 when .env.local has no secret key', async () => {
     const s = await start('VITE_SUPABASE_URL=https://x.supabase.co\nVITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_x\n');
-    const res = await fetch(s.url, { method: 'POST', headers: { authorization: 'Bearer good-token' } });
+    const res = await plainFetch(s.url, { method: 'POST', headers: { authorization: 'Bearer good-token' } });
     expect(res.status).toBe(503);
   });
 });

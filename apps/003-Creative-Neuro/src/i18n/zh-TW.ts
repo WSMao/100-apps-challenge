@@ -19,9 +19,11 @@ export const zhTW: Messages = {
   },
   auth: {
     signInWithGoogle: '用 Google 登入',
+    restoringSession: '正在恢復登入狀態⋯',
     signInFailed: '登入失敗',
     account: '帳號',
     signOut: '登出',
+    signOutUnsyncedWarning: '有些變更還沒上傳到雲端。現在登出的話，這些變更會從這台裝置消失，無法復原。仍要登出嗎？',
     deleteAccount: '刪除帳號⋯',
     deleteAccountTitle: '刪除你的帳號',
     deleteAccountExplain: '這會永久刪除你的雲端專案、專案裡的圖片，以及你的登入帳號，無法復原。想保留資料請先下載。',

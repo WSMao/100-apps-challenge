@@ -50,6 +50,11 @@ export interface CloudCacheEntry {
   dirty: boolean;
   /** Raised by every local edit, so an upload only clears `dirty` when no newer edit arrived meanwhile. */
   seq: number;
+  /**
+   * A tombstone: this project was synced before and its cloud row is gone (deleted on another device).
+   * It stays so no later save can insert the row again; it is never listed, loaded or uploaded.
+   */
+  gone?: true;
 }
 
 export interface AssetRecord {
@@ -309,6 +314,9 @@ export function markCloudProject(projectId: string): void {
 export function forgetCloudProject(projectId: string): void {
   cloudProjectIds.delete(projectId);
 }
+
+/** The cloud backend, null when there is none. */
+export const getCloudRepository = (): ProjectRepository | null => cloudRepository;
 
 /** Installs (or with null removes) the cloud backend that `Cloud` projects are saved to. */
 export function registerCloudRepository(repository: ProjectRepository | null): void {
@@ -811,7 +819,12 @@ interface CloudAssetStoreLike {
   list(projectId: string): Promise<AssetRecord[]>;
   remove(projectId: string, assetId: string): Promise<void>;
   removeProject(projectId: string): Promise<void>;
+  projectIds(): Promise<string[]>;
+  describe(projectId: string): Promise<Array<{ id: string; createdAt: number | null }>>;
 }
+
+/** The cloud file storage of cloud projects' images, null when there is no cloud. */
+export const getCloudAssets = (): CloudAssetStoreLike | null => cloudAssets;
 
 /** Installs (or with null removes) the cloud file storage that cloud projects' images go to (#321). */
 export function registerCloudAssets(store: CloudAssetStoreLike | null): void {
@@ -888,17 +901,31 @@ export async function copyAssets(
   return mapping;
 }
 
-/** Deletes a project together with the image assets that belong to it. */
+/**
+ * Whether a project's images are in cloud storage. The in-memory knowledge (a cloud load, list or save in this
+ * session) is not enough, so any project that is not stored locally counts too: a project missing from IndexedDB
+ * is a cloud project (or its leftovers), and its folder is cleaned.
+ */
+async function imagesAreInCloud(projectId: string, database: CreativeNeuroDB): Promise<boolean> {
+  if (!cloudAssets) return false;
+  if (isCloudProject(projectId)) return true;
+  return !(await database.projects.get(projectId));
+}
+
+/**
+ * Deletes a project together with the image assets that belong to it. A cloud project's files go first and
+ * the row after: when removing the files fails, the project stays and the delete can simply be retried.
+ */
 export async function deleteProjectWithAssets(
   projectId: string,
   database: CreativeNeuroDB = db
 ): Promise<void> {
-  const inCloud = isCloudProject(projectId);
-  await repositoryFor(database).delete(projectId);
-  if (inCloud) {
+  if (await imagesAreInCloud(projectId, database)) {
     await cloudAssets!.removeProject(projectId);
+    await repositoryFor(database).delete(projectId);
     return;
   }
+  await repositoryFor(database).delete(projectId);
   for (const asset of await getAssetsForProject(projectId, database)) {
     await deleteAsset(asset.id, projectId, database);
   }

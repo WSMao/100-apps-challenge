@@ -23,6 +23,13 @@ import type {
   FlowDirection,
 } from './contracts.ts';
 
+/**
+ * Ids are a counter, never `Date.now()` plus a random number: two nodes made in the same millisecond collided
+ * about once in a thousand times, the second silently replaced the first, and a test counted 8 nodes instead of 9.
+ */
+let idSequence = 0;
+const nextId = (prefix: string): string => `${prefix}-gen-${++idSequence}`;
+
 export interface ParsedMermaidAST {
   direction: FlowDirection;
   nodes: Array<{
@@ -794,7 +801,7 @@ export class TestWorkspace {
 
   createPage(name: string = 'Untitled Page'): string {
     this.recordSnapshot();
-    const id = `page-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = nextId('page');
     const newPage: Page = {
       id,
       boardId: this.project.activeBoardId,
@@ -844,7 +851,7 @@ export class TestWorkspace {
   addNode(node: Partial<NeuroNode>): string {
     this.recordSnapshot();
     const page = this.getActivePage();
-    const id = node.id || `node-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = node.id || nextId('node');
     const fullNode: NeuroNode = {
       id,
       type: node.type || 'shape',
@@ -885,7 +892,7 @@ export class TestWorkspace {
   addEdge(edge: Partial<NeuroEdge> & { source: string; target: string }): string {
     this.recordSnapshot();
     const page = this.getActivePage();
-    const id = edge.id || `edge-${edge.source}-${edge.target}-${Date.now()}`;
+    const id = edge.id || nextId(`edge-${edge.source}-${edge.target}`);
     const fullEdge: NeuroEdge = {
       id,
       source: edge.source,

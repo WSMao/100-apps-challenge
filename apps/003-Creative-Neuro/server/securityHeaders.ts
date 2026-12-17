@@ -8,7 +8,9 @@
  * - styles: own files plus inline styles (the Mermaid text editor, CodeMirror, injects <style> elements; checked: without 'unsafe-inline' it is blocked).
  * - images: own, `data:` and `blob:` (imported and exported pictures), and https (a picture can be pasted by URL).
  * - connect: the app itself (`/api/*`) and Supabase. `*.supabase.co` because `vercel.json` cannot read the
- *   project's URL from the environment; Preview and Production projects both live there.
+ *   project's URL from the environment; Preview and Production projects both live there. The build then narrows it
+ *   to the exact project: `viteCspMetaPlugin.ts` adds a CSP <meta> (`connect-src 'self' <VITE_SUPABASE_URL origin>`),
+ *   and a browser enforces the header and the meta together.
  * - workers: own and `blob:` (the auto-layout engine runs in a Web Worker).
  * - media: `blob:` (voice recordings).
  * Signing in with Google is a full-page redirect, so it needs no extra source.
