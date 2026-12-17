@@ -40,6 +40,8 @@ export function registerUndoTools(server: McpServer, scope: McpScope): void {
               'The earlier versions are no longer kept. Read the canvas to see what is there now.',
             true,
           );
+        case 'invalid':
+          return answer('Nothing was undone: the kept earlier version is not valid, so it was not put back. The kept versions of this project were dropped.', true);
         case 'undone':
           return answer(JSON.stringify({ undone: true, projectId, canUndoMore: outcome.remaining }, null, 2));
       }

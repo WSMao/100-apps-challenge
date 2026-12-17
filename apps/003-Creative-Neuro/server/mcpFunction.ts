@@ -28,7 +28,7 @@ import type { PreviewImageSource } from './previewSvg';
 import { createMcpTokenVerifier, McpAuthUnavailableError, principalOf } from './mcpAuth';
 import { createNeuroMcpServer, DEFAULT_TOOL_MODULES, type McpToolModule } from './mcpServer';
 import { createSupabaseRequestLimiter, type RequestLimiter } from './mcpRequestLimit';
-import { createSupabaseUndoSnapshots, type SupabaseSnapshotClient, type UndoSnapshots } from './mcpUndoSnapshots';
+import { createSupabaseUndoSnapshots, type UndoSnapshots } from './mcpUndoSnapshots';
 import type { SupabaseRpcClient } from './supabaseRpc';
 import { createRowsProjectRepository, type VersionedProjectRepository } from './rowsProjectRepository';
 
@@ -101,7 +101,7 @@ export function createMcpFunction(env: McpFunctionEnv, deps: McpFunctionDeps): (
       };
     });
   const createLimiter = deps.createLimiter ?? (({ token }) => createSupabaseRequestLimiter(clientFor(token) as unknown as SupabaseRpcClient));
-  const createSnapshots = deps.createSnapshots ?? (({ token }) => createSupabaseUndoSnapshots(clientFor(token) as unknown as SupabaseSnapshotClient));
+  const createSnapshots = deps.createSnapshots ?? (({ token }) => createSupabaseUndoSnapshots(clientFor(token) as unknown as SupabaseRpcClient));
 
   return async (request) => {
     if (!supabase) return json(503, NOT_CONFIGURED);
