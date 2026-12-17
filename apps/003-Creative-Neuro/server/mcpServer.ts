@@ -14,6 +14,7 @@ import type { McpPrincipal } from './mcpAuth';
 import { registerCanvasTools } from './mcpCanvasTools';
 import { registerPreviewTools } from './mcpPreviewTools';
 import { registerProjectTools } from './mcpProjectTools';
+import type { PreviewImageSource } from './previewSvg';
 import type { RequestLimiter } from './mcpRequestLimit';
 import type { VersionedProjectRepository } from './rowsProjectRepository';
 
@@ -26,6 +27,8 @@ export interface McpScope extends McpPrincipal {
   limiter?: RequestLimiter;
   /** The public address of the Neuro web app (origin), for links that open a project (#335). Absent: no links. */
   appUrl?: string;
+  /** Reads one image of a cloud project for the preview screenshot (#335). Absent: images are left out of it. */
+  images?: PreviewImageSource;
 }
 
 export type McpToolModule = (server: McpServer, scope: McpScope) => void;
