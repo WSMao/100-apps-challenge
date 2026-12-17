@@ -80,8 +80,7 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       }),
     },
   ].filter(
-    // Save as / Duplicate of a cloud project need its images copied too: #321 adds them. Only a
-    // cloud project has a link to share (#322); a local one opens in this browser only.
+    // Save as / Duplicate of a cloud project stay hidden (#321): copying needs the source project's images by project, but asset reads go by the open project. Only a cloud project has a link to share (#322); a local one opens in this browser only.
     (item) =>
       item.testId.endsWith('-menu-copy-link')
         ? row.location === 'cloud'

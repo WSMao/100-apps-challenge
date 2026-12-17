@@ -110,6 +110,7 @@ import { runStep105AiProxyAuth } from './steps/aiProxyAuthSteps.mjs'; // #318
 import { runStep120SecurityHeaders } from './steps/securityHeadersSteps.mjs'; // #319
 import { runStep104SignIn } from './steps/signInSteps.mjs'; // #317
 import { runStep110CloudProjects } from './steps/cloudProjectsSteps.mjs'; // #320
+import { runStep125CloudImages } from './steps/cloudImagesSteps.mjs'; // #321
 import { runStep130CloudLinks } from './steps/cloudLinksSteps.mjs'; // #322
 import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
@@ -2603,6 +2604,7 @@ async function runE2EScenario() {
     await runStep105AiProxyAuth(pageSend); // #318
     await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
     await runStep110CloudProjects(pageSend, screenshotsDir); // #320
+    await runStep125CloudImages(pageSend, screenshotsDir); // #321
     await runStep130CloudLinks(sendCdp, pageSend, screenshotsDir); // #322
     await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
     {
