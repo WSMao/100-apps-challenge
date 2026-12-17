@@ -231,6 +231,7 @@ export default defineConfig({
       'tests/mcpProjects.test.ts',
       'tests/mcpDevServer.test.ts',
       'tests/oauthConsent.test.ts',
+      'tests/authorizedApps.test.ts',
     ],
   },
 });

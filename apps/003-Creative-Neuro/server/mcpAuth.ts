@@ -49,7 +49,7 @@ export function createMcpTokenVerifier(resolveUser: UserResolver, now: () => num
       } catch (error) {
         throw new McpAuthUnavailableError(error instanceof Error ? error.message : String(error));
       }
-      if (!userId) throw invalid('The authorization is invalid, expired or was revoked.');
+      if (!userId) throw invalid('The authorization is invalid, expired or was revoked. Authorize the MCP client again.');
       const scope = typeof claims.scope === 'string' ? claims.scope.split(' ').filter(Boolean) : [];
       const principal: McpPrincipal = { userId, clientId };
       return { token, clientId, scopes: scope, expiresAt, extra: { ...principal } };
