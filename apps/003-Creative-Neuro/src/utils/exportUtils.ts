@@ -321,7 +321,7 @@ export async function exportProjectAsJsonWithAssets(
 
   for (const assetId of referencedAssetIds) {
     if (embeddedAssets[assetId]) continue;
-    const record = await getAsset(assetId, database);
+    const record = await getAsset(assetId, payload.project.id, database);
     if (!record) continue;
     const dataUrl = await assetToDataUrl(record);
     embeddedAssets[assetId] = {
@@ -534,7 +534,7 @@ export async function importPagesFromPayloadToStore(
   // Remap colliding Asset IDs and restore embedded assets into IndexedDB
   const assetIdMap = new Map<string, string>();
   for (const oldAssetId of referencedAssetIds) {
-    const existingInDb = await getAsset(oldAssetId, database);
+    const existingInDb = await getAsset(oldAssetId, state.project.id, database);
     if (existingInDb || usedAssetIds.has(oldAssetId)) {
       const newAssetId = allocateNonCollidingId('asset', '', usedAssetIds);
       assetIdMap.set(oldAssetId, newAssetId);

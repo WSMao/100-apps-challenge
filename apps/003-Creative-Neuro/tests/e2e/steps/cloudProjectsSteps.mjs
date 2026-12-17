@@ -114,7 +114,8 @@ export async function runStep110CloudProjects(pageSend, screenshotsDir) {
   await evaluate(`window.confirm = () => true`);
   await evaluate(`${el('cloud-item-' + created.id)}.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))`);
   await waitFor(`Boolean(${el('cloud-item-' + created.id + '-menu-delete')})`, 'the row menu');
-  assert(!(await evaluate(`Boolean(${el('cloud-item-' + created.id + '-menu-duplicate')})`)), 'A cloud row has no Duplicate yet (images: #321)');
+  assert(await evaluate(`Boolean(${el('cloud-item-' + created.id + '-menu-duplicate')})`), 'A cloud row has Duplicate (#321)');
+  assert(!(await evaluate(`Boolean(${el('cloud-item-' + created.id + '-menu-save-as')})`)), 'A cloud row has no Save as');
   await click('cloud-item-' + created.id + '-menu-delete');
   await waitFor(`!${el('cloud-item-' + created.id)}`, 'the cloud project to leave the list');
   assert(!(await evaluate(`${cloudRows}.some((r) => r.id === '${created.id}')`)), 'The cloud row is deleted from the cloud');

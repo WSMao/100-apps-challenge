@@ -4,7 +4,7 @@
  * #288/#289 actions; here they are driven with the Diagram and MindMap scopes.
  */
 import { describe, it, expect, beforeEach } from 'vitest';
-import { CreativeNeuroDB, getAsset } from '../src/db/index.ts';
+import { CreativeNeuroDB, getAsset, openProjectId } from '../src/db/index.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import {
   chooseNewImage,
@@ -81,7 +81,7 @@ describe.each([
     const node = t.read();
     expect(node.data.aiImage).toEqual(request);
     expect(node.data.assetId).toBeTruthy();
-    expect(await getAsset(node.data.assetId, database)).toBeTruthy();
+    expect(await getAsset(node.data.assetId, openProjectId(), database)).toBeTruthy();
     expect([node.width, node.height]).toEqual([200, 113]);
     expect(undoSteps()).toBe(1);
   });

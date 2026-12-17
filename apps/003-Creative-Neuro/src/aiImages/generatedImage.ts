@@ -19,6 +19,7 @@ import { imageSizeFromBase64 } from '../ai/image/imageSize.ts';
 /** A generated image stored as an Asset of the project. */
 export interface SavedImageAsset {
   assetId: string;
+  projectId: string;
   fileName: string;
   /** Natural size in px. */
   width: number;
@@ -57,7 +58,7 @@ export async function saveGeneratedImage(
     image.width && image.height ? { width: image.width, height: image.height } : imageSizeFromBase64(image.base64);
   const file = new File([bytes], fileName, { type: image.mimeType });
   const imported = await importImageFile(file, projectId, database, knownSize);
-  return { assetId: imported.assetId, fileName, width: imported.naturalWidth, height: imported.naturalHeight };
+  return { assetId: imported.assetId, projectId, fileName, width: imported.naturalWidth, height: imported.naturalHeight };
 }
 
 export type AddGeneratedImageResult =
@@ -123,12 +124,12 @@ export async function generateImageOntoPage({
       database,
     });
     if (signal?.aborted || store.getState().project.id !== projectId) {
-      await deleteAsset(saved.assetId, database);
+      await deleteAsset(saved.assetId, saved.projectId, database);
       return { status: 'cancelled' };
     }
     const added = addGeneratedImage(store, saved, request, placement);
     if (!added.ok) {
-      await deleteAsset(saved.assetId, database);
+      await deleteAsset(saved.assetId, saved.projectId, database);
       return { status: 'failed', error: new Error(added.error) };
     }
     return {
@@ -138,7 +139,7 @@ export async function generateImageOntoPage({
       ...(added.placedBeside ? { placedBeside: added.placedBeside } : {}),
     };
   } catch (error) {
-    if (saved) await deleteAsset(saved.assetId, database).catch(() => undefined);
+    if (saved) await deleteAsset(saved.assetId, saved.projectId, database).catch(() => undefined);
     if (signal?.aborted || isAbortError(error)) return { status: 'cancelled' };
     return { status: 'failed', error };
   }

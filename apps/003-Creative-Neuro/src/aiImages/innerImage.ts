@@ -83,17 +83,17 @@ export async function generateImageIntoNode({
     const projectId = store.getState().project.id;
     saved = await saveGeneratedImage(image, projectId, { fileName: generatedImageFileName(request.prompt, image.mimeType), database });
     if (signal?.aborted || store.getState().project.id !== projectId) {
-      await deleteAsset(saved.assetId, database);
+      await deleteAsset(saved.assetId, saved.projectId, database);
       return { status: 'cancelled' };
     }
     const put = putGeneratedImageInNode(store, scope, nodeId, saved, request);
     if (!put.ok) {
-      await deleteAsset(saved.assetId, database);
+      await deleteAsset(saved.assetId, saved.projectId, database);
       return { status: 'blocked', message: put.message };
     }
     return { status: 'added', assetId: saved.assetId };
   } catch (error) {
-    if (saved) await deleteAsset(saved.assetId, database).catch(() => undefined);
+    if (saved) await deleteAsset(saved.assetId, saved.projectId, database).catch(() => undefined);
     if (signal?.aborted || isAbortError(error)) return { status: 'cancelled' };
     return { status: 'failed', error };
   }

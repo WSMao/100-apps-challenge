@@ -80,8 +80,8 @@ export function rowMenuItems({ row, testId, open, ensureProjectId, refreshAll, r
       }),
     },
   ].filter(
-    // Save as / Duplicate of a cloud project stay hidden (#321): copying needs the source project's images by project, but asset reads go by the open project.
-    (item) => row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as') && !item.testId.endsWith('-menu-duplicate')
+    // Save as of a cloud project stays hidden: it would turn the project into a file project while its images stay in the cloud.
+    (item) => row.location !== 'cloud' || !item.testId.endsWith('-menu-save-as')
   );
   if (remove) {
     items.push({

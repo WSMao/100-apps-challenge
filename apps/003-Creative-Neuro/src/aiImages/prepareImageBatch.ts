@@ -62,14 +62,14 @@ export async function prepareImageBatch<Args>({
   projectId,
 }: PrepareImageBatchArgs<Args>): Promise<PreparedImageBatch> {
   const images: PreparedImage[] = [];
-  const stored: string[] = [];
+  const stored: { assetId: string; projectId: string }[] = [];
   let cancelled = false;
   const discard = async () => {
-    await Promise.all(stored.splice(0).map((id) => deleteAsset(id, database).catch(() => undefined)));
+    await Promise.all(stored.splice(0).map((s) => deleteAsset(s.assetId, s.projectId, database).catch(() => undefined)));
   };
   const save = async (image: GeneratedImage, fileNameBase: string): Promise<SavedImageAsset> => {
     const saved = await saveGeneratedImage(image, projectId, { fileName: generatedImageFileName(fileNameBase, image.mimeType), database });
-    stored.push(saved.assetId);
+    stored.push({ assetId: saved.assetId, projectId: saved.projectId });
     if (signal?.aborted) throw stopped();
     return saved;
   };
