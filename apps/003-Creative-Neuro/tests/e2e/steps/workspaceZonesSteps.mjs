@@ -86,7 +86,7 @@ export async function runStep68WorkspaceZones(sendCdp, pageSend) {
     };
   })()`);
   assert(layout.home && layout.recent && layout.drafts && layout.oldList === 0, 'Workspace should show the three zones, no flat list', layout);
-  assert(JSON.stringify(layout.header) === JSON.stringify(['workspace-open-file', 'workspace-new-project', 'workspace-close']), 'Header: Open from File, New Project, ×', layout.header);
+  assert(JSON.stringify(layout.header) === JSON.stringify(['workspace-open-file', 'workspace-new-project', 'workspace-new-cloud-project', 'workspace-close']), 'Header: Open from File, New Project, New Cloud Project, ×', layout.header);
   assert(layout.openFileLabel === 'Open from File' && layout.sameLook, 'Open from File is named so (no ⌘O) and looks like New Project', layout);
   assert(!layout.closeTextButton && !layout.tabLabels, 'No Close button and no open-here / open-elsewhere labels', layout);
   console.log('  ✓ Three zones; header Open from File · New Project · ×; no Close button, no tab labels');
