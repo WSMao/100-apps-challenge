@@ -7,7 +7,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { CreativeNeuroDB, saveAsset, getAsset, deleteAsset, getAssetsForProject, deleteProjectWithAssets, registerCloudRepository, registerCloudAssets, repositoryFor, copyAssets, type AssetRecord } from '../src/db/index.ts';
 import { createCloudAssetStore, type CloudFiles } from '../src/cloud/cloudAssets.ts';
 import { createFakeCloudFiles, createMemoryCloudStorage } from '../src/cloud/fakeCloudFiles.ts';
-import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
+import { createCloudProjectRepository } from './helpers/plainCloudRepository.ts';
 import { createFakeCloudRows } from '../src/cloud/fakeCloudRows.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { createSeedProject } from '../src/store/seedData.ts';

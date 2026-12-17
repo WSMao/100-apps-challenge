@@ -32,11 +32,6 @@ export interface CloudProjectRows {
    */
   insert(row: Omit<CloudProjectRow, 'version'>): Promise<number>;
   /**
-   * Inserts or replaces the account's own row; rejects when the id belongs to another account.
-   * Resolves to the row's new `version`, which the offline cache keeps as the last-synced one (#323).
-   */
-  upsert(row: Omit<CloudProjectRow, 'version'>): Promise<number>;
-  /**
    * Replaces the account's own row ONLY when its stored `version` still equals `baseVersion` (#325): one
    * conditional update in the database, so nothing can slip in between a check and the write. Resolves to
    * the new `version`, or null when no row matched (the cloud is newer, the row is gone, or not ours).

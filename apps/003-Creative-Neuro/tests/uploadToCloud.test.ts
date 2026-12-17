@@ -78,7 +78,6 @@ describe('#324 upload to cloud', () => {
       get: (id) => guard(() => base.get(id))(),
       list: () => guard(() => base.list())(),
       insert: (row) => guard(() => base.insert(row))(),
-      upsert: (row) => guard(() => base.upsert(row))(),
       remove: async (id) => {
         if (removeFails) throw new Error('network error');
         return base.remove(id);

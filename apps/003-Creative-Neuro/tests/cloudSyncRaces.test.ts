@@ -42,7 +42,6 @@ describe('cloud sync races', () => {
         }
         return version;
       },
-      upsert: (row) => base.upsert(row),
       updateIfVersion: async (row, version) => {
         calls.push('updateIfVersion');
         await hooks.beforeUpdate?.();

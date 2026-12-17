@@ -4,7 +4,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { CreativeNeuroDB, repositoryFor, registerCloudRepository, type ProjectRecord } from '../src/db/index.ts';
-import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
+import { createCloudProjectRepository } from './helpers/plainCloudRepository.ts';
 import { createFakeCloudRows, createMemoryCloudStorage } from '../src/cloud/fakeCloudRows.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectLocation } from '../src/types/index.ts';

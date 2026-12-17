@@ -11,7 +11,7 @@ import type { ProjectRecord } from '../src/types/projectRecord.ts';
 
 type Row = Record<string, unknown>;
 
-/** Just enough of the Supabase query builder: select / upsert / delete, eq, order, maybeSingle. */
+/** Just enough of the Supabase query builder: select / insert / update / delete, eq, order, maybeSingle. */
 function fakeClient(options: { failWith?: string } = {}) {
   const table: Row[] = [];
   const log: Array<{ op: string; table: string; payload?: unknown }> = [];
@@ -30,12 +30,6 @@ function fakeClient(options: { failWith?: string } = {}) {
         for (const row of matching) Object.assign(row, state.payload, { version: Number(row.version) + 1 });
         return { data: matching.map((r) => ({ version: r.version })), error: null };
       }
-      if (state.op === 'upsert') {
-        const at = table.findIndex((r) => r.id === state.payload!.id);
-        if (at >= 0) table[at] = { ...table[at], ...state.payload };
-        else table.push({ ...state.payload, version: 1 });
-        return { data: [{ version: table[at >= 0 ? at : table.length - 1].version }], error: null };
-      }
       if (state.op === 'delete') {
         for (const row of matching) table.splice(table.indexOf(row), 1);
         return { data: null, error: null };
@@ -46,7 +40,6 @@ function fakeClient(options: { failWith?: string } = {}) {
       select: (columns: string) => ((state.columns = columns), builder),
       insert: (payload: Row) => ((state.op = 'insert'), (state.payload = payload), builder),
       update: (payload: Row) => ((state.op = 'update'), (state.payload = payload), builder),
-      upsert: (payload: Row) => ((state.op = 'upsert'), (state.payload = payload), builder),
       delete: () => ((state.op = 'delete'), builder),
       eq: (column: string, value: unknown) => (state.filters.push([column, value]), builder),
       order: () => builder,
@@ -72,8 +65,8 @@ describe('#320 Supabase cloud rows', () => {
   it('writes a row without any owner column and reads it back', async () => {
     const { client, table, log } = fakeClient();
     const rows = createSupabaseCloudRows(client);
-    await rows.upsert(rowOf('c1'));
-    expect(log[0]).toMatchObject({ op: 'upsert', table: 'projects' });
+    await rows.insert(rowOf('c1'));
+    expect(log[0]).toMatchObject({ op: 'insert', table: 'projects' });
     expect(Object.keys(table[0])).not.toContain('owner_id');
     expect(table[0]).toMatchObject({ id: 'c1', name: 'Alpha', page_count: 1, project_updated_at: 5 });
 
@@ -107,7 +100,7 @@ describe('#320 Supabase cloud rows', () => {
   it('lists summaries without project content and removes by id', async () => {
     const { client, log } = fakeClient();
     const rows = createSupabaseCloudRows(client);
-    await rows.upsert(rowOf('c1'));
+    await rows.insert(rowOf('c1'));
     const listed = await rows.list();
     expect(listed).toEqual([{ id: 'c1', name: 'Alpha', description: '', pageCount: 1, projectUpdatedAt: 5 }]);
     expect(log.some((l) => l.op === 'select')).toBe(true);
@@ -117,7 +110,7 @@ describe('#320 Supabase cloud rows', () => {
 
   it('throws the database error so the caller can report a failed save', async () => {
     const rows = createSupabaseCloudRows(fakeClient({ failWith: 'new row violates row-level security policy' }).client);
-    await expect(rows.upsert(rowOf('c1'))).rejects.toThrow(/row-level security/);
+    await expect(rows.insert(rowOf('c1'))).rejects.toThrow(/row-level security/);
     await expect(rows.list()).rejects.toThrow();
     await expect(rows.remove('c1')).rejects.toThrow();
   });

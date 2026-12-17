@@ -19,7 +19,6 @@ interface Query extends PromiseLike<QueryResult<Array<Record<string, unknown>>>>
   maybeSingle(): PromiseLike<QueryResult<Record<string, unknown>>>;
   insert(values: Record<string, unknown>): Query;
   update(values: Record<string, unknown>): Query;
-  upsert(values: Record<string, unknown>, options?: { onConflict: string }): Query;
   delete(): Query;
 }
 
@@ -63,17 +62,6 @@ export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjec
     },
     async insert(row) {
       const written = check(await client.from('projects').insert(columnsOf(row)).select('version'));
-      const version = Number(written?.[0]?.version);
-      if (!Number.isFinite(version)) throw new Error('The cloud did not report the saved version.');
-      return version;
-    },
-    async upsert(row) {
-      const written = check(
-        await client.from('projects').upsert(
-          columnsOf(row),
-          { onConflict: 'id' }
-        ).select('version')
-      );
       const version = Number(written?.[0]?.version);
       if (!Number.isFinite(version)) throw new Error('The cloud did not report the saved version.');
       return version;

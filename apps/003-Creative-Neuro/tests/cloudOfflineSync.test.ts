@@ -36,7 +36,6 @@ describe('#323 cloud offline editing and sync status', () => {
       get: (id) => guard(() => base.get(id))(),
       list: () => guard(() => base.list())(),
       insert: (row) => guard(() => base.insert(row))(),
-      upsert: (row) => guard(() => base.upsert(row))(),
       updateIfVersion: (row, version) => guard(() => base.updateIfVersion(row, version))(),
       remove: (id) => guard(() => base.remove(id))(),
     };
@@ -121,9 +120,10 @@ describe('#323 cloud offline editing and sync status', () => {
     const repo = openRepo();
     await repo.save(record('c1', 'Alpha'));
     // another device edits the cloud copy
-    await createFakeCloudRows({ storage, currentUserId: () => 'alice' }).upsert({
+    const elsewhere = createFakeCloudRows({ storage, currentUserId: () => 'alice' });
+    await elsewhere.updateIfVersion({
       id: 'c1', name: 'From another device', description: '', pageCount: 1, projectUpdatedAt: 99, data: record('c1', 'From another device'),
-    });
+    }, (await elsewhere.get('c1'))!.version);
     expect((await repo.load('c1'))?.name).toBe('From another device');
     expect((await database.cloudCache.get('c1'))?.record.name).toBe('From another device');
   });

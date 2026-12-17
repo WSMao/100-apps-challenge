@@ -3,7 +3,7 @@
  * is the database; the fake enforces the same owner rule as the Row Level Security policies).
  */
 import { describe, it, expect } from 'vitest';
-import { createCloudProjectRepository } from '../src/cloud/cloudProjectRepository.ts';
+import { createCloudProjectRepository } from './helpers/plainCloudRepository.ts';
 import { createFakeCloudRows, createMemoryCloudStorage } from '../src/cloud/fakeCloudRows.ts';
 import { createSeedProject } from '../src/store/seedData.ts';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
