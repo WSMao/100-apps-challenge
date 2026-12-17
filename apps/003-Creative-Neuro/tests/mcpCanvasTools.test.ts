@@ -214,14 +214,26 @@ describe('creating projects and Pages', () => {
     expect(page.title).toBe('Sketch');
     expect((await repository.load(created.projectId))!.activePageId).toBe(created.pageId);
 
-    expect(jsonOf(await call('choose_target', { projectId: created.projectId, pageId: page.pageId }))).toMatchObject({ pageId: page.pageId });
-    await call('create_shape', { projectId: created.projectId, text: 'Drawn' });
+    expect(jsonOf(await call('choose_target', { projectId: created.projectId, pageId: page.pageId }))).toMatchObject({ projectId: created.projectId, pageId: page.pageId, title: 'Sketch' });
+    // The AI passes the chosen Page on its calls; the Page the user sees is left alone.
+    await call('create_shape', { projectId: created.projectId, pageId: page.pageId, text: 'Drawn' });
     const saved = (await repository.load(created.projectId))!;
-    expect(saved.activePageId).toBe(page.pageId);
+    expect(saved.activePageId).toBe(created.pageId);
     expect(saved.pages[page.pageId].nodeIds).toHaveLength(1);
     expect(saved.pages[created.pageId].nodeIds).toHaveLength(0);
     // And it shows up for the user like any other project.
     expect(jsonOf(await call('list_projects')).projects.map((p: { id: string }) => p.id)).toContain(created.projectId);
+  });
+
+  it('choose_target writes nothing: no save, no new cloud version, no undo step, the user\'s Page stays', async () => {
+    const { call, repository } = await connect('user-1', await seeded());
+    const before = (await (repository as never as { loadVersioned(id: string): Promise<{ version: number; record: ProjectRecord }> }).loadVersioned(PROJECT))!;
+    const other = `${PROJECT}-page-2`;
+    const chosen = jsonOf(await call('choose_target', { projectId: PROJECT, pageId: other }));
+    expect(chosen).toMatchObject({ projectId: PROJECT, pageId: other });
+    const after = (await (repository as never as { loadVersioned(id: string): Promise<{ version: number; record: ProjectRecord }> }).loadVersioned(PROJECT))!;
+    expect(after.version).toBe(before.version);
+    expect(after.record.activePageId).toBe(before.record.activePageId);
   });
 
   it('refuses a Page that is not in the project when choosing the target', async () => {

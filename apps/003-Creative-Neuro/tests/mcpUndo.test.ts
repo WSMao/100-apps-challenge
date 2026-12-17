@@ -89,16 +89,16 @@ describe('undoing MCP batches', () => {
     expect(await labels()).toEqual(['One']);
   });
 
-  it('also undoes a new page and a changed target page', async () => {
+  it('also undoes a new page, and choosing a target is no step to undo', async () => {
     const { call, cloud } = await setup();
     const repo = cloud.repositoryFor('user-1');
     const before = (await repo.load(PROJECT))!;
     const page = JSON.parse(textOf(await call('create_page', { projectId: PROJECT, title: 'Extra' }))).pageId;
     await call('choose_target', { projectId: PROJECT, pageId: page });
-    await call('undo_last_change', { projectId: PROJECT });
     expect((await repo.load(PROJECT))!.activePageId).toBe(before.activePageId);
     await call('undo_last_change', { projectId: PROJECT });
     expect(Object.keys((await repo.load(PROJECT))!.pages)).toEqual(Object.keys(before.pages));
+    expect(textOf(await call('undo_last_change', { projectId: PROJECT }))).toMatch(/nothing to undo/i);
   });
 
   it('refuses, and changes nothing, when the project was edited in Neuro since the batch', async () => {
