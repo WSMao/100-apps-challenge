@@ -20,6 +20,7 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.2",
+    "@supabase/supabase-js": "^2.120.1",
     "@xyflow/react": "^12.4.4",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",

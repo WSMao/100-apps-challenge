@@ -177,6 +177,10 @@ export default defineConfig({
       'tests/aiChatConvertImage.test.ts',
       'tests/prepareConvertedImagesArgs.test.ts',
       'tests/imageConvertEditablePreview.test.ts', // #310
+      // #317 sign-in
+      'tests/auth.test.ts',
+      'tests/authSupabase.test.ts',
+      'tests/devServerPort.test.ts',
     ],
   },
 });
