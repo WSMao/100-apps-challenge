@@ -55,7 +55,7 @@ describe('the production build with Supabase configured', () => {
 
     const html = fs.readFileSync(path.join(outDir, 'index.html'), 'utf8');
     const meta = /<meta http-equiv="Content-Security-Policy" content="([^"]*)"/.exec(html);
-    expect(meta?.[1]).toBe(`connect-src 'self' ${SUPABASE_URL}`);
+    expect(meta?.[1].replaceAll('&#39;', "'")).toBe(`connect-src 'self' ${SUPABASE_URL}`);
     expect(html.indexOf('Content-Security-Policy')).toBeLessThan(html.indexOf('<script')); // in force before any script
   }, 180_000);
 });
