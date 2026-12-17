@@ -64,6 +64,7 @@ export { readCanvas } from './read.ts';
 export { objectName } from './objectName.ts';
 export type { ReadScope, PageSummary, ObjectSummary, ConnectorSummary, LogicalGroupSummary, DiagramSummary, DiagramFrameSummary } from './read.ts';
 export { loadProjectAssets } from './assets.ts';
+export type { ImageAssetSource, ImageAssetEntry } from './assets.ts';
 export type {
   MindMapSummary,
   MindMapTopicSummary,
@@ -113,7 +114,7 @@ export interface ExecuteOptions {
   tools?: readonly CanvasTool[];
   /**
    * The project's image Assets, for `create_image` (Assets live in IndexedDB, which is async, so
-   * the caller loads them first: `await loadProjectAssets(projectId)`). Default: none.
+   * the caller loads them first: `await loadProjectAssets(projectId, source)`). Default: none.
    */
   assets?: ImageAssetLookup;
   /**

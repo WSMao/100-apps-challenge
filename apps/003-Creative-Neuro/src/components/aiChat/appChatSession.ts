@@ -6,6 +6,7 @@
 import { getChatModel, getImageService, getRecognizer } from '../../ai/aiServices.ts';
 import { createChatSession, type ChatSession, type ChatSessionState } from '../../ai/chat/index.ts';
 import { loadProjectAssets } from '../../canvasTools/index.ts';
+import { appAssetSource } from '../../canvasTools/appAssetSource.ts';
 import { getVisiblePageArea, revealPageObjects } from '../canvas/visiblePageArea.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { useObservable } from '../../utils/observableValue.ts';
@@ -16,7 +17,7 @@ export function getAppChatSession(): ChatSession {
   return (session ??= createChatSession({
     store: useProjectStore,
     getModel: getChatModel,
-    loadAssets: (projectId) => loadProjectAssets(projectId),
+    loadAssets: (projectId) => loadProjectAssets(projectId, appAssetSource()),
     getVisibleArea: getVisiblePageArea,
     revealObjects: revealPageObjects,
     getImageService,
