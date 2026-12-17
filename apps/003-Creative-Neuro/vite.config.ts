@@ -41,6 +41,7 @@ export default defineConfig({
       'tests/cloudProjects.test.ts',
       'tests/projectRouting.test.ts',
       'tests/cloudSupabaseRows.test.ts',
+      'tests/cloudProjectTabs.test.ts',
       'tests/cloudCrossAccount.test.ts',
       'tests/engineDefaultLabels.test.ts',
       'tests/projectFiles.test.ts',
