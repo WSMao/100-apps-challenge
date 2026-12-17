@@ -20,6 +20,7 @@ import type { BoundProjectStore } from '../store/projectStore.ts';
 import type { ProjectRecord } from '../store/slices/types.ts';
 import {
   deleteProjectWithAssets,
+  flushAutoSave,
   flushPendingAutoSaves,
   hasPendingAutoSave,
   markAutoSaveSynced,
@@ -74,6 +75,8 @@ export interface ProjectTabs {
   /** Replaces this tab's project. */
   openProject(projectId: string): Promise<OpenProjectResult>;
   createProject(name: string): Promise<string>;
+  /** A new project whose master copy is in the cloud (#320); saved there before this resolves. */
+  createCloudProject(name: string): Promise<string>;
   /**
    * Deletes a project with its images. Deleting the one open here (#172) first stops this tab's
    * auto-save, so it is never written back; the tab then has no project until one is opened.
@@ -181,6 +184,18 @@ export function createProjectTabs(
       projectId = store.getState().createProject(name);
     });
     own(projectId, await register(projectId));
+    return projectId;
+  };
+
+  const createCloudProject = async (name: string): Promise<string> => {
+    let projectId = '';
+    replaceStoreProject(() => {
+      projectId = store.getState().createProject(name);
+      store.getState().setProjectLocation({ kind: 'cloud' });
+    });
+    own(projectId, await register(projectId));
+    // Written now, not after the debounce: a reload right after creating must still find it.
+    await flushAutoSave(store, database);
     return projectId;
   };
 
@@ -297,6 +312,7 @@ export function createProjectTabs(
     },
 
     createProject,
+    createCloudProject,
 
     async deleteProject(projectId) {
       const isOpenHere = owned?.projectId === projectId;

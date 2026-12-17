@@ -278,6 +278,13 @@ export function createProjectFiles(
   const save = async (): Promise<SaveResult> => {
     if (!ownsProject()) return 'not-ready';
     const state = store.getState();
+    if (state.projectLocation.kind === 'cloud') {
+      // The cloud is the master copy and is saved as you edit: ⌘S just makes sure it is written now.
+      cancelPending();
+      await flushAutoSave(store, database);
+      env.notify(messages().files.saved);
+      return 'saved';
+    }
     const existing = fileHandleOf(state);
     if (!existing) return saveCurrentAs();
     cancelPending();

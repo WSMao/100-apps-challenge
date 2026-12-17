@@ -6,7 +6,7 @@
  * To get the bearer token for our own server functions: `await getAuth().getAccessToken()`.
  */
 import { useSyncExternalStore } from 'react';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { AuthService, AuthState } from './types.ts';
 import { createBrowserAuthStorage, createFakeAuthService, createMemoryAuthStorage } from './fakeAuthService.ts';
 import { createSupabaseAuthService } from './supabaseAuthService.ts';
@@ -23,14 +23,27 @@ function createUnconfiguredAuthService(): AuthService {
   };
 }
 
-function createAuth(): AuthService {
-  const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
-  const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
-  if (url && key) {
-    return createSupabaseAuthService(
-      createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
-    );
+let supabaseClient: SupabaseClient | null | undefined;
+
+/**
+ * The one Supabase client of the app (publishable key, acts as the signed-in user), shared by
+ * sign-in and the cloud database; null when Supabase is not configured.
+ */
+export function getSupabaseClient(): SupabaseClient | null {
+  if (supabaseClient === undefined) {
+    const url = import.meta.env.VITE_SUPABASE_URL as string | undefined;
+    const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY as string | undefined;
+    supabaseClient =
+      url && key
+        ? createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true } })
+        : null;
   }
+  return supabaseClient;
+}
+
+function createAuth(): AuthService {
+  const client = getSupabaseClient();
+  if (client) return createSupabaseAuthService(client);
   if (import.meta.env.DEV || import.meta.env.MODE === 'e2e') {
     return createFakeAuthService({
       // Without a browser (unit tests of code that only asks for a token) there is nothing to remember: signed out.

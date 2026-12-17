@@ -89,6 +89,13 @@ export const ProjectRow: React.FC<ProjectRowProps> = ({
       <span className="font-medium text-base truncate" data-testid={`${testId}-name`}>
         {row.name}
       </span>
+      <span
+        className={`text-xs shrink-0 px-1.5 py-0.5 rounded-md ${isDark ? 'bg-slate-800 text-slate-300' : 'bg-slate-100 text-slate-600'}`}
+        data-testid={`${testId}-location`}
+        data-location={row.location}
+      >
+        {row.location === 'cloud' ? m.workspace.locationCloud : row.location === 'file' ? m.workspace.locationFile : m.workspace.locationDraft}
+      </span>
       {row.daysLeft !== undefined && (
         <span
           className={`text-sm shrink-0 ${row.daysLeft <= 1 ? 'text-rose-400' : muted}`}

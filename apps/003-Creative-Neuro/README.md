@@ -109,6 +109,17 @@ pnpm -C apps/003-Creative-Neuro build
 
 登入狀態由 Supabase 用戶端存在瀏覽器並自動更新；重新整理、重開瀏覽器或重啟 `pnpm dev` 都不必重新登入。登出在「設定」視窗。伺服器函式需要使用者身分時，用 `await getAuth().getAccessToken()` 取得 Bearer token。
 
+### 雲端專案設定 (Supabase 資料庫，ADR-0010 / ADR-0011)
+
+雲端專案是 `Project Location` 的第三種位置（`Cloud`）。資料存取只經過 `Project Repository`：`src/db/index.ts` 的 `repositoryFor()` 依專案位置選擇本機（IndexedDB）或雲端（`src/cloud/`），Store 與畫布工具不直接碰 Supabase。這一版只處理連線中的情況，離線、衝突與圖片見後續票。
+
+1. **資料表結構**在 `supabase/migrations/`，可重複套用。把檔案內容貼到測試用與正式用 Supabase 專案的 SQL Editor 執行（或用 Supabase CLI 的 `supabase db push`）。結構只用一般 PostgreSQL；唯一的 Supabase 專屬部分是 `auth.uid()` 與 `auth.users`，集中在 migration 檔案內。
+2. **資料列權限（RLS）預設全部拒絕**：`projects` 表開啟 RLS 並 `force`，每一列記錄擁有者 `owner_id`（由資料庫以 `auth.uid()` 填入，前端不傳），只有擁有者能讀、寫、刪；未登入（`anon`）沒有任何權限。表上有 `version` 欄位（每次寫入由資料庫加一）與 `updated_at`，給之後的衝突處理（#325）使用。
+3. 前端只用 publishable 金鑰，以登入使用者的身分連線，與登入共用 `src/auth/index.ts` 的同一個 Supabase 用戶端（`getSupabaseClient()`）。沒填 `VITE_SUPABASE_URL` 與 `VITE_SUPABASE_PUBLISHABLE_KEY` 時，`pnpm dev` 與 E2E 版本改用**假雲端資料庫**（存在瀏覽器 `localStorage` 的 `creative-neuro:fake-cloud`，只有登入的假帳號看得到自己的專案）。
+4. **跨帳號測試**（`tests/cloudCrossAccount.test.ts`）要在**測試用** Supabase 專案執行，需要兩個 Email＋密碼的測試帳號（Google 登入無法自動化），並設定 `SUPABASE_TEST_URL`、`SUPABASE_TEST_PUBLISHABLE_KEY`、`SUPABASE_TEST_USER_A_EMAIL`、`SUPABASE_TEST_USER_A_PASSWORD`、`SUPABASE_TEST_USER_B_EMAIL`、`SUPABASE_TEST_USER_B_PASSWORD`（放在 git 忽略的 `.env.local` 或 shell）。沒設定時整個檔案會略過並印出缺少哪些變數。**絕不可指向正式環境。**
+
+**Supabase secret 金鑰（`sb_secret_...`）的使用處：目前沒有，零處。** 所有雲端專案的讀寫都以登入使用者的身分、受 RLS 限制；程式碼中沒有任何地方讀取 secret 金鑰。日後若有伺服器端工作必須跨使用者（例如全站用量統計），要先在這裡登記使用處與理由。
+
 ### AI 設定 (Gemini API Key)
 
 瀏覽器不直接連 Gemini，而是呼叫 App 自己的 AI 代理 `/api/ai`，由代理在伺服器端加上 Key 後轉送。

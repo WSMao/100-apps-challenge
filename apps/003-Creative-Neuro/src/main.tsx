@@ -7,6 +7,11 @@ import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
 import { initBrowserLanguage } from './i18n/index.ts';
 import { installAiTestHook } from './ai/aiServices.ts';
+import { registerCloudRepository } from './db/index.ts';
+import { createAppCloudRepository } from './cloud/index.ts';
+
+// Cloud projects (#320): the real Supabase database, or the fake one without Supabase.
+registerCloudRepository(createAppCloudRepository());
 
 // Interface language: the remembered choice, else the browser's languages (#189).
 initBrowserLanguage();
