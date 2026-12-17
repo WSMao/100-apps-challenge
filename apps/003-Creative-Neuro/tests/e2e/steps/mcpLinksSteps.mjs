@@ -5,8 +5,8 @@
  * server function and a Supabase project, so it is covered by tests/mcpPreview.test.ts, not here.
  */
 import fs from 'node:fs';
+import { makeTab } from './cdpHelpers.mjs';
 
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 function assert(condition, message, detail) {
   if (!condition) throw new Error(`${message}${detail === undefined ? '' : `: ${JSON.stringify(detail)}`}`);
 }
@@ -14,23 +14,6 @@ const el = (testId) => `document.querySelector('[data-testid="${testId}"]')`;
 const STORE = 'window.__CREATIVE_NEURO_STORE__';
 const APP_READY = `${el('creative-neuro-app')}?.getAttribute('data-db-ready') === 'true' && !${el('sign-in-screen')}`;
 const CLOUD_KEY = 'creative-neuro:fake-cloud';
-
-function makeTab(send) {
-  const evaluate = async (expression) => {
-    const res = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
-    if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description ?? res.result.exceptionDetails.text);
-    return res.result?.result?.value;
-  };
-  const waitFor = async (expression, label, timeoutMs = 10000) => {
-    const start = Date.now();
-    while (Date.now() - start < timeoutMs) {
-      if (await evaluate(expression).catch(() => false)) return;
-      await sleep(100);
-    }
-    throw new Error(`Timed out waiting for ${label}`);
-  };
-  return { evaluate, waitFor, click: (testId) => evaluate(`(${el(testId)}.click(), true)`) };
-}
 
 /** What `get_link` returns: the app's own address (here the built page on disk) with the project and Page as query parameters (server/mcpPreviewTools.ts). */
 const mcpLink = (base, project, page) => `${base}?project=${encodeURIComponent(project)}&page=${encodeURIComponent(page)}`;

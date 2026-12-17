@@ -1,7 +1,7 @@
 /**
  * Undo for the MCP server (#336): saving a changed project while keeping its previous version, and restoring it.
  */
-import type { ProjectRecord } from '../src/types/projectRecord.ts';
+import { isRepairableProjectRecord, normalizeProjectRecord, type ProjectRecord } from '../src/types/projectRecord.ts';
 import type { UndoSnapshots } from './mcpUndoSnapshots';
 import type { VersionedProjectRepository } from './rowsProjectRepository';
 
@@ -36,6 +36,7 @@ export type UndoOutcome =
   | { kind: 'project-not-found' }
   | { kind: 'nothing' }
   | { kind: 'changed' }
+  | { kind: 'invalid' }
   | { kind: 'undone'; remaining: boolean };
 
 export async function undoLastBatch(
@@ -51,7 +52,14 @@ export async function undoLastBatch(
     await snapshots.clear(projectId);
     return { kind: 'changed' };
   }
-  const version = await repository.saveVersioned({ ...snapshot.record, location: { kind: 'cloud' }, updatedAt: now() }, current.version);
+  // The kept record came back from a store the user's own token can reach: only a well-formed project is put back, and always
+  // as THIS project (never under the id or owner the record claims).
+  if (!isRepairableProjectRecord(snapshot.record)) {
+    await snapshots.clear(projectId);
+    return { kind: 'invalid' };
+  }
+  const restored: ProjectRecord = { ...normalizeProjectRecord(snapshot.record), id: projectId, location: { kind: 'cloud' }, updatedAt: now() };
+  const version = await repository.saveVersioned(restored, current.version);
   if (version === null) {
     await snapshots.clear(projectId);
     return { kind: 'changed' };

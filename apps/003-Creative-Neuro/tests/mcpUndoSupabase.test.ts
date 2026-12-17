@@ -1,83 +1,66 @@
 /**
- * #336 — the Supabase side of undo: what the server asks the `mcp_undo_snapshots` table, as the user (no secret key), and that
- * the account deletion removes the rows. A fake of the query builder stands for Supabase; the SQL (RLS owner-only, cascade
- * with the project and the account) is in the migration and is not run here.
+ * #336 / #250 review — the Supabase side of undo: the server keeps and reads snapshots ONLY through the database functions
+ * `mcp_snapshot_*` (SECURITY DEFINER, owner = auth.uid(), the project must be the caller's own), because the table itself is
+ * closed to the user's token (an outside AI could otherwise forge a snapshot). A small fake of those functions stands for
+ * Supabase; the SQL is in the migration and is not run here.
  */
 import { describe, expect, it } from 'vitest';
-import { createSupabaseUndoSnapshots, type SupabaseSnapshotClient } from '../server/mcpUndoSnapshots';
+import { createSupabaseUndoSnapshots } from '../server/mcpUndoSnapshots';
 import { cloudRecord } from './helpers/mcpFakes';
-
-interface Row { id: number; project_id: string; data: unknown; version_after: number }
-
-function fakeTable(failWith?: string) {
-  const rows: Row[] = [];
-  const log: string[] = [];
-  let nextId = 1;
-  const query = (op: string, payload: Record<string, unknown> | undefined, filters: Array<(row: Row) => boolean>, descending = false) => ({
-    then: (resolve: (value: unknown) => unknown) => {
-      if (failWith) return Promise.resolve({ error: { message: failWith } }).then(resolve);
-      const matching = rows.filter((row) => filters.every((f) => f(row)));
-      if (op === 'insert') rows.push({ id: nextId++, ...(payload as Omit<Row, 'id'>) });
-      if (op === 'update') matching.forEach((row) => Object.assign(row, payload));
-      if (op === 'delete') rows.splice(0, rows.length, ...rows.filter((row) => !matching.includes(row)));
-      const data = [...matching].sort((a, b) => (descending ? b.id - a.id : a.id - b.id));
-      return Promise.resolve({ data, error: null }).then(resolve);
-    },
-    select: () => query('select', payload, filters, descending),
-    eq: (column: string, value: unknown) => query(op, payload, [...filters, (row) => String((row as unknown as Record<string, unknown>)[column]) === String(value)], descending),
-    in: (column: string, values: unknown[]) => query(op, payload, [...filters, (row) => values.map(String).includes(String((row as unknown as Record<string, unknown>)[column]))], descending),
-    order: (_column: string, options: { ascending: boolean }) => query(op, payload, filters, !options.ascending),
-  });
-  const client = {
-    from: (table: string) => {
-      log.push(table);
-      return {
-        insert: (values: Record<string, unknown>) => query('insert', values, []),
-        update: (values: Record<string, unknown>) => query('update', values, []),
-        select: () => query('select', undefined, []),
-        delete: () => query('delete', undefined, []),
-      };
-    },
-  } as unknown as SupabaseSnapshotClient;
-  return { client, rows, log };
-}
+import { createFakeRpcDatabase } from './helpers/fakeSupabaseRpc';
 
 const record = (name: string) => cloudRecord('p1', name, 1);
+const snapshotsOf = (database: ReturnType<typeof createFakeRpcDatabase>, userId = 'user-1', limit?: number) =>
+  createSupabaseUndoSnapshots(database.clientFor(userId), { limit });
 
 describe('the Supabase undo snapshots', () => {
-  it('keeps versions in mcp_undo_snapshots and hands back the newest first', async () => {
-    const table = fakeTable();
-    const snapshots = createSupabaseUndoSnapshots(table.client);
+  it('keeps versions through the database functions and hands back the newest first', async () => {
+    const database = createFakeRpcDatabase();
+    const snapshots = snapshotsOf(database);
     await snapshots.add('p1', record('first'), 2);
     await snapshots.add('p1', record('second'), 3);
     expect(await snapshots.latest('p1')).toMatchObject({ record: { name: 'second' }, versionAfter: 3 });
-    expect(new Set(table.log)).toEqual(new Set(['mcp_undo_snapshots']));
     expect(await snapshots.latest('other')).toBeNull();
+    expect([...new Set(database.calls.map((c) => c.fn))].every((fn) => fn.startsWith('mcp_snapshot_'))).toBe(true);
+  });
+
+  it('never sends a user id: the owner is the database\'s auth.uid()', async () => {
+    const database = createFakeRpcDatabase();
+    const snapshots = snapshotsOf(database);
+    await snapshots.add('p1', record('a'), 2);
+    await snapshots.latest('p1');
+    await snapshots.clear('p1');
+    for (const call of database.calls) expect(Object.keys(call.args).join()).not.toMatch(/user|owner/i);
   });
 
   it('drops the oldest beyond the limit', async () => {
-    const table = fakeTable();
-    const snapshots = createSupabaseUndoSnapshots(table.client, { limit: 2 });
+    const database = createFakeRpcDatabase();
+    const snapshots = snapshotsOf(database, 'user-1', 2);
     for (const [i, name] of ['a', 'b', 'c'].entries()) await snapshots.add('p1', record(name), i + 2);
-    expect(table.rows.map((r) => (r.data as { name: string }).name)).toEqual(['b', 'c']);
+    expect(database.snapshots.map((r) => (r.data as { name: string }).name)).toEqual(['b', 'c']);
   });
 
   it('removes one version, re-points the version after an undo, and clears a project', async () => {
-    const table = fakeTable();
-    const snapshots = createSupabaseUndoSnapshots(table.client);
+    const database = createFakeRpcDatabase();
+    const snapshots = snapshotsOf(database);
     await snapshots.add('p1', record('a'), 2);
     await snapshots.add('p1', record('b'), 3);
-    const newest = (await snapshots.latest('p1'))!;
-    await snapshots.remove(newest.id);
+    await snapshots.remove((await snapshots.latest('p1'))!.id);
     const older = (await snapshots.latest('p1'))!;
     await snapshots.setVersionAfter(older.id, 9);
     expect(await snapshots.latest('p1')).toMatchObject({ record: { name: 'a' }, versionAfter: 9 });
     await snapshots.clear('p1');
-    expect(table.rows).toEqual([]);
+    expect(database.snapshots).toEqual([]);
   });
 
-  it('fails (rejects) when the table cannot be used', async () => {
-    const snapshots = createSupabaseUndoSnapshots(fakeTable('relation "mcp_undo_snapshots" does not exist').client);
-    await expect(snapshots.add('p1', record('a'), 2)).rejects.toThrow('mcp_undo_snapshots');
+  it('keeps each user\'s versions to themselves', async () => {
+    const database = createFakeRpcDatabase();
+    await snapshotsOf(database, 'user-1').add('p1', record('mine'), 2);
+    expect(await snapshotsOf(database, 'user-2').latest('p1')).toBeNull();
+  });
+
+  it('fails (rejects) when the functions cannot be used', async () => {
+    const snapshots = snapshotsOf(createFakeRpcDatabase({ failWith: 'function mcp_snapshot_add does not exist' }));
+    await expect(snapshots.add('p1', record('a'), 2)).rejects.toThrow('mcp_snapshot_add');
   });
 });

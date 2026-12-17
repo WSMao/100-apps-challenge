@@ -4,6 +4,7 @@
  */
 import { fromJsonSchema, type McpServer } from '@modelcontextprotocol/server';
 import { shareableLink } from '../src/workspace/cloudLinks.ts';
+import { refusalByLimit } from './mcpRequestLimit';
 import { buildPreviewSvg } from './previewSvg';
 import { renderSvgToPng } from './svgToPng';
 import type { McpScope } from './mcpServer';
@@ -31,6 +32,8 @@ export function registerPreviewTools(server: McpServer, scope: McpScope): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ projectId, pageId }) => {
+      const limited = await refusalByLimit(scope.limiter);
+      if (limited) return limited;
       const record = await scope.repository.load(projectId);
       if (!record) return failure(`Project "${projectId}" was not found among your cloud projects. Use list_projects to see the ids that exist.`);
       const page = pageId ?? record.activePageId;
@@ -62,20 +65,21 @@ export function registerPreviewTools(server: McpServer, scope: McpScope): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ projectId, pageId, objectIds }) => {
-      try {
-        const decision = await scope.limiter?.take();
-        if (decision && !decision.allowed) {
-          return failure(`Request limit reached: at most ${decision.limit} requests every ${decision.windowSeconds} seconds. Wait a moment and try again.`);
-        }
-      } catch {
-        return failure('Neuro could not check the request limit right now. Try again in a moment.');
-      }
+      const limited = await refusalByLimit(scope.limiter);
+      if (limited) return limited;
       const record = await scope.repository.load(projectId);
       if (!record) return notFound(projectId);
       const page = pageId ?? record.activePageId;
       const built = await buildPreviewSvg({ record, pageId: page, objectIds, images: scope.images });
       if (built.kind === 'page-not-found') return failure(`Page "${page}" does not exist in project "${projectId}". Use get_project to see its pages.`);
       if (built.kind === 'objects-not-found') return failure(`No object with id ${built.ids.map((id) => `"${id}"`).join(', ')} on Page "${page}". Use read_canvas to see the ids.`);
+      if (built.kind === 'too-complex') {
+        return failure(
+          built.reason === 'objects'
+            ? 'This Page has too many objects for a screenshot. Pass objectIds to show only some of them.'
+            : 'The drawing is too detailed for a screenshot. Pass objectIds to show only some of the objects.',
+        );
+      }
       let png: Uint8Array;
       try {
         png = renderSvgToPng(built.svg);

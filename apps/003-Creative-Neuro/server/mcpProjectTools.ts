@@ -5,13 +5,8 @@
 import { fromJsonSchema, type McpServer } from '@modelcontextprotocol/server';
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
 import type { McpScope } from './mcpServer';
-
-interface PageInfo {
-  id: string;
-  title: string;
-  order: number;
-  hidden: boolean;
-}
+import { refusalByLimit } from './mcpRequestLimit';
+import { pageOutlinesOf, type PageOutline, type ProjectOutline } from './rowsProjectRepository';
 
 interface ProjectInfo {
   id: string;
@@ -19,29 +14,23 @@ interface ProjectInfo {
   description: string;
   updatedAt: string;
   pageCount: number;
-  pages: PageInfo[];
+  pages: PageOutline[];
 }
 
 const text = (value: unknown) => ({ content: [{ type: 'text' as const, text: JSON.stringify(value, null, 2) }] });
 const failure = (message: string) => ({ isError: true, content: [{ type: 'text' as const, text: message }] });
 
-function pagesOf(record: ProjectRecord): PageInfo[] {
-  return Object.values(record.pages)
-    .sort((a, b) => a.order - b.order)
-    .map((page) => ({ id: page.id, title: page.title ?? page.name ?? '', order: page.order, hidden: page.hidden === true }));
+function infoOf({ id, name, description, updatedAt, pages }: ProjectOutline): ProjectInfo {
+  return { id, name, description: description ?? '', updatedAt: new Date(updatedAt).toISOString(), pageCount: pages.length, pages };
 }
 
-function infoOf(record: ProjectRecord): ProjectInfo {
-  const pages = pagesOf(record);
-  return {
-    id: record.id,
-    name: record.name,
-    description: record.description ?? '',
-    updatedAt: new Date(record.updatedAt).toISOString(),
-    pageCount: pages.length,
-    pages,
-  };
-}
+const outlineOf = (record: ProjectRecord): ProjectOutline => ({
+  id: record.id,
+  name: record.name,
+  description: record.description ?? '',
+  updatedAt: record.updatedAt,
+  pages: pageOutlinesOf(record.pages),
+});
 
 export function registerProjectTools(server: McpServer, scope: McpScope): void {
   server.registerTool(
@@ -53,13 +42,16 @@ export function registerProjectTools(server: McpServer, scope: McpScope): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async () => {
+      const limited = await refusalByLimit(scope.limiter);
+      if (limited) return limited;
+      if (scope.repository.listOutlines) return text({ projects: (await scope.repository.listOutlines()).map(infoOf) });
+      // A repository without outlines: list, then load each one.
       const summaries = (await scope.repository.list())
         .filter((summary) => summary.locationKind === undefined || summary.locationKind === 'cloud')
         .sort((a, b) => b.updatedAt - a.updatedAt);
       const records = await Promise.all(summaries.map((summary) => scope.repository.load(summary.id)));
       // A project that vanished or cannot be read between the list and the load is left out, not an error for the rest.
-      const projects = records.filter((record): record is ProjectRecord => record !== null).map(infoOf);
-      return text({ projects });
+      return text({ projects: records.filter((record): record is ProjectRecord => record !== null).map((record) => infoOf(outlineOf(record))) });
     },
   );
 
@@ -78,9 +70,11 @@ export function registerProjectTools(server: McpServer, scope: McpScope): void {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     async ({ projectId }) => {
+      const limited = await refusalByLimit(scope.limiter);
+      if (limited) return limited;
       const record = await scope.repository.load(projectId);
       if (!record) return failure(`Project "${projectId}" was not found among your cloud projects. Use list_projects to see the ids that exist.`);
-      return text(infoOf(record));
+      return text(infoOf(outlineOf(record)));
     },
   );
 }

@@ -64,6 +64,11 @@ export function createSupabaseCloudRows(client: SupabaseDataClient): CloudProjec
       const rows = check(await client.from('projects').select(SUMMARY_COLUMNS).order('project_updated_at', { ascending: false }));
       return (rows ?? []).map(summaryOf);
     },
+    async listWithPages() {
+      // `data->pages` is read inside the database: the nodes and edges (most of a project) are not transferred.
+      const rows = check(await client.from('projects').select(`${SUMMARY_COLUMNS},pages:data->pages`).order('project_updated_at', { ascending: false }));
+      return (rows ?? []).map((row) => ({ ...summaryOf(row), pages: (row.pages ?? {}) as CloudProjectRow['data']['pages'] }));
+    },
     async insert(row) {
       const written = check(await client.from('projects').insert(columnsOf(row)).select('version'));
       const version = Number(written?.[0]?.version);

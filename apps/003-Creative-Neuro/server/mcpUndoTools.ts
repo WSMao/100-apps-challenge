@@ -14,7 +14,7 @@ export function registerUndoTools(server: McpServer, scope: McpScope): void {
     'undo_last_change',
     {
       description:
-        'Undoes the last batch of changes made to a cloud project through these tools (one canvas call, run_canvas_batch, create_page or choose_target). ' +
+        'Undoes the last batch of changes made to a cloud project through these tools (one canvas call, run_canvas_batch or create_page). ' +
         'Call it again to step back further. Refuses, changing nothing, when the project was edited in Neuro since that batch.',
       inputSchema: fromJsonSchema<{ projectId: string }>({
         type: 'object',
@@ -40,6 +40,8 @@ export function registerUndoTools(server: McpServer, scope: McpScope): void {
               'The earlier versions are no longer kept. Read the canvas to see what is there now.',
             true,
           );
+        case 'invalid':
+          return answer('Nothing was undone: the kept earlier version is not valid, so it was not put back. The kept versions of this project were dropped.', true);
         case 'undone':
           return answer(JSON.stringify({ undone: true, projectId, canUndoMore: outcome.remaining }, null, 2));
       }

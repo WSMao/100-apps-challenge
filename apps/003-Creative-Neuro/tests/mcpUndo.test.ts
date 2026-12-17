@@ -89,16 +89,16 @@ describe('undoing MCP batches', () => {
     expect(await labels()).toEqual(['One']);
   });
 
-  it('also undoes a new page and a changed target page', async () => {
+  it('also undoes a new page, and choosing a target is no step to undo', async () => {
     const { call, cloud } = await setup();
     const repo = cloud.repositoryFor('user-1');
     const before = (await repo.load(PROJECT))!;
     const page = JSON.parse(textOf(await call('create_page', { projectId: PROJECT, title: 'Extra' }))).pageId;
     await call('choose_target', { projectId: PROJECT, pageId: page });
-    await call('undo_last_change', { projectId: PROJECT });
     expect((await repo.load(PROJECT))!.activePageId).toBe(before.activePageId);
     await call('undo_last_change', { projectId: PROJECT });
     expect(Object.keys((await repo.load(PROJECT))!.pages)).toEqual(Object.keys(before.pages));
+    expect(textOf(await call('undo_last_change', { projectId: PROJECT }))).toMatch(/nothing to undo/i);
   });
 
   it('refuses, and changes nothing, when the project was edited in Neuro since the batch', async () => {
@@ -143,12 +143,49 @@ describe('undoing MCP batches', () => {
   });
 });
 
+describe('a snapshot that cannot be trusted', () => {
+  // The snapshot store can be written by the user's own token, so what comes back is checked before it is saved.
+  async function forge(record: unknown) {
+    const { call, cloud, store } = await setup();
+    const repo = cloud.repositoryFor('user-1');
+    await repo.save(blank('other-project', ['Other']));
+    await call('create_shape', { projectId: PROJECT, text: 'One' });
+    const versioned = createRowsRepository(cloud);
+    const current = (await versioned.loadVersioned(PROJECT))!;
+    const mine = store.forUser('user-1');
+    await mine.clear(PROJECT);
+    await mine.add(PROJECT, record as ProjectRecord, current.version);
+    return { call, repo };
+  }
+  const createRowsRepository = (cloud: ReturnType<typeof fakeCloud>) => cloud.repositoryFor('user-1') as unknown as import('../server/rowsProjectRepository').VersionedProjectRepository;
+
+  it('restores into the project asked for, even when the kept record names another project', async () => {
+    const { call, repo } = await forge({ ...blank('other-project', ['Forged']), name: 'Forged' });
+    const otherBefore = (await repo.load('other-project'))!;
+    const result = await call('undo_last_change', { projectId: PROJECT });
+    expect(result.isError, textOf(result)).toBeFalsy();
+    expect((await repo.load('other-project'))!.name).toBe(otherBefore.name);
+    const restored = (await repo.load(PROJECT))!;
+    expect([restored.id, restored.name]).toEqual([PROJECT, 'Forged']);
+  });
+
+  it('refuses a kept record that is not a project, saving nothing', async () => {
+    const { call, repo } = await forge({ id: PROJECT, junk: true });
+    const before = (await repo.load(PROJECT))!;
+    const result = await call('undo_last_change', { projectId: PROJECT });
+    expect(result.isError).toBe(true);
+    expect(textOf(result)).toMatch(/not valid|invalid/i);
+    expect(await repo.load(PROJECT)).toEqual(before);
+  });
+});
+
 describe('over HTTP with authorization', () => {
   it('keeps the version per request for the verified user and undoes it in a later request', async () => {
     const cloud = fakeCloud();
     await cloud.repositoryFor('user-1').save(blank(PROJECT, ['Intro']));
     const store = createMemoryUndoSnapshots();
-    const supabase = fakeSupabase({ [mcpToken('user-1')]: 'user-1' });
+    const token = mcpToken('user-1'); // made once: the fake Supabase knows this exact string (a second call can fall into the next second)
+    const supabase = fakeSupabase({ [token]: 'user-1' });
     const handle = createMcpFunction(SUPABASE_ENV, {
       fetch: supabase.fetch,
       createRepository: ({ userId }) => cloud.repositoryFor(userId),
@@ -159,7 +196,7 @@ describe('over HTTP with authorization', () => {
       handle(
         new Request('https://neuro.test/mcp', {
           method: 'POST',
-          headers: { authorization: `Bearer ${mcpToken('user-1')}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
           body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
         }),
       ).then(rpcResultOf);

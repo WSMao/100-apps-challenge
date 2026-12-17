@@ -14,6 +14,8 @@ export interface McpPluginOptions {
   fetch?: typeof fetch;
   /** Replaces the user's cloud repository (tests). */
   createRepository?: McpFunctionDeps['createRepository'];
+  /** Replaces the request counting (tests). */
+  createLimiter?: McpFunctionDeps['createLimiter'];
 }
 
 function readBody(req: IncomingMessage): Promise<Buffer> {
@@ -27,7 +29,7 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
 
 function createMiddleware(config: ResolvedConfig, options: McpPluginOptions): Connect.NextHandleFunction {
   const env = loadEnv(config.mode, config.envDir || config.root, '');
-  const mcp = createMcpFunction(env, { fetch: options.fetch ?? fetch, createRepository: options.createRepository });
+  const mcp = createMcpFunction(env, { fetch: options.fetch ?? fetch, createRepository: options.createRepository, createLimiter: options.createLimiter });
   const metadata = createOAuthMetadataFunction(env);
   return (req: IncomingMessage, res: ServerResponse, next: Connect.NextFunction) => {
     void (async () => {

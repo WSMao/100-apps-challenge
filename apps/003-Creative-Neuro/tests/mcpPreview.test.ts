@@ -12,6 +12,8 @@ import { createCloudAssetStore } from '../src/cloud/cloudAssets';
 import { createFakeCloudFiles, createMemoryCloudStorage } from '../src/cloud/fakeCloudFiles';
 import { PREVIEW_LIMITS } from '../server/mcpPreviewLimits';
 import { renderSvgToPng } from '../server/svgToPng';
+import { jpegHeaderBase64, pngHeaderBase64 } from './helpers/imageSamples';
+import { buildPreviewSvg } from '../server/previewSvg';
 import { countPixels, decodePng, PNG_SIGNATURE } from './helpers/png';
 import { shareableLink } from '../src/workspace/cloudLinks';
 import type { ProjectRecord } from '../src/types/projectRecord';
@@ -33,7 +35,7 @@ const blank = (id: string, titles: string[]): ProjectRecord => {
 
 const files = () => createFakeCloudFiles({ storage: createMemoryCloudStorage(), currentUserId: () => 'user-1' });
 
-async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT, ['Intro', 'Second']), cloudFiles = files()) {
+async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT, ['Intro', 'Second']), cloudFiles = files(), limiter?: ReturnType<typeof createMemoryRequestLimiter>) {
   const cloud = fakeCloud();
   await cloud.repositoryFor(userId).save(record);
   const imageStore = createCloudAssetStore(cloudFiles, () => userId);
@@ -42,6 +44,7 @@ async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT,
     clientId: 'claude-desktop',
     repository: cloud.repositoryFor(userId) as never,
     appUrl: APP,
+    limiter,
     assets: createCloudAssetSource(cloudFiles, userId),
     images: async (projectId, assetId) => {
       const asset = await imageStore.get(projectId, assetId);
@@ -52,8 +55,39 @@ async function connect(userId = 'user-1', record: ProjectRecord = blank(PROJECT,
   await server.connect(serverSide);
   const client = new Client({ name: 'test-client', version: '1.0.0' });
   await client.connect(clientSide);
-  return { client, call: (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args }) };
+  return { client, repository: cloud.repositoryFor(userId), call: (name: string, args: Record<string, unknown> = {}) => client.callTool({ name, arguments: args }) };
 }
+
+describe('the size of the SVG', () => {
+  const draw = async (limits: Partial<typeof PREVIEW_LIMITS>) => {
+    const { call, repository } = await connect();
+    for (const text of ['One', 'Two', 'Three']) await call('create_shape', { projectId: PROJECT, text });
+    const record = (await repository.load(PROJECT))!;
+    return buildPreviewSvg({ record, pageId: record.activePageId, limits: { ...PREVIEW_LIMITS, ...limits } });
+  };
+
+  it('draws a Page within the limits', async () => {
+    expect((await draw({})).kind).toBe('ok');
+  });
+
+  it('refuses a Page with more objects than the limit', async () => {
+    expect(await draw({ maxObjects: 2 })).toEqual({ kind: 'too-complex', reason: 'objects' });
+  });
+
+  it('refuses an SVG that is larger than the limit (the inlined images do not count)', async () => {
+    expect(await draw({ maxSvgBytes: 200 })).toEqual({ kind: 'too-complex', reason: 'size' });
+  });
+});
+
+describe('get_link and the request limit', () => {
+  it('counts as a request and is refused over the limit', async () => {
+    const { call } = await connect('user-1', undefined, undefined, createMemoryRequestLimiter({ limit: 1 }));
+    expect((await call('get_link', { projectId: PROJECT })).isError).toBeFalsy();
+    const refused = await call('get_link', { projectId: PROJECT });
+    expect(refused.isError).toBe(true);
+    expect(textOf(refused)).toMatch(/request limit/i);
+  });
+});
 
 describe('get_link', () => {
   it('returns the project link of the chosen Page, in the format the app opens', async () => {
@@ -153,6 +187,39 @@ describe('images of the cloud project in the preview', () => {
     expect(JSON.parse(textOf(result)).skippedImages).toEqual([{ assetId: 'asset-1', reason: 'too-large' }]);
   });
 
+  const headerOnly = (base64: string, type: string) => new Blob([Buffer.from(base64, 'base64'), new Uint8Array(64)], { type });
+
+  it.each([
+    ['PNG', headerOnly(pngHeaderBase64(20_000, 20_000), 'image/png')],
+    ['JPEG', headerOnly(jpegHeaderBase64(12_000, 9_000), 'image/jpeg')],
+  ])('leaves out a %s that is small in bytes but has too many pixels, and says so', async (_name, blob) => {
+    const { call } = await withImage(blob);
+    const result = await call('get_preview', { projectId: PROJECT });
+    expect(result.isError).toBeFalsy();
+    expect(JSON.parse(textOf(result)).skippedImages).toEqual([{ assetId: 'asset-1', reason: 'too-many-pixels' }]);
+  });
+
+  it('leaves out an image whose header cannot be read, instead of handing it to the renderer', async () => {
+    const { call } = await withImage(new Blob([new Uint8Array(500).fill(7)], { type: 'image/png' }));
+    expect(JSON.parse(textOf(await call('get_preview', { projectId: PROJECT }))).skippedImages).toEqual([{ assetId: 'asset-1', reason: 'unreadable' }]);
+  });
+
+  it('stops drawing images once the pixels of one screenshot add up to more than the total limit', async () => {
+    const cloudFiles = files();
+    const imageStore = createCloudAssetStore(cloudFiles, () => 'user-1');
+    for (const id of ['a', 'b']) await imageStore.put({ id, projectId: PROJECT, mimeType: 'image/png', blob: red(), fileName: `${id}.png`, width: 20, height: 20, createdAt: 1 });
+    const { call, repository } = await connect('user-1', blank(PROJECT, ['Intro']), cloudFiles);
+    for (const assetId of ['a', 'b']) await call('create_image', { projectId: PROJECT, assetId, x: 0, y: 0, width: 200 });
+    const record = (await repository.load(PROJECT))!;
+    const built = await buildPreviewSvg({
+      record,
+      pageId: record.activePageId,
+      images: async (projectId, assetId) => ((await imageStore.get(projectId, assetId))?.blob ? { mimeType: 'image/png', blob: (await imageStore.get(projectId, assetId))!.blob! } : null),
+      limits: { ...PREVIEW_LIMITS, maxImagePixels: 2_000, maxTotalImagePixels: 2_500 },
+    });
+    expect(built.kind === 'ok' && built.skippedImages).toEqual([{ assetId: 'b', reason: 'too-many-pixels' }]);
+  });
+
   it('leaves out an image whose file is gone from the cloud and says so', async () => {
     const cloudFiles = files();
     await createCloudAssetStore(cloudFiles, () => 'user-1').put({ id: 'asset-1', projectId: PROJECT, mimeType: 'image/png', blob: red(), createdAt: 1 });
@@ -177,11 +244,11 @@ describe('over HTTP with authorization', () => {
     const cloud = fakeCloud();
     await cloud.repositoryFor('user-1').save(blank(PROJECT, ['Intro']));
     const supabase = fakeSupabase({ [TOKEN]: 'user-1' });
-    const limiter = createMemoryRequestLimiter({ limit: 1 });
+    const limiter = createMemoryRequestLimiter({ limit: 2 });
     return createMcpFunction(env, { fetch: supabase.fetch, createRepository: ({ userId }) => cloud.repositoryFor(userId), createLimiter: () => limiter });
   };
 
-  it('links to the address the app is served from, and counts a screenshot against the request limit', async () => {
+  it('links to the address the app is served from, and counts the link and the screenshot against the request limit', async () => {
     const handle = await setup();
     const link = await rpcResultOf(await handle(call(TOKEN, 'get_link', { projectId: PROJECT })));
     expect(JSON.parse(link.result.content[0].text).url).toBe('https://neuro.test/?project=proj-1&page=proj-1-page-1');

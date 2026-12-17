@@ -530,7 +530,18 @@ export function createBrowserProjectTabsEnv(): ProjectTabsEnv {
         document.addEventListener('visibilitychange', listener);
         return () => document.removeEventListener('visibilitychange', listener);
       },
-      setInterval: (fn, ms) => window.setInterval(fn, ms),
+      // E2E / dev builds count every live check on `window`, so a test can wait for "N checks ran" instead of a fixed time.
+      setInterval: (fn, ms) =>
+        window.setInterval(
+          import.meta.env.DEV || import.meta.env.MODE === 'e2e'
+            ? () => {
+                const w = window as unknown as { __CREATIVE_NEURO_POLL_TICKS__?: number };
+                w.__CREATIVE_NEURO_POLL_TICKS__ = (w.__CREATIVE_NEURO_POLL_TICKS__ ?? 0) + 1;
+                fn();
+              }
+            : fn,
+          ms,
+        ),
       clearInterval: (handle) => window.clearInterval(handle as number),
     },
   };

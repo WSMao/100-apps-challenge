@@ -56,6 +56,12 @@ export function createFakeCloudRows(deps: {
         .filter((r) => r.ownerId === me)
         .map(({ data: _data, version: _version, ownerId: _ownerId, ...summary }): CloudProjectSummaryRow => summary);
     },
+    async listWithPages() {
+      const me = owner();
+      return readAll()
+        .filter((r) => r.ownerId === me)
+        .map(({ data, version: _version, ownerId: _ownerId, ...summary }) => ({ ...summary, pages: data.pages }));
+    },
     async insert(row) {
       const me = owner();
       const all = readAll();

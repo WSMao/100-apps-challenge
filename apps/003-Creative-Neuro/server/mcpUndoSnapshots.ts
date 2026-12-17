@@ -4,12 +4,12 @@
  * Undo restores the newest one only while the cloud is still at that version: if the user edited in Neuro since, the version
  * differs and undo refuses (decision 5 of #250).
  *
- * The Supabase side works as the USER (publishable key + the user's token, Row Level Security, table `mcp_undo_snapshots`):
- * no secret key. Because it is the user's own token, the user could edit or delete their own snapshot rows; that only
- * affects their own data (a deleted row means "nothing to undo", an edited one restores what they wrote into their own project).
+ * The Supabase side works as the USER (publishable key + the user's token): no secret key. The table `mcp_undo_snapshots` is
+ * closed to that token; everything goes through SECURITY DEFINER functions (see `createSupabaseUndoSnapshots`).
  * Behind a seam so tests use `createMemoryUndoSnapshots`.
  */
 import type { ProjectRecord } from '../src/types/projectRecord.ts';
+import { callRpc, type SupabaseRpcClient } from './supabaseRpc';
 
 /** How many versions are kept per project; the oldest are dropped. The one place this is set. */
 export const MCP_UNDO_LIMIT = 20;
@@ -72,64 +72,38 @@ export function createMemoryUndoSnapshots({ limit = MCP_UNDO_LIMIT }: { limit?: 
   };
 }
 
-interface QueryResult {
-  data?: unknown;
-  error: { message: string } | null;
-}
-
-/** The part of the Supabase query builder used here (awaiting it runs the query). */
-interface SnapshotQuery extends PromiseLike<QueryResult> {
-  select(columns: string): SnapshotQuery;
-  insert(values: Record<string, unknown>): SnapshotQuery;
-  update(values: Record<string, unknown>): SnapshotQuery;
-  delete(): SnapshotQuery;
-  eq(column: string, value: string | number): SnapshotQuery;
-  in(column: string, values: Array<string | number>): SnapshotQuery;
-  order(column: string, options: { ascending: boolean }): SnapshotQuery;
-}
-
-export interface SupabaseSnapshotClient {
-  from(table: 'mcp_undo_snapshots'): SnapshotQuery;
-}
-
-interface Row {
+interface SnapshotRow {
   id: number | string;
   project_id: string;
   data: ProjectRecord;
   version_after: number | string;
 }
 
-const check = ({ error }: QueryResult): void => {
-  if (error) throw new Error(error.message);
-};
+const snapshotOfRow = (row: SnapshotRow): UndoSnapshot => ({ id: String(row.id), projectId: row.project_id, record: row.data, versionAfter: Number(row.version_after) });
 
-const snapshotOfRow = (row: Row): UndoSnapshot => ({ id: String(row.id), projectId: row.project_id, record: row.data, versionAfter: Number(row.version_after) });
-
-export function createSupabaseUndoSnapshots(client: SupabaseSnapshotClient, { limit = MCP_UNDO_LIMIT }: { limit?: number } = {}): UndoSnapshots {
-  const table = () => client.from('mcp_undo_snapshots');
+/**
+ * Through the database functions `mcp_snapshot_*` (SECURITY DEFINER, owner = auth.uid(); `add` checks the project is the
+ * caller's own). The table itself is closed to the user's token, so an outside AI holding it cannot write or edit a snapshot
+ * directly. It could still call `mcp_snapshot_add` itself with a record of its own choosing, which is why undo checks
+ * what it reads back (`undoLastBatch`).
+ */
+export function createSupabaseUndoSnapshots(client: SupabaseRpcClient, { limit = MCP_UNDO_LIMIT }: { limit?: number } = {}): UndoSnapshots {
   return {
     async add(projectId, record, versionAfter) {
-      // The owner column is filled in by the database (auth.uid()); the project must be one of the caller's own (policy).
-      check(await table().insert({ project_id: projectId, data: record, version_after: versionAfter }));
-      const listed = await table().select('id').eq('project_id', projectId).order('id', { ascending: false });
-      check(listed);
-      const extra = ((listed.data ?? []) as Array<{ id: number | string }>).slice(limit).map((row) => row.id);
-      if (extra.length > 0) check(await table().delete().in('id', extra as Array<string | number>));
+      await callRpc(client, 'mcp_snapshot_add', { p_project_id: projectId, p_data: record, p_version_after: versionAfter, p_keep: limit });
     },
     async latest(projectId) {
-      const found = await table().select('id, project_id, data, version_after').eq('project_id', projectId).order('id', { ascending: false });
-      check(found);
-      const row = ((found.data ?? []) as Row[])[0];
+      const row = (await callRpc(client, 'mcp_snapshot_latest', { p_project_id: projectId })) as SnapshotRow | null;
       return row ? snapshotOfRow(row) : null;
     },
     async setVersionAfter(id, versionAfter) {
-      check(await table().update({ version_after: versionAfter }).eq('id', id));
+      await callRpc(client, 'mcp_snapshot_set_version', { p_id: id, p_version_after: versionAfter });
     },
     async remove(id) {
-      check(await table().delete().eq('id', id));
+      await callRpc(client, 'mcp_snapshot_remove', { p_id: id });
     },
     async clear(projectId) {
-      check(await table().delete().eq('project_id', projectId));
+      await callRpc(client, 'mcp_snapshot_clear', { p_project_id: projectId });
     },
   };
 }

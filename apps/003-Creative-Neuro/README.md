@@ -154,6 +154,7 @@ pnpm -C apps/003-Creative-Neuro build
 6. **撤銷授權後既有的存取憑證是否立刻失效**：`revokeGrant` 會刪該用戶端的 session；確認撤銷後用舊憑證打 `/mcp` 立刻得到 401。若 `/auth/v1/user` 仍接受，憑證會一直有效到過期（預設 1 小時），要改成另外檢查 session 或授權紀錄。
 7. 刷新權杖與憑證到期：到期後 AI 應收到 401 並自行重新授權或刷新。
 8. 預覽網址與正式網址的 `/mcp`、`/consent` 都有被 `vercel.json` 的 `rewrites` 導到正確的地方（Vercel 部署後才能確認；包含 `.well-known` 路徑）。
+9. **資料庫安全（`supabase/migrations/20261218020000_mcp_security.sql`，ADR-0013）**：套用所有 migration 後，用 MCP 憑證（帶 `client_id`）直接對 PostgREST／Storage 試：`DELETE` 雲端專案列與 `project-assets` 物件必須被拒（網頁登入憑證則可以）；直接讀寫 `mcp_requests`、`mcp_undo_snapshots` 必須被拒；`rpc('mcp_take_request', {p_limit, p_window_seconds})` 與 `mcp_snapshot_*` 可用；對別人的專案 `mcp_snapshot_add` 失敗；`/api/account/delete`、`/api/ai` 用 MCP 憑證得到 403／401；`UPDATE` 仍可（MCP 工具需要）。單元測試只能驗證伺服器端的檢查與函式呼叫方式，SQL 與 RLS 本身只有真實 Supabase 能驗證。
 
 ### AI 設定 (Gemini API Key)
 
