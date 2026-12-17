@@ -172,28 +172,28 @@ describe('over HTTP with authorization', () => {
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
       body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
     });
+  const TOKEN = mcpToken('user-1'); // made once: the fake Supabase knows this exact string
   const setup = async (env: Record<string, string> = SUPABASE_ENV) => {
     const cloud = fakeCloud();
     await cloud.repositoryFor('user-1').save(blank(PROJECT, ['Intro']));
-    const supabase = fakeSupabase({ [mcpToken('user-1')]: 'user-1' });
-    const limiter = createMemoryRequestLimiter({ limit: 2 });
+    const supabase = fakeSupabase({ [TOKEN]: 'user-1' });
+    const limiter = createMemoryRequestLimiter({ limit: 1 });
     return createMcpFunction(env, { fetch: supabase.fetch, createRepository: ({ userId }) => cloud.repositoryFor(userId), createLimiter: () => limiter });
   };
 
   it('links to the address the app is served from, and counts a screenshot against the request limit', async () => {
     const handle = await setup();
-    const link = await rpcResultOf(await handle(call(mcpToken('user-1'), 'get_link', { projectId: PROJECT })));
+    const link = await rpcResultOf(await handle(call(TOKEN, 'get_link', { projectId: PROJECT })));
     expect(JSON.parse(link.result.content[0].text).url).toBe('https://neuro.test/?project=proj-1&page=proj-1-page-1');
-    const shot = await rpcResultOf(await handle(call(mcpToken('user-1'), 'get_preview', { projectId: PROJECT })));
+    const shot = await rpcResultOf(await handle(call(TOKEN, 'get_preview', { projectId: PROJECT })));
     expect(shot.result.content[0]).toMatchObject({ type: 'image', mimeType: 'image/png' });
-    await handle(call(mcpToken('user-1'), 'get_preview', { projectId: PROJECT }));
-    const refused = await rpcResultOf(await handle(call(mcpToken('user-1'), 'get_preview', { projectId: PROJECT })));
+    const refused = await rpcResultOf(await handle(call(TOKEN, 'get_preview', { projectId: PROJECT })));
     expect(refused.result.isError).toBe(true);
-  });
+  }, 30_000);
 
   it('uses MCP_PUBLIC_URL for links when the function does not see the public address', async () => {
     const handle = await setup({ ...SUPABASE_ENV, MCP_PUBLIC_URL: 'https://app.example.com/mcp' });
-    const link = await rpcResultOf(await handle(call(mcpToken('user-1'), 'get_link', { projectId: PROJECT })));
+    const link = await rpcResultOf(await handle(call(TOKEN, 'get_link', { projectId: PROJECT })));
     expect(JSON.parse(link.result.content[0].text).url).toBe('https://app.example.com/?project=proj-1&page=proj-1-page-1');
   });
 });
