@@ -14,7 +14,7 @@ export function registerUndoTools(server: McpServer, scope: McpScope): void {
     'undo_last_change',
     {
       description:
-        'Undoes the last batch of changes made to a cloud project through these tools (one canvas call, run_canvas_batch, create_page or choose_target). ' +
+        'Undoes the last batch of changes made to a cloud project through these tools (one canvas call, run_canvas_batch or create_page). ' +
         'Call it again to step back further. Refuses, changing nothing, when the project was edited in Neuro since that batch.',
       inputSchema: fromJsonSchema<{ projectId: string }>({
         type: 'object',

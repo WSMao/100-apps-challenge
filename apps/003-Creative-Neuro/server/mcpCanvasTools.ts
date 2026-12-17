@@ -4,9 +4,9 @@
  * and schema, plus which project / Page), the calls (one batch per request, see `runCanvasBatch`) and the results.
  *
  * Tools: every canvas tool except the Gemini ones (#337), `run_canvas_batch` (several calls in order, as one batch, so
- * `ref` names can link them), and the MCP-only `create_project`, `create_page`, `choose_target`. Reading (`read_canvas`:
+ * `ref` names can link them), and the MCP-only `create_project`, `create_page`, `choose_target` (checks the ids only). Reading (`read_canvas`:
  * the Page, or only some objects / a Diagram / a MindMap) is a canvas tool. Every call names its project; the Page is
- * optional (default: the project's active Page, which `choose_target` sets).
+ * optional (default: the project's active Page, the one the user sees).
  */
 import { fromJsonSchema, type McpServer } from '@modelcontextprotocol/server';
 import type { CanvasTool, CanvasToolCall } from '../src/canvasTools/index.ts';
@@ -159,25 +159,23 @@ export function registerCanvasTools(server: McpServer, scope: McpScope): void {
     'choose_target',
     {
       description:
-        'Chooses the Page of a cloud project that canvas tools use when they are not given a pageId (it becomes the project\'s active Page, ' +
-        'the one Neuro shows when the project is opened).',
+        'Checks that a Page exists in one of your cloud projects and returns its ids, so you can pass the same projectId and pageId on your later calls. ' +
+        'It changes nothing: it is not saved and the Page the user sees in Neuro stays as it is. Canvas tools given no pageId draw on the project\'s active Page, ' +
+        'so give pageId on every call to draw somewhere else.',
       inputSchema: fromJsonSchema<{ projectId: string; pageId: string }>({
         type: 'object',
         properties: { projectId: PROJECT_ID, pageId: { type: 'string', description: 'A Page id of that project.' } },
         required: ['projectId', 'pageId'],
         additionalProperties: false,
       }),
-      annotations: { idempotentHint: true, openWorldHint: false },
+      annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
     },
     guarded(async ({ projectId, pageId }: { projectId: string; pageId: string }) => {
-      const loaded = await scope.repository.loadVersioned(projectId);
-      if (!loaded) return notFound(projectId);
-      if (!loaded.record.pages[pageId]) return failure(`Page "${pageId}" does not exist in project "${projectId}". Use get_project to see its pages.`);
-      const store = storeOfRecord(loaded.record);
-      store.getState().setActivePage(pageId);
-      const kept = await saveKeepingUndo({ repository: scope.repository, snapshots: scope.snapshots, before: loaded.record, after: recordOfStore(store.getState()), baseVersion: loaded.version });
-      if (!kept.saved) return failure(CONFLICT);
-      return text({ projectId, pageId });
+      const record = await scope.repository.load(projectId);
+      if (!record) return notFound(projectId);
+      const page = record.pages[pageId];
+      if (!page) return failure(`Page "${pageId}" does not exist in project "${projectId}". Use get_project to see its pages.`);
+      return text({ projectId, pageId, title: page.title ?? page.name ?? '' });
     }),
   );
 }
