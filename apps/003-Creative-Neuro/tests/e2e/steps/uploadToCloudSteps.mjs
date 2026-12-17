@@ -135,6 +135,7 @@ export async function runStep145UploadToCloud(pageSend, screenshotsDir) {
   console.log('\n[E2E Step 148] Upload while offline is refused (#324)...');
   await click('upload-notice-dismiss');
   await openWorkspace();
+  await waitFor(`Boolean(${el(`draft-item-${localId}-options`)})`, 'the draft row');
   await setOffline(true);
   await click(`draft-item-${localId}-options`);
   await waitFor(`Boolean(${el(`draft-item-${localId}-menu-upload`)})`, 'Upload in the draft row menu');
@@ -151,6 +152,7 @@ export async function runStep145UploadToCloud(pageSend, screenshotsDir) {
   // The fake cloud files refuse the owner's writes by being full: make localStorage setItem fail for the files key only.
   await evaluate(`(() => { const original = Storage.prototype.setItem; window.__e2eRestoreSetItem = () => { Storage.prototype.setItem = original; }; Storage.prototype.setItem = function (key, value) { if (key === '${FILES_KEY}') throw new Error('quota'); return original.call(this, key, value); }; return true; })()`);
   await openWorkspace();
+  await waitFor(`Boolean(${el(`draft-item-${localId}-options`)})`, 'the draft row');
   await click(`draft-item-${localId}-options`);
   await waitFor(`Boolean(${el(`draft-item-${localId}-menu-upload`)})`, 'Upload in the draft row menu');
   await click(`draft-item-${localId}-menu-upload`);
