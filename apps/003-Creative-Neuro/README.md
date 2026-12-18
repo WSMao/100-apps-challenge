@@ -171,6 +171,8 @@ pnpm -C apps/003-Creative-Neuro build
 
 前端與 AI 代理一起部署：靜態檔來自 `pnpm build`（`dist/`），`/api/ai` 與 `/api/ai/status` 是 `api/ai/` 底下的 Vercel 伺服器函式，只是一層一般的網頁 `Request` → `Response` 處理函式（`server/aiFunction.ts` 包 `handleAiRequest`），不使用任何 Vercel 專屬套件。函式只用 `createSupabaseTokenVerifier` 驗證登入，**假登入的憑證在線上永遠不被接受**；沒設 Supabase 變數時一律回 401。
 
+**伺服器函式要先打包（#340）**：Vercel 用純 Node 執行 `api/`，看不懂專案裡沒寫副檔名的 import、`import.meta.env` 與 JSON import（本機都靠 Vite）。所以 `pnpm build` 最後一步 `scripts/build-functions.mjs` 用 Vite 的 SSR 建置把每個函式打包成 `server/dist/*.mjs`（入口在 `server/entries/`，npm 套件不打包、由 Vercel 從 `node_modules` 追蹤），`api/*.ts` 只轉出打包結果。新增函式時：加入口檔、加進 `build-functions.mjs` 的 `input` 與 `server/vercelBundles.d.ts`，並在 `tests/vercelFunctions.test.ts` 加一個「純 Node 載入並回應」的檢查。
+
 部署步驟：
 
 1. Vercel 新增專案，匯入這個 repo，**Root Directory 設為 `apps/003-Creative-Neuro`**（Framework 會自動辨識為 Vite；`vercel.json` 已寫好建置指令與輸出資料夾）。

@@ -1,4 +1,3 @@
 // Vercel serverless function: /.well-known/oauth-protected-resource[/mcp] (rewritten from vercel.json). Logic: server/mcpFunction.ts.
-import { createOAuthMetadataFunctionModule } from '../server/mcpFunction';
-
-export default createOAuthMetadataFunctionModule();
+// Re-exports the bundle that `pnpm build` makes (scripts/build-functions.mjs, #340).
+export { default } from '../server/dist/oauth-protected-resource.mjs';
