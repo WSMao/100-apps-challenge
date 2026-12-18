@@ -10,7 +10,9 @@ import {
   saveAsset,
   getAsset,
   assetToDataUrl,
+  openProjectId,
 } from '../db/index.ts';
+import { messages } from '../i18n/index.ts';
 
 const previewUrlCache = new Map<string, string>();
 
@@ -51,12 +53,13 @@ export function cacheAssetPreviewUrl(assetId: string, url: string): void {
 
 export async function resolveAssetPreviewUrl(
   assetId: string,
-  database: CreativeNeuroDB = db
+  database: CreativeNeuroDB = db,
+  projectId: string = openProjectId()
 ): Promise<string | null> {
   const cached = previewUrlCache.get(assetId);
   if (cached) return cached;
 
-  const asset = await getAsset(assetId, database);
+  const asset = await getAsset(assetId, projectId, database);
   if (!asset) return null;
 
   let url: string;
@@ -98,7 +101,8 @@ export async function measureImageBlobDimensions(
   }
 }
 
-function fitWithinMaxDimension(
+/** The size an imported image gets on the canvas: its natural size, scaled down to fit `maxDim`. */
+export function fitWithinMaxDimension(
   naturalWidth: number,
   naturalHeight: number,
   maxDim: number = 360
@@ -119,11 +123,12 @@ function fitWithinMaxDimension(
  */
 export async function resolveImageSource(
   data: { assetId?: string; src?: string },
-  database: CreativeNeuroDB = db
+  database: CreativeNeuroDB = db,
+  projectId: string = openProjectId()
 ): Promise<string | null> {
   if (data.assetId) {
     try {
-      const url = await resolveAssetPreviewUrl(data.assetId, database);
+      const url = await resolveAssetPreviewUrl(data.assetId, database, projectId);
       if (url) return url;
     } catch {
       // an unreadable asset falls through to `src`
@@ -150,10 +155,12 @@ export interface ImportedImageFile {
 export async function importImageFile(
   file: File,
   projectId: string,
-  database: CreativeNeuroDB = db
+  database: CreativeNeuroDB = db,
+  /** The natural size when the caller already knows it (e.g. read from a generated image's header, #292). */
+  knownSize?: { width: number; height: number }
 ): Promise<ImportedImageFile> {
   const assetId = `asset-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-  const { width: naturalWidth, height: naturalHeight } = await measureImageBlobDimensions(file);
+  const { width: naturalWidth, height: naturalHeight } = knownSize ?? (await measureImageBlobDimensions(file));
   await saveAsset(
     {
       id: assetId,
@@ -218,7 +225,7 @@ export function importImageUrlAsNode(
     height: 180,
     locked: false,
     data: {
-      label: 'Image',
+      label: messages().defaults.image,
       src: trimmed,
       objectFit: 'contain',
       locked: false,

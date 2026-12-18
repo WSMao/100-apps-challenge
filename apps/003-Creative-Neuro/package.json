@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:functions": "node scripts/build-functions.mjs",
     "preview": "vite preview",
     "test": "vitest run && node --experimental-strip-types --test tests/engine/*.test.ts && node --experimental-strip-types tests/domain/run-all.mjs && node tests/e2e/run-e2e.mjs",
     "test:unit": "vitest run",
@@ -20,6 +21,9 @@
     "@codemirror/state": "^6.5.2",
     "@codemirror/theme-one-dark": "^6.1.2",
     "@codemirror/view": "^6.36.2",
+    "@modelcontextprotocol/server": "^2.5.0",
+    "@resvg/resvg-js": "^2.6.2",
+    "@supabase/supabase-js": "^2.120.1",
     "@xyflow/react": "^12.4.4",
     "canvas-confetti": "^1.9.4",
     "clsx": "^2.1.1",
@@ -29,7 +33,6 @@
     "html-to-image": "^1.11.11",
     "immer": "^10.1.1",
     "lucide-react": "^0.475.0",
-    "pako": "^2.1.0",
     "perfect-freehand": "^1.2.2",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
@@ -38,6 +41,7 @@
     "zustand": "^5.0.3"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "^2.5.0",
     "@tailwindcss/vite": "^4.0.9",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^22.13.4",

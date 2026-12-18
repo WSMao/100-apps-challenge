@@ -4,7 +4,7 @@
  * Target: tests/adversarialPersistence.test.ts
  */
 
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import {
   useProjectStore,
   useActivePageNodes,
@@ -16,11 +16,12 @@ import {
   saveProjectToDb,
   setupAutoSave,
   flushAutoSave,
-  initializeDatabase,
-  loadActiveProject,
   resetDatabaseToSeed,
   type ProjectRecord,
 } from '../src/db/index.ts';
+import { openTab, closeTab } from './helpers/workspaceTab.ts';
+
+afterEach(() => closeTab());
 import {
   createSeedProject,
   SEED_PROJECT_ID,
@@ -47,7 +48,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
   describe('1. Cold Restart & State Hydration', () => {
     it('1.1 should faithfully restore complete project state across cold restarts', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 30);
 
       // Perform user modifications across multiple pages
@@ -91,7 +92,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
       expect(useProjectStore.getState().pages[newPageId]).toBeUndefined();
 
       // Cold Rehydration from database
-      const loaded = await loadActiveProject(useProjectStore, db);
+      const { record: loaded } = await openTab(db);
       expect(loaded).toBeDefined();
 
       const restoredState = useProjectStore.getState();
@@ -115,7 +116,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
     it('1.2 should persist React Flow node dragging (onNodesChange) across cold restarts', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 30);
 
       // Move a node using updateNodePosition to establish initial saved state
@@ -145,7 +146,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
       // Cold Restart
       useProjectStore.getState().resetToSeed();
-      await loadActiveProject(useProjectStore, db);
+      await openTab(db);
 
       expect(useProjectStore.getState().nodes['mm-root'].position).toEqual({
         x: 1200,
@@ -157,7 +158,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
     it('1.3 should persist canvas viewport pan/zoom across cold restarts even after prior saves', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 30);
 
       // 1. Establish an initial saved state
@@ -189,7 +190,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
       // Cold restart
       useProjectStore.getState().resetToSeed();
-      await loadActiveProject(useProjectStore, db);
+      await openTab(db);
 
       expect(
         useProjectStore.getState().pages[SEED_PAGE_IDS.mindmap].viewport
@@ -204,7 +205,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
     it('1.4 should sanitize ephemeral UI state across cold restarts', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 30);
 
       // Set ephemeral UI properties
@@ -226,7 +227,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
       // Cold Restart
       useProjectStore.getState().resetToSeed();
-      await loadActiveProject(useProjectStore, db);
+      await openTab(db);
 
       const state = useProjectStore.getState();
       // ADVERSARIAL CHALLENGE: toolMode should be sanitized to 'select' on rehydration
@@ -250,7 +251,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
       expect(await db.projects.count()).toBe(0);
       expect(await db.settings.count()).toBe(0);
 
-      const record = await initializeDatabase(useProjectStore, db);
+      const { record } = await openTab(db);
       expect(record).toBeDefined();
       expect(record?.id).toBe(SEED_PROJECT_ID);
 
@@ -287,7 +288,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
       });
 
       // System should either repair or fallback rather than loading a broken record
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
 
       // ADVERSARIAL CHALLENGE: addPage must not crash with TypeError
       expect(() => {
@@ -316,7 +317,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
         value: 'corrupt-type-mismatch',
       });
 
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
 
       // ADVERSARIAL CHALLENGE: Store pages and nodes must be valid object dictionaries
       const state = useProjectStore.getState();
@@ -350,7 +351,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
         value: 'ghost-project-9999',
       });
 
-      const loaded = await loadActiveProject(useProjectStore, db);
+      const { record: loaded } = await openTab(db);
       expect(loaded).toBeDefined();
       expect(loaded?.id).toBe(SEED_PROJECT_ID);
       expect(useProjectStore.getState().project.id).toBe(SEED_PROJECT_ID);
@@ -360,7 +361,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
     it('2.5 should reset database and store cleanly to seed data via resetDatabaseToSeed', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
 
       // Add junk page and nodes
       useProjectStore.getState().addPage('Temporary Scratchpad');
@@ -392,7 +393,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
   describe('3. Debounce Timing & Rapid Multi-Page Concurrency', () => {
     it('3.1 should coalesce rapid multi-page edits into a single consistent DB write', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 60);
 
       // Rapidly perform cross-page edits every 10ms (< 60ms debounce)
@@ -432,7 +433,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
     it('3.2 should flush immediately via flushAutoSave without waiting for debounce timer', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 200);
 
       const nodeId = useProjectStore.getState().addNode({
@@ -456,7 +457,7 @@ describe('Adversarial Persistence & Seed Data Stress Harness', () => {
 
     it('3.3 should abort pending debounce write on unsubscribe', async () => {
       const db = new CreativeNeuroDB();
-      await initializeDatabase(useProjectStore, db);
+      await openTab(db);
       const unsubscribe = setupAutoSave(useProjectStore, db, 80);
 
       const nodeId = useProjectStore.getState().addNode({

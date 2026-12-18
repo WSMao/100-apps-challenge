@@ -10,6 +10,8 @@
  * - Zundo temporal undo/redo history filtering
  */
 
+import type { ImageGenerationRequest } from '../ai/image/types.ts';
+
 // ============================================================================
 // 1. Primitive & Geometric Types
 // ============================================================================
@@ -221,11 +223,43 @@ export interface MindMapDocument {
 export type ThemeMode = 'light' | 'dark';
 export type SpawnDirection = 'top' | 'right' | 'bottom' | 'left';
 
+/**
+ * Where a project's master copy lives (#133).
+ * - `draft`: only in IndexedDB, no file yet.
+ * - `file`: a local `.neuro.json`; `handle` is a FileSystemFileHandle when the browser supports it.
+ * - `cloud`: the master copy is the signed-in user's project in the cloud database (#320, ADR-0010).
+ * Kept outside `Project` so undo/redo (which tracks `project`) never reverts it.
+ */
+export type ProjectLocation =
+  | { kind: 'draft' }
+  | { kind: 'file'; fileName: string; handle?: unknown }
+  | { kind: 'cloud' };
+
+export function normalizeProjectLocation(value: unknown): ProjectLocation {
+  if (value && typeof value === 'object') {
+    const v = value as { kind?: unknown; fileName?: unknown; handle?: unknown };
+    if (v.kind === 'file' && typeof v.fileName === 'string' && v.fileName) {
+      return v.handle === undefined
+        ? { kind: 'file', fileName: v.fileName }
+        : { kind: 'file', fileName: v.fileName, handle: v.handle };
+    }
+  }
+  if (value && typeof value === 'object' && (value as { kind?: unknown }).kind === 'cloud') {
+    return { kind: 'cloud' };
+  }
+  return { kind: 'draft' };
+}
+
 export interface ProjectSummary {
   id: string;
   name: string;
   updatedAt: number;
   pageCount: number;
+  /** Empty when the project has none; missing only in summaries written before #174. */
+  description?: string;
+  locationKind?: ProjectLocation['kind'];
+  /** For file projects: the file's name. */
+  fileName?: string;
 }
 
 // ============================================================================
@@ -264,6 +298,19 @@ export interface EdgeStyle {
 // ============================================================================
 // 4. Data Payloads (Node & Edge Data)
 // ============================================================================
+
+/**
+ * The "pending new image" of an `Image` (spec #252, #288): a second Asset the user has not decided about.
+ * The Image itself is unchanged until the user chooses the new image. Project data: saved, exported and
+ * kept by the Asset sweep like `assetId`.
+ */
+export interface PendingImage {
+  assetId: string;
+  fileName?: string;
+  /** Natural size in px of the pending image. */
+  naturalWidth: number;
+  naturalHeight: number;
+}
 
 export interface NeuroNodeData {
   label: string;
@@ -339,6 +386,10 @@ export interface NeuroNodeData {
   caption?: string;
   captionPosition?: ImageCaptionPosition;
   captionOverflow?: ImageCaptionOverflow;
+  /** What an AI-generated Image was generated from (#292); only these can be regenerated (#288). */
+  aiImage?: ImageGenerationRequest;
+  /** A new image waiting for the user to choose or discard it (#288); see src/aiImages/pendingImage.ts. */
+  pendingImage?: PendingImage;
 
   // Algorithmic flags
   isUnplaced?: boolean;

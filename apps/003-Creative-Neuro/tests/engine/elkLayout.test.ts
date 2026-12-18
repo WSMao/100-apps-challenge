@@ -14,6 +14,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { calculateElkLayout, normalizeDirection } from '../../src/engine/index.ts';
 import type { NeuroEdge, NeuroNode } from '../../src/types/index.ts';
+import { bestCpuTime } from '../helpers/cpuClock.ts'; // CPU time, best of a few runs: budgets must not fail under load (#212)
 
 describe('Engine 2: ELKjs Hybrid Layout Engine Unit Tests', () => {
   describe('1. Directional Layout Mapping', () => {
@@ -273,7 +274,7 @@ describe('Engine 2: ELKjs Hybrid Layout Engine Unit Tests', () => {
       }
     });
 
-    it('M2-ELK-07: handles high-density graph (60 nodes, 90 edges) within sub-16ms frame budget', async () => {
+    it('M2-ELK-07: handles high-density graph (60 nodes, 59 edges) within a 100ms budget', async () => {
       const nodes: NeuroNode[] = [];
       const edges: NeuroEdge[] = [];
       for (let i = 0; i < 60; i++) {
@@ -289,12 +290,12 @@ describe('Engine 2: ELKjs Hybrid Layout Engine Unit Tests', () => {
         edges.push({ id: `e_${i}`, source: `n_${i}`, target: `n_${i + 1}` });
       }
 
-      const start = performance.now();
-      const res = await calculateElkLayout(nodes, edges, { direction: 'DOWN' });
-      const duration = performance.now() - start;
+      const { duration, result: res } = await bestCpuTime(3, 100, () => calculateElkLayout(nodes, edges, { direction: 'DOWN' }));
 
       assert.strictEqual(res.nodes.length, 60);
-      assert.ok(duration < 50, `Layout took ${duration.toFixed(2)}ms (budget: < 50ms)`);
+      // Typically ~20–40ms; 100ms still catches a real regression (several times slower) without
+      // failing when the machine is busy, e.g. the whole suite running in parallel (#170).
+      assert.ok(duration < 100, `Layout took ${duration.toFixed(2)}ms (budget: < 100ms)`);
     });
   });
 });

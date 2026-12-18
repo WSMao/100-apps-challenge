@@ -140,6 +140,9 @@ const DraggableMultiSelectionBars: React.FC<{
 import { AlignmentGuidesOverlay } from './AlignmentGuidesOverlay.tsx';
 import { computeDragSnap, type SnapRect } from '../../engine/index.ts';
 import { registerClipboardSurface } from '../../utils/clipboardSurfaces.ts';
+import { registerPageViewport, viewportRevealing } from './visiblePageArea.ts';
+import { objectSize } from '../../engine/placement/objectSize.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 // Stable top-level module constants to prevent React Flow StoreUpdater infinite re-renders
 const SNAP_GRID: [number, number] = [16, 16];
@@ -194,6 +197,7 @@ export function resolveConnectionLineType(
 export { resolveNodeAbsolutePosition, computeSelectionBounds };
 
 export function CanvasContent() {
+  const m = useMessages();
   const nodes = useActivePageNodes();
   const edges = useActivePageEdges();
   const defaultEdgeRoutingType = useProjectStore((s) => s.defaultEdgeRoutingType);
@@ -253,6 +257,17 @@ export function CanvasContent() {
     [screenToFlowPosition]
   );
   const canvasContainerRef = useRef<HTMLDivElement>(null);
+  // What the user sees of the Page, for the AI chat's placement of new objects (#278)
+  useEffect(
+    () =>
+      registerPageViewport(() => {
+        const el = canvasContainerRef.current;
+        if (!el) return null;
+        const rect = el.getBoundingClientRect();
+        return { viewport: getViewport(), width: rect.width, height: rect.height };
+      }),
+    [getViewport]
+  );
   const isMetaPressedRef = useRef(false);
   const isShiftPressedRef = useRef(false);
   const lastSnappedPosRef = useRef<Map<string, Point>>(new Map());
@@ -318,49 +333,39 @@ export function CanvasContent() {
 
   useEffect(() => {
     const handleEnsureVisible = (event: Event) => {
-      const customEvent = event as CustomEvent<{ nodeId?: string }>;
-      const nodeId = customEvent.detail?.nodeId;
-      if (!nodeId) return;
+      // One object (`nodeId`), or a group shown together (`nodeIds`, e.g. a block the AI placed).
+      const detail = (event as CustomEvent<{ nodeId?: string; nodeIds?: string[] }>).detail;
+      const ids = detail?.nodeIds ?? (detail?.nodeId ? [detail.nodeId] : []);
       const container = canvasContainerRef.current;
-      if (!container) return;
+      if (ids.length === 0 || !container) return;
 
       const store = useProjectStore.getState();
-      const targetNode = store.nodes[nodeId];
-      if (!targetNode) return;
-
       const activePage = store.pages[store.activePageId];
       const pageNodes = activePage
         ? activePage.nodeIds.map((id) => store.nodes[id]).filter((n): n is NeuroNode => Boolean(n))
         : Object.values(store.nodes);
       const nodeMap = new Map(pageNodes.map((n) => [n.id, n]));
-      const absPos = resolveNodeAbsolutePosition(targetNode, nodeMap);
-      const w = targetNode.width ?? targetNode.measured?.width ?? 160;
-      const h = targetNode.height ?? targetNode.measured?.height ?? 60;
+      const boxes = ids.flatMap((id) => {
+        const node = store.nodes[id];
+        if (!node) return [];
+        const absPos = resolveNodeAbsolutePosition(node, nodeMap);
+        return [{ x: absPos.x, y: absPos.y, ...objectSize(node) }];
+      });
+      if (boxes.length === 0) return;
+      const left = Math.min(...boxes.map((b) => b.x));
+      const top = Math.min(...boxes.map((b) => b.y));
+      const box = {
+        x: left,
+        y: top,
+        width: Math.max(...boxes.map((b) => b.x + b.width)) - left,
+        height: Math.max(...boxes.map((b) => b.y + b.height)) - top,
+      };
 
       const rect = container.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
       const vp = getViewport();
-      const margin = 60;
-      const screenLeft = absPos.x * vp.zoom + vp.x;
-      const screenRight = (absPos.x + w) * vp.zoom + vp.x;
-      const screenTop = absPos.y * vp.zoom + vp.y;
-      const screenBottom = (absPos.y + h) * vp.zoom + vp.y;
-
-      let nextX = vp.x;
-      let nextY = vp.y;
-
-      if (screenLeft < margin) {
-        nextX += margin - screenLeft;
-      } else if (screenRight > rect.width - margin) {
-        nextX -= screenRight - (rect.width - margin);
-      }
-
-      if (screenTop < margin) {
-        nextY += margin - screenTop;
-      } else if (screenBottom > rect.height - margin) {
-        nextY -= screenBottom - (rect.height - margin);
-      }
+      const { x: nextX, y: nextY } = viewportRevealing({ viewport: vp, width: rect.width, height: rect.height }, box);
 
       if (nextX !== vp.x || nextY !== vp.y) {
         const startX = vp.x;
@@ -1340,8 +1345,8 @@ export function CanvasContent() {
         <button
           type="button"
           onClick={() => zoomIn({ duration: 200 })}
-          title="Zoom In (⌘+)"
-          aria-label="Zoom In"
+          title={m.canvas.zoomIn}
+          aria-label={m.canvas.zoomInLabel}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
           }`}
@@ -1352,8 +1357,8 @@ export function CanvasContent() {
         <button
           type="button"
           onClick={() => zoomOut({ duration: 200 })}
-          title="Zoom Out (⌘-)"
-          aria-label="Zoom Out"
+          title={m.canvas.zoomOut}
+          aria-label={m.canvas.zoomOutLabel}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
           }`}
@@ -1365,8 +1370,8 @@ export function CanvasContent() {
         <button
           type="button"
           onClick={() => fitView({ padding: 0.2, duration: 250 })}
-          title="Fit View"
-          aria-label="Fit View"
+          title={m.canvas.fitView}
+          aria-label={m.canvas.fitView}
           className={`p-1.5 rounded-lg cursor-pointer transition ${
             isDark ? 'hover:bg-slate-800 text-slate-300 hover:text-white' : 'hover:bg-slate-100 text-slate-600 hover:text-slate-900'
           }`}

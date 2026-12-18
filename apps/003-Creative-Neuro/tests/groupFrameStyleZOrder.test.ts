@@ -7,6 +7,7 @@
  */
 
 import { describe, it, expect, beforeEach } from 'vitest';
+import { computeSelectionBounds } from '../src/engine/interaction/selectionBounds.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { handleGlobalKeyDown } from '../src/components/workspace/ShortcutsHandler.tsx';
 import { resolveNodeStyle } from '../src/components/canvas/nodes/nodeStyleUtils.ts';
@@ -338,8 +339,9 @@ describe('Issue #43: Logical Group, Frame Auto-Capture & Fold, Style & Z-Order',
       expect(after.nodes[outsideAfterShrinkId].position).toEqual({ x: 380, y: 300 });
     });
 
-    it('computes selectionBounds in absolute coordinates for multi-selected nodes inside a Frame', async () => {
-      const { computeSelectionBounds } = await import('../src/components/canvas/Canvas.tsx');
+    it('computes selectionBounds in absolute coordinates for multi-selected nodes inside a Frame', () => {
+      // The pure function, not via Canvas.tsx: loading the whole Canvas inside the test took ~2.5s
+      // and timed out (5s) when the full suite ran in parallel (#212).
       const frameNode = {
         id: 'f1',
         type: 'frame' as const,

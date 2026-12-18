@@ -62,6 +62,7 @@ import type {
   StoreSet,
 } from './types.ts';
 import type { AlignmentActionType } from '../../engine/geometry/alignmentEngine.ts';
+import { messages } from '../../i18n/index.ts';
 
 export const createMindMapSlice = (
   set: StoreSet,
@@ -485,7 +486,7 @@ export const createMindMapSlice = (
     addMindMapSummary: (
       mindmapPath: string[],
       siblingIds: string[],
-      label = 'Summary'
+      label = messages().defaults.summary
     ): string | null => {
       let summaryId: string | null = null;
       updateMindMapDocument(mindmapPath, (doc) => {

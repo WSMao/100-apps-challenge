@@ -4,6 +4,9 @@
  * and arbitrary-depth nested MindMaps.
  */
 
+import { PendingImageOverlay } from '../aiImage/PendingImageOverlay.tsx';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
+import type { ImageScope } from '../../aiImages/index.ts';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image as ImageIcon,
@@ -14,6 +17,7 @@ import {
   Trash2,
   ArrowRight,
   Spline,
+  Sparkles,
 } from 'lucide-react';
 import type {
   EdgeRoutingType,
@@ -50,16 +54,17 @@ import {
   ResizeHandles,
   type ResizeDirection,
 } from '../canvas/nodes/ResizeHandles.tsx';
+import { messages, mindMapThemeName, useMessages } from '../../i18n/index.ts';
 
 export const MINDMAP_SHAPE_OPTIONS: { shape: ShapeType; label: string }[] = [
-  { shape: 'rounded', label: 'Rounded' },
-  { shape: 'rectangle', label: 'Rectangle' },
-  { shape: 'pill', label: 'Pill' },
-  { shape: 'diamond', label: 'Diamond' },
-  { shape: 'circle', label: 'Circle' },
-  { shape: 'hexagon', label: 'Hexagon' },
-  { shape: 'cylinder', label: 'Cylinder' },
-  { shape: 'subroutine', label: 'Subroutine' },
+  { shape: 'rounded', get label() { return messages().mindmap.rounded; } },
+  { shape: 'rectangle', get label() { return messages().mindmap.rectangle; } },
+  { shape: 'pill', get label() { return messages().mindmap.pill; } },
+  { shape: 'diamond', get label() { return messages().mindmap.diamond; } },
+  { shape: 'circle', get label() { return messages().mindmap.circle; } },
+  { shape: 'hexagon', get label() { return messages().mindmap.hexagon; } },
+  { shape: 'cylinder', get label() { return messages().mindmap.cylinder; } },
+  { shape: 'subroutine', get label() { return messages().mindmap.subroutine; } },
 ];
 
 export const MINDMAP_INNER_COLOR_SWATCHES = [
@@ -154,16 +159,18 @@ export function renderInnerShapeBackdrop(
   return null;
 }
 
-export const MindMapInnerImageContent: React.FC<{
+const MindMapInnerImageBody: React.FC<{
   node: NeuroNode;
   isDark: boolean;
+  imageScope?: ImageScope;
   isReading?: boolean;
   projectId?: string;
   onUpdateImageData?: (
     patch: Partial<NeuroNodeData>,
     dims?: { width: number; height: number }
   ) => void;
-}> = ({ node, isDark, isReading = false, projectId = 'default', onUpdateImageData }) => {
+}> = ({ node, isDark, isReading = false, projectId = 'default', onUpdateImageData, imageScope }) => {
+  const m = useMessages();
   const [resolvedUrl, setResolvedUrl] = useState<string | null>(
     node.data.src || null
   );
@@ -209,7 +216,7 @@ export const MindMapInnerImageContent: React.FC<{
     const trimmed = urlInput.trim();
     if (!onUpdateImageData || !isImageUrlCandidate(trimmed)) return;
     onUpdateImageData({
-      label: 'Image URL',
+      label: messages().mindmap.imageUrl,
       src: trimmed,
       assetId: undefined,
       fileName: undefined,
@@ -229,7 +236,7 @@ export const MindMapInnerImageContent: React.FC<{
       >
         <ImageIcon className="w-5 h-5 opacity-70 shrink-0" />
         <span className="text-[11px] font-medium truncate max-w-[92%]">
-          {loadError ? 'Failed to load image' : 'No image selected'}
+          {loadError ? m.canvas.imageLoadFailed : m.canvas.noImage}
         </span>
         {!isReading && onUpdateImageData && (
           <>
@@ -245,7 +252,7 @@ export const MindMapInnerImageContent: React.FC<{
                 className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-600 text-white hover:bg-indigo-500 flex items-center gap-1 cursor-pointer"
               >
                 <Upload className="w-3 h-3" />
-                Upload
+                {m.canvas.upload}
               </button>
               <button
                 type="button"
@@ -265,6 +272,23 @@ export const MindMapInnerImageContent: React.FC<{
                 URL
               </button>
             </div>
+            {/* #291: put an AI-generated picture into this Image */}
+            {imageScope && (
+              <button
+                type="button"
+                data-testid={`inner-image-generate-${node.id}`}
+                title={m.aiImageInner.generateTitle}
+                onMouseDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openGenerateImageDialog({ image: { scope: imageScope, nodeId: node.id } });
+                }}
+                className="px-2 py-0.5 rounded-md text-[10px] font-medium bg-indigo-600 text-white hover:bg-indigo-500 flex items-center gap-1 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                {m.aiImageInner.generate}
+              </button>
+            )}
             {showUrlPrompt && (
               <form
                 data-mindmap-transient="true"
@@ -300,7 +324,7 @@ export const MindMapInnerImageContent: React.FC<{
                   data-testid={`mindmap-image-url-submit-${node.id}`}
                   className="px-1.5 py-0.5 rounded text-[10px] bg-cyan-500 text-slate-950 font-semibold cursor-pointer"
                 >
-                  OK
+                  {m.canvas.ok}
                 </button>
               </form>
             )}
@@ -333,11 +357,35 @@ export const MindMapInnerImageContent: React.FC<{
   );
 };
 
+/**
+ * The picture of an Image inside a Diagram or MindMap. With `imageScope` it also shows what an AI job
+ * does to it (progress, error, the pending new image offset over the original, Compare; #291) and offers
+ * "generate with AI" while it is empty.
+ */
+export const MindMapInnerImageContent: React.FC<React.ComponentProps<typeof MindMapInnerImageBody>> = (props) => {
+  const { node, imageScope, isDark } = props;
+  if (!imageScope) return <MindMapInnerImageBody {...props} />;
+  return (
+    <div className="relative w-full h-full overflow-visible">
+      <MindMapInnerImageBody {...props} />
+      <PendingImageOverlay
+        scope={imageScope}
+        nodeId={node.id}
+        pendingImage={node.data.pendingImage}
+        width={node.width ?? 240}
+        height={node.height ?? 180}
+        isDark={isDark}
+      />
+    </div>
+  );
+};
+
 export const MindMapInnerDiagramContent: React.FC<{
   node: NeuroNode;
   isDark: boolean;
   onFocusDiagram: () => void;
 }> = ({ node, isDark, onFocusDiagram }) => {
+  const m = useMessages();
   const mermaidCode =
     node.data.mermaidCode ||
     'flowchart TD\n  Start([Start]) --> Process[Action]\n  Process --> End([Done])';
@@ -425,11 +473,11 @@ export const MindMapInnerDiagramContent: React.FC<{
             onFocusDiagram();
           }}
           data-testid={`mindmap-nested-diagram-focus-${node.id}`}
-          title="Edit Diagram in Focus Mode"
+          title={m.mindmap.editDiagram}
           className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-indigo-500/15 hover:bg-indigo-500/30 text-indigo-400 flex items-center gap-1 cursor-pointer"
         >
           <Maximize2 className="w-2.5 h-2.5" />
-          <span>Edit</span>
+          <span>{m.mindmap.edit}</span>
         </button>
       </div>
 
@@ -481,7 +529,7 @@ export const MindMapInnerDiagramContent: React.FC<{
             ))}
           </svg>
         ) : (
-          <span className="text-[11px] opacity-60">Empty Diagram</span>
+          <span className="text-[11px] opacity-60">{messages().defaults.emptyDiagram}</span>
         )}
       </div>
     </div>
@@ -581,7 +629,7 @@ export const MindMapEdgeSvgLayer: React.FC<MindMapEdgeSvgLayerProps> = ({
             position: { x: bBounds.x, y: bBounds.y },
             width: bBounds.width,
             height: bBounds.height,
-            data: { label: b.title || 'Boundary' },
+            data: { label: b.title || messages().defaults.boundary },
           });
         }
       }
@@ -1225,6 +1273,7 @@ export const MindMapThemeMenu: React.FC<{
   onSelectTheme: (theme: MindMapThemeConfig) => void;
   onClose?: () => void;
 }> = ({ doc, isDark, onSelectTheme, onClose }) => {
+  const m = useMessages();
   const updateLevelColor = (
     levelKey: 'level1' | 'level2' | 'level3Plus',
     field: keyof MindMapThemeLevelStyle,
@@ -1252,7 +1301,7 @@ export const MindMapThemeMenu: React.FC<{
     >
       <div className="flex items-center justify-between">
         <span className="font-semibold text-[11px] uppercase tracking-wider opacity-70">
-          MindMap Theme
+          {m.mindmap.theme}
         </span>
         {onClose && (
           <button
@@ -1260,7 +1309,7 @@ export const MindMapThemeMenu: React.FC<{
             onClick={onClose}
             className="text-[11px] opacity-60 hover:opacity-100 cursor-pointer"
           >
-            Done
+            {m.mindmap.done}
           </button>
         )}
       </div>
@@ -1282,7 +1331,7 @@ export const MindMapThemeMenu: React.FC<{
               className="w-2.5 h-2.5 rounded-full"
               style={{ backgroundColor: preset.theme.level1.backgroundColor }}
             />
-            <span>{preset.name}</span>
+            <span>{mindMapThemeName(m, preset.id, preset.name)}</span>
           </button>
         ))}
       </div>
@@ -1290,9 +1339,9 @@ export const MindMapThemeMenu: React.FC<{
       <div className="border-t border-slate-500/20 pt-2 flex flex-col gap-1.5">
         {(
           [
-            { key: 'level1', label: 'Level 1 (Root)' },
-            { key: 'level2', label: 'Level 2' },
-            { key: 'level3Plus', label: 'Level 3+' },
+            { key: 'level1', label: m.mindmap.level1 },
+            { key: 'level2', label: m.mindmap.level2 },
+            { key: 'level3Plus', label: m.mindmap.level3 },
           ] as const
         ).map((row) => {
           const st = doc.theme[row.key];
@@ -1300,8 +1349,8 @@ export const MindMapThemeMenu: React.FC<{
             <div key={row.key} className="flex items-center justify-between gap-2">
               <span className="text-[11px] opacity-80 truncate">{row.label}</span>
               <div className="flex items-center gap-1.5 shrink-0">
-                <label className="flex items-center gap-0.5 text-[10px]" title="Background">
-                  Bg
+                <label className="flex items-center gap-0.5 text-[10px]" title={m.mindmap.background}>
+                  {m.mindmap.bg}
                   <input
                     type="color"
                     value={st.backgroundColor}
@@ -1312,8 +1361,8 @@ export const MindMapThemeMenu: React.FC<{
                     className="w-4 h-4 rounded border-0 bg-transparent cursor-pointer"
                   />
                 </label>
-                <label className="flex items-center gap-0.5 text-[10px]" title="Outline">
-                  Line
+                <label className="flex items-center gap-0.5 text-[10px]" title={m.mindmap.outline}>
+                  {m.mindmap.line}
                   <input
                     type="color"
                     value={st.borderColor}
@@ -1324,8 +1373,8 @@ export const MindMapThemeMenu: React.FC<{
                     className="w-4 h-4 rounded border-0 bg-transparent cursor-pointer"
                   />
                 </label>
-                <label className="flex items-center gap-0.5 text-[10px]" title="Text Color">
-                  Txt
+                <label className="flex items-center gap-0.5 text-[10px]" title={m.mindmap.textColor}>
+                  {m.mindmap.txt}
                   <input
                     type="color"
                     value={st.color}

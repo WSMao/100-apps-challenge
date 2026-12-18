@@ -21,6 +21,7 @@ import { ResizeHandles, useNodeResize } from './ResizeHandles.tsx';
 import { quickAddDirectionalNode } from './ShapeNode.tsx';
 import { resolveNodeStyle, verticalAlignToFlex } from './nodeStyleUtils.ts';
 import { spawnChildNode } from '../../workspace/ShortcutsHandler.tsx';
+import { useMessages } from '../../../i18n/index.ts';
 
 const MIN_FRAME_WIDTH = 180;
 const MIN_FRAME_HEIGHT = 120;
@@ -34,6 +35,7 @@ export function FrameNode({
   width = 360,
   height = 260,
 }: NodeProps) {
+  const m = useMessages();
   const data = rawData as unknown as NeuroNode['data'];
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
@@ -284,7 +286,7 @@ export function FrameNode({
           <button
             type="button"
             onClick={handleToggleCollapse}
-            title="Unfold Frame"
+            title={m.canvas.unfoldFrame}
             data-testid="frame-fold-toggle"
             className="p-0.5 rounded hover:bg-indigo-500/20 cursor-pointer transition"
           >
@@ -363,7 +365,7 @@ export function FrameNode({
           e.stopPropagation();
           handleQuickAdd('top');
         }}
-        title="Click to add up, or drag to connect"
+        title={m.canvas.addUp}
         style={{ left: '50%', top: 0, right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -377,7 +379,7 @@ export function FrameNode({
           e.stopPropagation();
           handleQuickAdd('right');
         }}
-        title="Click to add right, or drag to connect"
+        title={m.canvas.addRight}
         style={{ left: '100%', top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -391,7 +393,7 @@ export function FrameNode({
           e.stopPropagation();
           handleQuickAdd('bottom');
         }}
-        title="Click to add down, or drag to connect"
+        title={m.canvas.addDown}
         style={{ left: '50%', top: '100%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -405,7 +407,7 @@ export function FrameNode({
           e.stopPropagation();
           handleQuickAdd('left');
         }}
-        title="Click to add left, or drag to connect"
+        title={m.canvas.addLeft}
         style={{ left: 0, top: '50%', right: 'auto', bottom: 'auto', transform: 'translate(-50%, -50%)', translate: 'none' }}
         className="!w-5 !h-5 !bg-indigo-600 hover:!bg-indigo-500 !text-white !rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity duration-150 shadow-md z-30 cursor-crosshair !border !border-white/30 !pointer-events-auto"
       >
@@ -526,7 +528,7 @@ export function FrameNode({
           type="button"
           onClick={handleToggleCollapse}
           onMouseDown={(e) => e.stopPropagation()}
-          title="Fold Frame"
+          title={m.canvas.foldFrame}
           data-testid="frame-fold-toggle"
           className="nodrag nopan p-1 hover:bg-slate-500/20 rounded text-slate-400 hover:text-slate-200 cursor-pointer transition shrink-0"
         >

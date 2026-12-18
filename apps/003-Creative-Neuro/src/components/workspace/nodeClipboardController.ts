@@ -22,6 +22,9 @@ import {
   planCanvasPaste,
   serializeNodeClipBundle,
   sharedMindMapParent,
+  singleImageAssetId,
+  withImageAsset,
+  type ClipboardBundle,
   type CanvasPasteOptions,
   type NodeClipboardPayload,
   type NodeClipPasteOutcome,
@@ -32,6 +35,7 @@ import { clipboardSurfaceKey, resolveClipboardAnchor } from '../../utils/clipboa
 import { scopesUnderPointer } from '../../utils/clipboardSurfaces.ts';
 import { buildExternalImageClip, buildExternalTextClip } from '../../utils/externalPaste.ts';
 import { importImageFile, type ImportedImageFile } from '../../utils/imageImport.ts';
+import { getAsset, openProjectId } from '../../db/index.ts';
 import { getLocalClipboardScope } from '../../utils/localClipboardScope.ts';
 import { resolveActiveDiagramScopePath } from './diagramInteractionScope.ts';
 import {
@@ -39,6 +43,7 @@ import {
   trackClipboardOperation,
   writeClipboardBundle,
 } from './systemClipboard.ts';
+import { messages } from '../../i18n/index.ts';
 
 type StoreState = ReturnType<typeof useProjectStore.getState>;
 
@@ -249,9 +254,6 @@ function notify(message: string | null): void {
   if (message) useProjectStore.getState().setToolFeedback({ message, timestamp: Date.now() });
 }
 
-function countLabel(count: number): string {
-  return `${count} object${count === 1 ? '' : 's'}`;
-}
 
 /** The target's clip, or null when there is nothing copyable. */
 function prepareClip(state: StoreState, target: ClipTarget) {
@@ -261,15 +263,52 @@ function prepareClip(state: StoreState, target: ClipTarget) {
 }
 
 function transferNotice(verb: 'Copied' | 'Cut', count: number, loss: SkippedType[], inAppOnly = false): string {
-  const lost = loss.length > 0 ? `; not included: ${loss.map((l) => `${l.type} x${l.count}`).join(', ')}` : '';
-  const scopeNote = inAppOnly ? ' (system clipboard unavailable, usable inside this App only)' : '';
-  return `${verb} ${countLabel(count)}${lost}${scopeNote}`;
+  const m = messages().clipboard;
+  const lost = loss.length > 0 ? m.notIncluded(loss.map((l) => `${l.type} x${l.count}`).join(', ')) : '';
+  const scopeNote = inAppOnly ? m.inAppOnly : '';
+  return `${verb === 'Copied' ? m.copied(count) : m.cutDone(count)}${lost}${scopeNote}`;
+}
+
+/** An image as PNG, converting other formats where the browser can draw them; null when it can't. */
+async function asPng(image: Blob): Promise<Blob | null> {
+  if (image.type === 'image/png') return image;
+  if (typeof createImageBitmap !== 'function' || typeof OffscreenCanvas !== 'function') return null;
+  try {
+    const bitmap = await createImageBitmap(image);
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+    return await canvas.convertToBlob({ type: 'image/png' });
+  } catch {
+    return null;
+  }
+}
+
+/** The picture of a copy of one image node: its stored asset, or (older nodes) its data-URL `src`. */
+async function copiedImageSource(clip: NodeClipboardPayload): Promise<Blob | null> {
+  if (clip.nodes.length !== 1 || clip.nodes[0].type !== 'image') return null;
+  const assetId = singleImageAssetId(clip);
+  const asset = assetId ? await getAsset(assetId, openProjectId()) : undefined;
+  if (asset?.blob) return asset.blob;
+  const dataUrl = asset?.dataUrl ?? clip.nodes[0].data?.src;
+  return typeof dataUrl === 'string' && dataUrl.startsWith('data:image/') ? (await fetch(dataUrl)).blob() : null;
+}
+
+/** A copy of one image node also carries the image itself (#176). */
+async function withCopiedImage(bundle: ClipboardBundle, clip: NodeClipboardPayload): Promise<ClipboardBundle> {
+  try {
+    const source = await copiedImageSource(clip);
+    const png = source && (await asPng(source));
+    return png ? { ...bundle, image: png } : bundle;
+  } catch {
+    return bundle; // the node payload alone still copies
+  }
 }
 
 async function copy(target: ClipTarget): Promise<boolean> {
   const prepared = prepareClip(useProjectStore.getState(), target);
   if (!prepared) return false;
-  const systemOk = await writeClipboardBundle(prepared.bundle, { rememberInApp: true });
+  const bundle = await withCopiedImage(prepared.bundle, prepared.clip);
+  const systemOk = await writeClipboardBundle(bundle, { rememberInApp: true });
   notify(transferNotice('Copied', prepared.clip.nodes.length, prepared.loss, !systemOk));
   return true;
 }
@@ -281,12 +320,14 @@ async function cut(target: ClipTarget): Promise<boolean> {
   if (!prepared) return false;
   const ops = scopeOps(target.scope);
   if (!ops.canRemove(state)) {
-    notify('Cut unavailable: this document is read-only (the clipboard was left untouched)');
+    notify(messages().clipboard.cutReadOnly);
     return false;
   }
-  const written = await writeClipboardBundle(prepared.bundle, { rememberInApp: false });
+  const written = await writeClipboardBundle(await withCopiedImage(prepared.bundle, prepared.clip), {
+    rememberInApp: false,
+  });
   if (!written) {
-    notify('Cut failed: the system clipboard refused the copy, nothing was removed');
+    notify(messages().clipboard.cutFailed);
     return false;
   }
   // Re-check after the asynchronous write: the document may have switched to Reading meanwhile
@@ -338,7 +379,7 @@ function replaceNodeText(target: ClipTarget, nodeId: string, label: string): voi
   } else {
     state.updateNodeData(nodeId, { label });
   }
-  notify('Replaced text');
+  notify(messages().clipboard.replacedText);
 }
 
 /** What a paste carries: this App's nodes, an external image / text as a new node, or text that replaces a node's text. */
@@ -353,7 +394,7 @@ type PasteContent =
 async function contentFromClipboard(target: ClipTarget): Promise<PasteContent | null> {
   const bundle = await readClipboardBundle();
   const own = parseNodeClipBundle(bundle);
-  if (own) return { kind: 'clip', clip: own };
+  if (own) return { kind: 'clip', clip: await restoreMissingImage(own, bundle?.image) };
   if (bundle?.image) {
     const imported = await importPastedImage(bundle.image);
     if (imported) return { kind: 'clip', clip: buildExternalImageClip(imported) };
@@ -364,6 +405,17 @@ async function contentFromClipboard(target: ClipTarget): Promise<PasteContent | 
   const holder = replaceableTextHolder(useProjectStore.getState(), target);
   if (holder) return { kind: 'replace', nodeId: holder.id, label: textClip.nodes[0].data.label as string };
   return { kind: 'clip', clip: textClip };
+}
+
+/**
+ * A copied image node whose image is no longer stored (cleaned up in a later session, #128) is
+ * restored from the image the copy carried (#176), instead of pasting a broken image.
+ */
+async function restoreMissingImage(clip: NodeClipboardPayload, image: Blob | undefined): Promise<NodeClipboardPayload> {
+  const assetId = singleImageAssetId(clip);
+  if (!assetId || !image || (await getAsset(assetId, openProjectId()))) return clip;
+  const imported = await importPastedImage(image);
+  return imported ? withImageAsset(clip, imported.assetId) : clip;
 }
 
 async function importPastedImage(blob: Blob): Promise<ImportedImageFile | null> {
@@ -425,10 +477,10 @@ export interface ClipboardAction {
 
 /** The one definition of the clipboard actions: keyboard shortcuts and every context menu read this table. */
 export const CLIPBOARD_ACTIONS: ReadonlyArray<ClipboardAction> = [
-  { id: 'copy', label: 'Copy', shortcut: '⌘C', key: 'c', needsSelection: true, run: (t) => copy(t) },
-  { id: 'cut', label: 'Cut', shortcut: '⌘X', key: 'x', needsSelection: true, run: (t) => cut(t) },
-  { id: 'duplicate', label: 'Duplicate', shortcut: '⌘D', key: 'd', needsSelection: true, run: (t) => duplicate(t) },
-  { id: 'paste', label: 'Paste', shortcut: '⌘V', key: 'v', needsSelection: false, run: (t, p) => paste(t, p) },
+  { id: 'copy', get label() { return messages().clipboard.copy; }, shortcut: '⌘C', key: 'c', needsSelection: true, run: (t) => copy(t) },
+  { id: 'cut', get label() { return messages().clipboard.cut; }, shortcut: '⌘X', key: 'x', needsSelection: true, run: (t) => cut(t) },
+  { id: 'duplicate', get label() { return messages().clipboard.duplicate; }, shortcut: '⌘D', key: 'd', needsSelection: true, run: (t) => duplicate(t) },
+  { id: 'paste', get label() { return messages().clipboard.paste; }, shortcut: '⌘V', key: 'v', needsSelection: false, run: (t, p) => paste(t, p) },
 ];
 
 /** The table entry for `id` (menus read its label and shortcut). */

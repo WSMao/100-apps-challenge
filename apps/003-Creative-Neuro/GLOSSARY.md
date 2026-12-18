@@ -4,13 +4,65 @@
 
 ## Language
 
+介面文字有 English 與繁體中文兩種（#189，ADR-0009），預設跟隨瀏覽器語言，可在設定切換；術語定義維持中文，以「介面：」標出英文介面上的用語。
+
 ### 工作區與場景圖 (Workspace & Scene Graph)
 
 **Scene Graph**:
 採用 `Project → Board → Page → Canvas → Canvas Object` 的正規化扁平資料結構，作為無限畫布與內嵌圖表的唯一真實資料來源（Single Source of Truth）。
 
 **Project**:
-最上層的本機工作區單位，包含多個 Board、Page、Canvas Object、Connector 與媒體 Asset，並擁有各自隔離的 Undo/Redo 歷史紀錄。
+最上層的工作區單位（存在本機或雲端，見 `Project Location`），包含多個 Board、Page、Canvas Object、Connector 與媒體 Asset，並擁有各自隔離的 Undo/Redo 歷史紀錄。
+
+**Project Location**:
+`Project` 正本存放的位置（ADR-0007、ADR-0010）。`Draft`：只存在瀏覽器 IndexedDB、尚未存成檔案（新專案、Seed 專案與匯入的 `.neuro.json` 皆由此開始）；`File`：本機 `.neuro.json`，此時檔案是正本、IndexedDB 只是快取；`Cloud`：使用者帳號下的雲端專案，雲端是正本、IndexedDB 是可離線編輯的快取，只能由使用者「上傳到雲端」或直接建立而來；專案名稱就是檔名去掉 `.neuro.json`（#173），App 內不能改名，要改就在磁碟上重新命名檔案。只有 `Draft` 可在 App 內改名。位置不屬於文件內容：Undo／Redo 不會改變它，匯出的 `.neuro.json` 也不包含它。
+_Avoid_: Save Path、Storage Mode
+
+**Draft**:
+`Project Location` 為 `Draft` 的專案，只存在 IndexedDB，尚未選擇儲存位置。任何分頁開啟中的草稿不倒數、不刪除；關閉後（未存成檔案、未主動刪除）7 天，於啟動時自動刪除（連同其 Asset）。倒數從「最後使用」（任何會存檔的操作）與「最後開啟」兩者較晚者起算；開啟期間每 10 分鐘與關閉時記錄一次，關閉事件沒記到時最多誤差 10 分鐘。草稿區首次啟用前已存在的草稿，從啟用當下起算 7 天。介面：Drafts（區塊）、"Deletes in N days"（倒數）。
+_Avoid_: Untitled、Temp Project
+
+**Open Elsewhere**:
+`Project` 也在另一個瀏覽器分頁開啟中（以共享 Web Lock 偵測）。每個分頁以網址 `?project=<id>` 對應一個專案；同一專案可在多個分頁同時開啟與編輯，切到某個分頁時，若其他分頁存過就重新載入最新內容（見 ADR-0008）。過期草稿清除會略過開啟中的專案，刪除開啟中的專案前會先確認。
+_Avoid_: Locked（易與物件的 `Lock` 混淆；也不再表示被鎖住）
+
+**Home 資料夾**:
+使用者指定的一個本機資料夾（設定 → Home 資料夾）。Workspace 的 Home 區列出它第一層的 `.neuro.json`，每次開啟都從磁碟重新讀取；⌘S 另存新檔時檔案選擇器預設開在這裡。資料夾的授權在重新開啟瀏覽器後可能需要「重新連接 Home」。介面：Home folder、Reconnect Home。
+_Avoid_: Workspace 資料夾、Root
+
+**最近開啟**:
+這台瀏覽器最近開啟過的 10 個專案（草稿與本機檔案都算），所有分頁共用，最新的在前。本機檔案項目點擊時從檔案重新開啟；檔案被移走或刪除時標示「找不到檔案」並可移除。介面：Recent、"File not found"、Remove from Recent。
+_Avoid_: History、最近使用
+
+**衝突副本**:
+同步雲端專案時，若雲端版本在本機上次同步後已被改過（其他裝置或外部 AI），本機版本另存成的新雲端專案（名稱加上時間）。兩邊的修改都保留，由使用者自行整合。介面：Conflict copy。
+_Avoid_: Merge、覆蓋
+
+**同步狀態**:
+雲端專案目前的同步情形：已同步、同步中、離線、尚未同步的修改。
+_Avoid_: Save status（`File` 專案的存檔狀態是另一回事）
+
+**AI 額度**:
+每位使用者每日可使用的免費 AI 回應次數；一次回應不論內部呼叫幾次模型都算一次，語音轉文字也算一次（ADR-0012）。用完時提示「今天的額度已用完」。介面：Daily AI quota。
+_Avoid_: Credits、Tokens（token 是模型的計量單位，與額度無關）
+
+**全站上限**:
+整個服務每日 AI 用量的總上限，達到時所有人暫停使用 AI，提示「服務忙碌」，與 `AI 額度` 用完是不同的情況。
+_Avoid_: Rate limit（頻率限制是另一回事）
+
+**開發者角色**:
+標記在帳號上、只有服務提供者能設定的角色；享有不受 `AI 額度` 限制（仍受 `全站上限`）、開發者工具面板、只對開發者開放的功能與切換模型（ADR-0012）。
+_Avoid_: Admin、Debug mode
+
+**Project Listing**:
+列出專案時用的輕量資料（名稱、修改時間、頁數、位置、檔名），存在 IndexedDB 的 `summaries` 表，讓列表不必讀出專案內容。程式中型別名為 `ProjectSummary`，與 MindMap 的 `Summary` 無關。
+
+**Interface Language**:
+介面顯示的語言：English 或繁體中文（ADR-0009）。預設「與瀏覽器相同」，可在設定 → 語言指定，記在這個瀏覽器。只影響介面與 App 新建物件的預設文字，不改變使用者內容。程式中為 `Language`（`'en' | 'zh-TW'`）與 `LanguagePreference`（另含 `'system'`）。
+_Avoid_: Locale（範圍更大，含日期與數字格式）
+
+**Project Repository**:
+專案整份讀寫（`load`／`save`／`list`／`delete`）的儲存層介面。目前只有 IndexedDB 實作；本機檔案與未來的雲端後端以同一介面接入，Store 不直接操作 Dexie 資料表。
 
 **Page**:
 隸屬於 Project Board 內的獨立無限畫布；關閉 Page 分頁僅將其從分頁列隱藏（可從 Pages 管理清單重新開啟），刪除 Page 才會永久移除。
@@ -112,7 +164,7 @@ MindMap 中表示 Parent 與 Child 階層關係的單向連接線，受節點 La
 在 MindMap 空白處雙擊左鍵建立、不隸屬於任何 Parent Node 的獨立節點，本身即作為一個中心節點（Root Node）可向下發展樹狀結構。
 
 **Floating Object (Diagram)**:
-`Diagram` 內沒有任何 `Connector` 相連的物件（含連線被刪除後的孤立物件；一旦被連線即不再是 Floating）。由 `DiagramDocument.floatingLayout` 決定 Auto Layout 的處理方式：`leave`（不排列，視為固定障礙物）或 `gather`（集中，排版後整齊排進空位）。與 MindMap 的 `Floating Node`（可獨立發展樹狀結構的中心節點）無關。
+`Diagram` 內沒有任何 `Connector` 相連的物件（含連線被刪除後的孤立物件；一旦被連線即不再是 Floating）。由 `DiagramDocument.floatingLayout` 決定 Auto Layout 的處理方式：`leave`（不排列，視為固定障礙物；介面：Leave）或 `gather`（集中，排版後整齊排進空位；介面：Gather）。與 MindMap 的 `Floating Node`（可獨立發展樹狀結構的中心節點）無關。
 
 **Main**:
 在擁有多個中心節點的 MindMap 中，由使用者透過右鍵選單指定的「正中心」節點（預設為建立 MindMap 時的第一個中心節點），可透過「回到正中心」功能快速定位並選中。

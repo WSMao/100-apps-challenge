@@ -6,7 +6,7 @@
  * 3.1 Mermaid Sync + Manual Drag + Incremental DSL Edit (Node ID reconciliation)
  * 3.2 Keyboard Brainstorming + Fixed Anchors + Hybrid ELK Layout
  * 3.3 Nested Containers + Cross-Boundary Intersections + Subgraph Collapse
- * 3.4 End-to-End Canvas -> Line Jump Calculation -> Pako PNG Export -> Import -> Line Jump Parity
+ * 3.4 End-to-End Canvas -> Line Jump Calculation -> Project File Export -> Import -> Line Jump Parity
  * 3.5 Dual-Mode DiagramNode (State A Embedded <-> State B Focused) + CodeMirror 6 Sync
  * 3.6 Multi-Page Navigation + Target Page Cards + Multi-Level Undo Isolation
  */
@@ -19,8 +19,8 @@ import {
   reconcileMermaidAST,
   calculateElkLayout,
   calculateLineJumps,
-  exportPngWithPako,
-  restoreProjectFromPngMetadata,
+  exportProjectFile,
+  restoreProjectFromFile,
 } from './helpers/testDriver.ts';
 import type { NeuroNode, NeuroEdge } from './helpers/contracts.ts';
 
@@ -187,9 +187,9 @@ describe('Tier 3: Cross-Feature Combinations', () => {
   });
 
   // =========================================================================
-  // Combination 3.4: Canvas Generation -> Line Jumps -> Pako PNG Export -> Import -> Verification
+  // Combination 3.4: Canvas Generation -> Line Jumps -> Project File Export -> Import -> Verification
   // =========================================================================
-  it('3.4 should maintain exact line jump coordinates across Pako PNG export and import cycle', () => {
+  it('3.4 should maintain exact line jump coordinates across a project file export and import cycle', () => {
     // Build intersecting grid
     const nH1 = ws.addNode({ position: { x: 0, y: 150 }, width: 40, height: 40, layoutMode: 'manual', data: {} });
     const nH2 = ws.addNode({ position: { x: 400, y: 150 }, width: 40, height: 40, layoutMode: 'manual', data: {} });
@@ -205,11 +205,11 @@ describe('Tier 3: Cross-Feature Combinations', () => {
     );
     const initialArc = jumpsInitial.get('e_horiz')![0];
 
-    // Export to PNG with Pako zlib metadata
-    const { compressedPayload } = exportPngWithPako(ws.project);
+    // Export to the .neuro.json project file
+    const fileText = exportProjectFile(ws.project);
 
     // Restore into fresh workspace
-    const restoredProject = restoreProjectFromPngMetadata(compressedPayload);
+    const restoredProject = restoreProjectFromFile(fileText);
     const restoredPage = restoredProject.pages['page-1'];
 
     // Re-calculate line jumps on restored graph

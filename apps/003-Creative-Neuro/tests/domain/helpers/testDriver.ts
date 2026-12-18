@@ -6,7 +6,6 @@
  * algorithmic engines, and export/import transformations.
  */
 
-import zlib from 'zlib';
 import type {
   Project,
   Board,
@@ -23,6 +22,13 @@ import type {
   ShapeType,
   FlowDirection,
 } from './contracts.ts';
+
+/**
+ * Ids are a counter, never `Date.now()` plus a random number: two nodes made in the same millisecond collided
+ * about once in a thousand times, the second silently replaced the first, and a test counted 8 nodes instead of 9.
+ */
+let idSequence = 0;
+const nextId = (prefix: string): string => `${prefix}-gen-${++idSequence}`;
 
 export interface ParsedMermaidAST {
   direction: FlowDirection;
@@ -728,26 +734,14 @@ export function exportSvg(page: Page): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2000 2000" width="100%" height="100%"><g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
 }
 
-export function exportPngWithPako(project: Project): {
-  dataUrl: string;
-  compressedPayload: Uint8Array;
-} {
-  const jsonStr = JSON.stringify(project);
-  const compressed = zlib.deflateSync(Buffer.from(jsonStr, 'utf-8'));
-  const base64Metadata = Buffer.from(compressed).toString('base64');
-  const dummyDataUrl = `data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==#metadata=${base64Metadata}`;
-  return {
-    dataUrl: dummyDataUrl,
-    compressedPayload: compressed,
-  };
+/** Serializes the project to its `.neuro.json` file text (the project exchange format, ADR-0003). */
+export function exportProjectFile(project: Project): string {
+  return JSON.stringify(project, null, 2);
 }
 
-export function restoreProjectFromPngMetadata(
-  compressedPayload: Uint8Array
-): Project {
-  const decompressed = zlib.inflateSync(compressedPayload);
-  const jsonStr = decompressed.toString('utf-8');
-  return JSON.parse(jsonStr) as Project;
+/** Restores a project from `.neuro.json` file text. */
+export function restoreProjectFromFile(fileText: string): Project {
+  return JSON.parse(fileText) as Project;
 }
 
 /**
@@ -807,7 +801,7 @@ export class TestWorkspace {
 
   createPage(name: string = 'Untitled Page'): string {
     this.recordSnapshot();
-    const id = `page-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = nextId('page');
     const newPage: Page = {
       id,
       boardId: this.project.activeBoardId,
@@ -857,7 +851,7 @@ export class TestWorkspace {
   addNode(node: Partial<NeuroNode>): string {
     this.recordSnapshot();
     const page = this.getActivePage();
-    const id = node.id || `node-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+    const id = node.id || nextId('node');
     const fullNode: NeuroNode = {
       id,
       type: node.type || 'shape',
@@ -898,7 +892,7 @@ export class TestWorkspace {
   addEdge(edge: Partial<NeuroEdge> & { source: string; target: string }): string {
     this.recordSnapshot();
     const page = this.getActivePage();
-    const id = edge.id || `edge-${edge.source}-${edge.target}-${Date.now()}`;
+    const id = edge.id || nextId(`edge-${edge.source}-${edge.target}`);
     const fullEdge: NeuroEdge = {
       id,
       source: edge.source,

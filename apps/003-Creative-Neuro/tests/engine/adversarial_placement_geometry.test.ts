@@ -37,6 +37,7 @@ import type {
   NeuroNode,
   Point,
 } from '../../src/types/index.ts';
+import { bestCpuTime } from '../helpers/cpuClock.ts'; // CPU time, best of a few runs: budgets must not fail under load (#212)
 
 describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
   /* ========================================================================
@@ -473,7 +474,7 @@ describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
     });
 
     describe('2.2 Extreme Obstacle Density (200+ Obstacles)', () => {
-      it('successfully finds collision-free slot among 225 obstacles in < 30ms without hanging', () => {
+      it('successfully finds collision-free slot among 225 obstacles in < 30ms without hanging', async () => {
         const sourceNode: NeuroNode = {
           id: 'src',
           type: 'shape',
@@ -501,9 +502,7 @@ describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
         }
         assert.strictEqual(obstacles.length, 226);
 
-        const start = performance.now();
-        const pos = findCollisionFreePosition(sourceNode, 'right', obstacles);
-        const duration = performance.now() - start;
+        const { duration, result: pos } = await bestCpuTime(3, 30, () => findCollisionFreePosition(sourceNode, 'right', obstacles));
 
         assert.ok(Number.isFinite(pos.x) && Number.isFinite(pos.y));
         assert.ok(duration < 30, `Search among 225 obstacles took ${duration.toFixed(2)}ms (budget: < 30ms)`);
@@ -518,7 +517,7 @@ describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
         }
       });
 
-      it('handles 300 randomly scattered obstacles without hanging or throwing', () => {
+      it('handles 300 randomly scattered obstacles without hanging or throwing', async () => {
         const sourceNode: NeuroNode = {
           id: 'src',
           type: 'shape',
@@ -545,9 +544,7 @@ describe('Adversarial Stress Suite: Placement & Geometry Engines', () => {
           });
         }
 
-        const start = performance.now();
-        const pos = findCollisionFreePosition(sourceNode, 'bottom', obstacles);
-        const duration = performance.now() - start;
+        const { duration, result: pos } = await bestCpuTime(3, 30, () => findCollisionFreePosition(sourceNode, 'bottom', obstacles));
 
         assert.ok(duration < 30, `Scatter search took ${duration.toFixed(2)}ms`);
         assert.ok(Number.isFinite(pos.x) && Number.isFinite(pos.y));

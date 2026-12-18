@@ -48,9 +48,13 @@ import { clampMermaidPanelWidth } from '../../components/diagram/mermaidPanelWid
 import {
   applyFrameDropContainmentToList,
   captureNodesInFrameBounds,
+  moveNodesIntoFrame,
+  moveNodesOutOfFrames,
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { ActiveDiagramSelection, StoreGet, StoreSet } from './types.ts';
+import { messages } from '../../i18n/index.ts';
+import { isLocked } from '../../utils/lockRule.ts';
 
 function normalizeDiagramPath(diagramIdOrPath: string | string[]): string[] {
   return Array.isArray(diagramIdOrPath) ? diagramIdOrPath : [diagramIdOrPath];
@@ -563,6 +567,23 @@ export const createDiagramSlice = (
       });
     },
 
+    setDiagramInnerNodesFrame: (
+      diagramIdOrPath: string | string[],
+      ids: string[],
+      frameId: string | null
+    ) => {
+      if (isReadingMode(diagramIdOrPath) || ids.length === 0) return;
+      updateDiagramDocument(diagramIdOrPath, (doc) => {
+        const nodesMap: Record<string, NeuroNode> = {};
+        for (const n of doc.nodes) nodesMap[n.id] = { ...n, position: { ...n.position } };
+        const unlocked = ids.filter((id) => nodesMap[id] && !isLocked(nodesMap[id]));
+        if (frameId) moveNodesIntoFrame(nodesMap, unlocked, frameId);
+        else moveNodesOutOfFrames(nodesMap, unlocked);
+        const nextDoc = { ...doc, nodes: doc.nodes.map((n) => nodesMap[n.id]) };
+        return nextDoc.continuousLayout ? applyDiagramElkLayout(nextDoc) : nextDoc;
+      });
+    },
+
     setDiagramGroupStyle: (
       diagramIdOrPath: string | string[],
       groupId: string,
@@ -1021,7 +1042,7 @@ export const createDiagramSlice = (
       const path = normalizeDiagramPath(diagramIdOrPath);
       const resolved = resolveDiagramByPath(get().nodes, path);
       if (!resolved) {
-        return { ok: false, error: 'Diagram not found' };
+        return { ok: false, error: messages().defaults.diagramNotFound };
       }
 
       const sourceCode =
@@ -1032,7 +1053,7 @@ export const createDiagramSlice = (
       if (syntaxError) {
         return {
           ok: false,
-          error: `Line ${syntaxError.line}: ${syntaxError.message}`,
+          error: `${messages().mermaidEditor.line(syntaxError.line)} ${syntaxError.message}`,
         };
       }
 
@@ -1042,7 +1063,7 @@ export const createDiagramSlice = (
       } catch (err) {
         return {
           ok: false,
-          error: err instanceof Error ? err.message : 'Invalid Mermaid syntax',
+          error: err instanceof Error ? err.message : messages().diagram.invalidSyntax,
         };
       }
 

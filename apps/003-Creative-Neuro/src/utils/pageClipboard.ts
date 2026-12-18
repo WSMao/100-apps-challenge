@@ -12,6 +12,7 @@ import {
   assetToDataUrl,
   dataUrlToBlob,
 } from '../db/index.ts';
+import { messages } from '../i18n/index.ts';
 
 export const PAGE_CLIPBOARD_KIND = 'creative-neuro/page' as const;
 
@@ -29,16 +30,27 @@ function generateUniqueId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Objects held inside a node: the nodes of a MindMap and of a Diagram's own document. */
+function innerNodesOf(node: NeuroNode): NeuroNode[] {
+  const inner: NeuroNode[] = [];
+  const mindmapNodes = node?.data?.mindmap?.nodes;
+  if (Array.isArray(mindmapNodes)) inner.push(...mindmapNodes);
+  const diagramNodes = node?.data?.diagram?.nodes;
+  if (Array.isArray(diagramNodes)) inner.push(...diagramNodes);
+  return inner;
+}
+
+/** Every image asset a node uses, including images inside its MindMap or Diagram (#128). */
 export function collectAssetIdsFromNode(node: NeuroNode, targetSet: Set<string>): void {
   const aid = node?.data?.assetId;
   if (typeof aid === 'string' && aid) {
     targetSet.add(aid);
   }
-  const mmNodes = node?.data?.mindmap?.nodes;
-  if (Array.isArray(mmNodes)) {
-    for (const inner of mmNodes) {
-      collectAssetIdsFromNode(inner, targetSet);
-    }
+  // The undecided new image of an Image (#288) is project data too.
+  const pendingId = node?.data?.pendingImage?.assetId;
+  if (typeof pendingId === 'string' && pendingId) targetSet.add(pendingId);
+  for (const inner of innerNodesOf(node)) {
+    collectAssetIdsFromNode(inner, targetSet);
   }
 }
 
@@ -47,11 +59,12 @@ export function remapNodeAssetIds(node: NeuroNode, assetIdMap: Map<string, strin
   if (typeof aid === 'string' && assetIdMap.has(aid)) {
     node.data.assetId = assetIdMap.get(aid);
   }
-  const mmNodes = node?.data?.mindmap?.nodes;
-  if (Array.isArray(mmNodes)) {
-    for (const inner of mmNodes) {
-      remapNodeAssetIds(inner, assetIdMap);
-    }
+  const pendingId = node?.data?.pendingImage?.assetId;
+  if (typeof pendingId === 'string' && assetIdMap.has(pendingId)) {
+    node.data.pendingImage = { ...node.data.pendingImage!, assetId: assetIdMap.get(pendingId)! };
+  }
+  for (const inner of innerNodesOf(node)) {
+    remapNodeAssetIds(inner, assetIdMap);
   }
   return node;
 }
@@ -145,7 +158,7 @@ export function clonePageGraph(options: ClonePageGraphOptions): ClonedPageGraph 
     newEdgeIds.push(newEdgeId);
   }
 
-  const baseTitle = sourcePage.title || sourcePage.name || 'Untitled Page';
+  const baseTitle = sourcePage.title || sourcePage.name || messages().pages.untitled;
   const nextTitle = titleOverride ?? baseTitle;
 
   const clonedPage: Page = {
@@ -176,6 +189,7 @@ export function clonePageGraph(options: ClonePageGraphOptions): ClonedPageGraph 
 export async function serializePageForClipboard(
   pageId: string,
   state: {
+    project: { id: string };
     pages: Record<string, Page>;
     nodes: Record<string, NeuroNode>;
     edges: Record<string, NeuroEdge>;
@@ -205,7 +219,7 @@ export async function serializePageForClipboard(
 
   const embeddedAssets: Record<string, SerializedAsset> = {};
   for (const assetId of referencedAssetIds) {
-    const record = await getAsset(assetId, database);
+    const record = await getAsset(assetId, state.project.id, database);
     if (!record) continue;
     const dataUrl = await assetToDataUrl(record);
     embeddedAssets[assetId] = {

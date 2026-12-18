@@ -3,11 +3,11 @@
  * Workspace Top Application Bar (Header)
  *
  * Features:
- * - Project & Active Board title display with inline project rename
+ * - Project & Active Board title display (a draft is renamed in the Workspace window, #175)
  * - Undo / Redo controls (`Cmd+Z` / `Cmd+Shift+Z`) powered by Zundo temporal store
  * - Integrated Page Auto Layout control (button + Pop-out Menu, shared with Diagram; #115)
  * - Reset to Seed Demo button (restores rich 3-page seed dataset)
- * - Direct File Import button (`.neuro.json`, `.neuro.svg`, `.neuro.png`)
+ * - Direct File Import button (`.neuro.json`)
  * - Export Modal trigger button
  */
 
@@ -18,18 +18,24 @@ import {
   RotateCcw,
   Download,
   Settings,
+  Sparkles,
 } from 'lucide-react';
 import {
   useProjectStore,
   useTemporal,
 } from '../../store/projectStore.ts';
 import { resetDatabaseToSeed } from '../../db/index.ts';
+import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
 import { registerExportStore } from '../../utils/exportUtils.ts';
 import { ExportModal } from './ExportModal.tsx';
 import { SettingsModal } from './SettingsModal.tsx';
+import { CloudSyncBadge } from './CloudSyncBadge.tsx';
 import { PageTabs } from './PageTabs.tsx';
 import { AppLogoMenu } from './AppLogoMenu.tsx';
 import { PageAutoLayoutControls } from './PageAutoLayoutControls.tsx';
+import { useMessages } from '../../i18n/index.ts';
+import { useObservable } from '../../utils/observableValue.ts';
+import { aiChatPanelOpen, toggleAiChatPanel } from '../aiChat/aiChatPanelState.ts';
 
 registerExportStore(useProjectStore);
 
@@ -49,6 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
   children,
 }) => {
   const project = useProjectStore((s) => s.project);
+  const m = useMessages();
   const boards = useProjectStore((s) => s.boards);
   const pages = useProjectStore((s) => s.pages);
   const nodes = useProjectStore((s) => s.nodes);
@@ -61,6 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
   const isDark = themeMode === 'dark';
 
   const { canUndo, canRedo } = useTemporal();
+  const isAiChatOpen = useObservable(aiChatPanelOpen);
 
   const [isInternalExportOpen, setIsInternalExportOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -68,6 +76,7 @@ export const Header: React.FC<HeaderProps> = ({
   const activeBoard = boards[project.activeBoardId];
 
   const handleResetDemo = async () => {
+    if (!(await confirmLeavingCurrentProject())) return; // #168: it replaces the current project
     try {
       await resetDatabaseToSeed();
     } catch {
@@ -107,6 +116,7 @@ export const Header: React.FC<HeaderProps> = ({
                 ? 'Demo'
                 : project.name}
             </span>
+            <CloudSyncBadge />
           </div>
         </div>
 
@@ -125,8 +135,8 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={undoAction}
               disabled={!canUndo}
-              title="Undo (Cmd/Ctrl+Z)"
-              aria-label="Undo"
+              title={m.header.undo}
+              aria-label={m.header.undoLabel}
               className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition"
               data-testid="undo-btn"
             >
@@ -136,8 +146,8 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={redoAction}
               disabled={!canRedo}
-              title="Redo (Cmd/Ctrl+Shift+Z)"
-              aria-label="Redo"
+              title={m.header.redo}
+              aria-label={m.header.redoLabel}
               className="p-1.5 rounded-md hover:bg-slate-800 text-slate-300 hover:text-white disabled:opacity-35 disabled:pointer-events-none transition"
               data-testid="redo-btn"
             >
@@ -153,32 +163,51 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={handleResetDemo}
-            title="Reset workspace to default Seed Demo Project"
+            title={m.header.resetDemoTitle}
             className="flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-lg bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border border-slate-700/80 transition"
             data-testid="reset-seed-btn"
           >
             <RotateCcw className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden lg:inline">Reset Demo</span>
+            <span className="hidden lg:inline">{m.header.resetDemo}</span>
           </button>
 
           {/* Export Modal Trigger */}
           <button
             type="button"
             onClick={handleTriggerExport}
-            title="Export to Mermaid, JSON, SVG, or Pako PNG"
+            title={m.header.exportTitle}
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-sm shadow-indigo-500/20 transition cursor-pointer"
             data-testid="export-modal-trigger-btn"
           >
             <Download className="w-3.5 h-3.5" />
-            <span>Export</span>
+            <span>{m.header.export}</span>
+          </button>
+
+          {/* AI chat panel toggle (spec #249; also Cmd/Ctrl+J) */}
+          <button
+            type="button"
+            onClick={toggleAiChatPanel}
+            title={m.header.aiChatTitle}
+            aria-label={m.header.aiChatLabel}
+            aria-pressed={isAiChatOpen}
+            className={`p-1.5 rounded-lg border transition cursor-pointer ${
+              isAiChatOpen
+                ? 'bg-indigo-500/20 text-indigo-400 border-indigo-500/40'
+                : isDark
+                  ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700/80'
+                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border-slate-200'
+            }`}
+            data-testid="header-ai-chat-btn"
+          >
+            <Sparkles className="w-4 h-4" />
           </button>
 
           {/* UI-03: Settings Button - Positioned to the right of Export */}
           <button
             type="button"
             onClick={() => setIsSettingsOpen(true)}
-            title="Settings & Workspace Preferences"
-            aria-label="Settings"
+            title={m.header.settingsTitle}
+            aria-label={m.header.settingsLabel}
             className={`p-1.5 rounded-lg border transition cursor-pointer ${
               isDark
                 ? 'bg-slate-800/80 hover:bg-slate-800 text-slate-300 hover:text-white border-slate-700/80'

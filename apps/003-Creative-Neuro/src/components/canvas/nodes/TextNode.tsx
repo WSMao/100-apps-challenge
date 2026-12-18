@@ -24,6 +24,7 @@ import {
   nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
+import { messages } from '../../../i18n/index.ts';
 
 export function TextNode({ id, data: rawData, selected, width, height }: NodeProps) {
   const data = rawData as unknown as NeuroNode['data'];
@@ -229,7 +230,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
               requestAnimationFrame(() => {
                 if (textareaRef.current) {
                   textareaRef.current.focus({ preventScroll: true });
-                  textareaRef.current.setSelectionRange(newText.length, newText.length);
+                  // #216: keys typed before this frame are already in the field; keep the caret after them.
+                  const end = textareaRef.current.value.length;
+                  textareaRef.current.setSelectionRange(end, end);
                 }
               });
               return;
@@ -250,7 +253,9 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
                 requestAnimationFrame(() => {
                   if (textareaRef.current) {
                     textareaRef.current.focus({ preventScroll: true });
-                    textareaRef.current.setSelectionRange(1, 1);
+                    // #216: keys typed before this frame are already in the field; keep the caret after them.
+                    const end = textareaRef.current.value.length;
+                    textareaRef.current.setSelectionRange(end, end);
                   }
                 });
                 return;
@@ -363,7 +368,7 @@ export function TextNode({ id, data: rawData, selected, width, height }: NodePro
           }}
           className="w-full whitespace-pre-wrap break-words leading-relaxed select-none"
         >
-          {text || 'Type text note...'}
+          {text || messages().defaults.textPlaceholder}
         </p>
       )}
 

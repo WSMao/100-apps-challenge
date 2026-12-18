@@ -27,6 +27,7 @@ import {
 } from '../engine/mindmap/mindmapDocumentEngine.ts';
 import { getNodeDepth, resolveAbsoluteNodePos } from './frameContainment.ts';
 import { calculateFrameAutoGrowth } from '../engine/placement/smartPlacement.ts';
+import { messages } from '../i18n/index.ts';
 
 export const NODE_CLIPBOARD_KIND = 'creative-neuro/nodes' as const;
 export const NODE_CLIPBOARD_VERSION = 1 as const;
@@ -135,6 +136,8 @@ function cleanNode(node: NeuroNode): NeuroNode {
   if (cloned.width === undefined && cloned.measured?.width) cloned.width = cloned.measured.width;
   if (cloned.height === undefined && cloned.measured?.height) cloned.height = cloned.measured.height;
   delete cloned.measured;
+  // A copy of an Image has no undecided new image (#288): that belongs to the original.
+  if (cloned.data && 'pendingImage' in cloned.data) delete cloned.data.pendingImage;
   return cloned;
 }
 
@@ -269,8 +272,27 @@ export interface ClipboardBundle {
   custom?: string;
   /** text/html: readable text plus the payload in a data attribute (for browsers without custom formats). */
   html?: string;
-  /** Read only (#100): an image/* item put on the clipboard by another app; this App never writes one. */
+  /**
+   * An image/* item: the image itself when ONE image node is copied (#176, always PNG, the one image
+   * format browsers can write), so it pastes into other apps; or one another app put there (#100).
+   */
   image?: Blob;
+}
+
+/** The asset of a copy of exactly one image node (#176); null for anything else. */
+export function singleImageAssetId(payload: NodeClipboardPayload): string | null {
+  if (payload.nodes.length !== 1) return null;
+  const [node] = payload.nodes;
+  const assetId = node.data?.assetId;
+  return node.type === 'image' && typeof assetId === 'string' && assetId ? assetId : null;
+}
+
+/** The same copy with its single image pointing at `assetId` (an image restored from the clipboard). */
+export function withImageAsset(payload: NodeClipboardPayload, assetId: string): NodeClipboardPayload {
+  return {
+    ...payload,
+    nodes: payload.nodes.map((node) => (node.type === 'image' ? { ...node, data: { ...node.data, assetId } } : node)),
+  };
 }
 
 function escapeHtml(value: string): string {
@@ -353,10 +375,11 @@ export function parseNodeClip(text: string | null | undefined): NodeClipboardPay
 
 /** Human-readable result for the visible toast; `null` when everything was pasted without skipping. */
 export function describePasteNotice(pastedCount: number, skipped: SkippedType[]): string | null {
-  if (skipped.length === 0) return pastedCount > 0 ? null : 'Nothing to paste';
+  const m = messages().clipboard;
+  if (skipped.length === 0) return pastedCount > 0 ? null : m.nothingToPaste;
   const list = skipped.map((s) => `${s.type} x${s.count}`).join(', ');
-  if (pastedCount === 0) return `Nothing pasted: unsupported here (${list})`;
-  return `Pasted ${pastedCount} object${pastedCount === 1 ? '' : 's'}; skipped unsupported (${list})`;
+  if (pastedCount === 0) return m.nothingPasted(list);
+  return m.pastedSkipped(pastedCount, list);
 }
 
 // ================================================================================================

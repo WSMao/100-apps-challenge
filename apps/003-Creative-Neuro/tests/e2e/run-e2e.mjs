@@ -11,6 +11,8 @@
  * 6. Verifies DOM node count progression (spawns 5 children + 5 siblings)
  * 7. Captures real browser view screenshots to tests/e2e/screenshots/
  *
+ * Env: E2E_SKIP_BUILD=1 reuses an existing dist/ instead of building the current source first (it must
+ * be an E2E build, `pnpm build --mode e2e`, or the AI steps find no page test hook).
  * Env: E2E_HEADFUL=1 launches Chrome with a visible window (omits --headless=new, everything else is
  * identical). Default is headless. Useful for watching the run or probing behaviour that only a real
  * window has; the suite itself is not changed by it.
@@ -21,6 +23,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { assertCdpOk, cdpFailure } from './steps/cdpHelpers.mjs';
 import {
   runStep16RightDragAndContextMenu,
   runStep17WheelAndZoomControls,
@@ -62,6 +65,63 @@ import { runStep56MindMapMultiDrag } from './steps/mindmapMultiDragSteps.mjs';
 import { runStep58MindMapGroupStructure } from './steps/mindmapGroupStructureSteps.mjs';
 import { runStep59MindMapAutoLayoutOffDrop } from './steps/mindmapAutoLayoutOffDropSteps.mjs';
 import { runStep60PageAutoLayout, realClickSelector } from './steps/pageAutoLayoutSteps.mjs';
+import { runStep61MultiTabProjects } from './steps/multiTabProjectsSteps.mjs';
+import { runStep62ProjectFiles } from './steps/projectFilesSteps.mjs';
+import { runStep63Drafts } from './steps/draftsSteps.mjs';
+import { runStep64SaveNotices } from './steps/saveNoticesSteps.mjs';
+import { runStep65LeaveDraft } from './steps/leaveDraftSteps.mjs';
+import { runStep66RecentProjects } from './steps/recentProjectsSteps.mjs';
+import { runStep67HomeFolder } from './steps/homeFolderSteps.mjs';
+import { runStep68WorkspaceZones } from './steps/workspaceZonesSteps.mjs';
+import { runStep69DeleteOpenProject } from './steps/deleteOpenProjectSteps.mjs';
+import { runStep70WorkspaceRowMenu } from './steps/workspaceRowMenuSteps.mjs';
+import { runStep71CopyImage } from './steps/copyImageSteps.mjs';
+import { runStep72Language } from './steps/languageSteps.mjs';
+import { runStep73TypeToEditCaret } from './steps/typeToEditCaretSteps.mjs';
+import { runStep74SelectedShapeWrap } from './steps/selectedShapeWrapSteps.mjs';
+import { runStep75AiChat } from './steps/aiChatSteps.mjs';
+import { runStep76AiChatChangeList } from './steps/aiChatChangeListSteps.mjs';
+import { runStep77AiChatStatus } from './steps/aiChatStatusSteps.mjs';
+import { runStep78AiChatConversation } from './steps/aiChatConversationSteps.mjs';
+import { runStep79AiUndoResponse } from './steps/aiChatUndoResponseSteps.mjs';
+import { runStep80AiChatVoice } from './steps/aiChatVoiceSteps.mjs';
+import { runStep81AiChatSetupCheck } from './steps/aiChatSetupCheckSteps.mjs';
+import { runStep82AiCreateDrawing } from './steps/aiCreateDrawingSteps.mjs';
+import { runStep83AiBrainstorm } from './steps/aiBrainstormSteps.mjs';
+import { runStep84AiExpandTopic } from './steps/aiExpandTopicSteps.mjs';
+import { runStep85AiModifyDrawing } from './steps/aiModifyDrawingSteps.mjs';
+import { runStep86AiViewportPlacement } from './steps/aiViewportPlacementSteps.mjs';
+import { runStep87AiBlockPlacement } from './steps/aiBlockPlacementSteps.mjs';
+import { runStep88AiRevealBlock } from './steps/aiRevealBlockSteps.mjs';
+import { runStep89AiGenerateImage } from './steps/aiGenerateImageSteps.mjs';
+import { runStep90AiTransparentImage } from './steps/aiTransparentImageSteps.mjs';
+import { runStep93AiRegeneratePendingImage } from './steps/aiRegeneratePendingImageSteps.mjs';
+import { runStep94AiEditImage } from './steps/aiEditImageSteps.mjs';
+import { runStep96AiInnerImages } from './steps/aiInnerImageSteps.mjs';
+import { runStep97AiImageToDiagram } from './steps/aiImageToDiagramSteps.mjs';
+import { runStep99AiImageToMindMap } from './steps/aiImageToMindMapSteps.mjs';
+import { runStep100AiConversionFailures } from './steps/aiConversionFailuresSteps.mjs'; // #308
+import { runStep103AiChatConvertImage } from './steps/aiChatConvertImageSteps.mjs';
+import { runStep101AiImageFormats } from './steps/aiImageFormatsSteps.mjs';
+import { runStep102EditablePreview } from './steps/aiImageEditablePreviewSteps.mjs';
+import { runStep91AiContextMenuGenerate } from './steps/aiContextMenuGenerateSteps.mjs';
+import { runStep92AiChatGenerateImage } from './steps/aiChatGenerateImageSteps.mjs';
+import { runStep105AiProxyAuth } from './steps/aiProxyAuthSteps.mjs'; // #318
+import { runStep120SecurityHeaders } from './steps/securityHeadersSteps.mjs'; // #319
+import { runStep104SignIn } from './steps/signInSteps.mjs'; // #317
+import { runStep110CloudProjects } from './steps/cloudProjectsSteps.mjs'; // #320
+import { runStep125CloudImages } from './steps/cloudImagesSteps.mjs'; // #321
+import { runStep130CloudLinks } from './steps/cloudLinksSteps.mjs'; // #322
+import { runStep155AccountExportDelete } from './steps/accountExportDeleteSteps.mjs'; // #326
+import { runStep160ReviewFixes } from './steps/reviewFixesSteps.mjs'; // #275 review fixes
+import { runStep175OAuthConsent } from './steps/oauthConsentSteps.mjs'; // #330
+import { runStep195McpLinks } from './steps/mcpLinksSteps.mjs'; // #335
+import { runStep180AuthorizedApps } from './steps/authorizedAppsSteps.mjs'; // #333
+import { runStep135CloudOfflineSync } from './steps/cloudOfflineSyncSteps.mjs'; // #323
+import { runStep145UploadToCloud } from './steps/uploadToCloudSteps.mjs'; // #324
+import { runStep150CloudConflict } from './steps/cloudConflictSteps.mjs'; // #325
+import { runStep170CloudLiveUpdates } from './steps/cloudLiveUpdatesSteps.mjs'; // #331
+import { runStep95AiChatEditImage } from './steps/aiChatEditImageSteps.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const appRoot = path.resolve(__dirname, '../..');
@@ -73,12 +133,14 @@ console.log('=================================================================')
 console.log('🌐 Creative-Neuro Real Browser E2E Automation Suite (Section 9.1)');
 console.log('=================================================================');
 
-// 1. Ensure build artifact exists
-if (!fs.existsSync(distHtmlPath)) {
-  console.log('\n[E2E Step 1] Building production bundle for browser test...');
-  execSync('pnpm build', { cwd: appRoot, stdio: 'inherit' });
+// 1. Build the current source (#150): an existing dist/ may be stale and test old code.
+//    E2E_SKIP_BUILD=1 reuses dist/ when it is known to be fresh.
+if (process.env.E2E_SKIP_BUILD === '1' && fs.existsSync(distHtmlPath)) {
+  console.log('\n[E2E Step 1] E2E_SKIP_BUILD=1: using existing build bundle at:', distHtmlPath);
 } else {
-  console.log('\n[E2E Step 1] Using existing build bundle at:', distHtmlPath);
+  console.log('\n[E2E Step 1] Building production bundle for browser test...');
+  // `--mode e2e` keeps the AI page test hook (window.__CREATIVE_NEURO_AI__) in the bundle (#249).
+  execSync('pnpm build --mode e2e', { cwd: appRoot, stdio: 'inherit' });
 }
 
 // 2. Locate Google Chrome
@@ -113,6 +175,9 @@ const chrome = spawn(
     '--no-first-run',
     '--no-default-browser-check',
     '--window-size=1280,800',
+    // Voice input (#272): a fake microphone, permission granted without a prompt.
+    '--use-fake-device-for-media-stream',
+    '--use-fake-ui-for-media-stream',
   ],
   {
     stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'],
@@ -129,6 +194,7 @@ let msgId = 1;
 const callbacks = new Map();
 const consoleErrors = [];
 const unhandledExceptions = [];
+const dialogEvents = [];
 
 function sendCdp(method, params = {}, sessionId = undefined) {
   return new Promise((resolve) => {
@@ -155,6 +221,14 @@ fromChrome.on('data', (chunk) => {
         if (type === 'error') {
           consoleErrors.push(text);
           console.error('  🔴 [BROWSER CONSOLE ERROR]:', text);
+        }
+      }
+      // The "leave site?" warning for an edited draft (#137) would block navigation: record it for
+      // the step that checks it, then leave. Other dialogs keep their previous handling.
+      if (msg.method === 'Page.javascriptDialogOpening') {
+        dialogEvents.push({ type: msg.params.type, sessionId: msg.sessionId });
+        if (msg.params.type === 'beforeunload') {
+          sendCdp('Page.handleJavaScriptDialog', { accept: true }, msg.sessionId);
         }
       }
       if (msg.method === 'Runtime.exceptionThrown') {
@@ -205,7 +279,20 @@ async function runE2EScenario() {
     });
     const sessionId = attachRes.result.sessionId;
 
-    const pageSend = (method, params = {}) => sendCdp(method, params, sessionId);
+    // An exception thrown by evaluated page code fails the suite here, for every caller: most checks
+    // read only `result.result.value`, so a failed assertion inside the page used to pass silently
+    // (#212). Protocol errors (`error`, e.g. evaluating while the page navigates) are left to the
+    // caller, so polling loops keep working.
+    const pageSend = async (method, params = {}) => {
+      const res = await sendCdp(method, params, sessionId);
+      // Only the page exception (not `error`): pass the reply without its protocol error.
+      const thrown = method === 'Runtime.evaluate' ? cdpFailure({ result: res?.result }) : null;
+      if (thrown) {
+        const firstLine = String(params.expression ?? '').trim().split('\n')[0].slice(0, 120);
+        throw new Error(`${thrown} (in: ${firstLine})`);
+      }
+      return res;
+    };
 
     // Downloads (e.g. the Export modal's PNG) go to a throwaway directory instead of ~/Downloads.
     const downloadDir = fs.mkdtempSync(path.join(os.tmpdir(), 'creative-neuro-e2e-downloads-'));
@@ -218,6 +305,15 @@ async function runE2EScenario() {
     await pageSend('DOM.enable');
     await pageSend('Runtime.enable');
     await pageSend('Input.enable');
+
+    // Everyone signs in first (#317). The E2E build uses the fake sign-in, whose session is a
+    // localStorage entry: start every tab signed in (once; the sign-in step signs out and in again).
+    await pageSend('Page.addScriptToEvaluateOnNewDocument', {
+      source: `if (!localStorage.getItem('creative-neuro:e2e-seeded')) {
+        localStorage.setItem('creative-neuro:e2e-seeded', '1');
+        localStorage.setItem('creative-neuro:fake-session', 'fake-access-token');
+      }`,
+    });
 
     const appFileUrl = `file://${distHtmlPath}`;
     console.log(`\n[E2E Step 4] Navigating real Chrome to: ${appFileUrl}`);
@@ -238,6 +334,45 @@ async function runE2EScenario() {
     console.log(`  ✓ React Flow rendered with ${initialNodeCount} initial nodes`);
     if (initialNodeCount === 0) {
       throw new Error('Canvas failed to render initial nodes within 6s');
+    }
+
+    // The tab must open a project that is really stored (not an in-memory fallback): the URL names
+    // it and IndexedDB holds it. A failed first-launch seed used to fall back silently (#129).
+    let startup = null;
+    for (let attempts = 0; attempts < 25; attempts++) {
+      const res = await pageSend('Runtime.evaluate', {
+        awaitPromise: true,
+        returnByValue: true,
+        expression: `(async () => {
+          const id = new URL(location.href).searchParams.get('project');
+          if (!id) return null;
+          const stored = await new Promise((resolve) => {
+            const open = indexedDB.open('CreativeNeuroDB');
+            open.onsuccess = () => {
+              const get = open.result.transaction('projects').objectStore('projects').get(id);
+              get.onsuccess = () => { resolve(Boolean(get.result)); open.result.close(); };
+              get.onerror = () => { resolve(false); open.result.close(); };
+            };
+            open.onerror = () => resolve(false);
+          });
+          return { id, stored };
+        })()`,
+      });
+      startup = res.result?.result?.value;
+      if (startup?.stored) break;
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    if (!startup?.stored) {
+      throw new Error(`Start-up did not open a stored project: ${JSON.stringify(startup)}`);
+    }
+    console.log(`  ✓ Start-up opened stored project ${startup.id} (URL + IndexedDB)`);
+
+    // Developer shortcut while working on the review-fix steps: E2E_ONLY_REVIEW_FIXES=1 (with E2E_SKIP_BUILD=1)
+    // runs only steps 160-164 on the fresh app. The full run is still what counts.
+    if (process.env.E2E_ONLY_REVIEW_FIXES === '1') {
+      await runStep160ReviewFixes(pageSend, screenshotsDir);
+      console.log('\nOnly steps 160-164 were run (E2E_ONLY_REVIEW_FIXES=1).');
+      return;
     }
 
     // Capture initial screenshot
@@ -544,9 +679,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (flipAndLabelRes.exceptionDetails) {
-      throw new Error(`PR #78 Edge flip/transparent BG E2E failed: ${JSON.stringify(flipAndLabelRes.exceptionDetails)}`);
-    }
+    assertCdpOk(flipAndLabelRes, 'PR #78 Edge flip/transparent BG E2E failed');
     console.log('  ✓ Single-arrow flip & Transparent Label BG verified:', JSON.stringify(flipAndLabelRes.result?.result?.value));
 
     const barLockAndDragRes = await pageSend('Runtime.evaluate', {
@@ -588,9 +721,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (barLockAndDragRes.exceptionDetails) {
-      throw new Error(`Floating bar drag/lock E2E failed: ${JSON.stringify(barLockAndDragRes.exceptionDetails)}`);
-    }
+    assertCdpOk(barLockAndDragRes, 'Floating bar drag/lock E2E failed');
     console.log('  ✓ Floating Action Bar drag handle & label-toggle stability verified:', JSON.stringify(barLockAndDragRes.result?.result?.value));
 
     // Capture arrow options screenshot
@@ -1805,9 +1936,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (pageLifecycleRes.exceptionDetails) {
-      throw new Error(`Page lifecycle E2E failed: ${JSON.stringify(pageLifecycleRes.exceptionDetails)}`);
-    }
+    assertCdpOk(pageLifecycleRes, 'Page lifecycle E2E failed');
     console.log('  ✓ Page hide/reopen/delete lifecycle verified:', JSON.stringify(pageLifecycleRes.result?.result?.value));
 
     const tabScrollRes = await pageSend('Runtime.evaluate', {
@@ -1843,9 +1972,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (tabScrollRes.exceptionDetails) {
-      throw new Error(`PageTabs scroll E2E failed: ${JSON.stringify(tabScrollRes.exceptionDetails)}`);
-    }
+    assertCdpOk(tabScrollRes, 'PageTabs scroll E2E failed');
     console.log('  ✓ PageTabs horizontal scroll & Logo non-overlap verified:', JSON.stringify(tabScrollRes.result?.result?.value));
 
     // -------------------------------------------------------------------------
@@ -1871,9 +1998,14 @@ async function runE2EScenario() {
           pngTab.click();
           await sleep(150);
 
-          const embedCheckbox = document.querySelector("[data-testid='png-embed-project-checkbox']");
-          if (!embedCheckbox) throw new Error('Missing png-embed-project-checkbox');
-          if (embedCheckbox.checked) throw new Error('PNG embed project checkbox must default to unchecked');
+          // #131: PNG is a plain image; there is no option to embed the project.
+          if (document.querySelector("[data-testid='png-embed-project-checkbox']")) {
+            throw new Error('PNG export must not offer embedding the project (#131)');
+          }
+          const pngButton = document.querySelector("[data-testid='download-png-btn']");
+          if (!pngButton?.textContent?.includes('Download PNG')) {
+            throw new Error('Expected a plain Download PNG button, got: ' + pngButton?.textContent);
+          }
 
           document.querySelector("[data-testid='close-export-modal']")?.click();
           await sleep(150);
@@ -1953,10 +2085,22 @@ async function runE2EScenario() {
           fileInput.files = jsonDt.files;
           fileInput.dispatchEvent(new Event('change', { bubbles: true }));
           await sleep(250);
+          // The draft open here was edited by earlier steps: answer the leave reminder (#137).
+          for (let i = 0; i < 20 && !document.querySelector("[data-testid='leave-draft-dialog']"); i++) await sleep(50);
+          document.querySelector("[data-testid='leave-draft-discard']")?.click();
+          // Importing is async (read the file, ask about leaving, write IndexedDB): wait for it instead
+          // of a fixed 250ms. This failure used to go unnoticed: the exception check looked in the
+          // wrong place of the CDP reply (#212).
+          const imported = () => {
+            const s = window.__CREATIVE_NEURO_STORE__.getState();
+            // A file project is named after its file (#173): e2e.neuro.json → "e2e".
+            return s.project.id === 'proj-e2e-imported' && s.project.name === 'e2e' && Boolean(s.nodes['node-imp-1']);
+          };
+          for (let i = 0; i < 80 && !imported(); i++) await sleep(100);
 
           const storeState = window.__CREATIVE_NEURO_STORE__.getState();
-          if (storeState.project.name !== 'E2E Imported Project' || !storeState.nodes['node-imp-1']) {
-            throw new Error('Imported project state was not applied to store');
+          if (!imported()) {
+            throw new Error('Imported project state was not applied to store: ' + JSON.stringify({ name: storeState.project.name, id: storeState.project.id, nodeIds: Object.keys(storeState.nodes).slice(0, 5) }));
           }
 
           return { importedProject: storeState.project.name, nodeLabel: storeState.nodes['node-imp-1'].data.label };
@@ -1965,9 +2109,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (importE2eRes.exceptionDetails) {
-      throw new Error(`.neuro.json import E2E failed: ${JSON.stringify(importE2eRes.exceptionDetails)}`);
-    }
+    assertCdpOk(importE2eRes, '.neuro.json import E2E failed');
     console.log('  ✓ .neuro.json import & PNG rejection verified:', JSON.stringify(importE2eRes.result?.result?.value));
 
     // Verify Image object import, universal resize handles, and double-click last-created type
@@ -2331,9 +2473,7 @@ async function runE2EScenario() {
       awaitPromise: true,
       returnByValue: true,
     });
-    if (alignSetupRes.exceptionDetails) {
-      throw new Error(`Alignment UI E2E failed: ${JSON.stringify(alignSetupRes.exceptionDetails)}`);
-    }
+    assertCdpOk(alignSetupRes, 'Alignment UI E2E failed');
     const alignData = alignSetupRes.result?.result?.value;
     console.log('  ✓ Multi-object alignment bar & Lock exclusion verified:', JSON.stringify(alignData));
 
@@ -2428,6 +2568,71 @@ async function runE2EScenario() {
     await runStep58MindMapGroupStructure(pageSend);
     await runStep59MindMapAutoLayoutOffDrop(pageSend);
     await runStep60PageAutoLayout(pageSend, screenshotsDir);
+    await runStep61MultiTabProjects(
+      sendCdp,
+      async (expression) =>
+        (await pageSend('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value,
+      pageTarget.targetId,
+      sessionId,
+      appFileUrl,
+      screenshotsDir
+    );
+    await runStep62ProjectFiles(pageSend);
+    await runStep63Drafts(sendCdp, pageSend, appFileUrl, screenshotsDir);
+    await runStep64SaveNotices(sendCdp, pageSend, appFileUrl);
+    await runStep65LeaveDraft(pageSend, dialogEvents);
+    await runStep66RecentProjects(pageSend);
+    await runStep67HomeFolder(pageSend);
+    await runStep68WorkspaceZones(sendCdp, pageSend);
+    await runStep69DeleteOpenProject(pageSend);
+    await runStep70WorkspaceRowMenu(sendCdp, pageSend, screenshotsDir);
+    await runStep71CopyImage(pageSend);
+    await runStep72Language(pageSend, screenshotsDir);
+    await runStep73TypeToEditCaret(pageSend);
+    await runStep74SelectedShapeWrap(pageSend);
+    await runStep75AiChat(pageSend, screenshotsDir);
+    await runStep76AiChatChangeList(pageSend, screenshotsDir);
+    await runStep77AiChatStatus(pageSend, screenshotsDir);
+    await runStep78AiChatConversation(pageSend);
+    await runStep79AiUndoResponse(pageSend, screenshotsDir);
+    await runStep80AiChatVoice(pageSend, screenshotsDir);
+    await runStep81AiChatSetupCheck(pageSend, screenshotsDir);
+    await runStep82AiCreateDrawing(pageSend, screenshotsDir);
+    await runStep83AiBrainstorm(pageSend, screenshotsDir);
+    await runStep84AiExpandTopic(pageSend, screenshotsDir);
+    await runStep85AiModifyDrawing(pageSend, screenshotsDir);
+    await runStep86AiViewportPlacement(pageSend, screenshotsDir);
+    await runStep87AiBlockPlacement(pageSend, screenshotsDir);
+    await runStep88AiRevealBlock(pageSend, screenshotsDir);
+    await runStep89AiGenerateImage(pageSend, screenshotsDir);
+    await runStep90AiTransparentImage(pageSend, screenshotsDir);
+    await runStep93AiRegeneratePendingImage(pageSend, screenshotsDir);
+    await runStep94AiEditImage(pageSend, screenshotsDir);
+    await runStep96AiInnerImages(pageSend, screenshotsDir);
+    await runStep91AiContextMenuGenerate(pageSend);
+    await runStep92AiChatGenerateImage(pageSend, screenshotsDir);
+    await runStep95AiChatEditImage(pageSend, screenshotsDir);
+    await runStep97AiImageToDiagram(pageSend, screenshotsDir);
+    await runStep99AiImageToMindMap(pageSend, screenshotsDir);
+    await runStep100AiConversionFailures(pageSend, screenshotsDir); // #308
+    await runStep101AiImageFormats(pageSend);
+    await runStep103AiChatConvertImage(pageSend, screenshotsDir);
+    await runStep102EditablePreview(pageSend, screenshotsDir);
+    await runStep105AiProxyAuth(pageSend); // #318
+    await runStep104SignIn(sendCdp, pageSend, screenshotsDir); // #317
+    await runStep110CloudProjects(pageSend, screenshotsDir); // #320
+    await runStep125CloudImages(pageSend, screenshotsDir); // #321
+    await runStep130CloudLinks(sendCdp, pageSend, screenshotsDir); // #322
+    await runStep135CloudOfflineSync(pageSend, screenshotsDir); // #323 (steps 135-136)
+    await runStep145UploadToCloud(pageSend, screenshotsDir); // #324 (steps 145-149)
+    await runStep150CloudConflict(pageSend, screenshotsDir); // #325 (steps 150-154)
+    await runStep170CloudLiveUpdates(pageSend, screenshotsDir); // #331 (steps 170-174)
+    await runStep155AccountExportDelete(pageSend, screenshotsDir); // #326 (steps 155-159)
+    await runStep160ReviewFixes(pageSend, screenshotsDir); // #275 review fixes (steps 160-164)
+    await runStep175OAuthConsent(pageSend, screenshotsDir); // #330 (steps 175-179)
+    await runStep195McpLinks(sendCdp, pageSend, screenshotsDir); // #335 (steps 195-199)
+    await runStep180AuthorizedApps(pageSend, screenshotsDir); // #333 (steps 180-184)
+    await runStep120SecurityHeaders(sendCdp, appRoot, downloadDir, screenshotsDir); // #319
     {
       // The PNG export (Step 35, Export modal) must have landed in the temp download dir, non-empty.
       let pngs = [];

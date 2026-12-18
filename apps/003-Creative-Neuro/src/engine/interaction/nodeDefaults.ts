@@ -8,6 +8,7 @@
  * MindMap created in a Diagram look and behave exactly like the one created on the Page.
  */
 
+import { defaultLabels } from '../defaultLabels.ts';
 import type {
   NeuroNodeData,
   NeuroNodeType,
@@ -58,31 +59,32 @@ export function resolveNewNodeDefaults(input: NewNodeInput, isDark: boolean): Re
         : '#94a3b8'
       : '#94a3b8';
 
+  const names = defaultLabels();
   const data: NeuroNodeData = {
     ...input.data,
     label:
       input.data?.label !== undefined
         ? input.data.label
         : isTextType
-        ? 'Type text here...'
+        ? names.typeText
         : isFrameType
-        ? 'Container Frame'
+        ? names.containerFrame
         : isImageType
-        ? 'Image'
+        ? names.image
         : isMindMapType
-        ? 'Untitled'
+        ? names.untitled
         : isLineType
         ? ''
-        : 'New Node',
+        : names.newNode,
     ...(isMindMapType
       ? {
-          title: input.data?.title || input.data?.label || 'Untitled',
+          title: input.data?.title || input.data?.label || names.untitled,
           mindmap: input.data?.mindmap || createDefaultMindMapDocument({ isDark }),
         }
       : {}),
     ...(isDiagramType && !isLegacyMindMapDiagram
       ? {
-          title: input.data?.title || input.data?.label || 'Untitled Diagram',
+          title: input.data?.title || input.data?.label || names.untitledDiagram,
           diagramMode: input.data?.diagramMode ?? 'embedded',
           diagramKind: input.data?.diagramKind ?? 'flowchart',
           diagramOrientation: input.data?.diagramOrientation ?? 'TB',

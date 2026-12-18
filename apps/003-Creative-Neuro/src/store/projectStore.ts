@@ -62,22 +62,37 @@ export type BoundProjectStore = UseBoundStore<
   temporal: StoreApi<TemporalState<ProjectStore>>;
 };
 
-export const useProjectStore: BoundProjectStore = create<ProjectStore>()(
-  temporal(
-    immer((set, get) => ({
-      ...initialState,
-      ...createSelectionSlice(set as unknown as StoreSet, get as unknown as StoreGet),
-      ...createPageSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
-      ...createGraphSlice(set as unknown as StoreSet, get as unknown as StoreGet),
-      ...createReactFlowSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
-      ...createProjectStorageSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
-      ...createMindMapSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
-      ...createDiagramSlice(set as unknown as StoreSet, get as unknown as StoreGet, () => (useProjectStore as any)?.temporal?.getState()),
-      ...createNodeClipboardSlice(set as unknown as StoreSet, get as unknown as StoreGet),
-    })),
-    createHistoryConfig(() => (useProjectStore as any)?.getState?.())
-  )
-) as unknown as BoundProjectStore;
+/**
+ * A new, independent Project Store: its own state and its own Undo history. The app uses one
+ * (`useProjectStore`); a server gives each MCP request its own, so concurrent requests never mix.
+ */
+export function createProjectStore(): BoundProjectStore {
+  const store: BoundProjectStore = create<ProjectStore>()(
+    temporal(
+      immer((set, get) => {
+        const getTemporal = () => (store as any)?.temporal?.getState();
+        const s = set as unknown as StoreSet;
+        const g = get as unknown as StoreGet;
+        return {
+          ...initialState,
+          ...createSelectionSlice(s, g),
+          ...createPageSlice(s, g, getTemporal),
+          ...createGraphSlice(s, g),
+          ...createReactFlowSlice(s, g, getTemporal),
+          ...createProjectStorageSlice(s, g, getTemporal),
+          ...createMindMapSlice(s, g, getTemporal),
+          ...createDiagramSlice(s, g, getTemporal),
+          ...createNodeClipboardSlice(s, g),
+        };
+      }),
+      createHistoryConfig(() => (store as any)?.getState?.())
+    )
+  ) as unknown as BoundProjectStore;
+  return store;
+}
+
+/** The app's one Project Store. */
+export const useProjectStore: BoundProjectStore = createProjectStore();
 
 // ============================================================================
 // Reactive Selectors & Temporal Hooks

@@ -7,8 +7,7 @@ import {
   CreativeNeuroDB,
   saveAsset,
   getAsset,
-  saveProjectToDb,
-} from '../src/db/index.ts';
+  saveProjectToDb, openProjectId } from '../src/db/index.ts';
 import {
   serializePageForClipboard,
   parsePageClipboardPayload,
@@ -180,7 +179,7 @@ describe('Issue #53: Page Tab Context Menu & Drag-and-Drop Reordering', () => {
       const pastedNodes = afterPaste.pages[pastedPageId!].nodeIds.map((id) => afterPaste.nodes[id]);
       const pastedImage = pastedNodes.find((n) => n.type === 'image');
       expect(pastedImage?.data.assetId).toBeTruthy();
-      const restoredAsset = await getAsset(pastedImage!.data.assetId!, testDb);
+      const restoredAsset = await getAsset(pastedImage!.data.assetId!, openProjectId(), testDb);
       expect(restoredAsset).toBeDefined();
       expect(restoredAsset!.projectId).toBe(targetProjId);
     });
@@ -249,7 +248,7 @@ describe('Issue #53: Page Tab Context Menu & Drag-and-Drop Reordering', () => {
         .map((id) => savedTarget!.nodes[id])
         .find((n) => n.type === 'image');
       expect(movedImgNode?.data.assetId).toBeTruthy();
-      const movedAsset = await getAsset(movedImgNode!.data.assetId!, testDb);
+      const movedAsset = await getAsset(movedImgNode!.data.assetId!, openProjectId(), testDb);
       expect(movedAsset?.projectId).toBe(targetProjId);
 
       // Last-page guard: cannot move the only remaining page p1

@@ -1,3 +1,5 @@
+import { ConvertImageMenuItems } from '../imageToGraphic/ConvertImageMenuItems.tsx'; // #305
+import { canConvertImage } from '../../imageToGraphic/index.ts'; // #305
 import React, { useRef, useState } from 'react';
 import {
   Square,
@@ -8,7 +10,9 @@ import {
   FileCode2,
   Upload,
   Link2,
+  ImagePlus,
 } from 'lucide-react';
+import { openGenerateImageDialog } from '../aiImage/generateImageDialogState.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import type { EdgeRoutingType, ShapeType, ToolMode } from '../../types/index.ts';
 import {
@@ -33,6 +37,11 @@ import {
   isImageUrlCandidate,
   measureImageBlobDimensions,
 } from '../../utils/imageImport.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
+import { RefreshCw, Wand2 } from 'lucide-react';
+import { canEditImage, canRegenerateImage, PAGE_SCOPE, type ImageScope } from '../../aiImages/index.ts';
+import { openEditImageDialog } from '../aiImage/editImageDialogState.ts';
+import { requestRegenerateImage } from '../aiImage/regenerateImageAction.ts';
 
 interface ContextMenuProps {
   x: number;
@@ -87,6 +96,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
   toolModeOverride,
   diagramPath,
 }) => {
+  const m = useMessages();
   const addNode = useProjectStore((s) => s.addNode);
   const deleteNodes = useProjectStore((s) => s.deleteNodes);
   const deleteFrameWithContent = useProjectStore((s) => s.deleteFrameWithContent);
@@ -119,6 +129,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
     return s.nodes[targetNodeId];
   });
+  // #288/#291: where the right-clicked Image lives
+  const imageScope: ImageScope = diagramPath ? { kind: 'diagram', path: diagramPath } : PAGE_SCOPE;
   const selectionCount = diagramPath ? diagramSelectedIds.length : selectedNodeIds.length;
   const barScope = () => buildDiagramNodeBarScope(diagramPath!, diagramDoc!, diagramSelectedIds, 1);
 
@@ -206,7 +218,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     patchTargetData(targetNode.id, {
       assetId,
       src: undefined,
-      label: file.name || 'Image',
+      label: file.name || messages().contextMenu.image,
       fileName: file.name,
       naturalWidth: dims.width,
       naturalHeight: dims.height,
@@ -229,8 +241,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
     }
     const trimmed = urlInput.trim();
     const labelFromUrl = trimmed.startsWith('data:')
-      ? 'Image'
-      : trimmed.split('/').pop()?.split('?')[0] || 'Image';
+      ? messages().contextMenu.image
+      : trimmed.split('/').pop()?.split('?')[0] || messages().contextMenu.image;
     patchTargetData(targetNode.id, {
       src: trimmed,
       assetId: undefined,
@@ -303,7 +315,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                     isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
                   }`}
                 >
-                  <span>Focus Editing</span>
+                  <span>{m.contextMenu.focusEditing}</span>
                   <kbd className="ml-auto text-[10px] opacity-60">Enter×2</kbd>
                 </button>
                 <button
@@ -325,8 +337,8 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 >
                   <span>
                     {targetNode.data?.mindmap?.mode === 'reading'
-                      ? 'Switch to Direct Editing'
-                      : 'Switch to Reading Mode'}
+                      ? m.contextMenu.toDirect
+                      : m.contextMenu.toReading}
                   </span>
                 </button>
               </>
@@ -344,7 +356,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5 text-indigo-500" />
-                  <span>Add Child Node</span>
+                  <span>{m.contextMenu.addChild}</span>
                   <kbd className="ml-auto text-[10px] opacity-60">Tab</kbd>
                 </button>
 
@@ -360,7 +372,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   }`}
                 >
                   <Plus className="w-3.5 h-3.5 text-cyan-500" />
-                  <span>Add Sibling Node</span>
+                  <span>{m.contextMenu.addSibling}</span>
                   <kbd className="ml-auto text-[10px] opacity-60">Enter</kbd>
                 </button>
               </>
@@ -395,7 +407,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               }`}
             >
               <ArrowUp className="w-3.5 h-3.5 text-slate-400" />
-              <span>Bring to Front</span>
+              <span>{m.contextMenu.bringToFront}</span>
             </button>
 
             <button
@@ -410,7 +422,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               }`}
             >
               <ArrowDown className="w-3.5 h-3.5 text-slate-400" />
-              <span>Send to Back</span>
+              <span>{m.contextMenu.sendToBack}</span>
             </button>
 
             {selectionCount > 1 && (
@@ -418,14 +430,14 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 type="button"
                 onClick={() => {
                   if (diagramPath) barScope().groupSelectedNodes();
-                  else groupSelectedNodes('Group');
+                  else groupSelectedNodes(m.contextMenu.groupName);
                   onClose();
                 }}
                 className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition ${
                   isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
                 }`}
               >
-                <span>Group Selected</span>
+                <span>{m.contextMenu.groupSelected}</span>
                 <kbd className="ml-auto text-[10px] opacity-60">⌘G</kbd>
               </button>
             )}
@@ -433,6 +445,69 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             {targetNode.type === 'image' && (
               <>
                 <div className={`my-1 border-t ${isDark ? 'border-slate-800' : 'border-slate-100'}`} />
+                {/* #288: only an AI-generated Image on the Page can be generated again; a locked one cannot */}
+                {canRegenerateImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      void requestRegenerateImage(imageScope, targetNode.id);
+                      onClose();
+                    }}
+                    data-testid="context-regenerate-image"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <RefreshCw className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImagePending.regenerate}</span>
+                  </button>
+                )}
+                {/* #291: put an AI-generated picture into an Image inside a Diagram */}
+                {diagramPath && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      openGenerateImageDialog({ image: { scope: imageScope, nodeId: targetNode.id } });
+                      onClose();
+                    }}
+                    data-testid="context-generate-image-into"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <ImagePlus className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImageInner.generate}</span>
+                  </button>
+                )}
+                {/* #289: any Image on the Page (imported or generated) can be edited with AI */}
+                {canEditImage(targetNode) && (
+                  <button
+                    type="button"
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    onClick={() => {
+                      openEditImageDialog({ scope: imageScope, nodeId: targetNode.id });
+                      onClose();
+                    }}
+                    data-testid="context-edit-image"
+                    className={`w-full flex items-center gap-2 px-3 py-1.5 text-left cursor-pointer transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
+                    }`}
+                  >
+                    <Wand2 className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{m.aiImageEdit.edit}</span>
+                  </button>
+                )}
+                {/* #305: turn the picture of a flowchart into a Diagram (Page Images only) */}
+                {!diagramPath && canConvertImage(targetNode) && (
+                  <ConvertImageMenuItems
+                    imageId={targetNode.id}
+                    disabled={Boolean(targetNode.locked || targetNode.data?.locked)}
+                    isDark={isDark}
+                    onClose={onClose}
+                  />
+                )}
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -450,7 +525,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   }`}
                 >
                   <Upload className="w-3.5 h-3.5 text-cyan-500" />
-                  <span>Replace With File</span>
+                  <span>{m.contextMenu.replaceFile}</span>
                 </button>
                 <button
                   type="button"
@@ -464,7 +539,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   }`}
                 >
                   <Link2 className="w-3.5 h-3.5 text-indigo-400" />
-                  <span>Replace With URL</span>
+                  <span>{m.contextMenu.replaceUrl}</span>
                 </button>
                 {showUrlInput && (
                   <form
@@ -495,7 +570,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                       data-testid="context-replace-image-url-apply"
                       className="px-2 py-1 rounded bg-cyan-500 text-slate-950 font-semibold text-[11px] cursor-pointer hover:bg-cyan-400 transition"
                     >
-                      Apply
+                      {m.contextMenu.apply}
                     </button>
                   </form>
                 )}
@@ -515,7 +590,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
             >
               <Trash2 className="w-3.5 h-3.5" />
-              <span>Delete</span>
+              <span>{m.contextMenu.delete}</span>
               <kbd className="ml-auto text-[10px] opacity-60">Del</kbd>
             </button>
 
@@ -530,7 +605,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 className="w-full flex items-center gap-2 px-3 py-1.5 text-left text-rose-500 hover:bg-rose-500/10 cursor-pointer transition"
               >
                 <Trash2 className="w-3.5 h-3.5" />
-                <span>Delete with Content</span>
+                <span>{m.contextMenu.deleteWithContent}</span>
               </button>
             )}
           </>
@@ -539,7 +614,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             {effectiveToolMode === 'shape' && (
               <div data-testid="context-shape-submenu">
                 <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
-                  Shape Type
+                  {m.contextMenu.shapeType}
                 </div>
                 {SHAPE_OPTIONS.map(({ shape, label, icon: ShapeIcon }) => {
                   const isSelected = activeShapeType === shape;
@@ -574,7 +649,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             {effectiveToolMode === 'connect' && (
               <div data-testid="context-connector-submenu">
                 <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
-                  Connector Type
+                  {m.contextMenu.connectorType}
                 </div>
                 {CONNECTOR_OPTIONS.map(({ type, label, icon: ConnIcon }) => {
                   const isSelected = activeConnectorType === type;
@@ -607,7 +682,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
             )}
 
             <div className="px-3 py-1 font-semibold text-[10px] text-slate-400 uppercase tracking-wider">
-              Canvas Actions
+              {m.contextMenu.canvasActions}
             </div>
 
             <button
@@ -626,7 +701,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 addNode({
                   type: 'shape',
                   position: { x: flowX, y: flowY },
-                  data: { label: 'New Idea', shapeType: 'rounded', locked: false },
+                  data: { label: m.contextMenu.newIdea, shapeType: 'rounded', locked: false },
                 });
                 onClose();
               }}
@@ -635,7 +710,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               }`}
             >
               <Square className="w-3.5 h-3.5 text-cyan-500" />
-              <span>Create Shape Node</span>
+              <span>{m.contextMenu.createShape}</span>
             </button>
 
             <button
@@ -646,7 +721,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                   position: { x: flowX, y: flowY },
                   width: 360,
                   height: 260,
-                  data: { title: 'Container Frame', locked: false },
+                  data: { title: m.contextMenu.frameTitle, locked: false },
                 });
                 onClose();
               }}
@@ -654,7 +729,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
               }`}
             >
-              <span>Create Frame Container</span>
+              <span>{m.contextMenu.createFrame}</span>
             </button>
 
             <button
@@ -671,7 +746,7 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
               }`}
             >
               <FileCode2 className="w-3.5 h-3.5 text-purple-400" />
-              <span>Create Mermaid Diagram</span>
+              <span>{m.contextMenu.createDiagram}</span>
             </button>
 
             <button
@@ -688,8 +763,24 @@ export const ContextMenu: React.FC<ContextMenuProps> = ({
                 isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-100'
               }`}
             >
-              <span>Create MindMap</span>
+              <span>{m.contextMenu.createMindMap}</span>
             </button>
+
+            {/* #286: generate an image with its top-left corner where the menu was opened. */}
+            {!diagramPath && (
+              <button
+                type="button"
+                onClick={() => {
+                  openGenerateImageDialog({ position: { x: flowX, y: flowY } });
+                  onClose();
+                }}
+                data-testid="context-generate-image"
+                className={menuItemClass}
+              >
+                <ImagePlus className="w-3.5 h-3.5 text-indigo-400" />
+                <span>{m.contextMenu.generateImage}</span>
+              </button>
+            )}
           </>
         )}
       </div>

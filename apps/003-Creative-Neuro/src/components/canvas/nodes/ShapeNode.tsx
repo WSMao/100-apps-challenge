@@ -32,6 +32,7 @@ import {
   nudgeSelectedNodes,
 } from '../../workspace/ShortcutsHandler.tsx';
 import { handleClipboardKey } from '../../workspace/nodeClipboardController.ts';
+import { messages, useMessages } from '../../../i18n/index.ts';
 
 export type NormalizedShape =
   | 'rectangle'
@@ -181,7 +182,7 @@ export function quickAddDirectionalNode(
       extent: targetNode.extent,
       locked: false,
       data: {
-        label: 'New Node',
+        label: messages().canvas.newNode,
         locked: false,
         shapeType: targetNode.data?.shapeType || 'rounded',
         backgroundColor: resolvedBg,
@@ -361,6 +362,7 @@ export function ShapeNode({
   width = 160,
   height = 60,
 }: NodeProps) {
+  const m = useMessages();
   const data = rawData as unknown as NeuroNode['data'];
   const subCanvas = useSubCanvasContext();
   const isEditingStore = useProjectStore((s) => s.editingNodeId === id);
@@ -438,6 +440,7 @@ export function ShapeNode({
         if (editingInitialValue !== null && editingInitialValue !== undefined) {
           const len = inputRef.current.value.length;
           inputRef.current.setSelectionRange(len, len);
+          inputRef.current.scrollLeft = inputRef.current.scrollWidth; // #219: show the caret at the end
         } else if (!isEditingLocal) {
           inputRef.current.select();
         }
@@ -541,7 +544,7 @@ export function ShapeNode({
       {/* Connector Source Selection Badge */}
       {isConnectorSource && (
         <div className="absolute -bottom-7 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-500 text-slate-950 shadow-md whitespace-nowrap z-40 pointer-events-none">
-          Connecting source (click target node)
+          {m.canvas.connectingSource}
         </div>
       )}
 
@@ -556,7 +559,8 @@ export function ShapeNode({
 
       {/* Label / Inline Input */}
       <div className="relative z-10 px-3 py-1.5 text-center pointer-events-auto max-w-[90%] w-full flex items-center justify-center">
-        {shouldRenderInput ? (
+        {/* #219: selected but not editing, the input only takes keys (invisible); the wrapped label stays shown. */}
+        {shouldRenderInput && (
           <input
             ref={inputRef}
             type="text"
@@ -608,7 +612,10 @@ export function ShapeNode({
                 requestAnimationFrame(() => {
                   if (inputRef.current) {
                     inputRef.current.focus({ preventScroll: true });
-                    inputRef.current.setSelectionRange(newLabel.length, newLabel.length);
+                    // #216: keys typed before this frame are already in the field; keep the caret after them.
+                    const end = inputRef.current.value.length;
+                    inputRef.current.setSelectionRange(end, end);
+                    inputRef.current.scrollLeft = inputRef.current.scrollWidth; // #219: show the caret at the end
                   }
                 });
                 return;
@@ -629,7 +636,9 @@ export function ShapeNode({
                   requestAnimationFrame(() => {
                     if (inputRef.current) {
                       inputRef.current.focus({ preventScroll: true });
-                      inputRef.current.setSelectionRange(1, 1);
+                      // #216: keys typed before this frame are already in the field; keep the caret after them.
+                      const end = inputRef.current.value.length;
+                      inputRef.current.setSelectionRange(end, end);
                     }
                   });
                   return;
@@ -731,10 +740,10 @@ export function ShapeNode({
                 }
               }
             }}
-            className={`w-full outline-none transition-all ${
+            className={`w-full outline-none ${
               isEditing
                 ? 'bg-transparent text-white text-xs px-1.5 py-0.5 rounded border border-cyan-400 pointer-events-auto caret-cyan-400 shadow-sm selection:bg-cyan-500/30'
-                : 'bg-transparent border-none pointer-events-none caret-transparent leading-tight select-none shadow-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
+                : 'absolute inset-0 h-full opacity-0 bg-transparent border-none pointer-events-none caret-transparent leading-tight select-none shadow-none ring-0 focus:ring-0 focus:outline-none selection:bg-transparent selection:text-inherit'
             }`}
             style={{
               color: data?.color || '#f8fafc',
@@ -743,7 +752,8 @@ export function ShapeNode({
               textAlign: resolvedStyle.textAlign,
             }}
           />
-        ) : (
+        )}
+        {!isEditing && (
           <span
             style={{
               color: data?.color || '#f8fafc',

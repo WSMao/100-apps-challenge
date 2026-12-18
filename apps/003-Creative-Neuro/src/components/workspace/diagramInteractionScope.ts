@@ -26,6 +26,7 @@ import {
 import type { EdgeRoutingType, ToolMode } from '../../types/index.ts';
 import { useProjectStore } from '../../store/projectStore.ts';
 import { registerDiagramFocusEnter } from '../diagram/diagramFocusNavigation.ts';
+import { messages } from '../../i18n/index.ts';
 
 type StoreState = ReturnType<typeof useProjectStore.getState>;
 
@@ -213,16 +214,11 @@ export function executeDiagramCommand(
     case 'cycle-connector': {
       e.preventDefault?.();
       const cycle: EdgeRoutingType[] = ['smoothstep', 'straight', 'bezier'];
-      const labels: Record<EdgeRoutingType, string> = {
-        smoothstep: 'Step',
-        straight: 'Line',
-        bezier: 'Curve',
-      };
       const current = state.defaultEdgeRoutingType || 'smoothstep';
       const next = cycle[(cycle.indexOf(current) + 1) % cycle.length];
       state.setDefaultEdgeRoutingType(next);
       state.setToolFeedback({
-        message: `Connector: ${labels[next]}`,
+        message: messages().app.connectorSwitched(messages().connectorTypes[next]),
         routingType: next,
         timestamp: Date.now(),
       });

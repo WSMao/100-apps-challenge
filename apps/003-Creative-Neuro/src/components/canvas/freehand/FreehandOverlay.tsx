@@ -19,6 +19,7 @@ import {
   useProjectStore,
   useActivePageNodes,
 } from '../../../store/useProjectStore.ts';
+import { messages, useMessages } from '../../../i18n/index.ts';
 
 export function getSvgPathFromStroke(stroke: number[][]): string {
   if (!stroke.length) return '';
@@ -35,12 +36,12 @@ export function getSvgPathFromStroke(stroke: number[][]): string {
 }
 
 const PALETTE_COLORS = [
-  { id: 'slate', value: '#f8fafc', label: 'White' },
-  { id: 'indigo', value: '#6366f1', label: 'Indigo' },
-  { id: 'emerald', value: '#10b981', label: 'Emerald' },
-  { id: 'crimson', value: '#ef4444', label: 'Red' },
-  { id: 'amber', value: '#f59e0b', label: 'Amber' },
-  { id: 'sky', value: '#0ea5e9', label: 'Sky' },
+  { id: 'slate', value: '#f8fafc', get label() { return messages().canvas.penWhite; } },
+  { id: 'indigo', value: '#6366f1', get label() { return messages().canvas.penIndigo; } },
+  { id: 'emerald', value: '#10b981', get label() { return messages().canvas.penEmerald; } },
+  { id: 'crimson', value: '#ef4444', get label() { return messages().canvas.penRed; } },
+  { id: 'amber', value: '#f59e0b', get label() { return messages().canvas.penAmber; } },
+  { id: 'sky', value: '#0ea5e9', get label() { return messages().canvas.penSky; } },
 ];
 
 const STROKE_WIDTHS = [
@@ -50,6 +51,7 @@ const STROKE_WIDTHS = [
 ];
 
 export function FreehandOverlay() {
+  const m = useMessages();
   const { screenToFlowPosition } = useReactFlow();
 
   const toolMode = useProjectStore((s) => s.toolMode);
@@ -172,7 +174,7 @@ export function FreehandOverlay() {
         height: Math.max(20, maxY - minY),
         locked: false,
         data: {
-          label: 'Freehand Stroke',
+          label: messages().canvas.freehandStroke,
           locked: false,
           points: currentPoints,
           color: strokeColor,
@@ -277,7 +279,7 @@ export function FreehandOverlay() {
               }`}
             >
               <Pen className="w-3.5 h-3.5" />
-              <span>Pen</span>
+              <span>{m.canvas.pen}</span>
             </button>
             <button
               type="button"
@@ -289,7 +291,7 @@ export function FreehandOverlay() {
               }`}
             >
               <Eraser className="w-3.5 h-3.5" />
-              <span>Eraser</span>
+              <span>{m.canvas.eraser}</span>
             </button>
           </div>
 
@@ -348,7 +350,7 @@ export function FreehandOverlay() {
             <button
               type="button"
               onClick={() => deleteNodes(strokeNodes.map((n) => n.id))}
-              title="Clear all hand-drawn doodles"
+              title={m.canvas.clearDoodles}
               className="p-1.5 rounded-lg text-slate-400 hover:text-red-400 hover:bg-slate-800 transition"
             >
               <Trash2 className="w-4 h-4" />
@@ -361,7 +363,7 @@ export function FreehandOverlay() {
             onClick={() => setToolMode('select')}
             className="px-3 py-1 text-xs font-medium rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition"
           >
-            Done
+            {m.canvas.done}
           </button>
         </div>
       )}

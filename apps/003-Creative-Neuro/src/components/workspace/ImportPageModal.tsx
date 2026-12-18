@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { FileInput, X, Check } from 'lucide-react';
 import type { UnifiedExportPayload } from '../../utils/exportUtils.ts';
 import type { Page } from '../../types/index.ts';
+import { useMessages } from '../../i18n/index.ts';
 
 export interface ImportPageModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ export const ImportPageModal: React.FC<ImportPageModalProps> = ({
   onConfirm,
   onClose,
 }) => {
+  const m = useMessages();
   if (!isOpen || !payload) return null;
 
   const orderedPageIds = (() => {
@@ -71,16 +73,16 @@ export const ImportPageModal: React.FC<ImportPageModalProps> = ({
               <FileInput className="w-5 h-5" />
             </div>
             <div className="min-w-0">
-              <h3 className="font-semibold text-base truncate">Import Pages</h3>
+              <h3 className="font-semibold text-base truncate">{m.importPages.title}</h3>
               <p className="text-xs text-slate-400 truncate">
-                From: {payload.project?.name || 'Creative-Neuro Project'}
+                {m.importPages.from(payload.project?.name || m.importPages.fallbackProject)}
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close Import Page Modal"
+            aria-label={m.importPages.close}
             className={`p-1.5 rounded-lg transition cursor-pointer shrink-0 ${
               isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'
             }`}
@@ -101,17 +103,17 @@ export const ImportPageModal: React.FC<ImportPageModalProps> = ({
             }`}
             data-testid="import-page-toggle-all-btn"
           >
-            {allSelected ? 'Deselect All' : 'Select All'}
+            {allSelected ? m.importPages.deselectAll : m.importPages.selectAll}
           </button>
           <span className="text-slate-400">
-            {selectedPageIds.length} of {pages.length} selected
+            {m.importPages.selectedCount(selectedPageIds.length, pages.length)}
           </span>
         </div>
 
         <div className="overflow-y-auto space-y-2 flex-1 pr-1 py-1">
           {pages.length === 0 ? (
             <div className="text-center py-8 text-xs text-slate-400">
-              No pages found in this project file.
+              {m.importPages.empty}
             </div>
           ) : (
             pages.map((page) => {
@@ -147,11 +149,10 @@ export const ImportPageModal: React.FC<ImportPageModalProps> = ({
                     />
                     <div className="min-w-0">
                       <div className="font-medium text-sm truncate">
-                        {page.title || page.name || 'Untitled Page'}
+                        {page.title || page.name || m.pages.untitled}
                       </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">
-                        {nodeCount} {nodeCount === 1 ? 'node' : 'nodes'} • {edgeCount}{' '}
-                        {edgeCount === 1 ? 'connector' : 'connectors'}
+                        {m.importPages.counts(nodeCount, edgeCount)}
                       </div>
                     </div>
                   </div>
@@ -172,7 +173,7 @@ export const ImportPageModal: React.FC<ImportPageModalProps> = ({
             }`}
             data-testid="import-page-cancel-btn"
           >
-            Cancel
+            {m.importPages.cancel}
           </button>
           <button
             type="button"
@@ -183,9 +184,7 @@ export const ImportPageModal: React.FC<ImportPageModalProps> = ({
           >
             <Check className="w-4 h-4" />
             <span>
-              {isImporting
-                ? 'Importing...'
-                : `Import Selected (${selectedPageIds.length})`}
+              {isImporting ? m.importPages.importing : m.importPages.importSelected(selectedPageIds.length)}
             </span>
           </button>
         </div>

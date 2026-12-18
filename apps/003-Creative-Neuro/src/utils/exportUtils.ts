@@ -5,9 +5,11 @@
  * Supports:
  * 1. Project JSON (.neuro.json) export & import
  * 2. Mermaid Flowchart DSL (.mmd) export from active page scene graph
- * 3. Standalone Vector SVG (.neuro.svg) with embedded `data-neuro-payload` metadata
- * 4. High-Resolution PNG (.neuro.png) with embedded zlib/pako `tEXt` chunk metadata
+ * 3. Standalone vector SVG image
+ * 4. High-resolution PNG image
  * 5. Unified file/string/binary import & store restoration
+ *
+ * SVG and PNG are plain images: `.neuro.json` is the only project exchange format (ADR-0003).
  */
 
 import {
@@ -61,20 +63,16 @@ import {
   computeJumpArcsForPolyline,
   buildPolylineJumpSvgPath,
 } from '../engine/index.ts';
-import {
-  compressPayload,
-  deflateToBytes,
-  embedPayloadInPngDataUrl,
-  embedPayloadInSvg,
-  FALLBACK_1X1_PNG_BASE64,
-} from './pakoUtils.ts';
+import { messages } from '../i18n/index.ts';
+import { withoutTemporaryNodes } from './temporaryNodes.ts';
+// Minimal valid 1x1 transparent PNG, used when no canvas can be rasterized (e.g. headless).
+const FALLBACK_1X1_PNG_BASE64 =
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
 export interface UnifiedExportPayload extends SerializedProjectPayload, ProjectRecord {}
 
 export interface PngExportResult {
   dataUrl: string;
-  compressedPayload: Uint8Array;
-  base64Payload: string;
 }
 
 type StoreAccessor = {
@@ -154,7 +152,7 @@ export function buildUnifiedProjectPayload(
     storeState.nodes &&
     typeof storeState.nodes === 'object' &&
     !Array.isArray(storeState.nodes)
-      ? { ...(storeState.nodes as Record<string, NeuroNode>) }
+      ? { ...withoutTemporaryNodes(storeState.nodes as Record<string, NeuroNode>) }
       : {};
 
   const flatEdges: Record<string, NeuroEdge> =
@@ -214,7 +212,7 @@ export function buildUnifiedProjectPayload(
       }
     }
 
-    const title = page.title || page.name || 'Untitled Page';
+    const title = page.title || page.name || messages().pages.untitled;
 
     normalizedPages[pageId] = {
       ...page,
@@ -323,7 +321,7 @@ export async function exportProjectAsJsonWithAssets(
 
   for (const assetId of referencedAssetIds) {
     if (embeddedAssets[assetId]) continue;
-    const record = await getAsset(assetId, database);
+    const record = await getAsset(assetId, payload.project.id, database);
     if (!record) continue;
     const dataUrl = await assetToDataUrl(record);
     embeddedAssets[assetId] = {
@@ -536,7 +534,7 @@ export async function importPagesFromPayloadToStore(
   // Remap colliding Asset IDs and restore embedded assets into IndexedDB
   const assetIdMap = new Map<string, string>();
   for (const oldAssetId of referencedAssetIds) {
-    const existingInDb = await getAsset(oldAssetId, database);
+    const existingInDb = await getAsset(oldAssetId, state.project.id, database);
     if (existingInDb || usedAssetIds.has(oldAssetId)) {
       const newAssetId = allocateNonCollidingId('asset', '', usedAssetIds);
       assetIdMap.set(oldAssetId, newAssetId);
@@ -637,7 +635,7 @@ export async function importPagesFromPayloadToStore(
       edgesToAdd[newEdgeId] = nextEdge;
     }
 
-    const title = sourcePage.title || sourcePage.name || 'Untitled Page';
+    const title = sourcePage.title || sourcePage.name || messages().pages.untitled;
     pagesToAdd.push({
       ...structuredClone(sourcePage),
       id: newPageId,
@@ -857,10 +855,6 @@ function renderSvgMultiLineText(
   return `<text x="${textX}" y="${startY.toFixed(1)}" fill="${fill}" font-family="Inter, system-ui, sans-serif" font-size="${fontSize}" text-anchor="${anchor}">${tspans}</text>`;
 }
 
-/**
- * Generates a standalone vector SVG document for a given page or the current active page,
- * including SVG line jumps and embedded compressed project metadata (`data-neuro-payload`).
- */
 /**
  * Renders a set of objects and Connectors to SVG markup (absolute geometry resolved through
  * `parentId`). Used for a Page and, recursively, for the document of every Diagram on it, so an
@@ -1273,7 +1267,7 @@ function renderGraphSvgBody(
               position: { x: bb.x, y: bb.y },
               width: bb.width,
               height: bb.height,
-              data: { label: b.title || 'Boundary' },
+              data: { label: b.title || messages().defaults.boundary },
             });
           }
         }
@@ -1323,7 +1317,7 @@ function renderGraphSvgBody(
                 iw,
                 ih,
                 `${clipId}-${escapeXml(inNode.id)}`,
-                inNode.data.title || inNode.data.label || 'Nested MindMap',
+                inNode.data.title || inNode.data.label || messages().defaults.nestedMindMap,
                 inNode.data.backgroundColor,
                 inNode.data.borderColor
               );
@@ -1342,7 +1336,7 @@ function renderGraphSvgBody(
             if (inNode.type === 'diagram') {
               const cardFill = ibg === 'none' ? '#ffffff' : ibg;
               const cardStroke = ibdr === 'none' ? '#cbd5e1' : ibdr;
-              return `<g><rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="10" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1.5"/><text x="${inNode.position.x + 12}" y="${inNode.position.y + 20}" font-size="11" font-weight="600" fill="#4f46e5">${escapeXml(inNode.data.title || inNode.data.label || 'Nested Diagram')}</text><text x="${inNode.position.x + iw / 2}" y="${inNode.position.y + ih / 2 + 6}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(inNode.data.diagramKind || 'mermaid')}</text></g>`;
+              return `<g><rect x="${inNode.position.x}" y="${inNode.position.y}" width="${iw}" height="${ih}" rx="10" fill="${cardFill}" stroke="${cardStroke}" stroke-width="1.5"/><text x="${inNode.position.x + 12}" y="${inNode.position.y + 20}" font-size="11" font-weight="600" fill="#4f46e5">${escapeXml(inNode.data.title || inNode.data.label || messages().defaults.nestedDiagram)}</text><text x="${inNode.position.x + iw / 2}" y="${inNode.position.y + ih / 2 + 6}" text-anchor="middle" font-size="11" fill="#64748b">${escapeXml(inNode.data.diagramKind || 'mermaid')}</text></g>`;
             }
             if (inNode.type === 'text') {
               const bgBox = ibg !== 'none' || ibdr !== 'none'
@@ -1460,11 +1454,13 @@ function renderGraphSvgBody(
   return { minX, minY, viewWidth, viewHeight, edgeSvgs, nodeSvgs, markerColors };
 }
 
-export function exportCanvasAsSvg(
-  pageOrSource?: Page | Partial<ProjectState>,
-  includeMetadata: boolean = true
-): string {
-  const state = getStoreStateFallback();
+/**
+ * Generates a standalone vector SVG image of a page (default: the active page), with line jumps.
+ * `explicitState` is where the objects, Pages and theme come from; without it the app's global store is read, which
+ * is wrong on a server (no global store there): a server passes the state of the Project Store it loaded the project into.
+ */
+export function exportCanvasAsSvg(pageOrSource?: Page | Partial<ProjectState>, explicitState?: Partial<ProjectState>): string {
+  const state = explicitState ?? getStoreStateFallback();
 
   let nodes: NeuroNode[] = [];
   let edges: NeuroEdge[] = [];
@@ -1528,46 +1524,14 @@ export function exportCanvasAsSvg(
   const bgColor = state.themeMode === 'dark' ? '#0f172a' : '#f8fafc';
   const bgRect = `<rect x="${minX}" y="${minY}" width="${viewWidth}" height="${viewHeight}" fill="${bgColor}"/>`;
 
-  const baseSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${viewWidth} ${viewHeight}" width="${viewWidth}" height="${viewHeight}">${defs}${bgRect}<g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
-
-  if (!includeMetadata) {
-    return baseSvg;
-  }
-
-  const jsonPayload = exportProjectAsJson();
-  const compressedBase64 = compressPayload(jsonPayload);
-  return embedPayloadInSvg(baseSvg, compressedBase64);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${minX} ${minY} ${viewWidth} ${viewHeight}" width="${viewWidth}" height="${viewHeight}">${defs}${bgRect}<g id="edges">${edgeSvgs.join('')}</g><g id="nodes">${nodeSvgs.join('')}</g></svg>`;
 }
 
 export const exportSvg = exportCanvasAsSvg;
 
 // ============================================================================
-// 5. PNG Export with Embedded Pako Zlib Metadata
+// 5. PNG Export
 // ============================================================================
-
-/**
- * Synchronously generates a PNG with embedded pako compressed metadata.
- * Ideal for fast programmatic export or headless E2E environments.
- */
-export function exportPngWithPako(
-  source?: Partial<ProjectState> | Partial<SerializedProjectPayload> | Partial<ProjectRecord>,
-  basePngDataUrl?: string
-): PngExportResult {
-  const jsonStr = exportProjectAsJson(source);
-  const compressedPayload = deflateToBytes(jsonStr);
-  const base64Payload = compressPayload(jsonStr);
-
-  const rawPngUrl =
-    basePngDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}`;
-
-  const embeddedDataUrl = embedPayloadInPngDataUrl(rawPngUrl, base64Payload);
-
-  return {
-    dataUrl: embeddedDataUrl,
-    compressedPayload,
-    base64Payload,
-  };
-}
 
 async function rasterizeSvgToPngDataUrl(svgString: string): Promise<string | undefined> {
   if (typeof document === 'undefined' || typeof Image === 'undefined') {
@@ -1613,19 +1577,17 @@ async function rasterizeSvgToPngDataUrl(svgString: string): Promise<string | und
 }
 
 /**
- * Renders the active canvas to a high-DPI PNG (via WYSIWYG SVG rasterization, with DOM fallback).
- * By default exports a pure PNG image; when `options.embedProject` is true, embeds the compressed
- * project JSON into a PNG `tEXt` metadata chunk.
+ * Renders a page (default: the active page) to a high-DPI PNG image, via WYSIWYG SVG rasterization
+ * with a DOM-capture fallback.
  */
-export async function exportCanvasAsPngWithMetadata(
+export async function exportCanvasAsPng(
   canvasElement?: HTMLElement | null,
-  source?: Partial<ProjectState> | Partial<SerializedProjectPayload> | Partial<ProjectRecord>,
-  options?: { embedProject?: boolean; page?: Page }
+  options?: { page?: Page }
 ): Promise<PngExportResult> {
   let capturedDataUrl: string | undefined;
 
   if (typeof document !== 'undefined') {
-    const svgString = exportCanvasAsSvg(options?.page, false);
+    const svgString = exportCanvasAsSvg(options?.page);
     capturedDataUrl = await rasterizeSvgToPngDataUrl(svgString);
   }
 
@@ -1644,15 +1606,7 @@ export async function exportCanvasAsPngWithMetadata(
     }
   }
 
-  if (!options?.embedProject) {
-    return {
-      dataUrl: capturedDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}`,
-      compressedPayload: new Uint8Array(0),
-      base64Payload: '',
-    };
-  }
-
-  return exportPngWithPako(source, capturedDataUrl);
+  return { dataUrl: capturedDataUrl || `data:image/png;base64,${FALLBACK_1X1_PNG_BASE64}` };
 }
 
 // ============================================================================

@@ -6,15 +6,24 @@ import {
   FilePlus,
   FileInput,
   Plus,
-  Trash2,
   X,
   AlertCircle,
   Check,
   ChevronDown,
   Upload,
+  FolderOpen,
+  Cloud,
 } from 'lucide-react';
 import logoImg from '../../../assets/logo_circle.png';
 import { useProjectStore } from '../../store/projectStore.ts';
+import { getProjectTabs, useProjectTabStatus } from '../../workspace/projectTabs.ts';
+import { notify } from '../../workspace/notify.ts';
+import { uploadAndNotify } from '../../workspace/uploadToCloud.ts';
+import { getCloudSync } from '../../cloud/cloudSync.ts';
+import { db } from '../../db/index.ts';
+import { confirmLeavingCurrentProject } from '../../workspace/leaveDraft.ts';
+import { getProjectFiles, projectNameFromFileName } from '../../workspace/projectFiles.ts';
+import { openProjectInNewTab } from '../../workspace/workspaceNavigation.ts';
 import {
   importProjectFromJson,
   applyImportedProjectToStore,
@@ -23,6 +32,12 @@ import {
   type UnifiedExportPayload,
 } from '../../utils/exportUtils.ts';
 import { ImportPageModal } from './ImportPageModal.tsx';
+import { DraftsPanel } from './DraftsPanel.tsx';
+import { RecentProjectsPanel } from './RecentProjectsPanel.tsx';
+import { HomePanel } from './HomeFolderControls.tsx';
+import { CloudProjectsPanel } from './CloudProjectsPanel.tsx';
+import { WorkspaceSelectionProvider } from './WorkspaceSelection.tsx';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 registerExportStore(useProjectStore);
 
@@ -43,7 +58,7 @@ export function resolveProjectName(
     if (lowerExisting.has(trimmed.toLowerCase())) {
       return {
         finalName: null,
-        error: '專案名稱已存在，請更換名稱',
+        error: messages().appMenu.nameTaken,
       };
     }
     return { finalName: trimmed, error: null };
@@ -67,7 +82,10 @@ export interface AppLogoMenuProps {
 
 export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const m = useMessages();
   const [isNewProjectModalOpen, setIsNewProjectModalOpen] = useState(false);
+  /** Where the project being named is created: this browser, or the cloud (#320). */
+  const [newProjectKind, setNewProjectKind] = useState<'draft' | 'cloud'>('draft');
   const [isWorkspaceModalOpen, setIsWorkspaceModalOpen] = useState(false);
   const [importPagePayload, setImportPagePayload] = useState<UnifiedExportPayload | null>(null);
   const [selectedImportPageIds, setSelectedImportPageIds] = useState<string[]>([]);
@@ -77,17 +95,76 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
   const [inputError, setInputError] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement | null>(null);
+  const workspaceListRef = useRef<HTMLDivElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const importPageInputRef = useRef<HTMLInputElement | null>(null);
 
   const themeMode = useProjectStore((s) => s.themeMode);
   const isDark = themeMode === 'dark';
+  /** Open from File has the look of New Project (#174). */
+  const headerButton =
+    'px-3 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-1.5 shadow-lg shadow-indigo-500/20 cursor-pointer transition';
 
   const availableProjects = useProjectStore((s) => s.availableProjects);
-  const currentProjectId = useProjectStore((s) => s.project.id);
-  const createProject = useProjectStore((s) => s.createProject);
-  const switchProject = useProjectStore((s) => s.switchProject);
-  const deleteProject = useProjectStore((s) => s.deleteProject);
+  // The project open in this tab; none right after it was deleted here (#172).
+  const tabStatus = useProjectTabStatus();
+  const currentProjectId = tabStatus.kind === 'editing' ? tabStatus.projectId : '';
+
+  const createProject = async (name: string, kind: 'draft' | 'cloud' = 'draft') => {
+    if (!(await confirmLeavingCurrentProject())) return; // #137
+    const tabs = await getProjectTabs();
+    await (kind === 'cloud' ? tabs.createCloudProject(name) : tabs.createProject(name));
+  };
+
+  /** Opens a project in this tab; a project being edited in another tab is brought to the front instead. */
+  /** Resolves to whether this tab now shows `projectId`. */
+  const switchProject = async (projectId: string): Promise<boolean> => {
+    if (projectId === currentProjectId) return true;
+    if (!(await confirmLeavingCurrentProject())) return false; // #137
+    const tabs = await getProjectTabs();
+    if ((await tabs.openProject(projectId)).status === 'not-found') {
+      notify(m.appMenu.projectNotFound);
+      return false;
+    }
+    return true;
+  };
+
+  /** Opening a row of the Cloud or Drafts list. */
+  const openFromWorkspaceList = (projectId: string, newTab: boolean) => {
+    if (newTab) {
+      openProjectInNewTab(projectId); // #141
+      return;
+    }
+    // Close only once it opened: cancelled or not found keeps the window (#178).
+    void switchProject(projectId).then((opened) => opened && setIsWorkspaceModalOpen(false));
+  };
+
+  /** 從檔案開啟 from the Workspace window (#141, #174). */
+  const openFileFromWorkspace = async () => {
+    if (!(await confirmLeavingCurrentProject())) return; // #137
+    const result = await (await getProjectFiles()).open();
+    if (result === 'opened') setIsWorkspaceModalOpen(false);
+  };
+
+  /**
+   * After the open project was deleted (#172) this tab has none: closing the Workspace without
+   * choosing starts a new empty draft, and cancelling 新增專案 goes back to the Workspace.
+   */
+  const hasNoProject = async () => (await getProjectTabs()).getStatus().kind === 'no-project';
+
+  const closeWorkspace = async () => {
+    setIsWorkspaceModalOpen(false);
+    if (await hasNoProject()) {
+      const { finalName } = resolveProjectName('', useProjectStore.getState().availableProjects.map((p) => p.name));
+      await createProject(finalName ?? 'untitled');
+    }
+  };
+
+  const closeNewProjectModal = async () => {
+    setIsNewProjectModalOpen(false);
+    if (await hasNoProject()) setIsWorkspaceModalOpen(true);
+  };
+
   const addPage = useProjectStore((s) => s.addPage);
 
   const existingProjectNames = useMemo(
@@ -116,7 +193,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
         (n) => n.trim().toLowerCase() === trimmed.toLowerCase()
       );
       if (isDup) {
-        setInputError('專案名稱已存在，請更換名稱');
+        setInputError(m.appMenu.nameTaken);
       } else {
         setInputError(null);
       }
@@ -125,11 +202,20 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     }
   };
 
-  const handleOpenNewProject = () => {
+  const handleOpenNewProject = (kind: 'draft' | 'cloud' = 'draft') => {
     setIsMenuOpen(false);
+    setNewProjectKind(kind);
     setProjectNameInput('untitled');
     setInputError(null);
     setIsNewProjectModalOpen(true);
+  };
+
+  const projectLocationKind = useProjectStore((s) => s.projectLocation.kind);
+  const projectName = useProjectStore((s) => s.project.name);
+  const canUploadToCloud = projectLocationKind !== 'cloud' && currentProjectId !== '' && getCloudSync() !== null;
+  const handleUploadToCloud = () => {
+    setIsMenuOpen(false);
+    void uploadAndNotify({ database: db, projectId: currentProjectId, store: useProjectStore, name: projectName });
   };
 
   const handleOpenWorkspace = () => {
@@ -157,7 +243,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
     try {
       const fileName = file.name.toLowerCase();
       if (!fileName.endsWith('.neuro.json') && !fileName.endsWith('.json')) {
-        alert('Unsupported file format. Please upload a .neuro.json file.');
+        alert(m.appMenu.unsupportedFile);
         return;
       }
       const text = await file.text();
@@ -166,7 +252,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       setImportPagePayload(parsed);
     } catch (err) {
       console.error('[AppLogoMenu] Failed to parse file for Import Page:', err);
-      alert('Failed to parse project file. Ensure it is a valid Creative-Neuro export.');
+      alert(m.appMenu.parseFailed);
     }
   };
 
@@ -191,7 +277,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       setSelectedImportPageIds([]);
     } catch (err) {
       console.error('[AppLogoMenu] Failed to import selected pages:', err);
-      alert('Failed to import selected pages.');
+      alert(m.appMenu.importPagesFailed);
     } finally {
       setIsImportingPages(false);
     }
@@ -220,14 +306,17 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       if (fileName.endsWith('.neuro.json') || fileName.endsWith('.json')) {
         const text = await file.text();
         const importedProject = importProjectFromJson(text);
+        // A project read from a file is named after the file (#173).
+        importedProject.name = importedProject.project.name = projectNameFromFileName(file.name);
+        if (!(await confirmLeavingCurrentProject())) return; // #137
         applyImportedProjectToStore(importedProject);
       } else {
-        alert('Unsupported file format. Please upload a .neuro.json file.');
+        alert(m.appMenu.unsupportedFile);
         return;
       }
     } catch (err) {
       console.error('[AppLogoMenu] Failed to import project file:', err);
-      alert('Failed to parse project file. Ensure it is a valid Creative-Neuro export.');
+      alert(m.appMenu.parseFailed);
     }
   };
 
@@ -238,11 +327,11 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       existingProjectNames
     );
     if (error || !finalName) {
-      setInputError(error || '專案名稱無效');
+      setInputError(error || m.appMenu.invalidName);
       return;
     }
 
-    createProject(finalName);
+    void createProject(finalName, newProjectKind);
     setIsNewProjectModalOpen(false);
     setProjectNameInput('untitled');
     setInputError(null);
@@ -254,8 +343,8 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       <button
         type="button"
         onClick={() => setIsMenuOpen((prev) => !prev)}
-        title="Application Menu (Click to open)"
-        aria-label="Application Menu"
+        title={m.appMenu.menuTitle}
+        aria-label={m.appMenu.menuLabel}
         aria-expanded={isMenuOpen}
         className={`w-12 h-12 rounded-full overflow-hidden border flex items-center justify-center p-0.5 transition cursor-pointer select-none ${
           isMenuOpen
@@ -268,7 +357,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
       >
         <img
           src={logoImg}
-          alt="Creative-Neuro Logo"
+          alt={m.appMenu.logoAlt}
           className="w-full h-full object-cover  pointer-events-none drop-shadow-md scale-120"
         />
       </button>
@@ -306,7 +395,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
           {/* 1. New Project */}
           <button
             type="button"
-            onClick={handleOpenNewProject}
+            onClick={() => handleOpenNewProject()}
             className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium cursor-pointer transition text-left ${
               isDark
                 ? 'hover:bg-slate-800 text-slate-200 hover:text-white'
@@ -315,7 +404,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-new-project-btn"
           >
             <FolderPlus className="w-4 h-4 text-indigo-400 shrink-0" />
-            <span>New Project</span>
+            <span>{m.appMenu.newProject}</span>
           </button>
 
           {/* 2. Workspace */}
@@ -330,8 +419,24 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-workspace-btn"
           >
             <FolderKanban className="w-4 h-4 text-cyan-400 shrink-0" />
-            <span>Workspace</span>
+            <span>{m.appMenu.workspace}</span>
           </button>
+
+          {canUploadToCloud && (
+            <button
+              type="button"
+              onClick={handleUploadToCloud}
+              className={`w-full px-3.5 py-2 flex items-center gap-2.5 text-xs font-medium cursor-pointer transition text-left ${
+                isDark
+                  ? 'hover:bg-slate-800 text-slate-200 hover:text-white'
+                  : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900'
+              }`}
+              data-testid="menu-upload-cloud-btn"
+            >
+              <Cloud className="w-4 h-4 text-sky-400 shrink-0" />
+              <span>{m.workspace.menuUploadToCloud}</span>
+            </button>
+          )}
 
           <div
             className={`my-1 h-px ${
@@ -351,7 +456,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-new-page-btn"
           >
             <FilePlus className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span>New Page</span>
+            <span>{m.appMenu.newPage}</span>
           </button>
 
           {/* 4. Import Page */}
@@ -366,7 +471,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-import-page-btn"
           >
             <FileInput className="w-4 h-4 text-teal-400 shrink-0" />
-            <span>Import Page</span>
+            <span>{m.appMenu.importPage}</span>
           </button>
 
           {/* 5. Open Project */}
@@ -381,7 +486,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
             data-testid="menu-import-project-btn"
           >
             <Upload className="w-4 h-4 text-sky-400 shrink-0" />
-            <span>Open Project</span>
+            <span>{m.appMenu.openProject}</span>
           </button>
         </div>
       )}
@@ -392,7 +497,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
         createPortal(
           <div
             className="fixed inset-0 z-[999999] flex flex-col items-center justify-start pt-24 pb-8 px-4 bg-black/60 backdrop-blur-sm select-none overflow-y-auto"
-            onClick={() => setIsNewProjectModalOpen(false)}
+            onClick={() => void closeNewProjectModal()}
           >
             <div
               className={`w-full max-w-lg rounded-2xl shadow-2xl border overflow-hidden p-6 sm:p-7 space-y-4 transition-all ${
@@ -406,11 +511,13 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
               <div className="flex items-center justify-between border-b pb-3 border-slate-800/60">
                 <div className="flex items-center gap-2">
                   <FolderPlus className="w-5 h-5 text-indigo-400" />
-                  <h3 className="font-semibold text-base">Create New Project</h3>
+                  <h3 className="font-semibold text-base" data-testid="new-project-title">
+                    {newProjectKind === 'cloud' ? m.appMenu.createCloudTitle : m.appMenu.createTitle}
+                  </h3>
                 </div>
                 <button
                   type="button"
-                  onClick={() => setIsNewProjectModalOpen(false)}
+                  onClick={() => void closeNewProjectModal()}
                   className={`p-1.5 rounded-lg transition cursor-pointer ${
                     isDark ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'
                   }`}
@@ -422,7 +529,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
               <form onSubmit={handleConfirmCreateProject} className="space-y-4">
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Project Name
+                    {m.appMenu.projectName}
                   </label>
                   <input
                     type="text"
@@ -452,7 +559,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   )}
                   {!inputError && (
                     <p className="text-[11px] text-slate-400 mt-1.5">
-                      預設為 &quot;untitled&quot;。若已有同名專案且未自訂名稱，將自動遞增命名（如 &quot;untitled1&quot;）。
+                      {newProjectKind === 'cloud' ? m.appMenu.cloudNameHint : m.appMenu.nameHint}
                     </p>
                   )}
                 </div>
@@ -460,14 +567,14 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                 <div className="flex justify-end gap-2.5 pt-2">
                   <button
                     type="button"
-                    onClick={() => setIsNewProjectModalOpen(false)}
+                    onClick={() => void closeNewProjectModal()}
                     className={`px-4 py-2 rounded-xl text-xs font-medium cursor-pointer transition ${
                       isDark
                         ? 'bg-slate-800 hover:bg-slate-700 text-slate-300'
                         : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
                   >
-                    Cancel
+                    {m.appMenu.cancel}
                   </button>
                   <button
                     type="submit"
@@ -476,7 +583,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                     data-testid="create-project-confirm-btn"
                   >
                     <Plus className="w-4 h-4" />
-                    Create
+                    {m.appMenu.create}
                   </button>
                 </div>
               </form>
@@ -491,7 +598,7 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
         createPortal(
           <div
             className="fixed inset-0 z-[999999] flex flex-col items-center justify-start pt-20 pb-8 px-4 overflow-y-auto bg-black/60 backdrop-blur-sm select-none"
-            onClick={() => setIsWorkspaceModalOpen(false)}
+            onClick={() => void closeWorkspace()}
           >
             <div
               className={`w-full max-w-3xl rounded-3xl shadow-2xl border overflow-hidden p-6 sm:p-8 space-y-5 max-h-[calc(100vh-110px)] flex flex-col transition-all ${
@@ -509,119 +616,80 @@ export const AppLogoMenu: React.FC<AppLogoMenuProps> = ({ onOpenImport }) => {
                   </div>
                   <div>
                     <h3 className="font-bold text-base sm:text-lg">
-                      Workspace Projects
+                      {m.appMenu.workspaceTitle}
                     </h3>
                     <p className="text-xs text-slate-400">
-                      管理與快速切換現有的所有專案畫布
+                      {m.appMenu.workspaceSubtitle}
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-xs px-2.5 py-1 rounded-full font-semibold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                    {availableProjects.length} 個專案
-                  </span>
                   <button
                     type="button"
-                    onClick={() => setIsWorkspaceModalOpen(false)}
+                    onClick={() => void openFileFromWorkspace()}
+                    className={headerButton}
+                    data-testid="workspace-open-file"
+                  >
+                    <FolderOpen className="w-4 h-4" />
+                    {m.appMenu.openFromFile}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsWorkspaceModalOpen(false);
+                      handleOpenNewProject();
+                    }}
+                    className={headerButton}
+                    data-testid="workspace-new-project"
+                  >
+                    <Plus className="w-4 h-4" />
+                    {m.appMenu.newProject}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsWorkspaceModalOpen(false);
+                      handleOpenNewProject('cloud');
+                    }}
+                    className={headerButton}
+                    data-testid="workspace-new-cloud-project"
+                  >
+                    <Cloud className="w-4 h-4" />
+                    {m.appMenu.newCloudProject}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void closeWorkspace()}
+                    aria-label={m.appMenu.close}
                     className={`p-2 rounded-xl transition cursor-pointer ${
                       isDark ? 'hover:bg-slate-800 text-slate-400 hover:text-white' : 'hover:bg-slate-100 text-slate-500 hover:text-slate-900'
                     }`}
+                    data-testid="workspace-close"
                   >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-y-auto space-y-2.5 flex-1 pr-1.5 py-1">
-                <div className="divide-y divide-slate-800/60 rounded-2xl border border-slate-800/80 overflow-hidden">
-                  {availableProjects.map((p) => {
-                    const isCurrent = p.id === currentProjectId;
-                    return (
-                      <div
-                        key={p.id}
-                        className={`flex items-center justify-between p-4 sm:p-4.5 transition ${
-                          isCurrent
-                            ? isDark
-                              ? 'bg-indigo-500/15'
-                              : 'bg-indigo-50/80'
-                            : isDark
-                            ? 'hover:bg-slate-800/50'
-                            : 'hover:bg-slate-50'
-                        }`}
-                        data-testid={`workspace-project-item-${p.id}`}
-                      >
-                        <div className="min-w-0 pr-4">
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-semibold text-sm sm:text-base truncate">{p.name}</span>
-                            {isCurrent && (
-                              <span className="text-xs bg-indigo-600 text-white font-semibold px-2.5 py-0.5 rounded-full shadow-sm">
-                                Active
-                              </span>
-                            )}
-                          </div>
-                          <div className="text-xs text-slate-400 mt-1 flex items-center gap-2">
-                            <span>{p.pageCount} page(s)</span>
-                            <span>•</span>
-                            <span>Last modified {new Date(p.updatedAt).toLocaleDateString()}</span>
-                          </div>
-                        </div>
+              <WorkspaceSelectionProvider containerRef={workspaceListRef}>
+                <div ref={workspaceListRef} className="overflow-y-auto space-y-2.5 flex-1 pr-1.5 py-1">
+                  <HomePanel
+                    isDark={isDark}
+                    currentProjectId={currentProjectId}
+                    onOpened={() => setIsWorkspaceModalOpen(false)}
+                  />
 
-                        <div className="flex items-center gap-2.5 shrink-0">
-                          {!isCurrent && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                void switchProject(p.id);
-                                setIsWorkspaceModalOpen(false);
-                              }}
-                              className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 text-white text-xs sm:text-sm font-semibold rounded-xl cursor-pointer shadow-md transition"
-                              data-testid={`switch-project-${p.id}`}
-                            >
-                              Switch
-                            </button>
-                          )}
-                          {availableProjects.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() => void deleteProject(p.id)}
-                              title="Delete Project"
-                              className="p-2 text-rose-400 hover:bg-rose-500/15 rounded-xl cursor-pointer transition"
-                              data-testid={`delete-project-${p.id}`}
-                            >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
+                  <RecentProjectsPanel
+                    isDark={isDark}
+                    currentProjectId={currentProjectId}
+                    onOpened={() => setIsWorkspaceModalOpen(false)}
+                  />
+
+                  <CloudProjectsPanel isDark={isDark} currentProjectId={currentProjectId} onOpen={openFromWorkspaceList} />
+
+                  <DraftsPanel isDark={isDark} currentProjectId={currentProjectId} onOpen={openFromWorkspaceList} />
                 </div>
-              </div>
-
-              <div className="flex justify-between items-center pt-3 border-t border-slate-800/60 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsWorkspaceModalOpen(false);
-                    handleOpenNewProject();
-                  }}
-                  className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-500 text-white rounded-xl text-xs sm:text-sm font-semibold flex items-center gap-2 shadow-lg shadow-indigo-500/20 transition cursor-pointer"
-                >
-                  <Plus className="w-4 h-4" />
-                  New Project
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setIsWorkspaceModalOpen(false)}
-                  className={`px-5 py-2.5 rounded-xl text-xs sm:text-sm font-medium cursor-pointer transition ${
-                    isDark
-                      ? 'bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white'
-                      : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                  }`}
-                >
-                  Close
-                </button>
-              </div>
+              </WorkspaceSelectionProvider>
             </div>
           </div>,
           document.body

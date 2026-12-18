@@ -26,3 +26,5 @@ tests/docs/report/
 
 
 
+# E2E 截圖（每次執行 E2E 都會重新產生）
+tests/e2e/screenshots/

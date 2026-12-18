@@ -34,6 +34,7 @@ import {
   exitDiagramFocusView,
   type DiagramFocusViewContext,
 } from './diagramFocusViewport.ts';
+import { messages, useMessages } from '../../i18n/index.ts';
 
 export interface DiagramDocumentFocusWorkspaceProps {
   /** Full Focus path: `[topLevelDiagramId, ...nestedDiagramIds]` (the last id is the one shown). */
@@ -43,11 +44,14 @@ export interface DiagramDocumentFocusWorkspaceProps {
   node: NeuroNode;
   /** Leaves Focus entirely (Back to Canvas / Done). `Esc` x2 climbs one level instead. */
   onClose: () => void;
+  /** Fills its parent instead of the whole screen and has no Back / Done (the editable conversion preview, #310). */
+  embedded?: boolean;
 }
 
 export const DiagramDocumentFocusWorkspace: React.FC<
   DiagramDocumentFocusWorkspaceProps
-> = ({ diagramPath: diagramPathProp, diagramId: diagramIdProp, node, onClose }) => {
+> = ({ diagramPath: diagramPathProp, diagramId: diagramIdProp, node, onClose, embedded = false }) => {
+  const m = useMessages();
   const diagramPath = diagramPathProp ?? [diagramIdProp ?? node.id];
   const diagramId = diagramPath[diagramPath.length - 1];
   const parentPath = diagramPath.length > 1 ? diagramPath.slice(0, -1) : null;
@@ -62,7 +66,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   const doc: DiagramDocument =
     node.data?.diagram || createDefaultDiagramDocument();
   const initialTitle =
-    node.data?.title || node.data?.label || 'Untitled Diagram';
+    node.data?.title || node.data?.label || messages().defaults.untitledDiagram;
   const [titleDraft, setTitleDraft] = useState(initialTitle);
   const [canvasSize, setCanvasSize] = useState<{ w: number; h: number }>({
     w: 1024,
@@ -74,7 +78,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   const focusViewRef = useRef<DiagramFocusViewContext | null>(null);
 
   useEffect(() => {
-    setTitleDraft(node.data?.title || node.data?.label || 'Untitled Diagram');
+    setTitleDraft(node.data?.title || node.data?.label || messages().defaults.untitledDiagram);
   }, [node.data?.title, node.data?.label]);
 
   useEffect(() => {
@@ -129,7 +133,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   }, []);
 
   const commitTitle = (nextTitle: string) => {
-    const trimmed = nextTitle.trim() || 'Untitled Diagram';
+    const trimmed = nextTitle.trim() || messages().defaults.untitledDiagram;
     setTitleDraft(trimmed);
     if (parentPath) {
       updateDiagramInnerNode(parentPath, diagramId, { data: { title: trimmed, label: trimmed } });
@@ -141,7 +145,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
   return (
     <div
       data-testid="focus-diagram-modal"
-      className={`fixed inset-0 z-[1000050] flex flex-col backdrop-blur-xl ${
+      className={`${embedded ? 'relative h-full w-full' : 'fixed inset-0 z-[1000050]'} flex flex-col backdrop-blur-xl ${
         isDark
           ? 'bg-slate-950/95 text-slate-100'
           : 'bg-slate-100/95 text-slate-900'
@@ -156,6 +160,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
         }`}
       >
         <div className="flex items-center gap-3 min-w-0">
+          {!embedded && (
           <button
             type="button"
             onClick={onClose}
@@ -166,8 +171,9 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             }`}
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Back to Canvas</span>
+            <span>{m.diagram.backToCanvas}</span>
           </button>
+          )}
 
           <div className="flex items-center gap-2 min-w-0" data-testid="focus-diagram-breadcrumb">
             {diagramPath.slice(0, -1).map((_, idx) => {
@@ -231,12 +237,12 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             {doc.mode === 'reading' ? (
               <>
                 <BookOpen className="w-3.5 h-3.5" />
-                <span>Reading</span>
+                <span>{m.diagram.reading}</span>
               </>
             ) : (
               <>
                 <Edit3 className="w-3.5 h-3.5" />
-                <span>Edit</span>
+                <span>{m.diagram.edit}</span>
               </>
             )}
           </button>
@@ -247,7 +253,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             onClick={() =>
               fitDiagramViewport(diagramPath, canvasSize.w, canvasSize.h)
             }
-            title="Fit Diagram Content"
+            title={m.diagram.fitContent}
             className={`flex items-center gap-1.5 px-2.5 py-1 text-xs font-medium rounded-lg border transition cursor-pointer ${
               isDark
                 ? 'bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700'
@@ -255,7 +261,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             }`}
           >
             <Scan className="w-3.5 h-3.5" />
-            <span>Fit</span>
+            <span>{m.diagram.fit}</span>
           </button>
 
           <DiagramAutoLayoutControls
@@ -272,6 +278,7 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             variant="focus"
           />
 
+          {!embedded && (
           <button
             type="button"
             data-testid="focus-diagram-done"
@@ -279,8 +286,9 @@ export const DiagramDocumentFocusWorkspace: React.FC<
             className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>Done (Esc)</span>
+            <span>{m.diagram.done}</span>
           </button>
+          )}
         </div>
       </header>
 

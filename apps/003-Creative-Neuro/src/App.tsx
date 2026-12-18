@@ -10,13 +10,38 @@
 
 import React, { useEffect, useState } from 'react';
 import type { ShapeType } from './types/index.ts';
-import { initializeDatabase } from './db/index.ts';
+import { db, ensureSeeded, getCloudAssets, getCloudRepository, hasPendingAutoSave } from './db/index.ts';
+import { purgeExpiredDrafts, trackOpenProject } from './workspace/drafts.ts';
+import { sweepUnreferencedAssets, sweepUnreferencedCloudFiles } from './workspace/assetCleanup.ts';
+import { trackRecentProjects } from './workspace/recentProjects.ts';
+import { collectAssetIdsFromNode } from './utils/pageClipboard.ts';
+import { getProjectTabs, useProjectTabStatus } from './workspace/projectTabs.ts';
+import { getProjectFiles } from './workspace/projectFiles.ts';
+import { getCloudSync } from './cloud/cloudSync.ts';
+import { warnBeforeClosingEditedDraft } from './workspace/leaveDraft.ts';
+import { AiChatPanel } from './components/aiChat/AiChatPanel.tsx';
+import { AiChatShortcut } from './components/aiChat/AiChatShortcut.tsx';
+import { LinkNotices } from './components/workspace/LinkNotices.tsx';
+import { UploadNotices } from './components/workspace/UploadNotices.tsx';
+import { ConflictNotices } from './components/workspace/ConflictNotices.tsx';
+import { LeaveDraftDialog } from './components/workspace/LeaveDraftDialog.tsx';
+import { GenerateImageDialog } from './components/aiImage/GenerateImageDialog.tsx';
+import { EditImageDialog } from './components/aiImage/EditImageDialog.tsx';
+import { CompareImagesDialog } from './components/aiImage/CompareImagesDialog.tsx';
+import { watchConversionImages } from './imageToGraphic/index.ts'; // #308
+import { ConvertPreviewDialog } from './components/imageToGraphic/ConvertPreviewDialog.tsx'; // #305
+import { ReplacePendingImageDialog } from './components/aiImage/ReplacePendingImageDialog.tsx';
+import {
+  ProjectFileShortcuts,
+  SaveNotices,
+} from './components/workspace/ProjectFileControls.tsx';
 import { useProjectStore } from './store/projectStore.ts';
 import { Canvas } from './components/canvas/Canvas.tsx';
 import { Header } from './components/workspace/Header.tsx';
 import { Toolbar } from './components/workspace/Toolbar.tsx';
 import { ShortcutsHandler } from './components/workspace/ShortcutsHandler.tsx';
 import { ExportModal } from './components/workspace/ExportModal.tsx';
+import { messages, useMessages } from './i18n/index.ts';
 
 interface ErrorBoundaryProps {
   children: React.ReactNode;
@@ -76,10 +101,10 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
         <div className="w-full h-full p-8 bg-slate-900 text-rose-400 font-mono text-sm overflow-auto z-50 flex flex-col items-center justify-center text-center">
           <div className="max-w-2xl bg-slate-950 p-6 rounded-2xl border border-rose-500/30 shadow-2xl">
             <h2 className="text-xl font-bold text-rose-500 mb-2">
-              ⚠️ Canvas Error Intercepted (Black Screen Prevented)
+              {messages().app.errorTitle}
             </h2>
             <div className="text-slate-300 text-xs mb-4">
-              <strong>Error Message:</strong> {this.state.error?.message}
+              <strong>{messages().app.errorMessage}</strong> {this.state.error?.message}
             </div>
             <pre className="text-[11px] text-slate-400 bg-slate-900 p-3 rounded-lg overflow-x-auto text-left max-h-60 whitespace-pre-wrap mb-4">
               {this.state.error?.stack}
@@ -89,7 +114,7 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
               onClick={this.handleRecover}
               className="px-4 py-2 bg-rose-600 hover:bg-rose-500 text-white rounded-lg font-medium cursor-pointer transition focus:ring-2 focus:ring-rose-400 focus:outline-none"
             >
-              Click to Recover Canvas (or press Enter)
+              {messages().app.recover}
             </button>
           </div>
         </div>
@@ -100,8 +125,11 @@ class CanvasErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBound
 }
 
 export default function App() {
+  const m = useMessages();
   const [isExportOpen, setIsExportOpen] = useState(false);
-  const [dbInitialized, setDbInitialized] = useState(false);
+  const tabStatus = useProjectTabStatus();
+  /** This tab has opened its project. */
+  const projectReady = tabStatus.kind === 'editing';
 
   const selectedNodeIds = useProjectStore((s) => s.selectedNodeIds);
   const toolMode = useProjectStore((s) => s.toolMode);
@@ -113,16 +141,57 @@ export default function App() {
   const isDark = themeMode === 'dark';
   const activePage = pages[activePageId];
 
+  // #308: deleting an Image ends its conversion job.
+  useEffect(() => watchConversionImages(useProjectStore), []);
+
   useEffect(() => {
-    let mounted = true;
-    void initializeDatabase(useProjectStore).finally(() => {
-      if (mounted) {
-        setDbInitialized(true);
+    void (async () => {
+      try {
+        await ensureSeeded();
+        void getCloudSync()?.resume(); // upload what an earlier visit left unsynced (#323)
+        const tabs = await getProjectTabs();
+        trackRecentProjects(tabs, db); // #138
+        // Start writing file projects back before the first edit can happen (#136).
+        await getProjectFiles();
+        await tabs.openInitialProject();
+        // Closing the tab with an edited draft gets the browser's "leave site?" warning (#137).
+        await warnBeforeClosingEditedDraft();
+        // A closed draft counts down from when it was last open here (#139).
+        const tracker = trackOpenProject(useProjectStore, db);
+        window.addEventListener('pagehide', () => void tracker.recordNow());
+        // Expired drafts go at start-up, except any draft some tab has open (#139).
+        await purgeExpiredDrafts(db, {
+          isOpen: async (projectId) =>
+            projectId === useProjectStore.getState().project.id || (await tabs.isOpenElsewhere(projectId)),
+        });
+        // Images no project uses any more (#128); skipped while other tabs are open.
+        const referencedInMemory = () => {
+          const inThisTab = new Set<string>();
+          Object.values(useProjectStore.getState().nodes).forEach((node) => collectAssetIdsFromNode(node, inThisTab));
+          return inThisTab;
+        };
+        await sweepUnreferencedAssets(db, { referencedInMemory, otherTabsOpen: () => tabs.otherTabsOpen() });
+        // The same for cloud images, only when nothing is waiting to be saved or uploaded.
+        const cloud = getCloudRepository();
+        const cloudStore = getCloudAssets();
+        if (cloud && cloudStore) {
+          try {
+            await sweepUnreferencedCloudFiles(db, {
+              store: cloudStore,
+              cloud,
+              referencedInMemory,
+              otherTabsOpen: () => tabs.otherTabsOpen(),
+              isIdle: () => !hasPendingAutoSave() && !getCloudSync()?.hasUnsynced(),
+            });
+          } catch (error) {
+            console.warn('[Workspace] Cloud image cleanup skipped:', error); // never costs the user their project
+          }
+        }
+      } catch (error) {
+        console.warn('[Workspace] Could not open a project from IndexedDB; showing the demo.', error);
+        useProjectStore.getState().resetToSeed();
       }
-    });
-    return () => {
-      mounted = false;
-    };
+    })();
   }, []);
 
   useEffect(() => {
@@ -139,8 +208,23 @@ export default function App() {
         isDark ? 'bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
       }`}
       data-testid="creative-neuro-app"
-      data-db-ready={dbInitialized ? 'true' : 'false'}
+      data-db-ready={projectReady ? 'true' : 'false'}
     >
+      <ProjectFileShortcuts />
+      <AiChatShortcut />
+      <SaveNotices />
+      <LinkNotices />
+      <UploadNotices />
+      <ConflictNotices />
+      <LeaveDraftDialog />
+      <GenerateImageDialog />
+      {/* #288 pending new image */}
+      <CompareImagesDialog />
+      <ConvertPreviewDialog />
+      <ReplacePendingImageDialog />
+      {/* #289 edit with AI */}
+      <EditImageDialog />
+
       {/* Global Keyboard Shortcuts Controller */}
       <ShortcutsHandler />
 
@@ -205,7 +289,7 @@ export default function App() {
             }`}
           >
             <span>
-              Mode: <strong className="text-indigo-500 uppercase">{toolMode}</strong>
+              {m.hud.mode} <strong className="text-indigo-500 uppercase">{toolMode}</strong>
             </span>
             <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
             <span>
@@ -216,7 +300,7 @@ export default function App() {
               >
                 Tab
               </kbd>{' '}
-              Child
+              {m.hud.child}
             </span>
             <span>
               <kbd
@@ -226,7 +310,7 @@ export default function App() {
               >
                 Enter
               </kbd>{' '}
-              Sibling
+              {m.hud.sibling}
             </span>
             <span>
               <kbd
@@ -236,7 +320,7 @@ export default function App() {
               >
                 ⌥+↑↓←→
               </kbd>{' '}
-              4-Way
+              {m.hud.fourWay}
             </span>
             <span>
               <kbd
@@ -246,13 +330,13 @@ export default function App() {
               >
                 ⌘Z
               </kbd>{' '}
-              Undo
+              {m.hud.undo}
             </span>
             {selectedNodeIds.length > 0 && (
               <>
                 <span className={isDark ? 'text-slate-700' : 'text-slate-300'}>|</span>
                 <span className="text-emerald-500 font-medium">
-                  {selectedNodeIds.length} selected
+                  {m.hud.selected(selectedNodeIds.length)}
                 </span>
               </>
             )}
@@ -266,6 +350,9 @@ export default function App() {
             )}
           </div>
         </main>
+
+        {/* AI chat panel (spec #249): beside the canvas, which stays usable */}
+        <AiChatPanel />
       </div>
 
       {/* Multi-Format Export & Drag-and-Drop Lossless Import Modal */}

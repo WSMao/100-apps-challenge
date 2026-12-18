@@ -8,6 +8,7 @@
  * same object created on the Page.
  */
 
+import { defaultLabels } from '../defaultLabels.ts';
 import type {
   NeuroNode,
   NeuroNodeData,
@@ -81,7 +82,7 @@ export function buildToolCreationPayload(
         height: shapeType === 'diamond' ? 90 : 60,
         locked: false,
         data: {
-          label: 'New Node',
+          label: defaultLabels().newNode,
           locked: false,
           shapeType,
           backgroundColor: isDark ? '#1e293b' : '#ffffff',
@@ -99,7 +100,7 @@ export function buildToolCreationPayload(
         height: 40,
         locked: false,
         data: {
-          label: 'Text Note',
+          label: defaultLabels().textNote,
           locked: false,
           backgroundColor: 'transparent',
           borderColor: 'transparent',
@@ -114,7 +115,7 @@ export function buildToolCreationPayload(
         height: 300,
         locked: false,
         data: {
-          label: 'New Frame',
+          label: defaultLabels().newFrame,
           locked: false,
           backgroundColor: isDark ? 'rgba(15, 23, 42, 0.55)' : '#ffffff',
           borderColor: isDark ? '#475569' : '#cbd5e1',
@@ -129,7 +130,7 @@ export function buildToolCreationPayload(
         width: 240,
         height: 180,
         locked: false,
-        data: { label: 'Image', locked: false },
+        data: { label: defaultLabels().image, locked: false },
       };
     default:
       return null;
@@ -170,7 +171,7 @@ export function buildLastCreatedTypePayload(
       height: 60,
       locked: false,
       data: {
-        label: 'Text Note',
+        label: defaultLabels().textNote,
         locked: false,
         backgroundColor: 'transparent',
         borderColor: 'transparent',
@@ -187,8 +188,8 @@ export function buildLastCreatedTypePayload(
       height: 260,
       locked: false,
       data: {
-        label: 'Container Group',
-        title: 'Container Group',
+        label: defaultLabels().containerGroup,
+        title: defaultLabels().containerGroup,
         collapsed: false,
         direction: 'TB',
         locked: false,
@@ -231,7 +232,7 @@ export function buildLastCreatedTypePayload(
       width: 240,
       height: 180,
       locked: false,
-      data: { label: 'Image', locked: false },
+      data: { label: defaultLabels().image, locked: false },
     };
   }
   const shapeType = ctx.shapeType || 'rounded';
@@ -244,7 +245,7 @@ export function buildLastCreatedTypePayload(
     height: h,
     locked: false,
     data: {
-      label: 'New Idea',
+      label: defaultLabels().newIdea,
       locked: false,
       shapeType,
       backgroundColor: isDark ? '#1e293b' : '#ffffff',

@@ -185,6 +185,8 @@ export async function runStep55ExternalPaste(pageSend, screenshotsDir) {
   const child = md.nodes.find((n) => n.label === 'child from outside');
   assert(child && md.edges.some((e) => e.source === mm.rootId && e.target === child.id), 'MindMap: external text becomes a child of the selected node', md.edges);
   await shot(pageSend, screenshotsDir, '55_external_paste_mindmap.png');
+  // Don't leak emulated focus into later steps: with it, this tab would always look focused (#157).
+  await pageSend('Emulation.setFocusEmulationEnabled', { enabled: false });
   console.log('  Step 55 passed.');
 }
 
@@ -265,5 +267,6 @@ export async function runStep57ExternalPasteReplace(pageSend, screenshotsDir) {
   await press(pageSend, 'z');
   d = await readDiagram(pageSend, diagId);
   assert(d.nodes.find((n) => n.id === 'fa')?.data.label === 'A' && d.nodes.length === dBefore.nodes.length, 'Diagram: ONE Cmd+Z restores the old text', d.nodes.find((n) => n.id === 'fa')?.data.label);
+  await pageSend('Emulation.setFocusEmulationEnabled', { enabled: false });
   console.log('  Step 57 passed.');
 }

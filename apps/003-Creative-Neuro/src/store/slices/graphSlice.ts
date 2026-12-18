@@ -16,7 +16,14 @@ import type {
   NodeStyle,
 } from '../../types/index.ts';
 import { normalizeDirection } from '../../engine/layout/elkEngine.ts';
-import { pageDefaultRouting, relayoutActivePageIfContinuous, relayoutPageInDraft } from './pageLayout.ts';
+import {
+  pageDefaultRouting,
+  pageObjectsLayout,
+  relayoutActivePageIfContinuous,
+  relayoutPageInDraft,
+  writePageObjectsLayoutInDraft,
+  type PageObjectsLayout,
+} from './pageLayout.ts';
 import {
   resolveLastUsedToolPatch,
   resolveNewNodeDefaults,
@@ -41,9 +48,25 @@ import {
   propagateDescendantZOrder,
   captureNodesInFrameBounds,
   applyFrameDropContainment,
+  moveNodesIntoFrame,
+  moveNodesOutOfFrames,
   toggleFrameFold,
 } from '../../utils/frameContainment.ts';
 import type { StoreSet, StoreGet } from './types.ts';
+import { messages } from '../../i18n/index.ts';
+
+/**
+ * As at the end of a manual drag: Connectors attached to a moved / resized object drop their
+ * hand-placed step route (stepPoints / stepOffset). Mutates the draft `edges`.
+ */
+function resetStepRoutesOf(edges: Record<string, NeuroEdge>, nodeIds: ReadonlySet<string>): void {
+  for (const edge of Object.values(edges)) {
+    const geometry = edge.data?.geometry;
+    if ((nodeIds.has(edge.source) || nodeIds.has(edge.target)) && geometry && (geometry.stepPoints || geometry.stepOffset)) {
+      edge.data!.geometry = { ...geometry, stepPoints: undefined, stepOffset: undefined };
+    }
+  }
+}
 
 /**
  * Calculates the pair of connection handles (top, right, bottom, left)
@@ -265,7 +288,7 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
       const isLocked = Boolean(nodeData.locked ?? nodeData.data?.locked ?? false);
       const defaultData: NeuroNodeData = {
         ...nodeData.data,
-        label: nodeData.data?.label || (isTextType ? 'Type text here...' : 'New Node'),
+        label: nodeData.data?.label || (isTextType ? messages().defaults.typeText : messages().defaults.newNode),
         locked: isLocked,
         shapeType: nodeData.data?.shapeType || (isTextType ? undefined : 'rounded'),
         backgroundColor: isTextType
@@ -355,6 +378,54 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
         }
         state.project.updatedAt = Date.now();
       }
+    });
+  },
+
+  setNodeBounds: (id: string, bounds: { position?: Point; width?: number; height?: number }) => {
+    const current = get().nodes[id];
+    if (!current) return;
+    const moves =
+      bounds.position !== undefined &&
+      (bounds.position.x !== current.position.x || bounds.position.y !== current.position.y);
+    const resizes =
+      (bounds.width !== undefined && bounds.width !== current.width) ||
+      (bounds.height !== undefined && bounds.height !== current.height);
+    if (!moves && !resizes) return;
+    set((state) => {
+      const node = state.nodes[id];
+      if (!node) return;
+      if (moves) node.position = { ...bounds.position! };
+      if (bounds.width !== undefined) node.width = bounds.width;
+      if (bounds.height !== undefined) node.height = bounds.height;
+      resetStepRoutesOf(state.edges, new Set([id]));
+      const page = state.pages[state.activePageId];
+      if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  dropNodesIntoFrames: (ids: string[]) => {
+    set((state) => {
+      const page = state.pages[state.activePageId];
+      const dropped = ids.filter((id) => state.nodes[id]).map((id) => ({ id }));
+      if (dropped.length === 0) return;
+      applyFrameDropContainment(state.nodes, dropped, page?.nodeIds);
+      if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
+    });
+  },
+
+  moveNodesToFrame: (ids: string[], frameId: string | null) => {
+    set((state) => {
+      const moved = ids.filter((id) => state.nodes[id]);
+      if (moved.length === 0) return;
+      if (frameId) moveNodesIntoFrame(state.nodes, moved, frameId);
+      else moveNodesOutOfFrames(state.nodes, moved);
+      // As at the end of a manual drag, Connectors of moved objects drop their hand-placed step route.
+      resetStepRoutesOf(state.edges, new Set(moved));
+      const page = state.pages[state.activePageId];
+      if (page) page.updatedAt = Date.now();
+      state.project.updatedAt = Date.now();
     });
   },
 
@@ -901,6 +972,17 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     });
   },
 
+  previewPageObjectsLayout: (ids: readonly string[]): PageObjectsLayout | null =>
+    ids.length === 0 ? null : pageObjectsLayout(get(), get().activePageId, ids),
+
+  applyPageObjectsLayout: (layout: PageObjectsLayout) => {
+    if (!get().pages[get().activePageId]) return;
+    set((state) => {
+      writePageObjectsLayoutInDraft(state, state.activePageId, layout);
+      state.project.updatedAt = Date.now();
+    });
+  },
+
   setDefaultEdgeRoutingType: (defaultEdgeRoutingType: EdgeRoutingType) =>
     set({ defaultEdgeRoutingType }),
 
@@ -1009,15 +1091,15 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
     stepZOrder(set, nodeIdOrIds, -1);
   },
 
-  groupSelectedNodes: (_title?: string): string | null => {
-    const state = get();
-    const selectedIds = state.selectedNodeIds;
-    if (selectedIds.length < 2) return null;
+  groupSelectedNodes: (_title?: string): string | null => get().groupNodes(get().selectedNodeIds),
+
+  groupNodes: (ids: string[]): string | null => {
+    if (ids.length < 2) return null;
 
     const groupId = `group-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
     set((s) => {
-      for (const nid of selectedIds) {
+      for (const nid of ids) {
         const node = s.nodes[nid];
         if (node) {
           node.groupId = groupId;
@@ -1137,8 +1219,12 @@ export const createGraphSlice = (set: StoreSet, get: StoreGet) => ({
   },
 
   alignSelectedNodes: (action: AlignmentActionType) => {
+    get().alignNodes(get().selectedNodeIds, action);
+  },
+
+  alignNodes: (nodeIds: string[], action: AlignmentActionType) => {
     const stateSnapshot = get();
-    const selectedNodes = stateSnapshot.selectedNodeIds
+    const selectedNodes = nodeIds
       .map((id) => stateSnapshot.nodes[id])
       .filter((n): n is NeuroNode => Boolean(n));
     if (selectedNodes.length < 2) return;
