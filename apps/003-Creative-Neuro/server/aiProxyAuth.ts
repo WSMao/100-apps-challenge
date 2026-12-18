@@ -15,6 +15,8 @@ export type AccessTokenVerifier = (token: string) => Promise<boolean>;
 /** The token of the front end's fake sign-in (`src/auth/fakeAuthService.ts`). */
 export const FAKE_ACCESS_TOKEN = 'fake-access-token';
 
+import { isMcpClientToken } from './tokenClaims';
+
 export interface SupabaseVerifierConfig {
   url: string;
   publishableKey: string;
@@ -40,7 +42,8 @@ export function createSupabaseUserResolver(config: SupabaseVerifierConfig): User
 
 export function createSupabaseTokenVerifier(config: SupabaseVerifierConfig): AccessTokenVerifier {
   const resolve = createSupabaseUserResolver(config);
-  return async (token) => (await resolve(token)) !== null;
+  // An MCP client's token (client_id claim) must not spend the user's AI quota: the AI proxy is for the web app itself.
+  return async (token) => !isMcpClientToken(token) && (await resolve(token)) !== null;
 }
 
 export interface DevVerifierEnv {

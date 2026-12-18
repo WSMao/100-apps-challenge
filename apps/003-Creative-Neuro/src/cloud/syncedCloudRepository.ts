@@ -376,6 +376,21 @@ export function createSyncedCloudRepository(deps: SyncedCloudDeps): ProjectRepos
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    async hasCloudChange(projectId) {
+      const me = currentUserId();
+      if (!me || !network.isOnline()) return false;
+      await hydrate(me);
+      const entry = await cache.get(projectId);
+      if (!entry || entry.ownerId !== me) return false;
+      if (entry.gone) return true;
+      if (entry.baseVersion === null) return false; // created here, not uploaded yet: nothing to compare
+      try {
+        const version = await rows.getVersion(projectId);
+        return version === null || version !== entry.baseVersion;
+      } catch {
+        return false;
+      }
+    },
     async refreshFromCloud(projectId) {
       const me = currentUserId();
       if (!me || !network.isOnline()) return null;

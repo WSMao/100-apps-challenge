@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { mcpToken, webSessionToken } from './helpers/mcpFakes';
 import { handleDeleteAccount, type AccountBackend } from '../server/deleteAccount';
 
 function fakeBackend() {
@@ -68,5 +69,14 @@ describe('delete account server function', () => {
     const res = await handleDeleteAccount(post('token-a'), { resolveUser: async () => Promise.reject(new Error('down')), backend });
     expect(res.status).toBe(502);
     expect(calls).toEqual([]);
+  });
+
+  it('refuses a token issued to an MCP client (it carries client_id): an outside AI can never delete the account', async () => {
+    const { backend, calls } = fakeBackend();
+    const resolveAny = async () => 'user-a';
+    const refused = await handleDeleteAccount(post(mcpToken('user-a')), { resolveUser: resolveAny, backend });
+    expect(refused.status).toBe(403);
+    expect(calls).toEqual([]);
+    expect((await handleDeleteAccount(post(webSessionToken('user-a')), { resolveUser: resolveAny, backend })).status).toBe(200);
   });
 });

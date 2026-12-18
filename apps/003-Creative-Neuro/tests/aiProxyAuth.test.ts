@@ -5,6 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { handleAiRequest, proxyAiRequest } from '../server/aiProxy';
+import { mcpToken, webSessionToken } from './helpers/mcpFakes';
 import { createSupabaseTokenVerifier } from '../server/aiProxyAuth';
 
 const KEY = 'dummy-key-for-tests-0000';
@@ -126,5 +127,13 @@ describe('Supabase token verifier: asks Supabase who the user is', () => {
     await expect(createSupabaseTokenVerifier({ ...config, fetch: outage })('t')).rejects.toThrow();
     const unreachable = vi.fn(async () => Promise.reject(new TypeError('fetch failed')));
     await expect(createSupabaseTokenVerifier({ ...config, fetch: unreachable })('t')).rejects.toThrow();
+  });
+
+  it('rejects a token issued to an MCP client (client_id claim) without asking Supabase: an outside AI must not spend the user\'s AI quota', async () => {
+    const fetchFake = vi.fn(async () => Response.json({ id: 'user-1' }));
+    const verify = createSupabaseTokenVerifier({ ...config, fetch: fetchFake });
+    expect(await verify(mcpToken('user-1'))).toBe(false);
+    expect(fetchFake).not.toHaveBeenCalled();
+    expect(await verify(webSessionToken('user-1'))).toBe(true);
   });
 });

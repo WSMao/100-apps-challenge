@@ -6,6 +6,7 @@ import { aiProxyPlugin } from './server/viteAiProxyPlugin';
 import { securityHeadersPlugin } from './server/viteSecurityHeadersPlugin';
 import { deleteAccountPlugin } from './server/viteDeleteAccountPlugin';
 import { cspMetaPlugin } from './server/viteCspMetaPlugin';
+import { mcpPlugin } from './server/viteMcpPlugin';
 
 export default defineConfig({
   base: './',
@@ -16,6 +17,8 @@ export default defineConfig({
     aiProxyPlugin(),
     // `/api/account/delete`: deletes the signed-in user's account (secret key from .env.local, server-side only).
     deleteAccountPlugin(),
+    // `/mcp` and its OAuth metadata: lets an external AI app work on the signed-in user's cloud projects (#330).
+    mcpPlugin(),
     // `vite preview` sends the same security headers as production (see server/securityHeaders.ts).
     securityHeadersPlugin(),
     // Build only: a CSP <meta> narrowing connect-src to the exact VITE_SUPABASE_URL origin (the header must say *.supabase.co).
@@ -53,6 +56,7 @@ export default defineConfig({
       'tests/cloudConflictRows.test.ts',
       'tests/cloudConflict.test.ts',
       'tests/cloudConflictTabs.test.ts',
+      'tests/cloudLiveUpdates.test.ts',
       'tests/duplicateTransaction.test.ts',
       'tests/cloudBuildSafety.test.ts',
       'tests/cspMeta.test.ts',
@@ -159,6 +163,7 @@ export default defineConfig({
       'tests/canvasToolsMindMap.test.ts',
       'tests/canvasToolsLayout.test.ts',
       'tests/canvasToolsOrganize.test.ts',
+      'tests/projectStoreFactory.test.ts',
       'tests/canvasToolsMindMapExtras.test.ts',
       'tests/canvasToolsDiagramFrame.test.ts',
       'tests/aiProxy.test.ts',
@@ -221,6 +226,20 @@ export default defineConfig({
       'tests/auth.test.ts',
       'tests/authSupabase.test.ts',
       'tests/devServerPort.test.ts',
+      // #330 MCP connection, authorization and listing cloud projects
+      'tests/mcpAuth.test.ts',
+      'tests/mcpProjects.test.ts',
+      'tests/mcpCanvasTools.test.ts',
+      'tests/exportExplicitState.test.ts',
+      'tests/mcpPreview.test.ts',
+      'tests/svgToPng.test.ts',
+      'tests/mcpRequestLimit.test.ts',
+      'tests/mcpMermaidTool.test.ts',
+      'tests/mcpUndo.test.ts',
+      'tests/mcpUndoSupabase.test.ts',
+      'tests/mcpDevServer.test.ts',
+      'tests/oauthConsent.test.ts',
+      'tests/authorizedApps.test.ts',
     ],
   },
 });

@@ -131,6 +131,31 @@ pnpm -C apps/003-Creative-Neuro build
 
 **匯出與刪除帳號（#326）**：雲端專案列的選單有「下載」（含圖片的 `.neuro.json`，可直接匯入成本機專案）；工作區「雲端」區的「匯出全部資料」會為每個雲端專案各下載一個 `.neuro.json`（不需要壓縮套件、每個檔案本身就能匯入；瀏覽器可能詢問是否允許多個下載）。刪除帳號在「設定」視窗：要輸入確認文字，會刪除雲端專案、雲端圖片與登入帳號，無法復原；這台裝置上的本機資料不受影響。沒設定 Supabase 時（`pnpm dev`、E2E）用假帳號：由瀏覽器清掉假雲端的列、檔案與該帳號的雲端快取後登出。
 
+### MCP 伺服器（外部 AI 連接 Neuro，#330）
+
+外部 AI（例如 Claude Desktop、Claude Code）加入 Neuro 的 MCP 網址後，使用者用自己的 Neuro 帳號授權一次，AI 就能看到工具清單並列出該使用者的**雲端專案**與其中的 `Page`（最近更新的在前；只存在裝置上的本機專案與別人的專案永遠不會出現）。目前的工具：`list_projects`、`get_project`（畫布工具由後續票加入）。
+
+- **網址**：線上是 `https://<網域>/mcp`，本機是 `http://localhost:5173/mcp`（Vite 外掛 `server/viteMcpPlugin.ts`；線上是 `api/mcp.ts`，同一份核心 `server/mcpFunction.ts`，只是一般的 `Request` → `Response` 函式）。`/.well-known/oauth-protected-resource`（與 `/.well-known/oauth-protected-resource/mcp`）告訴 AI 去哪裡授權；`vercel.json` 的 `rewrites` 負責把這些路徑導到 `api/`，並把 `/consent` 導到 `index.html`。
+- **授權**：用 Supabase Auth 內建的 OAuth 2.1 伺服器（動態用戶端註冊、PKCE）。Neuro 這端是「資源伺服器」＋「授權同意頁」：未授權呼叫 `/mcp` 回 401 與 `WWW-Authenticate`（訊息要使用者先授權）；同意頁是 App 本身，網址帶 `?authorization_id=<id>` 時顯示（不論路徑；`src/auth/oauthConsent.ts`、`src/components/workspace/OAuthConsentPage.tsx`）。未登入會先要求登入，登入後回到同一個授權要求。
+- **資料存取**：伺服器用該使用者自己的存取憑證（publishable 金鑰加 Bearer）連 Supabase，只經 `Project Repository`（`server/rowsProjectRepository.ts`），RLS 限制；沒有使用 secret 金鑰。
+- **權杖檢查**（`server/mcpAuth.ts`）：Supabase 的 OAuth 憑證是一般 Supabase JWT，**不支援 RFC 8707 resource indicators**，`aud` 只會是 `authenticated`，無法證明「發給這個 MCP 伺服器」。補強做法：(1) 每個請求都向 Supabase `GET /auth/v1/user` 解析使用者（驗簽章、到期、session 是否還在，撤銷授權後立刻失效）；(2) 憑證必須帶 `client_id` 宣告，網頁登入的憑證（沒有 `client_id`）一律拒絕。
+- **本機開發需要 Supabase**：假雲端資料庫存在瀏覽器 `localStorage`，Node 端的 `/mcp` 讀不到，所以 `pnpm dev` 的 `/mcp` 要在 `.env.local` 設測試用 Supabase 專案（`VITE_SUPABASE_URL`、`VITE_SUPABASE_PUBLISHABLE_KEY`）；沒設時回 503。可選的 `MCP_PUBLIC_URL`：公開網址與函式看到的不同時使用（例如反向代理）。
+- **給後續票的接縫**：新工具組寫成 `McpToolModule`（`server/mcpServer.ts`：`(server, scope) => void`，`scope` 有已驗證的 `userId`、`clientId` 與該使用者的雲端 `Project Repository`），加進 `DEFAULT_TOOL_MODULES` 即可。
+
+**Supabase 設定（#316 完成後在測試專案做）**：Authentication → OAuth Server 啟用、開動態用戶端註冊；`authorization_url_path` 設為 `/consent`（單一路徑段，`./assets/` 相對路徑才解得到；Supabase 會在後面加 `?authorization_id=`）；Site URL 與 Redirect URLs 要包含預覽、正式與 `http://localhost:5173`（登入後要能回到帶 `?authorization_id=` 的同意頁網址，Redirect URL 的比對要允許後面的查詢字串，例如 `https://<網域>/consent**`）。
+
+**需要真實 Supabase 才能確認的檢查清單**（2026-12-18 已在測試專案用 Claude Code 跑過：第 1、3、4、5、6、9 項通過，`PUT /auth/v1/user` 與 `/logout` 被 Supabase 以 403 拒絕；結果見 ADR-0013。第 2 項只試了 Claude Code，第 7、8 項與 `/api/account/delete`、別人專案的 `mcp_snapshot_add` 尚未在真實環境試）
+
+1. 探索：`curl https://<網域或localhost:5173>/.well-known/oauth-protected-resource/mcp` 的 `authorization_servers` 指向 `https://<ref>.supabase.co/auth/v1`；該位址的 `/.well-known/oauth-authorization-server`（或 `openid-configuration`）有 `registration_endpoint`、`code_challenge_methods_supported` 含 `S256`。
+2. 動態用戶端註冊：Claude Desktop／Claude Code 實際註冊得過（Supabase 曾有 `cursor://` 這類自訂 scheme 被拒的回報；https 與 `http://localhost` 應可）。
+3. 完整流程：AI 加入 `/mcp` → 瀏覽器開同意頁 → 登入 → 允許 → 回到 AI → `tools/list` 與 `list_projects` 看到自己的雲端專案；用另一個帳號確認看不到別人的。
+4. Supabase 是否忽略 `resource` 參數（我們依賴「一律帶 `client_id`」而不是 `aud`）；憑證裡是否真的有 `client_id` 宣告。
+5. `/auth/v1/user` 是否接受 OAuth 發的憑證；若不接受，要改驗證方式（`server/mcpAuth.ts` 的 `UserResolver`）。
+6. **撤銷授權後既有的存取憑證是否立刻失效**：`revokeGrant` 會刪該用戶端的 session；確認撤銷後用舊憑證打 `/mcp` 立刻得到 401。若 `/auth/v1/user` 仍接受，憑證會一直有效到過期（預設 1 小時），要改成另外檢查 session 或授權紀錄。
+7. 刷新權杖與憑證到期：到期後 AI 應收到 401 並自行重新授權或刷新。
+8. 預覽網址與正式網址的 `/mcp`、`/consent` 都有被 `vercel.json` 的 `rewrites` 導到正確的地方（Vercel 部署後才能確認；包含 `.well-known` 路徑）。
+9. **資料庫安全（`supabase/migrations/20261218020000_mcp_security.sql`，ADR-0013）**：套用所有 migration 後，用 MCP 憑證（帶 `client_id`）直接對 PostgREST／Storage 試：`DELETE` 雲端專案列與 `project-assets` 物件必須被拒（網頁登入憑證則可以）；直接讀寫 `mcp_requests`、`mcp_undo_snapshots` 必須被拒；`rpc('mcp_take_request', {p_limit, p_window_seconds})` 與 `mcp_snapshot_*` 可用；對別人的專案 `mcp_snapshot_add` 失敗；`/api/account/delete`、`/api/ai` 用 MCP 憑證得到 403／401；`UPDATE` 仍可（MCP 工具需要）。單元測試只能驗證伺服器端的檢查與函式呼叫方式，SQL 與 RLS 本身只有真實 Supabase 能驗證。
+
 ### AI 設定 (Gemini API Key)
 
 瀏覽器不直接連 Gemini，而是呼叫 App 自己的 AI 代理 `/api/ai`，由代理在伺服器端加上 Key 後轉送。

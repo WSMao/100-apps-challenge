@@ -382,3 +382,71 @@ AI 功能的手動測試範本，依 Issue 編號排列。
 - 新節點應該**一次全部出現**，不是一個一個慢慢長出來；如果看到一個一個出現、或要按好幾次 Undo 才能還原，請記為 ❌。
 - 數量是否剛好、想法有沒有重複，是看 Gemini 的表現。數量不對時，請在備註寫下實際數量。
 - 從 MindMap 節點右鍵「AI 延伸」是 #280 的範圍，這裡只測在對話中直接要求。
+
+---
+
+## #250 外部 AI 透過 MCP 操作 Neuro（Epic 05，#329–#336）
+
+**測試環境**
+- 分支：`feat/003-Creative-Neuro/#250-mcp-server`
+- 測試用 Supabase 已套用三個 MCP migration，Authentication → OAuth Server 已啟用（Authorization path `/consent`、允許動態註冊）
+- `pnpm dev` 讀 `.env.development.local` 的測試用 Supabase
+- 外部 AI：Claude Code，`claude mcp add --transport http neuro-local http://localhost:5173/mcp`，在 `claude` 裡 `/mcp` → neuro-local → Authenticate
+- 瀏覽器開著 http://localhost:5173 並登入同一個 Google 帳號，至少有一個雲端專案與一個只在裝置上的本機專案
+
+### A. 連線與授權
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| A1 | `/mcp` → neuro-local → Authenticate | 瀏覽器開 `localhost:5173/consent?authorization_id=…`，顯示外部 AI 名稱與「允許／拒絕」 | ✅ | |
+| A2 | 按「允許」 | 回到 Claude Code，顯示已連線 | ✅ | |
+| A3 | 在 `/mcp` 看 neuro-local 的工具 | 有 `list_projects`、`get_project`、`create_project`、`create_page`、`choose_target`、`run_canvas_batch`、`create_diagram_from_mermaid`、`undo_last_change`、`get_preview`、`get_link` | ✅ | |
+
+### B. 讀取專案
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| B1 | 說「列出我在 Neuro 的專案」 | 只出現自己的**雲端專案**（最近更新的在前），本機專案不出現 | ✅ | |
+| B2 | 說「打開 <某個專案> 看看裡面有什麼」 | 列出該專案的 Page 與內容摘要 | ✅ | |
+
+### C. 畫圖與即時更新
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| C1 | 瀏覽器開著某雲端專案的某 Page，對 AI 說「在 <專案> 的 <Page> 畫一個登入流程的流程圖」 | AI 用 `choose_target`＋`run_canvas_batch`；瀏覽器**不用重新整理**，約 5 秒內出現新圖形 | ✅ | |
+| C2 | 看 C1 時瀏覽器停在哪一頁 | AI 選目標**不會切換**你正在看的 Page | ✅ | |
+| C3 | 說「用 Mermaid 畫一個 A→B→C 的流程」 | `create_diagram_from_mermaid` 建立 `Diagram`，可以在 Neuro 裡繼續編輯 | ✅ | |
+| C4 | 說「建立一個新專案叫『MCP 測試』，加一個 Page 叫『草稿』」 | 專案清單出現新雲端專案與 Page | ✅ | |
+
+### D. 預覽與連結
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| D1 | 說「給我 C1 那頁的預覽圖」 | `get_preview` 回 PNG，**中文字正常**（不是方塊），有雲端圖片的話也顯示 | ✅ | |
+| D2 | 說「給我這個專案的連結」 | `get_link` 回網址，瀏覽器打開就是該專案 | ✅ | |
+
+### E. 復原
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| E1 | 接在 C1 之後說「復原剛剛的修改」 | `undo_last_change` 讓 C1 的圖形消失，瀏覽器幾秒內跟著更新 | ✅ | |
+| E2 | 讓 AI 再畫一次，接著**在 Neuro 裡手動移動一個圖形**，再叫 AI 復原 | AI 拒絕復原並說明你已經改過，你的修改保留 | ✅ | |
+
+### F. 授權清單與撤銷
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| F1 | Neuro 設定 → 已授權的 AI 工具 | 看到 Claude Code（或註冊時的名稱） | ✅ | |
+| F2 | 按撤銷，回 Claude Code 叫它列出專案 | **立刻**失敗（需要重新授權），不是等一小時後才失效 | ✅ | |
+| F3 | 在 Claude Code 重新 Authenticate | 又能正常使用，設定清單重新出現 | ✅ | |
+
+### G. 整體
+
+| # | 檢查 | 結果 | 備註 |
+|---|---|---|---|
+| G1 | 以上全部做完，瀏覽器 Console 與 `pnpm dev` 終端機沒有 Error | ✅ | |
+
+**小提醒**
+- 只測 Claude Code；外部 AI 怎麼挑工具是它自己的判斷，工具沒被用到時，可以直接說「用 run_canvas_batch 工具…」。
+- 直接拿 MCP 憑證打資料庫的安全檢查（不能刪專案、不能改帳號 email 等）用程式測，不在這份手動範本裡。
+- 每分鐘超過 60 次請求會被擋，連續測試時遇到「太頻繁」屬正常。

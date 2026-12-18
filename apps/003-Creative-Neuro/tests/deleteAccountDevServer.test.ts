@@ -19,7 +19,7 @@ function recordingClient() {
   const deletedUsers: string[] = [];
   const deletedRowsOf: string[] = [];
   const client: SecretClient = {
-    from: () => ({ delete: () => ({ eq: async (_c, v) => (deletedRowsOf.push(v), { error: null }) }) }),
+    from: (table: string) => ({ delete: () => ({ eq: async (_c, v) => (table === 'projects' && deletedRowsOf.push(v), { error: null }) }) }),
     storage: { from: () => ({ list: async () => ({ data: [], error: null }), remove: async () => ({ error: null }) }) },
     auth: { admin: { deleteUser: async (id) => (deletedUsers.push(id), { error: null }) } },
   };

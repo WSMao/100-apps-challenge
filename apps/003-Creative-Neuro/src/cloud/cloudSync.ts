@@ -34,6 +34,13 @@ export interface CloudSync {
    */
   refreshFromCloud(projectId: string): Promise<ProjectRecord | null>;
   /**
+   * The live check of an open tab (#331): reads only the cloud row's version number, never the project.
+   * Resolves to true when `refreshFromCloud` has something to do (the cloud version differs from what this
+   * device last synced, or the row is gone). False when nothing changed, when offline (no request is made),
+   * or when the project is unknown or not synced yet.
+   */
+  hasCloudChange(projectId: string): Promise<boolean>;
+  /**
    * Tells the listener when a project the user may have open was deleted from the cloud elsewhere and had no
    * unsynced edits (the cloud row is gone). Nothing is recreated; the tab must stop editing it. Returns the unsubscribe function.
    */
@@ -49,6 +56,9 @@ export interface CloudSync {
   /** Resolves when no upload is running. */
   whenIdle(): Promise<void>;
 }
+
+/** How often a visible tab checks the cloud version of its open cloud project (#331). The one place to change it. */
+export const CLOUD_POLL_INTERVAL_MS = 5000;
 
 let current: CloudSync | null = null;
 

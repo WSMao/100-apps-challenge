@@ -3,6 +3,10 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import App from './App';
 import { AuthGate } from './components/workspace/AuthGate.tsx';
+import { OAuthConsentPage } from './components/workspace/OAuthConsentPage.tsx';
+import { readAuthorizationId } from './auth/oauthConsent.ts';
+import { getOAuthConsent, navigateToClient } from './auth/oauthConsentApp.ts';
+import { messages } from './i18n/index.ts';
 import { installBrowserZoomGuard } from './utils/canvasWheelViewport.ts';
 import { installWheelDebug, isWheelDebugEnabled } from './utils/wheelDebug.ts';
 import { initBrowserLanguage } from './i18n/index.ts';
@@ -74,10 +78,16 @@ if (!container) {
 }
 
 const root = createRoot(container);
+// An AI app sent the user here to authorize it (#330): Supabase Auth adds ?authorization_id= to the consent path.
+const authorizationId = readAuthorizationId(window.location.search);
 root.render(
   <StrictMode>
-    <AuthGate>
-      <App />
+    <AuthGate signInHint={authorizationId ? messages().oauthConsent.signInFirst : undefined}>
+      {authorizationId ? (
+        <OAuthConsentPage authorizationId={authorizationId} service={getOAuthConsent()} navigate={navigateToClient} />
+      ) : (
+        <App />
+      )}
     </AuthGate>
   </StrictMode>
 );

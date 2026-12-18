@@ -3,6 +3,17 @@
   "framework": "vite",
   "buildCommand": "pnpm build",
   "outputDirectory": "dist",
+  "functions": {
+    "api/mcp.ts": {
+      "includeFiles": "server/fonts/**"
+    }
+  },
+  "rewrites": [
+    { "source": "/mcp", "destination": "/api/mcp" },
+    { "source": "/.well-known/oauth-protected-resource", "destination": "/api/oauth-protected-resource" },
+    { "source": "/.well-known/oauth-protected-resource/mcp", "destination": "/api/oauth-protected-resource" },
+    { "source": "/consent", "destination": "/index.html" }
+  ],
   "headers": [
     {
       "source": "/(.*)",

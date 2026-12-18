@@ -25,7 +25,14 @@ export interface CloudProjectRow extends CloudProjectSummaryRow {
 export interface CloudProjectRows {
   /** Null when the row does not exist or belongs to another account. */
   get(id: string): Promise<CloudProjectRow | null>;
+  /**
+   * Only the row's `version`, without the project content (#331): what the live check of an open tab
+   * compares. Null when the row does not exist or belongs to another account.
+   */
+  getVersion(id: string): Promise<number | null>;
   list(): Promise<CloudProjectSummaryRow[]>;
+  /** Like `list`, plus each project's `pages` (not its nodes or edges): enough to show a project's Pages without loading it (#250 review). */
+  listWithPages(): Promise<Array<CloudProjectSummaryRow & { pages: ProjectRecord['pages'] }>>;
   /**
    * Inserts a NEW row for the account; rejects when the id already exists, whoever owns it, so a first
    * upload can never overwrite anything. Resolves to the row's `version`.

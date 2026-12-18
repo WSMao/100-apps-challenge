@@ -8,6 +8,7 @@ import { CreativeNeuroDB, saveAsset } from '../src/db/index.ts';
 import { useProjectStore } from '../src/store/projectStore.ts';
 import { runChatResponse, SYSTEM_PROMPT, type ChatModel, type ChatModelReply, type ChatModelRequest } from '../src/ai/chat/index.ts';
 import { canvasToolDefinitions, loadProjectAssets } from '../src/canvasTools/index.ts';
+import { appAssetSource } from '../src/canvasTools/appAssetSource.ts';
 import { NotADiagramError, type ImageRecognition, type ImageRecognizer, type RecognitionRequest } from '../src/ai/recognition/index.ts';
 import { getConversionJob } from '../src/imageToGraphic/index.ts';
 import { pngHeaderBase64 } from './helpers/imageSamples.ts';
@@ -83,7 +84,7 @@ async function chat(model: ChatModel, recognizer: ImageRecognizer | undefined, s
     model: spy,
     userText: 'turn the picture into a diagram',
     getRecognizer: recognizer ? () => recognizer : undefined,
-    loadAssets: (projectId) => loadProjectAssets(projectId, database),
+    loadAssets: (projectId) => loadProjectAssets(projectId, appAssetSource(database)),
     imageDatabase: database,
     signal,
   });
