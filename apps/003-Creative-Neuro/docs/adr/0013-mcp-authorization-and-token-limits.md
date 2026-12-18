@@ -21,13 +21,15 @@ Status: accepted（Epic 05 #250，程式碼審查後補上）
 
 **取捨與已知缺口**：
 - 帶 `client_id` 的憑證仍可 `UPDATE` 自己專案列與覆寫 Storage 物件（MCP 工具本來就要寫）；覆寫沒有復原保護（只有經 MCP 工具的批次有）。要防的是「不可復原的刪除」，不是「錯誤的修改」。
-- 憑證的權限不止於 Neuro 的資料表：Supabase Auth 自己的使用者端點（例如改信箱／密碼）是否接受 OAuth 憑證，要在真實專案確認。
+- Supabase Auth 自己的使用者端點：`GET /auth/v1/user` 接受 OAuth 憑證（`/mcp` 靠它驗證），但修改使用者（`PUT /auth/v1/user`）與登出其他裝置（`/logout?scope=others`）由 Supabase 拒絕（403 `OAuth client access tokens are not allowed to access this endpoint`），所以外部 AI 不能改信箱、密碼或登出使用者。
 - 規則依賴 `client_id` 宣告確實存在於 OAuth 憑證；若 Supabase 將來改名，政策會變成「全部允許」。檢查清單第 4 點要在真實專案確認，且 `/mcp` 本身也要求該宣告。
 
-**需要真實 Supabase 才能確認（#316 完成後手動做；也列在 README）**：
-1. 憑證確實有 `client_id`，且網頁登入憑證沒有；Supabase 忽略 `resource` 參數。
-2. 以 MCP 憑證直接對 `projects` 與 `storage/object` 發 `DELETE` 得到被拒（0 列／403），同一帳號網頁憑證可以刪除。
-3. 以 MCP 憑證直接 `select/insert/update/delete` `mcp_requests`、`mcp_undo_snapshots` 被拒；`rpc('mcp_take_request')` 與 `mcp_snapshot_*` 可用；不存在的專案或別人的專案 `mcp_snapshot_add` 失敗。
-4. `/auth/v1/user` 接受 OAuth 憑證；**`revokeGrant` 是否讓已發出的憑證立刻失效**（若仍被接受，憑證有效到到期，預設 1 小時，需改為另外檢查授權紀錄）。
-5. 動態用戶端註冊對 Claude Desktop／Claude Code 可用；`/consent` 的 `authorization_url_path` 與 Redirect URL 設定正確。
-6. 用 MCP 憑證呼叫 Supabase Auth 的使用者端點（改密碼／信箱）與 `/api/account/delete`、`/api/ai` 被拒。
+**在真實測試專案驗證的結果（2026-12-18，Claude Code 與臨時註冊的用戶端各授權一次）**：
+1. ✅ 憑證帶 `client_id`，`aud` 為 `authenticated`。
+2. ✅ MCP 憑證直接 `DELETE` 自己的 `projects` 列與 `project-assets` 物件：不報錯但刪除 0 筆，資料仍在；`INSERT`／`UPDATE` 與上傳可以（工具需要）。
+3. ✅ MCP 憑證直接讀、刪、寫 `mcp_requests`、`mcp_undo_snapshots`：`42501 permission denied`；`mcp_take_request`、`mcp_snapshot_latest` 可用。
+4. ✅ `/auth/v1/user` 接受 OAuth 憑證；在設定裡撤銷授權後，外部 AI 的下一次呼叫立刻失敗，重新授權後恢復。
+5. ✅ Claude Code 動態註冊、`/consent` 同意頁、登入後回到同意頁都正常。
+6. ✅ `PUT /auth/v1/user`、`/logout?scope=others` 403；`/api/ai` 401。
+
+**尚未驗證**：Claude Desktop 等其他用戶端；對別人的專案 `mcp_snapshot_add` 失敗（只有單元測試）；`/api/account/delete` 用 MCP 憑證得到 403（只有單元測試，不在真實帳號上試）；憑證到期與刷新；正式網址的 `vercel.json` rewrites 與 resvg／字型在 Vercel 上的執行。

@@ -144,7 +144,7 @@ pnpm -C apps/003-Creative-Neuro build
 
 **Supabase 設定（#316 完成後在測試專案做）**：Authentication → OAuth Server 啟用、開動態用戶端註冊；`authorization_url_path` 設為 `/consent`（單一路徑段，`./assets/` 相對路徑才解得到；Supabase 會在後面加 `?authorization_id=`）；Site URL 與 Redirect URLs 要包含預覽、正式與 `http://localhost:5173`（登入後要能回到帶 `?authorization_id=` 的同意頁網址，Redirect URL 的比對要允許後面的查詢字串，例如 `https://<網域>/consent**`）。
 
-**尚未驗證、需要真實 Supabase 才能確認的檢查清單（#316 完成後手動做）**
+**需要真實 Supabase 才能確認的檢查清單**（2026-12-18 已在測試專案用 Claude Code 跑過：第 1、3、4、5、6、9 項通過，`PUT /auth/v1/user` 與 `/logout` 被 Supabase 以 403 拒絕；結果見 ADR-0013。第 2 項只試了 Claude Code，第 7、8 項與 `/api/account/delete`、別人專案的 `mcp_snapshot_add` 尚未在真實環境試）
 
 1. 探索：`curl https://<網域或localhost:5173>/.well-known/oauth-protected-resource/mcp` 的 `authorization_servers` 指向 `https://<ref>.supabase.co/auth/v1`；該位址的 `/.well-known/oauth-authorization-server`（或 `openid-configuration`）有 `registration_endpoint`、`code_challenge_methods_supported` 含 `S256`。
 2. 動態用戶端註冊：Claude Desktop／Claude Code 實際註冊得過（Supabase 曾有 `cursor://` 這類自訂 scheme 被拒的回報；https 與 `http://localhost` 應可）。
