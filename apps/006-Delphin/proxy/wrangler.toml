@@ -1,0 +1,13 @@
+name = "delphin-dictionary-proxy"
+main = "src/index.ts"
+compatibility_date = "2025-04-01"
+
+[vars]
+UPSTREAM_DICT_BASE_URL = "https://api.dictionaryapi.dev/api/v2/entries/en"
+UPSTREAM_TIMEOUT_MS = "2500"
+CACHE_TTL_SECONDS = "604800"
+
+[[kv_namespaces]]
+binding = "DICTIONARY_CACHE"
+id = "replace-with-production-kv-namespace-id"
+preview_id = "replace-with-preview-kv-namespace-id"
