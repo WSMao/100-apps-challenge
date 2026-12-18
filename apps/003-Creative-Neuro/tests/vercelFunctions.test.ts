@@ -1,8 +1,8 @@
 // @vitest-environment node
 /**
  * #340: Vercel runs each `api/` file with plain Node ESM, not through Vite. Before the fix every function died while
- * loading (`ERR_MODULE_NOT_FOUND` for an extensionless import), so this test builds the functions the way `pnpm build`
- * does and loads every entry in a separate Node process (no Vite, no vitest transform), then sends it one request
+ * loading (`ERR_MODULE_NOT_FOUND` for an extensionless import), so this test builds the functions the way the Vercel build
+ * command does (`pnpm build:functions`) and loads every entry in a separate Node process (no Vite, no vitest transform), then sends it one request
  * that needs no network.
  */
 import { execFileSync } from 'node:child_process';
