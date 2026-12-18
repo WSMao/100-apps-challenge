@@ -400,7 +400,7 @@ AI 功能的手動測試範本，依 Issue 編號排列。
 |---|---|---|---|---|
 | A1 | `/mcp` → neuro-local → Authenticate | 瀏覽器開 `localhost:5173/consent?authorization_id=…`，顯示外部 AI 名稱與「允許／拒絕」 | ✅ | |
 | A2 | 按「允許」 | 回到 Claude Code，顯示已連線 | ✅ | |
-| A3 | 在 `/mcp` 看 neuro-local 的工具 | 有 `list_projects`、`get_project`、`create_project`、`create_page`、`choose_target`、`run_canvas_batch`、`create_diagram_from_mermaid`、`undo_last_change`、`get_preview`、`get_link` | ✅ | |
+| A3 | 在 `/mcp` 看 neuro-local 的工具 | 共 47 個工具，其中包含 `list_projects`、`get_project`、`create_project`、`create_page`、`choose_target`、`run_canvas_batch`、`create_diagram_from_mermaid`、`undo_last_change`、`get_preview`、`get_link` | ✅ | |
 
 ### B. 讀取專案
 
@@ -450,3 +450,24 @@ AI 功能的手動測試範本，依 Issue 編號排列。
 - 只測 Claude Code；外部 AI 怎麼挑工具是它自己的判斷，工具沒被用到時，可以直接說「用 run_canvas_batch 工具…」。
 - 直接拿 MCP 憑證打資料庫的安全檢查（不能刪專案、不能改帳號 email 等）用程式測，不在這份手動範本裡。
 - 每分鐘超過 60 次請求會被擋，連續測試時遇到「太頻繁」屬正常。
+
+## #250 正式網站冒煙測試（合併到 main 之後）
+
+目的：確認正式環境（https://creative-neuro.vercel.app）連的是正式 Supabase 和正式 Gemini 金鑰，登入和 MCP 授權都回到正式網址。用自己的 Google 帳號測，結束時刪掉測試專案。
+
+背景部分（首頁、安全標頭、`/mcp` 回 401、`/consent` 回 200、探索網址指向正式 Supabase）由 AI 用程式先測。
+
+| # | 操作 | 預期 | 結果 | 備註 |
+|---|---|---|---|---|
+| S1 | 開 https://creative-neuro.vercel.app，打開 DevTools Console | 網頁正常，沒有紅字 | ✅ | |
+| S2 | 按 Google 登入 | 登入成功，回到 `creative-neuro.vercel.app`，不是 localhost 或 Preview 網址 | ✅ | |
+| S3 | 建一個雲端專案，畫一個圖形，重新整理 | 專案和圖形都還在 | ✅ | |
+| S4 | 內建 AI 對話：「畫一個三步驟流程圖」 | AI 回答並畫出來（確認正式 Gemini 金鑰） | ✅ | |
+| S5 | 終端機執行 `claude mcp add --transport http neuro-prod https://creative-neuro.vercel.app/mcp`，再開 `claude` → `/mcp` → neuro-prod → Authenticate | 授權頁開在 `creative-neuro.vercel.app/consent`，按允許後連線成功 | ✅ | |
+| S6 | 叫 Claude Code「列出我在 Neuro 的專案」，再「給我 S3 那個專案的預覽圖」 | 看到 S3 的專案，截圖中文正常 | ✅ | |
+| S7 | Neuro 設定 → 已授權的 AI 工具 → 撤銷 neuro-prod；回 Claude Code 再列一次專案 | 立刻失敗 | ✅ | |
+| S8 | 刪掉 S3 的測試專案 | 專案消失 | ✅ | |
+
+**小提醒**
+- S5 的授權頁網址是重點：開在正式網址，代表正式 Supabase 的 Site URL 設對了。
+- 2026-12-19 實測全部通過。
