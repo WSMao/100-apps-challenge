@@ -1,4 +1,3 @@
-// Vercel serverless function: POST /api/ai. All logic lives in server/aiFunction.ts.
-import { createAiFunctionModule } from '../../server/aiFunction';
-
-export default createAiFunctionModule();
+// Vercel serverless function: POST /api/ai. Logic: server/aiFunction.ts. Re-exports the bundle that `pnpm build` makes
+// (scripts/build-functions.mjs, #340).
+export { default } from '../../server/dist/ai.mjs';

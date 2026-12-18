@@ -240,6 +240,7 @@ export default defineConfig({
       'tests/mcpDevServer.test.ts',
       'tests/oauthConsent.test.ts',
       'tests/authorizedApps.test.ts',
+      'tests/vercelFunctions.test.ts',
     ],
   },
 });

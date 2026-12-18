@@ -15,6 +15,7 @@
   "include": [
     "vite.config.ts",
     "api",
-    "src/vite-env.d.ts"
+    "src/vite-env.d.ts",
+    "server/vercelBundles.d.ts"
   ]
 }
