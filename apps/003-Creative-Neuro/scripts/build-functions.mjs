@@ -1,5 +1,5 @@
 // #340: Vercel runs `api/*.ts` with plain Node ESM, which cannot follow the app's extensionless imports, `import.meta.env`
-// or JSON imports (Vite handles those). So `pnpm build` bundles each function into one ES module in server/dist/ with Vite's
+// or JSON imports (Vite handles those). So Vercel's build command (vercel.json: `pnpm build && pnpm build:functions`) bundles each function into one ES module in server/dist/ with Vite's
 // SSR build: the project's own files are inlined, npm packages stay as imports (Vercel traces them from node_modules,
 // including the native resvg binary), and `api/*.ts` only re-export the bundle.
 import { fileURLToPath } from 'node:url';
