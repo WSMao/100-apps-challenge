@@ -8,6 +8,7 @@ import DelphinCore
 @MainActor
 public final class DelphinAppContainer {
     public let modelContainer: ModelContainer
+    public let isCloudSyncEnabled: Bool
     public let settingsStore: DelphinSettingsStore
     public let customDictionaryRepository: CustomDictionaryRepository
     public let flashcardRepository: FlashcardRepository
@@ -29,6 +30,7 @@ public final class DelphinAppContainer {
     ) {
         let container = Self.makeUnifiedModelContainer(inMemory: inMemory)
         self.modelContainer = container
+        self.isCloudSyncEnabled = !inMemory && DelphinModelContainerFactory.hasCloudKitEntitlement()
         self.settingsStore = DelphinSettingsStore(userDefaults: userDefaults)
         self.customDictionaryRepository = CustomDictionaryRepository(modelContainer: container)
         self.flashcardRepository = FlashcardRepository(modelContainer: container)
@@ -51,6 +53,13 @@ public final class DelphinAppContainer {
             repository: flashcardRepository,
             pronunciationService: pronunciationService
         )
+
+        let customDictVM = self.customDictionaryViewModel
+        self.lookupViewModel.onCustomDictionaryUpdated = {
+            Task { @MainActor in
+                await customDictVM.refresh()
+            }
+        }
 
         let flashcardVM = self.flashcardReviewViewModel
         self.panelController = FloatingLookupPanelController(

@@ -13,11 +13,22 @@ private final class KeyableOCRPanel: NSPanel {
 @MainActor
 public final class OCROverlayWindowController: OCROverlayPresenting {
     private let settingsStore: DelphinSettingsStore?
+    private let shouldIgnoreEscape: () -> Bool
     private var overlayPanels: [NSPanel] = []
-    private var escapeKeyMonitors: [Any] = []
+    nonisolated(unsafe) private var escapeKeyMonitors: [Any] = []
 
-    public init(settingsStore: DelphinSettingsStore? = nil) {
+    public init(
+        settingsStore: DelphinSettingsStore? = nil,
+        shouldIgnoreEscape: @escaping () -> Bool = { false }
+    ) {
         self.settingsStore = settingsStore
+        self.shouldIgnoreEscape = shouldIgnoreEscape
+    }
+
+    deinit {
+        for monitor in escapeKeyMonitors {
+            NSEvent.removeMonitor(monitor)
+        }
     }
 
     /// Creates a borderless, transparent `.screenSaver`-level `NSPanel` for full-screen region selection or HUD overlays.
@@ -204,8 +215,11 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
 
     private func installEscapeMonitor(onEscape: @escaping @MainActor () -> Void) {
         removeEscapeMonitor()
-        let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+        let local = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Esc
+                if let self, self.shouldIgnoreEscape() {
+                    return event
+                }
                 Task { @MainActor in
                     onEscape()
                 }
@@ -213,9 +227,10 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
             }
             return event
         }
-        let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { event in
+        let global = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
             if event.keyCode == 53 { // Esc
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
+                    guard let self, !self.shouldIgnoreEscape() else { return }
                     onEscape()
                 }
             }

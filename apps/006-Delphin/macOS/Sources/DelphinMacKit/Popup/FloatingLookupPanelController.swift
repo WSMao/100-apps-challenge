@@ -24,7 +24,13 @@ public final class FloatingLookupPanelController: FloatingLookupPanelPresenting 
     private let settingsStore: DelphinSettingsStore?
     private let onAutoDismiss: (() -> Void)?
     private var lastAnchorPoint: CGPoint?
-    private var dismissMonitors: [Any] = []
+    nonisolated(unsafe) private var dismissMonitors: [Any] = []
+
+    deinit {
+        for monitor in dismissMonitors {
+            NSEvent.removeMonitor(monitor)
+        }
+    }
 
     public var isVisible: Bool {
         panel.isVisible

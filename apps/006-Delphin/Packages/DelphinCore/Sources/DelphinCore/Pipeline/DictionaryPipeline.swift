@@ -110,12 +110,23 @@ public struct DictionaryPipeline: Sendable {
         if let offlineEntry {
             if let cloudEnricher,
                let enrichment = try? await cloudEnricher.enrich(word: offlineEntry.word, lemma: offlineEntry.lemma) {
+                let mergedExamples: [BilingualExample]
+                if enrichment.examples.isEmpty {
+                    mergedExamples = offlineEntry.examples
+                } else if offlineEntry.examples.contains(where: { !$0.traditionalChinese.isEmpty }),
+                          !enrichment.examples.contains(where: { !$0.traditionalChinese.isEmpty }) {
+                    // Preserve offline bilingual examples instead of overwriting with English-only fallback examples.
+                    mergedExamples = offlineEntry.examples
+                } else {
+                    mergedExamples = enrichment.examples
+                }
+
                 let enriched = DictionaryEntry(
                     word: offlineEntry.word,
                     lemma: offlineEntry.lemma,
                     kkPhonetic: offlineEntry.kkPhonetic ?? enrichment.kkPhonetic,
                     definitions: offlineEntry.definitions.isEmpty ? enrichment.definitions : offlineEntry.definitions,
-                    examples: enrichment.examples.isEmpty ? offlineEntry.examples : enrichment.examples,
+                    examples: mergedExamples,
                     audioURL: enrichment.audioURL ?? offlineEntry.audioURL,
                     source: offlineEntry.source,
                     additionalEntries: offlineEntry.additionalEntries

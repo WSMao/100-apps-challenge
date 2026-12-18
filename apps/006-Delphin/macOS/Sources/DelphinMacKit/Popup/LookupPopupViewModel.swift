@@ -100,6 +100,9 @@ public final class LookupPopupViewModel {
         self.maxHistoryCount = maxHistoryCount
     }
 
+    /// Optional callback notified after a new Custom Dictionary entry is created from the popup.
+    public var onCustomDictionaryUpdated: (() -> Void)?
+
     /// Adds a missing term directly into the Custom Dictionary and immediately re-queries it
     /// so the popup transitions to the newly created custom entry.
     @discardableResult
@@ -122,6 +125,7 @@ public final class LookupPopupViewModel {
             definition: definition,
             examples: examples
         )
+        onCustomDictionaryUpdated?()
         await lookup(
             query: created.term,
             contextSentence: currentContextSentence,

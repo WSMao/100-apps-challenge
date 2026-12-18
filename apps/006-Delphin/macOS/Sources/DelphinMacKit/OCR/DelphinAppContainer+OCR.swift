@@ -12,7 +12,12 @@ extension DelphinAppContainer {
             screenCapturer: screenCapturer,
             ocrRecognizer: ocrRecognizer,
             clipboardWriter: clipboardWriter,
-            overlayPresenter: overlayPresenter ?? OCROverlayWindowController(settingsStore: settingsStore),
+            overlayPresenter: overlayPresenter ?? OCROverlayWindowController(
+                settingsStore: settingsStore,
+                shouldIgnoreEscape: { [weak self] in
+                    self?.panelController.isVisible == true
+                }
+            ),
             lookupCoordinator: lookupCoordinator
         )
     }

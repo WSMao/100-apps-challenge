@@ -79,7 +79,7 @@ public struct MainWindowView: View {
                     Text("Delphin")
                         .font(.headline.bold())
                         .foregroundStyle(p.primaryText)
-                    Text("iCloud 同步中 ✓")
+                    Text(container.isCloudSyncEnabled ? "iCloud 同步中 ✓" : "本機儲存模式")
                         .font(.caption2)
                         .foregroundStyle(p.subtleText)
                 }
