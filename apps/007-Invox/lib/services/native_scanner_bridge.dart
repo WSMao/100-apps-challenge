@@ -158,9 +158,48 @@ class ScannerFrame {
   }
 }
 
-/// External port bridging Flutter to the native iOS `AVCaptureSession` +
-/// Apple `Vision` camera scanner pipeline (ADR-0005).
+/// Static perspective-corrected document capture returned by iOS
+/// `VNDocumentCameraViewController` + single-pass `Vision` (ADR-0005).
+class ScannedDocumentCapture {
+  const ScannedDocumentCapture({
+    required this.jpegBytes,
+    required this.imageWidth,
+    required this.imageHeight,
+    required this.frame,
+  });
+
+  final Uint8List jpegBytes;
+  final double imageWidth;
+  final double imageHeight;
+  final ScannerFrame frame;
+
+  double get aspectRatio =>
+      (imageWidth > 0 && imageHeight > 0) ? imageWidth / imageHeight : 0.68;
+
+  factory ScannedDocumentCapture.fromMap(Map<Object?, Object?> map) {
+    final rawJpeg = map['jpegBytes'];
+    final jpeg = rawJpeg is Uint8List ? rawJpeg : Uint8List(0);
+    return ScannedDocumentCapture(
+      jpegBytes: jpeg,
+      imageWidth: _toDouble(map['imageWidth']) ?? 0,
+      imageHeight: _toDouble(map['imageHeight']) ?? 0,
+      frame: ScannerFrame.fromMap(map),
+    );
+  }
+}
+
+/// External port bridging Flutter to the native iOS document scanner +
+/// Apple `Vision` recognition pipeline (ADR-0005).
 abstract interface class NativeScannerBridge {
+  /// Whether this bridge uses the system document scanner (`scanDocument`)
+  /// instead of continuous live-camera streaming.
+  bool get usesDocumentScanner;
+
+  /// Launches the native system document scanner (`VNDocumentCameraViewController`),
+  /// returning the flattened JPEG and single-pass Vision QR/OCR results, or
+  /// `null` if the user cancels.
+  Future<ScannedDocumentCapture?> scanDocument();
+
   Stream<ScannerFrame> frames();
 
   Future<void> start();
@@ -184,6 +223,18 @@ class MethodChannelNativeScannerBridge implements NativeScannerBridge {
 
   final MethodChannel methodChannel;
   final EventChannel eventChannel;
+
+  @override
+  bool get usesDocumentScanner => true;
+
+  @override
+  Future<ScannedDocumentCapture?> scanDocument() async {
+    final raw = await methodChannel.invokeMethod<Object?>('scanDocument');
+    if (raw is Map) {
+      return ScannedDocumentCapture.fromMap(raw);
+    }
+    return null;
+  }
 
   @override
   Stream<ScannerFrame> frames() {

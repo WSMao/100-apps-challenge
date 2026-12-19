@@ -19,7 +19,19 @@ class FakeNativeScannerBridge implements NativeScannerBridge {
   int startCalls = 0;
   int stopCalls = 0;
   int captureCalls = 0;
+  int scanDocumentCalls = 0;
+  bool useDocScanner = false;
+  ScannedDocumentCapture? nextDocumentCapture;
   Uint8List? nextCapturedJpeg = Uint8List.fromList([0xFF, 0xD8, 0x01, 0xFF, 0xD9]);
+
+  @override
+  bool get usesDocumentScanner => useDocScanner;
+
+  @override
+  Future<ScannedDocumentCapture?> scanDocument() async {
+    scanDocumentCalls++;
+    return nextDocumentCapture;
+  }
 
   void emitFrame(ScannerFrame frame) {
     _controller.add(frame);
@@ -408,6 +420,89 @@ void main() {
       await tester.pump();
 
       expect(scanTapped, isTrue);
+    });
+
+    testWidgets(
+        'launches native document scanner, renders static OCR overlays with retake button, and confirms with captured JPEG',
+        (tester) async {
+      // Valid 1x1 transparent PNG bytes so Image.memory decodes cleanly in widget tests
+      final tinyPng = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00,
+        0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+      ]);
+      final bridge = FakeNativeScannerBridge()
+        ..useDocScanner = true
+        ..nextDocumentCapture = ScannedDocumentCapture(
+          jpegBytes: tinyPng,
+          imageWidth: 900,
+          imageHeight: 1600,
+          frame: const ScannerFrame(
+            ocrBlocks: [
+              OcrTextBlock(
+                text: '大安文具行',
+                boundingBox: NormalizedBoundingBox(
+                  left: 0.1,
+                  top: 0.1,
+                  width: 0.5,
+                  height: 0.06,
+                ),
+              ),
+              OcrTextBlock(
+                text: 'CD-77310924',
+                boundingBox: NormalizedBoundingBox(
+                  left: 0.1,
+                  top: 0.25,
+                  width: 0.5,
+                  height: 0.06,
+                ),
+              ),
+              OcrTextBlock(
+                text: r'NT$ 1,260',
+                boundingBox: NormalizedBoundingBox(
+                  left: 0.55,
+                  top: 0.75,
+                  width: 0.35,
+                  height: 0.06,
+                ),
+              ),
+            ],
+          ),
+        );
+
+      RecognizedInvoice? confirmedInvoice;
+      Uint8List? confirmedJpeg;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: InvoxTheme.light(),
+          home: LiveScannerScreen(
+            bridge: bridge,
+            onConfirm: (inv, jpeg) {
+              confirmedInvoice = inv;
+              confirmedJpeg = jpeg;
+            },
+            onEdit: (_, _) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(bridge.scanDocumentCalls, 1);
+      expect(find.byKey(const Key('scanner-captured-image')), findsOneWidget);
+      expect(find.byKey(const Key('scanner-retake-btn')), findsOneWidget);
+      expect(find.byKey(const Key('ocr-overlay-invoiceNo')), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('scanner-confirm-btn')));
+      await tester.pumpAndSettle();
+
+      expect(confirmedInvoice?.invoiceNo, 'CD-77310924');
+      expect(confirmedInvoice?.totalAmount, 1260);
+      expect(confirmedJpeg, tinyPng);
+      await bridge.dispose();
     });
   });
 }

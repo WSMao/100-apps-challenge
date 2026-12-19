@@ -155,6 +155,19 @@ class OcrKeywordExtractor {
       }
     }
 
+    // Fallback: unlabelled 8-digit block passing official Taiwan MOF tax ID checksum
+    if (sellerTaxId == null) {
+      final fallbackTaxId = _findUnlabelledValidTaxId(
+        blocks,
+        invoiceNo: invoiceNo,
+        excludeTaxId: buyerTaxId,
+      );
+      if (fallbackTaxId != null) {
+        sellerTaxId = fallbackTaxId.value;
+        fieldBoxes[InvoiceFieldKey.sellerTaxId] = fallbackTaxId.box;
+      }
+    }
+
     // 4. Amounts (Pre-tax, Tax, Total)
     final preTax = _extractAmountByKeywords(blocks, _preTaxKeywords);
     final tax = _extractAmountByKeywords(
@@ -162,11 +175,14 @@ class OcrKeywordExtractor {
       _taxKeywords,
       excludeKeywords: const ['未稅', '銷售額'],
     );
-    final total = _extractAmountByKeywords(
+    var total = _extractAmountByKeywords(
       blocks,
       _totalKeywords,
       excludeKeywords: const ['未稅', '銷售額', '小計'],
     );
+
+    // Fallback: largest explicit currency-marked amount in lower half
+    total ??= _extractBottomCurrencyTotal(blocks);
 
     if (preTax != null) {
       fieldBoxes[InvoiceFieldKey.preTaxAmount] = preTax.box;
@@ -205,6 +221,66 @@ class OcrKeywordExtractor {
       return const RecognizedInvoice(source: RecognitionSource.none);
     }
     return candidate;
+  }
+
+  /// Validates an 8-digit Taiwan Business Administration Number (統一編號)
+  /// using the MOF 2023+ checksum formula (weights `[1,2,1,2,1,2,4,1]`, mod 5).
+  static bool isValidTaiwanTaxId(String digits) {
+    if (digits.length != 8 || !RegExp(r'^\d{8}$').hasMatch(digits)) {
+      return false;
+    }
+    const weights = [1, 2, 1, 2, 1, 2, 4, 1];
+    var sum = 0;
+    for (var i = 0; i < 8; i++) {
+      final product = (digits.codeUnitAt(i) - 48) * weights[i];
+      sum += (product ~/ 10) + (product % 10);
+    }
+    if (sum % 5 == 0) return true;
+    return digits.codeUnitAt(6) == 55 /* '7' */ && (sum + 1) % 5 == 0;
+  }
+
+  _Located<String>? _findUnlabelledValidTaxId(
+    List<OcrTextBlock> blocks, {
+    required String? invoiceNo,
+    required String? excludeTaxId,
+  }) {
+    final invoiceDigits = invoiceNo?.replaceAll('-', '');
+    for (final block in blocks) {
+      for (final match in _taxIdPattern.allMatches(block.text)) {
+        final candidate = match.group(1)!;
+        if (candidate == excludeTaxId) continue;
+        if (invoiceDigits != null &&
+            invoiceDigits.length == 10 &&
+            candidate == invoiceDigits.substring(2)) {
+          continue;
+        }
+        if (isValidTaiwanTaxId(candidate)) {
+          return _Located(candidate, block.boundingBox);
+        }
+      }
+    }
+    return null;
+  }
+
+  static final RegExp _explicitCurrencyAmountPattern = RegExp(
+    r'(?:(?:NT\$|NTD|\$|新台幣)\s*(\d{1,3}(?:,\d{3})+|\d{1,7})|(\d{1,3}(?:,\d{3})+|\d{1,7})\s*元)',
+    caseSensitive: false,
+  );
+
+  _Located<int>? _extractBottomCurrencyTotal(List<OcrTextBlock> blocks) {
+    _Located<int>? best;
+    for (final block in blocks) {
+      if (block.boundingBox.top < 0.45) continue;
+      for (final match in _explicitCurrencyAmountPattern.allMatches(block.text)) {
+        final raw = (match.group(1) ?? match.group(2))?.replaceAll(',', '');
+        if (raw == null) continue;
+        final val = int.tryParse(raw);
+        if (val != null && val > 0 && (best == null || val > best.value)) {
+          best = _Located(val, block.boundingBox);
+        }
+      }
+    }
+    return best;
   }
 
   _Located<String>? _findTaxIdNear(

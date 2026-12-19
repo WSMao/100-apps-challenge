@@ -2,6 +2,7 @@ import AVFoundation
 import CoreImage
 import Flutter
 import UIKit
+import VisionKit
 
 /// Thin iOS Platform Channel + PlatformView bridge backed by `AVCaptureSession`
 /// and Apple `Vision` (ADR-0005).
@@ -26,6 +27,7 @@ final class CameraScannerBridge: NSObject {
   private var eventSink: FlutterEventSink?
   private var latestPixelBuffer: CVPixelBuffer?
   private var latestCorners: VisionDocumentCorners?
+  private var pendingScanResult: FlutterResult?
 
   static func register(with registry: FlutterPluginRegistry) {
     guard let registrar = registry.registrar(forPlugin: "CameraScannerBridge") else {
@@ -57,6 +59,10 @@ final class CameraScannerBridge: NSObject {
       stopSession(result: result)
     case "captureFlattenedJpeg":
       captureFlattenedJpeg(result: result)
+    case "scanDocument":
+      Task { @MainActor [weak self] in
+        self?.presentDocumentCamera(result: result)
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -155,6 +161,115 @@ final class CameraScannerBridge: NSObject {
 
     if captureSession.canAddOutput(videoOutput) {
       captureSession.addOutput(videoOutput)
+    }
+  }
+
+  @MainActor
+  private func presentDocumentCamera(result: @escaping FlutterResult) {
+    guard VNDocumentCameraViewController.isSupported else {
+      result(
+        FlutterError(
+          code: "UNSUPPORTED",
+          message: "Document scanner is not supported on this device.",
+          details: nil
+        )
+      )
+      return
+    }
+    guard let presenter = Self.topViewController() else {
+      result(
+        FlutterError(
+          code: "NO_PRESENTER",
+          message: "Unable to find active root view controller.",
+          details: nil
+        )
+      )
+      return
+    }
+    if let existing = pendingScanResult {
+      existing(nil)
+      pendingScanResult = nil
+    }
+    pendingScanResult = result
+    let scanner = VNDocumentCameraViewController()
+    scanner.delegate = self
+    presenter.present(scanner, animated: true)
+  }
+
+  @MainActor
+  private static func topViewController() -> UIViewController? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let windows = scenes.flatMap(\.windows)
+    let root = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
+    var current = root
+    while let presented = current?.presentedViewController {
+      current = presented
+    }
+    return current
+  }
+}
+
+extension CameraScannerBridge: VNDocumentCameraViewControllerDelegate {
+  func documentCameraViewControllerDidCancel(_ controller: VNDocumentCameraViewController) {
+    Task { @MainActor [weak self] in
+      controller.dismiss(animated: true)
+      self?.pendingScanResult?(nil)
+      self?.pendingScanResult = nil
+    }
+  }
+
+  func documentCameraViewController(
+    _ controller: VNDocumentCameraViewController,
+    didFailWithError error: Error
+  ) {
+    Task { @MainActor [weak self] in
+      controller.dismiss(animated: true)
+      self?.pendingScanResult?(
+        FlutterError(
+          code: "SCAN_FAILED",
+          message: error.localizedDescription,
+          details: nil
+        )
+      )
+      self?.pendingScanResult = nil
+    }
+  }
+
+  func documentCameraViewController(
+    _ controller: VNDocumentCameraViewController,
+    didFinishWith scan: VNDocumentCameraScan
+  ) {
+    guard scan.pageCount > 0 else {
+      Task { @MainActor [weak self] in
+        controller.dismiss(animated: true)
+        self?.pendingScanResult?(nil)
+        self?.pendingScanResult = nil
+      }
+      return
+    }
+
+    // Grab the flattened, glare-reduced image from page 0 (last scanned if user retakes).
+    let pageImage = scan.imageOfPage(at: scan.pageCount - 1)
+    Task { @MainActor [weak self] in
+      controller.dismiss(animated: true)
+      guard let self = self else { return }
+      let callback = self.pendingScanResult
+      self.pendingScanResult = nil
+
+      self.visionQueue.async {
+        guard let normalized = self.corrector.normalizeAndCompress(uiImage: pageImage) else {
+          DispatchQueue.main.async { callback?(nil) }
+          return
+        }
+        let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
+        var payload = frameResult.toEventPayload()
+        payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
+        payload["imageWidth"] = normalized.width
+        payload["imageHeight"] = normalized.height
+        DispatchQueue.main.async {
+          callback?(payload)
+        }
+      }
     }
   }
 }

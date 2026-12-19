@@ -25,6 +25,12 @@ class _FakeScannerBridge implements NativeScannerBridge {
   int stopCalls = 0;
   int captureCalls = 0;
 
+  @override
+  bool get usesDocumentScanner => false;
+
+  @override
+  Future<ScannedDocumentCapture?> scanDocument() async => null;
+
   void emitFrame(ScannerFrame frame) => _controller.add(frame);
 
   @override

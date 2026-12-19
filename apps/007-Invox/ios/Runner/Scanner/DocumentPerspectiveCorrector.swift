@@ -19,6 +19,50 @@ final class DocumentPerspectiveCorrector {
     self.ciContext = ciContext
   }
 
+  /// Downscales an already-flattened `UIImage` (from `VNDocumentCameraViewController`)
+  /// and compresses it to JPEG within `maxBytes` (default 300 KB).
+  func normalizeAndCompress(
+    uiImage: UIImage,
+    maxDimension: CGFloat = 1800,
+    maxBytes: Int = 320_000,
+    initialQuality: CGFloat = 0.85,
+    minQuality: CGFloat = 0.45
+  ) -> (cgImage: CGImage, jpegData: Data, width: Double, height: Double)? {
+    let upright = renderUpright(uiImage, maxDimension: maxDimension)
+    guard let cgImage = upright.cgImage,
+          let data = compressJpeg(
+            upright,
+            maxBytes: maxBytes,
+            initialQuality: initialQuality,
+            minQuality: minQuality
+          ) else {
+      return nil
+    }
+    return (
+      cgImage: cgImage,
+      jpegData: data,
+      width: Double(cgImage.width),
+      height: Double(cgImage.height)
+    )
+  }
+
+  private func renderUpright(_ image: UIImage, maxDimension: CGFloat) -> UIImage {
+    let size = image.size
+    let longest = max(size.width, size.height)
+    let scale = (longest > maxDimension && longest > 0) ? (maxDimension / longest) : 1.0
+    let targetSize = CGSize(
+      width: max(1, (size.width * scale).rounded()),
+      height: max(1, (size.height * scale).rounded())
+    )
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1.0
+    format.opaque = true
+    let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
+    return renderer.image { _ in
+      image.draw(in: CGRect(origin: .zero, size: targetSize))
+    }
+  }
+
   /// Corrects perspective using `CIPerspectiveCorrection` when document corners
   /// are available, downscales long edge to `maxDimension`, and compresses JPEG
   /// to stay within `maxBytes` (default 300 KB).

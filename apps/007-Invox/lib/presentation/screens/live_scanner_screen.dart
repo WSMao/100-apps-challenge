@@ -62,11 +62,13 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
 
   StreamSubscription<ScannerFrame>? _frameSub;
   ScannerFrame? _latestFrame;
+  ScannedDocumentCapture? _capturedDocument;
   RecognizedInvoice _recognized = const RecognizedInvoice();
   RecognitionMode? _manualMode;
   _ScannerDisplayMode _displayMode = _ScannerDisplayMode.qr;
   bool _overlayVisible = true;
   bool _isCapturing = false;
+  bool _isLaunchingScanner = false;
   int _recognitionEpoch = 0;
 
   bool get _isQrFailed {
@@ -80,20 +82,55 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
   }
 
   bool get _canConfirm =>
-      !_isCapturing && !_isQrFailed && _recognized.hasAnyField;
+      !_isCapturing &&
+      !_isLaunchingScanner &&
+      !_isQrFailed &&
+      _recognized.hasAnyField;
 
   @override
   void initState() {
     super.initState();
-    _frameSub = widget.bridge.frames().listen(_handleFrame);
-    unawaited(widget.bridge.start());
+    if (widget.bridge.usesDocumentScanner) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_launchDocumentScanner(closeOnCancel: true));
+      });
+    } else {
+      _frameSub = widget.bridge.frames().listen(_handleFrame);
+      unawaited(widget.bridge.start());
+    }
   }
 
   @override
   void dispose() {
     _frameSub?.cancel();
-    unawaited(widget.bridge.stop());
+    if (!widget.bridge.usesDocumentScanner) {
+      unawaited(widget.bridge.stop());
+    }
     super.dispose();
+  }
+
+  Future<void> _launchDocumentScanner({required bool closeOnCancel}) async {
+    if (_isLaunchingScanner) return;
+    setState(() => _isLaunchingScanner = true);
+    try {
+      final capture = await widget.bridge.scanDocument();
+      if (!mounted) return;
+      if (capture == null) {
+        if (closeOnCancel && _capturedDocument == null) {
+          _handleClose();
+        }
+        return;
+      }
+      setState(() {
+        _capturedDocument = capture;
+        _manualMode = null;
+      });
+      await _handleFrame(capture.frame);
+    } finally {
+      if (mounted) {
+        setState(() => _isLaunchingScanner = false);
+      }
+    }
   }
 
   Future<void> _handleFrame(ScannerFrame frame) async {
@@ -168,7 +205,9 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
     if (_isCapturing) return;
     setState(() => _isCapturing = true);
     try {
-      final jpeg = await widget.bridge.captureFlattenedJpeg();
+      final jpeg =
+          _capturedDocument?.jpegBytes ??
+          await widget.bridge.captureFlattenedJpeg();
       if (!mounted) return;
       await widget.onEdit(_recognized, jpeg);
     } finally {
@@ -182,7 +221,9 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
     if (!_canConfirm) return;
     setState(() => _isCapturing = true);
     try {
-      final jpeg = await widget.bridge.captureFlattenedJpeg();
+      final jpeg =
+          _capturedDocument?.jpegBytes ??
+          await widget.bridge.captureFlattenedJpeg();
       if (!mounted) return;
       await widget.onConfirm(_recognized, jpeg);
     } finally {
@@ -193,6 +234,9 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
   }
 
   Widget _buildCameraPreview(BuildContext context) {
+    if (widget.bridge.usesDocumentScanner) {
+      return const ColoredBox(color: _cameraBackdrop);
+    }
     if (widget.cameraPreviewBuilder != null) {
       return widget.cameraPreviewBuilder!(context);
     }
@@ -223,14 +267,18 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
                   child: Center(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 20,
+                        horizontal: 16,
                         vertical: 8,
                       ),
-                      child: AspectRatio(
-                        aspectRatio: 0.68,
-                        child: _buildViewfinder(
-                          isQr: isQr,
-                          qrFailed: qrFailed,
+                      child: InteractiveViewer(
+                        minScale: 1.0,
+                        maxScale: 4.0,
+                        child: AspectRatio(
+                          aspectRatio: _capturedDocument?.aspectRatio ?? 0.68,
+                          child: _buildViewfinder(
+                            isQr: isQr,
+                            qrFailed: qrFailed,
+                          ),
                         ),
                       ),
                     ),
@@ -258,25 +306,59 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          InkWell(
-            key: const Key('scanner-back-btn'),
-            onTap: _handleClose,
-            borderRadius: BorderRadius.circular(999),
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: const Color(0x80000000),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              InkWell(
+                key: const Key('scanner-back-btn'),
+                onTap: _handleClose,
                 borderRadius: BorderRadius.circular(999),
-              ),
-              child: const Text(
-                '← 返回',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w500,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0x80000000),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Text(
+                    '← 返回',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
                 ),
               ),
-            ),
+              if (widget.bridge.usesDocumentScanner) ...[
+                const SizedBox(width: 6),
+                InkWell(
+                  key: const Key('scanner-retake-btn'),
+                  onTap: () => _launchDocumentScanner(closeOnCancel: false),
+                  borderRadius: BorderRadius.circular(999),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x80000000),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: const Text(
+                      '重掃',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           Container(
             padding: const EdgeInsets.all(2),
@@ -328,6 +410,16 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
           key: const Key('scanner-invoice-viewport'),
           fit: StackFit.expand,
           children: [
+            if (_capturedDocument != null &&
+                _capturedDocument!.jpegBytes.isNotEmpty)
+              Positioned.fill(
+                child: Image.memory(
+                  _capturedDocument!.jpegBytes,
+                  key: const Key('scanner-captured-image'),
+                  fit: BoxFit.fill,
+                  gaplessPlayback: true,
+                ),
+              ),
             // Coordinate-aligned OCR overlay boxes
             if (!isQr && _overlayVisible && _recognized.hasAnyField)
               _buildOcrCoordinateOverlays(),

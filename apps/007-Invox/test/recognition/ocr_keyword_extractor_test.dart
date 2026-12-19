@@ -127,5 +127,45 @@ void main() {
       expect(noisyResult.invoiceNo, isNull);
       expect(noisyResult.totalAmount, isNull);
     });
+
+    test('falls back to checksum-valid Taiwan tax ID and bottom currency amount when labels are missing', () {
+      const taxBox = NormalizedBoundingBox(left: 0.12, top: 0.36, width: 0.30, height: 0.05);
+      const totalBox = NormalizedBoundingBox(left: 0.55, top: 0.72, width: 0.32, height: 0.06);
+
+      final result = extractor.extract(const [
+        OcrTextBlock(
+          text: '星巴克台北門市',
+          boundingBox: NormalizedBoundingBox(left: 0.15, top: 0.08, width: 0.65, height: 0.06),
+        ),
+        OcrTextBlock(
+          // Invalid checksum 8-digit serial number should be ignored
+          text: '11111111',
+          boundingBox: NormalizedBoundingBox(left: 0.12, top: 0.28, width: 0.30, height: 0.05),
+        ),
+        OcrTextBlock(
+          // Valid Taiwan MOF tax ID (24536806) without explicit label
+          text: '24536806',
+          boundingBox: taxBox,
+        ),
+        OcrTextBlock(
+          text: '拿鐵咖啡',
+          boundingBox: NormalizedBoundingBox(left: 0.10, top: 0.55, width: 0.35, height: 0.05),
+        ),
+        OcrTextBlock(
+          text: r'$155',
+          boundingBox: NormalizedBoundingBox(left: 0.65, top: 0.55, width: 0.20, height: 0.05),
+        ),
+        OcrTextBlock(
+          text: r'NT$ 450',
+          boundingBox: totalBox,
+        ),
+      ]);
+
+      expect(result.sellerName, '星巴克台北門市');
+      expect(result.sellerTaxId, '24536806');
+      expect(result.fieldBoxes[InvoiceFieldKey.sellerTaxId], taxBox);
+      expect(result.totalAmount, 450);
+      expect(result.fieldBoxes[InvoiceFieldKey.totalAmount], totalBox);
+    });
   });
 }
