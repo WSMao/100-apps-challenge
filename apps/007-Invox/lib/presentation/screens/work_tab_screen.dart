@@ -6,9 +6,14 @@ import '../theme/invox_theme.dart';
 import '../widgets/pdf_share_sheet.dart';
 
 class WorkTabScreen extends StatefulWidget {
-  const WorkTabScreen({super.key, required this.controller});
+  const WorkTabScreen({
+    super.key,
+    required this.controller,
+    this.onScanInvoice,
+  });
 
   final InvoxAppController controller;
+  final VoidCallback? onScanInvoice;
 
   @override
   State<WorkTabScreen> createState() => _WorkTabScreenState();
@@ -573,7 +578,8 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               Expanded(
                 child: FilledButton.icon(
                   key: const Key('scan-invoice-btn'),
-                  onPressed: () => _showPlaceholderSnack('即時掃描辨識將於 #350 啟用'),
+                  onPressed: widget.onScanInvoice ??
+                      () => _showPlaceholderSnack('即時掃描辨識將於 #350 啟用'),
                   style: FilledButton.styleFrom(
                     backgroundColor: InvoxTheme.inkPrimary,
                     foregroundColor: InvoxTheme.surface,
