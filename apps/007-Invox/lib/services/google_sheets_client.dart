@@ -1,0 +1,509 @@
+import '../domain/field_schema.dart';
+import '../domain/models.dart';
+
+/// Non-sensitive Google OAuth scope required by ADR-0003.
+const String kGoogleDriveFileScope =
+    'https://www.googleapis.com/auth/drive.file';
+
+enum SheetsErrorKind {
+  unauthorized,
+  rateLimited,
+  serverError,
+  networkOffline,
+  badRequest,
+  notFound,
+}
+
+class GoogleSheetsException implements Exception {
+  const GoogleSheetsException({
+    required this.kind,
+    required this.message,
+    this.statusCode,
+  });
+
+  final SheetsErrorKind kind;
+  final String message;
+  final int? statusCode;
+
+  @override
+  String toString() =>
+      'GoogleSheetsException($kind, status=$statusCode, message=$message)';
+}
+
+class SheetsHttpResponse {
+  const SheetsHttpResponse({required this.statusCode, required this.body});
+
+  final int statusCode;
+  final Map<String, dynamic> body;
+}
+
+/// External HTTP transport boundary for Google Sheets & Drive APIs.
+abstract interface class GoogleSheetsTransport {
+  Future<SheetsHttpResponse> get(Uri uri, {Map<String, String>? headers});
+  Future<SheetsHttpResponse> post(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  });
+  Future<SheetsHttpResponse> put(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  });
+}
+
+/// Google Sheets API v4 + Drive API v3 (`drive.file` scope) client.
+class GoogleSheetsService {
+  GoogleSheetsService({
+    required this._transport,
+    required this._accessTokenProvider,
+  });
+
+  /// Only non-sensitive `drive.file` scope is requested (ADR-0003).
+  static const List<String> requiredScopes = [kGoogleDriveFileScope];
+
+  static const String _sheetsBaseUrl =
+      'https://sheets.googleapis.com/v4/spreadsheets';
+  static const String _driveFilesUrl =
+      'https://www.googleapis.com/drive/v3/files';
+
+  final GoogleSheetsTransport _transport;
+  final Future<String?> Function() _accessTokenProvider;
+
+  Future<Map<String, String>> _authHeaders() async {
+    final token = await _accessTokenProvider();
+    return {
+      'Content-Type': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
+  }
+
+  Future<SheetsHttpResponse> _execute(
+    Future<SheetsHttpResponse> Function() request,
+  ) async {
+    final SheetsHttpResponse response;
+    try {
+      response = await request();
+    } on GoogleSheetsException {
+      rethrow;
+    } catch (error) {
+      throw GoogleSheetsException(
+        kind: SheetsErrorKind.networkOffline,
+        message: error.toString(),
+      );
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response;
+    }
+
+    final errorObj = response.body['error'];
+    final message = errorObj is Map<String, dynamic>
+        ? (errorObj['message']?.toString() ?? 'HTTP ${response.statusCode}')
+        : 'HTTP ${response.statusCode}';
+
+    final kind = switch (response.statusCode) {
+      401 || 403 => SheetsErrorKind.unauthorized,
+      404 => SheetsErrorKind.notFound,
+      429 => SheetsErrorKind.rateLimited,
+      >= 500 => SheetsErrorKind.serverError,
+      _ => SheetsErrorKind.badRequest,
+    };
+
+    throw GoogleSheetsException(
+      kind: kind,
+      statusCode: response.statusCode,
+      message: message,
+    );
+  }
+
+  Future<SpreadsheetTarget> createSpreadsheet({
+    required String title,
+    String tabName = 'Invox',
+  }) async {
+    final headers = await _authHeaders();
+    final response = await _execute(
+      () => _transport.post(
+        Uri.parse(_sheetsBaseUrl),
+        headers: headers,
+        body: {
+          'properties': {'title': title},
+          'sheets': [
+            {
+              'properties': {'title': tabName},
+            },
+          ],
+        },
+      ),
+    );
+
+    final id = response.body['spreadsheetId']?.toString() ?? '';
+    final props = response.body['properties'] as Map<String, dynamic>?;
+    final resolvedTitle = props?['title']?.toString() ?? title;
+    final sheets = response.body['sheets'] as List<dynamic>?;
+    String? firstTab;
+    if (sheets != null &&
+        sheets.isNotEmpty &&
+        sheets.first is Map<String, dynamic>) {
+      final sheetProps =
+          (sheets.first as Map<String, dynamic>)['properties']
+              as Map<String, dynamic>?;
+      firstTab = sheetProps?['title']?.toString();
+    }
+
+    return SpreadsheetTarget(
+      spreadsheetId: id,
+      spreadsheetTitle: resolvedTitle,
+      sheetTabName: firstTab ?? tabName,
+    );
+  }
+
+  Future<List<SpreadsheetTarget>> listAccessibleSpreadsheets() async {
+    final headers = await _authHeaders();
+    final uri = Uri.parse(_driveFilesUrl).replace(
+      queryParameters: {
+        'q':
+            "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
+        'fields': 'files(id,name)',
+        'orderBy': 'modifiedTime desc',
+      },
+    );
+    final response = await _execute(() => _transport.get(uri, headers: headers));
+    final files = response.body['files'] as List<dynamic>? ?? const [];
+    return [
+      for (final entry in files)
+        if (entry is Map<String, dynamic>)
+          SpreadsheetTarget(
+            spreadsheetId: entry['id']?.toString() ?? '',
+            spreadsheetTitle: entry['name']?.toString() ?? '未命名試算表',
+            sheetTabName: 'Sheet1',
+          ),
+    ];
+  }
+
+  Future<List<String>> listSheetTabs(String spreadsheetId) async {
+    final headers = await _authHeaders();
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(spreadsheetId)}',
+    ).replace(queryParameters: {'fields': 'sheets.properties.title'});
+    final response = await _execute(() => _transport.get(uri, headers: headers));
+    final sheets = response.body['sheets'] as List<dynamic>? ?? const [];
+    return [
+      for (final sheet in sheets)
+        if (sheet is Map<String, dynamic>)
+          if ((sheet['properties'] as Map<String, dynamic>?)?['title'] != null)
+            (sheet['properties'] as Map<String, dynamic>)['title'].toString(),
+    ];
+  }
+
+  Future<List<String>> readHeaderRow(SpreadsheetTarget target) async {
+    final headers = await _authHeaders();
+    final range = '${target.sheetTabName}!1:1';
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
+      '/values/${Uri.encodeComponent(range)}',
+    );
+    final response = await _execute(() => _transport.get(uri, headers: headers));
+    final values = response.body['values'] as List<dynamic>?;
+    if (values == null || values.isEmpty || values.first is! List<dynamic>) {
+      return const [];
+    }
+    return [
+      for (final cell in (values.first as List<dynamic>)) cell.toString(),
+    ];
+  }
+
+  Future<void> writeHeaderRow(
+    SpreadsheetTarget target,
+    List<String> headerValues,
+  ) async {
+    final headers = await _authHeaders();
+    final range = '${target.sheetTabName}!1:1';
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
+      '/values/${Uri.encodeComponent(range)}',
+    ).replace(queryParameters: {'valueInputOption': 'USER_ENTERED'});
+    await _execute(
+      () => _transport.put(
+        uri,
+        headers: headers,
+        body: {
+          'values': [headerValues],
+        },
+      ),
+    );
+  }
+
+  /// Appends [document] aligned by Row 1 header names and returns the 1-based row index.
+  Future<int> appendDocumentRow({
+    required SpreadsheetTarget target,
+    required FieldSchema schema,
+    required InvoiceDocument document,
+  }) async {
+    final existingHeaders = await readHeaderRow(target);
+    final alignment = alignRowToHeaders(
+      existingHeaders: existingHeaders,
+      schema: schema,
+      valuesByKey: document.toFieldValueMap(),
+    );
+
+    if (alignment.headersChanged) {
+      await writeHeaderRow(target, alignment.updatedHeaders);
+    }
+
+    final headers = await _authHeaders();
+    final range = '${target.sheetTabName}!A1';
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
+      '/values/${Uri.encodeComponent(range)}:append',
+    ).replace(
+      queryParameters: {
+        'valueInputOption': 'USER_ENTERED',
+        'insertDataOption': 'INSERT_ROWS',
+      },
+    );
+
+    final response = await _execute(
+      () => _transport.post(
+        uri,
+        headers: headers,
+        body: {
+          'values': [alignment.rowValues],
+        },
+      ),
+    );
+
+    final updates = response.body['updates'] as Map<String, dynamic>?;
+    final updatedRange = updates?['updatedRange']?.toString() ?? '';
+    return parseRowIndexFromRange(updatedRange);
+  }
+
+  /// Updates an existing row [rowIndex] aligned by Row 1 header names.
+  Future<int> updateDocumentRow({
+    required SpreadsheetTarget target,
+    required FieldSchema schema,
+    required InvoiceDocument document,
+    required int rowIndex,
+  }) async {
+    final existingHeaders = await readHeaderRow(target);
+    final alignment = alignRowToHeaders(
+      existingHeaders: existingHeaders,
+      schema: schema,
+      valuesByKey: document.toFieldValueMap(),
+    );
+
+    if (alignment.headersChanged) {
+      await writeHeaderRow(target, alignment.updatedHeaders);
+    }
+
+    final headers = await _authHeaders();
+    final range = '${target.sheetTabName}!A$rowIndex';
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
+      '/values/${Uri.encodeComponent(range)}',
+    ).replace(queryParameters: {'valueInputOption': 'USER_ENTERED'});
+
+    await _execute(
+      () => _transport.put(
+        uri,
+        headers: headers,
+        body: {
+          'values': [alignment.rowValues],
+        },
+      ),
+    );
+
+    return rowIndex;
+  }
+
+  /// Parses the 1-based starting row index from an A1 range such as `'12月'!A14:G14`.
+  static int parseRowIndexFromRange(String a1Range) {
+    final bangIdx = a1Range.lastIndexOf('!');
+    final cellPart = bangIdx >= 0 ? a1Range.substring(bangIdx + 1) : a1Range;
+    final match = RegExp(r'[A-Za-z]+(\d+)').firstMatch(cellPart);
+    if (match == null) {
+      return 2;
+    }
+    return int.tryParse(match.group(1) ?? '') ?? 2;
+  }
+}
+
+/// In-memory demo transport implementing Google Sheets & Drive API contracts
+/// for local development without live OAuth tokens.
+class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
+  final Map<String, String> _titles = {'demo-sheet-1': '2026_公司報帳'};
+  final Map<String, Map<String, List<List<String>>>> _sheets = {
+    'demo-sheet-1': {'12月': [], '11月': []},
+  };
+  int _seq = 1;
+
+  @override
+  Future<SheetsHttpResponse> get(Uri uri, {Map<String, String>? headers}) async {
+    final path = uri.path;
+    if (path.endsWith('/drive/v3/files')) {
+      return SheetsHttpResponse(
+        statusCode: 200,
+        body: {
+          'files': [
+            for (final entry in _titles.entries)
+              {'id': entry.key, 'name': entry.value},
+          ],
+        },
+      );
+    }
+
+    final segments = uri.pathSegments;
+    final spIdx = segments.indexOf('spreadsheets');
+    if (spIdx >= 0 && spIdx + 1 < segments.length) {
+      final spreadsheetId = segments[spIdx + 1];
+      final tabs = _sheets[spreadsheetId];
+      if (tabs == null) {
+        return const SheetsHttpResponse(
+          statusCode: 404,
+          body: {
+            'error': {'message': 'Spreadsheet not found'},
+          },
+        );
+      }
+
+      if (spIdx + 2 < segments.length && segments[spIdx + 2] == 'values') {
+        final range = segments[spIdx + 3];
+        final tabName = range.split('!').first;
+        final rows = tabs[tabName] ?? const <List<String>>[];
+        if (rows.isEmpty) {
+          return SheetsHttpResponse(statusCode: 200, body: {'range': range});
+        }
+        return SheetsHttpResponse(
+          statusCode: 200,
+          body: {
+            'range': range,
+            'values': [rows.first],
+          },
+        );
+      }
+
+      return SheetsHttpResponse(
+        statusCode: 200,
+        body: {
+          'sheets': [
+            for (final name in tabs.keys)
+              {
+                'properties': {'title': name},
+              },
+          ],
+        },
+      );
+    }
+
+    return const SheetsHttpResponse(
+      statusCode: 404,
+      body: {
+        'error': {'message': 'Not found'},
+      },
+    );
+  }
+
+  @override
+  Future<SheetsHttpResponse> post(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  }) async {
+    if (uri.path.endsWith('/v4/spreadsheets')) {
+      _seq++;
+      final id = 'demo-sheet-$_seq';
+      final props = body?['properties'] as Map<String, dynamic>?;
+      final title = props?['title']?.toString() ?? 'Invox 報帳表';
+      final sheets = body?['sheets'] as List<dynamic>?;
+      final tabName =
+          ((sheets?.firstOrNull as Map<String, dynamic>?)?['properties']
+                  as Map<String, dynamic>?)?['title']
+              ?.toString() ??
+          'Invox';
+      _titles[id] = title;
+      _sheets[id] = {tabName: []};
+      return SheetsHttpResponse(
+        statusCode: 200,
+        body: {
+          'spreadsheetId': id,
+          'properties': {'title': title},
+          'sheets': [
+            {
+              'properties': {'title': tabName},
+            },
+          ],
+        },
+      );
+    }
+
+    if (uri.pathSegments.isNotEmpty &&
+        uri.pathSegments.last.endsWith(':append')) {
+      final segments = uri.pathSegments;
+      final spIdx = segments.indexOf('spreadsheets');
+      final spreadsheetId = segments[spIdx + 1];
+      final rawRange = segments[spIdx + 3];
+      final range = rawRange.replaceFirst(':append', '');
+      final tabName = range.split('!').first;
+      final rows = _sheets.putIfAbsent(spreadsheetId, () => {}).putIfAbsent(
+        tabName,
+        () => [],
+      );
+      final incoming = (body?['values'] as List<dynamic>? ?? const [])
+          .map((r) => (r as List<dynamic>).map((c) => c.toString()).toList())
+          .toList();
+      rows.addAll(incoming);
+      final rowIndex = rows.length;
+      return SheetsHttpResponse(
+        statusCode: 200,
+        body: {
+          'updates': {'updatedRange': "'$tabName'!A$rowIndex"},
+        },
+      );
+    }
+
+    return const SheetsHttpResponse(
+      statusCode: 400,
+      body: {
+        'error': {'message': 'Unsupported POST endpoint'},
+      },
+    );
+  }
+
+  @override
+  Future<SheetsHttpResponse> put(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  }) async {
+    final segments = uri.pathSegments;
+    final spIdx = segments.indexOf('spreadsheets');
+    final spreadsheetId = segments[spIdx + 1];
+    final range = segments[spIdx + 3];
+    final parts = range.split('!');
+    final tabName = parts.first;
+    final cellRange = parts.length > 1 ? parts[1] : '1:1';
+    final rows = _sheets.putIfAbsent(spreadsheetId, () => {}).putIfAbsent(
+      tabName,
+      () => [],
+    );
+    final incoming = (body?['values'] as List<dynamic>? ?? const [])
+        .map((r) => (r as List<dynamic>).map((c) => c.toString()).toList())
+        .toList();
+    if (incoming.isNotEmpty) {
+      if (cellRange == '1:1') {
+        if (rows.isEmpty) {
+          rows.add(incoming.first);
+        } else {
+          rows[0] = incoming.first;
+        }
+      } else {
+        final rowIndex = GoogleSheetsService.parseRowIndexFromRange(range);
+        while (rows.length < rowIndex) {
+          rows.add(<String>[]);
+        }
+        rows[rowIndex - 1] = incoming.first;
+      }
+    }
+    return SheetsHttpResponse(statusCode: 200, body: {'updatedRange': range});
+  }
+}

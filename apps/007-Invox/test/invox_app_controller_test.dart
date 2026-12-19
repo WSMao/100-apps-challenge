@@ -1,8 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
+import 'package:invox/application/pending_sync_queue.dart';
+import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
+import 'package:invox/domain/ports.dart';
+import 'package:invox/services/google_sheets_client.dart';
 
 import 'fakes.dart';
+import 'pending_sync_queue_test.dart';
 
 void main() {
   group('InvoxAppController integration seam', () {
@@ -90,5 +95,122 @@ void main() {
       expect(controller.isSignedIn, isFalse);
       expect(controller.activeBatch, isNull);
     });
+
+    test('persists preferences, field schema changes, and spreadsheet target via LocalSettingsStore', () async {
+      final settingsStore = InMemorySettingsStore();
+      final transport = ToggleableSheetsTransport();
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: InMemoryLocalBatchStore(),
+        settingsStore: settingsStore,
+        sheetsService: GoogleSheetsService(
+          transport: transport,
+          accessTokenProvider: () async => 'token',
+        ),
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      await controller.initialize();
+
+      // Default preference states per PRD / Issue #348
+      expect(controller.taxReverseEnabled, isFalse);
+      expect(controller.pdfHeaderEnabled, isTrue);
+      expect(controller.fieldSchema.fields.length, 11);
+      expect(controller.fieldSchema.enabledFields.length, 7);
+
+      await controller.toggleTaxReverse(true);
+      await controller.togglePdfHeader(false);
+      await controller.toggleFieldEnabled(StandardFieldKeys.sellerName, true);
+      await controller.addCustomField(label: '類別', defaultValue: '差旅費');
+      final created = await controller.createSpreadsheet(
+        title: '2026_Invox_報帳',
+        tabName: '12月',
+      );
+
+      expect(controller.taxReverseEnabled, isTrue);
+      expect(controller.pdfHeaderEnabled, isFalse);
+      expect(controller.fieldSchema.enabledHeaders, contains('賣方名稱'));
+      expect(controller.fieldSchema.enabledHeaders, contains('類別'));
+      expect(controller.sheetTarget?.spreadsheetId, created.spreadsheetId);
+
+      final persisted = await settingsStore.loadPreferences();
+      expect(persisted.taxReverseEnabled, isTrue);
+      expect(persisted.pdfHeaderEnabled, isFalse);
+      expect(persisted.sheetTarget?.spreadsheetTitle, '2026_Invox_報帳');
+    });
+
+    test('queues failed offline document write and auto-retries when connectivity returns', () async {
+      final transport = ToggleableSheetsTransport()..offline = true;
+      final sheets = GoogleSheetsService(
+        transport: transport,
+        accessTokenProvider: () async => 'token',
+      );
+      final batchStore = InMemoryLocalBatchStore();
+      final pendingStore = InMemoryPendingSyncStore();
+      final openedUrls = <Uri>[];
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: batchStore,
+        settingsStore: InMemorySettingsStore(),
+        sheetsService: sheets,
+        pendingSyncQueue: PendingSyncQueue(
+          sheetsService: sheets,
+          store: pendingStore,
+          clock: FixedClock(DateTime(2026, 12, 19)),
+        ),
+        urlLauncher: _RecordingUrlLauncher(openedUrls),
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      await controller.initialize();
+      await controller.selectSpreadsheetTarget(
+        const SpreadsheetTarget(
+          spreadsheetId: 'demo-sheet-1',
+          spreadsheetTitle: '2026_公司報帳',
+          sheetTabName: '12月',
+        ),
+      );
+      await controller.startBatch('2026-12-19');
+
+      // Save while offline -> queued locally with synced = false
+      await controller.setConnectivityOnline(false);
+      await controller.saveInvoiceDocument(
+        const InvoiceDocument(
+          id: 'doc-offline-1',
+          invoiceNo: 'AB-99887766',
+          date: '2026-12-19',
+          sellerName: '統一超商',
+          total: '185',
+        ),
+      );
+
+      expect(controller.activeBatch?.documents.single.synced, isFalse);
+      expect(controller.pendingSyncCount, 1);
+
+      // Network recovers -> auto-retries and marks synced = true with sheetRowIndex
+      transport.offline = false;
+      await controller.setConnectivityOnline(true);
+
+      expect(controller.pendingSyncCount, 0);
+      expect(controller.activeBatch?.documents.single.synced, isTrue);
+      expect(controller.activeBatch?.documents.single.sheetRowIndex, 2);
+
+      // Open target spreadsheet delegates to ExternalUrlLauncher
+      final launched = await controller.openTargetSpreadsheet();
+      expect(launched, isTrue);
+      expect(
+        openedUrls.single.toString(),
+        'https://docs.google.com/spreadsheets/d/demo-sheet-1',
+      );
+    });
   });
+}
+
+class _RecordingUrlLauncher implements ExternalUrlLauncher {
+  _RecordingUrlLauncher(this.opened);
+  final List<Uri> opened;
+
+  @override
+  Future<bool> launchExternalUrl(Uri uri) async {
+    opened.add(uri);
+    return true;
+  }
 }

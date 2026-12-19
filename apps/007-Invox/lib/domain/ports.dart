@@ -15,6 +15,36 @@ abstract interface class LocalBatchStore {
   Future<void> saveHistoryBatch(Batch batch);
 }
 
+/// External persistence boundary for [AppPreferences] (Field Schema, toggles, Sheet target).
+abstract interface class LocalSettingsStore {
+  Future<AppPreferences> loadPreferences();
+  Future<void> savePreferences(AppPreferences preferences);
+}
+
+/// External OS URL launcher boundary (e.g., opening target Google Sheet in browser/app).
+abstract interface class ExternalUrlLauncher {
+  Future<bool> launchExternalUrl(Uri uri);
+}
+
+class NoOpUrlLauncher implements ExternalUrlLauncher {
+  const NoOpUrlLauncher();
+
+  @override
+  Future<bool> launchExternalUrl(Uri uri) async => true;
+}
+
+class InMemorySettingsStore implements LocalSettingsStore {
+  AppPreferences _preferences = AppPreferences();
+
+  @override
+  Future<AppPreferences> loadPreferences() async => _preferences;
+
+  @override
+  Future<void> savePreferences(AppPreferences preferences) async {
+    _preferences = preferences;
+  }
+}
+
 /// External time boundary for deterministic batch date defaults.
 abstract interface class Clock {
   DateTime now();
