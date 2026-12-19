@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../domain/field_schema.dart';
 import '../domain/models.dart';
 import '../domain/ports.dart';
+import '../domain/recognition/recognition.dart';
 import '../services/google_sheets_client.dart';
 import '../services/pdf_merger_service.dart';
 import '../services/share_service.dart';
@@ -44,6 +45,8 @@ class InvoxAppController extends ChangeNotifier {
   final PdfMergerService _pdfMergerService;
   final ShareService _shareService;
   final Clock _clock;
+  final DuplicateInvoiceDetector _duplicateDetector =
+      const DuplicateInvoiceDetector();
 
   GoogleUser? _currentUser;
   MobileTab _activeTab = MobileTab.work;
@@ -52,6 +55,7 @@ class InvoxAppController extends ChangeNotifier {
   AppPreferences _preferences = AppPreferences();
   bool _isSigningIn = false;
   bool _isOnline = true;
+  int _documentSeq = 0;
 
   GoogleUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
@@ -281,6 +285,66 @@ class InvoxAppController extends ChangeNotifier {
     final target = _preferences.sheetTarget;
     if (target == null) return false;
     return _urlLauncher.launchExternalUrl(Uri.parse(target.spreadsheetUrl));
+  }
+
+  /// Converts a [RecognizedInvoice] and optional perspective-corrected JPEG
+  /// bytes into a new [InvoiceDocument], populating default values for any
+  /// enabled custom fields in [fieldSchema].
+  InvoiceDocument createDocumentFromRecognition(
+    RecognizedInvoice recognized, {
+    Uint8List? flattenedJpeg,
+    String? imagePath,
+  }) {
+    _documentSeq++;
+    final now = _clock.now();
+    final customDefaults = <String, String>{};
+    for (final field in _preferences.fieldSchema.fields) {
+      if (field.isCustom &&
+          field.defaultValue != null &&
+          field.defaultValue!.isNotEmpty) {
+        customDefaults[field.key] = field.defaultValue!;
+      }
+    }
+
+    return InvoiceDocument(
+      id: 'inv-${now.microsecondsSinceEpoch}-$_documentSeq',
+      invoiceNo: recognized.invoiceNo ?? '',
+      date: recognized.date ?? '',
+      sellerName: recognized.sellerName ?? '',
+      sellerTaxId: recognized.sellerTaxId ?? '',
+      buyerTaxId: recognized.buyerTaxId ?? '',
+      subtotal: recognized.preTaxAmount?.toString() ?? '',
+      tax: recognized.taxAmount?.toString() ?? '',
+      total: recognized.totalAmount?.toString() ?? '',
+      invoiceType: recognized.invoiceType ?? '',
+      itemSummary: recognized.itemsSummary ?? '',
+      customFields: customDefaults,
+      imagePath: imagePath,
+      imageBytes: flattenedJpeg,
+    );
+  }
+
+  /// Checks whether [invoiceNo] duplicates any existing document in
+  /// [activeBatch], optionally excluding [excludeDocumentId] when editing an
+  /// existing document.
+  DuplicateCheckResult checkDuplicateInvoice(
+    String invoiceNo, {
+    String? excludeDocumentId,
+  }) {
+    final batch = _activeBatch;
+    if (batch == null) {
+      return DuplicateCheckResult(
+        isDuplicate: false,
+        normalizedInvoiceNo: DuplicateInvoiceDetector.normalizeInvoiceNo(
+          invoiceNo,
+        ),
+      );
+    }
+    return _duplicateDetector.checkInBatch(
+      batch,
+      invoiceNo,
+      excludeDocumentId: excludeDocumentId,
+    );
   }
 
   Future<InvoiceDocument?> saveInvoiceDocument(InvoiceDocument document) async {

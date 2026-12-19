@@ -2,18 +2,26 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
 import '../../domain/models.dart';
+import '../../domain/recognition/recognition.dart';
+import '../../services/native_scanner_bridge.dart';
 import '../theme/invox_theme.dart';
+import '../widgets/invoice_edit_sheet.dart';
 import '../widgets/pdf_share_sheet.dart';
+import 'live_scanner_screen.dart';
 
 class WorkTabScreen extends StatefulWidget {
   const WorkTabScreen({
     super.key,
     required this.controller,
     this.onScanInvoice,
+    this.scannerBridge,
+    this.recognitionPipeline = const RecognitionPipeline(),
   });
 
   final InvoxAppController controller;
   final VoidCallback? onScanInvoice;
+  final NativeScannerBridge? scannerBridge;
+  final RecognitionPipeline recognitionPipeline;
 
   @override
   State<WorkTabScreen> createState() => _WorkTabScreenState();
@@ -145,6 +153,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
         SnackBar(
           content: Text(message, style: const TextStyle(fontSize: 12)),
           behavior: SnackBarBehavior.floating,
+          margin: const EdgeInsets.fromLTRB(16, 0, 16, 80),
           backgroundColor: InvoxTheme.inkPrimary,
           duration: const Duration(seconds: 2),
         ),
@@ -159,6 +168,103 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
         onStatusMessage: _showPlaceholderSnack,
       ),
     );
+  }
+
+  DateTime? get _defaultPickerDate =>
+      DateTime.tryParse(widget.controller.defaultBatchName);
+
+  Future<void> _openLiveScanner() async {
+    final bridge =
+        widget.scannerBridge ?? const MethodChannelNativeScannerBridge();
+
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (scannerContext) => LiveScannerScreen(
+          bridge: bridge,
+          pipeline: widget.recognitionPipeline,
+          enableFivePercentTaxFallback: widget.controller.taxReverseEnabled,
+          onConfirm: (recognized, flattenedJpeg) async {
+            final draft = widget.controller.createDocumentFromRecognition(
+              recognized,
+              flattenedJpeg: flattenedJpeg,
+            );
+            final dup = widget.controller.checkDuplicateInvoice(
+              draft.invoiceNo,
+            );
+            if (dup.isDuplicate) {
+              final override = await showDuplicateInvoiceDialog(
+                scannerContext,
+                invoiceNo: draft.invoiceNo,
+                matchingDocument: dup.matchingDocument,
+              );
+              if (!override || !scannerContext.mounted) return;
+            }
+
+            final saved = await widget.controller.saveInvoiceDocument(draft);
+            if (!scannerContext.mounted) return;
+            Navigator.of(scannerContext).pop();
+            if (mounted && saved != null) {
+              _showPlaceholderSnack(
+                saved.synced
+                    ? '已確認並寫入 Google Sheets（${saved.invoiceNo}）'
+                    : '已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）',
+              );
+            }
+          },
+          onEdit: (recognized, flattenedJpeg) async {
+            final draft = widget.controller.createDocumentFromRecognition(
+              recognized,
+              flattenedJpeg: flattenedJpeg,
+            );
+            final edited = await showInvoiceEditSheet(
+              scannerContext,
+              title: '修正辨識資料',
+              document: draft,
+              schema: widget.controller.fieldSchema,
+              existingDocuments:
+                  widget.controller.activeBatch?.documents ?? const [],
+              isExistingDocument: false,
+              defaultPickerDate: _defaultPickerDate,
+            );
+            if (edited == null || !scannerContext.mounted) return;
+
+            final saved = await widget.controller.saveInvoiceDocument(edited);
+            if (!scannerContext.mounted) return;
+            Navigator.of(scannerContext).pop();
+            if (mounted && saved != null) {
+              _showPlaceholderSnack(
+                saved.synced
+                    ? '已儲存並寫入 Google Sheets（${saved.invoiceNo}）'
+                    : '已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）',
+              );
+            }
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _editExistingDocument(InvoiceDocument doc) async {
+    final edited = await showInvoiceEditSheet(
+      context,
+      title: '編輯發票資料',
+      document: doc,
+      schema: widget.controller.fieldSchema,
+      existingDocuments: widget.controller.activeBatch?.documents ?? const [],
+      isExistingDocument: true,
+      defaultPickerDate: _defaultPickerDate,
+    );
+    if (edited == null || !mounted) return;
+
+    final saved = await widget.controller.saveInvoiceDocument(edited);
+    if (mounted && saved != null) {
+      _showPlaceholderSnack(
+        saved.synced
+            ? '已儲存並更新 Google Sheets 對應列（${saved.invoiceNo}）'
+            : '已更新本機資料，待網路恢復後同步（${saved.invoiceNo}）',
+      );
+    }
   }
 
   @override
@@ -474,74 +580,90 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final doc = batch.documents[index];
-                    return Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: InvoxTheme.surface,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: InvoxTheme.border),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
+                    return InkWell(
+                      key: Key('work-doc-card-${doc.id}'),
+                      onTap: () => _editExistingDocument(doc),
+                      borderRadius: BorderRadius.circular(12),
+                      child: Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: InvoxTheme.surface,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    doc.invoiceNo,
-                                    style: const TextStyle(
-                                      fontSize: 13,
-                                      fontWeight: FontWeight.w600,
-                                      color: InvoxTheme.inkPrimary,
-                                    ),
-                                  ),
-                                  const SizedBox(width: 6),
-                                  Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 6,
-                                      vertical: 2,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: doc.synced
-                                          ? InvoxTheme.emeraldSurface
-                                          : const Color(0xFFFEF3C7),
-                                      borderRadius: BorderRadius.circular(999),
-                                    ),
-                                    child: Text(
-                                      doc.synced ? '已同步' : '待同步',
-                                      style: TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: doc.synced
-                                            ? InvoxTheme.emerald
-                                            : const Color(0xFFB45309),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          doc.invoiceNo.isEmpty
+                                              ? '未填發票號碼'
+                                              : doc.invoiceNo,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: InvoxTheme.inkPrimary,
+                                          ),
+                                        ),
                                       ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: doc.synced
+                                              ? InvoxTheme.emeraldSurface
+                                              : const Color(0xFFFEF3C7),
+                                          borderRadius: BorderRadius.circular(
+                                            999,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          doc.synced ? '已同步' : '待同步',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w600,
+                                            color: doc.synced
+                                                ? InvoxTheme.emerald
+                                                : const Color(0xFFB45309),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    '${doc.sellerName} · ${doc.date}',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      color: InvoxTheme.inkSecondary,
                                     ),
                                   ),
                                 ],
                               ),
-                              const SizedBox(height: 2),
-                              Text(
-                                '${doc.sellerName} · ${doc.date}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: InvoxTheme.inkSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                          Text(
-                            '\$${doc.total}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: InvoxTheme.inkPrimary,
                             ),
-                          ),
-                        ],
+                            const SizedBox(width: 8),
+                            Text(
+                              '\$${doc.total}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     );
                   },
@@ -578,8 +700,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               Expanded(
                 child: FilledButton.icon(
                   key: const Key('scan-invoice-btn'),
-                  onPressed: widget.onScanInvoice ??
-                      () => _showPlaceholderSnack('即時掃描辨識將於 #350 啟用'),
+                  onPressed: widget.onScanInvoice ?? _openLiveScanner,
                   style: FilledButton.styleFrom(
                     backgroundColor: InvoxTheme.inkPrimary,
                     foregroundColor: InvoxTheme.surface,
