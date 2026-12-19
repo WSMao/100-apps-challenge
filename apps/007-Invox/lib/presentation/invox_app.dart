@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../application/invox_app_controller.dart';
 import '../domain/models.dart';
+import '../domain/recognition/recognition.dart';
+import '../services/native_scanner_bridge.dart';
 import 'screens/history_tab_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/settings_tab_screen.dart';
@@ -9,9 +11,16 @@ import 'screens/work_tab_screen.dart';
 import 'theme/invox_theme.dart';
 
 class InvoxApp extends StatelessWidget {
-  const InvoxApp({super.key, required this.controller});
+  const InvoxApp({
+    super.key,
+    required this.controller,
+    this.scannerBridge,
+    this.recognitionPipeline = const RecognitionPipeline(),
+  });
 
   final InvoxAppController controller;
+  final NativeScannerBridge? scannerBridge;
+  final RecognitionPipeline recognitionPipeline;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +34,11 @@ class InvoxApp extends StatelessWidget {
           if (!controller.isSignedIn) {
             return LoginScreen(controller: controller);
           }
-          return _MainShell(controller: controller);
+          return _MainShell(
+            controller: controller,
+            scannerBridge: scannerBridge,
+            recognitionPipeline: recognitionPipeline,
+          );
         },
       ),
     );
@@ -33,9 +46,15 @@ class InvoxApp extends StatelessWidget {
 }
 
 class _MainShell extends StatelessWidget {
-  const _MainShell({required this.controller});
+  const _MainShell({
+    required this.controller,
+    this.scannerBridge,
+    required this.recognitionPipeline,
+  });
 
   final InvoxAppController controller;
+  final NativeScannerBridge? scannerBridge;
+  final RecognitionPipeline recognitionPipeline;
 
   @override
   Widget build(BuildContext context) {
@@ -45,7 +64,11 @@ class _MainShell extends StatelessWidget {
       body: SafeArea(
         bottom: false,
         child: switch (tab) {
-          MobileTab.work => WorkTabScreen(controller: controller),
+          MobileTab.work => WorkTabScreen(
+            controller: controller,
+            scannerBridge: scannerBridge,
+            recognitionPipeline: recognitionPipeline,
+          ),
           MobileTab.history => HistoryTabScreen(controller: controller),
           MobileTab.settings => SettingsTabScreen(controller: controller),
         },

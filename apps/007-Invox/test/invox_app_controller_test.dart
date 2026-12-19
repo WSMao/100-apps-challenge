@@ -7,6 +7,7 @@ import 'package:invox/application/pending_sync_queue.dart';
 import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
 import 'package:invox/domain/ports.dart';
+import 'package:invox/domain/recognition/recognition.dart';
 import 'package:invox/services/google_sheets_client.dart';
 import 'package:invox/services/share_service.dart';
 
@@ -334,6 +335,124 @@ void main() {
         openedUrls.single.toString(),
         'https://docs.google.com/spreadsheets/d/demo-sheet-1',
       );
+    });
+
+    test('createDocumentFromRecognition maps fields, flattened JPEG, and custom defaults', () async {
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: InMemoryLocalBatchStore(),
+        clock: FixedClock(DateTime(2026, 12, 19, 10, 30)),
+      );
+      await controller.initialize();
+      await controller.addCustomField(label: '類別', defaultValue: '差旅費');
+
+      final jpeg = Uint8List.fromList([0xFF, 0xD8, 0x01, 0xFF, 0xD9]);
+      final doc = controller.createDocumentFromRecognition(
+        const RecognizedInvoice(
+          invoiceNo: 'AB-12345678',
+          date: '2026-12-19',
+          sellerName: '台灣中油股份有限公司',
+          sellerTaxId: '53091822',
+          preTaxAmount: 952,
+          taxAmount: 48,
+          totalAmount: 1000,
+          invoiceType: '電子發票',
+          itemsSummary: '95無鉛汽油',
+          source: RecognitionSource.qr,
+        ),
+        flattenedJpeg: jpeg,
+      );
+
+      expect(doc.id, isNotEmpty);
+      expect(doc.invoiceNo, 'AB-12345678');
+      expect(doc.date, '2026-12-19');
+      expect(doc.sellerName, '台灣中油股份有限公司');
+      expect(doc.sellerTaxId, '53091822');
+      expect(doc.subtotal, '952');
+      expect(doc.tax, '48');
+      expect(doc.total, '1000');
+      expect(doc.invoiceType, '電子發票');
+      expect(doc.itemSummary, '95無鉛汽油');
+      expect(doc.imageBytes, jpeg);
+      expect(doc.customFields.values, contains('差旅費'));
+    });
+
+    test('checkDuplicateInvoice uses DuplicateInvoiceDetector on activeBatch and supports excludeDocumentId', () async {
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: InMemoryLocalBatchStore(),
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      await controller.initialize();
+      await controller.startBatch('2026-12-19');
+      await controller.saveInvoiceDocument(
+        const InvoiceDocument(
+          id: 'doc-1',
+          invoiceNo: 'AB-12345678',
+          date: '2026-12-19',
+          sellerName: '星巴克',
+          total: '165',
+        ),
+      );
+
+      final dup = controller.checkDuplicateInvoice('ab12345678');
+      expect(dup.isDuplicate, isTrue);
+      expect(dup.matchingDocument?.id, 'doc-1');
+
+      final selfEdit = controller.checkDuplicateInvoice(
+        'AB-12345678',
+        excludeDocumentId: 'doc-1',
+      );
+      expect(selfEdit.isDuplicate, isFalse);
+
+      final distinct = controller.checkDuplicateInvoice('CD-99998888');
+      expect(distinct.isDuplicate, isFalse);
+    });
+
+    test('updating a synced document updates the original Google Sheets row in-place', () async {
+      final transport = ToggleableSheetsTransport();
+      final sheets = GoogleSheetsService(
+        transport: transport,
+        accessTokenProvider: () async => 'token',
+      );
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: InMemoryLocalBatchStore(),
+        sheetsService: sheets,
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      await controller.initialize();
+      await controller.selectSpreadsheetTarget(
+        const SpreadsheetTarget(
+          spreadsheetId: 'demo-sheet-1',
+          spreadsheetTitle: '2026_公司報帳',
+          sheetTabName: '12月',
+        ),
+      );
+      await controller.startBatch('2026-12-19');
+
+      final saved = await controller.saveInvoiceDocument(
+        const InvoiceDocument(
+          id: 'doc-edit-1',
+          invoiceNo: 'EF-11223344',
+          date: '2026-12-19',
+          sellerName: '全聯',
+          total: '320',
+          note: '初版',
+        ),
+      );
+      expect(saved?.synced, isTrue);
+      final originalRow = saved!.sheetRowIndex;
+      expect(originalRow, 2);
+
+      final updated = await controller.saveInvoiceDocument(
+        saved.copyWith(total: '450', note: '已修正金額'),
+      );
+      expect(updated?.synced, isTrue);
+      expect(updated?.sheetRowIndex, originalRow);
+      expect(controller.activeBatch?.documents.length, 1);
+      expect(controller.activeBatch?.documents.single.total, '450');
+      expect(controller.activeBatch?.documents.single.note, '已修正金額');
     });
   });
 }
