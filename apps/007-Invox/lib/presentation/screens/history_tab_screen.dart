@@ -1,0 +1,393 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../../application/invox_app_controller.dart';
+import '../../domain/models.dart';
+import '../theme/invox_theme.dart';
+import '../widgets/pdf_share_sheet.dart';
+
+class HistoryTabScreen extends StatefulWidget {
+  const HistoryTabScreen({super.key, required this.controller});
+
+  final InvoxAppController controller;
+
+  @override
+  State<HistoryTabScreen> createState() => _HistoryTabScreenState();
+}
+
+class _HistoryTabScreenState extends State<HistoryTabScreen> {
+  String? _previewBatchId;
+
+  String _formatAmount(int amount) {
+    final digits = amount.abs().toString();
+    final buffer = StringBuffer();
+    for (int i = 0; i < digits.length; i++) {
+      final remaining = digits.length - i;
+      buffer.write(digits[i]);
+      if (remaining > 1 && remaining % 3 == 1) {
+        buffer.write(',');
+      }
+    }
+    return amount < 0 ? '-$buffer' : buffer.toString();
+  }
+
+  void _showFeedback(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, style: const TextStyle(fontSize: 12)),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: InvoxTheme.inkPrimary,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Future<void> _reopenBatch(Batch batch) async {
+    setState(() => _previewBatchId = null);
+    await widget.controller.reopenHistoryBatch(batch.id);
+    if (mounted) {
+      _showFeedback('已在「作業」分頁開啟：${batch.name}');
+    }
+  }
+
+  Future<void> _clearImages(Batch batch) async {
+    await widget.controller.clearBatchLocalImages(batch.id);
+    if (mounted) {
+      _showFeedback('已刪除本機圖檔釋放空間');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final batches = widget.controller.historyBatches;
+    if (_previewBatchId != null) {
+      final previewIdx = batches.indexWhere((b) => b.id == _previewBatchId);
+      if (previewIdx >= 0) {
+        return _buildBatchPreview(context, batches[previewIdx]);
+      }
+    }
+
+    return Column(
+      children: [
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: const BoxDecoration(
+            color: InvoxTheme.surface,
+            border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+          ),
+          child: const Text(
+            '歷史作業批次',
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: InvoxTheme.inkPrimary,
+            ),
+          ),
+        ),
+        Expanded(
+          child: batches.isEmpty
+              ? const Center(
+                  child: Text(
+                    '尚無歷史作業批次',
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: InvoxTheme.inkMuted,
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: batches.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final batch = batches[index];
+                    return _buildHistoryCard(context, batch);
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHistoryCard(BuildContext context, Batch batch) {
+    return Material(
+      color: InvoxTheme.surface,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: Key('history-batch-card-${batch.id}'),
+        onTap: () => setState(() => _previewBatchId = batch.id),
+        borderRadius: BorderRadius.circular(12),
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: InvoxTheme.border),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Expanded(
+                    child: Text(
+                      batch.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: InvoxTheme.inkPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      batch.isArchived ? '已封存' : '作業紀錄',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w500,
+                        color: InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    '共 ${batch.documents.length} 張發票 · NT\$ ${_formatAmount(batch.totalAmount)}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: InvoxTheme.inkSecondary,
+                    ),
+                  ),
+                  const Text(
+                    '預覽 ›',
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: InvoxTheme.inkMuted,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton(
+                      key: Key('history-export-pdf-${batch.id}'),
+                      onPressed: () => showPdfShareSheet(
+                        context,
+                        controller: widget.controller,
+                        batch: batch,
+                      ),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: InvoxTheme.inkPrimary,
+                        side: const BorderSide(color: InvoxTheme.border),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: const Text(
+                        '匯出 / 分享 PDF',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton(
+                    key: Key('history-clear-images-${batch.id}'),
+                    onPressed: () => _clearImages(batch),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: const Color(0xFFDC2626),
+                      side: const BorderSide(color: Color(0xFFFECACA)),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                    ),
+                    child: const Text(
+                      '清理空間',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBatchPreview(BuildContext context, Batch batch) {
+    return Column(
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+          decoration: const BoxDecoration(
+            color: InvoxTheme.surface,
+            border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+          ),
+          child: Row(
+            children: [
+              InkWell(
+                key: const Key('history-preview-back-btn'),
+                onTap: () => setState(() => _previewBatchId = null),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.all(6),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: InvoxTheme.border),
+                  ),
+                  child: const Icon(
+                    Icons.chevron_left,
+                    size: 18,
+                    color: InvoxTheme.inkSecondary,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      batch.name,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: InvoxTheme.inkPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      '共 ${batch.documents.length} 張 · NT\$ ${_formatAmount(batch.totalAmount)}',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const Key('history-preview-reopen-btn'),
+                onPressed: () => _reopenBatch(batch),
+                style: FilledButton.styleFrom(
+                  backgroundColor: InvoxTheme.inkPrimary,
+                  foregroundColor: InvoxTheme.surface,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  minimumSize: Size.zero,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+                child: const Text(
+                  '開啟',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: batch.documents.isEmpty
+              ? const Center(
+                  child: Text(
+                    '此批次尚無發票',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: InvoxTheme.inkMuted,
+                    ),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.all(12),
+                  itemCount: batch.documents.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 8),
+                  itemBuilder: (context, index) {
+                    final doc = batch.documents[index];
+                    return Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: InvoxTheme.surface,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: InvoxTheme.border),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                doc.invoiceNo,
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                  color: InvoxTheme.inkPrimary,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                '${doc.sellerName} · ${doc.date}',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: InvoxTheme.inkSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Text(
+                            '\$${doc.total}',
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                              color: InvoxTheme.inkPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}

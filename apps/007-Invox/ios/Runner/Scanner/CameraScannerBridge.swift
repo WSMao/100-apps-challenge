@@ -1,0 +1,270 @@
+import AVFoundation
+import CoreImage
+import Flutter
+import UIKit
+
+/// Thin iOS Platform Channel + PlatformView bridge backed by `AVCaptureSession`
+/// and Apple `Vision` (ADR-0005).
+final class CameraScannerBridge: NSObject {
+  static let methodChannelName = "com.invox.scanner/methods"
+  static let eventChannelName = "com.invox.scanner/frames"
+  static let previewViewType = "com.invox.scanner/preview"
+
+  private let captureSession = AVCaptureSession()
+  private let sessionQueue = DispatchQueue(label: "com.invox.scanner.session")
+  private let visionQueue = DispatchQueue(label: "com.invox.scanner.vision", qos: .userInitiated)
+  private let stateLock = NSLock()
+
+  private let analyzer = VisionInvoiceAnalyzer()
+  private let corrector = DocumentPerspectiveCorrector()
+
+  private var isConfigured = false
+  private var isProcessingFrame = false
+  private var lastProcessedTime: CFTimeInterval = 0
+  private let minFrameInterval: CFTimeInterval = 0.25
+
+  private var eventSink: FlutterEventSink?
+  private var latestPixelBuffer: CVPixelBuffer?
+  private var latestCorners: VisionDocumentCorners?
+
+  static func register(with registry: FlutterPluginRegistry) {
+    guard let registrar = registry.registrar(forPlugin: "CameraScannerBridge") else {
+      return
+    }
+    let instance = CameraScannerBridge()
+
+    let methodChannel = FlutterMethodChannel(
+      name: methodChannelName,
+      binaryMessenger: registrar.messenger()
+    )
+    methodChannel.setMethodCallHandler(instance.handle)
+
+    let eventChannel = FlutterEventChannel(
+      name: eventChannelName,
+      binaryMessenger: registrar.messenger()
+    )
+    eventChannel.setStreamHandler(instance)
+
+    let viewFactory = CameraPreviewViewFactory(captureSession: instance.captureSession)
+    registrar.register(viewFactory, withId: previewViewType)
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "start":
+      startSession(result: result)
+    case "stop":
+      stopSession(result: result)
+    case "captureFlattenedJpeg":
+      captureFlattenedJpeg(result: result)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func startSession(result: @escaping FlutterResult) {
+    sessionQueue.async { [weak self] in
+      guard let self = self else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      if !self.isConfigured {
+        self.configureCaptureSession()
+      }
+      if !self.captureSession.isRunning {
+        self.captureSession.startRunning()
+      }
+      DispatchQueue.main.async { result(nil) }
+    }
+  }
+
+  private func stopSession(result: @escaping FlutterResult) {
+    sessionQueue.async { [weak self] in
+      guard let self = self else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      if self.captureSession.isRunning {
+        self.captureSession.stopRunning()
+      }
+      self.stateLock.lock()
+      self.latestPixelBuffer = nil
+      self.latestCorners = nil
+      self.stateLock.unlock()
+      DispatchQueue.main.async { result(nil) }
+    }
+  }
+
+  private func captureFlattenedJpeg(result: @escaping FlutterResult) {
+    visionQueue.async { [weak self] in
+      guard let self = self else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+      self.stateLock.lock()
+      let buffer = self.latestPixelBuffer
+      let corners = self.latestCorners
+      self.stateLock.unlock()
+
+      guard let pixelBuffer = buffer else {
+        DispatchQueue.main.async { result(nil) }
+        return
+      }
+
+      let ciImage = CIImage(cvPixelBuffer: pixelBuffer).oriented(.right)
+      let jpegData = self.corrector.correctAndCompress(
+        image: ciImage,
+        corners: corners
+      )
+      DispatchQueue.main.async {
+        if let data = jpegData {
+          result(FlutterStandardTypedData(bytes: data))
+        } else {
+          result(nil)
+        }
+      }
+    }
+  }
+
+  private func configureCaptureSession() {
+    captureSession.beginConfiguration()
+    captureSession.sessionPreset = .photo
+
+    defer {
+      captureSession.commitConfiguration()
+      isConfigured = true
+    }
+
+    guard let device = AVCaptureDevice.default(
+      .builtInWideAngleCamera,
+      for: .video,
+      position: .back
+    ),
+    let input = try? AVCaptureDeviceInput(device: device),
+    captureSession.canAddInput(input) else {
+      return
+    }
+    captureSession.addInput(input)
+
+    let videoOutput = AVCaptureVideoDataOutput()
+    videoOutput.alwaysDiscardsLateVideoFrames = true
+    videoOutput.videoSettings = [
+      kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+    ]
+    videoOutput.setSampleBufferDelegate(self, queue: visionQueue)
+
+    if captureSession.canAddOutput(videoOutput) {
+      captureSession.addOutput(videoOutput)
+    }
+  }
+}
+
+extension CameraScannerBridge: FlutterStreamHandler {
+  func onListen(
+    withArguments arguments: Any?,
+    eventSink events: @escaping FlutterEventSink
+  ) -> FlutterError? {
+    stateLock.lock()
+    eventSink = events
+    stateLock.unlock()
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    stateLock.lock()
+    eventSink = nil
+    stateLock.unlock()
+    return nil
+  }
+}
+
+extension CameraScannerBridge: AVCaptureVideoDataOutputSampleBufferDelegate {
+  func captureOutput(
+    _ output: AVCaptureOutput,
+    didOutput sampleBuffer: CMSampleBuffer,
+    from connection: AVCaptureConnection
+  ) {
+    let now = CACurrentMediaTime()
+    guard !isProcessingFrame, now - lastProcessedTime >= minFrameInterval else {
+      return
+    }
+    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+      return
+    }
+
+    isProcessingFrame = true
+    lastProcessedTime = now
+    defer { isProcessingFrame = false }
+
+    let frameResult = analyzer.analyze(pixelBuffer: pixelBuffer, orientation: .right)
+
+    stateLock.lock()
+    latestPixelBuffer = pixelBuffer
+    latestCorners = frameResult.documentCorners
+    let sink = eventSink
+    stateLock.unlock()
+
+    guard let activeSink = sink else { return }
+    let payload = frameResult.toEventPayload()
+    DispatchQueue.main.async {
+      activeSink(payload)
+    }
+  }
+}
+
+/// PlatformView factory rendering `AVCaptureVideoPreviewLayer` behind Flutter AR overlays.
+final class CameraPreviewViewFactory: NSObject, FlutterPlatformViewFactory {
+  private let captureSession: AVCaptureSession
+
+  init(captureSession: AVCaptureSession) {
+    self.captureSession = captureSession
+    super.init()
+  }
+
+  func create(
+    withFrame frame: CGRect,
+    viewIdentifier viewId: Int64,
+    arguments args: Any?
+  ) -> FlutterPlatformView {
+    CameraPreviewPlatformView(frame: frame, captureSession: captureSession)
+  }
+}
+
+@MainActor
+final class CameraPreviewPlatformView: NSObject, FlutterPlatformView {
+  private let previewView: _CameraPreviewContainerView
+
+  init(frame: CGRect, captureSession: AVCaptureSession) {
+    self.previewView = _CameraPreviewContainerView(
+      frame: frame,
+      captureSession: captureSession
+    )
+    super.init()
+  }
+
+  func view() -> UIView {
+    previewView
+  }
+}
+
+@MainActor
+private final class _CameraPreviewContainerView: UIView {
+  private let previewLayer: AVCaptureVideoPreviewLayer
+
+  init(frame: CGRect, captureSession: AVCaptureSession) {
+    self.previewLayer = AVCaptureVideoPreviewLayer(session: captureSession)
+    super.init(frame: frame)
+    backgroundColor = .black
+    previewLayer.videoGravity = .resizeAspectFill
+    layer.addSublayer(previewLayer)
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    previewLayer.frame = bounds
+  }
+}
