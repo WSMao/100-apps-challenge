@@ -6,7 +6,7 @@ import UIKit
 final class IosShareChannel: NSObject {
   static let channelName = "invox/share"
 
-  static func register(with registry: FlutterPluginRegistry) {
+  nonisolated static func register(with registry: FlutterPluginRegistry) {
     guard let registrar = registry.registrar(forPlugin: "IosShareChannel") else {
       return
     }
@@ -14,9 +14,9 @@ final class IosShareChannel: NSObject {
       name: channelName,
       binaryMessenger: registrar.messenger()
     )
-    let instance = IosShareChannel()
     channel.setMethodCallHandler { call, result in
       Task { @MainActor in
+        let instance = IosShareChannel()
         instance.handle(call, result: result)
       }
     }
@@ -25,7 +25,7 @@ final class IosShareChannel: NSObject {
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     guard call.method == "sharePdf",
       let args = call.arguments as? [String: Any],
-      let filePath = args["filePath"] as? String
+      let filePath = (args["path"] as? String) ?? (args["filePath"] as? String)
     else {
       result(FlutterMethodNotImplemented)
       return
@@ -74,7 +74,8 @@ final class IosShareChannel: NSObject {
 
   private static func topViewController() -> UIViewController? {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    let root = scenes.flatMap(\.windows).first(where: \.isKeyWindow)?.rootViewController
+    let windows = scenes.flatMap(\.windows)
+    let root = (windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController
     var current = root
     while let presented = current?.presentedViewController {
       current = presented
