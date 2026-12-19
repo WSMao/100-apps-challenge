@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'field_schema.dart';
+
 enum MobileTab { work, history, settings }
 
 class GoogleUser {
@@ -14,6 +16,61 @@ class GoogleUser {
   final String displayName;
 }
 
+class SpreadsheetTarget {
+  const SpreadsheetTarget({
+    required this.spreadsheetId,
+    required this.spreadsheetTitle,
+    required this.sheetTabName,
+  });
+
+  final String spreadsheetId;
+  final String spreadsheetTitle;
+  final String sheetTabName;
+
+  String get spreadsheetUrl =>
+      'https://docs.google.com/spreadsheets/d/$spreadsheetId';
+
+  SpreadsheetTarget copyWith({
+    String? spreadsheetTitle,
+    String? sheetTabName,
+  }) {
+    return SpreadsheetTarget(
+      spreadsheetId: spreadsheetId,
+      spreadsheetTitle: spreadsheetTitle ?? this.spreadsheetTitle,
+      sheetTabName: sheetTabName ?? this.sheetTabName,
+    );
+  }
+}
+
+class AppPreferences {
+  AppPreferences({
+    FieldSchema? fieldSchema,
+    this.taxReverseEnabled = false,
+    this.pdfHeaderEnabled = true,
+    this.sheetTarget,
+  }) : fieldSchema = fieldSchema ?? FieldSchema.defaults();
+
+  final FieldSchema fieldSchema;
+  final bool taxReverseEnabled;
+  final bool pdfHeaderEnabled;
+  final SpreadsheetTarget? sheetTarget;
+
+  AppPreferences copyWith({
+    FieldSchema? fieldSchema,
+    bool? taxReverseEnabled,
+    bool? pdfHeaderEnabled,
+    SpreadsheetTarget? sheetTarget,
+    bool clearSheetTarget = false,
+  }) {
+    return AppPreferences(
+      fieldSchema: fieldSchema ?? this.fieldSchema,
+      taxReverseEnabled: taxReverseEnabled ?? this.taxReverseEnabled,
+      pdfHeaderEnabled: pdfHeaderEnabled ?? this.pdfHeaderEnabled,
+      sheetTarget: clearSheetTarget ? null : (sheetTarget ?? this.sheetTarget),
+    );
+  }
+}
+
 class InvoiceDocument {
   const InvoiceDocument({
     required this.id,
@@ -22,7 +79,15 @@ class InvoiceDocument {
     required this.sellerName,
     required this.total,
     this.sellerTaxId = '',
+    this.buyerTaxId = '',
+    this.subtotal = '',
+    this.tax = '',
+    this.invoiceType = '',
+    this.itemSummary = '',
+    this.note = '',
+    this.customFields = const {},
     this.synced = false,
+    this.sheetRowIndex,
     this.imagePath,
     this.imageBytes,
   });
@@ -31,9 +96,17 @@ class InvoiceDocument {
   final String invoiceNo;
   final String date;
   final String sellerName;
-  final String sellerTaxId;
   final String total;
+  final String sellerTaxId;
+  final String buyerTaxId;
+  final String subtotal;
+  final String tax;
+  final String invoiceType;
+  final String itemSummary;
+  final String note;
+  final Map<String, String> customFields;
   final bool synced;
+  final int? sheetRowIndex;
   final String? imagePath;
   final Uint8List? imageBytes;
 
@@ -46,13 +119,39 @@ class InvoiceDocument {
     return int.tryParse(digitsOnly) ?? 0;
   }
 
+  Map<String, String> toFieldValueMap() {
+    return {
+      StandardFieldKeys.date: date,
+      StandardFieldKeys.invoiceNo: invoiceNo,
+      StandardFieldKeys.sellerTaxId: sellerTaxId,
+      StandardFieldKeys.buyerTaxId: buyerTaxId,
+      StandardFieldKeys.sellerName: sellerName,
+      StandardFieldKeys.subtotal: subtotal,
+      StandardFieldKeys.tax: tax,
+      StandardFieldKeys.total: total,
+      StandardFieldKeys.invoiceType: invoiceType,
+      StandardFieldKeys.itemSummary: itemSummary,
+      StandardFieldKeys.note: note,
+      ...customFields,
+    };
+  }
+
   InvoiceDocument copyWith({
     String? invoiceNo,
     String? date,
     String? sellerName,
-    String? sellerTaxId,
     String? total,
+    String? sellerTaxId,
+    String? buyerTaxId,
+    String? subtotal,
+    String? tax,
+    String? invoiceType,
+    String? itemSummary,
+    String? note,
+    Map<String, String>? customFields,
     bool? synced,
+    int? sheetRowIndex,
+    bool clearSheetRowIndex = false,
     String? imagePath,
     Uint8List? imageBytes,
     bool clearImage = false,
@@ -62,34 +161,61 @@ class InvoiceDocument {
       invoiceNo: invoiceNo ?? this.invoiceNo,
       date: date ?? this.date,
       sellerName: sellerName ?? this.sellerName,
-      sellerTaxId: sellerTaxId ?? this.sellerTaxId,
       total: total ?? this.total,
+      sellerTaxId: sellerTaxId ?? this.sellerTaxId,
+      buyerTaxId: buyerTaxId ?? this.buyerTaxId,
+      subtotal: subtotal ?? this.subtotal,
+      tax: tax ?? this.tax,
+      invoiceType: invoiceType ?? this.invoiceType,
+      itemSummary: itemSummary ?? this.itemSummary,
+      note: note ?? this.note,
+      customFields: customFields ?? this.customFields,
       synced: synced ?? this.synced,
+      sheetRowIndex: clearSheetRowIndex
+          ? null
+          : (sheetRowIndex ?? this.sheetRowIndex),
       imagePath: clearImage ? null : (imagePath ?? this.imagePath),
       imageBytes: clearImage ? null : (imageBytes ?? this.imageBytes),
     );
   }
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'invoiceNo': invoiceNo,
-        'date': date,
-        'sellerName': sellerName,
-        'sellerTaxId': sellerTaxId,
-        'total': total,
-        'synced': synced,
-        'imagePath': imagePath,
-      };
+    'id': id,
+    'invoiceNo': invoiceNo,
+    'date': date,
+    'sellerName': sellerName,
+    'sellerTaxId': sellerTaxId,
+    'buyerTaxId': buyerTaxId,
+    'subtotal': subtotal,
+    'tax': tax,
+    'total': total,
+    'invoiceType': invoiceType,
+    'itemSummary': itemSummary,
+    'note': note,
+    'customFields': customFields,
+    'synced': synced,
+    'sheetRowIndex': sheetRowIndex,
+    'imagePath': imagePath,
+  };
 
   factory InvoiceDocument.fromJson(Map<String, Object?> json) {
+    final rawCustom = (json['customFields'] as Map<Object?, Object?>?) ?? const {};
     return InvoiceDocument(
       id: (json['id'] as String?) ?? '',
       invoiceNo: (json['invoiceNo'] as String?) ?? '',
       date: (json['date'] as String?) ?? '',
       sellerName: (json['sellerName'] as String?) ?? '',
       sellerTaxId: (json['sellerTaxId'] as String?) ?? '',
+      buyerTaxId: (json['buyerTaxId'] as String?) ?? '',
+      subtotal: (json['subtotal'] as String?) ?? '',
+      tax: (json['tax'] as String?) ?? '',
       total: (json['total'] as String?) ?? '0',
+      invoiceType: (json['invoiceType'] as String?) ?? '',
+      itemSummary: (json['itemSummary'] as String?) ?? '',
+      note: (json['note'] as String?) ?? '',
+      customFields: rawCustom.map((k, v) => MapEntry(k.toString(), v?.toString() ?? '')),
       synced: (json['synced'] as bool?) ?? false,
+      sheetRowIndex: json['sheetRowIndex'] as int?,
       imagePath: json['imagePath'] as String?,
     );
   }
@@ -130,19 +256,20 @@ class Batch {
   }
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'name': name,
-        'createdAt': createdAt.toIso8601String(),
-        'isArchived': isArchived,
-        'documents': documents.map((d) => d.toJson()).toList(),
-      };
+    'id': id,
+    'name': name,
+    'createdAt': createdAt.toIso8601String(),
+    'isArchived': isArchived,
+    'documents': documents.map((d) => d.toJson()).toList(),
+  };
 
   factory Batch.fromJson(Map<String, Object?> json) {
     final rawDocs = (json['documents'] as List<Object?>?) ?? const [];
     return Batch(
       id: (json['id'] as String?) ?? '',
       name: (json['name'] as String?) ?? '',
-      createdAt: DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
+      createdAt:
+          DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
           DateTime.fromMillisecondsSinceEpoch(0),
       isArchived: (json['isArchived'] as bool?) ?? false,
       documents: rawDocs

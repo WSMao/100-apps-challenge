@@ -1,21 +1,46 @@
 import 'package:flutter/foundation.dart';
 
+import '../domain/field_schema.dart';
 import '../domain/models.dart';
 import '../domain/ports.dart';
+import '../services/google_sheets_client.dart';
 import '../services/pdf_merger_service.dart';
 import '../services/share_service.dart';
+import 'pending_sync_queue.dart';
 
 class InvoxAppController extends ChangeNotifier {
   InvoxAppController({
     required this._authClient,
     required this._batchStore,
+    LocalSettingsStore? settingsStore,
+    GoogleSheetsService? sheetsService,
+    PendingSyncQueue? pendingSyncQueue,
+    this._urlLauncher = const NoOpUrlLauncher(),
     this._pdfMergerService = const PdfMergerService(),
     this._shareService = const IosShareService(),
     this._clock = const SystemClock(),
-  });
+  }) : _settingsStore = settingsStore ?? InMemorySettingsStore(),
+       _sheetsService =
+           sheetsService ??
+           GoogleSheetsService(
+             transport: LocalDemoGoogleSheetsTransport(),
+             accessTokenProvider: () async => 'local-demo-token',
+           ) {
+    _pendingSyncQueue =
+        pendingSyncQueue ??
+        PendingSyncQueue(
+          sheetsService: _sheetsService,
+          store: InMemoryPendingSyncStore(),
+          clock: _clock,
+        );
+  }
 
   final GoogleAuthClient _authClient;
   final LocalBatchStore _batchStore;
+  final LocalSettingsStore _settingsStore;
+  final GoogleSheetsService _sheetsService;
+  late final PendingSyncQueue _pendingSyncQueue;
+  final ExternalUrlLauncher _urlLauncher;
   final PdfMergerService _pdfMergerService;
   final ShareService _shareService;
   final Clock _clock;
@@ -24,8 +49,9 @@ class InvoxAppController extends ChangeNotifier {
   MobileTab _activeTab = MobileTab.work;
   Batch? _activeBatch;
   List<Batch> _historyBatches = const [];
+  AppPreferences _preferences = AppPreferences();
   bool _isSigningIn = false;
-  bool _pdfHeaderEnabled = true;
+  bool _isOnline = true;
 
   GoogleUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
@@ -33,7 +59,15 @@ class InvoxAppController extends ChangeNotifier {
   MobileTab get activeTab => _activeTab;
   Batch? get activeBatch => _activeBatch;
   List<Batch> get historyBatches => _historyBatches;
-  bool get pdfHeaderEnabled => _pdfHeaderEnabled;
+
+  AppPreferences get preferences => _preferences;
+  FieldSchema get fieldSchema => _preferences.fieldSchema;
+  bool get taxReverseEnabled => _preferences.taxReverseEnabled;
+  bool get pdfHeaderEnabled => _preferences.pdfHeaderEnabled;
+  SpreadsheetTarget? get sheetTarget => _preferences.sheetTarget;
+  int get pendingSyncCount => _pendingSyncQueue.pendingCount;
+  bool get isSyncing => _pendingSyncQueue.isRetrying;
+  bool get isOnline => _isOnline;
 
   String get defaultBatchName {
     final d = _clock.now();
@@ -47,6 +81,8 @@ class InvoxAppController extends ChangeNotifier {
     _currentUser = await _authClient.currentUser();
     _activeBatch = await _batchStore.loadActiveBatch();
     _historyBatches = await _batchStore.loadHistoryBatches();
+    _preferences = await _settingsStore.loadPreferences();
+    await _pendingSyncQueue.initialize();
     notifyListeners();
   }
 
@@ -78,9 +114,7 @@ class InvoxAppController extends ChangeNotifier {
   }
 
   void setPdfHeaderEnabled(bool enabled) {
-    if (_pdfHeaderEnabled == enabled) return;
-    _pdfHeaderEnabled = enabled;
-    notifyListeners();
+    togglePdfHeader(enabled);
   }
 
   Future<void> startBatch(String rawName) async {
@@ -141,7 +175,7 @@ class InvoxAppController extends ChangeNotifier {
   }) async {
     final bytes = await _pdfMergerService.generateBatchPdf(
       batch: batch,
-      includeHeaderSummary: _pdfHeaderEnabled,
+      includeHeaderSummary: _preferences.pdfHeaderEnabled,
     );
     await _shareService.sharePdf(
       SharePdfRequest(
@@ -159,5 +193,184 @@ class InvoxAppController extends ChangeNotifier {
     _activeBatch = await _batchStore.loadActiveBatch();
     _historyBatches = await _batchStore.loadHistoryBatches();
     notifyListeners();
+  }
+
+  // --- Settings & Field Schema ---
+
+  Future<void> toggleTaxReverse(bool enabled) async {
+    if (_preferences.taxReverseEnabled == enabled) return;
+    _preferences = _preferences.copyWith(taxReverseEnabled: enabled);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> togglePdfHeader(bool enabled) async {
+    if (_preferences.pdfHeaderEnabled == enabled) return;
+    _preferences = _preferences.copyWith(pdfHeaderEnabled: enabled);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> toggleFieldEnabled(String key, bool enabled) async {
+    _preferences = _preferences.copyWith(
+      fieldSchema: _preferences.fieldSchema.toggleField(key, enabled),
+    );
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> reorderFields(int oldIndex, int newIndex) async {
+    _preferences = _preferences.copyWith(
+      fieldSchema: _preferences.fieldSchema.reorder(oldIndex, newIndex),
+    );
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> addCustomField({
+    required String label,
+    String? defaultValue,
+  }) async {
+    _preferences = _preferences.copyWith(
+      fieldSchema: _preferences.fieldSchema.addCustomField(
+        label: label,
+        defaultValue: defaultValue,
+      ),
+    );
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> removeCustomField(String key) async {
+    _preferences = _preferences.copyWith(
+      fieldSchema: _preferences.fieldSchema.removeCustomField(key),
+    );
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  // --- Google Sheets Target & Pending Sync Queue ---
+
+  Future<SpreadsheetTarget> createSpreadsheet({
+    required String title,
+    String tabName = 'Invox',
+  }) async {
+    final created = await _sheetsService.createSpreadsheet(
+      title: title,
+      tabName: tabName,
+    );
+    await selectSpreadsheetTarget(created);
+    return created;
+  }
+
+  Future<List<SpreadsheetTarget>> listAccessibleSpreadsheets() {
+    return _sheetsService.listAccessibleSpreadsheets();
+  }
+
+  Future<List<String>> listSheetTabs(String spreadsheetId) {
+    return _sheetsService.listSheetTabs(spreadsheetId);
+  }
+
+  Future<void> selectSpreadsheetTarget(SpreadsheetTarget target) async {
+    _preferences = _preferences.copyWith(sheetTarget: target);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<bool> openTargetSpreadsheet() async {
+    final target = _preferences.sheetTarget;
+    if (target == null) return false;
+    return _urlLauncher.launchExternalUrl(Uri.parse(target.spreadsheetUrl));
+  }
+
+  Future<InvoiceDocument?> saveInvoiceDocument(InvoiceDocument document) async {
+    final batch = _activeBatch;
+    if (batch == null) return null;
+
+    final syncedDoc = await _pendingSyncQueue.syncDocument(
+      target: _preferences.sheetTarget,
+      schema: _preferences.fieldSchema,
+      batchId: batch.id,
+      document: document,
+    );
+
+    await _upsertDocumentInActiveBatch(syncedDoc);
+    notifyListeners();
+    return syncedDoc;
+  }
+
+  Future<SyncRetryResult> retryPendingSync() async {
+    final result = await _pendingSyncQueue.retryAll(
+      target: _preferences.sheetTarget,
+      schema: _preferences.fieldSchema,
+      resolveDocument: _findDocumentById,
+      onDocumentSynced: _replaceDocumentAcrossBatches,
+    );
+    notifyListeners();
+    return result;
+  }
+
+  Future<void> setConnectivityOnline(bool online) async {
+    final becameOnline = !_isOnline && online;
+    _isOnline = online;
+    notifyListeners();
+    if (becameOnline && _pendingSyncQueue.pendingCount > 0) {
+      await retryPendingSync();
+    }
+  }
+
+  Future<void> _upsertDocumentInActiveBatch(InvoiceDocument doc) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final list = List<InvoiceDocument>.of(batch.documents);
+    final idx = list.indexWhere((d) => d.id == doc.id);
+    if (idx >= 0) {
+      list[idx] = doc;
+    } else {
+      list.insert(0, doc);
+    }
+    _activeBatch = batch.copyWith(documents: list);
+    await _batchStore.saveActiveBatch(_activeBatch);
+  }
+
+  InvoiceDocument? _findDocumentById(String id) {
+    final active = _activeBatch;
+    if (active != null) {
+      for (final d in active.documents) {
+        if (d.id == id) return d;
+      }
+    }
+    for (final b in _historyBatches) {
+      for (final d in b.documents) {
+        if (d.id == id) return d;
+      }
+    }
+    return null;
+  }
+
+  Future<void> _replaceDocumentAcrossBatches(InvoiceDocument updated) async {
+    final active = _activeBatch;
+    if (active != null) {
+      final idx = active.documents.indexWhere((d) => d.id == updated.id);
+      if (idx >= 0) {
+        final docs = List<InvoiceDocument>.of(active.documents);
+        docs[idx] = updated;
+        _activeBatch = active.copyWith(documents: docs);
+        await _batchStore.saveActiveBatch(_activeBatch);
+        return;
+      }
+    }
+    for (var i = 0; i < _historyBatches.length; i++) {
+      final b = _historyBatches[i];
+      final idx = b.documents.indexWhere((d) => d.id == updated.id);
+      if (idx >= 0) {
+        final docs = List<InvoiceDocument>.of(b.documents);
+        docs[idx] = updated;
+        final updatedBatch = b.copyWith(documents: docs);
+        await _batchStore.saveHistoryBatch(updatedBatch);
+        _historyBatches = await _batchStore.loadHistoryBatches();
+        return;
+      }
+    }
   }
 }

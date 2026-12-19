@@ -207,7 +207,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('PDF 頁眉開關'), findsOneWidget);
-        await tester.tap(find.byKey(const Key('settings-pdf-header-switch')));
+        await tester.tap(find.byKey(const Key('settings-pdf-header-checkbox')));
         await tester.pumpAndSettle();
         expect(controller.pdfHeaderEnabled, isFalse);
 
