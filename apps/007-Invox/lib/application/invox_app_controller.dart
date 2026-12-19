@@ -117,10 +117,6 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  void setPdfHeaderEnabled(bool enabled) {
-    togglePdfHeader(enabled);
-  }
-
   Future<void> startBatch(String rawName) async {
     final trimmed = rawName.trim();
     final name = trimmed.isEmpty ? defaultBatchName : trimmed;

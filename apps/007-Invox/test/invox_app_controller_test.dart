@@ -183,7 +183,7 @@ void main() {
         ],
       );
 
-      controller.setPdfHeaderEnabled(true);
+      await controller.togglePdfHeader(true);
       final bytes = await controller.exportBatchPdf(
         batch,
         destination: ShareDestination.files,

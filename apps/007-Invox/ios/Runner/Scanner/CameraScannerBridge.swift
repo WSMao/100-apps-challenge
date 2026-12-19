@@ -230,6 +230,7 @@ final class CameraPreviewViewFactory: NSObject, FlutterPlatformViewFactory {
   }
 }
 
+@MainActor
 final class CameraPreviewPlatformView: NSObject, FlutterPlatformView {
   private let previewView: _CameraPreviewContainerView
 
@@ -246,6 +247,7 @@ final class CameraPreviewPlatformView: NSObject, FlutterPlatformView {
   }
 }
 
+@MainActor
 private final class _CameraPreviewContainerView: UIView {
   private let previewLayer: AVCaptureVideoPreviewLayer
 

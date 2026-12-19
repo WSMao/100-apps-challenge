@@ -498,8 +498,12 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
           final box = entry.value;
           final left = (box.left * width).clamp(0.0, width);
           final top = (box.top * height).clamp(0.0, height);
-          final boxWidth = (box.width * width).clamp(24.0, width - left);
-          final boxHeight = (box.height * height).clamp(18.0, height - top);
+          final availWidth = (width - left).clamp(0.0, width);
+          final availHeight = (height - top).clamp(0.0, height);
+          final minWidth = availWidth < 24.0 ? availWidth : 24.0;
+          final minHeight = availHeight < 18.0 ? availHeight : 18.0;
+          final boxWidth = (box.width * width).clamp(minWidth, availWidth);
+          final boxHeight = (box.height * height).clamp(minHeight, availHeight);
 
           children.add(
             Positioned(

@@ -121,21 +121,11 @@ class PendingSyncQueue {
     }
 
     try {
-      final int rowIndex;
-      if (document.sheetRowIndex != null) {
-        rowIndex = await _sheetsService.updateDocumentRow(
-          target: target,
-          schema: schema,
-          document: document,
-          rowIndex: document.sheetRowIndex!,
-        );
-      } else {
-        rowIndex = await _sheetsService.appendDocumentRow(
-          target: target,
-          schema: schema,
-          document: document,
-        );
-      }
+      final rowIndex = await _writeDocumentRow(
+        target: target,
+        schema: schema,
+        document: document,
+      );
 
       await _removeByDocumentId(document.id);
       return document.copyWith(synced: true, sheetRowIndex: rowIndex);
@@ -177,21 +167,11 @@ class PendingSyncQueue {
           continue;
         }
         try {
-          final int rowIndex;
-          if (doc.sheetRowIndex != null) {
-            rowIndex = await _sheetsService.updateDocumentRow(
-              target: target,
-              schema: schema,
-              document: doc,
-              rowIndex: doc.sheetRowIndex!,
-            );
-          } else {
-            rowIndex = await _sheetsService.appendDocumentRow(
-              target: target,
-              schema: schema,
-              document: doc,
-            );
-          }
+          final rowIndex = await _writeDocumentRow(
+            target: target,
+            schema: schema,
+            document: doc,
+          );
           await onDocumentSynced(
             doc.copyWith(synced: true, sheetRowIndex: rowIndex),
           );
@@ -219,6 +199,26 @@ class PendingSyncQueue {
     } finally {
       _isRetrying = false;
     }
+  }
+
+  Future<int> _writeDocumentRow({
+    required SpreadsheetTarget target,
+    required FieldSchema schema,
+    required InvoiceDocument document,
+  }) {
+    if (document.sheetRowIndex != null) {
+      return _sheetsService.updateDocumentRow(
+        target: target,
+        schema: schema,
+        document: document,
+        rowIndex: document.sheetRowIndex!,
+      );
+    }
+    return _sheetsService.appendDocumentRow(
+      target: target,
+      schema: schema,
+      document: document,
+    );
   }
 
   Future<void> _enqueueIdempotent({

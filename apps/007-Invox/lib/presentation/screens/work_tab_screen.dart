@@ -146,7 +146,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     }
   }
 
-  void _showPlaceholderSnack(String message) {
+  void _showStatusSnack(String message) {
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -165,7 +165,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
       context: context,
       builder: (ctx) => _GoogleSheetsManagerDialog(
         controller: widget.controller,
-        onStatusMessage: _showPlaceholderSnack,
+        onStatusMessage: _showStatusSnack,
       ),
     );
   }
@@ -205,7 +205,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
             if (mounted && saved != null) {
-              _showPlaceholderSnack(
+              _showStatusSnack(
                 saved.synced
                     ? '已確認並寫入 Google Sheets（${saved.invoiceNo}）'
                     : '已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）',
@@ -233,7 +233,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
             if (mounted && saved != null) {
-              _showPlaceholderSnack(
+              _showStatusSnack(
                 saved.synced
                     ? '已儲存並寫入 Google Sheets（${saved.invoiceNo}）'
                     : '已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）',
@@ -259,7 +259,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
 
     final saved = await widget.controller.saveInvoiceDocument(edited);
     if (mounted && saved != null) {
-      _showPlaceholderSnack(
+      _showStatusSnack(
         saved.synced
             ? '已儲存並更新 Google Sheets 對應列（${saved.invoiceNo}）'
             : '已更新本機資料，待網路恢復後同步（${saved.invoiceNo}）',
@@ -280,7 +280,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     return _TopIconButton(
       key: const Key('work-pair-icon-btn'),
       tooltip: '掃碼配對電腦',
-      onPressed: () => _showPlaceholderSnack('配對電腦功能將於雙端協作階段啟用'),
+      onPressed: () => _showStatusSnack('配對電腦功能將於雙端協作階段啟用'),
       child: const Icon(
         Icons.devices_outlined,
         size: 18,
@@ -654,13 +654,25 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Text(
-                              '\$${doc.total}',
-                              style: const TextStyle(
-                                fontSize: 14,
-                                fontWeight: FontWeight.w700,
-                                color: InvoxTheme.inkPrimary,
-                              ),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              children: [
+                                Text(
+                                  '\$${doc.total}',
+                                  style: const TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                    color: InvoxTheme.inkPrimary,
+                                  ),
+                                ),
+                                const Text(
+                                  '點擊編輯',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: InvoxTheme.inkMuted,
+                                  ),
+                                ),
+                              ],
                             ),
                           ],
                         ),
