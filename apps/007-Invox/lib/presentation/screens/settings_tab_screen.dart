@@ -74,6 +74,51 @@ class SettingsTabScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: InvoxTheme.surface,
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: InvoxTheme.border),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'PDF 頁眉開關',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: InvoxTheme.inkPrimary,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          '每頁頂部印出辨識摘要行',
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                    Switch(
+                      key: const Key('settings-pdf-header-switch'),
+                      value: controller.pdfHeaderEnabled,
+                      onChanged: controller.setPdfHeaderEnabled,
+                      activeThumbColor: InvoxTheme.surface,
+                      activeTrackColor: InvoxTheme.inkPrimary,
+                    ),
+                  ],
+                ),
+              ),
             ],
           ),
         ),

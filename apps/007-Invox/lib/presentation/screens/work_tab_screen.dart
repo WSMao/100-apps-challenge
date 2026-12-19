@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../application/invox_app_controller.dart';
 import '../../domain/models.dart';
 import '../theme/invox_theme.dart';
+import '../widgets/pdf_share_sheet.dart';
 
 class WorkTabScreen extends StatefulWidget {
   const WorkTabScreen({super.key, required this.controller});
@@ -389,7 +390,11 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               _TopIconButton(
                 key: const Key('work-share-icon-btn'),
                 tooltip: '匯出／分享 PDF',
-                onPressed: () => _showPlaceholderSnack('合併 PDF 分享將於後續工單啟用'),
+                onPressed: () => showPdfShareSheet(
+                  context,
+                  controller: widget.controller,
+                  batch: batch,
+                ),
                 child: const Icon(
                   Icons.ios_share_outlined,
                   size: 18,

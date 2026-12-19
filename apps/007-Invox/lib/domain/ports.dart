@@ -13,6 +13,7 @@ abstract interface class LocalBatchStore {
   Future<void> saveActiveBatch(Batch? batch);
   Future<List<Batch>> loadHistoryBatches();
   Future<void> saveHistoryBatch(Batch batch);
+  Future<void> clearBatchImages(String batchId);
 }
 
 /// External time boundary for deterministic batch date defaults.
@@ -71,6 +72,24 @@ class InMemoryBatchStore implements LocalBatchStore {
       _history[idx] = batch;
     } else {
       _history.insert(0, batch);
+    }
+  }
+
+  @override
+  Future<void> clearBatchImages(String batchId) async {
+    if (_activeBatch?.id == batchId) {
+      _activeBatch = _activeBatch!.copyWith(
+        documents: _activeBatch!.documents
+            .map((d) => d.copyWith(clearImage: true))
+            .toList(),
+      );
+    }
+    final idx = _history.indexWhere((b) => b.id == batchId);
+    if (idx >= 0) {
+      final b = _history[idx];
+      _history[idx] = b.copyWith(
+        documents: b.documents.map((d) => d.copyWith(clearImage: true)).toList(),
+      );
     }
   }
 }
