@@ -184,11 +184,17 @@ extension CameraScannerBridge: AVCaptureVideoDataOutputSampleBufferDelegate {
     didOutput sampleBuffer: CMSampleBuffer,
     from connection: AVCaptureConnection
   ) {
-    let now = CACurrentMediaTime()
-    guard !isProcessingFrame, now - lastProcessedTime >= minFrameInterval else {
+    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
       return
     }
-    guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else {
+
+    // Always keep the most recent camera frame available for instant JPEG capture.
+    stateLock.lock()
+    latestPixelBuffer = pixelBuffer
+    stateLock.unlock()
+
+    let now = CACurrentMediaTime()
+    guard !isProcessingFrame, now - lastProcessedTime >= minFrameInterval else {
       return
     }
 
@@ -199,7 +205,6 @@ extension CameraScannerBridge: AVCaptureVideoDataOutputSampleBufferDelegate {
     let frameResult = analyzer.analyze(pixelBuffer: pixelBuffer, orientation: .right)
 
     stateLock.lock()
-    latestPixelBuffer = pixelBuffer
     latestCorners = frameResult.documentCorners
     let sink = eventSink
     stateLock.unlock()

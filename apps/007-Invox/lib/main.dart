@@ -10,7 +10,10 @@ import 'services/native_scanner_bridge.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  final storageDir = Directory('${Directory.systemTemp.path}/invox_batches');
+  final homeDir = Platform.environment['HOME'];
+  final storageDir = (Platform.isIOS && homeDir != null && homeDir.isNotEmpty)
+      ? Directory('$homeDir/Documents/invox_batches')
+      : Directory('${Directory.systemTemp.path}/invox_batches');
   final controller = InvoxAppController(
     authClient: LocalDemoGoogleAuthClient(),
     batchStore: FileLocalBatchStore(rootDirectory: storageDir),

@@ -23,7 +23,9 @@ class FileLocalBatchStore implements LocalBatchStore {
     final raw = await _activeFile.readAsString();
     if (raw.trim().isEmpty) return null;
     final decoded = jsonDecode(raw) as Map<Object?, Object?>;
-    return Batch.fromJson(decoded.cast<String, Object?>());
+    return _resolveStoredImagePaths(
+      Batch.fromJson(decoded.cast<String, Object?>()),
+    );
   }
 
   @override
@@ -47,7 +49,11 @@ class FileLocalBatchStore implements LocalBatchStore {
     final decoded = jsonDecode(raw) as List<Object?>;
     return decoded
         .whereType<Map<Object?, Object?>>()
-        .map((m) => Batch.fromJson(m.cast<String, Object?>()))
+        .map(
+          (m) => _resolveStoredImagePaths(
+            Batch.fromJson(m.cast<String, Object?>()),
+          ),
+        )
         .toList();
   }
 
@@ -106,13 +112,38 @@ class FileLocalBatchStore implements LocalBatchStore {
       if (bytes != null && bytes.isNotEmpty) {
         final dir = _batchImagesDir(batch.id);
         await dir.create(recursive: true);
-        final imageFile = File('${dir.path}/${doc.id}.img');
+        final relPath = 'images/${batch.id}/${doc.id}.jpg';
+        final imageFile = File('${_rootDir.path}/$relPath');
         await imageFile.writeAsBytes(bytes, flush: true);
-        updatedDocs.add(doc.copyWith(imagePath: imageFile.path));
+        updatedDocs.add(doc.copyWith(imagePath: relPath));
       } else {
         updatedDocs.add(doc);
       }
     }
     return batch.copyWith(documents: updatedDocs);
+  }
+
+  /// Resolves relative image paths (or stale iOS sandbox paths after container
+  /// UUID changes) back to the current [_rootDir].
+  Batch _resolveStoredImagePaths(Batch batch) {
+    if (batch.documents.isEmpty) return batch;
+    final resolvedDocs = batch.documents.map((doc) {
+      final p = doc.imagePath;
+      if (p == null || p.isEmpty) return doc;
+      if (File(p).existsSync()) return doc;
+      final relative = '${_rootDir.path}/$p';
+      if (File(relative).existsSync()) {
+        return doc.copyWith(imagePath: relative);
+      }
+      final imagesIdx = p.indexOf('images/');
+      if (imagesIdx >= 0) {
+        final recovered = '${_rootDir.path}/${p.substring(imagesIdx)}';
+        if (File(recovered).existsSync()) {
+          return doc.copyWith(imagePath: recovered);
+        }
+      }
+      return doc;
+    }).toList();
+    return batch.copyWith(documents: resolvedDocs);
   }
 }
