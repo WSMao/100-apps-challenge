@@ -1,14 +1,18 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'application/invox_app_controller.dart';
 import 'domain/ports.dart';
 import 'presentation/invox_app.dart';
+import 'services/file_batch_store.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  final storageDir = Directory('${Directory.systemTemp.path}/invox_batches');
   final controller = InvoxAppController(
     authClient: LocalDemoGoogleAuthClient(),
-    batchStore: InMemoryBatchStore(),
+    batchStore: FileLocalBatchStore(rootDirectory: storageDir),
   );
   await controller.initialize();
   runApp(InvoxApp(controller: controller));

@@ -1,5 +1,6 @@
 import 'package:invox/domain/models.dart';
 import 'package:invox/domain/ports.dart';
+import 'package:invox/services/share_service.dart';
 
 class FakeGoogleAuthClient implements GoogleAuthClient {
   FakeGoogleAuthClient({GoogleUser? initialUser}) : _user = initialUser;
@@ -53,6 +54,24 @@ class InMemoryLocalBatchStore implements LocalBatchStore {
       history.insert(0, batch);
     }
   }
+
+  @override
+  Future<void> clearBatchImages(String batchId) async {
+    if (activeBatch?.id == batchId) {
+      activeBatch = activeBatch!.copyWith(
+        documents: activeBatch!.documents
+            .map((d) => d.copyWith(clearImage: true))
+            .toList(),
+      );
+    }
+    final idx = history.indexWhere((b) => b.id == batchId);
+    if (idx >= 0) {
+      final b = history[idx];
+      history[idx] = b.copyWith(
+        documents: b.documents.map((d) => d.copyWith(clearImage: true)).toList(),
+      );
+    }
+  }
 }
 
 class FixedClock implements Clock {
@@ -61,4 +80,13 @@ class FixedClock implements Clock {
 
   @override
   DateTime now() => fixedNow;
+}
+
+class FakeShareService implements ShareService {
+  final List<SharePdfRequest> requests = [];
+
+  @override
+  Future<void> sharePdf(SharePdfRequest request) async {
+    requests.add(request);
+  }
 }
