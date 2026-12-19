@@ -230,15 +230,16 @@ final class CameraPreviewViewFactory: NSObject, FlutterPlatformViewFactory {
   }
 }
 
-@MainActor
 final class CameraPreviewPlatformView: NSObject, FlutterPlatformView {
   private let previewView: _CameraPreviewContainerView
 
   init(frame: CGRect, captureSession: AVCaptureSession) {
-    self.previewView = _CameraPreviewContainerView(
-      frame: frame,
-      captureSession: captureSession
-    )
+    self.previewView = MainActor.assumeIsolated {
+      _CameraPreviewContainerView(
+        frame: frame,
+        captureSession: captureSession
+      )
+    }
     super.init()
   }
 

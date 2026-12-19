@@ -6,7 +6,7 @@ import UIKit
 final class IosShareChannel: NSObject {
   static let channelName = "invox/share"
 
-  static func register(with registry: FlutterPluginRegistry) {
+  nonisolated static func register(with registry: FlutterPluginRegistry) {
     guard let registrar = registry.registrar(forPlugin: "IosShareChannel") else {
       return
     }
@@ -14,9 +14,9 @@ final class IosShareChannel: NSObject {
       name: channelName,
       binaryMessenger: registrar.messenger()
     )
-    let instance = IosShareChannel()
     channel.setMethodCallHandler { call, result in
       Task { @MainActor in
+        let instance = IosShareChannel()
         instance.handle(call, result: result)
       }
     }
