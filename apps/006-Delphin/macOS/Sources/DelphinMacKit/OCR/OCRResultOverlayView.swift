@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import DelphinCore
 import SwiftUI
 
 /// Modern themed floating OCR Text Reader Window styled with `DelphinThemePalette`
@@ -15,16 +16,23 @@ public struct OCRResultOverlayView: View {
 
     private let result: OCRRecognitionResult
     private let settingsStore: DelphinSettingsStore?
+    private let sentenceTranslator: (any SentenceTranslating)?
     private let onTextLookup: @MainActor (_ query: String, _ contextSentence: String?, _ screenPoint: CGPoint) -> Void
     private let onTranslateAll: @MainActor (_ screenPoint: CGPoint) -> Void
     private let onCopyAll: @MainActor () -> Void
     private let onDismiss: @MainActor () -> Void
 
     @State private var copiedFeedback: Bool = false
+    @State private var copiedTranslationFeedback: Bool = false
+    @State private var translatedText: String?
+    @State private var isTranslating: Bool = false
+    @State private var translationFailed: Bool = false
+    @State private var translationAttempt: Int = 0
 
     public init(
         result: OCRRecognitionResult,
         settingsStore: DelphinSettingsStore? = nil,
+        sentenceTranslator: (any SentenceTranslating)? = FreeSentenceTranslationClient(),
         onTextLookup: @escaping @MainActor (_ query: String, _ contextSentence: String?, _ screenPoint: CGPoint) -> Void,
         onTranslateAll: @escaping @MainActor (_ screenPoint: CGPoint) -> Void,
         onCopyAll: @escaping @MainActor () -> Void,
@@ -32,6 +40,7 @@ public struct OCRResultOverlayView: View {
     ) {
         self.result = result
         self.settingsStore = settingsStore
+        self.sentenceTranslator = sentenceTranslator
         self.onTextLookup = onTextLookup
         self.onTranslateAll = onTranslateAll
         self.onCopyAll = onCopyAll
@@ -80,6 +89,9 @@ public struct OCRResultOverlayView: View {
         .preferredColorScheme(themePreference.preferredColorScheme)
         .onExitCommand {
             onDismiss()
+        }
+        .task(id: "\(result.fullText)#\(translationAttempt)") {
+            await loadTranslationIfNeeded()
         }
     }
 
@@ -159,24 +171,135 @@ public struct OCRResultOverlayView: View {
     @ViewBuilder
     private func contentArea(palette p: DelphinThemePalette) -> some View {
         if hasRecognizedText {
-            SelectableOCRTextView(
-                text: result.fullText,
-                palette: p,
-                onLookupRequested: onTextLookup
-            )
+            VStack(alignment: .leading, spacing: 0) {
+                // Original recognized text (selectable, supports Option+Hover & Highlight+Option)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("原文")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(p.subtleText)
+                        Spacer()
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+
+                    SelectableOCRTextView(
+                        text: result.fullText,
+                        palette: p,
+                        onLookupRequested: onTextLookup
+                    )
+                    .frame(maxWidth: .infinity, minHeight: 96, maxHeight: .infinity)
+                }
+                .background(p.elevatedBackground.opacity(0.65))
+
+                Divider()
+                    .overlay(p.border)
+
+                // Bilingual Traditional Chinese translation pane
+                bilingualTranslationPane(palette: p)
+            }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(p.elevatedBackground.opacity(0.65))
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "text.viewfinder")
                     .font(.title2)
                     .foregroundStyle(p.subtleText)
-                Text("未偵測到英文文字")
+                Text("未偵測到文字")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(p.secondaryText)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(p.elevatedBackground.opacity(0.65))
+        }
+    }
+
+    private func bilingualTranslationPane(palette p: DelphinThemePalette) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text("中文翻譯")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(p.accent)
+
+                if isTranslating {
+                    ProgressView()
+                        .controlSize(.mini)
+                    Text("翻譯中…")
+                        .font(.caption2)
+                        .foregroundStyle(p.subtleText)
+                }
+
+                Spacer()
+
+                if let translated = translatedText, !translated.isEmpty {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(translated, forType: .string)
+                        copiedTranslationFeedback = true
+                    } label: {
+                        Text(copiedTranslationFeedback ? "✓ 已複製譯文" : "複製譯文")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(p.secondaryText)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 2)
+                            .background(p.elevatedBackground, in: Capsule())
+                            .overlay(Capsule().strokeBorder(p.border, lineWidth: 1))
+                    }
+                    .buttonStyle(.plain)
+                } else if translationFailed {
+                    Button {
+                        translationAttempt += 1
+                    } label: {
+                        Text("重試翻譯")
+                            .font(.caption2.weight(.medium))
+                            .foregroundStyle(p.accent)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            ScrollView {
+                if let translated = translatedText, !translated.isEmpty {
+                    Text(translated)
+                        .font(.system(size: 14))
+                        .lineSpacing(5)
+                        .foregroundStyle(p.primaryText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .textSelection(.enabled)
+                } else if isTranslating {
+                    Text("正在取得繁體中文對照譯文…")
+                        .font(.callout)
+                        .foregroundStyle(p.subtleText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else if translationFailed {
+                    Text("暫時無法取得中文翻譯（離線或網路異常）")
+                        .font(.callout)
+                        .foregroundStyle(p.subtleText)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 72, maxHeight: 160)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+        .background(p.cardBackground)
+    }
+
+    private func loadTranslationIfNeeded() async {
+        let trimmed = result.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let sentenceTranslator else { return }
+
+        isTranslating = true
+        translationFailed = false
+        copiedTranslationFeedback = false
+
+        let translated = try? await sentenceTranslator.translateToTraditionalChinese(trimmed)
+        isTranslating = false
+        if let translated, !translated.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            translatedText = translated.trimmingCharacters(in: .whitespacesAndNewlines)
+            translationFailed = false
+        } else {
+            translatedText = nil
+            translationFailed = true
         }
     }
 

@@ -92,14 +92,17 @@ public final class WordCaptureCoordinator {
             return false
         }
 
-        // Never synthesize Cmd+C on a bare Option key press: in editors/Finder/chat apps,
-        // Cmd+C with no selection copies the current line/item and causes phantom popups.
-        // Only act on genuine active Accessibility text selections.
-        return await captureSelectionAndPresent(
+        // 1. Prioritize genuine active Accessibility text selections (never synthesize Cmd+C on bare Option).
+        if await captureSelectionAndPresent(
             at: point,
             ignoreBlacklist: false,
             allowClipboardFallback: false
-        )
+        ) {
+            return true
+        }
+
+        // 2. When nothing is selected, look up the word under the stationary cursor immediately.
+        return await handleOptionHover(at: point)
     }
 
     private func handleKeyDown(

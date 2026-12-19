@@ -234,13 +234,14 @@ struct WordCaptureCoordinatorTests {
         #expect(f.lookupCoordinator.viewModel.currentContextSentence == "People often take it for granted that oceans are vast.")
     }
 
-    @Test("Bare Option press without Accessibility selection does not synthesize Cmd+C clipboard capture")
+    @Test("Bare Option press without Accessibility selection or hovered word does not synthesize Cmd+C clipboard capture")
     func bareOptionPressDoesNotTriggerClipboardFallback() async throws {
         let f = try makeFixture()
         defer { f.cleanup() }
 
         f.axReader.frontmostBundleID = "org.mozilla.firefox"
         f.axReader.selectedSnapshot = nil
+        f.axReader.hoveredSnapshot = nil
         f.clipboard.nextCopiedText = "serendipitous discovery"
 
         let point = CGPoint(x: 350, y: 420)
@@ -249,6 +250,28 @@ struct WordCaptureCoordinatorTests {
         #expect(triggered == false)
         #expect(f.clipboard.captureCallCount == 0)
         #expect(f.presenter.presentedPoints.isEmpty)
+    }
+
+    @Test("Stationary cursor over word + Option press falls back to hover lookup when nothing is selected")
+    func stationaryOptionPressFallsBackToHoveredWord() async throws {
+        let f = try makeFixture()
+        defer { f.cleanup() }
+
+        f.axReader.frontmostBundleID = "com.apple.Safari"
+        f.axReader.selectedSnapshot = nil
+        f.axReader.hoveredSnapshot = CapturedTextSnapshot(
+            text: "resilient",
+            contextSentence: "Dolphins are resilient marine mammals.",
+            sourceAppBundleID: "com.apple.Safari"
+        )
+
+        let point = CGPoint(x: 360, y: 440)
+        let triggered = await f.coordinator.handle(.optionPressed(point: point))
+
+        #expect(triggered == true)
+        #expect(f.clipboard.captureCallCount == 0)
+        #expect(f.presenter.presentedPoints == [point])
+        #expect(f.lookupCoordinator.viewModel.lookupHistory.first?.query == "resilient")
     }
 
     @Test("Suppresses automatic Highlight+Option in blacklisted apps without touching clipboard")

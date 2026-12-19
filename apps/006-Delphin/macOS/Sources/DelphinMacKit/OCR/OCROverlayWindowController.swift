@@ -137,9 +137,9 @@ public final class OCROverlayWindowController: OCROverlayPresenting {
         dismissOverlay()
         installEscapeMonitor(onEscape: onDismiss)
 
-        let cardWidth = max(420, min(620, result.regionRect.width + 60))
+        let cardWidth = max(460, min(640, result.regionRect.width + 80))
         let estimatedLines = max(3, Int(ceil(Double(max(result.fullText.count, 40)) / 52.0)))
-        let cardHeight = max(220, min(420, max(result.regionRect.height + 96, CGFloat(estimatedLines) * 26 + 120)))
+        let cardHeight = max(340, min(520, max(result.regionRect.height + 190, CGFloat(estimatedLines) * 44 + 190)))
 
         // Add outer margin for drop shadow padding inside OCRResultOverlayView.
         let panelWidth = cardWidth + 24
