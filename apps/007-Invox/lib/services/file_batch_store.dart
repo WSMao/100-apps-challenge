@@ -74,6 +74,20 @@ class FileLocalBatchStore implements LocalBatchStore {
   }
 
   @override
+  Future<void> deleteHistoryBatch(String batchId) async {
+    final imagesDir = _batchImagesDir(batchId);
+    if (await imagesDir.exists()) {
+      await imagesDir.delete(recursive: true);
+    }
+    final history = List<Batch>.from(await loadHistoryBatches());
+    history.removeWhere((b) => b.id == batchId);
+    await _rootDir.create(recursive: true);
+    await _historyFile.writeAsString(
+      jsonEncode(history.map((item) => item.toJson()).toList()),
+    );
+  }
+
+  @override
   Future<void> clearBatchImages(String batchId) async {
     final imagesDir = _batchImagesDir(batchId);
     if (await imagesDir.exists()) {

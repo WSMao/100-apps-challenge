@@ -5,6 +5,8 @@ import '../../domain/models.dart';
 import '../theme/invox_theme.dart';
 import '../widgets/pdf_share_sheet.dart';
 
+enum _ReopenChoice { cancel, saveAndOpen, discardAndOpen }
+
 class HistoryTabScreen extends StatefulWidget {
   const HistoryTabScreen({super.key, required this.controller});
 
@@ -44,17 +46,182 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
   }
 
   Future<void> _reopenBatch(Batch batch) async {
+    final active = widget.controller.activeBatch;
+    var saveCurrent = true;
+
+    if (active != null && active.id != batch.id) {
+      final choice = await showDialog<_ReopenChoice>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          key: const Key('reopen-unsaved-confirm-dialog'),
+          backgroundColor: InvoxTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            '當前作業尚未儲存，是否要開啟？',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: InvoxTheme.inkPrimary,
+            ),
+          ),
+          content: Text(
+            '目前「${active.name}」（共 ${active.documents.length} 張發票）尚未結束作業，請問要如何處理？',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: InvoxTheme.inkSecondary,
+              height: 1.5,
+            ),
+          ),
+          actions: [
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                FilledButton(
+                  key: const Key('reopen-choice-save-open'),
+                  onPressed: () =>
+                      Navigator.of(ctx).pop(_ReopenChoice.saveAndOpen),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: InvoxTheme.inkPrimary,
+                    foregroundColor: InvoxTheme.surface,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    '儲存後打開',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('reopen-choice-discard-open'),
+                  onPressed: () =>
+                      Navigator.of(ctx).pop(_ReopenChoice.discardAndOpen),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: const Color(0xFFDC2626),
+                    side: const BorderSide(color: Color(0xFFFECACA)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    '不儲存',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  key: const Key('reopen-choice-cancel'),
+                  onPressed: () => Navigator.of(ctx).pop(_ReopenChoice.cancel),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: InvoxTheme.inkSecondary,
+                    side: const BorderSide(color: InvoxTheme.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text('取消', style: TextStyle(fontSize: 12)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+
+      if (choice == null || choice == _ReopenChoice.cancel || !mounted) {
+        return;
+      }
+      saveCurrent = choice == _ReopenChoice.saveAndOpen;
+    }
+
     setState(() => _previewBatchId = null);
-    await widget.controller.reopenHistoryBatch(batch.id);
+    await widget.controller.reopenHistoryBatch(
+      batch.id,
+      saveCurrent: saveCurrent,
+    );
     if (mounted) {
       _showFeedback('已在「作業」分頁開啟：${batch.name}');
     }
   }
 
-  Future<void> _clearImages(Batch batch) async {
-    await widget.controller.clearBatchLocalImages(batch.id);
-    if (mounted) {
-      _showFeedback('已刪除本機圖檔釋放空間');
+  Future<void> _confirmDeleteBatch(Batch batch) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('history-delete-confirm-dialog'),
+        backgroundColor: InvoxTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Text(
+          '刪除歷史批次？',
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: InvoxTheme.inkPrimary,
+          ),
+        ),
+        content: Text(
+          '確定要刪除「${batch.name}」（共 ${batch.documents.length} 張發票）與本機圖檔嗎？此動作無法復原。',
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            fontSize: 12,
+            color: InvoxTheme.inkSecondary,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  key: const Key('history-delete-cancel-btn'),
+                  onPressed: () => Navigator.of(ctx).pop(false),
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: InvoxTheme.inkPrimary,
+                    side: const BorderSide(color: InvoxTheme.border),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text('取消', style: TextStyle(fontSize: 12)),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: FilledButton(
+                  key: const Key('history-delete-confirm-btn'),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xFFDC2626),
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                  ),
+                  child: const Text(
+                    '刪除',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed == true && mounted) {
+      if (_previewBatchId == batch.id) {
+        setState(() => _previewBatchId = null);
+      }
+      await widget.controller.deleteHistoryBatch(batch.id);
+      if (mounted) {
+        _showFeedback('已刪除歷史批次：${batch.name}');
+      }
     }
   }
 
@@ -128,40 +295,14 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Expanded(
-                    child: Text(
-                      batch.name,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w700,
-                        color: InvoxTheme.inkPrimary,
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFF1F5F9),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      batch.isArchived ? '已封存' : '作業紀錄',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w500,
-                        color: InvoxTheme.inkSecondary,
-                      ),
-                    ),
-                  ),
-                ],
+              Text(
+                batch.name,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: InvoxTheme.inkPrimary,
+                ),
               ),
               const SizedBox(height: 8),
               Row(
@@ -215,14 +356,14 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton(
-                    key: Key('history-clear-images-${batch.id}'),
-                    onPressed: () => _clearImages(batch),
+                    key: Key('history-delete-btn-${batch.id}'),
+                    onPressed: () => _confirmDeleteBatch(batch),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: const Color(0xFFDC2626),
                       side: const BorderSide(color: Color(0xFFFECACA)),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 8,
+                        horizontal: 10,
+                        vertical: 7,
                       ),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
@@ -230,13 +371,7 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                         borderRadius: BorderRadius.circular(8),
                       ),
                     ),
-                    child: const Text(
-                      '清理空間',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
+                    child: const Icon(Icons.delete_outline, size: 18),
                   ),
                 ],
               ),

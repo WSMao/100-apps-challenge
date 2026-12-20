@@ -156,21 +156,34 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<void> reopenHistoryBatch(String batchId) async {
+  Future<void> reopenHistoryBatch(
+    String batchId, {
+    bool saveCurrent = true,
+  }) async {
     final idx = _historyBatches.indexWhere((b) => b.id == batchId);
     if (idx < 0) return;
     final target = _historyBatches[idx];
 
     final current = _activeBatch;
     if (current != null && current.id != target.id) {
-      await _batchStore.saveHistoryBatch(current);
-      _historyBatches = await _batchStore.loadHistoryBatches();
+      if (saveCurrent) {
+        await _batchStore.saveHistoryBatch(current);
+        _historyBatches = await _batchStore.loadHistoryBatches();
+      } else {
+        await _batchStore.clearBatchImages(current.id);
+      }
     }
 
     final reopened = target.copyWith(isArchived: false);
     _activeBatch = reopened;
     await _batchStore.saveActiveBatch(reopened);
     _activeTab = MobileTab.work;
+    notifyListeners();
+  }
+
+  Future<void> deleteHistoryBatch(String batchId) async {
+    await _batchStore.deleteHistoryBatch(batchId);
+    _historyBatches = await _batchStore.loadHistoryBatches();
     notifyListeners();
   }
 

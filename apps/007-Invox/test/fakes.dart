@@ -56,6 +56,11 @@ class InMemoryLocalBatchStore implements LocalBatchStore {
   }
 
   @override
+  Future<void> deleteHistoryBatch(String batchId) async {
+    history.removeWhere((b) => b.id == batchId);
+  }
+
+  @override
   Future<void> clearBatchImages(String batchId) async {
     if (activeBatch?.id == batchId) {
       activeBatch = activeBatch!.copyWith(

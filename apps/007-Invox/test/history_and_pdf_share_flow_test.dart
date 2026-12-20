@@ -127,12 +127,17 @@ void main() {
         await tester.tap(find.text('歷史批次'));
         await tester.pumpAndSettle();
 
-        // History list card matches wireframe
+        // History list card matches updated spec (no archive badges, trash icon instead of 清理空間)
         expect(find.text('2026-12-19 差旅報帳'), findsOneWidget);
-        expect(find.text('已封存'), findsOneWidget);
+        expect(find.text('已封存'), findsNothing);
+        expect(find.text('作業紀錄'), findsNothing);
         expect(find.text('共 2 張發票 · NT\$ 1,655'), findsOneWidget);
         expect(find.text('匯出 / 分享 PDF'), findsOneWidget);
-        expect(find.text('清理空間'), findsOneWidget);
+        expect(find.text('清理空間'), findsNothing);
+        expect(
+          find.byKey(const Key('history-delete-btn-hist-1')),
+          findsOneWidget,
+        );
 
         // Tap card -> History Batch Preview screen
         await tester.tap(find.byKey(const Key('history-batch-card-hist-1')));
@@ -155,7 +160,7 @@ void main() {
     );
 
     testWidgets(
-      'History card supports re-exporting PDF and clearing local images to free storage',
+      'History card omits archive tags, supports re-exporting PDF, and deletes batch after confirmation',
       (tester) async {
         final store = InMemoryLocalBatchStore()
           ..history.add(createSampleBatch(id: 'hist-2', isArchived: true));
@@ -172,6 +177,11 @@ void main() {
         await tester.tap(find.text('歷史批次'));
         await tester.pumpAndSettle();
 
+        // Archive / status tags and 清理空間 are removed
+        expect(find.text('已封存'), findsNothing);
+        expect(find.text('作業紀錄'), findsNothing);
+        expect(find.text('清理空間'), findsNothing);
+
         // Re-export PDF from History card
         await tester.tap(find.text('匯出 / 分享 PDF'));
         await tester.pumpAndSettle();
@@ -182,13 +192,79 @@ void main() {
         expect(share.requests.length, 1);
         expect(share.requests.first.destination, ShareDestination.shareSheet);
 
-        // Clear local images
-        expect(controller.historyBatches.first.hasLocalImages, isTrue);
-        await tester.tap(find.text('清理空間'));
+        // Tap trash icon -> opens confirm dialog -> cancel keeps batch, confirm deletes batch
+        await tester.tap(find.byKey(const Key('history-delete-btn-hist-2')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('history-delete-confirm-dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('history-delete-cancel-btn')));
+        await tester.pumpAndSettle();
+        expect(controller.historyBatches.length, 1);
+
+        await tester.tap(find.byKey(const Key('history-delete-btn-hist-2')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('history-delete-confirm-btn')));
         await tester.pumpAndSettle();
 
-        expect(controller.historyBatches.first.hasLocalImages, isFalse);
-        expect(find.text('已刪除本機圖檔釋放空間'), findsOneWidget);
+        expect(controller.historyBatches, isEmpty);
+      },
+    );
+
+    testWidgets(
+      'Reopening history batch while active session is unsaved prompts with 取消 / 儲存後打開 / 不儲存',
+      (tester) async {
+        final store = InMemoryLocalBatchStore()
+          ..activeBatch = createSampleBatch(
+            id: 'active-unsaved',
+            name: '進行中批次',
+          )
+          ..history.add(
+            createSampleBatch(
+              id: 'hist-old',
+              name: '11月報帳',
+              isArchived: true,
+            ),
+          );
+        final controller = createSignedInController(store: store);
+        await controller.initialize();
+
+        await tester.pumpWidget(InvoxApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('歷史批次'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('history-batch-card-hist-old')));
+        await tester.pumpAndSettle();
+
+        // Tap 開啟 -> shows unsaved confirmation dialog with all 3 choices
+        await tester.tap(find.byKey(const Key('history-preview-reopen-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('reopen-unsaved-confirm-dialog')),
+          findsOneWidget,
+        );
+        expect(find.text('取消'), findsOneWidget);
+        expect(find.text('儲存後打開'), findsOneWidget);
+        expect(find.text('不儲存'), findsOneWidget);
+
+        // 1. Cancel stays in preview without changing active batch
+        await tester.tap(find.byKey(const Key('reopen-choice-cancel')));
+        await tester.pumpAndSettle();
+        expect(controller.activeBatch?.id, 'active-unsaved');
+
+        // 2. 不儲存 discards active batch (not added to history) and opens hist-old
+        await tester.tap(find.byKey(const Key('history-preview-reopen-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('reopen-choice-discard-open')));
+        await tester.pumpAndSettle();
+        expect(controller.activeTab, MobileTab.work);
+        expect(controller.activeBatch?.id, 'hist-old');
+        expect(
+          controller.historyBatches.any((b) => b.id == 'active-unsaved'),
+          isFalse,
+        );
       },
     );
 

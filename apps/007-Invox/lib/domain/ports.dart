@@ -13,6 +13,7 @@ abstract interface class LocalBatchStore {
   Future<void> saveActiveBatch(Batch? batch);
   Future<List<Batch>> loadHistoryBatches();
   Future<void> saveHistoryBatch(Batch batch);
+  Future<void> deleteHistoryBatch(String batchId);
   Future<void> clearBatchImages(String batchId);
 }
 
@@ -131,6 +132,11 @@ class InMemoryBatchStore implements LocalBatchStore {
     } else {
       _history.insert(0, batch);
     }
+  }
+
+  @override
+  Future<void> deleteHistoryBatch(String batchId) async {
+    _history.removeWhere((b) => b.id == batchId);
   }
 
   @override
