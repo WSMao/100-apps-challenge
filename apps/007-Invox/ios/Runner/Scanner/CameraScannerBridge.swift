@@ -505,6 +505,10 @@ private final class _LiveTextImageView: UIImageView {
     builder.remove(menu: .share)
     builder.remove(menu: .replace)
     builder.remove(menu: .format)
+    builder.remove(menu: .spelling)
+    builder.remove(menu: .speech)
+    builder.remove(menu: .substitutions)
+    builder.remove(menu: .transformations)
   }
 }
 
@@ -526,19 +530,26 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
     self.channel = channel
     super.init(frame: frame)
 
-    backgroundColor = UIColor(red: 30 / 255, green: 41 / 255, blue: 59 / 255, alpha: 1)
+    // Keep container transparent so underlying Flutter overlays remain visible
+    // around the invoice image when this photo layer is on top (dynamic Z-index).
+    isOpaque = false
+    backgroundColor = .clear
 
     scrollView.delegate = self
     scrollView.minimumZoomScale = 1.0
     scrollView.maximumZoomScale = 4.0
     scrollView.bouncesZoom = true
+    scrollView.alwaysBounceHorizontal = true
+    scrollView.alwaysBounceVertical = true
     scrollView.showsHorizontalScrollIndicator = false
     scrollView.showsVerticalScrollIndicator = false
+    scrollView.isOpaque = false
     scrollView.backgroundColor = .clear
     addSubview(scrollView)
 
     imageView.contentMode = .scaleAspectFit
     imageView.isUserInteractionEnabled = true
+    imageView.isOpaque = false
     imageView.backgroundColor = .clear
     scrollView.addSubview(imageView)
 
@@ -576,9 +587,67 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
   override func layoutSubviews() {
     super.layoutSubviews()
     scrollView.frame = bounds
+    // Generous contentInset enables smooth 1-finger panning even at 1.0x zoom!
+    let padX = bounds.width * 0.55
+    let padY = bounds.height * 0.55
+    let desiredInset = UIEdgeInsets(top: padY, left: padX, bottom: padY, right: padX)
+    if scrollView.contentInset != desiredInset {
+      scrollView.contentInset = desiredInset
+    }
     if scrollView.zoomScale == 1.0 {
       imageView.frame = scrollView.bounds
       scrollView.contentSize = scrollView.bounds.size
+    }
+  }
+
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    let hit = super.hitTest(point, with: event)
+    guard hit != nil else { return nil }
+    // If the user has an active text selection, keep all touches inside for handles/taps.
+    if #available(iOS 16.0, *),
+       let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
+       interaction.hasActiveTextSelection {
+      return hit
+    }
+    // Pass touches outside the rendered invoice photo bounds through to any
+    // underlying Flutter overlay (e.g., green QR/AI card peeking behind photo).
+    let ptInImg = convert(point, to: imageView)
+    let imgRect = renderedImageRect().insetBy(dx: -16, dy: -16)
+    if !imgRect.isEmpty && !imgRect.contains(ptInImg) {
+      return nil
+    }
+    return hit
+  }
+
+  private func renderedImageRect() -> CGRect {
+    guard let img = imageView.image,
+          img.size.width > 0,
+          img.size.height > 0,
+          imageView.bounds.width > 0,
+          imageView.bounds.height > 0 else {
+      return imageView.bounds
+    }
+    let scale = min(
+      imageView.bounds.width / img.size.width,
+      imageView.bounds.height / img.size.height
+    )
+    let w = img.size.width * scale
+    let h = img.size.height * scale
+    let x = (imageView.bounds.width - w) / 2
+    let y = (imageView.bounds.height - h) / 2
+    return CGRect(x: x, y: y, width: w, height: h)
+  }
+
+  private func dismissSystemEditMenus(in root: UIView) {
+    if #available(iOS 16.0, *) {
+      for interaction in root.interactions {
+        if let editMenu = interaction as? UIEditMenuInteraction {
+          editMenu.dismissMenu()
+        }
+      }
+    }
+    for sub in root.subviews {
+      dismissSystemEditMenus(in: sub)
     }
   }
 
@@ -594,12 +663,15 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
   }
 
   @objc private func handleImageTap(_ recognizer: UITapGestureRecognizer) {
+    guard recognizer.state == .ended else { return }
+    dismissSystemEditMenus(in: self)
     if #available(iOS 17.0, *),
        let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
        interaction.hasActiveTextSelection {
       let text = interaction.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
       let elapsed = CACurrentMediaTime() - lastSelectionChangeTime
-      if !text.isEmpty && elapsed >= 0.15 {
+      // Only open our centered menu on a deliberate second tap after selecting text.
+      if !text.isEmpty && elapsed >= 0.35 {
         channel.invokeMethod("onSelectedTextTapped", arguments: ["selectedText": text])
       }
       return
@@ -715,6 +787,18 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
 extension _LiveTextScrollContainerView: ImageAnalysisInteractionDelegate {
   func textSelectionDidChange(_ interaction: ImageAnalysisInteraction) {
     lastSelectionChangeTime = CACurrentMediaTime()
+    // Suppress Apple's default system callout menu (Copy / Learn... / Look Up)
+    // immediately and on the next runloop tick after VisionKit presents it.
+    dismissSystemEditMenus(in: self)
+    DispatchQueue.main.async { [weak self] in
+      guard let self = self else { return }
+      self.dismissSystemEditMenus(in: self)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self] in
+      guard let self = self else { return }
+      self.dismissSystemEditMenus(in: self)
+    }
+
     let selected: String
     if #available(iOS 17.0, *) {
       selected = interaction.selectedText
