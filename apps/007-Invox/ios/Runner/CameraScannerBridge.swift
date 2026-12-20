@@ -493,14 +493,31 @@ final class LiveTextImagePlatformView: NSObject, FlutterPlatformView {
 }
 
 @MainActor
+private final class _LiveTextImageView: UIImageView {
+  override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+    false
+  }
+
+  override func buildMenu(with builder: UIMenuBuilder) {
+    super.buildMenu(with: builder)
+    builder.remove(menu: .standardEdit)
+    builder.remove(menu: .lookup)
+    builder.remove(menu: .share)
+    builder.remove(menu: .replace)
+    builder.remove(menu: .format)
+  }
+}
+
+@MainActor
 private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
   private let scrollView = UIScrollView()
-  private let imageView = UIImageView()
+  private let imageView = _LiveTextImageView()
   private let channel: FlutterMethodChannel
 
   private var baseImage: UIImage?
   private var rotationSteps: Int = 0
   private var analysisTask: Task<Void, Never>?
+  private var lastSelectionChangeTime: CFTimeInterval = 0
 
   // Stored as AnyObject to stay iOS 15-safe at compile time while using iOS 16+ VisionKit.
   private var liveTextInteractionObj: AnyObject?
@@ -581,10 +598,13 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
        let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
        interaction.hasActiveTextSelection {
       let text = interaction.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !text.isEmpty {
+      let elapsed = CACurrentMediaTime() - lastSelectionChangeTime
+      if !text.isEmpty && elapsed >= 0.15 {
         channel.invokeMethod("onSelectedTextTapped", arguments: ["selectedText": text])
       }
+      return
     }
+    channel.invokeMethod("onImageTapped", arguments: nil)
   }
 
   func handleMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -694,6 +714,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
 @available(iOS 16.0, *)
 extension _LiveTextScrollContainerView: ImageAnalysisInteractionDelegate {
   func textSelectionDidChange(_ interaction: ImageAnalysisInteraction) {
+    lastSelectionChangeTime = CACurrentMediaTime()
     let selected: String
     if #available(iOS 17.0, *) {
       selected = interaction.selectedText

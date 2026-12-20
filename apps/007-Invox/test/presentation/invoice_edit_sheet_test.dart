@@ -352,6 +352,9 @@ void main() {
           find.byKey(const Key('edit-field-total')),
           '1200',
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('edit-form-save-btn')));
         await tester.pumpAndSettle();
 
@@ -387,16 +390,17 @@ void main() {
         expect(find.byKey(const Key('edit-invoice-photo-viewer')), findsOneWidget);
         expect(find.byKey(const Key('edit-photo-reset-btn')), findsOneWidget);
 
-        // Focusing a numeric field reveals keyboard dismissal buttons (完成 / 收起鍵盤)
+        // Focusing a numeric field shows ONLY 完成 (hides 儲存 until keyboard is dismissed)
         await tester.tap(find.byKey(const Key('edit-field-total')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('edit-keyboard-done-bottom-btn')), findsOneWidget);
-        expect(find.byKey(const Key('edit-keyboard-done-btn')), findsOneWidget);
+        expect(find.byKey(const Key('edit-form-save-btn')), findsNothing);
 
-        // Tapping 完成 unfocuses and dismisses keyboard
+        // Tapping 完成 unfocuses keyboard and restores 儲存 at the bottom
         await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('edit-keyboard-done-bottom-btn')), findsNothing);
+        expect(find.byKey(const Key('edit-form-save-btn')), findsOneWidget);
       },
     );
   });

@@ -318,7 +318,13 @@ void main() {
         expect(find.text('2 / 2'), findsOneWidget);
         expect(find.byKey(const Key('review-ocr-fixed-layer')), findsOneWidget);
         expect(find.text('發票號碼 EF-33333333'), findsOneWidget);
-        expect(find.text('無關廣告文字'), findsNothing);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('review-ocr-fixed-layer')),
+            matching: find.text('無關廣告文字'),
+          ),
+          findsNothing,
+        );
 
         // Vertical swipe up/down does NOT switch invoices anymore (only right-edge arrows do)
         await tester.fling(
@@ -329,13 +335,17 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('2 / 2'), findsOneWidget);
 
-        // Interactive OCR text selection: enable OCR 選字 -> tap selected text -> single centered assign dialog!
-        await tester.tap(find.byKey(const Key('review-ocr-select-btn')));
-        await tester.pumpAndSettle();
+        // Always-on OCR text selection (no OCR toggle button needed!) -> tap selected text -> editable centered assign dialog
+        expect(find.byKey(const Key('review-ocr-select-btn')), findsNothing);
         expect(find.byKey(const Key('review-ocr-selectable-layer')), findsOneWidget);
         await tester.tap(find.byKey(const Key('review-ocr-select-block-1')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('review-ocr-assign-dialog')), findsOneWidget);
+        // Edit the selected text inside the centered dialog before assigning
+        await tester.enterText(
+          find.byKey(const Key('review-assign-text-input')),
+          '28471929',
+        );
         await tester.tap(
           find.byKey(const Key('review-assign-field-${StandardFieldKeys.sellerTaxId}')),
         );
@@ -344,13 +354,9 @@ void main() {
           controller.activeBatch!.documents
               .firstWhere((d) => d.id == 'doc-ocr')
               .sellerTaxId,
-          '28471920',
+          '28471929',
         );
         await tester.pump(const Duration(milliseconds: 1100));
-
-        // Exit OCR 選字 mode before testing Fix menu
-        await tester.tap(find.byKey(const Key('review-ocr-select-btn')));
-        await tester.pumpAndSettle();
 
         // Tap Fix -> opens 2-option fan (AI + 手動), tap AI -> vertical stack (圖片辨識 + OCR 文字)
         await tester.tap(find.byKey(const Key('review-fix-btn')));

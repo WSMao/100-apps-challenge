@@ -287,6 +287,9 @@ void main() {
           find.byKey(const Key('edit-field-note')),
           '已補開收據',
         );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('edit-form-save-btn')));
         await tester.pumpAndSettle();
 

@@ -57,8 +57,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   Offset _panStart = Offset.zero;
   Offset _focalStart = Offset.zero;
 
-  // Interactive OCR Live-Text selection mode
-  bool _ocrSelectMode = false;
+  // Always-on OCR Live-Text selection state
   String _selectedOcrText = '';
   int _selectionAreaEpoch = 0;
   MethodChannel? _liveTextChannel;
@@ -133,7 +132,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _fanMenuOpen = false;
     _aiSubMenuOpen = false;
     _hoveredMenuAction = null;
-    _ocrSelectMode = false;
     _selectedOcrText = '';
     _selectionAreaEpoch++;
     _liveTextChannel?.setMethodCallHandler(null);
@@ -141,7 +139,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   void _resetImageFit() {
-    if (_ocrSelectMode && _liveTextChannel != null) {
+    if (_liveTextChannel != null) {
       unawaited(_liveTextChannel!.invokeMethod<void>('resetFit'));
       return;
     }
@@ -153,7 +151,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   void _rotateImage90() {
-    if (_ocrSelectMode && _liveTextChannel != null) {
+    if (_liveTextChannel != null) {
       unawaited(_liveTextChannel!.invokeMethod<void>('rotate90'));
       return;
     }
@@ -214,30 +212,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     });
   }
 
-  void _toggleOcrSelectMode() {
-    final doc = _currentDoc;
-    if (doc == null) return;
-    final useNativeLiveText = defaultTargetPlatform == TargetPlatform.iOS;
-    if (!_ocrSelectMode && !useNativeLiveText && _selectableOcrBlocks(doc).isEmpty) {
-      _showCenterHud('此發票無可選取的 OCR 文字');
-      return;
-    }
-    if (!_ocrSelectMode && useNativeLiveText && !doc.hasLocalImage) {
-      _showCenterHud('此發票無本機圖片可供 OCR 選字');
-      return;
-    }
-    _closeFixMenus();
-    setState(() {
-      _ocrSelectMode = !_ocrSelectMode;
-      _selectedOcrText = '';
-      _selectionAreaEpoch++;
-      if (!_ocrSelectMode) {
-        _liveTextChannel?.setMethodCallHandler(null);
-        _liveTextChannel = null;
-      }
-    });
-  }
-
   void _onLiveTextPlatformViewCreated(int viewId) {
     _liveTextChannel?.setMethodCallHandler(null);
     final channel = MethodChannel('com.invox.livetext/methods/$viewId');
@@ -248,6 +222,11 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   Future<void> _handleLiveTextChannelCall(MethodCall call) async {
     if (!mounted) return;
     switch (call.method) {
+      case 'onImageTapped':
+        _closeFixMenus();
+        if (_topLayer != _ReviewLayer.image) {
+          setState(() => _topLayer = _ReviewLayer.image);
+        }
       case 'onSelectionChanged':
         final args = call.arguments as Map<Object?, Object?>?;
         final text = (args?['selectedText'] as String?)?.trim() ?? '';
@@ -276,102 +255,22 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
 
     _assignDialogOpen = true;
     try {
-      final chosen = await showDialog<FieldDefinition>(
+      final result = await showDialog<(FieldDefinition, String)>(
         context: context,
         barrierDismissible: true,
-        builder: (ctx) => Dialog(
-          key: const Key('review-ocr-assign-dialog'),
-          backgroundColor: const Color(0xFF0F172A),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(18),
-            side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
-          ),
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 440),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  const Text(
-                    '指派選取文字至欄位',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(10),
-                    ),
-                    child: Text(
-                      trimmed,
-                      textAlign: TextAlign.center,
-                      maxLines: 3,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF38BDF8),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: 12),
-                  Flexible(
-                    child: SingleChildScrollView(
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        alignment: WrapAlignment.center,
-                        children: [
-                          for (final field in enabledFields)
-                            FilledButton(
-                              key: Key('review-assign-field-${field.key}'),
-                              onPressed: () => Navigator.of(ctx).pop(field),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: const Color(0xFF1E293B),
-                                foregroundColor: Colors.white,
-                                side: const BorderSide(
-                                  color: Color(0xFF475569),
-                                ),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 14,
-                                  vertical: 10,
-                                ),
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                              ),
-                              child: Text(
-                                field.label,
-                                style: const TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+        builder: (ctx) => _CenteredFieldAssignDialog(
+          dialogKey: const Key('review-ocr-assign-dialog'),
+          inputKey: const Key('review-assign-text-input'),
+          initialText: trimmed,
+          fields: enabledFields,
         ),
       );
 
-      if (chosen != null && mounted) {
-        await _assignSelectedTextToField(chosen, overrideText: trimmed);
+      if (result != null && result.$2.trim().isNotEmpty && mounted) {
+        await _assignSelectedTextToField(
+          result.$1,
+          overrideText: result.$2.trim(),
+        );
       }
     } finally {
       _assignDialogOpen = false;
@@ -649,9 +548,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   Widget _buildImageLayer(InvoiceDocument doc) {
-    // On real iOS devices in OCR Select Mode, render native VisionKit Live Text
-    // directly on the raw zoomable/pannable UIImage (no overlaid pre-OCR boxes).
-    if (_ocrSelectMode && defaultTargetPlatform == TargetPlatform.iOS) {
+    // On real iOS devices, always render native VisionKit Live Text directly
+    // on the raw zoomable/pannable UIImage (no OCR mode toggle needed).
+    if (defaultTargetPlatform == TargetPlatform.iOS && doc.hasLocalImage) {
       return _buildNativeLiveTextLayer(doc);
     }
 
@@ -668,7 +567,8 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
             fit: StackFit.expand,
             children: [
               _buildImageContent(doc),
-              if (_ocrSelectMode) _buildNonIosOcrSelectionFallback(doc),
+              if (_selectableOcrBlocks(doc).isNotEmpty)
+                _buildNonIosOcrSelectionFallback(doc),
             ],
           ),
         ),
@@ -681,13 +581,13 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         behavior: HitTestBehavior.translucent,
         onTap: () {
           _closeFixMenus();
-          if (!_ocrSelectMode && _topLayer != _ReviewLayer.image) {
+          if (_topLayer != _ReviewLayer.image) {
             setState(() => _topLayer = _ReviewLayer.image);
           }
         },
         onScaleStart: (details) {
           _closeFixMenus();
-          if (!_ocrSelectMode && _topLayer != _ReviewLayer.image) {
+          if (_topLayer != _ReviewLayer.image) {
             setState(() => _topLayer = _ReviewLayer.image);
           }
           _scaleStart = _imgScale;
@@ -1232,7 +1132,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     final isInitialOcrOverlay = doc.recognitionSource == 'ocr' && !aiFixing;
 
     final imageLayer = _buildImageLayer(doc);
-    final overlayLayer = (!_ocrSelectMode && _overlayVisible)
+    final overlayLayer = _overlayVisible
         ? (isInitialOcrOverlay
               ? (matchedOcrBoxes.isNotEmpty
                     ? _buildInitialOcrFixedLayer(doc, matchedOcrBoxes)
@@ -1295,62 +1195,28 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                         color: Color(0xFFCBD5E1),
                       ),
                     ),
-                    Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton.icon(
-                          key: const Key('review-ocr-select-btn'),
-                          onPressed: _toggleOcrSelectMode,
-                          style: TextButton.styleFrom(
-                            backgroundColor: _ocrSelectMode
-                                ? const Color(0xFF2563EB)
-                                : const Color(0xFF1E293B),
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                          ),
-                          icon: const Icon(
-                            Icons.document_scanner_outlined,
-                            size: 15,
-                          ),
-                          label: Text(
-                            _ocrSelectMode ? 'OCR 選字中' : 'OCR 選字',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        IconButton(
-                          key: const Key('review-eye-toggle-btn'),
-                          tooltip: _overlayVisible ? '隱藏辨識疊層' : '顯示辨識疊層',
-                          onPressed: _toggleOverlayVisibility,
-                          style: IconButton.styleFrom(
-                            backgroundColor:
-                                (_overlayVisible &&
-                                    _topLayer == _ReviewLayer.overlay)
-                                ? _emeraldBright
-                                : const Color(0xFF1E293B),
-                            foregroundColor:
-                                (_overlayVisible &&
-                                    _topLayer == _ReviewLayer.overlay)
-                                ? Colors.white
-                                : const Color(0xFFCBD5E1),
-                          ),
-                          icon: Icon(
-                            _overlayVisible
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
-                            size: 18,
-                          ),
-                        ),
-                      ],
+                    IconButton(
+                      key: const Key('review-eye-toggle-btn'),
+                      tooltip: _overlayVisible ? '隱藏辨識疊層' : '顯示辨識疊層',
+                      onPressed: _toggleOverlayVisibility,
+                      style: IconButton.styleFrom(
+                        backgroundColor:
+                            (_overlayVisible &&
+                                _topLayer == _ReviewLayer.overlay)
+                            ? _emeraldBright
+                            : const Color(0xFF1E293B),
+                        foregroundColor:
+                            (_overlayVisible &&
+                                _topLayer == _ReviewLayer.overlay)
+                            ? Colors.white
+                            : const Color(0xFFCBD5E1),
+                      ),
+                      icon: Icon(
+                        _overlayVisible
+                            ? Icons.visibility_outlined
+                            : Icons.visibility_off_outlined,
+                        size: 18,
+                      ),
                     ),
                   ],
                 ),
@@ -1637,6 +1503,146 @@ class _AiSubPill extends StatelessWidget {
                   fontSize: 11,
                   fontWeight: FontWeight.w700,
                   color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CenteredFieldAssignDialog extends StatefulWidget {
+  const _CenteredFieldAssignDialog({
+    required this.dialogKey,
+    required this.inputKey,
+    required this.initialText,
+    required this.fields,
+  });
+
+  final Key dialogKey;
+  final Key inputKey;
+  final String initialText;
+  final List<FieldDefinition> fields;
+
+  @override
+  State<_CenteredFieldAssignDialog> createState() =>
+      _CenteredFieldAssignDialogState();
+}
+
+class _CenteredFieldAssignDialogState extends State<_CenteredFieldAssignDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      key: widget.dialogKey,
+      backgroundColor: const Color(0xFF0F172A),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 320, maxHeight: 460),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '指派選取文字至欄位',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: widget.inputKey,
+                controller: _controller,
+                maxLines: 2,
+                minLines: 1,
+                textInputAction: TextInputAction.done,
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                style: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFF38BDF8),
+                ),
+                decoration: InputDecoration(
+                  isDense: true,
+                  filled: true,
+                  fillColor: const Color(0xFF1E293B),
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 10,
+                  ),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF475569)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF475569)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    borderSide: const BorderSide(color: Color(0xFF38BDF8)),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      for (final field in widget.fields)
+                        FilledButton(
+                          key: Key('review-assign-field-${field.key}'),
+                          onPressed: () => Navigator.of(
+                            context,
+                          ).pop((field, _controller.text)),
+                          style: FilledButton.styleFrom(
+                            backgroundColor: const Color(0xFF1E293B),
+                            foregroundColor: Colors.white,
+                            side: const BorderSide(color: Color(0xFF475569)),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: Text(
+                            field.label,
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                 ),
               ),
             ],
