@@ -1,0 +1,31 @@
+<svg width="1024" height="1024" viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg-obsidian" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#1E293B"/>
+      <stop offset="100%" stop-color="#0F172A"/>
+    </linearGradient>
+    <linearGradient id="gloss-obsidian" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="45%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="200" height="200" fill="url(#bg-obsidian)"/>
+  <rect x="0" y="0" width="200" height="200" fill="url(#gloss-obsidian)"/>
+  <!-- Full Invox single-line wordmark with Aperture Viewfinder "o" -->
+  <g transform="translate(12, 73) scale(0.55)">
+    <text x="156" y="70" text-anchor="end" fill="#FFFFFF"
+      font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+      font-size="74" font-weight="800" letter-spacing="-1.5">Inv</text>
+    <g transform="translate(164, 27)">
+      <path d="M0 14 V6 A6 6 0 0 1 6 0 H15" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linecap="round"/>
+      <path d="M29 0 H38 A6 6 0 0 1 44 6 V14" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linecap="round"/>
+      <path d="M0 30 V38 A6 6 0 0 0 6 44 H15" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linecap="round"/>
+      <path d="M29 44 H38 A6 6 0 0 0 44 38 V30" fill="none" stroke="#FFFFFF" stroke-width="8.5" stroke-linecap="round"/>
+      <circle cx="22" cy="22" r="7.5" fill="#34D399"/>
+    </g>
+    <text x="218" y="70" fill="#FFFFFF"
+      font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
+      font-size="74" font-weight="800" letter-spacing="-1.5">x</text>
+  </g>
+  <rect x="64" y="136" width="72" height="5" rx="2.5" fill="#34D399" opacity="0.85"/>
+</svg>
