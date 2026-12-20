@@ -4,7 +4,7 @@ import UIKit
 /// Native iOS `invox/share` channel presenting system Share Sheet or Files exporter.
 @MainActor
 final class IosShareChannel: NSObject {
-  static let channelName = "invox/share"
+  nonisolated static let channelName = "invox/share"
 
   nonisolated static func register(with registry: FlutterPluginRegistry) {
     guard let registrar = registry.registrar(forPlugin: "IosShareChannel") else {

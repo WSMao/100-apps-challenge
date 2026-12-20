@@ -6,7 +6,7 @@ import VisionKit
 
 /// Thin iOS Platform Channel + PlatformView bridge backed by `AVCaptureSession`
 /// and Apple `Vision` (ADR-0005).
-final class CameraScannerBridge: NSObject {
+final class CameraScannerBridge: NSObject, @unchecked Sendable {
   static let methodChannelName = "com.invox.scanner/methods"
   static let eventChannelName = "com.invox.scanner/frames"
   static let previewViewType = "com.invox.scanner/preview"
@@ -577,7 +577,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
   }
 
   @objc private func handleImageTap(_ recognizer: UITapGestureRecognizer) {
-    if #available(iOS 16.0, *),
+    if #available(iOS 17.0, *),
        let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
        interaction.hasActiveTextSelection {
       let text = interaction.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -694,10 +694,16 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
 @available(iOS 16.0, *)
 extension _LiveTextScrollContainerView: ImageAnalysisInteractionDelegate {
   func textSelectionDidChange(_ interaction: ImageAnalysisInteraction) {
+    let selected: String
+    if #available(iOS 17.0, *) {
+      selected = interaction.selectedText
+    } else {
+      selected = ""
+    }
     channel.invokeMethod(
       "onSelectionChanged",
       arguments: [
-        "selectedText": interaction.selectedText,
+        "selectedText": selected,
         "hasSelection": interaction.hasActiveTextSelection,
       ]
     )
