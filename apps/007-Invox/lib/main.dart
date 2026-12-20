@@ -4,10 +4,16 @@ import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
 import 'package:material_ui/material_ui.dart';
 
 import 'application/invox_app_controller.dart';
-import 'domain/ports.dart';
+import 'application/pending_sync_queue.dart';
 import 'presentation/invox_app.dart';
 import 'services/desktop_url_launcher.dart';
 import 'services/file_batch_store.dart';
+import 'services/file_pending_sync_store.dart';
+import 'services/file_settings_store.dart';
+import 'services/google_oauth_client.dart';
+import 'services/google_sheets_client.dart';
+import 'services/http_google_sheets_transport.dart';
+import 'services/ios_url_launcher.dart';
 import 'services/native_scanner_bridge.dart';
 import 'services/share_service.dart';
 
@@ -39,15 +45,33 @@ Future<void> main() async {
 
   final storageDir = _resolveStorageDirectory();
   final isDesktop = Platform.isMacOS || Platform.isWindows || Platform.isLinux;
+  final urlLauncher = isDesktop
+      ? const DesktopUrlLauncher()
+      : const IosUrlLauncher();
+
+  final oauthClient = GoogleOAuthClient(
+    storageDirectory: storageDir,
+    desktopUrlLauncher: urlLauncher,
+  );
+  final sheetsService = GoogleSheetsService(
+    transport: HttpGoogleSheetsTransport(),
+    accessTokenProvider: oauthClient.getValidAccessToken,
+  );
+  final pendingSyncQueue = PendingSyncQueue(
+    sheetsService: sheetsService,
+    store: FileLocalPendingSyncStore(rootDirectory: storageDir),
+  );
+
   final controller = InvoxAppController(
-    authClient: LocalDemoGoogleAuthClient(),
+    authClient: oauthClient,
     batchStore: FileLocalBatchStore(rootDirectory: storageDir),
+    settingsStore: FileLocalSettingsStore(rootDirectory: storageDir),
+    sheetsService: sheetsService,
+    pendingSyncQueue: pendingSyncQueue,
     shareService: isDesktop
         ? const DesktopShareService()
         : const IosShareService(),
-    urlLauncher: isDesktop
-        ? const DesktopUrlLauncher()
-        : const NoOpUrlLauncher(),
+    urlLauncher: urlLauncher,
   );
   await controller.initialize();
   runApp(

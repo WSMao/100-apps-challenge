@@ -31,6 +31,24 @@ class FieldDefinition {
   final bool isCustom;
   final String? defaultValue;
 
+  Map<String, Object?> toJson() => {
+    'key': key,
+    'label': label,
+    'enabled': enabled,
+    'isCustom': isCustom,
+    if (defaultValue != null) 'defaultValue': defaultValue,
+  };
+
+  factory FieldDefinition.fromJson(Map<String, Object?> json) {
+    return FieldDefinition(
+      key: (json['key'] as String?) ?? '',
+      label: (json['label'] as String?) ?? '',
+      enabled: (json['enabled'] as bool?) ?? true,
+      isCustom: (json['isCustom'] as bool?) ?? false,
+      defaultValue: json['defaultValue'] as String?,
+    );
+  }
+
   FieldDefinition copyWith({
     String? label,
     bool? enabled,
@@ -189,6 +207,19 @@ class FieldSchema {
     if (idx < 0) return this;
     final list = List<FieldDefinition>.of(fields)..removeAt(idx);
     return FieldSchema(list);
+  }
+
+  List<Map<String, Object?>> toJsonList() =>
+      fields.map((f) => f.toJson()).toList();
+
+  factory FieldSchema.fromJsonList(List<Object?> raw) {
+    final parsed = raw
+        .whereType<Map<Object?, Object?>>()
+        .map((m) => FieldDefinition.fromJson(m.cast<String, Object?>()))
+        .where((f) => f.key.isNotEmpty)
+        .toList();
+    if (parsed.isEmpty) return FieldSchema.defaults();
+    return FieldSchema(parsed);
   }
 }
 

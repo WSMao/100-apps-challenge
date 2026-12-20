@@ -57,6 +57,7 @@ class InvoxAppController extends ChangeNotifier {
   List<Batch> _historyBatches = const [];
   AppPreferences _preferences = AppPreferences();
   bool _isSigningIn = false;
+  String? _signInError;
   bool _isOnline = true;
   int _documentSeq = 0;
   final Set<String> _aiFixingIds = <String>{};
@@ -64,6 +65,7 @@ class InvoxAppController extends ChangeNotifier {
   GoogleUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
   bool get isSigningIn => _isSigningIn;
+  String? get signInError => _signInError;
   MobileTab get activeTab => _activeTab;
   Batch? get activeBatch => _activeBatch;
   List<Batch> get historyBatches => _historyBatches;
@@ -98,10 +100,16 @@ class InvoxAppController extends ChangeNotifier {
   Future<void> signInWithGoogle() async {
     if (_isSigningIn) return;
     _isSigningIn = true;
+    _signInError = null;
     notifyListeners();
     try {
       _currentUser = await _authClient.signIn();
       _activeTab = MobileTab.work;
+    } catch (error) {
+      _signInError = error.toString().replaceFirst(
+        RegExp(r'^GoogleOAuthException\((.*)\)$'),
+        r'$1',
+      );
     } finally {
       _isSigningIn = false;
       notifyListeners();

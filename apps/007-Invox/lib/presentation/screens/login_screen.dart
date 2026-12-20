@@ -52,6 +52,32 @@ class LoginScreen extends StatelessWidget {
               ),
               Column(
                 children: [
+                  if (controller.signInError != null &&
+                      controller.signInError!.isNotEmpty) ...[
+                    Container(
+                      key: const Key('google-sign-in-error'),
+                      width: double.infinity,
+                      margin: const EdgeInsets.only(bottom: 12),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFEF2F2),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFFFECACA)),
+                      ),
+                      child: Text(
+                        controller.signInError!,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Color(0xFFB91C1C),
+                          fontSize: 12,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                  ],
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
@@ -68,10 +94,16 @@ class LoginScreen extends StatelessWidget {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      icon: const Icon(Icons.account_circle_outlined, size: 20),
-                      label: const Text(
-                        '使用 Google 帳號登入',
-                        style: TextStyle(
+                      icon: controller.isSigningIn
+                          ? const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.account_circle_outlined, size: 20),
+                      label: Text(
+                        controller.isSigningIn ? '登入中…' : '使用 Google 帳號登入',
+                        style: const TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
                         ),

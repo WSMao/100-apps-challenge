@@ -1,0 +1,56 @@
+import 'dart:convert';
+import 'dart:io';
+
+import '../domain/field_schema.dart';
+import '../domain/models.dart';
+import '../domain/ports.dart';
+
+/// File-backed [LocalSettingsStore] persisting [AppPreferences] (including
+/// field schema, toggles, and linked Google Sheets target) to disk.
+class FileLocalSettingsStore implements LocalSettingsStore {
+  FileLocalSettingsStore({required this.rootDirectory});
+
+  final Directory rootDirectory;
+
+  File get _prefsFile => File('${rootDirectory.path}/preferences.json');
+
+  @override
+  Future<AppPreferences> loadPreferences() async {
+    final file = _prefsFile;
+    if (!await file.exists()) {
+      return AppPreferences();
+    }
+    try {
+      final raw = jsonDecode(await file.readAsString());
+      if (raw is! Map<Object?, Object?>) return AppPreferences();
+      final map = raw.cast<String, Object?>();
+      final rawFields = map['fieldSchema'];
+      final rawSheet = map['sheetTarget'];
+      return AppPreferences(
+        fieldSchema: rawFields is List<Object?>
+            ? FieldSchema.fromJsonList(rawFields)
+            : FieldSchema.defaults(),
+        taxReverseEnabled: (map['taxReverseEnabled'] as bool?) ?? false,
+        pdfHeaderEnabled: (map['pdfHeaderEnabled'] as bool?) ?? true,
+        sheetTarget: rawSheet is Map<Object?, Object?>
+            ? SpreadsheetTarget.fromJson(rawSheet.cast<String, Object?>())
+            : null,
+      );
+    } catch (_) {
+      return AppPreferences();
+    }
+  }
+
+  @override
+  Future<void> savePreferences(AppPreferences preferences) async {
+    await rootDirectory.create(recursive: true);
+    final payload = <String, Object?>{
+      'fieldSchema': preferences.fieldSchema.toJsonList(),
+      'taxReverseEnabled': preferences.taxReverseEnabled,
+      'pdfHeaderEnabled': preferences.pdfHeaderEnabled,
+      if (preferences.sheetTarget != null)
+        'sheetTarget': preferences.sheetTarget!.toJson(),
+    };
+    await _prefsFile.writeAsString(jsonEncode(payload));
+  }
+}
