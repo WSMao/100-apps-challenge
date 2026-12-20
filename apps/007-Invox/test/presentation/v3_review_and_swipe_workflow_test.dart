@@ -215,7 +215,7 @@ void main() {
     );
 
     testWidgets(
-      'Review Mode: OCR fixed overlay -> async AI fix -> solid green card, approve toggle, 2-level menu, and 1s boundary HUD',
+      'Review Mode: non-overlapping top info panel respects enabled fields, eye toggle expands photo stage, async AI fix, approve toggle, 2-level menu, and 1s boundary HUD',
       (tester) async {
         await controller.saveInvoiceDocument(
           const InvoiceDocument(
@@ -223,6 +223,7 @@ void main() {
             invoiceNo: 'EF-33333333',
             date: '2026-12-20',
             sellerName: '大安文具行',
+            sellerTaxId: '12345678',
             total: '504',
             recognitionSource: 'ocr',
             ocrOverlays: [
@@ -235,7 +236,6 @@ void main() {
                 fieldKey: StandardFieldKeys.invoiceNo,
                 fieldLabel: '發票號碼',
               ),
-              // Unmatched raw block should NOT render in automatic OCR overlay!
               OcrOverlayBox(
                 text: '無關廣告文字',
                 left: 0.2,
@@ -297,7 +297,44 @@ void main() {
 
         expect(find.byKey(const Key('review-exit-btn')), findsOneWidget);
         expect(find.text('1 / 2'), findsOneWidget);
-        expect(find.byKey(const Key('review-draggable-card')), findsOneWidget);
+        expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
+        expect(find.byKey(const Key('review-photo-stage')), findsOneWidget);
+        expect(find.byKey(const Key('review-draggable-card')), findsNothing);
+        expect(find.byKey(const Key('review-ocr-fixed-layer')), findsNothing);
+
+        // Top info panel and bottom photo stage MUST NOT overlap
+        final panelRect = tester.getRect(find.byKey(const Key('review-info-panel')));
+        final stageRectWithPanel =
+            tester.getRect(find.byKey(const Key('review-photo-stage')));
+        expect(panelRect.bottom, lessThanOrEqualTo(stageRectWithPanel.top));
+
+        // Default enabled fields are rendered; disabled fields (e.g. sellerName) are hidden
+        expect(
+          find.byKey(const Key('review-info-field-${StandardFieldKeys.invoiceNo}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('review-info-field-${StandardFieldKeys.total}')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('review-info-field-${StandardFieldKeys.sellerName}')),
+          findsNothing,
+        );
+
+        // Eye toggle hides info panel and photo stage expands to fill the space
+        await tester.tap(find.byKey(const Key('review-eye-toggle-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review-info-panel')), findsNothing);
+        final stageRectFull =
+            tester.getRect(find.byKey(const Key('review-photo-stage')));
+        expect(stageRectFull.height, greaterThan(stageRectWithPanel.height));
+        expect(stageRectFull.top, closeTo(panelRect.top, 0.5));
+
+        // Eye toggle again restores info panel
+        await tester.tap(find.byKey(const Key('review-eye-toggle-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
 
         // Press Prev on index 0 -> shows centered 1s HUD '已是第一筆資料'
         await tester.tap(find.byKey(const Key('review-prev-btn')));
@@ -312,18 +349,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('核可'), findsOneWidget);
 
-        // Step Next -> index 1 (doc-ocr) shows ONLY matched enabled OCR field overlay (no unmatched clutter!)
+        // Step Next -> index 1 (doc-ocr) uses the same non-overlapping top info panel (no OCR overlay clutter)
         await tester.tap(find.byKey(const Key('review-next-btn')));
         await tester.pumpAndSettle();
         expect(find.text('2 / 2'), findsOneWidget);
-        expect(find.byKey(const Key('review-ocr-fixed-layer')), findsOneWidget);
-        expect(find.text('發票號碼 EF-33333333'), findsOneWidget);
+        expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
+        expect(find.byKey(const Key('review-ocr-fixed-layer')), findsNothing);
+        expect(find.text('OCR 辨識'), findsOneWidget);
         expect(
           find.descendant(
-            of: find.byKey(const Key('review-ocr-fixed-layer')),
-            matching: find.text('無關廣告文字'),
+            of: find.byKey(const Key('review-info-panel')),
+            matching: find.text('EF-33333333'),
           ),
-          findsNothing,
+          findsOneWidget,
         );
 
         // Vertical swipe up/down does NOT switch invoices anymore (only right-edge arrows do)
@@ -334,6 +372,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('2 / 2'), findsOneWidget);
+
+        // Reset pan/zoom via Fit button so OCR blocks are centered inside the photo stage
+        await tester.tap(find.byKey(const Key('review-fit-btn')));
+        await tester.pumpAndSettle();
 
         // Always-on OCR text selection (no OCR toggle button needed!) -> tap selected text -> editable centered assign dialog
         expect(find.byKey(const Key('review-ocr-select-btn')), findsNothing);
@@ -376,7 +418,7 @@ void main() {
         expect(controller.isAiFixing('doc-ocr'), isTrue);
         expect(find.text('AI 修正中…'), findsOneWidget);
 
-        // Complete async AI fix -> transitions to solid-green AI result card!
+        // Complete async AI fix -> updates top info panel to AI 修正結果!
         aiFixer.pendingCompleter!.complete(
           controller.activeBatch!.documents
               .firstWhere((d) => d.id == 'doc-ocr')
@@ -384,13 +426,154 @@ void main() {
         );
         await tester.pump(const Duration(milliseconds: 1100));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('review-draggable-card')), findsOneWidget);
+        expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
         expect(find.text('AI 修正結果'), findsOneWidget);
 
         // Exit fullscreen Review Mode via dedicated 退出 button
         await tester.tap(find.byKey(const Key('review-exit-btn')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('start-review-mode-btn')), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Review Mode top info panel dynamically reflects field settings (custom fields, toggling fields, and all-disabled edge case)',
+      (tester) async {
+        // Enable sellerName, disable note, add custom field with defaultValue
+        await controller.toggleFieldEnabled(StandardFieldKeys.sellerName, true);
+        await controller.toggleFieldEnabled(StandardFieldKeys.note, false);
+        await controller.addCustomField(label: '專案代碼', defaultValue: 'PRJ-01');
+
+        await controller.saveInvoiceDocument(
+          const InvoiceDocument(
+            id: 'doc-custom',
+            invoiceNo: 'JK-55555555',
+            date: '2026-12-20',
+            sellerName: '測試科技公司',
+            total: '999',
+            recognitionSource: 'qr',
+          ),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(controller: controller, scannerBridge: scannerBridge),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('start-review-mode-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('work-doc-card-doc-custom')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('review-info-field-${StandardFieldKeys.sellerName}')),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('review-info-panel')),
+            matching: find.text('測試科技公司'),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('review-info-field-${StandardFieldKeys.note}')),
+          findsNothing,
+        );
+        expect(find.byKey(const Key('review-info-field-custom_1')), findsOneWidget);
+        expect(find.text('PRJ-01'), findsOneWidget);
+
+        // Panel height adapts dynamically to enabled field count without overlapping photo stage
+        final panelRectMany = tester.getRect(find.byKey(const Key('review-info-panel')));
+        final stageRectMany = tester.getRect(find.byKey(const Key('review-photo-stage')));
+        expect(panelRectMany.bottom, lessThanOrEqualTo(stageRectMany.top));
+
+        // Disable all except 2 fields -> panel shrinks and photo stage grows
+        for (final field in controller.fieldSchema.fields) {
+          final keep = field.key == StandardFieldKeys.invoiceNo ||
+              field.key == StandardFieldKeys.total;
+          await controller.toggleFieldEnabled(field.key, keep);
+        }
+        await controller.saveInvoiceDocument(
+          const InvoiceDocument(
+            id: 'doc-custom',
+            invoiceNo: 'JK-55555555',
+            date: '2026-12-20',
+            sellerName: '測試科技公司',
+            total: '\$999',
+            recognitionSource: 'qr',
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final panelRectFew = tester.getRect(find.byKey(const Key('review-info-panel')));
+        final stageRectFew = tester.getRect(find.byKey(const Key('review-photo-stage')));
+        expect(panelRectFew.height, lessThan(panelRectMany.height));
+        expect(stageRectFew.height, greaterThan(stageRectMany.height));
+        expect(panelRectFew.bottom, lessThanOrEqualTo(stageRectFew.top));
+        // Total already prefixed with '$' should not render '$$'
+        expect(find.text('\$999'), findsOneWidget);
+        expect(find.text('\$\$999'), findsNothing);
+
+        // Edge case: disable all fields -> shows empty hint without crashing
+        for (final field in controller.fieldSchema.fields) {
+          await controller.toggleFieldEnabled(field.key, false);
+        }
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
+        expect(find.text('尚未於設定中開啟任何顯示欄位'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'Review Mode keeps info panel bounded and non-overlapping when all fields + custom fields are enabled on a compact portrait screen',
+      (tester) async {
+        tester.view.physicalSize = const Size(375, 667);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        for (final field in controller.fieldSchema.fields) {
+          await controller.toggleFieldEnabled(field.key, true);
+        }
+        await controller.addCustomField(label: '部門', defaultValue: '研發部');
+        await controller.addCustomField(label: '報銷人', defaultValue: 'Alice');
+
+        await controller.saveInvoiceDocument(
+          const InvoiceDocument(
+            id: 'doc-many',
+            invoiceNo: 'LM-66666666',
+            date: '2026-12-20',
+            sellerName: '超長名稱測試股份有限公司台北旗艦門市',
+            sellerTaxId: '28471920',
+            buyerTaxId: '87654321',
+            subtotal: '1000',
+            tax: '50',
+            total: '1050',
+            invoiceType: '電子發票',
+            itemSummary: '辦公文具一批與影印紙',
+            note: '12月報帳用',
+            recognitionSource: 'ocr',
+          ),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(controller: controller, scannerBridge: scannerBridge),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('start-review-mode-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('work-doc-card-doc-many')));
+        await tester.pumpAndSettle();
+
+        final panelRect = tester.getRect(find.byKey(const Key('review-info-panel')));
+        final stageRect = tester.getRect(find.byKey(const Key('review-photo-stage')));
+
+        expect(panelRect.bottom, lessThanOrEqualTo(stageRect.top));
+        // Photo stage must retain ample viewing height even with 13 enabled fields
+        expect(stageRect.height, greaterThan(300));
+        expect(tester.takeException(), isNull);
       },
     );
   });

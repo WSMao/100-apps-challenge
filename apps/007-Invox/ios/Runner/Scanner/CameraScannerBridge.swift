@@ -522,6 +522,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
   private var rotationSteps: Int = 0
   private var analysisTask: Task<Void, Never>?
   private var lastSelectionChangeTime: CFTimeInterval = 0
+  private var lastLayoutSize: CGSize = .zero
 
   // Stored as AnyObject to stay iOS 15-safe at compile time while using iOS 16+ VisionKit.
   private var liveTextInteractionObj: AnyObject?
@@ -530,12 +531,13 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
     self.channel = channel
     super.init(frame: frame)
 
-    // Keep container transparent so underlying Flutter overlays remain visible
-    // around the invoice image when this photo layer is on top (dynamic Z-index).
+    // Clip zoomed/panned content strictly to the dedicated photo stage bounds.
+    clipsToBounds = true
     isOpaque = false
     backgroundColor = .clear
 
     scrollView.delegate = self
+    scrollView.clipsToBounds = true
     scrollView.minimumZoomScale = 1.0
     scrollView.maximumZoomScale = 4.0
     scrollView.bouncesZoom = true
@@ -586,7 +588,11 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
 
   override func layoutSubviews() {
     super.layoutSubviews()
+    guard bounds.width > 0, bounds.height > 0 else { return }
+
+    let sizeChanged = bounds.size != lastLayoutSize
     scrollView.frame = bounds
+
     // Generous contentInset enables smooth 1-finger panning even at 1.0x zoom!
     let padX = bounds.width * 0.55
     let padY = bounds.height * 0.55
@@ -594,48 +600,19 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
     if scrollView.contentInset != desiredInset {
       scrollView.contentInset = desiredInset
     }
-    if scrollView.zoomScale == 1.0 {
-      imageView.frame = scrollView.bounds
-      scrollView.contentSize = scrollView.bounds.size
-    }
-  }
 
-  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-    let hit = super.hitTest(point, with: event)
-    guard hit != nil else { return nil }
-    // If the user has an active text selection, keep all touches inside for handles/taps.
-    if #available(iOS 16.0, *),
-       let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
-       interaction.hasActiveTextSelection {
-      return hit
+    if sizeChanged {
+      lastLayoutSize = bounds.size
+      let previousZoom = scrollView.zoomScale
+      if previousZoom != 1.0 {
+        scrollView.setZoomScale(1.0, animated: false)
+      }
+      imageView.frame = CGRect(origin: .zero, size: bounds.size)
+      scrollView.contentSize = bounds.size
+      if previousZoom != 1.0 {
+        scrollView.setZoomScale(previousZoom, animated: false)
+      }
     }
-    // Pass touches outside the rendered invoice photo bounds through to any
-    // underlying Flutter overlay (e.g., green QR/AI card peeking behind photo).
-    let ptInImg = convert(point, to: imageView)
-    let imgRect = renderedImageRect().insetBy(dx: -16, dy: -16)
-    if !imgRect.isEmpty && !imgRect.contains(ptInImg) {
-      return nil
-    }
-    return hit
-  }
-
-  private func renderedImageRect() -> CGRect {
-    guard let img = imageView.image,
-          img.size.width > 0,
-          img.size.height > 0,
-          imageView.bounds.width > 0,
-          imageView.bounds.height > 0 else {
-      return imageView.bounds
-    }
-    let scale = min(
-      imageView.bounds.width / img.size.width,
-      imageView.bounds.height / img.size.height
-    )
-    let w = img.size.width * scale
-    let h = img.size.height * scale
-    let x = (imageView.bounds.width - w) / 2
-    let y = (imageView.bounds.height - h) / 2
-    return CGRect(x: x, y: y, width: w, height: h)
   }
 
   private func dismissSystemEditMenus(in root: UIView) {
@@ -738,7 +715,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
 
     let rendered = rotatedImage(src, quarterTurns: rotationSteps)
     imageView.image = rendered
-    imageView.frame = scrollView.bounds
+    imageView.frame = CGRect(origin: .zero, size: scrollView.bounds.size)
     scrollView.contentSize = scrollView.bounds.size
 
     if #available(iOS 16.0, *),

@@ -14,10 +14,8 @@ import '../../domain/field_schema.dart';
 import '../../domain/models.dart';
 import '../widgets/invoice_edit_sheet.dart';
 
-enum _ReviewLayer { overlay, image }
-
-/// Fullscreen invoice verification & correction screen strictly aligned to
-/// `apps/007-Invox/docs/design/invox-mobile-v3-wireframe.html`.
+/// Fullscreen invoice verification & correction screen with a dedicated
+/// non-overlapping top recognition-info panel and bottom invoice photo stage.
 class InvoiceReviewScreen extends StatefulWidget {
   const InvoiceReviewScreen({
     super.key,
@@ -42,9 +40,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   static const Color _violetSolid = Color(0xFF7C3AED);
 
   late int _currentIndex;
-  bool _overlayVisible = true;
-  Offset _overlayOffset = Offset.zero;
-  _ReviewLayer _topLayer = _ReviewLayer.overlay;
+  bool _infoPanelVisible = true;
 
   // Image transform state (pan, pinch zoom, 90° / gesture rotation)
   double _imgScale = 1.0;
@@ -126,9 +122,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _imgScale = 1.0;
     _imgPan = Offset.zero;
     _imgRotationRad = 0.0;
-    _overlayVisible = true;
-    _overlayOffset = Offset.zero;
-    _topLayer = _ReviewLayer.overlay;
+    _infoPanelVisible = true;
     _fanMenuOpen = false;
     _aiSubMenuOpen = false;
     _hoveredMenuAction = null;
@@ -197,13 +191,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     });
   }
 
-  void _toggleOverlayVisibility() {
+  void _toggleInfoPanelVisibility() {
     setState(() {
-      _overlayVisible = !_overlayVisible;
-      if (_overlayVisible) {
-        _overlayOffset = Offset.zero;
-        _topLayer = _ReviewLayer.overlay;
-      }
+      _infoPanelVisible = !_infoPanelVisible;
     });
   }
 
@@ -219,9 +209,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     switch (call.method) {
       case 'onImageTapped':
         _closeFixMenus();
-        if (_topLayer != _ReviewLayer.image) {
-          setState(() => _topLayer = _ReviewLayer.image);
-        }
       case 'onSelectionChanged':
         final args = call.arguments as Map<Object?, Object?>?;
         final text = (args?['selectedText'] as String?)?.trim() ?? '';
@@ -275,21 +262,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   List<OcrOverlayBox> _selectableOcrBlocks(InvoiceDocument doc) {
     if (doc.rawOcrBlocks.isNotEmpty) return doc.rawOcrBlocks;
     return doc.ocrOverlays;
-  }
-
-  List<OcrOverlayBox> _visibleMatchedOcrOverlays(InvoiceDocument doc) {
-    final enabledKeys = widget.controller.fieldSchema.fields
-        .where((f) => f.enabled)
-        .map((f) => f.key)
-        .toSet();
-    return doc.ocrOverlays
-        .where(
-          (b) =>
-              b.fieldKey != null &&
-              enabledKeys.contains(b.fieldKey) &&
-              b.text.trim().isNotEmpty,
-        )
-        .toList(growable: false);
   }
 
   Future<void> _assignSelectedTextToField(
@@ -533,12 +505,14 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
 
     return Positioned.fill(
       key: ValueKey('review-image-stack-layer-${doc.id}'),
-      child: UiKitView(
-        key: ValueKey('review-native-livetext-${doc.id}'),
-        viewType: 'com.invox.livetext/view',
-        creationParams: creationParams,
-        creationParamsCodec: const StandardMessageCodec(),
-        onPlatformViewCreated: _onLiveTextPlatformViewCreated,
+      child: ClipRect(
+        child: UiKitView(
+          key: ValueKey('review-native-livetext-${doc.id}'),
+          viewType: 'com.invox.livetext/view',
+          creationParams: creationParams,
+          creationParamsCodec: const StandardMessageCodec(),
+          onPlatformViewCreated: _onLiveTextPlatformViewCreated,
+        ),
       ),
     );
   }
@@ -573,36 +547,30 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
 
     return Positioned.fill(
       key: ValueKey('review-image-stack-layer-${doc.id}'),
-      child: GestureDetector(
-        key: const Key('review-image-gesture-layer'),
-        behavior: HitTestBehavior.translucent,
-        onTap: () {
-          _closeFixMenus();
-          if (_topLayer != _ReviewLayer.image) {
-            setState(() => _topLayer = _ReviewLayer.image);
-          }
-        },
-        onScaleStart: (details) {
-          _closeFixMenus();
-          if (_topLayer != _ReviewLayer.image) {
-            setState(() => _topLayer = _ReviewLayer.image);
-          }
-          _scaleStart = _imgScale;
-          _rotationStart = _imgRotationRad;
-          _panStart = _imgPan;
-          _focalStart = details.focalPoint;
-        },
-        onScaleUpdate: (details) {
-          setState(() {
-            if (details.pointerCount >= 2) {
-              _imgScale = (_scaleStart * details.scale).clamp(0.8, 4.0);
-              _imgRotationRad = _rotationStart + details.rotation;
-            }
-            final delta = details.focalPoint - _focalStart;
-            _imgPan = _panStart + delta;
-          });
-        },
-        child: transformedPhoto,
+      child: ClipRect(
+        child: GestureDetector(
+          key: const Key('review-image-gesture-layer'),
+          behavior: HitTestBehavior.translucent,
+          onTap: _closeFixMenus,
+          onScaleStart: (details) {
+            _closeFixMenus();
+            _scaleStart = _imgScale;
+            _rotationStart = _imgRotationRad;
+            _panStart = _imgPan;
+            _focalStart = details.focalPoint;
+          },
+          onScaleUpdate: (details) {
+            setState(() {
+              if (details.pointerCount >= 2) {
+                _imgScale = (_scaleStart * details.scale).clamp(0.8, 4.0);
+                _imgRotationRad = _rotationStart + details.rotation;
+              }
+              final delta = details.focalPoint - _focalStart;
+              _imgPan = _panStart + delta;
+            });
+          },
+          child: transformedPhoto,
+        ),
       ),
     );
   }
@@ -663,83 +631,25 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     );
   }
 
-  Widget _buildInitialOcrFixedLayer(
-    InvoiceDocument doc,
-    List<OcrOverlayBox> matchedBoxes,
+  String _resolveFieldDisplayValue(
+    FieldDefinition field,
+    Map<String, String> values,
   ) {
-    return Positioned.fill(
-      key: ValueKey('review-overlay-stack-layer-${doc.id}'),
-      child: Center(
-        child: AspectRatio(
-          aspectRatio: doc.imageAspectRatio.clamp(0.35, 1.8),
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              return Stack(
-                key: const Key('review-ocr-fixed-layer'),
-                children: [
-                  for (var i = 0; i < matchedBoxes.length; i++)
-                    Positioned(
-                      left: (matchedBoxes[i].left * constraints.maxWidth).clamp(
-                        0.0,
-                        math.max(0.0, constraints.maxWidth - 24),
-                      ),
-                      top: (matchedBoxes[i].top * constraints.maxHeight).clamp(
-                        0.0,
-                        math.max(0.0, constraints.maxHeight - 18),
-                      ),
-                      child: GestureDetector(
-                        key: Key('review-ocr-badge-${matchedBoxes[i].fieldKey ?? i}'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          _closeFixMenus();
-                          if (_topLayer != _ReviewLayer.overlay) {
-                            setState(() => _topLayer = _ReviewLayer.overlay);
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _emeraldSolid,
-                            borderRadius: BorderRadius.circular(5),
-                            border: Border.all(
-                              color: const Color(0xFF6EE7B7),
-                              width: 0.9,
-                            ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x44000000),
-                                blurRadius: 6,
-                                offset: Offset(0, 2),
-                              ),
-                            ],
-                          ),
-                          child: Text(
-                            matchedBoxes[i].fieldLabel != null &&
-                                    matchedBoxes[i].fieldLabel!.isNotEmpty
-                                ? '${matchedBoxes[i].fieldLabel} ${matchedBoxes[i].text}'
-                                : matchedBoxes[i].text,
-                            style: const TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ),
-      ),
-    );
+    final raw = values[field.key]?.trim() ?? '';
+    if (raw.isNotEmpty) {
+      if (field.key == StandardFieldKeys.total) {
+        return raw.startsWith('\$') ? raw : '\$$raw';
+      }
+      return raw;
+    }
+    final fallback = field.defaultValue?.trim() ?? '';
+    if (fallback.isNotEmpty) {
+      return fallback;
+    }
+    return '—';
   }
 
-  Widget _buildDraggableInfoCardLayer(InvoiceDocument doc, bool aiFixing) {
+  Widget _buildRecognitionInfoPanel(InvoiceDocument doc, bool aiFixing) {
     final sourceLabel = aiFixing
         ? 'AI 修正中…'
         : switch (doc.recognitionSource) {
@@ -749,163 +659,165 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
             _ => 'OCR 辨識',
           };
 
-    final cardColor = aiFixing ? _violetSolid : _emeraldSolid;
-    final borderColor = aiFixing
-        ? const Color(0xFFC4B5FD)
-        : const Color(0xFF34D399);
+    final badgeColor = aiFixing ? _violetSolid : _emeraldSolid;
+    final enabledFields = widget.controller.fieldSchema.enabledFields;
+    final values = doc.toFieldValueMap();
+    final screenHeight = MediaQuery.sizeOf(context).height;
+    final maxPanelHeight = math.max(120.0, screenHeight * 0.38);
 
-    return Positioned(
-      key: ValueKey('review-overlay-stack-layer-${doc.id}'),
-      left: 16 + _overlayOffset.dx,
-      right: 16 - _overlayOffset.dx,
-      top: 16 + _overlayOffset.dy,
-      child: GestureDetector(
-        key: const Key('review-draggable-card'),
-        onTap: () {
-          _closeFixMenus();
-          if (_topLayer != _ReviewLayer.overlay) {
-            setState(() => _topLayer = _ReviewLayer.overlay);
-          }
-        },
-        onPanStart: (_) {
-          _closeFixMenus();
-          if (_topLayer != _ReviewLayer.overlay) {
-            setState(() => _topLayer = _ReviewLayer.overlay);
-          }
-        },
-        onPanUpdate: (details) {
-          setState(() {
-            _overlayOffset = Offset(
-              (_overlayOffset.dx + details.delta.dx).clamp(-120.0, 120.0),
-              (_overlayOffset.dy + details.delta.dy).clamp(-12.0, 380.0),
-            );
-          });
-        },
-        child: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: cardColor,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: borderColor, width: 1.2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x55000000),
-                blurRadius: 16,
-                offset: Offset(0, 6),
-              ),
-            ],
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _closeFixMenus,
+      child: Container(
+        key: const Key('review-info-panel'),
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
+        decoration: BoxDecoration(
+          color: _backdropColor,
+          border: Border(
+            bottom: BorderSide(
+              color: aiFixing
+                  ? const Color(0xFF7C3AED)
+                  : const Color(0xFF334155),
+              width: 1,
+            ),
           ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                decoration: BoxDecoration(
-                  color: const Color(0x33000000),
-                  borderRadius: BorderRadius.circular(4),
-                ),
-                child: Text(
-                  sourceLabel,
-                  style: const TextStyle(
-                    fontSize: 10,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 6),
-              Text(
-                doc.sellerName.isEmpty ? '（未辨識賣方）' : doc.sellerName,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '號碼：${doc.invoiceNo.isEmpty ? '—' : doc.invoiceNo}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '日期：${doc.date.isEmpty ? '—' : doc.date}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 2),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '統編：${doc.sellerTaxId.isEmpty ? '—' : doc.sellerTaxId}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                  Expanded(
-                    child: Text(
-                      '品項：${doc.itemSummary.isEmpty ? '—' : doc.itemSummary}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: Colors.white,
-                        fontWeight: FontWeight.w500,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Container(
-                padding: const EdgeInsets.only(top: 6),
-                decoration: const BoxDecoration(
-                  border: Border(top: BorderSide(color: Color(0x40FFFFFF))),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        ),
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxHeight: maxPanelHeight),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
                   children: [
-                    Text(
-                      '未稅 ${doc.subtotal.isEmpty ? '—' : doc.subtotal} / 稅 ${doc.tax.isEmpty ? '—' : doc.tax}',
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Colors.white,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        sourceLabel,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w700,
+                          color: Colors.white,
+                        ),
                       ),
                     ),
+                    const Spacer(),
                     Text(
-                      '總計 \$${doc.total.isEmpty ? '—' : doc.total}',
+                      '顯示 ${enabledFields.length} 欄位',
                       style: const TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w800,
-                        color: Colors.white,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF94A3B8),
                       ),
                     ),
                   ],
                 ),
-              ),
-            ],
+                const SizedBox(height: 6),
+                if (enabledFields.isEmpty)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: const Color(0xFF334155)),
+                    ),
+                    child: const Text(
+                      '尚未於設定中開啟任何顯示欄位',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ),
+                  )
+                else
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      const gap = 8.0;
+                      final tileWidth = math.max(
+                        100.0,
+                        (constraints.maxWidth - gap) / 2,
+                      );
+                      return Wrap(
+                        spacing: gap,
+                        runSpacing: 5,
+                        children: [
+                          for (final field in enabledFields)
+                            Builder(
+                              builder: (_) {
+                                final displayValue = _resolveFieldDisplayValue(
+                                  field,
+                                  values,
+                                );
+                                final isMissing = displayValue == '—';
+                                return Container(
+                                  key: Key('review-info-field-${field.key}'),
+                                  width: tileWidth,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF1E293B),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: isMissing
+                                          ? const Color(0x66F59E0B)
+                                          : const Color(0xFF334155),
+                                      width: 0.8,
+                                    ),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        field.label,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w600,
+                                          color: Color(0xFF94A3B8),
+                                        ),
+                                      ),
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        displayValue,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: isMissing
+                                              ? const Color(0xFF64748B)
+                                              : Colors.white,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -1127,17 +1039,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     }
 
     final aiFixing = widget.controller.isAiFixing(doc.id);
-    final matchedOcrBoxes = _visibleMatchedOcrOverlays(doc);
-    final isInitialOcrOverlay = doc.recognitionSource == 'ocr' && !aiFixing;
-
     final imageLayer = _buildImageLayer(doc);
-    final overlayLayer = _overlayVisible
-        ? (isInitialOcrOverlay
-              ? (matchedOcrBoxes.isNotEmpty
-                    ? _buildInitialOcrFixedLayer(doc, matchedOcrBoxes)
-                    : null)
-              : _buildDraggableInfoCardLayer(doc, aiFixing))
-        : null;
 
     return PopScope(
       canPop: false,
@@ -1196,18 +1098,18 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                     ),
                     IconButton(
                       key: const Key('review-eye-toggle-btn'),
-                      tooltip: _overlayVisible ? '隱藏辨識疊層' : '顯示辨識疊層',
-                      onPressed: _toggleOverlayVisibility,
+                      tooltip: _infoPanelVisible ? '隱藏辨識資訊' : '顯示辨識資訊',
+                      onPressed: _toggleInfoPanelVisibility,
                       style: IconButton.styleFrom(
-                        backgroundColor: _overlayVisible
+                        backgroundColor: _infoPanelVisible
                             ? _emeraldBright
                             : const Color(0xFF1E293B),
-                        foregroundColor: _overlayVisible
+                        foregroundColor: _infoPanelVisible
                             ? Colors.white
                             : const Color(0xFFCBD5E1),
                       ),
                       icon: Icon(
-                        _overlayVisible
+                        _infoPanelVisible
                             ? Icons.visibility_outlined
                             : Icons.visibility_off_outlined,
                         size: 18,
@@ -1218,21 +1120,18 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
               ),
             ),
 
-            // Full-Height Interactive Stage
+            // Dedicated Top Recognition Info Panel (never overlaps photo stage)
+            if (_infoPanelVisible) _buildRecognitionInfoPanel(doc, aiFixing),
+
+            // Bottom Invoice Photo Area (expands to fill full area when info panel is hidden)
             Expanded(
               child: Container(
+                key: const Key('review-photo-stage'),
                 color: _stageColor,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    // Dynamic z-index: last tapped/dragged layer renders on top!
-                    if (_topLayer == _ReviewLayer.overlay) ...[
-                      imageLayer,
-                      ?overlayLayer,
-                    ] else ...[
-                      ?overlayLayer,
-                      imageLayer,
-                    ],
+                    imageLayer,
 
                     // Top-Right: Fit-to-Screen & Rotate 90° Icon Buttons
                     Positioned(
