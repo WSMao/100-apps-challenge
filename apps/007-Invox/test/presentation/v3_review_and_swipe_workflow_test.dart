@@ -329,13 +329,13 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('2 / 2'), findsOneWidget);
 
-        // Interactive OCR text selection: enable OCR 選字 -> select block -> assign to 賣方統編
+        // Interactive OCR text selection: enable OCR 選字 -> tap selected text -> single centered assign dialog!
         await tester.tap(find.byKey(const Key('review-ocr-select-btn')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('review-ocr-selectable-layer')), findsOneWidget);
         await tester.tap(find.byKey(const Key('review-ocr-select-block-1')));
         await tester.pumpAndSettle();
-        expect(find.byKey(const Key('review-ocr-assign-bar')), findsOneWidget);
+        expect(find.byKey(const Key('review-ocr-assign-dialog')), findsOneWidget);
         await tester.tap(
           find.byKey(const Key('review-assign-field-${StandardFieldKeys.sellerTaxId}')),
         );

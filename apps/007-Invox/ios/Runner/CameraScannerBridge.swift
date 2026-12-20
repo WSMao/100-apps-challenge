@@ -10,6 +10,8 @@ final class CameraScannerBridge: NSObject {
   static let methodChannelName = "com.invox.scanner/methods"
   static let eventChannelName = "com.invox.scanner/frames"
   static let previewViewType = "com.invox.scanner/preview"
+  static let liveTextViewType = "com.invox.livetext/view"
+  static let liveTextChannelName = "com.invox.livetext/methods"
 
   private let captureSession = AVCaptureSession()
   private let sessionQueue = DispatchQueue(label: "com.invox.scanner.session")
@@ -50,6 +52,9 @@ final class CameraScannerBridge: NSObject {
 
     let viewFactory = CameraPreviewViewFactory(captureSession: instance.captureSession)
     registrar.register(viewFactory, withId: previewViewType)
+
+    let liveTextFactory = LiveTextImageViewFactory(messenger: registrar.messenger())
+    registrar.register(liveTextFactory, withId: liveTextViewType)
   }
 
   private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
@@ -415,5 +420,286 @@ private final class _CameraPreviewContainerView: UIView {
   override func layoutSubviews() {
     super.layoutSubviews()
     previewLayer.frame = bounds
+  }
+}
+
+/// PlatformView factory rendering a zoomable/pannable native `UIImageView` with
+/// Apple VisionKit `ImageAnalysisInteraction` (Live Text) directly on the raw
+/// invoice image.
+final class LiveTextImageViewFactory: NSObject, FlutterPlatformViewFactory {
+  private let messenger: FlutterBinaryMessenger
+
+  init(messenger: FlutterBinaryMessenger) {
+    self.messenger = messenger
+    super.init()
+  }
+
+  func createArgsCodec() -> (FlutterMessageCodec & NSObjectProtocol) {
+    FlutterStandardMessageCodec.sharedInstance()
+  }
+
+  func create(
+    withFrame frame: CGRect,
+    viewIdentifier viewId: Int64,
+    arguments args: Any?
+  ) -> FlutterPlatformView {
+    LiveTextImagePlatformView(
+      frame: frame,
+      viewId: viewId,
+      arguments: args,
+      messenger: messenger
+    )
+  }
+}
+
+final class LiveTextImagePlatformView: NSObject, FlutterPlatformView {
+  private let containerView: _LiveTextScrollContainerView
+  private let channel: FlutterMethodChannel
+
+  init(
+    frame: CGRect,
+    viewId: Int64,
+    arguments args: Any?,
+    messenger: FlutterBinaryMessenger
+  ) {
+    let methodChannel = FlutterMethodChannel(
+      name: "\(CameraScannerBridge.liveTextChannelName)/\(viewId)",
+      binaryMessenger: messenger
+    )
+    self.channel = methodChannel
+    self.containerView = MainActor.assumeIsolated {
+      _LiveTextScrollContainerView(
+        frame: frame,
+        initialArgs: args as? [String: Any],
+        channel: methodChannel
+      )
+    }
+    super.init()
+
+    methodChannel.setMethodCallHandler { [weak self] call, result in
+      guard let self = self else {
+        result(nil)
+        return
+      }
+      Task { @MainActor in
+        self.containerView.handleMethodCall(call, result: result)
+      }
+    }
+  }
+
+  func view() -> UIView {
+    containerView
+  }
+}
+
+@MainActor
+private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+  private let scrollView = UIScrollView()
+  private let imageView = UIImageView()
+  private let channel: FlutterMethodChannel
+
+  private var baseImage: UIImage?
+  private var rotationSteps: Int = 0
+  private var analysisTask: Task<Void, Never>?
+
+  // Stored as AnyObject to stay iOS 15-safe at compile time while using iOS 16+ VisionKit.
+  private var liveTextInteractionObj: AnyObject?
+
+  init(frame: CGRect, initialArgs: [String: Any]?, channel: FlutterMethodChannel) {
+    self.channel = channel
+    super.init(frame: frame)
+
+    backgroundColor = UIColor(red: 30 / 255, green: 41 / 255, blue: 59 / 255, alpha: 1)
+
+    scrollView.delegate = self
+    scrollView.minimumZoomScale = 1.0
+    scrollView.maximumZoomScale = 4.0
+    scrollView.bouncesZoom = true
+    scrollView.showsHorizontalScrollIndicator = false
+    scrollView.showsVerticalScrollIndicator = false
+    scrollView.backgroundColor = .clear
+    addSubview(scrollView)
+
+    imageView.contentMode = .scaleAspectFit
+    imageView.isUserInteractionEnabled = true
+    imageView.backgroundColor = .clear
+    scrollView.addSubview(imageView)
+
+    if #available(iOS 16.0, *) {
+      let interaction = ImageAnalysisInteraction()
+      interaction.preferredInteractionTypes = [.textSelection]
+      interaction.allowLongPressForDataDetectorsInTextMode = false
+      interaction.isSupplementaryInterfaceHidden = true
+      interaction.delegate = self
+      imageView.addInteraction(interaction)
+      self.liveTextInteractionObj = interaction
+    }
+
+    let tapRecognizer = UITapGestureRecognizer(
+      target: self,
+      action: #selector(handleImageTap(_:))
+    )
+    tapRecognizer.cancelsTouchesInView = false
+    tapRecognizer.delegate = self
+    imageView.addGestureRecognizer(tapRecognizer)
+
+    if let args = initialArgs {
+      applyImageArgs(args)
+    }
+  }
+
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  deinit {
+    analysisTask?.cancel()
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    scrollView.frame = bounds
+    if scrollView.zoomScale == 1.0 {
+      imageView.frame = scrollView.bounds
+      scrollView.contentSize = scrollView.bounds.size
+    }
+  }
+
+  func viewForZooming(in scrollView: UIScrollView) -> UIView? {
+    imageView
+  }
+
+  func gestureRecognizer(
+    _ gestureRecognizer: UIGestureRecognizer,
+    shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+  ) -> Bool {
+    true
+  }
+
+  @objc private func handleImageTap(_ recognizer: UITapGestureRecognizer) {
+    if #available(iOS 16.0, *),
+       let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
+       interaction.hasActiveTextSelection {
+      let text = interaction.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
+      if !text.isEmpty {
+        channel.invokeMethod("onSelectedTextTapped", arguments: ["selectedText": text])
+      }
+    }
+  }
+
+  func handleMethodCall(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "setImage":
+      if let args = call.arguments as? [String: Any] {
+        applyImageArgs(args)
+      }
+      result(nil)
+    case "resetFit":
+      scrollView.setZoomScale(1.0, animated: true)
+      scrollView.setContentOffset(.zero, animated: true)
+      if rotationSteps != 0 {
+        rotationSteps = 0
+        updateDisplayedImageAndAnalyze()
+      }
+      result(nil)
+    case "rotate90":
+      rotationSteps = (rotationSteps + 1) % 4
+      scrollView.setZoomScale(1.0, animated: false)
+      scrollView.setContentOffset(.zero, animated: false)
+      updateDisplayedImageAndAnalyze()
+      result(nil)
+    case "clearSelection":
+      if #available(iOS 16.0, *),
+         let interaction = liveTextInteractionObj as? ImageAnalysisInteraction {
+        interaction.resetTextSelection()
+      }
+      result(nil)
+    default:
+      result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private func applyImageArgs(_ args: [String: Any]) {
+    var loaded: UIImage?
+    if let typed = args["bytes"] as? FlutterStandardTypedData {
+      loaded = UIImage(data: typed.data)
+    } else if let path = args["path"] as? String, !path.isEmpty {
+      loaded = UIImage(contentsOfFile: path)
+    }
+    baseImage = loaded
+    rotationSteps = 0
+    scrollView.setZoomScale(1.0, animated: false)
+    scrollView.setContentOffset(.zero, animated: false)
+    updateDisplayedImageAndAnalyze()
+  }
+
+  private func updateDisplayedImageAndAnalyze() {
+    analysisTask?.cancel()
+    guard let src = baseImage else {
+      imageView.image = nil
+      if #available(iOS 16.0, *),
+         let interaction = liveTextInteractionObj as? ImageAnalysisInteraction {
+        interaction.analysis = nil
+      }
+      return
+    }
+
+    let rendered = rotatedImage(src, quarterTurns: rotationSteps)
+    imageView.image = rendered
+    imageView.frame = scrollView.bounds
+    scrollView.contentSize = scrollView.bounds.size
+
+    if #available(iOS 16.0, *),
+       ImageAnalyzer.isSupported,
+       let interaction = liveTextInteractionObj as? ImageAnalysisInteraction {
+      interaction.analysis = nil
+      analysisTask = Task { @MainActor [weak self] in
+        do {
+          let analyzer = ImageAnalyzer()
+          let config = ImageAnalyzer.Configuration([.text])
+          let analysis = try await analyzer.analyze(rendered, configuration: config)
+          guard !Task.isCancelled, self != nil else { return }
+          interaction.analysis = analysis
+          interaction.preferredInteractionTypes = [.textSelection]
+        } catch {
+          // Ignore cancellation or unsupported image errors gracefully.
+        }
+      }
+    }
+  }
+
+  private func rotatedImage(_ image: UIImage, quarterTurns: Int) -> UIImage {
+    let turns = ((quarterTurns % 4) + 4) % 4
+    if turns == 0 { return image }
+    let angle = CGFloat(turns) * (.pi / 2)
+    let newSize = (turns % 2 == 1)
+      ? CGSize(width: image.size.height, height: image.size.width)
+      : image.size
+    let renderer = UIGraphicsImageRenderer(size: newSize)
+    return renderer.image { ctx in
+      ctx.cgContext.translateBy(x: newSize.width / 2, y: newSize.height / 2)
+      ctx.cgContext.rotate(by: angle)
+      image.draw(
+        in: CGRect(
+          x: -image.size.width / 2,
+          y: -image.size.height / 2,
+          width: image.size.width,
+          height: image.size.height
+        )
+      )
+    }
+  }
+}
+
+@available(iOS 16.0, *)
+extension _LiveTextScrollContainerView: ImageAnalysisInteractionDelegate {
+  func textSelectionDidChange(_ interaction: ImageAnalysisInteraction) {
+    channel.invokeMethod(
+      "onSelectionChanged",
+      arguments: [
+        "selectedText": interaction.selectedText,
+        "hasSelection": interaction.hasActiveTextSelection,
+      ]
+    )
   }
 }

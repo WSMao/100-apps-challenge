@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/rendering.dart' show SelectedContent;
+import 'package:flutter/services.dart'
+    show MethodCall, MethodChannel, StandardMessageCodec;
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
@@ -57,6 +61,8 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   bool _ocrSelectMode = false;
   String _selectedOcrText = '';
   int _selectionAreaEpoch = 0;
+  MethodChannel? _liveTextChannel;
+  bool _assignDialogOpen = false;
 
   // 2-level Fix menu state (Fan: AI + Manual; Vertical stack above AI: Image + OCR Text)
   bool _fanMenuOpen = false;
@@ -89,6 +95,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   @override
   void dispose() {
     widget.controller.removeListener(_onControllerChanged);
+    _liveTextChannel?.setMethodCallHandler(null);
     _centerHudTimer?.cancel();
     super.dispose();
   }
@@ -129,9 +136,15 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _ocrSelectMode = false;
     _selectedOcrText = '';
     _selectionAreaEpoch++;
+    _liveTextChannel?.setMethodCallHandler(null);
+    _liveTextChannel = null;
   }
 
   void _resetImageFit() {
+    if (_ocrSelectMode && _liveTextChannel != null) {
+      unawaited(_liveTextChannel!.invokeMethod<void>('resetFit'));
+      return;
+    }
     setState(() {
       _imgScale = 1.0;
       _imgPan = Offset.zero;
@@ -140,6 +153,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   void _rotateImage90() {
+    if (_ocrSelectMode && _liveTextChannel != null) {
+      unawaited(_liveTextChannel!.invokeMethod<void>('rotate90'));
+      return;
+    }
     setState(() {
       _imgRotationRad = (_imgRotationRad + math.pi / 2) % (math.pi * 2);
     });
@@ -200,9 +217,13 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   void _toggleOcrSelectMode() {
     final doc = _currentDoc;
     if (doc == null) return;
-    final selectableBlocks = _selectableOcrBlocks(doc);
-    if (!_ocrSelectMode && selectableBlocks.isEmpty) {
+    final useNativeLiveText = defaultTargetPlatform == TargetPlatform.iOS;
+    if (!_ocrSelectMode && !useNativeLiveText && _selectableOcrBlocks(doc).isEmpty) {
       _showCenterHud('此發票無可選取的 OCR 文字');
+      return;
+    }
+    if (!_ocrSelectMode && useNativeLiveText && !doc.hasLocalImage) {
+      _showCenterHud('此發票無本機圖片可供 OCR 選字');
       return;
     }
     _closeFixMenus();
@@ -210,7 +231,151 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
       _ocrSelectMode = !_ocrSelectMode;
       _selectedOcrText = '';
       _selectionAreaEpoch++;
+      if (!_ocrSelectMode) {
+        _liveTextChannel?.setMethodCallHandler(null);
+        _liveTextChannel = null;
+      }
     });
+  }
+
+  void _onLiveTextPlatformViewCreated(int viewId) {
+    _liveTextChannel?.setMethodCallHandler(null);
+    final channel = MethodChannel('com.invox.livetext/methods/$viewId');
+    channel.setMethodCallHandler(_handleLiveTextChannelCall);
+    _liveTextChannel = channel;
+  }
+
+  Future<void> _handleLiveTextChannelCall(MethodCall call) async {
+    if (!mounted) return;
+    switch (call.method) {
+      case 'onSelectionChanged':
+        final args = call.arguments as Map<Object?, Object?>?;
+        final text = (args?['selectedText'] as String?)?.trim() ?? '';
+        if (text != _selectedOcrText) {
+          setState(() => _selectedOcrText = text);
+        }
+      case 'onSelectedTextTapped':
+        final args = call.arguments as Map<Object?, Object?>?;
+        final text = (args?['selectedText'] as String?)?.trim() ?? '';
+        if (text.isNotEmpty) {
+          setState(() => _selectedOcrText = text);
+          unawaited(_showCenteredFieldAssignDialog(text));
+        }
+    }
+  }
+
+  Future<void> _showCenteredFieldAssignDialog(String selectedText) async {
+    if (_assignDialogOpen || !mounted) return;
+    final trimmed = selectedText.trim();
+    if (trimmed.isEmpty) return;
+
+    final enabledFields = widget.controller.fieldSchema.fields
+        .where((f) => f.enabled)
+        .toList(growable: false);
+    if (enabledFields.isEmpty) return;
+
+    _assignDialogOpen = true;
+    try {
+      final chosen = await showDialog<FieldDefinition>(
+        context: context,
+        barrierDismissible: true,
+        builder: (ctx) => Dialog(
+          key: const Key('review-ocr-assign-dialog'),
+          backgroundColor: const Color(0xFF0F172A),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+            side: const BorderSide(color: Color(0xFF38BDF8), width: 1.2),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 320, maxHeight: 440),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '指派選取文字至欄位',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1E293B),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: Text(
+                      trimmed,
+                      textAlign: TextAlign.center,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF38BDF8),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      child: Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (final field in enabledFields)
+                            FilledButton(
+                              key: Key('review-assign-field-${field.key}'),
+                              onPressed: () => Navigator.of(ctx).pop(field),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF1E293B),
+                                foregroundColor: Colors.white,
+                                side: const BorderSide(
+                                  color: Color(0xFF475569),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 10,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              child: Text(
+                                field.label,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+
+      if (chosen != null && mounted) {
+        await _assignSelectedTextToField(chosen, overrideText: trimmed);
+      }
+    } finally {
+      _assignDialogOpen = false;
+    }
   }
 
   List<OcrOverlayBox> _selectableOcrBlocks(InvoiceDocument doc) {
@@ -233,9 +398,12 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         .toList(growable: false);
   }
 
-  Future<void> _assignSelectedTextToField(FieldDefinition field) async {
+  Future<void> _assignSelectedTextToField(
+    FieldDefinition field, {
+    String? overrideText,
+  }) async {
     final doc = _currentDoc;
-    final text = _selectedOcrText.trim();
+    final text = (overrideText ?? _selectedOcrText).trim();
     if (doc == null || text.isEmpty) return;
     await widget.controller.assignFieldValue(
       doc.id,
@@ -243,6 +411,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
       value: text,
     );
     if (!mounted) return;
+    unawaited(_liveTextChannel?.invokeMethod<void>('clearSelection'));
     setState(() {
       _selectedOcrText = '';
       _selectionAreaEpoch++;
@@ -460,7 +629,32 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     );
   }
 
+  Widget _buildNativeLiveTextLayer(InvoiceDocument doc) {
+    final creationParams = <String, Object?>{
+      if (doc.imageBytes != null && doc.imageBytes!.isNotEmpty)
+        'bytes': doc.imageBytes,
+      if (doc.imagePath != null && doc.imagePath!.isNotEmpty)
+        'path': doc.imagePath,
+    };
+
+    return Positioned.fill(
+      child: UiKitView(
+        key: ValueKey('review-native-livetext-${doc.id}'),
+        viewType: 'com.invox.livetext/view',
+        creationParams: creationParams,
+        creationParamsCodec: const StandardMessageCodec(),
+        onPlatformViewCreated: _onLiveTextPlatformViewCreated,
+      ),
+    );
+  }
+
   Widget _buildImageLayer(InvoiceDocument doc) {
+    // On real iOS devices in OCR Select Mode, render native VisionKit Live Text
+    // directly on the raw zoomable/pannable UIImage (no overlaid pre-OCR boxes).
+    if (_ocrSelectMode && defaultTargetPlatform == TargetPlatform.iOS) {
+      return _buildNativeLiveTextLayer(doc);
+    }
+
     final transformedPhoto = Center(
       child: Transform(
         alignment: Alignment.center,
@@ -474,25 +668,12 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
             fit: StackFit.expand,
             children: [
               _buildImageContent(doc),
-              if (_ocrSelectMode) _buildInteractiveOcrSelectionOverlay(doc),
+              if (_ocrSelectMode) _buildNonIosOcrSelectionFallback(doc),
             ],
           ),
         ),
       ),
     );
-
-    // When OCR Live-Text selection mode is ON, disable photo pan/drag so
-    // long-press and handle dragging select text smoothly (like Apple Photos).
-    if (_ocrSelectMode) {
-      return Positioned.fill(
-        child: GestureDetector(
-          key: const Key('review-image-gesture-layer'),
-          behavior: HitTestBehavior.translucent,
-          onTap: _closeFixMenus,
-          child: transformedPhoto,
-        ),
-      );
-    }
 
     return Positioned.fill(
       child: GestureDetector(
@@ -500,13 +681,13 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         behavior: HitTestBehavior.translucent,
         onTap: () {
           _closeFixMenus();
-          if (_topLayer != _ReviewLayer.image) {
+          if (!_ocrSelectMode && _topLayer != _ReviewLayer.image) {
             setState(() => _topLayer = _ReviewLayer.image);
           }
         },
         onScaleStart: (details) {
           _closeFixMenus();
-          if (_topLayer != _ReviewLayer.image) {
+          if (!_ocrSelectMode && _topLayer != _ReviewLayer.image) {
             setState(() => _topLayer = _ReviewLayer.image);
           }
           _scaleStart = _imgScale;
@@ -529,12 +710,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     );
   }
 
-  Widget _buildInteractiveOcrSelectionOverlay(InvoiceDocument doc) {
+  /// Non-iOS / test fallback: keeps the raw photo clean and opens the single
+  /// centered field-assignment dialog when selected text is tapped.
+  Widget _buildNonIosOcrSelectionFallback(InvoiceDocument doc) {
     final blocks = _selectableOcrBlocks(doc);
-    final enabledFields = widget.controller.fieldSchema.fields
-        .where((f) => f.enabled)
-        .toList(growable: false);
-
     return LayoutBuilder(
       builder: (context, constraints) {
         return SelectionArea(
@@ -545,23 +724,8 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
               setState(() => _selectedOcrText = next);
             }
           },
-          contextMenuBuilder: (ctx, selectableRegionState) {
-            final anchors = selectableRegionState.contextMenuAnchors;
-            final items = <ContextMenuButtonItem>[
-              for (final field in enabledFields)
-                ContextMenuButtonItem(
-                  label: field.label,
-                  onPressed: () {
-                    selectableRegionState.hideToolbar();
-                    unawaited(_assignSelectedTextToField(field));
-                  },
-                ),
-            ];
-            return AdaptiveTextSelectionToolbar.buttonItems(
-              anchors: anchors,
-              buttonItems: items,
-            );
-          },
+          // Suppress duplicate floating toolbar — only use the single centered menu!
+          contextMenuBuilder: (_, _) => const SizedBox.shrink(),
           child: Stack(
             key: const Key('review-ocr-selectable-layer'),
             children: [
@@ -577,29 +741,20 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                   ),
                   child: GestureDetector(
                     key: Key('review-ocr-select-block-$i'),
+                    behavior: HitTestBehavior.translucent,
                     onTap: () {
-                      setState(() => _selectedOcrText = blocks[i].text.trim());
+                      final text = _selectedOcrText.isNotEmpty
+                          ? _selectedOcrText
+                          : blocks[i].text.trim();
+                      if (text.isNotEmpty) {
+                        unawaited(_showCenteredFieldAssignDialog(text));
+                      }
                     },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 4,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: const Color(0xCC0F172A),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: const Color(0xFF38BDF8),
-                          width: 1.0,
-                        ),
-                      ),
-                      child: Text(
-                        blocks[i].text,
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w600,
-                          color: Colors.white,
-                        ),
+                    child: Text(
+                      blocks[i].text,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: Colors.transparent,
                       ),
                     ),
                   ),
@@ -608,97 +763,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
           ),
         );
       },
-    );
-  }
-
-  Widget _buildOcrFieldAssignBar() {
-    final enabledFields = widget.controller.fieldSchema.fields
-        .where((f) => f.enabled)
-        .toList(growable: false);
-    return Positioned(
-      left: 12,
-      right: 12,
-      bottom: 102,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          key: const Key('review-ocr-assign-bar'),
-          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-          decoration: BoxDecoration(
-            color: const Color(0xF20F172A),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF38BDF8), width: 1.2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x77000000),
-                blurRadius: 18,
-                offset: Offset(0, 6),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      '指定「$_selectedOcrText」為：',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                  GestureDetector(
-                    key: const Key('review-ocr-assign-clear-btn'),
-                    onTap: () => setState(() {
-                      _selectedOcrText = '';
-                      _selectionAreaEpoch++;
-                    }),
-                    child: const Icon(
-                      Icons.close,
-                      size: 16,
-                      color: Color(0xFF94A3B8),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                child: Row(
-                  children: [
-                    for (final field in enabledFields) ...[
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: ActionChip(
-                          key: Key('review-assign-field-${field.key}'),
-                          backgroundColor: const Color(0xFF1E293B),
-                          side: const BorderSide(color: Color(0xFF38BDF8)),
-                          label: Text(
-                            field.label,
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: Colors.white,
-                            ),
-                          ),
-                          onPressed: () => _assignSelectedTextToField(field),
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -1365,10 +1429,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                         ),
                       ),
                     ),
-
-                    // Interactive OCR Text Selection Field Assign Bar
-                    if (_ocrSelectMode && _selectedOcrText.isNotEmpty)
-                      _buildOcrFieldAssignBar(),
 
                     // Floating Symmetrical Bottom Row: 【修正】 & 【核可 / 未核可】
                     _buildFloatingActionRow(doc, aiFixing),
