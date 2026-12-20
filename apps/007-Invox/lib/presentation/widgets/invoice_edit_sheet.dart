@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/field_schema.dart';
@@ -189,7 +191,11 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
   late final List<FieldDefinition> _orderedEnabledFields;
   late final Map<String, TextEditingController> _controllers;
+  late final Map<String, FocusNode> _focusNodes;
+  final TransformationController _previewTransformController =
+      TransformationController();
   late String _dateValue;
+  bool _hasInputFocus = false;
 
   bool _wheelPickerOpen = false;
   late int _wheelYear;
@@ -204,6 +210,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
     _dateValue = initialValues[StandardFieldKeys.date] ?? '';
     _controllers = <String, TextEditingController>{};
+    _focusNodes = <String, FocusNode>{};
     for (final field in _orderedEnabledFields) {
       if (field.key == StandardFieldKeys.date) continue;
       final raw = initialValues[field.key];
@@ -213,6 +220,10 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       final controller = TextEditingController(text: initial);
       controller.addListener(_onFieldChanged);
       _controllers[field.key] = controller;
+
+      final focusNode = FocusNode();
+      focusNode.addListener(_onInputFocusChanged);
+      _focusNodes[field.key] = focusNode;
     }
 
     final parsed = _parseDateOrDefault(_dateValue);
@@ -223,11 +234,28 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
   @override
   void dispose() {
+    _previewTransformController.dispose();
+    for (final node in _focusNodes.values) {
+      node.removeListener(_onInputFocusChanged);
+      node.dispose();
+    }
     for (final controller in _controllers.values) {
       controller.removeListener(_onFieldChanged);
       controller.dispose();
     }
     super.dispose();
+  }
+
+  void _onInputFocusChanged() {
+    if (!mounted) return;
+    final hasAny = _focusNodes.values.any((n) => n.hasFocus);
+    if (hasAny != _hasInputFocus) {
+      setState(() => _hasInputFocus = hasAny);
+    }
+  }
+
+  void _dismissKeyboard() {
+    FocusScope.of(context).unfocus();
   }
 
   void _onFieldChanged() {
@@ -485,7 +513,11 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
         TextField(
           key: Key('edit-field-${field.key}'),
           controller: controller,
+          focusNode: _focusNodes[field.key],
           keyboardType: isNumeric ? TextInputType.number : TextInputType.text,
+          textInputAction: TextInputAction.done,
+          onSubmitted: (_) => _dismissKeyboard(),
+          onTapOutside: (_) => _dismissKeyboard(),
           style: TextStyle(
             fontSize: 12,
             color: InvoxTheme.inkPrimary,
@@ -632,108 +664,307 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final dup = _duplicateResult;
+  Widget _buildInvoicePhotoPreview() {
+    final doc = widget.document;
+    Widget? img;
+    final bytes = doc.imageBytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      img = Image.memory(
+        bytes,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => const Center(
+          child: Text(
+            '無法載入發票預覽',
+            style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+          ),
+        ),
+      );
+    } else if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
+      final file = File(doc.imagePath!);
+      if (file.existsSync()) {
+        img = Image.file(
+          file,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const Center(
+            child: Text(
+              '無法載入發票預覽',
+              style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
+            ),
+          ),
+        );
+      }
+    }
+    if (img == null) return const SizedBox.shrink();
 
-    return Container(
-      decoration: const BoxDecoration(
-        color: InvoxTheme.surface,
-        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
-      ),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 12),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            // Header
-            Container(
-              padding: const EdgeInsets.only(bottom: 10),
-              decoration: const BoxDecoration(
-                border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+            const Text(
+              '發票預覽（可雙指縮放／拖曳）',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: InvoxTheme.inkSecondary,
               ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    widget.title,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w700,
-                      color: InvoxTheme.inkPrimary,
+            ),
+            InkWell(
+              key: const Key('edit-photo-reset-btn'),
+              onTap: () {
+                _previewTransformController.value = Matrix4.identity();
+              },
+              borderRadius: BorderRadius.circular(6),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.fit_screen_outlined,
+                      size: 13,
+                      color: InvoxTheme.inkSecondary,
                     ),
-                  ),
-                  TextButton(
-                    key: const Key('edit-form-cancel-btn'),
-                    onPressed: widget.onCancel,
-                    style: TextButton.styleFrom(
-                      foregroundColor: InvoxTheme.inkSecondary,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 4,
+                    SizedBox(width: 3),
+                    Text(
+                      '歸位',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: InvoxTheme.inkSecondary,
                       ),
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
-                    child: const Text('取消', style: TextStyle(fontSize: 12)),
-                  ),
-                ],
-              ),
-            ),
-
-            // Duplicate warning banner
-            if (dup.isDuplicate) _buildDuplicateBanner(dup),
-
-            // Compact 2-column form fields
-            Expanded(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _buildFormRows(),
+                  ],
                 ),
-              ),
-            ),
-
-            // Wheel Date Picker drawer (hidden until 日期 tapped)
-            if (_wheelPickerOpen)
-              _WheelDatePickerDrawer(
-                year: _wheelYear,
-                month: _wheelMonth,
-                day: _wheelDay,
-                onChanged: (y, m, d) {
-                  setState(() {
-                    _wheelYear = y;
-                    _wheelMonth = m;
-                    _wheelDay = d;
-                  });
-                },
-                onDone: _confirmWheelDate,
-              ),
-
-            // Bottom primary 【儲存】 button
-            const SizedBox(height: 10),
-            FilledButton(
-              key: const Key('edit-form-save-btn'),
-              onPressed: _handleSave,
-              style: FilledButton.styleFrom(
-                backgroundColor: InvoxTheme.inkPrimary,
-                foregroundColor: InvoxTheme.surface,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
-                ),
-              ),
-              child: const Text(
-                '儲存',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
               ),
             ),
           ],
         ),
-      ),
+        const SizedBox(height: 6),
+        Container(
+          key: const Key('edit-invoice-photo-preview'),
+          height: 240,
+          decoration: BoxDecoration(
+            color: const Color(0xFF1E293B),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: InvoxTheme.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: InteractiveViewer(
+            key: const Key('edit-invoice-photo-viewer'),
+            transformationController: _previewTransformController,
+            minScale: 1.0,
+            maxScale: 4.0,
+            boundaryMargin: const EdgeInsets.all(48),
+            child: Center(child: img),
+          ),
+        ),
+      ],
     );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dup = _duplicateResult;
+    final keyboardVisible =
+        MediaQuery.viewInsetsOf(context).bottom > 0 || _hasInputFocus;
+
+    return Container(
+          decoration: const BoxDecoration(
+            color: InvoxTheme.surface,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+          ),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: SafeArea(
+            top: false,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  decoration: const BoxDecoration(
+                    border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        widget.title,
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: InvoxTheme.inkPrimary,
+                        ),
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (keyboardVisible) ...[
+                            TextButton(
+                              key: const Key('edit-keyboard-done-btn'),
+                              onPressed: _dismissKeyboard,
+                              style: TextButton.styleFrom(
+                                foregroundColor: InvoxTheme.emerald,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: const Text(
+                                '收起鍵盤',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          TextButton(
+                            key: const Key('edit-form-cancel-btn'),
+                            onPressed: widget.onCancel,
+                            style: TextButton.styleFrom(
+                              foregroundColor: InvoxTheme.inkSecondary,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: const Text(
+                              '取消',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+
+                // Duplicate warning banner
+                if (dup.isDuplicate) _buildDuplicateBanner(dup),
+
+                // Compact 2-column form fields + zoomable invoice photo preview below 備註
+                Expanded(
+                  child: SingleChildScrollView(
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        ..._buildFormRows(),
+                        if (widget.document.hasLocalImage)
+                          _buildInvoicePhotoPreview(),
+                      ],
+                    ),
+                  ),
+                ),
+
+                // Wheel Date Picker drawer (hidden until 日期 tapped)
+                if (_wheelPickerOpen)
+                  _WheelDatePickerDrawer(
+                    year: _wheelYear,
+                    month: _wheelMonth,
+                    day: _wheelDay,
+                    onChanged: (y, m, d) {
+                      setState(() {
+                        _wheelYear = y;
+                        _wheelMonth = m;
+                        _wheelDay = d;
+                      });
+                    },
+                    onDone: _confirmWheelDate,
+                  ),
+
+                // Bottom primary 【儲存】 button (plus compact keyboard Done bar when keyboard is open)
+                const SizedBox(height: 10),
+                if (keyboardVisible)
+                  Row(
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('edit-keyboard-done-bottom-btn'),
+                        onPressed: _dismissKeyboard,
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: InvoxTheme.inkPrimary,
+                          side: const BorderSide(color: InvoxTheme.border),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        icon: const Icon(
+                          Icons.keyboard_hide_outlined,
+                          size: 16,
+                        ),
+                        label: const Text(
+                          '完成',
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: FilledButton(
+                          key: const Key('edit-form-save-btn'),
+                          onPressed: _handleSave,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: InvoxTheme.inkPrimary,
+                            foregroundColor: InvoxTheme.surface,
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            '儲存',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                else
+                  FilledButton(
+                    key: const Key('edit-form-save-btn'),
+                    onPressed: _handleSave,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: InvoxTheme.inkPrimary,
+                      foregroundColor: InvoxTheme.surface,
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text(
+                      '儲存',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
   }
 }
 

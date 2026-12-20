@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
@@ -356,6 +358,45 @@ void main() {
         expect(savedDoc?.id, 'existing-1');
         expect(savedDoc?.sheetRowIndex, 5);
         expect(savedDoc?.total, '1200');
+      },
+    );
+
+    testWidgets(
+      'displays zoomable invoice photo preview below 備註 and shows keyboard Done button for numeric fields',
+      (tester) async {
+        final docWithPhoto = InvoiceDocument(
+          id: 'doc-photo-1',
+          invoiceNo: 'XY-12345678',
+          date: '2026-12-20',
+          sellerName: '統一超商',
+          total: '250',
+          imageBytes: Uint8List.fromList([0xFF, 0xD8, 0x01, 0xFF, 0xD9]),
+        );
+
+        await tester.pumpWidget(
+          buildSheetHarness(
+            schema: canonicalSchemaWithCategory(),
+            document: docWithPhoto,
+            onSaved: (_) {},
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Zoomable invoice photo preview renders below 備註
+        expect(find.byKey(const Key('edit-invoice-photo-preview')), findsOneWidget);
+        expect(find.byKey(const Key('edit-invoice-photo-viewer')), findsOneWidget);
+        expect(find.byKey(const Key('edit-photo-reset-btn')), findsOneWidget);
+
+        // Focusing a numeric field reveals keyboard dismissal buttons (完成 / 收起鍵盤)
+        await tester.tap(find.byKey(const Key('edit-field-total')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-keyboard-done-bottom-btn')), findsOneWidget);
+        expect(find.byKey(const Key('edit-keyboard-done-btn')), findsOneWidget);
+
+        // Tapping 完成 unfocuses and dismisses keyboard
+        await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-keyboard-done-bottom-btn')), findsNothing);
       },
     );
   });
