@@ -130,6 +130,7 @@ class InvoxAppController extends ChangeNotifier {
       id: 'batch-${now.microsecondsSinceEpoch}',
       name: name,
       createdAt: now,
+      sheetTarget: _preferences.sheetTarget,
     );
     _activeBatch = batch;
     await _batchStore.saveActiveBatch(batch);
@@ -149,7 +150,11 @@ class InvoxAppController extends ChangeNotifier {
   Future<void> endActiveBatch() async {
     final batch = _activeBatch;
     if (batch == null) return;
-    await _batchStore.saveHistoryBatch(batch.copyWith(isArchived: true));
+    final archived = batch.copyWith(
+      isArchived: true,
+      sheetTarget: batch.sheetTarget ?? _preferences.sheetTarget,
+    );
+    await _batchStore.saveHistoryBatch(archived);
     _historyBatches = await _batchStore.loadHistoryBatches();
     _activeBatch = null;
     await _batchStore.saveActiveBatch(null);
@@ -292,13 +297,52 @@ class InvoxAppController extends ChangeNotifier {
   Future<void> selectSpreadsheetTarget(SpreadsheetTarget target) async {
     _preferences = _preferences.copyWith(sheetTarget: target);
     await _settingsStore.savePreferences(_preferences);
+    final active = _activeBatch;
+    if (active != null) {
+      final updatedActive = active.copyWith(sheetTarget: target);
+      _activeBatch = updatedActive;
+      await _batchStore.saveActiveBatch(updatedActive);
+    }
     notifyListeners();
   }
 
   Future<bool> openTargetSpreadsheet() async {
     final target = _preferences.sheetTarget;
     if (target == null) return false;
+    return openSpreadsheetTarget(target);
+  }
+
+  Future<bool> openSpreadsheetTarget(SpreadsheetTarget target) {
     return _urlLauncher.launchExternalUrl(Uri.parse(target.spreadsheetUrl));
+  }
+
+  Future<void> linkHistoryBatchSpreadsheet(
+    String batchId,
+    SpreadsheetTarget target,
+  ) async {
+    final idx = _historyBatches.indexWhere((b) => b.id == batchId);
+    if (idx < 0) return;
+    final updated = _historyBatches[idx].copyWith(sheetTarget: target);
+    await _batchStore.saveHistoryBatch(updated);
+    _historyBatches = await _batchStore.loadHistoryBatches();
+    if (_activeBatch?.id == batchId) {
+      _activeBatch = _activeBatch!.copyWith(sheetTarget: target);
+      await _batchStore.saveActiveBatch(_activeBatch);
+    }
+    notifyListeners();
+  }
+
+  Future<SpreadsheetTarget> createSpreadsheetForHistoryBatch({
+    required String batchId,
+    required String title,
+    String tabName = '發票紀錄',
+  }) async {
+    final created = await _sheetsService.createSpreadsheet(
+      title: title,
+      tabName: tabName,
+    );
+    await linkHistoryBatchSpreadsheet(batchId, created);
+    return created;
   }
 
   /// Converts a [RecognizedInvoice] and optional perspective-corrected JPEG

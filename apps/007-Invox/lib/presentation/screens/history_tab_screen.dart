@@ -3,6 +3,8 @@ import 'package:material_ui/material_ui.dart';
 import '../../application/invox_app_controller.dart';
 import '../../domain/models.dart';
 import '../theme/invox_theme.dart';
+import '../widgets/google_sheets_manager_dialog.dart';
+import '../widgets/invoice_edit_sheet.dart';
 import '../widgets/pdf_share_sheet.dart';
 
 enum _ReopenChoice { cancel, saveAndOpen, discardAndOpen }
@@ -225,6 +227,26 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
     }
   }
 
+  Future<void> _openBatchSheetsDialog(Batch batch) async {
+    await showGoogleSheetsManagerDialog(
+      context,
+      controller: widget.controller,
+      onStatusMessage: _showFeedback,
+      historyBatchId: batch.id,
+      historyBatchName: batch.name,
+    );
+  }
+
+  Future<void> _openReadOnlyInvoiceDetail(InvoiceDocument doc) async {
+    await showInvoiceEditSheet(
+      context,
+      title: '發票資料',
+      document: doc,
+      schema: widget.controller.fieldSchema,
+      readOnly: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final batches = widget.controller.historyBatches;
@@ -329,6 +351,41 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                 children: [
                   Expanded(
                     child: OutlinedButton(
+                      key: Key('history-link-sheet-${batch.id}'),
+                      onPressed: () => _openBatchSheetsDialog(batch),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: batch.sheetTarget != null
+                            ? InvoxTheme.sheetsGreen
+                            : InvoxTheme.inkPrimary,
+                        side: BorderSide(
+                          color: batch.sheetTarget != null
+                              ? InvoxTheme.emeraldBorder
+                              : InvoxTheme.border,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: const Text(
+                        '連結試算表',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: OutlinedButton(
                       key: Key('history-export-pdf-${batch.id}'),
                       onPressed: () => showPdfShareSheet(
                         context,
@@ -338,7 +395,10 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                       style: OutlinedButton.styleFrom(
                         foregroundColor: InvoxTheme.inkPrimary,
                         side: const BorderSide(color: InvoxTheme.border),
-                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 8,
+                        ),
                         minimumSize: Size.zero,
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         shape: RoundedRectangleBorder(
@@ -346,7 +406,9 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                         ),
                       ),
                       child: const Text(
-                        '匯出 / 分享 PDF',
+                        '匯出 PDF',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
@@ -477,46 +539,98 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final doc = batch.documents[index];
-                    return Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: InvoxTheme.surface,
+                    return Material(
+                      color: doc.verified
+                          ? const Color(0xFFF0FDF4)
+                          : InvoxTheme.surface,
+                      borderRadius: BorderRadius.circular(12),
+                      child: InkWell(
+                        key: Key('history-preview-doc-card-${doc.id}'),
+                        onTap: () => _openReadOnlyInvoiceDetail(doc),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: InvoxTheme.border),
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: doc.verified
+                                  ? InvoxTheme.emeraldBorder
+                                  : InvoxTheme.border,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                doc.invoiceNo,
-                                style: const TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
-                                  color: InvoxTheme.inkPrimary,
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Wrap(
+                                      spacing: 6,
+                                      runSpacing: 4,
+                                      crossAxisAlignment:
+                                          WrapCrossAlignment.center,
+                                      children: [
+                                        Text(
+                                          doc.invoiceNo.isEmpty
+                                              ? '未填發票號碼'
+                                              : doc.invoiceNo,
+                                          style: const TextStyle(
+                                            fontSize: 13,
+                                            fontWeight: FontWeight.w600,
+                                            color: InvoxTheme.inkPrimary,
+                                          ),
+                                        ),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: doc.synced
+                                                ? InvoxTheme.emeraldSurface
+                                                : const Color(0xFFFEF3C7),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: Text(
+                                            doc.synced ? '已同步' : '待同步',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: doc.synced
+                                                  ? InvoxTheme.emerald
+                                                  : const Color(0xFFB45309),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '${doc.sellerName.isEmpty ? '待補賣方' : doc.sellerName} · ${doc.date.isEmpty ? '待補日期' : doc.date}',
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 11,
+                                        color: InvoxTheme.inkSecondary,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(height: 2),
+                              const SizedBox(width: 8),
                               Text(
-                                '${doc.sellerName} · ${doc.date}',
+                                '\$${doc.total.isEmpty ? '—' : doc.total}',
                                 style: const TextStyle(
-                                  fontSize: 11,
-                                  color: InvoxTheme.inkSecondary,
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w700,
+                                  color: InvoxTheme.inkPrimary,
                                 ),
                               ),
                             ],
                           ),
-                          Text(
-                            '\$${doc.total}',
-                            style: const TextStyle(
-                              fontSize: 14,
-                              fontWeight: FontWeight.w700,
-                              color: InvoxTheme.inkPrimary,
-                            ),
-                          ),
-                        ],
+                        ),
                       ),
                     );
                   },

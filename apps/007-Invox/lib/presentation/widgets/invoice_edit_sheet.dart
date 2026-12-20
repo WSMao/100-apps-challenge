@@ -137,6 +137,7 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
   List<InvoiceDocument> existingDocuments = const [],
   bool isExistingDocument = false,
   bool enableFivePercentTaxFallback = false,
+  bool readOnly = false,
   DateTime? defaultPickerDate,
 }) {
   return showModalBottomSheet<InvoiceDocument>(
@@ -157,6 +158,7 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
             existingDocuments: existingDocuments,
             isExistingDocument: isExistingDocument,
             enableFivePercentTaxFallback: enableFivePercentTaxFallback,
+            readOnly: readOnly,
             defaultPickerDate: defaultPickerDate,
             onSaved: (updated) => Navigator.of(ctx).pop(updated),
             onCancel: () => Navigator.of(ctx).pop(),
@@ -178,8 +180,9 @@ class InvoiceEditSheet extends StatefulWidget {
     this.existingDocuments = const [],
     this.isExistingDocument = false,
     this.enableFivePercentTaxFallback = false,
+    this.readOnly = false,
     this.defaultPickerDate,
-    required this.onSaved,
+    this.onSaved,
     required this.onCancel,
   });
 
@@ -189,8 +192,9 @@ class InvoiceEditSheet extends StatefulWidget {
   final List<InvoiceDocument> existingDocuments;
   final bool isExistingDocument;
   final bool enableFivePercentTaxFallback;
+  final bool readOnly;
   final DateTime? defaultPickerDate;
-  final ValueChanged<InvoiceDocument> onSaved;
+  final ValueChanged<InvoiceDocument>? onSaved;
   final VoidCallback onCancel;
 
   @override
@@ -252,7 +256,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
     _lastTotalForTaxCalc =
         _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
-    if (widget.enableFivePercentTaxFallback) {
+    if (!widget.readOnly && widget.enableFivePercentTaxFallback) {
       final subEmpty =
           (_controllers[StandardFieldKeys.subtotal]?.text.trim().isEmpty ??
               true);
@@ -490,6 +494,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   }
 
   Future<void> _handleSave() async {
+    if (widget.readOnly) return;
     final dup = _duplicateResult;
     final updated = _buildUpdatedDocument();
     if (dup.isDuplicate) {
@@ -500,7 +505,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       );
       if (!override || !mounted) return;
     }
-    widget.onSaved(updated);
+    widget.onSaved?.call(updated);
   }
 
   List<Widget> _buildFormRows() {
@@ -601,6 +606,36 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     }
 
     if (field.key == StandardFieldKeys.note && !_noteExpanded) {
+      if (widget.readOnly) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              field.label,
+              style: const TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: InvoxTheme.inkSecondary,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: InvoxTheme.background,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: InvoxTheme.border),
+              ),
+              child: const Text(
+                '—',
+                style: TextStyle(fontSize: 12, color: InvoxTheme.inkMuted),
+              ),
+            ),
+          ],
+        );
+      }
       return Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -667,10 +702,13 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
           key: Key('edit-field-${field.key}'),
           controller: controller,
           focusNode: _focusNodes[field.key],
+          readOnly: widget.readOnly,
+          canRequestFocus: !widget.readOnly,
+          showCursor: !widget.readOnly,
           keyboardType: isNumeric ? TextInputType.number : TextInputType.text,
           textInputAction: TextInputAction.done,
-          onSubmitted: (_) => _dismissKeyboard(),
-          onTapOutside: (_) => _dismissKeyboard(),
+          onSubmitted: widget.readOnly ? null : (_) => _dismissKeyboard(),
+          onTapOutside: widget.readOnly ? null : (_) => _dismissKeyboard(),
           style: TextStyle(
             fontSize: 12,
             color: InvoxTheme.inkPrimary,
@@ -682,7 +720,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
           decoration: InputDecoration(
             isDense: true,
             filled: true,
-            fillColor: isEmpty ? kEmptyFieldBackground : InvoxTheme.surface,
+            fillColor: widget.readOnly
+                ? InvoxTheme.background
+                : (isEmpty ? kEmptyFieldBackground : InvoxTheme.surface),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 10,
               vertical: 8,
@@ -690,18 +730,26 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide(
-                color: isEmpty ? kEmptyFieldBorder : InvoxTheme.border,
+                color: !widget.readOnly && isEmpty
+                    ? kEmptyFieldBorder
+                    : InvoxTheme.border,
               ),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
               borderSide: BorderSide(
-                color: isEmpty ? kEmptyFieldBorder : InvoxTheme.border,
+                color: !widget.readOnly && isEmpty
+                    ? kEmptyFieldBorder
+                    : InvoxTheme.border,
               ),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: InvoxTheme.inkPrimary),
+              borderSide: BorderSide(
+                color: widget.readOnly
+                    ? InvoxTheme.border
+                    : InvoxTheme.inkPrimary,
+              ),
             ),
           ),
         ),
@@ -726,33 +774,38 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
         const SizedBox(height: 4),
         InkWell(
           key: const Key('edit-field-date'),
-          onTap: _openWheelDatePicker,
+          onTap: widget.readOnly ? null : _openWheelDatePicker,
           borderRadius: BorderRadius.circular(8),
           child: Container(
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
-              color: isEmpty ? kEmptyFieldBackground : InvoxTheme.surface,
+              color: widget.readOnly
+                  ? InvoxTheme.background
+                  : (isEmpty ? kEmptyFieldBackground : InvoxTheme.surface),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: isEmpty ? kEmptyFieldBorder : InvoxTheme.border,
+                color: !widget.readOnly && isEmpty
+                    ? kEmptyFieldBorder
+                    : InvoxTheme.border,
               ),
             ),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  isEmpty ? '選擇日期' : _dateValue,
+                  isEmpty ? (widget.readOnly ? '—' : '選擇日期') : _dateValue,
                   style: TextStyle(
                     fontSize: 12,
                     fontFamily: 'monospace',
                     color: isEmpty ? InvoxTheme.inkMuted : InvoxTheme.inkPrimary,
                   ),
                 ),
-                const Text(
-                  '▾',
-                  style: TextStyle(fontSize: 10, color: InvoxTheme.inkMuted),
-                ),
+                if (!widget.readOnly)
+                  const Text(
+                    '▾',
+                    style: TextStyle(fontSize: 10, color: InvoxTheme.inkMuted),
+                  ),
               ],
             ),
           ),
@@ -825,7 +878,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   }
 
   Future<void> _handlePreviewLiveTextCall(MethodCall call) async {
-    if (!mounted) return;
+    if (!mounted || widget.readOnly) return;
     if (call.method == 'onSelectedTextTapped') {
       final args = call.arguments as Map<Object?, Object?>?;
       final text = (args?['selectedText'] as String?)?.trim() ?? '';
@@ -879,9 +932,11 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       barrierColor: const Color(0xF00F172A),
       builder: (ctx) => _ExpandedPhotoPreviewDialog(
         document: widget.document,
-        onSelectedTextTapped: (text) {
-          unawaited(_showPreviewFieldAssignDialog(text));
-        },
+        onSelectedTextTapped: widget.readOnly
+            ? (_) {}
+            : (text) {
+                unawaited(_showPreviewFieldAssignDialog(text));
+              },
       ),
     );
   }
@@ -959,9 +1014,11 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            const Text(
-              '發票預覽（可縮放、拖曳與長按選字）',
-              style: TextStyle(
+            Text(
+              widget.readOnly
+                  ? '發票預覽（可縮放、拖曳）'
+                  : '發票預覽（可縮放、拖曳與長按選字）',
+              style: const TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: InvoxTheme.inkSecondary,
@@ -1085,9 +1142,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                           minimumSize: Size.zero,
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         ),
-                        child: const Text(
-                          '取消',
-                          style: TextStyle(fontSize: 12),
+                        child: Text(
+                          widget.readOnly ? '關閉' : '取消',
+                          style: const TextStyle(fontSize: 12),
                         ),
                       ),
                     ],
@@ -1095,7 +1152,8 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                 ),
 
                 // Duplicate warning banner
-                if (dup.isDuplicate) _buildDuplicateBanner(dup),
+                if (!widget.readOnly && dup.isDuplicate)
+                  _buildDuplicateBanner(dup),
 
                 // Compact form fields + zoomable invoice photo preview below 備註
                 Expanded(
@@ -1114,53 +1172,55 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                   ),
                 ),
 
-                // Bottom action: show ONLY 【完成】 while keyboard is open,
-                // and 【儲存】 at the very bottom once keyboard is dismissed.
-                const SizedBox(height: 10),
-                if (keyboardVisible)
-                  OutlinedButton.icon(
-                    key: const Key('edit-keyboard-done-bottom-btn'),
-                    onPressed: _dismissKeyboard,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: InvoxTheme.inkPrimary,
-                      side: const BorderSide(color: InvoxTheme.border),
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
+                if (!widget.readOnly) ...[
+                  // Bottom action: show ONLY 【完成】 while keyboard is open,
+                  // and 【儲存】 at the very bottom once keyboard is dismissed.
+                  const SizedBox(height: 10),
+                  if (keyboardVisible)
+                    OutlinedButton.icon(
+                      key: const Key('edit-keyboard-done-bottom-btn'),
+                      onPressed: _dismissKeyboard,
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: InvoxTheme.inkPrimary,
+                        side: const BorderSide(color: InvoxTheme.border),
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      icon: const Icon(
+                        Icons.keyboard_hide_outlined,
+                        size: 16,
+                      ),
+                      label: const Text(
+                        '完成',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    )
+                  else
+                    FilledButton(
+                      key: const Key('edit-form-save-btn'),
+                      onPressed: _handleSave,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: InvoxTheme.inkPrimary,
+                        foregroundColor: InvoxTheme.surface,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                      ),
+                      child: const Text(
+                        '儲存',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
-                    icon: const Icon(
-                      Icons.keyboard_hide_outlined,
-                      size: 16,
-                    ),
-                    label: const Text(
-                      '完成',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  )
-                else
-                  FilledButton(
-                    key: const Key('edit-form-save-btn'),
-                    onPressed: _handleSave,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: InvoxTheme.inkPrimary,
-                      foregroundColor: InvoxTheme.surface,
-                      padding: const EdgeInsets.symmetric(vertical: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(12),
-                      ),
-                    ),
-                    child: const Text(
-                      '儲存',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+                ],
               ],
             ),
           ),

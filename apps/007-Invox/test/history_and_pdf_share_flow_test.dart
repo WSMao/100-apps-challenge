@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
 import 'package:invox/domain/models.dart';
+import 'package:invox/domain/ports.dart';
 import 'package:invox/presentation/invox_app.dart';
 import 'package:invox/services/share_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -127,16 +128,24 @@ void main() {
         await tester.tap(find.text('歷史批次'));
         await tester.pumpAndSettle();
 
-        // History list card matches updated spec (no archive badges, trash icon instead of 清理空間)
+        // History list card matches updated spec (no archive badges, 連結試算表 left of 匯出 PDF, trash icon)
         expect(find.text('2026-12-19 差旅報帳'), findsOneWidget);
         expect(find.text('已封存'), findsNothing);
         expect(find.text('作業紀錄'), findsNothing);
         expect(find.text('共 2 張發票 · NT\$ 1,655'), findsOneWidget);
-        expect(find.text('匯出 / 分享 PDF'), findsOneWidget);
+        expect(find.text('連結試算表'), findsOneWidget);
+        expect(find.text('匯出 PDF'), findsOneWidget);
+        expect(find.text('匯出 / 分享 PDF'), findsNothing);
         expect(find.text('清理空間'), findsNothing);
         expect(
           find.byKey(const Key('history-delete-btn-hist-1')),
           findsOneWidget,
+        );
+        expect(
+          tester.getTopLeft(find.byKey(const Key('history-link-sheet-hist-1'))).dx,
+          lessThan(
+            tester.getTopLeft(find.byKey(const Key('history-export-pdf-hist-1'))).dx,
+          ),
         );
 
         // Tap card -> History Batch Preview screen
@@ -183,7 +192,7 @@ void main() {
         expect(find.text('清理空間'), findsNothing);
 
         // Re-export PDF from History card
-        await tester.tap(find.text('匯出 / 分享 PDF'));
+        await tester.tap(find.text('匯出 PDF'));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('分享到其他裝置（AirDrop / App）'));
@@ -296,5 +305,127 @@ void main() {
         expect(find.text('A4 直式合併 PDF · 共 2 張 · 頁眉摘要關閉'), findsOneWidget);
       },
     );
+    testWidgets(
+      'History card 連結試算表 opens existing link and links a new spreadsheet to the batch',
+      (tester) async {
+        final launchedUris = <Uri>[];
+        final store = InMemoryLocalBatchStore()
+          ..history.add(
+            createSampleBatch(id: 'hist-sheet', isArchived: true).copyWith(
+              sheetTarget: const SpreadsheetTarget(
+                spreadsheetId: 'existing-sheet-99',
+                spreadsheetTitle: '2026 報帳總表',
+                sheetTabName: '12月發票',
+              ),
+            ),
+          );
+        final controller = InvoxAppController(
+          authClient: FakeGoogleAuthClient(
+            initialUser: const GoogleUser(
+              id: 'u1',
+              email: 'tester@example.com',
+              displayName: 'Tester',
+            ),
+          ),
+          batchStore: store,
+          urlLauncher: _RecordingUrlLauncher(launchedUris),
+          clock: FixedClock(DateTime(2026, 12, 19, 10, 0)),
+        );
+        await controller.initialize();
+
+        await tester.pumpWidget(InvoxApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('歷史批次'));
+        await tester.pumpAndSettle();
+
+        // Tap 連結試算表 -> shows previously linked spreadsheet and opens it
+        await tester.tap(find.byKey(const Key('history-link-sheet-hist-sheet')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('2026 報帳總表'), findsOneWidget);
+        expect(find.text('工作表：12月發票'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('open-target-sheet-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          launchedUris.single.toString(),
+          'https://docs.google.com/spreadsheets/d/existing-sheet-99',
+        );
+
+        // Create and link a new spreadsheet for this history batch
+        await tester.tap(find.byKey(const Key('create-invox-sheet-btn')));
+        await tester.pumpAndSettle();
+
+        final updatedBatch = controller.historyBatches.firstWhere(
+          (b) => b.id == 'hist-sheet',
+        );
+        expect(updatedBatch.sheetTarget, isNotNull);
+        expect(updatedBatch.sheetTarget!.spreadsheetId, isNot('existing-sheet-99'));
+        expect(updatedBatch.sheetTarget!.spreadsheetTitle, 'Invox_2026-12-19 差旅報帳');
+      },
+    );
+
+    testWidgets(
+      'History preview list matches Work card style and opens read-only detail sheet with 關閉 button',
+      (tester) async {
+        final store = InMemoryLocalBatchStore()
+          ..history.add(createSampleBatch(id: 'hist-preview', isArchived: true));
+        final controller = createSignedInController(store: store);
+        await controller.initialize();
+
+        await tester.pumpWidget(InvoxApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.text('歷史批次'));
+        await tester.pumpAndSettle();
+
+        await tester.tap(
+          find.byKey(const Key('history-batch-card-hist-preview')),
+        );
+        await tester.pumpAndSettle();
+
+        // Work-style sync pills appear on preview items
+        expect(find.text('待同步'), findsNWidgets(2));
+
+        // Tap invoice item -> opens read-only detail sheet
+        await tester.tap(find.byKey(const Key('history-preview-doc-card-doc-1')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('發票資料'), findsOneWidget);
+        expect(find.text('關閉'), findsOneWidget);
+        expect(find.text('取消'), findsNothing);
+        expect(find.byKey(const Key('edit-form-save-btn')), findsNothing);
+        expect(find.byKey(const Key('edit-note-expand-btn')), findsNothing);
+
+        final invoiceField = tester.widget<TextField>(
+          find.byKey(const Key('edit-field-invoiceNo')),
+        );
+        expect(invoiceField.readOnly, isTrue);
+        expect(invoiceField.controller?.text, 'AB-12345678');
+
+        // Tapping date in read-only mode does NOT open wheel picker
+        await tester.tap(find.byKey(const Key('edit-field-date')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('wheel-date-picker-drawer')), findsNothing);
+
+        // Close via 關閉 button
+        await tester.tap(find.byKey(const Key('edit-form-cancel-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('發票資料'), findsNothing);
+      },
+    );
   });
+}
+
+class _RecordingUrlLauncher implements ExternalUrlLauncher {
+  _RecordingUrlLauncher(this.launched);
+
+  final List<Uri> launched;
+
+  @override
+  Future<bool> launchExternalUrl(Uri uri) async {
+    launched.add(uri);
+    return true;
+  }
 }

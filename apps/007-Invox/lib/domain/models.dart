@@ -40,6 +40,20 @@ class SpreadsheetTarget {
       sheetTabName: sheetTabName ?? this.sheetTabName,
     );
   }
+
+  Map<String, Object?> toJson() => {
+    'spreadsheetId': spreadsheetId,
+    'spreadsheetTitle': spreadsheetTitle,
+    'sheetTabName': sheetTabName,
+  };
+
+  factory SpreadsheetTarget.fromJson(Map<String, Object?> json) {
+    return SpreadsheetTarget(
+      spreadsheetId: (json['spreadsheetId'] as String?) ?? '',
+      spreadsheetTitle: (json['spreadsheetTitle'] as String?) ?? '',
+      sheetTabName: (json['sheetTabName'] as String?) ?? 'Invox',
+    );
+  }
 }
 
 class AppPreferences {
@@ -312,6 +326,7 @@ class Batch {
     required this.createdAt,
     this.isArchived = false,
     this.documents = const [],
+    this.sheetTarget,
   });
 
   final String id;
@@ -319,6 +334,7 @@ class Batch {
   final DateTime createdAt;
   final bool isArchived;
   final List<InvoiceDocument> documents;
+  final SpreadsheetTarget? sheetTarget;
 
   int get totalAmount =>
       documents.fold<int>(0, (sum, doc) => sum + doc.numericTotal);
@@ -329,6 +345,8 @@ class Batch {
     String? name,
     bool? isArchived,
     List<InvoiceDocument>? documents,
+    SpreadsheetTarget? sheetTarget,
+    bool clearSheetTarget = false,
   }) {
     return Batch(
       id: id,
@@ -336,6 +354,7 @@ class Batch {
       createdAt: createdAt,
       isArchived: isArchived ?? this.isArchived,
       documents: documents ?? this.documents,
+      sheetTarget: clearSheetTarget ? null : (sheetTarget ?? this.sheetTarget),
     );
   }
 
@@ -345,10 +364,12 @@ class Batch {
     'createdAt': createdAt.toIso8601String(),
     'isArchived': isArchived,
     'documents': documents.map((d) => d.toJson()).toList(),
+    if (sheetTarget != null) 'sheetTarget': sheetTarget!.toJson(),
   };
 
   factory Batch.fromJson(Map<String, Object?> json) {
     final rawDocs = (json['documents'] as List<Object?>?) ?? const [];
+    final rawSheet = json['sheetTarget'];
     return Batch(
       id: (json['id'] as String?) ?? '',
       name: (json['name'] as String?) ?? '',
@@ -360,6 +381,9 @@ class Batch {
           .whereType<Map<Object?, Object?>>()
           .map((m) => InvoiceDocument.fromJson(m.cast<String, Object?>()))
           .toList(),
+      sheetTarget: rawSheet is Map<Object?, Object?>
+          ? SpreadsheetTarget.fromJson(rawSheet.cast<String, Object?>())
+          : null,
     );
   }
 }
