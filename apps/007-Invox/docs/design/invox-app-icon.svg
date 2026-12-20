@@ -11,8 +11,8 @@
   </defs>
   <rect x="0" y="0" width="200" height="200" fill="url(#bg-obsidian)"/>
   <rect x="0" y="0" width="200" height="200" fill="url(#gloss-obsidian)"/>
-  <!-- Full Invox single-line wordmark with Aperture Viewfinder "o" -->
-  <g transform="translate(12, 73) scale(0.55)">
+  <!-- Larger, centered Invox single-line wordmark with Aperture Viewfinder "o" -->
+  <g transform="translate(-18.5, 55) scale(0.76)">
     <text x="156" y="70" text-anchor="end" fill="#FFFFFF"
       font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
       font-size="74" font-weight="800" letter-spacing="-1.5">Inv</text>
@@ -27,5 +27,5 @@
       font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif"
       font-size="74" font-weight="800" letter-spacing="-1.5">x</text>
   </g>
-  <rect x="64" y="136" width="72" height="5" rx="2.5" fill="#34D399" opacity="0.85"/>
+  <rect x="56" y="138" width="88" height="6" rx="3" fill="#34D399" opacity="0.88"/>
 </svg>
