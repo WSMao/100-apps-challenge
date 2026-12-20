@@ -199,11 +199,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
 
   void _toggleOverlayVisibility() {
     setState(() {
-      if (_overlayVisible && _topLayer == _ReviewLayer.image) {
-        // Overlay was covered behind the photo: bring it back to top first!
-        _topLayer = _ReviewLayer.overlay;
-        return;
-      }
       _overlayVisible = !_overlayVisible;
       if (_overlayVisible) {
         _overlayOffset = Offset.zero;
@@ -537,6 +532,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     };
 
     return Positioned.fill(
+      key: ValueKey('review-image-stack-layer-${doc.id}'),
       child: UiKitView(
         key: ValueKey('review-native-livetext-${doc.id}'),
         viewType: 'com.invox.livetext/view',
@@ -576,6 +572,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     );
 
     return Positioned.fill(
+      key: ValueKey('review-image-stack-layer-${doc.id}'),
       child: GestureDetector(
         key: const Key('review-image-gesture-layer'),
         behavior: HitTestBehavior.translucent,
@@ -671,6 +668,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     List<OcrOverlayBox> matchedBoxes,
   ) {
     return Positioned.fill(
+      key: ValueKey('review-overlay-stack-layer-${doc.id}'),
       child: Center(
         child: AspectRatio(
           aspectRatio: doc.imageAspectRatio.clamp(0.35, 1.8),
@@ -757,6 +755,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         : const Color(0xFF34D399);
 
     return Positioned(
+      key: ValueKey('review-overlay-stack-layer-${doc.id}'),
       left: 16 + _overlayOffset.dx,
       right: 16 - _overlayOffset.dx,
       top: 16 + _overlayOffset.dy,
@@ -1200,14 +1199,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                       tooltip: _overlayVisible ? '隱藏辨識疊層' : '顯示辨識疊層',
                       onPressed: _toggleOverlayVisibility,
                       style: IconButton.styleFrom(
-                        backgroundColor:
-                            (_overlayVisible &&
-                                _topLayer == _ReviewLayer.overlay)
+                        backgroundColor: _overlayVisible
                             ? _emeraldBright
                             : const Color(0xFF1E293B),
-                        foregroundColor:
-                            (_overlayVisible &&
-                                _topLayer == _ReviewLayer.overlay)
+                        foregroundColor: _overlayVisible
                             ? Colors.white
                             : const Color(0xFFCBD5E1),
                       ),
