@@ -1,0 +1,341 @@
+import 'dart:io';
+
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter_test/flutter_test.dart';
+import 'package:invox/application/invox_app_controller.dart';
+import 'package:invox/domain/models.dart';
+import 'package:invox/presentation/invox_app.dart';
+import 'package:invox/services/lan_sync_service.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'fakes.dart';
+
+Future<InvoxAppController> _createSignedInDesktopController({
+  Batch? activeBatch,
+  List<Batch> historyBatches = const [],
+}) async {
+  final store = InMemoryLocalBatchStore()..activeBatch = activeBatch;
+  for (final b in historyBatches) {
+    await store.saveHistoryBatch(b);
+  }
+  final auth = FakeGoogleAuthClient(
+    initialUser: const GoogleUser(
+      id: 'u1',
+      email: 'alice@example.com',
+      displayName: 'Alice',
+    ),
+  );
+  final controller = InvoxAppController(
+    authClient: auth,
+    batchStore: store,
+    shareService: FakeShareService(),
+    clock: FixedClock(DateTime(2026, 12, 20)),
+  );
+  await controller.initialize();
+  await controller.createSpreadsheet(
+    title: '2026_公司報帳',
+    tabName: '12月報帳',
+  );
+  return controller;
+}
+
+Batch _sampleBatch() {
+  return Batch(
+    id: 'batch-1',
+    name: '2026-12-20 報帳批次',
+    createdAt: DateTime(2026, 12, 20),
+    documents: const [
+      InvoiceDocument(
+        id: 'doc-1',
+        invoiceNo: 'AB-48291035',
+        date: '2026-12-19',
+        sellerName: '統一超商股份有限公司',
+        sellerTaxId: '24536806',
+        total: '185',
+        recognitionSource: 'qr',
+        verified: false,
+      ),
+      InvoiceDocument(
+        id: 'doc-2',
+        invoiceNo: 'CD-77310924',
+        date: '2026-12-19',
+        sellerName: '大安文具行',
+        sellerTaxId: '80192837',
+        subtotal: '1200',
+        tax: '60',
+        total: '1260',
+        recognitionSource: 'ocr',
+        verified: false,
+      ),
+      InvoiceDocument(
+        id: 'doc-3',
+        invoiceNo: 'EF-11203948',
+        date: '2026-12-18',
+        sellerName: '台灣中油股份有限公司',
+        sellerTaxId: '53091822',
+        subtotal: '952',
+        tax: '48',
+        total: '1000',
+        recognitionSource: 'qr',
+        verified: true,
+        synced: true,
+        sheetRowIndex: 2,
+      ),
+    ],
+  );
+}
+
+void main() {
+  group('DesktopWorkbenchScreen', () {
+    testWidgets('renders workbench, collapses sidebar, creates and switches batches', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final historyBatch = Batch(
+        id: 'batch-hist',
+        name: '2026-12-12 差旅發票',
+        createdAt: DateTime(2026, 12, 12),
+        isArchived: true,
+        documents: const [
+          InvoiceDocument(
+            id: 'h-1',
+            invoiceNo: 'TR-10293847',
+            date: '2026-12-12',
+            sellerName: '台灣高鐵台北站',
+            total: '1490',
+            verified: true,
+            synced: true,
+          ),
+        ],
+      );
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+        historyBatches: [historyBatch],
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Sidebar is open initially with 2 pending and 1 verified
+      expect(find.byKey(const Key('desktop-sidebar')), findsOneWidget);
+      expect(find.text('待確認佇列'), findsOneWidget);
+      expect(find.text('已確認清單'), findsOneWidget);
+
+      // Toggle sidebar closed and open again
+      await tester.tap(find.byKey(const Key('desktop-sidebar-toggle-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('desktop-sidebar')), findsNothing);
+
+      await tester.tap(find.byKey(const Key('desktop-sidebar-toggle-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('desktop-sidebar')), findsOneWidget);
+
+      // Create new batch via Top Bar button
+      await tester.tap(find.byKey(const Key('desktop-new-batch-btn')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('desktop-new-batch-dialog')), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const Key('desktop-new-batch-name-input')),
+        '2026-12-20 新報帳',
+      );
+      await tester.tap(find.byKey(const Key('desktop-new-batch-confirm-btn')));
+      await tester.pumpAndSettle();
+      expect(controller.activeBatch?.name, '2026-12-20 新報帳');
+
+      // Switch to history batch via dropdown
+      await tester.tap(find.byKey(const Key('desktop-batch-dropdown')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('2026-12-12 差旅發票 (已封存)').last);
+      await tester.pumpAndSettle();
+
+      expect(controller.activeBatch?.id, 'batch-hist');
+      expect(find.byKey(const Key('desktop-doc-tile-h-1')), findsOneWidget);
+    });
+
+    testWidgets('Enter confirms pending invoice, syncs, and auto-advances; Arrow keys navigate', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially doc-1 is selected
+      final invoiceField = tester.widget<TextField>(
+        find.byKey(const Key('desktop-field-invoiceNo')),
+      );
+      expect(invoiceField.controller?.text, 'AB-48291035');
+
+      // Press Enter to confirm doc-1 and auto-advance to doc-2
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+
+      final doc1After = controller.activeBatch!.documents.firstWhere(
+        (d) => d.id == 'doc-1',
+      );
+      expect(doc1After.verified, isTrue);
+      expect(doc1After.synced, isTrue);
+
+      final advancedField = tester.widget<TextField>(
+        find.byKey(const Key('desktop-field-invoiceNo')),
+      );
+      expect(advancedField.controller?.text, 'CD-77310924');
+
+      // ArrowRight moves to next invoice (first verified doc)
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      final nextField = tester.widget<TextField>(
+        find.byKey(const Key('desktop-field-invoiceNo')),
+      );
+      expect(nextField.controller?.text, isNot('CD-77310924'));
+
+      // ArrowLeft returns back to CD-77310924
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      final backField = tester.widget<TextField>(
+        find.byKey(const Key('desktop-field-invoiceNo')),
+      );
+      expect(backField.controller?.text, 'CD-77310924');
+    });
+
+    testWidgets('rotates invoice 90 degrees and resets view', (tester) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      RotatedBox rotatedBox() => tester.widget<RotatedBox>(
+        find.byKey(const Key('desktop-invoice-rotated-box')),
+      );
+
+      expect(rotatedBox().quarterTurns, 0);
+
+      await tester.tap(find.byKey(const Key('desktop-rotate-right-btn')));
+      await tester.pumpAndSettle();
+      expect(rotatedBox().quarterTurns, 1);
+
+      await tester.tap(find.byKey(const Key('desktop-rotate-left-btn')));
+      await tester.pumpAndSettle();
+      expect(rotatedBox().quarterTurns, 0);
+
+      await tester.tap(find.byKey(const Key('desktop-rotate-right-btn')));
+      await tester.pumpAndSettle();
+      expect(rotatedBox().quarterTurns, 1);
+
+      await tester.tap(find.byKey(const Key('desktop-reset-view-btn')));
+      await tester.pumpAndSettle();
+      expect(rotatedBox().quarterTurns, 0);
+    });
+
+    testWidgets('shows duplicate warning banner when invoiceNo matches another doc', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('desktop-duplicate-banner')), findsNothing);
+
+      // Edit doc-1's invoiceNo to duplicate doc-3's EF-11203948
+      await tester.enterText(
+        find.byKey(const Key('desktop-field-invoiceNo')),
+        'EF-11203948',
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('desktop-duplicate-banner')), findsOneWidget);
+      expect(find.text('偵測到重複發票號碼'), findsOneWidget);
+    });
+
+    testWidgets('opens Pairing QR dialog and displays LAN pairing info', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final server = LanPairingServer(
+        bindAddress: InternetAddress.loopbackIPv4,
+        port: 0,
+        initialToken: '246810',
+      );
+      addTearDown(() async => server.stop());
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          lanPairingServer: server,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Start server before opening dialog so testWidgets doesn't wait on real IO
+      await tester.runAsync(() => server.start());
+      await tester.tap(find.byKey(const Key('desktop-pair-capsule')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('desktop-pairing-dialog')), findsOneWidget);
+      expect(find.byKey(const Key('pairing-qr-code-box')), findsOneWidget);
+      expect(find.textContaining('127.0.0.1:'), findsOneWidget);
+      expect(find.textContaining('246810'), findsOneWidget);
+    });
+  });
+}

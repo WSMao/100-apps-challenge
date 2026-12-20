@@ -1,0 +1,1032 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart'
+    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
+import 'package:material_ui/material_ui.dart';
+
+import '../../application/invox_app_controller.dart';
+import '../../domain/models.dart';
+import '../../services/lan_sync_service.dart';
+import '../../services/share_service.dart';
+import '../screens/settings_tab_screen.dart';
+import '../theme/invox_theme.dart';
+import '../widgets/google_sheets_manager_dialog.dart';
+import 'desktop_invoice_viewer.dart';
+import 'desktop_review_form.dart';
+import 'pairing_qr_dialog.dart';
+
+/// macOS / Windows Desktop Workbench matching
+/// `apps/007-Invox/docs/design/invox-wireframe-prototype.html`.
+class DesktopWorkbenchScreen extends StatefulWidget {
+  const DesktopWorkbenchScreen({
+    super.key,
+    required this.controller,
+    this.lanPairingServer,
+    this.autoStartLanServer = true,
+  });
+
+  final InvoxAppController controller;
+  final LanPairingServer? lanPairingServer;
+  final bool autoStartLanServer;
+
+  @override
+  State<DesktopWorkbenchScreen> createState() => _DesktopWorkbenchScreenState();
+}
+
+class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
+  final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'DesktopWorkbench');
+  final GlobalKey<DesktopReviewFormState> _reviewFormKey =
+      GlobalKey<DesktopReviewFormState>();
+
+  late final LanPairingServer _lanServer;
+  late final bool _ownsLanServer;
+  bool _sidebarOpen = true;
+  String? _selectedDocumentId;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsLanServer = widget.lanPairingServer == null;
+    _lanServer = widget.lanPairingServer ?? LanPairingServer();
+    _lanServer.onInvoiceReceived = _handleIncomingPairedInvoice;
+    if (widget.autoStartLanServer && !_lanServer.isRunning) {
+      unawaited(
+        _lanServer.start().catchError((_) => const LanPairingInfo(
+              host: '127.0.0.1',
+              port: 0,
+              token: '000000',
+            )),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_lanServer.onInvoiceReceived == _handleIncomingPairedInvoice) {
+      _lanServer.onInvoiceReceived = null;
+    }
+    if (_ownsLanServer) {
+      _lanServer.dispose();
+    }
+    _keyboardFocusNode.dispose();
+    super.dispose();
+  }
+
+  Future<void> _handleIncomingPairedInvoice(InvoiceDocument doc) async {
+    final added = await widget.controller.receivePairedInvoice(doc);
+    if (!mounted) return;
+    setState(() {
+      _selectedDocumentId ??= added.id;
+    });
+    _showStatusMessage('收到手機傳送發票：${added.invoiceNo.isNotEmpty ? added.invoiceNo : '新掃描單據'}');
+  }
+
+  void _showStatusMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message, style: const TextStyle(fontSize: 12)),
+          behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+  }
+
+  List<InvoiceDocument> _orderedDocuments(Batch? batch) {
+    if (batch == null) return const [];
+    final pending = batch.documents.where((d) => !d.verified).toList();
+    final verified = batch.documents.where((d) => d.verified).toList();
+    return [...pending, ...verified];
+  }
+
+  InvoiceDocument? _resolveSelectedDocument(Batch? batch) {
+    final ordered = _orderedDocuments(batch);
+    if (ordered.isEmpty) return null;
+    if (_selectedDocumentId != null) {
+      for (final d in ordered) {
+        if (d.id == _selectedDocumentId) return d;
+      }
+    }
+    return ordered.first;
+  }
+
+  void _selectDocument(String id) {
+    setState(() => _selectedDocumentId = id);
+  }
+
+  void _navigateByDelta(int delta) {
+    final ordered = _orderedDocuments(widget.controller.activeBatch);
+    if (ordered.isEmpty) return;
+    final current = _resolveSelectedDocument(widget.controller.activeBatch);
+    final idx = current == null
+        ? 0
+        : ordered.indexWhere((d) => d.id == current.id);
+    final nextIdx = (idx + delta) % ordered.length;
+    final wrappedIdx = nextIdx < 0 ? nextIdx + ordered.length : nextIdx;
+    setState(() => _selectedDocumentId = ordered[wrappedIdx].id);
+  }
+
+  Future<void> _confirmAndSaveDocument(InvoiceDocument updated) async {
+    final wasPending = !updated.verified;
+    final saved = await widget.controller.saveInvoiceDocument(
+      updated.copyWith(verified: true),
+    );
+    if (!mounted || saved == null) return;
+
+    if (wasPending) {
+      final remainingPending = widget.controller.activeBatch?.documents
+          .where((d) => !d.verified)
+          .toList();
+      if (remainingPending != null && remainingPending.isNotEmpty) {
+        setState(() => _selectedDocumentId = remainingPending.first.id);
+      } else {
+        setState(() => _selectedDocumentId = saved.id);
+      }
+      _showStatusMessage(
+        '已確認並同步（${saved.invoiceNo.isNotEmpty ? saved.invoiceNo : '發票'}）',
+      );
+    } else {
+      _showStatusMessage(
+        '已更新發票（${saved.invoiceNo.isNotEmpty ? saved.invoiceNo : '發票'}）',
+      );
+    }
+  }
+
+  bool _isTextInputFocused() {
+    final focused = FocusManager.instance.primaryFocus;
+    final ctx = focused?.context;
+    if (ctx == null) return false;
+    return ctx.widget is EditableText ||
+        ctx.findAncestorWidgetOfExactType<EditableText>() != null;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    if (ModalRoute.of(context)?.isCurrent != true) {
+      return KeyEventResult.ignored;
+    }
+
+    final key = event.logicalKey;
+    final isEnter =
+        key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter;
+    final isMetaOrCtrl =
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed;
+    final isAlt = HardwareKeyboard.instance.isAltPressed;
+    final inTextField = _isTextInputFocused();
+
+    if (isEnter && (isMetaOrCtrl || !inTextField)) {
+      _reviewFormKey.currentState?.submitCurrentDocument();
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.arrowLeft && (isAlt || !inTextField)) {
+      _navigateByDelta(-1);
+      return KeyEventResult.handled;
+    }
+
+    if (key == LogicalKeyboardKey.arrowRight && (isAlt || !inTextField)) {
+      _navigateByDelta(1);
+      return KeyEventResult.handled;
+    }
+
+    return KeyEventResult.ignored;
+  }
+
+  Future<void> _openNewBatchDialog() async {
+    final createdName = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          _NewBatchDialog(initialName: widget.controller.defaultBatchName),
+    );
+
+    if (createdName == null || !mounted) return;
+    if (widget.controller.activeBatch != null) {
+      await widget.controller.endActiveBatch();
+    }
+    await widget.controller.startBatch(createdName);
+    if (!mounted) return;
+    setState(() => _selectedDocumentId = null);
+    _showStatusMessage('已建立新批次：${widget.controller.activeBatch?.name ?? ''}');
+  }
+
+  Future<void> _switchBatch(String batchId) async {
+    if (widget.controller.activeBatch?.id == batchId) return;
+    await widget.controller.reopenHistoryBatch(batchId);
+    if (!mounted) return;
+    setState(() => _selectedDocumentId = null);
+    _showStatusMessage('已切換至批次：${widget.controller.activeBatch?.name ?? ''}');
+  }
+
+  Future<void> _openExportPdfDialog(Batch batch) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('desktop-export-pdf-dialog'),
+        backgroundColor: InvoxTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text(
+          '匯出整批合併 PDF',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: InvoxTheme.inkPrimary,
+          ),
+        ),
+        content: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: InvoxTheme.background,
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: InvoxTheme.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                '• 檔案名稱：${batch.name}.pdf',
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '• 頁數規格：A4 直式共 ${batch.documents.length} 頁',
+                style: const TextStyle(fontSize: 12),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '• 頁眉摘要：${widget.controller.pdfHeaderEnabled ? '已開啟' : '已關閉'}',
+                style: const TextStyle(fontSize: 12),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('desktop-export-pdf-confirm-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: InvoxTheme.inkPrimary,
+              foregroundColor: InvoxTheme.surface,
+            ),
+            child: const Text('確認匯出合併 PDF'),
+          ),
+        ],
+      ),
+    );
+
+    if (confirmed != true || !mounted) return;
+    await widget.controller.exportBatchPdf(
+      batch,
+      destination: ShareDestination.files,
+    );
+    _showStatusMessage('已匯出合併 PDF：${batch.name}.pdf');
+  }
+
+  Future<void> _openSettingsDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => Dialog(
+        key: const Key('desktop-settings-dialog'),
+        backgroundColor: InvoxTheme.background,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460, maxHeight: 560),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: AnimatedBuilder(
+              animation: widget.controller,
+              builder: (_, _) => Stack(
+                children: [
+                  SettingsTabScreen(controller: widget.controller),
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: IconButton(
+                      key: const Key('desktop-settings-close-btn'),
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 18,
+                        color: InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Focus(
+      focusNode: _keyboardFocusNode,
+      autofocus: true,
+      onKeyEvent: _handleKeyEvent,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([widget.controller, _lanServer]),
+        builder: (context, _) {
+          final activeBatch = widget.controller.activeBatch;
+          final pendingDocs =
+              activeBatch?.documents.where((d) => !d.verified).toList() ??
+              const <InvoiceDocument>[];
+          final verifiedDocs =
+              activeBatch?.documents.where((d) => d.verified).toList() ??
+              const <InvoiceDocument>[];
+          final selectedDoc = _resolveSelectedDocument(activeBatch);
+
+          return Scaffold(
+            backgroundColor: InvoxTheme.background,
+            body: Column(
+              children: [
+                _buildTopBar(context, activeBatch),
+                Expanded(
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final sidebarWidth = (constraints.maxWidth * 0.22)
+                          .clamp(210.0, 270.0);
+                      return Row(
+                        children: [
+                          if (_sidebarOpen)
+                            SizedBox(
+                              key: const Key('desktop-sidebar'),
+                              width: sidebarWidth,
+                              child: _buildSidebar(
+                                pendingDocs: pendingDocs,
+                                verifiedDocs: verifiedDocs,
+                                selectedId: selectedDoc?.id,
+                              ),
+                            ),
+                          Expanded(
+                            flex: 40,
+                            child: DesktopInvoiceViewer(document: selectedDoc),
+                          ),
+                          Expanded(
+                            flex: 38,
+                            child: DesktopReviewForm(
+                              key: _reviewFormKey,
+                              document: selectedDoc,
+                              schema: widget.controller.fieldSchema,
+                              batchDocuments:
+                                  activeBatch?.documents ?? const [],
+                              taxReverseEnabled:
+                                  widget.controller.taxReverseEnabled,
+                              onConfirm: _confirmAndSaveDocument,
+                              onNavigate: _navigateByDelta,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildTopBar(BuildContext context, Batch? activeBatch) {
+    final allBatches = <Batch>[
+      ?activeBatch,
+      ...widget.controller.historyBatches.where(
+        (b) => b.id != activeBatch?.id,
+      ),
+    ];
+    final sheetTarget = widget.controller.sheetTarget;
+    final pendingSync = widget.controller.pendingSyncCount;
+    final connected = _lanServer.isClientConnected;
+
+    return Container(
+      height: 52,
+      padding: const EdgeInsets.symmetric(horizontal: 14),
+      decoration: const BoxDecoration(
+        color: InvoxTheme.surface,
+        border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+      ),
+      child: Row(
+        children: [
+          // Left Zone: Sidebar toggle + Batch Selector + New Batch
+          IconButton(
+            key: const Key('desktop-sidebar-toggle-btn'),
+            tooltip: _sidebarOpen ? '收合側邊欄' : '展開側邊欄',
+            onPressed: () => setState(() => _sidebarOpen = !_sidebarOpen),
+            icon: Icon(
+              _sidebarOpen
+                  ? Icons.view_sidebar_outlined
+                  : Icons.view_sidebar,
+              size: 18,
+              color: InvoxTheme.inkSecondary,
+            ),
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            height: 32,
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            decoration: BoxDecoration(
+              color: InvoxTheme.background,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: InvoxTheme.border),
+            ),
+            child: DropdownButtonHideUnderline(
+              child: DropdownButton<String>(
+                key: const Key('desktop-batch-dropdown'),
+                value: activeBatch?.id,
+                hint: const Text(
+                  '選擇或建立批次',
+                  style: TextStyle(fontSize: 12, color: InvoxTheme.inkSecondary),
+                ),
+                isDense: true,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: InvoxTheme.inkPrimary,
+                ),
+                items: [
+                  for (final b in allBatches)
+                    DropdownMenuItem<String>(
+                      value: b.id,
+                      child: Text(
+                        b.isArchived ? '${b.name} (已封存)' : b.name,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (id) {
+                  if (id != null) {
+                    _switchBatch(id);
+                  }
+                },
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          OutlinedButton(
+            key: const Key('desktop-new-batch-btn'),
+            onPressed: _openNewBatchDialog,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: InvoxTheme.inkPrimary,
+              side: const BorderSide(color: InvoxTheme.border),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Text(
+              '＋ 新批次',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+            ),
+          ),
+
+          const Spacer(),
+
+          // Center Zone: Phone Connection Capsule
+          InkWell(
+            key: const Key('desktop-pair-capsule'),
+            onTap: () => showPairingQrDialog(context, server: _lanServer),
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: connected
+                    ? InvoxTheme.emeraldSurface
+                    : InvoxTheme.background,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: connected
+                      ? InvoxTheme.emeraldBorder
+                      : InvoxTheme.border,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      color: connected
+                          ? InvoxTheme.emerald
+                          : InvoxTheme.inkMuted,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                  const SizedBox(width: 7),
+                  Text(
+                    connected
+                        ? '${_lanServer.connectedClientName} 已連線'
+                        : '配對手機',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: connected
+                          ? InvoxTheme.emerald
+                          : InvoxTheme.inkPrimary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          const Spacer(),
+
+          // Right Zone: Google Sheets + Export PDF + Settings
+          OutlinedButton(
+            key: const Key('desktop-sheets-btn'),
+            onPressed: () => showGoogleSheetsManagerDialog(
+              context,
+              controller: widget.controller,
+              onStatusMessage: _showStatusMessage,
+            ),
+            style: OutlinedButton.styleFrom(
+              backgroundColor: sheetTarget != null
+                  ? InvoxTheme.emeraldSurface
+                  : InvoxTheme.surface,
+              foregroundColor: sheetTarget != null
+                  ? InvoxTheme.emerald
+                  : InvoxTheme.inkPrimary,
+              side: BorderSide(
+                color: sheetTarget != null
+                    ? InvoxTheme.emeraldBorder
+                    : InvoxTheme.border,
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  Icons.table_chart_outlined,
+                  size: 14,
+                  color: sheetTarget != null
+                      ? InvoxTheme.sheetsGreen
+                      : InvoxTheme.inkSecondary,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  sheetTarget != null ? sheetTarget.sheetTabName : '連結試算表',
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (pendingSync > 0) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    key: const Key('desktop-pending-sync-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      '$pendingSync 待同步',
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFB45309),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton(
+            key: const Key('desktop-export-pdf-btn'),
+            onPressed: activeBatch == null
+                ? null
+                : () => _openExportPdfDialog(activeBatch),
+            style: FilledButton.styleFrom(
+              backgroundColor: InvoxTheme.inkPrimary,
+              foregroundColor: InvoxTheme.surface,
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+            child: const Text(
+              '匯出合併 PDF',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: 8),
+          IconButton(
+            key: const Key('desktop-settings-btn'),
+            tooltip: '設定與欄位範本',
+            onPressed: _openSettingsDialog,
+            icon: const Icon(
+              Icons.settings_outlined,
+              size: 18,
+              color: InvoxTheme.inkSecondary,
+            ),
+            padding: const EdgeInsets.all(6),
+            constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebar({
+    required List<InvoiceDocument> pendingDocs,
+    required List<InvoiceDocument> verifiedDocs,
+    required String? selectedId,
+  }) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: InvoxTheme.surface,
+        border: Border(right: BorderSide(color: InvoxTheme.border)),
+      ),
+      child: Column(
+        children: [
+          // Top section: 待確認佇列
+          _SidebarSectionHeader(
+            title: '待確認佇列',
+            count: pendingDocs.length,
+            badgeKey: const Key('desktop-pending-count-badge'),
+            badgeBackground: const Color(0xFFFEF3C7),
+            badgeForeground: const Color(0xFF92400E),
+          ),
+          Expanded(
+            child: pendingDocs.isEmpty
+                ? const Center(
+                    child: Text(
+                      '佇列已清空 ✓',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: InvoxTheme.inkMuted,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: pendingDocs.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (context, index) {
+                      final doc = pendingDocs[index];
+                      final isDup = widget.controller
+                          .checkDuplicateInvoice(
+                            doc.invoiceNo,
+                            excludeDocumentId: doc.id,
+                          )
+                          .isDuplicate;
+                      return _SidebarDocTile(
+                        document: doc,
+                        selected: doc.id == selectedId,
+                        isDuplicate: isDup,
+                        showSyncBadge: false,
+                        onTap: () => _selectDocument(doc.id),
+                      );
+                    },
+                  ),
+          ),
+          const Divider(height: 1, color: InvoxTheme.border),
+          // Bottom section: 已確認清單
+          _SidebarSectionHeader(
+            title: '已確認清單',
+            count: verifiedDocs.length,
+            badgeKey: const Key('desktop-verified-count-badge'),
+            badgeBackground: const Color(0xFFF1F5F9),
+            badgeForeground: InvoxTheme.inkSecondary,
+          ),
+          Expanded(
+            child: verifiedDocs.isEmpty
+                ? const Center(
+                    child: Text(
+                      '尚無已確認單據',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: InvoxTheme.inkMuted,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    padding: const EdgeInsets.all(8),
+                    itemCount: verifiedDocs.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (context, index) {
+                      final doc = verifiedDocs[index];
+                      return _SidebarDocTile(
+                        document: doc,
+                        selected: doc.id == selectedId,
+                        isDuplicate: false,
+                        showSyncBadge: true,
+                        onTap: () => _selectDocument(doc.id),
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidebarSectionHeader extends StatelessWidget {
+  const _SidebarSectionHeader({
+    required this.title,
+    required this.count,
+    required this.badgeKey,
+    required this.badgeBackground,
+    required this.badgeForeground,
+  });
+
+  final String title;
+  final int count;
+  final Key badgeKey;
+  final Color badgeBackground;
+  final Color badgeForeground;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+              color: InvoxTheme.inkPrimary,
+            ),
+          ),
+          Container(
+            key: badgeKey,
+            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+            decoration: BoxDecoration(
+              color: badgeBackground,
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Text(
+              '$count',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: badgeForeground,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SidebarDocTile extends StatelessWidget {
+  const _SidebarDocTile({
+    required this.document,
+    required this.selected,
+    required this.isDuplicate,
+    required this.showSyncBadge,
+    required this.onTap,
+  });
+
+  final InvoiceDocument document;
+  final bool selected;
+  final bool isDuplicate;
+  final bool showSyncBadge;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      key: Key('desktop-doc-tile-${document.id}'),
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: selected ? InvoxTheme.inkPrimary : InvoxTheme.surface,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: selected ? InvoxTheme.inkPrimary : InvoxTheme.border,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    document.invoiceNo.isNotEmpty
+                        ? document.invoiceNo
+                        : '未辨識號碼',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? InvoxTheme.surface
+                          : InvoxTheme.inkPrimary,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 4),
+                if (showSyncBadge)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: document.synced
+                          ? (selected
+                                ? InvoxTheme.emerald.withValues(alpha: 0.25)
+                                : InvoxTheme.emeraldSurface)
+                          : const Color(0xFFFEF3C7),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      document.synced ? '已同步' : '待同步',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: document.synced
+                            ? (selected
+                                  ? const Color(0xFF6EE7B7)
+                                  : InvoxTheme.emerald)
+                            : const Color(0xFF92400E),
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    '\$${document.total.isNotEmpty ? document.total : '?'}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                      fontWeight: FontWeight.w600,
+                      color: selected
+                          ? const Color(0xFF6EE7B7)
+                          : InvoxTheme.inkSecondary,
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    document.sellerName.isNotEmpty
+                        ? document.sellerName
+                        : '待補賣方',
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: selected
+                          ? const Color(0xFFCBD5E1)
+                          : InvoxTheme.inkSecondary,
+                    ),
+                  ),
+                ),
+                if (isDuplicate)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFBBF24),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: const Text(
+                      '重複',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: InvoxTheme.inkPrimary,
+                      ),
+                    ),
+                  )
+                else if (showSyncBadge)
+                  Text(
+                    '\$${document.total.isNotEmpty ? document.total : '0'}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontFamily: 'monospace',
+                      color: selected
+                          ? const Color(0xFFCBD5E1)
+                          : InvoxTheme.inkSecondary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NewBatchDialog extends StatefulWidget {
+  const _NewBatchDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_NewBatchDialog> createState() => _NewBatchDialogState();
+}
+
+class _NewBatchDialogState extends State<_NewBatchDialog> {
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('desktop-new-batch-dialog'),
+      backgroundColor: InvoxTheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      title: const Text(
+        '建立新作業批次',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: InvoxTheme.inkPrimary,
+        ),
+      ),
+      content: TextField(
+        key: const Key('desktop-new-batch-name-input'),
+        controller: _nameController,
+        autofocus: true,
+        onSubmitted: (val) => Navigator.of(context).pop(val),
+        decoration: InputDecoration(
+          hintText: '輸入批次名稱...',
+          isDense: true,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(8),
+            borderSide: const BorderSide(color: InvoxTheme.border),
+          ),
+        ),
+      ),
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: InvoxTheme.inkSecondary,
+            side: const BorderSide(color: InvoxTheme.border),
+          ),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('desktop-new-batch-confirm-btn'),
+          onPressed: () => Navigator.of(context).pop(_nameController.text),
+          style: FilledButton.styleFrom(
+            backgroundColor: InvoxTheme.inkPrimary,
+            foregroundColor: InvoxTheme.surface,
+          ),
+          child: const Text('建立並切換'),
+        ),
+      ],
+    );
+  }
+}

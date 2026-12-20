@@ -53,3 +53,52 @@ class IosShareService implements ShareService {
     }
   }
 }
+
+/// Desktop (macOS/Windows/Linux) PDF export adapter that writes the merged PDF
+/// into the user's Downloads folder and reveals/opens it in the OS file manager.
+class DesktopShareService implements ShareService {
+  const DesktopShareService({this.downloadsDirectoryOverride});
+
+  final Directory? downloadsDirectoryOverride;
+
+  Directory _resolveDownloadsDirectory() {
+    if (downloadsDirectoryOverride != null) {
+      return downloadsDirectoryOverride!;
+    }
+    if (Platform.isWindows) {
+      final userProfile = Platform.environment['USERPROFILE'];
+      if (userProfile != null && userProfile.isNotEmpty) {
+        return Directory('$userProfile\\Downloads');
+      }
+    } else {
+      final home = Platform.environment['HOME'];
+      if (home != null && home.isNotEmpty) {
+        return Directory('$home/Downloads');
+      }
+    }
+    return Directory.systemTemp;
+  }
+
+  @override
+  Future<void> sharePdf(SharePdfRequest request) async {
+    final safeName = request.fileName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
+    final targetDir = _resolveDownloadsDirectory();
+    if (!await targetDir.exists()) {
+      await targetDir.create(recursive: true);
+    }
+    final file = File('${targetDir.path}${Platform.pathSeparator}$safeName');
+    await file.writeAsBytes(request.pdfBytes, flush: true);
+
+    try {
+      if (Platform.isMacOS) {
+        await Process.run('open', ['-R', file.path]);
+      } else if (Platform.isWindows) {
+        await Process.run('explorer', ['/select,${file.path}']);
+      } else if (Platform.isLinux) {
+        await Process.run('xdg-open', [targetDir.path]);
+      }
+    } catch (_) {
+      // File has already been written; ignore file manager launch errors.
+    }
+  }
+}

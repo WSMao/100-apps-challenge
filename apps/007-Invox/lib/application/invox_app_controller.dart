@@ -653,6 +653,19 @@ class InvoxAppController extends ChangeNotifier {
     return syncedDoc;
   }
 
+  /// Accepts an unverified [InvoiceDocument] pushed from a LAN-paired mobile
+  /// client and places it into the Desktop pending review queue without
+  /// prematurely writing to Google Sheets.
+  Future<InvoiceDocument> receivePairedInvoice(InvoiceDocument document) async {
+    if (_activeBatch == null) {
+      await startBatch(defaultBatchName);
+    }
+    final pendingDoc = document.copyWith(verified: false, synced: false);
+    await _upsertDocumentInActiveBatch(pendingDoc);
+    notifyListeners();
+    return pendingDoc;
+  }
+
   Future<SyncRetryResult> retryPendingSync() async {
     final result = await _pendingSyncQueue.retryAll(
       target: _preferences.sheetTarget,
