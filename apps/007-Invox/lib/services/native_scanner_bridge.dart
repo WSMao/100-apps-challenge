@@ -288,11 +288,8 @@ Future<String?> scanNativePairingQr({
     MethodChannelNativeScannerBridge.defaultMethodChannelName,
   ),
 }) async {
-  try {
-    return await channel.invokeMethod<String>('scanPairingQr');
-  } catch (_) {
-    return null;
-  }
+  // PlatformException (e.g. CAMERA_PERMISSION_DENIED) propagates to the caller.
+  return channel.invokeMethod<String>('scanPairingQr');
 }
 
 double? _toDouble(Object? value) {

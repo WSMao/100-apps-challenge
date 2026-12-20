@@ -136,8 +136,8 @@ void main() {
         await tester.tap(find.byKey(const Key('add-custom-field-btn')));
         await tester.pumpAndSettle();
 
-        // Close editor
-        await tester.tap(find.text('完成'));
+        // Close editor via top-right ✕
+        await tester.tap(find.byIcon(Icons.close));
         await tester.pumpAndSettle();
 
         // 7 default + 賣方名稱 + 類別 = 9 enabled fields
@@ -182,6 +182,15 @@ void main() {
 
         expect(controller.sheetTarget, isNotNull);
         expect(controller.sheetTarget!.spreadsheetTitle, '2026-12-19');
+        // Dialog auto-closes upon linking completion
+        expect(
+          find.byKey(const Key('google-sheets-manager-dialog')),
+          findsNothing,
+        );
+
+        // Re-open Sheets modal to verify linked card & open target spreadsheet
+        await tester.tap(find.byKey(const Key('work-sheets-icon-btn')));
+        await tester.pumpAndSettle();
         expect(find.byKey(const Key('open-target-sheet-btn')), findsOneWidget);
 
         // Open target spreadsheet
@@ -224,7 +233,8 @@ void main() {
         expect(controller.pendingSyncCount, 0);
         Navigator.of(tester.element(find.text('Google Sheets 試算表'))).pop();
         await tester.pumpAndSettle();
-        expect(find.text('已同步'), findsOneWidget);
+        expect(find.text('待同步'), findsNothing);
+        expect(find.text('已同步'), findsNothing);
       },
     );
   });

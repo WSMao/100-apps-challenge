@@ -494,25 +494,6 @@ class _FieldSchemaEditorDialogState extends State<_FieldSchemaEditorDialog> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  Align(
-                    alignment: Alignment.centerRight,
-                    child: FilledButton(
-                      onPressed: () => Navigator.of(context).pop(),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: InvoxTheme.inkPrimary,
-                        foregroundColor: InvoxTheme.surface,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: const Text('完成', style: TextStyle(fontSize: 12)),
-                    ),
-                  ),
                 ],
               ),
             ),

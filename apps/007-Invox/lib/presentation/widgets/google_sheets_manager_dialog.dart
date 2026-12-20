@@ -133,24 +133,20 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       _error = null;
     });
     try {
-      final created = _isHistoryBatchMode
-          ? await widget.controller.createSpreadsheetForHistoryBatch(
-              batchId: widget.historyBatchId!,
-              title: title,
-              tabName: '發票紀錄',
-            )
-          : await widget.controller.createSpreadsheet(
-              title: title,
-              tabName: '發票紀錄',
-            );
+      if (_isHistoryBatchMode) {
+        await widget.controller.createSpreadsheetForHistoryBatch(
+          batchId: widget.historyBatchId!,
+          title: title,
+          tabName: '發票紀錄',
+        );
+      } else {
+        await widget.controller.createSpreadsheet(
+          title: title,
+          tabName: '發票紀錄',
+        );
+      }
       if (!mounted) return;
-      setState(() {
-        _showCreateForm = false;
-        _showExistingPicker = false;
-        _pickedSheet = null;
-        _tabsForPickedSheet = const [];
-      });
-      widget.onStatusMessage('已新建並連結試算表：${created.spreadsheetTitle}');
+      Navigator.of(context).pop();
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = '新建試算表失敗，請檢查網路連線');
@@ -182,6 +178,10 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     try {
       final tabs = await widget.controller.listSheetTabs(sheet.spreadsheetId);
       if (!mounted) return;
+      if (tabs.length == 1) {
+        await _selectTab(sheet, tabs.first);
+        return;
+      }
       setState(() => _tabsForPickedSheet = tabs);
     } catch (_) {
       if (!mounted) return;
@@ -202,12 +202,7 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       await widget.controller.selectSpreadsheetTarget(target);
     }
     if (!mounted) return;
-    setState(() {
-      _pickedSheet = null;
-      _tabsForPickedSheet = const [];
-      _showExistingPicker = false;
-    });
-    widget.onStatusMessage('已連結：${sheet.spreadsheetTitle}（$tabName）');
+    Navigator.of(context).pop();
   }
 
   Future<void> _retryPending() async {
@@ -357,7 +352,7 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                     )
                   else
                     const Text(
-                      '尚未連結試算表，請新建試算表或挑選既有試算表（僅使用 drive.file 權限）。',
+                      '尚未連結試算表，請新建或挑選既有試算表。',
                       style: TextStyle(
                         fontSize: 11,
                         color: InvoxTheme.inkSecondary,

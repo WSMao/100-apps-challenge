@@ -13,9 +13,11 @@ struct VisionDocumentCorners {
 /// Applies `CIPerspectiveCorrection` to a captured camera frame and encodes a
 /// flattened, compressed JPEG targeting ~150–300 KB (ADR-0005).
 final class DocumentPerspectiveCorrector {
-  private let ciContext: CIContext
+  private lazy var ciContext: CIContext = CIContext(options: [.useSoftwareRenderer: false])
 
-  init(ciContext: CIContext = CIContext(options: [.useSoftwareRenderer: false])) {
+  init() {}
+
+  init(ciContext: CIContext) {
     self.ciContext = ciContext
   }
 

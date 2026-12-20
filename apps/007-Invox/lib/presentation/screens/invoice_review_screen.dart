@@ -39,8 +39,11 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   static const Color _emeraldBright = Color(0xFF10B981);
   static const Color _violetSolid = Color(0xFF7C3AED);
 
-  late int _currentIndex;
+  String? _currentDocId;
+  int _lastKnownIndex = 0;
   bool _infoPanelVisible = true;
+  bool _isApproving = false;
+  bool _hasPopped = false;
 
   // Image transform state (pan, pinch zoom, 90° / gesture rotation)
   double _imgScale = 1.0;
@@ -81,10 +84,20 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   void initState() {
     super.initState();
     final docs = _documents;
-    _currentIndex = docs.isEmpty
+    _lastKnownIndex = docs.isEmpty
         ? 0
         : widget.initialIndex.clamp(0, docs.length - 1);
+    _currentDocId = docs.isEmpty ? null : docs[_lastKnownIndex].id;
     widget.controller.addListener(_onControllerChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant InvoiceReviewScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+    }
   }
 
   @override
@@ -98,23 +111,38 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   List<InvoiceDocument> get _documents =>
       widget.controller.activeBatch?.documents ?? const [];
 
+  int get _currentIndex {
+    final docs = _documents;
+    if (docs.isEmpty) return 0;
+    if (_currentDocId != null) {
+      final idx = docs.indexWhere((d) => d.id == _currentDocId);
+      if (idx >= 0) return idx;
+    }
+    return _lastKnownIndex.clamp(0, docs.length - 1);
+  }
+
   InvoiceDocument? get _currentDoc {
     final docs = _documents;
     if (docs.isEmpty) return null;
-    final idx = _currentIndex.clamp(0, docs.length - 1);
-    return docs[idx];
+    return docs[_currentIndex];
+  }
+
+  void _safePop() {
+    if (_hasPopped || !mounted) return;
+    _hasPopped = true;
+    Navigator.of(context).pop();
   }
 
   void _onControllerChanged() {
     if (!mounted) return;
     final docs = _documents;
     if (docs.isEmpty) {
-      Navigator.of(context).pop();
+      _safePop();
       return;
     }
-    if (_currentIndex >= docs.length) {
-      _currentIndex = docs.length - 1;
-    }
+    final resolvedIdx = _currentIndex;
+    _lastKnownIndex = resolvedIdx;
+    _currentDocId = docs[resolvedIdx].id;
     setState(() {});
   }
 
@@ -177,16 +205,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     final docs = _documents;
     if (docs.isEmpty) return;
     final next = _currentIndex + delta;
-    if (next < 0) {
-      _showCenterHud('已是第一筆資料');
-      return;
-    }
-    if (next >= docs.length) {
-      _showCenterHud('沒有下一筆資料');
-      return;
-    }
+    if (next < 0 || next >= docs.length) return;
     setState(() {
-      _currentIndex = next;
+      _lastKnownIndex = next;
+      _currentDocId = docs[next].id;
       _resetAllTransforms();
     });
   }
@@ -285,76 +307,35 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _showCenterHud('已指派至「${field.label}」');
   }
 
-  Future<void> _showAllVerifiedAndExit() async {
-    if (!mounted) return;
-    var dialogDismissed = false;
-    final dialogFuture = showDialog<void>(
-      context: context,
-      barrierDismissible: false,
-      builder: (ctx) => Dialog(
-        key: const Key('review-all-verified-dialog'),
-        backgroundColor: const Color(0xFF0F172A),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: const BorderSide(color: _emeraldBright, width: 1.4),
-        ),
-        child: const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 24, vertical: 22),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              CircleAvatar(
-                radius: 22,
-                backgroundColor: _emeraldBright,
-                child: Icon(Icons.check_rounded, size: 28, color: Colors.white),
-              ),
-              SizedBox(height: 12),
-              Text(
-                '完成所有校對',
-                style: TextStyle(
-                  fontSize: 16,
-                  fontWeight: FontWeight.w700,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    ).whenComplete(() => dialogDismissed = true);
-
-    await Future<void>.delayed(const Duration(milliseconds: 1200));
-    if (!mounted) return;
-    if (!dialogDismissed) {
-      Navigator.of(context).pop();
-      await dialogFuture;
-    }
-    if (!mounted) return;
-    Navigator.of(context).pop();
-  }
-
   Future<void> _toggleApprove() async {
+    if (_isApproving) return;
     final doc = _currentDoc;
     if (doc == null) return;
-    _closeFixMenus();
-    final nextVerified = !doc.verified;
-    await widget.controller.setDocumentVerified(doc.id, nextVerified);
-    if (!mounted) return;
-    if (nextVerified) {
-      final allVerified =
-          _documents.isNotEmpty && _documents.every((d) => d.verified);
-      if (allVerified) {
-        await _showAllVerifiedAndExit();
-        return;
+    _isApproving = true;
+    try {
+      _closeFixMenus();
+      final nextVerified = !doc.verified;
+      await widget.controller.setDocumentVerified(doc.id, nextVerified);
+      if (!mounted) return;
+      if (nextVerified) {
+        final docs = _documents;
+        final allVerified =
+            docs.isNotEmpty && docs.every((d) => d.verified);
+        if (allVerified) {
+          _safePop();
+          return;
+        }
+        final idx = _currentIndex;
+        if (idx + 1 < docs.length) {
+          setState(() {
+            _lastKnownIndex = idx + 1;
+            _currentDocId = docs[idx + 1].id;
+            _resetAllTransforms();
+          });
+        }
       }
-      if (_currentIndex + 1 < _documents.length) {
-        setState(() {
-          _currentIndex++;
-          _resetAllTransforms();
-        });
-      } else {
-        _showCenterHud('已核可（沒有下一筆資料）');
-      }
+    } finally {
+      _isApproving = false;
     }
   }
 
@@ -374,7 +355,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _closeFixMenus();
 
     if (action == 'ai-ocr') {
-      _showCenterHud('已送出 AI 修正（OCR 文字）');
       unawaited(
         widget.controller.requestAsyncAiFix(doc.id, mode: AiFixMode.ocrText),
       );
@@ -382,7 +362,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     }
 
     if (action == 'ai-img') {
-      _showCenterHud('已送出 AI 修正（圖片辨識）');
       unawaited(
         widget.controller.requestAsyncAiFix(doc.id, mode: AiFixMode.fullImage),
       );
@@ -482,6 +461,13 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     }
   }
 
+  void _onFixPointerCancel(PointerCancelEvent event) {
+    if (!_holdingFixButton) return;
+    _holdingFixButton = false;
+    _draggedDuringFixHold = false;
+    _closeFixMenus();
+  }
+
   Widget _buildImageContent(InvoiceDocument doc) {
     final bytes = doc.imageBytes;
     if (bytes != null && bytes.isNotEmpty) {
@@ -494,15 +480,12 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     }
     final path = doc.imagePath;
     if (path != null && path.isNotEmpty) {
-      final file = File(path);
-      if (file.existsSync()) {
-        return Image.file(
-          file,
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => _buildFallbackPaperCard(doc),
-        );
-      }
+      return Image.file(
+        File(path),
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _buildFallbackPaperCard(doc),
+      );
     }
     return _buildFallbackPaperCard(doc);
   }
@@ -734,9 +717,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         ? 'AI 修正中…'
         : switch (doc.recognitionSource) {
             'qr' => 'QR Code',
-            'ai' => 'AI 修正結果',
-            'manual' => '已手動修正',
-            _ => 'OCR 辨識',
+            'ai' => 'AI 修正',
+            'manual' => '手動',
+            _ => 'OCR',
           };
 
     final cardColor = aiFixing ? _violetSolid : _emeraldSolid;
@@ -1051,6 +1034,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                     onPointerDown: _onFixPointerDown,
                     onPointerMove: _onFixPointerMove,
                     onPointerUp: _onFixPointerUp,
+                    onPointerCancel: _onFixPointerCancel,
                     child: Container(
                       key: const Key('review-fix-btn'),
                       width: 64,
@@ -1208,7 +1192,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                   children: [
                     TextButton.icon(
                       key: const Key('review-exit-btn'),
-                      onPressed: () => Navigator.of(context).pop(),
+                      onPressed: _safePop,
                       style: TextButton.styleFrom(
                         backgroundColor: const Color(0xFF1E293B),
                         foregroundColor: Colors.white,
@@ -1316,7 +1300,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                               icon: Icons.keyboard_arrow_up_rounded,
                               size: 40,
                               iconSize: 22,
-                              onPressed: () => _stepReview(-1),
+                              onPressed: _currentIndex > 0
+                                  ? () => _stepReview(-1)
+                                  : null,
                             ),
                             const SizedBox(height: 16),
                             _StageCircleIconButton(
@@ -1325,7 +1311,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                               icon: Icons.keyboard_arrow_down_rounded,
                               size: 40,
                               iconSize: 22,
-                              onPressed: () => _stepReview(1),
+                              onPressed: _currentIndex + 1 < docs.length
+                                  ? () => _stepReview(1)
+                                  : null,
                             ),
                           ],
                         ),
@@ -1391,26 +1379,30 @@ class _StageCircleIconButton extends StatelessWidget {
 
   final String tooltip;
   final IconData icon;
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final double size;
   final double iconSize;
 
   @override
   Widget build(BuildContext context) {
+    final enabled = onPressed != null;
     return Tooltip(
       message: tooltip,
-      child: Material(
-        color: const Color(0x99000000),
-        shape: CircleBorder(
-          side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
-        ),
-        child: InkWell(
-          customBorder: const CircleBorder(),
-          onTap: onPressed,
-          child: SizedBox(
-            width: size,
-            height: size,
-            child: Icon(icon, size: iconSize, color: Colors.white),
+      child: Opacity(
+        opacity: enabled ? 1.0 : 0.35,
+        child: Material(
+          color: const Color(0x99000000),
+          shape: CircleBorder(
+            side: BorderSide(color: Colors.white.withValues(alpha: 0.2)),
+          ),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onPressed,
+            child: SizedBox(
+              width: size,
+              height: size,
+              child: Icon(icon, size: iconSize, color: Colors.white),
+            ),
           ),
         ),
       ),

@@ -18,8 +18,8 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
   private let visionQueue = DispatchQueue(label: "com.invox.scanner.vision", qos: .userInitiated)
   private let stateLock = NSLock()
 
-  private let analyzer = VisionInvoiceAnalyzer()
-  private let corrector = DocumentPerspectiveCorrector()
+  private lazy var analyzer = VisionInvoiceAnalyzer()
+  private lazy var corrector = DocumentPerspectiveCorrector()
 
   private var isConfigured = false
   private var isProcessingFrame = false
@@ -190,11 +190,48 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
       )
       return
     }
-    let scannerVC = _PairingQrScannerViewController { qrPayload in
-      result(qrPayload)
+    guard presenter.presentedViewController == nil else {
+      result(
+        FlutterError(
+          code: "NO_PRESENTER",
+          message: "Another view controller is already presented.",
+          details: nil
+        )
+      )
+      return
     }
-    scannerVC.modalPresentationStyle = .fullScreen
-    presenter.present(scannerVC, animated: true)
+    let present: @MainActor () -> Void = { [weak self] in
+      // Release the live-preview session before opening a second camera.
+      if let self = self {
+        let live = self.captureSession
+        self.sessionQueue.async {
+          if live.isRunning { live.stopRunning() }
+        }
+      }
+      let scannerVC = _PairingQrScannerViewController { qrPayload in
+        result(qrPayload)
+      }
+      scannerVC.modalPresentationStyle = .fullScreen
+      presenter.present(scannerVC, animated: true)
+    }
+    switch AVCaptureDevice.authorizationStatus(for: .video) {
+    case .authorized:
+      present()
+    case .notDetermined:
+      AVCaptureDevice.requestAccess(for: .video) { granted in
+        DispatchQueue.main.async {
+          if granted {
+            MainActor.assumeIsolated { present() }
+          } else {
+            result(FlutterError(code: "CAMERA_PERMISSION_DENIED",
+                                message: "Camera permission denied.", details: nil))
+          }
+        }
+      }
+    default:
+      result(FlutterError(code: "CAMERA_PERMISSION_DENIED",
+                          message: "Camera permission denied or restricted.", details: nil))
+    }
   }
 
   @MainActor
@@ -209,11 +246,11 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
       )
       return
     }
-    guard let presenter = Self.topViewController() else {
+    guard let presenter = Self.topViewController(), presenter.presentedViewController == nil else {
       result(
         FlutterError(
           code: "NO_PRESENTER",
-          message: "Unable to find active root view controller.",
+          message: "Unable to find an available view controller to present from.",
           details: nil
         )
       )
@@ -283,7 +320,7 @@ extension CameraScannerBridge: VNDocumentCameraViewControllerDelegate {
     }
 
     let pageCount = scan.pageCount
-    let images: [UIImage] = (0..<pageCount).map { scan.imageOfPage(at: $0) }
+    nonisolated(unsafe) let scan = scan
     Task { @MainActor [weak self] in
       controller.dismiss(animated: true)
       guard let self = self else { return }
@@ -295,24 +332,27 @@ extension CameraScannerBridge: VNDocumentCameraViewControllerDelegate {
       self.visionQueue.async {
         if isMulti {
           var payloads: [[String: Any]] = []
-          payloads.reserveCapacity(images.count)
-          for image in images {
-            guard let normalized = self.corrector.normalizeAndCompress(uiImage: image) else {
-              continue
+          payloads.reserveCapacity(pageCount)
+          for index in 0..<pageCount {
+            autoreleasepool {
+              let image = scan.imageOfPage(at: index)
+              guard let normalized = self.corrector.normalizeAndCompress(uiImage: image) else {
+                return
+              }
+              let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
+              var payload = frameResult.toEventPayload()
+              payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
+              payload["imageWidth"] = normalized.width
+              payload["imageHeight"] = normalized.height
+              payloads.append(payload)
             }
-            let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
-            var payload = frameResult.toEventPayload()
-            payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
-            payload["imageWidth"] = normalized.width
-            payload["imageHeight"] = normalized.height
-            payloads.append(payload)
           }
           DispatchQueue.main.async {
             callback?(payloads)
           }
         } else {
-          guard let lastImage = images.last,
-                let normalized = self.corrector.normalizeAndCompress(uiImage: lastImage) else {
+          let lastImage = scan.imageOfPage(at: pageCount - 1)
+          guard let normalized = self.corrector.normalizeAndCompress(uiImage: lastImage) else {
             DispatchQueue.main.async { callback?(nil) }
             return
           }
@@ -512,6 +552,10 @@ final class LiveTextImagePlatformView: NSObject, FlutterPlatformView {
 
   func view() -> UIView {
     containerView
+  }
+
+  deinit {
+    channel.setMethodCallHandler(nil)
   }
 }
 
@@ -811,7 +855,8 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
           let analyzer = ImageAnalyzer()
           let config = ImageAnalyzer.Configuration([.text])
           let analysis = try await analyzer.analyze(rendered, configuration: config)
-          guard !Task.isCancelled, self != nil else { return }
+          try Task.checkCancellation()
+          guard self != nil else { return }
           interaction.analysis = analysis
           interaction.preferredInteractionTypes = [.textSelection]
         } catch {
@@ -883,6 +928,9 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
   private let sessionQueue = DispatchQueue(label: "com.invox.pairing.qr.session")
   private var previewLayer: AVCaptureVideoPreviewLayer?
   private var hasFinished = false
+  private var hasStartedCamera = false
+  private var hintLabel: UILabel?
+  private var lastHintUpdate: CFTimeInterval = 0
 
   init(onFinished: @escaping (String?) -> Void) {
     self.onFinished = onFinished
@@ -905,8 +953,32 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
     previewLayer = preview
 
     buildOverlayUI()
+  }
+
+  override func viewDidAppear(_ animated: Bool) {
+    super.viewDidAppear(animated)
+    guard !hasStartedCamera, !hasFinished else { return }
+    hasStartedCamera = true
     configureAndStartCamera()
   }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if (isBeingDismissed || isMovingFromParent || presentingViewController == nil), !hasFinished {
+      hasFinished = true
+      Self.stopSession(captureSession, on: sessionQueue)
+      onFinished(nil)
+    }
+  }
+
+  deinit {
+    let session = captureSession
+    let callback = onFinished
+    let done = hasFinished
+    Self.stopSession(session, on: sessionQueue)
+    if !done { DispatchQueue.main.async { callback(nil) } }
+  }
+
 
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
@@ -949,6 +1021,7 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
     hintLabel.font = .systemFont(ofSize: 13, weight: .medium)
     hintLabel.textAlignment = .center
     view.addSubview(hintLabel)
+    self.hintLabel = hintLabel
 
     NSLayoutConstraint.activate([
       header.topAnchor.constraint(equalTo: view.topAnchor),
@@ -974,35 +1047,80 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
   }
 
   private func configureAndStartCamera() {
-    let session = captureSession
-    sessionQueue.async { [weak self] in
-      guard let self = self else { return }
+    Self.configureAndStart(
+      session: captureSession,
+      queue: sessionQueue,
+      delegate: self,
+      onFailure: { [weak self] in
+        DispatchQueue.main.async { self?.finish(with: nil) }
+      }
+    )
+  }
+
+  /// Runs entirely off the main actor; never touches `self`.
+  nonisolated private static func configureAndStart(
+    session: AVCaptureSession,
+    queue: DispatchQueue,
+    delegate: AVCaptureMetadataOutputObjectsDelegate,
+    onFailure: @escaping @Sendable () -> Void
+  ) {
+    nonisolated(unsafe) let session = session
+    nonisolated(unsafe) let delegate = delegate
+    queue.async {
       session.beginConfiguration()
-      defer { session.commitConfiguration() }
       guard
         let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
         let input = try? AVCaptureDeviceInput(device: device),
         session.canAddInput(input)
       else {
-        DispatchQueue.main.async {
-          self.finish(with: nil)
-        }
+        session.commitConfiguration()
+        onFailure()
         return
       }
       session.addInput(input)
 
       let metadataOutput = AVCaptureMetadataOutput()
-      if session.canAddOutput(metadataOutput) {
-        session.addOutput(metadataOutput)
-        metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
-        metadataOutput.metadataObjectTypes = [.qr]
+      guard session.canAddOutput(metadataOutput) else {
+        session.commitConfiguration()
+        onFailure()
+        return
       }
+      session.addOutput(metadataOutput)
+      metadataOutput.setMetadataObjectsDelegate(delegate, queue: DispatchQueue.main)
+      if metadataOutput.availableMetadataObjectTypes.contains(.qr) {
+        metadataOutput.metadataObjectTypes = [.qr]
+      } else {
+        session.commitConfiguration()
+        onFailure()
+        return
+      }
+      session.commitConfiguration()
       session.startRunning()
+    }
+  }
+
+  nonisolated private static func stopSession(_ session: AVCaptureSession, on queue: DispatchQueue) {
+    nonisolated(unsafe) let session = session
+    queue.async {
+      if session.isRunning { session.stopRunning() }
     }
   }
 
   @objc private func handleCancel() {
     finish(with: nil)
+  }
+
+  /// Returns true when `value` is an Invox pairing JSON (host/port/token).
+  nonisolated private static func isValidPairingPayload(_ value: String) -> Bool {
+    guard let data = value.data(using: .utf8),
+          let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+    else { return false }
+    guard let host = obj["host"] as? String, !host.isEmpty else { return false }
+    guard let token = obj["token"] as? String, !token.isEmpty else { return false }
+    guard obj["port"] is NSNumber || (obj["port"] as? String).flatMap(Int.init) != nil else {
+      return false
+    }
+    return true
   }
 
   nonisolated func metadataOutput(
@@ -1018,21 +1136,30 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
     else {
       return
     }
+    let valid = Self.isValidPairingPayload(value)
     DispatchQueue.main.async { [weak self] in
-      self?.finish(with: value)
+      guard let self = self else { return }
+      if valid {
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        self.finish(with: value)
+      } else {
+        let now = CACurrentMediaTime()
+        guard now - self.lastHintUpdate >= 1.0 else { return }
+        self.lastHintUpdate = now
+        self.hintLabel?.text = "這不是 Invox 配對 QR Code，請掃描桌機版顯示的配對碼"
+      }
     }
   }
 
   private func finish(with value: String?) {
     guard !hasFinished else { return }
     hasFinished = true
-    let session = captureSession
-    sessionQueue.async {
-      if session.isRunning {
-        session.stopRunning()
+    Self.stopSession(captureSession, on: sessionQueue)
+    if presentingViewController != nil || isBeingPresented {
+      dismiss(animated: true) { [onFinished] in
+        onFinished(value)
       }
-    }
-    dismiss(animated: true) { [onFinished] in
+    } else {
       onFinished(value)
     }
   }

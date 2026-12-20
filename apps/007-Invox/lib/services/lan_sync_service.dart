@@ -57,14 +57,18 @@ class LanPairingInfo {
   );
 }
 
+/// Default LAN pairing port (falls back to an ephemeral port on conflict).
+const int kDefaultLanPort = 48765;
+
 /// Pure-Dart LAN WebSocket server for pairing a mobile scanner with the Desktop
 /// workbench and receiving scanned [InvoiceDocument] payloads in real time.
 class LanPairingServer extends ChangeNotifier {
   LanPairingServer({
     InternetAddress? bindAddress,
-    int port = 0,
+    int port = kDefaultLanPort,
     String? initialToken,
     this.onInvoiceReceived,
+    this.onTokenChanged,
     Future<String> Function()? hostResolver,
   }) : _bindAddress = bindAddress ?? InternetAddress.anyIPv4,
        _requestedPort = port,
@@ -74,24 +78,36 @@ class LanPairingServer extends ChangeNotifier {
   final InternetAddress _bindAddress;
   final int _requestedPort;
   final Future<String> Function()? _customHostResolver;
-  ValueChanged<InvoiceDocument>? onInvoiceReceived;
+
+  /// Invoked (and awaited, serially) for every received invoice *before* the
+  /// `ack` is sent, so an ack means the document has been persisted.
+  FutureOr<void> Function(InvoiceDocument doc)? onInvoiceReceived;
+
+  /// Called whenever the pairing token is regenerated so callers can persist it.
+  ValueChanged<String>? onTokenChanged;
 
   final StreamController<InvoiceDocument> _invoiceController =
       StreamController<InvoiceDocument>.broadcast();
 
   HttpServer? _server;
+  Future<LanPairingInfo>? _starting;
   WebSocket? _clientSocket;
   LanPairingInfo? _pairingInfo;
   String _token;
   String _connectedClientName = 'iPhone';
+  String _batchName = '';
+  String _hostName = '';
   int _receivedSeq = 0;
   bool _disposed = false;
+  Future<void> _ingestQueue = Future<void>.value();
 
   bool get isRunning => _server != null;
   bool get isClientConnected => _clientSocket != null;
   String get connectedClientName => _connectedClientName;
   LanPairingInfo? get pairingInfo => _pairingInfo;
   String get token => _token;
+  String get batchName => _batchName;
+  String get hostName => _hostName;
   Stream<InvoiceDocument> get incomingInvoices => _invoiceController.stream;
 
   static String _generateSixDigitToken() {
@@ -101,21 +117,50 @@ class LanPairingServer extends ChangeNotifier {
   }
 
   /// Starts the LAN HTTP/WebSocket server and returns the active [LanPairingInfo].
-  Future<LanPairingInfo> start() async {
+  /// Re-entrant: concurrent calls share the same startup.
+  Future<LanPairingInfo> start() {
     if (_server != null && _pairingInfo != null) {
-      return _pairingInfo!;
+      return Future.value(_pairingInfo!);
     }
-    final server = await HttpServer.bind(_bindAddress, _requestedPort);
+    return _starting ??= _doStart().whenComplete(() => _starting = null);
+  }
+
+  Future<LanPairingInfo> _doStart() async {
+    HttpServer server;
+    try {
+      server = await HttpServer.bind(_bindAddress, _requestedPort);
+    } on SocketException {
+      if (_requestedPort == 0) rethrow;
+      server = await HttpServer.bind(_bindAddress, 0);
+    }
     _server = server;
 
-    final host = _bindAddress.isLoopback
-        ? InternetAddress.loopbackIPv4.address
-        : await (_customHostResolver?.call() ?? _detectLanIp());
-
+    final host = await _resolveHost();
     _pairingInfo = LanPairingInfo(host: host, port: server.port, token: _token);
     server.listen(_handleRequest);
     _safeNotify();
     return _pairingInfo!;
+  }
+
+  Future<String> _resolveHost() async => _bindAddress.isLoopback
+      ? InternetAddress.loopbackIPv4.address
+      : await (_customHostResolver?.call() ?? detectLanIp());
+
+  /// Re-detects the LAN IP (e.g. after switching Wi-Fi) and updates the
+  /// pairing info / QR payload.
+  Future<LanPairingInfo?> refreshHostIp() async {
+    final current = _pairingInfo;
+    if (current == null) return null;
+    final host = await _resolveHost();
+    if (host != current.host) {
+      _pairingInfo = LanPairingInfo(
+        host: host,
+        port: current.port,
+        token: current.token,
+      );
+      _safeNotify();
+    }
+    return _pairingInfo;
   }
 
   /// Generates a new 6-digit pairing token for subsequent connections.
@@ -129,8 +174,29 @@ class LanPairingServer extends ChangeNotifier {
         token: _token,
       );
     }
+    onTokenChanged?.call(_token);
     _safeNotify();
     return _pairingInfo;
+  }
+
+  /// Updates the status (active batch / host name) pushed to the paired client.
+  void updateStatus({String? batchName, String? hostName}) {
+    _batchName = batchName ?? _batchName;
+    _hostName = hostName ?? _hostName;
+    final ws = _clientSocket;
+    if (ws != null) _sendStatus(ws);
+  }
+
+  void _sendStatus(WebSocket ws) {
+    try {
+      ws.add(
+        jsonEncode(<String, Object>{
+          'type': 'status',
+          'batchName': _batchName,
+          'hostName': _hostName,
+        }),
+      );
+    } catch (_) {}
   }
 
   Future<void> disconnectClient() async {
@@ -192,6 +258,7 @@ class LanPairingServer extends ChangeNotifier {
     }
 
     final ws = await WebSocketTransformer.upgrade(request);
+    ws.pingInterval = const Duration(seconds: 15);
     final previous = _clientSocket;
     if (previous != null && previous != ws) {
       unawaited(previous.close(WebSocketStatus.normalClosure, 'replaced'));
@@ -205,6 +272,7 @@ class LanPairingServer extends ChangeNotifier {
     _safeNotify();
 
     ws.add(jsonEncode(const {'type': 'paired', 'status': 'ok'}));
+    _sendStatus(ws);
 
     ws.listen(
       (data) => _handleClientMessage(ws, data),
@@ -271,17 +339,24 @@ class LanPairingServer extends ChangeNotifier {
         payload.containsKey('total') ||
         payload.containsKey('imageBase64')) {
       final doc = _parseInvoicePayload(payload);
-      if (!_invoiceController.isClosed) {
-        _invoiceController.add(doc);
-      }
-      onInvoiceReceived?.call(doc);
-      ws.add(
-        jsonEncode(<String, Object>{
-          'type': 'ack',
-          'id': doc.id,
-          'status': 'received',
-        }),
-      );
+      // Serialize ingestion: persist (await callback) strictly before ack.
+      _ingestQueue = _ingestQueue.then((_) async {
+        try {
+          if (!_invoiceController.isClosed) {
+            _invoiceController.add(doc);
+          }
+          await onInvoiceReceived?.call(doc);
+          ws.add(
+            jsonEncode(<String, Object>{
+              'type': 'ack',
+              'id': doc.id,
+              'status': 'received',
+            }),
+          );
+        } catch (_) {
+          // Not persisted: withhold the ack so the client keeps it in its outbox.
+        }
+      });
     }
   }
 
@@ -333,26 +408,62 @@ class LanPairingServer extends ChangeNotifier {
     );
   }
 
-  static Future<String> _detectLanIp() async {
+  /// Picks the best LAN IPv4 from `{interfaceName: [addresses]}`.
+  /// Prefers physical interfaces (`en0`/`en1`), skips virtual/tunnel ones and
+  /// only accepts RFC1918 private addresses (10/8, 172.16/12, 192.168/16).
+  @visibleForTesting
+  static String? pickLanIp(Map<String, List<String>> interfaces) {
+    const excluded = [
+      'utun',
+      'awdl',
+      'bridge',
+      'docker',
+      'llw',
+      'veth',
+      'vmnet',
+      'lo',
+    ];
+    bool isPrivate(String ip) {
+      final parts = ip.split('.').map(int.tryParse).toList();
+      if (parts.length != 4 || parts.any((p) => p == null)) return false;
+      final a = parts[0]!;
+      final b = parts[1]!;
+      return a == 10 ||
+          (a == 192 && b == 168) ||
+          (a == 172 && b >= 16 && b <= 31);
+    }
+
+    String? firstPrivate(String name) {
+      for (final ip in interfaces[name] ?? const <String>[]) {
+        if (isPrivate(ip)) return ip;
+      }
+      return null;
+    }
+
+    for (final preferred in const ['en0', 'en1']) {
+      final ip = firstPrivate(preferred);
+      if (ip != null) return ip;
+    }
+    for (final name in interfaces.keys) {
+      if (excluded.any(name.startsWith)) continue;
+      final ip = firstPrivate(name);
+      if (ip != null) return ip;
+    }
+    return null;
+  }
+
+  @visibleForTesting
+  static Future<String> detectLanIp() async {
     try {
       final interfaces = await NetworkInterface.list(
         type: InternetAddressType.IPv4,
         includeLoopback: false,
       );
-      String? fallback;
-      for (final iface in interfaces) {
-        for (final addr in iface.addresses) {
-          if (addr.isLoopback) continue;
-          final ip = addr.address;
-          if (ip.startsWith('192.168.') ||
-              ip.startsWith('10.') ||
-              ip.startsWith('172.')) {
-            return ip;
-          }
-          fallback ??= ip;
-        }
-      }
-      if (fallback != null) return fallback;
+      final picked = pickLanIp({
+        for (final i in interfaces)
+          i.name: [for (final a in i.addresses) a.address],
+      });
+      if (picked != null) return picked;
     } catch (_) {
       // Fall back to loopback when network interface enumeration fails.
     }
@@ -360,18 +471,105 @@ class LanPairingServer extends ChangeNotifier {
   }
 }
 
+/// Reason surfaced when the client connection ends.
+enum LanDisconnectReason { manual, host, lost }
+
 /// Mobile-side LAN WebSocket client that pairs with a Desktop
 /// [LanPairingServer] and streams scanned [InvoiceDocument] payloads in real time.
+///
+/// Features: persisted last pairing, auto-reconnect with exponential backoff on
+/// abnormal disconnects (never after `disconnected_by_host`), and an outbox that
+/// is flushed after (re)connecting.
 class LanPairingClient extends ChangeNotifier {
+  LanPairingClient({
+    this.pairingStoreFile,
+    this.reconnectDelays = const [
+      Duration(seconds: 1),
+      Duration(seconds: 2),
+      Duration(seconds: 4),
+      Duration(seconds: 8),
+      Duration(seconds: 16),
+    ],
+    this.deviceName = 'iPhone',
+  });
+
+  /// Optional file used to persist the last pairing info.
+  final File? pairingStoreFile;
+  final List<Duration> reconnectDelays;
+  String deviceName;
+
   WebSocket? _socket;
   LanPairingInfo? _connectedInfo;
+  LanPairingInfo? _lastPairing;
   final List<InvoiceDocument> _sentDocuments = <InvoiceDocument>[];
+  final Map<String, InvoiceDocument> _outbox = <String, InvoiceDocument>{};
   final Map<String, Completer<bool>> _pendingAcks = <String, Completer<bool>>{};
+  final StreamController<LanDisconnectReason> _events =
+      StreamController<LanDisconnectReason>.broadcast();
+  Timer? _reconnectTimer;
+  int _reconnectAttempt = 0;
+  bool _autoReconnect = false;
+  bool _flushing = false;
   bool _disposed = false;
+  String _hostName = '';
+  String _batchName = '';
+  LanDisconnectReason? _lastDisconnectReason;
 
   bool get isConnected => _socket != null && _connectedInfo != null;
   LanPairingInfo? get connectedInfo => _connectedInfo;
+  LanPairingInfo? get lastPairing => _lastPairing;
   List<InvoiceDocument> get sentDocuments => List.unmodifiable(_sentDocuments);
+  List<InvoiceDocument> get outbox => List.unmodifiable(_outbox.values);
+  String get hostName => _hostName;
+  String get batchName => _batchName;
+  LanDisconnectReason? get lastDisconnectReason => _lastDisconnectReason;
+  bool get isReconnecting => _reconnectTimer != null;
+
+  /// Emits whenever the connection ends (manual / by host / lost).
+  Stream<LanDisconnectReason> get disconnectEvents => _events.stream;
+
+  /// Loads the persisted last pairing info (if any).
+  Future<LanPairingInfo?> loadLastPairing() async {
+    final file = pairingStoreFile;
+    if (file == null) return _lastPairing;
+    try {
+      if (await file.exists()) {
+        _lastPairing = LanPairingInfo.tryParseQrPayload(
+          await file.readAsString(),
+        );
+      }
+    } catch (_) {
+      _lastPairing = null;
+    }
+    return _lastPairing;
+  }
+
+  Future<void> _saveLastPairing(LanPairingInfo? info) async {
+    _lastPairing = info;
+    final file = pairingStoreFile;
+    if (file == null) return;
+    try {
+      if (info == null) {
+        if (await file.exists()) await file.delete();
+      } else {
+        await file.parent.create(recursive: true);
+        await file.writeAsString(info.toQrPayloadJson());
+      }
+    } catch (_) {}
+  }
+
+  /// Reconnects using the persisted last pairing info. Returns false if none.
+  Future<bool> reconnectLast() async {
+    final info = _lastPairing ?? await loadLastPairing();
+    if (info == null) return false;
+    try {
+      await connect(info, deviceName: deviceName);
+      return true;
+    } catch (_) {
+      _scheduleReconnect();
+      return false;
+    }
+  }
 
   /// Connects to the Desktop [LanPairingServer] specified by [info].
   Future<void> connect(
@@ -379,7 +577,24 @@ class LanPairingClient extends ChangeNotifier {
     String deviceName = 'iPhone',
     Duration timeout = const Duration(seconds: 8),
   }) async {
-    await disconnect();
+    this.deviceName = deviceName;
+    _cancelReconnect();
+    final differentHost =
+        _lastPairing == null ||
+        _lastPairing!.host != info.host ||
+        _lastPairing!.port != info.port;
+    await _closeSocket(LanDisconnectReason.manual, emit: false);
+    await _openSocket(info, timeout: timeout);
+    if (differentHost) _sentDocuments.clear();
+    _autoReconnect = true;
+    await _saveLastPairing(info);
+    unawaited(flushOutbox());
+  }
+
+  Future<void> _openSocket(
+    LanPairingInfo info, {
+    required Duration timeout,
+  }) async {
     final uri = info.webSocketUri.replace(
       queryParameters: <String, String>{
         'token': info.token,
@@ -390,34 +605,119 @@ class LanPairingClient extends ChangeNotifier {
     ws.pingInterval = const Duration(seconds: 15);
     _socket = ws;
     _connectedInfo = info;
-    _sentDocuments.clear();
+    _reconnectAttempt = 0;
     _safeNotify();
 
-    ws.add(jsonEncode(<String, Object>{
-      'type': 'hello',
-      'deviceName': deviceName,
-    }));
+    ws.add(
+      jsonEncode(<String, Object>{'type': 'hello', 'deviceName': deviceName}),
+    );
 
     ws.listen(
       _handleServerMessage,
-      onDone: () {
-        if (_socket == ws) {
-          _clearConnection();
-        }
-      },
-      onError: (_) {
-        if (_socket == ws) {
-          _clearConnection();
-        }
-      },
+      onDone: () => _onSocketClosed(ws),
+      onError: (_) => _onSocketClosed(ws),
       cancelOnError: true,
     );
   }
 
-  /// Sends [document] (fields + perspective-corrected JPEG) to the paired Desktop.
+  void _onSocketClosed(WebSocket ws) {
+    if (_socket != ws) return;
+    final byHost = ws.closeReason == 'disconnected_by_host';
+    _clearConnection();
+    if (byHost) {
+      _autoReconnect = false;
+      _emit(LanDisconnectReason.host);
+    } else {
+      _emit(LanDisconnectReason.lost);
+      _scheduleReconnect();
+    }
+  }
+
+  void _emit(LanDisconnectReason reason) {
+    _lastDisconnectReason = reason;
+    if (!_events.isClosed) _events.add(reason);
+    _safeNotify();
+  }
+
+  void _cancelReconnect() {
+    _reconnectTimer?.cancel();
+    _reconnectTimer = null;
+  }
+
+  void _scheduleReconnect() {
+    if (_disposed || !_autoReconnect || _reconnectTimer != null) return;
+    final info = _lastPairing;
+    if (info == null || reconnectDelays.isEmpty) return;
+    final delay =
+        reconnectDelays[min(_reconnectAttempt, reconnectDelays.length - 1)];
+    _reconnectAttempt++;
+    _reconnectTimer = Timer(delay, () async {
+      _reconnectTimer = null;
+      if (_disposed || !_autoReconnect || isConnected) return;
+      try {
+        await _openSocket(info, timeout: const Duration(seconds: 8));
+        unawaited(flushOutbox());
+      } catch (_) {
+        _scheduleReconnect();
+      }
+    });
+    _safeNotify();
+  }
+
+  /// Sends [document] (fields + perspective-corrected JPEG) to the paired
+  /// Desktop. Returns true only when the Desktop acknowledged persistence.
+  /// Unacknowledged documents are kept in the outbox and retried on reconnect.
   Future<bool> sendInvoice(
     InvoiceDocument document, {
     Duration ackTimeout = const Duration(seconds: 5),
+  }) async {
+    final acked = await _transmit(document, ackTimeout: ackTimeout);
+    if (acked) {
+      _outbox.remove(document.id);
+    } else {
+      _outbox[document.id] = document;
+    }
+    _safeNotify();
+    return acked;
+  }
+
+  /// Drains and returns all unacknowledged documents currently queued in the
+  /// outbox (e.g. to persist locally before manually disconnecting).
+  List<InvoiceDocument> drainOutbox() {
+    if (_outbox.isEmpty) return const [];
+    final drained = List<InvoiceDocument>.of(_outbox.values);
+    _outbox.clear();
+    _safeNotify();
+    return drained;
+  }
+
+  /// Re-sends every outbox document (in order). Safe to call repeatedly.
+  Future<int> flushOutbox({
+    Duration ackTimeout = const Duration(seconds: 5),
+  }) async {
+    if (_flushing || !isConnected) return 0;
+    _flushing = true;
+    var sent = 0;
+    try {
+      for (final doc in List<InvoiceDocument>.of(_outbox.values)) {
+        if (!isConnected) break;
+        if (await _transmit(doc, ackTimeout: ackTimeout)) {
+          _outbox.remove(doc.id);
+          sent++;
+        } else {
+          break;
+        }
+      }
+    } finally {
+      _flushing = false;
+      _safeNotify();
+    }
+    return sent;
+  }
+
+  Future<bool> _transmit(
+    InvoiceDocument document, {
+    required Duration ackTimeout,
   }) async {
     final ws = _socket;
     if (ws == null) return false;
@@ -460,24 +760,37 @@ class LanPairingClient extends ChangeNotifier {
     };
 
     try {
-      ws.add(jsonEncode(<String, Object?>{
-        'type': 'invoice',
-        'payload': payload,
-      }));
+      ws.add(
+        jsonEncode(<String, Object?>{'type': 'invoice', 'payload': payload}),
+      );
       final acked = await ackCompleter.future.timeout(
         ackTimeout,
-        onTimeout: () => true,
+        onTimeout: () => false,
       );
-      _sentDocuments.insert(0, document);
-      _safeNotify();
+      if (acked) {
+        _sentDocuments.removeWhere((d) => d.id == document.id);
+        _sentDocuments.insert(0, document.copyWith(clearImageBytes: true));
+        _safeNotify();
+      }
       return acked;
     } catch (_) {
-      _pendingAcks.remove(document.id);
       return false;
+    } finally {
+      _pendingAcks.remove(document.id);
     }
   }
 
+  /// Manually disconnects and disables auto-reconnect.
   Future<void> disconnect() async {
+    _autoReconnect = false;
+    _cancelReconnect();
+    await _closeSocket(LanDisconnectReason.manual, emit: true);
+  }
+
+  Future<void> _closeSocket(
+    LanDisconnectReason reason, {
+    required bool emit,
+  }) async {
     final ws = _socket;
     _clearConnection();
     if (ws != null) {
@@ -486,6 +799,7 @@ class LanPairingClient extends ChangeNotifier {
       } catch (_) {
         // Ignore teardown errors.
       }
+      if (emit) _emit(reason);
     }
   }
 
@@ -501,6 +815,10 @@ class LanPairingClient extends ChangeNotifier {
         if (completer != null && !completer.isCompleted) {
           completer.complete(true);
         }
+      } else if (type == 'status') {
+        _hostName = (decoded['hostName'] as String?) ?? _hostName;
+        _batchName = (decoded['batchName'] as String?) ?? _batchName;
+        _safeNotify();
       }
     } catch (_) {
       // Ignore malformed messages.
@@ -528,7 +846,10 @@ class LanPairingClient extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
-    unawaited(disconnect());
+    _autoReconnect = false;
+    _cancelReconnect();
+    unawaited(_closeSocket(LanDisconnectReason.manual, emit: false));
+    unawaited(_events.close());
     super.dispose();
   }
 }

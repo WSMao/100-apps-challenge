@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:qr/qr.dart';
 
@@ -26,15 +28,45 @@ class PairingQrDialog extends StatefulWidget {
 
 class _PairingQrDialogState extends State<PairingQrDialog> {
   String? _startError;
+  bool _wasConnectedOnOpen = false;
+  Timer? _autoCloseTimer;
 
   @override
   void initState() {
     super.initState();
+    _wasConnectedOnOpen = widget.server.isClientConnected;
+    widget.server.addListener(_onServerChanged);
     _ensureServerRunning();
   }
 
+  @override
+  void dispose() {
+    _autoCloseTimer?.cancel();
+    widget.server.removeListener(_onServerChanged);
+    super.dispose();
+  }
+
+  void _onServerChanged() {
+    if (!mounted) return;
+    final connected = widget.server.isClientConnected;
+    if (connected && !_wasConnectedOnOpen && _autoCloseTimer == null) {
+      _autoCloseTimer = Timer(const Duration(milliseconds: 400), () {
+        if (mounted) {
+          Navigator.of(context).pop();
+        }
+      });
+    } else if (!connected) {
+      _wasConnectedOnOpen = false;
+      _autoCloseTimer?.cancel();
+      _autoCloseTimer = null;
+    }
+  }
+
   Future<void> _ensureServerRunning() async {
-    if (widget.server.isRunning) return;
+    if (widget.server.isRunning) {
+      unawaited(widget.server.refreshHostIp());
+      return;
+    }
     try {
       await widget.server.start();
       if (mounted) setState(() => _startError = null);
@@ -72,7 +104,7 @@ class _PairingQrDialogState extends State<PairingQrDialog> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        '區網手機配對',
+                        '手機配對',
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w700,
@@ -92,12 +124,12 @@ class _PairingQrDialogState extends State<PairingQrDialog> {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
-                  if (connected)
+                  const SizedBox(height: 12),
+                  if (connected) ...[
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 12,
-                        vertical: 10,
+                        vertical: 12,
                       ),
                       decoration: BoxDecoration(
                         color: InvoxTheme.emeraldSurface,
@@ -117,9 +149,9 @@ class _PairingQrDialogState extends State<PairingQrDialog> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${widget.server.connectedClientName} 已連線，掃描發票將即時送入待確認佇列',
+                              '${widget.server.connectedClientName} 已連線',
                               style: const TextStyle(
-                                fontSize: 12,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w600,
                                 color: InvoxTheme.emerald,
                               ),
@@ -127,74 +159,8 @@ class _PairingQrDialogState extends State<PairingQrDialog> {
                           ),
                         ],
                       ),
-                    )
-                  else
-                    const Text(
-                      '請在 iPhone「作業」頁右上角點【掃碼配對】，掃描下方一次性配對碼：',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: InvoxTheme.inkSecondary,
-                      ),
                     ),
-                  const SizedBox(height: 16),
-                  if (_startError != null)
-                    Container(
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: const Color(0xFFFEF2F2),
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: const Color(0xFFFECACA)),
-                      ),
-                      child: Text(
-                        _startError!,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          color: Color(0xFFDC2626),
-                        ),
-                      ),
-                    )
-                  else if (qrPayload != null)
-                    Center(
-                      child: Container(
-                        key: const Key('pairing-qr-code-box'),
-                        width: 196,
-                        height: 196,
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: InvoxTheme.surface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(
-                            color: InvoxTheme.inkPrimary,
-                            width: 2,
-                          ),
-                        ),
-                        child: CustomPaint(
-                          painter: _QrCodePainter(data: qrPayload),
-                        ),
-                      ),
-                    )
-                  else
-                    const SizedBox(
-                      height: 196,
-                      child: Center(
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      ),
-                    ),
-                  const SizedBox(height: 12),
-                  if (info != null)
-                    Text(
-                      'LAN ${info.host}:${info.port} · 配對碼 ${info.token}',
-                      key: const Key('pairing-lan-info-text'),
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontFamily: 'monospace',
-                        color: InvoxTheme.inkSecondary,
-                      ),
-                    ),
-                  const SizedBox(height: 16),
-                  if (connected)
+                    const SizedBox(height: 16),
                     FilledButton(
                       key: const Key('pairing-disconnect-btn'),
                       onPressed: () async {
@@ -215,8 +181,61 @@ class _PairingQrDialogState extends State<PairingQrDialog> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    )
-                  else
+                    ),
+                  ] else ...[
+                    const Text(
+                      '請在 iPhone「作業」頁掃描下方配對碼',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                    const SizedBox(height: 16),
+                    if (_startError != null)
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: const Color(0xFFFEF2F2),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: const Color(0xFFFECACA)),
+                        ),
+                        child: Text(
+                          _startError!,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            color: Color(0xFFDC2626),
+                          ),
+                        ),
+                      )
+                    else if (qrPayload != null)
+                      Center(
+                        child: Container(
+                          key: const Key('pairing-qr-code-box'),
+                          width: 196,
+                          height: 196,
+                          padding: const EdgeInsets.all(14),
+                          decoration: BoxDecoration(
+                            color: InvoxTheme.surface,
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: InvoxTheme.inkPrimary,
+                              width: 2,
+                            ),
+                          ),
+                          child: CustomPaint(
+                            painter: _QrCodePainter(data: qrPayload),
+                          ),
+                        ),
+                      )
+                    else
+                      const SizedBox(
+                        height: 196,
+                        child: Center(
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                    const SizedBox(height: 16),
                     OutlinedButton.icon(
                       key: const Key('pairing-regenerate-token-btn'),
                       onPressed: info == null
@@ -236,6 +255,7 @@ class _PairingQrDialogState extends State<PairingQrDialog> {
                         style: TextStyle(fontSize: 12),
                       ),
                     ),
+                  ],
                 ],
               ),
             ),

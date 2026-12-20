@@ -172,7 +172,8 @@ void main() {
         // Back on WorkTabScreen with 1 verified & synced invoice & captured JPEG
         expect(find.text('已核對 1 / 1 張發票'), findsOneWidget);
         expect(find.text('AB-12345678'), findsOneWidget);
-        expect(find.text('已同步'), findsOneWidget);
+        expect(find.text('待同步'), findsNothing);
+        expect(find.text('已同步'), findsNothing);
         expect(controller.activeBatch!.documents.length, 1);
         final firstDoc = controller.activeBatch!.documents.single;
         expect(firstDoc.synced, isTrue);
@@ -268,7 +269,8 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(controller.pendingSyncCount, 0);
-        expect(find.text('已同步'), findsOneWidget);
+        expect(find.text('待同步'), findsNothing);
+        expect(find.text('已同步'), findsNothing);
         final syncedDoc = controller.activeBatch!.documents.single;
         expect(syncedDoc.synced, isTrue);
         expect(syncedDoc.sheetRowIndex, 2);

@@ -30,10 +30,7 @@ class SpreadsheetTarget {
   String get spreadsheetUrl =>
       'https://docs.google.com/spreadsheets/d/$spreadsheetId';
 
-  SpreadsheetTarget copyWith({
-    String? spreadsheetTitle,
-    String? sheetTabName,
-  }) {
+  SpreadsheetTarget copyWith({String? spreadsheetTitle, String? sheetTabName}) {
     return SpreadsheetTarget(
       spreadsheetId: spreadsheetId,
       spreadsheetTitle: spreadsheetTitle ?? this.spreadsheetTitle,
@@ -152,6 +149,8 @@ class InvoiceDocument {
     this.rawOcrBlocks = const [],
     this.imageAspectRatio = 0.68,
     this.sheetRowIndex,
+    this.syncedSpreadsheetId,
+    this.syncedSheetTabName,
     this.imagePath,
     this.imageBytes,
   });
@@ -176,6 +175,8 @@ class InvoiceDocument {
   final List<OcrOverlayBox> rawOcrBlocks;
   final double imageAspectRatio;
   final int? sheetRowIndex;
+  final String? syncedSpreadsheetId;
+  final String? syncedSheetTabName;
   final String? imagePath;
   final Uint8List? imageBytes;
 
@@ -226,9 +227,13 @@ class InvoiceDocument {
     double? imageAspectRatio,
     int? sheetRowIndex,
     bool clearSheetRowIndex = false,
+    String? syncedSpreadsheetId,
+    String? syncedSheetTabName,
+    bool clearSyncedTarget = false,
     String? imagePath,
     Uint8List? imageBytes,
     bool clearImage = false,
+    bool clearImageBytes = false,
   }) {
     return InvoiceDocument(
       id: id,
@@ -253,8 +258,16 @@ class InvoiceDocument {
       sheetRowIndex: clearSheetRowIndex
           ? null
           : (sheetRowIndex ?? this.sheetRowIndex),
+      syncedSpreadsheetId: clearSyncedTarget
+          ? null
+          : (syncedSpreadsheetId ?? this.syncedSpreadsheetId),
+      syncedSheetTabName: clearSyncedTarget
+          ? null
+          : (syncedSheetTabName ?? this.syncedSheetTabName),
       imagePath: clearImage ? null : (imagePath ?? this.imagePath),
-      imageBytes: clearImage ? null : (imageBytes ?? this.imageBytes),
+      imageBytes: (clearImage || clearImageBytes)
+          ? null
+          : (imageBytes ?? this.imageBytes),
     );
   }
 
@@ -279,11 +292,14 @@ class InvoiceDocument {
     'rawOcrBlocks': rawOcrBlocks.map((e) => e.toJson()).toList(),
     'imageAspectRatio': imageAspectRatio,
     'sheetRowIndex': sheetRowIndex,
+    'syncedSpreadsheetId': syncedSpreadsheetId,
+    'syncedSheetTabName': syncedSheetTabName,
     'imagePath': imagePath,
   };
 
   factory InvoiceDocument.fromJson(Map<String, Object?> json) {
-    final rawCustom = (json['customFields'] as Map<Object?, Object?>?) ?? const {};
+    final rawCustom =
+        (json['customFields'] as Map<Object?, Object?>?) ?? const {};
     final rawOcr = (json['ocrOverlays'] as List<Object?>?) ?? const [];
     final rawAllOcr = (json['rawOcrBlocks'] as List<Object?>?) ?? const [];
     final aspect = json['imageAspectRatio'];
@@ -300,7 +316,9 @@ class InvoiceDocument {
       invoiceType: (json['invoiceType'] as String?) ?? '',
       itemSummary: (json['itemSummary'] as String?) ?? '',
       note: (json['note'] as String?) ?? '',
-      customFields: rawCustom.map((k, v) => MapEntry(k.toString(), v?.toString() ?? '')),
+      customFields: rawCustom.map(
+        (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+      ),
       synced: (json['synced'] as bool?) ?? false,
       verified: (json['verified'] as bool?) ?? false,
       recognitionSource: (json['recognitionSource'] as String?) ?? 'ocr',
@@ -314,6 +332,8 @@ class InvoiceDocument {
           .toList(),
       imageAspectRatio: aspect is num && aspect > 0 ? aspect.toDouble() : 0.68,
       sheetRowIndex: json['sheetRowIndex'] as int?,
+      syncedSpreadsheetId: json['syncedSpreadsheetId'] as String?,
+      syncedSheetTabName: json['syncedSheetTabName'] as String?,
       imagePath: json['imagePath'] as String?,
     );
   }

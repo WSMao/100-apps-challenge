@@ -6,6 +6,7 @@ import 'package:invox/domain/models.dart';
 import 'package:invox/services/file_batch_store.dart';
 
 void main() {
+  persistenceHardeningTests();
   group('FileLocalBatchStore (local persistence & image cleanup)', () {
     late Directory tempDir;
 
@@ -104,5 +105,63 @@ void main() {
         expect(after.hasLocalImages, isFalse);
       },
     );
+  });
+}
+
+void persistenceHardeningTests() {
+  group('FileLocalBatchStore hardening', () {
+    late Directory tempDir;
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('invox_store_hard_');
+    });
+    tearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    test('corrupt history JSON is backed up and degrades to empty', () async {
+      await File('${tempDir.path}/history_batches.json').writeAsString('{oops');
+      final store = FileLocalBatchStore(rootDirectory: tempDir);
+      expect(await store.loadHistoryBatches(), isEmpty);
+      final backups = tempDir
+          .listSync()
+          .where((e) => e.path.contains('history_batches.json.corrupt-'));
+      expect(backups, isNotEmpty);
+    });
+
+    test('concurrent history saves do not overwrite each other', () async {
+      final store = FileLocalBatchStore(rootDirectory: tempDir);
+      await Future.wait([
+        for (var i = 0; i < 8; i++)
+          store.saveHistoryBatch(
+            Batch(id: 'b$i', name: 'n$i', createdAt: DateTime(2026, 1, 1)),
+          ),
+      ]);
+      expect((await store.loadHistoryBatches()).length, 8);
+    });
+
+    test('removing a document deletes its orphan jpg', () async {
+      final store = FileLocalBatchStore(rootDirectory: tempDir);
+      InvoiceDocument doc(String id) => InvoiceDocument(
+            id: id,
+            invoiceNo: id,
+            date: '2026-01-01',
+            sellerName: 's',
+            total: '1',
+            imageBytes: Uint8List.fromList([1, 2, 3]),
+          );
+      await store.saveActiveBatch(
+        Batch(
+          id: 'b',
+          name: 'n',
+          createdAt: DateTime(2026),
+          documents: [doc('d1'), doc('d2')],
+        ),
+      );
+      await store.saveActiveBatch(
+        Batch(id: 'b', name: 'n', createdAt: DateTime(2026), documents: [doc('d1')]),
+      );
+      expect(File('${tempDir.path}/images/b/d1.jpg').existsSync(), isTrue);
+      expect(File('${tempDir.path}/images/b/d2.jpg').existsSync(), isFalse);
+    });
   });
 }

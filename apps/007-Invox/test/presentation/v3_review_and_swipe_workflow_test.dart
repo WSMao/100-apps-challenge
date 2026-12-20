@@ -339,11 +339,10 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
 
-        // Press Prev on index 0 -> shows centered 1s HUD '已是第一筆資料'
+        // Prev button is disabled at index 0 (no boundary HUD, stays at 1 / 2)
         await tester.tap(find.byKey(const Key('review-prev-btn')));
         await tester.pump();
-        expect(find.text('已是第一筆資料'), findsOneWidget);
-        await tester.pump(const Duration(milliseconds: 1100));
+        expect(find.text('1 / 2'), findsOneWidget);
         expect(find.text('已是第一筆資料'), findsNothing);
 
         // Tap approve on unverified index 0 -> marks verified and immediately advances to index 1 (doc-ocr)!
@@ -359,7 +358,7 @@ void main() {
         expect(find.text('2 / 2'), findsOneWidget);
         expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
         expect(find.byKey(const Key('review-ocr-fixed-layer')), findsNothing);
-        expect(find.text('OCR 辨識'), findsOneWidget);
+        expect(find.text('OCR'), findsOneWidget);
         expect(
           find.descendant(
             of: find.byKey(const Key('review-info-panel')),
@@ -431,17 +430,11 @@ void main() {
         await tester.pump(const Duration(milliseconds: 1100));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
-        expect(find.text('AI 修正結果'), findsOneWidget);
+        expect(find.text('AI 修正'), findsOneWidget);
 
         // Approve the last remaining invoice (now ALL 2 invoices are verified!)
-        // -> shows 「完成所有校對」 dialog and automatically exits Review Mode!
+        // -> exits Review Mode directly without blocking 1.2s dialog!
         await tester.tap(find.byKey(const Key('review-approve-btn')));
-        await tester.pump();
-        await tester.pump(const Duration(milliseconds: 100));
-        expect(find.byKey(const Key('review-all-verified-dialog')), findsOneWidget);
-        expect(find.text('完成所有校對'), findsOneWidget);
-
-        await tester.pump(const Duration(milliseconds: 1200));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('review-all-verified-dialog')), findsNothing);
         expect(find.byKey(const Key('start-review-mode-btn')), findsOneWidget);

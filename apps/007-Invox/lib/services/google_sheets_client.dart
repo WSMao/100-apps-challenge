@@ -162,13 +162,14 @@ class GoogleSheetsService {
     final headers = await _authHeaders();
     final uri = Uri.parse(_driveFilesUrl).replace(
       queryParameters: {
-        'q':
-            "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
+        'q': "mimeType='application/vnd.google-apps.spreadsheet' and trashed=false",
         'fields': 'files(id,name)',
         'orderBy': 'modifiedTime desc',
       },
     );
-    final response = await _execute(() => _transport.get(uri, headers: headers));
+    final response = await _execute(
+      () => _transport.get(uri, headers: headers),
+    );
     final files = response.body['files'] as List<dynamic>? ?? const [];
     return [
       for (final entry in files)
@@ -186,7 +187,9 @@ class GoogleSheetsService {
     final uri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(spreadsheetId)}',
     ).replace(queryParameters: {'fields': 'sheets.properties.title'});
-    final response = await _execute(() => _transport.get(uri, headers: headers));
+    final response = await _execute(
+      () => _transport.get(uri, headers: headers),
+    );
     final sheets = response.body['sheets'] as List<dynamic>? ?? const [];
     return [
       for (final sheet in sheets)
@@ -198,12 +201,14 @@ class GoogleSheetsService {
 
   Future<List<String>> readHeaderRow(SpreadsheetTarget target) async {
     final headers = await _authHeaders();
-    final range = '${target.sheetTabName}!1:1';
+    final range = GoogleSheetsService.formatA1Range(target.sheetTabName, '1:1');
     final uri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
       '/values/${Uri.encodeComponent(range)}',
     );
-    final response = await _execute(() => _transport.get(uri, headers: headers));
+    final response = await _execute(
+      () => _transport.get(uri, headers: headers),
+    );
     final values = response.body['values'] as List<dynamic>?;
     if (values == null || values.isEmpty || values.first is! List<dynamic>) {
       return const [];
@@ -218,7 +223,7 @@ class GoogleSheetsService {
     List<String> headerValues,
   ) async {
     final headers = await _authHeaders();
-    final range = '${target.sheetTabName}!1:1';
+    final range = GoogleSheetsService.formatA1Range(target.sheetTabName, '1:1');
     final uri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
       '/values/${Uri.encodeComponent(range)}',
@@ -252,16 +257,17 @@ class GoogleSheetsService {
     }
 
     final headers = await _authHeaders();
-    final range = '${target.sheetTabName}!A1';
-    final uri = Uri.parse(
-      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
-      '/values/${Uri.encodeComponent(range)}:append',
-    ).replace(
-      queryParameters: {
-        'valueInputOption': 'USER_ENTERED',
-        'insertDataOption': 'INSERT_ROWS',
-      },
-    );
+    final range = GoogleSheetsService.formatA1Range(target.sheetTabName, 'A1');
+    final uri =
+        Uri.parse(
+          '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
+          '/values/${Uri.encodeComponent(range)}:append',
+        ).replace(
+          queryParameters: {
+            'valueInputOption': 'USER_ENTERED',
+            'insertDataOption': 'INSERT_ROWS',
+          },
+        );
 
     final response = await _execute(
       () => _transport.post(
@@ -297,7 +303,10 @@ class GoogleSheetsService {
     }
 
     final headers = await _authHeaders();
-    final range = '${target.sheetTabName}!A$rowIndex';
+    final range = GoogleSheetsService.formatA1Range(
+      target.sheetTabName,
+      'A$rowIndex',
+    );
     final uri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
       '/values/${Uri.encodeComponent(range)}',
@@ -321,10 +330,32 @@ class GoogleSheetsService {
     final bangIdx = a1Range.lastIndexOf('!');
     final cellPart = bangIdx >= 0 ? a1Range.substring(bangIdx + 1) : a1Range;
     final match = RegExp(r'[A-Za-z]+(\d+)').firstMatch(cellPart);
-    if (match == null) {
-      return 2;
+    final row = match == null ? null : int.tryParse(match.group(1) ?? '');
+    if (row == null || row < 1) {
+      throw GoogleSheetsException(
+        kind: SheetsErrorKind.badRequest,
+        message: 'Unable to parse row index from range "$a1Range"',
+      );
     }
-    return int.tryParse(match.group(1) ?? '') ?? 2;
+    return row;
+  }
+
+  /// Builds an A1 range with the tab name always single-quoted (embedded
+  /// single quotes doubled), e.g. `'12月'!A1`.
+  static String formatA1Range(String tabName, String cellRange) {
+    final escaped = tabName.replaceAll("'", "''");
+    return "'$escaped'!$cellRange";
+  }
+
+  /// Splits an A1 range into (unquoted tab name, cell range).
+  static (String, String?) splitA1Range(String range) {
+    final bang = range.lastIndexOf('!');
+    if (bang < 0) return (range, null);
+    var tab = range.substring(0, bang);
+    if (tab.length >= 2 && tab.startsWith("'") && tab.endsWith("'")) {
+      tab = tab.substring(1, tab.length - 1).replaceAll("''", "'");
+    }
+    return (tab, range.substring(bang + 1));
   }
 }
 
@@ -338,7 +369,10 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
   int _seq = 1;
 
   @override
-  Future<SheetsHttpResponse> get(Uri uri, {Map<String, String>? headers}) async {
+  Future<SheetsHttpResponse> get(
+    Uri uri, {
+    Map<String, String>? headers,
+  }) async {
     final path = uri.path;
     if (path.endsWith('/drive/v3/files')) {
       return SheetsHttpResponse(
@@ -368,7 +402,7 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
 
       if (spIdx + 2 < segments.length && segments[spIdx + 2] == 'values') {
         final range = segments[spIdx + 3];
-        final tabName = range.split('!').first;
+        final tabName = GoogleSheetsService.splitA1Range(range).$1;
         final rows = tabs[tabName] ?? const <List<String>>[];
         if (rows.isEmpty) {
           return SheetsHttpResponse(statusCode: 200, body: {'range': range});
@@ -443,11 +477,10 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
       final spreadsheetId = segments[spIdx + 1];
       final rawRange = segments[spIdx + 3];
       final range = rawRange.replaceFirst(':append', '');
-      final tabName = range.split('!').first;
-      final rows = _sheets.putIfAbsent(spreadsheetId, () => {}).putIfAbsent(
-        tabName,
-        () => [],
-      );
+      final tabName = GoogleSheetsService.splitA1Range(range).$1;
+      final rows = _sheets
+          .putIfAbsent(spreadsheetId, () => {})
+          .putIfAbsent(tabName, () => []);
       final incoming = (body?['values'] as List<dynamic>? ?? const [])
           .map((r) => (r as List<dynamic>).map((c) => c.toString()).toList())
           .toList();
@@ -479,13 +512,12 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
     final spIdx = segments.indexOf('spreadsheets');
     final spreadsheetId = segments[spIdx + 1];
     final range = segments[spIdx + 3];
-    final parts = range.split('!');
-    final tabName = parts.first;
-    final cellRange = parts.length > 1 ? parts[1] : '1:1';
-    final rows = _sheets.putIfAbsent(spreadsheetId, () => {}).putIfAbsent(
-      tabName,
-      () => [],
-    );
+    final parts = GoogleSheetsService.splitA1Range(range);
+    final tabName = parts.$1;
+    final cellRange = parts.$2 ?? '1:1';
+    final rows = _sheets
+        .putIfAbsent(spreadsheetId, () => {})
+        .putIfAbsent(tabName, () => []);
     final incoming = (body?['values'] as List<dynamic>? ?? const [])
         .map((r) => (r as List<dynamic>).map((c) => c.toString()).toList())
         .toList();

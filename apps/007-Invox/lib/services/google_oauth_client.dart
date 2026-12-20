@@ -32,14 +32,12 @@ class GoogleOAuthConfig {
 
   static const String defaultIosClientId = String.fromEnvironment(
     'GOOGLE_OAUTH_CLIENT_ID_IOS',
-    defaultValue:
-        '889720943641-i0l08gfc83ni5arbmvqurb7cs7bstu3p.apps.googleusercontent.com',
+    defaultValue: '889720943641-i0l08gfc83ni5arbmvqurb7cs7bstu3p.apps.googleusercontent.com',
   );
 
   static const String defaultDesktopClientId = String.fromEnvironment(
     'GOOGLE_OAUTH_CLIENT_ID_DESKTOP',
-    defaultValue:
-        '889720943641-vdkflkim32qr925ghvokd7donoj6albk.apps.googleusercontent.com',
+    defaultValue: '889720943641-vdkflkim32qr925ghvokd7donoj6albk.apps.googleusercontent.com',
   );
 
   /// Optional Desktop OAuth Client Secret (Google's token endpoint requires
@@ -77,6 +75,9 @@ class GoogleOAuthConfig {
 
   /// Resolves desktop client secret from compile-time define, process env, or
   /// an optional local gitignored `.env` file when running in development.
+  static bool _envSecretLoaded = false;
+  static String _envSecretCache = '';
+
   String resolveDesktopClientSecret() {
     if (desktopClientSecret.isNotEmpty) return desktopClientSecret;
     final fromEnv =
@@ -84,6 +85,8 @@ class GoogleOAuthConfig {
         Platform.environment['GOOGLE_OAUTH_CLIENT_SECRET_WINDOWS'] ??
         '';
     if (fromEnv.isNotEmpty) return fromEnv;
+    if (_envSecretLoaded) return _envSecretCache;
+    _envSecretLoaded = true;
     try {
       final envFile = File('.env');
       if (envFile.existsSync()) {
@@ -97,6 +100,7 @@ class GoogleOAuthConfig {
           if ((key == 'GOOGLE_OAUTH_CLIENT_SECRET_DESKTOP' ||
                   key == 'GOOGLE_OAUTH_CLIENT_SECRET_WINDOWS') &&
               value.isNotEmpty) {
+            _envSecretCache = value;
             return value;
           }
         }
@@ -104,7 +108,7 @@ class GoogleOAuthConfig {
     } catch (_) {
       // Ignore missing or unreadable .env in sandboxed release builds.
     }
-    return '';
+    return _envSecretCache;
   }
 }
 
@@ -166,7 +170,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
     MethodChannel? iosOAuthChannel,
     this.isIosOverride,
   }) : _desktopUrlLauncher = desktopUrlLauncher ?? const DesktopUrlLauncher(),
-       _httpClient = httpClient ?? HttpClient(),
+       _httpClientOverride = httpClient,
        _iosChannel =
            iosOAuthChannel ?? const MethodChannel('com.invox.oauth/methods');
 
@@ -179,28 +183,46 @@ class GoogleOAuthClient implements GoogleAuthClient {
   final Directory storageDirectory;
   final GoogleOAuthConfig config;
   final ExternalUrlLauncher _desktopUrlLauncher;
-  final HttpClient _httpClient;
+  final HttpClient? _httpClientOverride;
+  HttpClient? _lazyHttpClient;
+  HttpClient get _httpClient =>
+      _httpClientOverride ?? (_lazyHttpClient ??= HttpClient());
+  static const Duration _httpTimeout = Duration(seconds: 20);
   final MethodChannel _iosChannel;
   final bool? isIosOverride;
 
   _OAuthSession? _session;
-  bool _loaded = false;
+  Future<void>? _loadFuture;
+  Future<String?>? _refreshFuture;
+  int _epoch = 0;
 
   bool get _isIos => isIosOverride ?? Platform.isIOS;
   File get _sessionFile => File('${storageDirectory.path}/oauth_session.json');
 
-  Future<void> _ensureLoaded() async {
-    if (_loaded) return;
-    _loaded = true;
+  Future<void> _ensureLoaded() => _loadFuture ??= _loadSessionFromDisk();
+
+  Future<void> _loadSessionFromDisk() async {
     final file = _sessionFile;
-    if (!await file.exists()) return;
     try {
+      if (!await file.exists()) return;
       final raw = jsonDecode(await file.readAsString());
       if (raw is Map<Object?, Object?>) {
-        _session = _OAuthSession.fromJson(raw.cast<String, Object?>());
+        _session ??= _OAuthSession.fromJson(raw.cast<String, Object?>());
       }
     } catch (_) {
       _session = null;
+    }
+  }
+
+  Future<void> _restrictPermissions(
+    FileSystemEntity entity,
+    String mode,
+  ) async {
+    if (Platform.isWindows) return;
+    try {
+      await Process.run('chmod', [mode, entity.path]);
+    } catch (_) {
+      // Best effort: sandboxed environments may not allow spawning chmod.
     }
   }
 
@@ -214,7 +236,11 @@ class GoogleOAuthClient implements GoogleAuthClient {
       return;
     }
     await storageDirectory.create(recursive: true);
-    await file.writeAsString(jsonEncode(session.toJson()));
+    await _restrictPermissions(storageDirectory, '700');
+    final tmp = File('${file.path}.tmp');
+    await tmp.writeAsString(jsonEncode(session.toJson()), flush: true);
+    await _restrictPermissions(tmp, '600');
+    await tmp.rename(file.path);
   }
 
   @override
@@ -241,6 +267,23 @@ class GoogleOAuthClient implements GoogleAuthClient {
       return session.accessToken;
     }
 
+    final inflight = _refreshFuture;
+    if (inflight != null) return inflight;
+    final epoch = _epoch;
+    final future = _refresh(session, refreshToken, epoch);
+    _refreshFuture = future;
+    try {
+      return await future;
+    } finally {
+      if (identical(_refreshFuture, future)) _refreshFuture = null;
+    }
+  }
+
+  Future<String?> _refresh(
+    _OAuthSession session,
+    String refreshToken,
+    int epoch,
+  ) async {
     final clientId = _isIos ? config.iosClientId : config.desktopClientId;
     final form = <String, String>{
       'client_id': clientId,
@@ -255,6 +298,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
     }
 
     final tokenData = await _postForm(Uri.parse(_tokenEndpoint), form);
+    if (epoch != _epoch) return null; // signed out while refreshing
     final newAccessToken = (tokenData['access_token'] as String?) ?? '';
     if (newAccessToken.isEmpty) {
       throw const GoogleOAuthException('Google 登入憑證已過期，請重新登入。');
@@ -266,6 +310,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
       expiresAt: DateTime.now().add(Duration(seconds: expiresIn)),
       refreshToken: (tokenData['refresh_token'] as String?) ?? refreshToken,
     );
+    if (epoch != _epoch) return null;
     await _persistSession(updated);
     return updated.accessToken;
   }
@@ -292,6 +337,9 @@ class GoogleOAuthClient implements GoogleAuthClient {
 
   @override
   Future<void> signOut() async {
+    _epoch++;
+    _refreshFuture = null;
+    await _ensureLoaded();
     await _persistSession(null);
   }
 
@@ -498,7 +546,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
     Uri uri,
     Map<String, String> form,
   ) async {
-    final request = await _httpClient.postUrl(uri);
+    final request = await _httpClient.postUrl(uri).timeout(_httpTimeout);
     request.headers.contentType = ContentType(
       'application',
       'x-www-form-urlencoded',
@@ -511,26 +559,50 @@ class GoogleOAuthClient implements GoogleAuthClient {
         )
         .join('&');
     request.write(encoded);
-    final response = await request.close();
-    final body = await response.transform(utf8.decoder).join();
-    final decoded = jsonDecode(body);
-    return decoded is Map<String, dynamic>
-        ? decoded
-        : (decoded is Map ? decoded.cast<String, dynamic>() : const {});
+    final response = await request.close().timeout(_httpTimeout);
+    final body = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(_httpTimeout);
+    return _decodeJsonResponse(response.statusCode, body);
   }
 
   Future<Map<String, dynamic>> _getJson(
     Uri uri, {
     required Map<String, String> headers,
   }) async {
-    final request = await _httpClient.getUrl(uri);
+    final request = await _httpClient.getUrl(uri).timeout(_httpTimeout);
     headers.forEach(request.headers.set);
-    final response = await request.close();
-    final body = await response.transform(utf8.decoder).join();
-    final decoded = jsonDecode(body);
-    return decoded is Map<String, dynamic>
-        ? decoded
-        : (decoded is Map ? decoded.cast<String, dynamic>() : const {});
+    final response = await request.close().timeout(_httpTimeout);
+    final body = await response
+        .transform(utf8.decoder)
+        .join()
+        .timeout(_httpTimeout);
+    return _decodeJsonResponse(response.statusCode, body);
+  }
+
+  Map<String, dynamic> _decodeJsonResponse(int statusCode, String body) {
+    Object? decoded;
+    try {
+      decoded = body.trim().isEmpty ? const {} : jsonDecode(body);
+    } on FormatException {
+      throw GoogleOAuthException('Google 回應格式錯誤 (HTTP $statusCode)');
+    }
+    final map = decoded is Map
+        ? decoded.cast<String, dynamic>()
+        : const <String, dynamic>{};
+    if (statusCode < 200 || statusCode >= 300) {
+      final desc =
+          (map['error_description'] ?? map['error'] ?? 'HTTP $statusCode')
+              .toString();
+      if (desc.contains('client_secret')) {
+        throw const GoogleOAuthException(
+          '桌機版 Google OAuth 需要設定 Desktop Client Secret（請在 .env 或 --dart-define 填入 GOOGLE_OAUTH_CLIENT_SECRET_DESKTOP）',
+        );
+      }
+      throw GoogleOAuthException('Google 登入失敗：$desc');
+    }
+    return map;
   }
 
   /// Generates a cryptographically random PKCE code verifier (RFC 7636).

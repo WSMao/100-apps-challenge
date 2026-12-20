@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
@@ -39,6 +42,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
   bool _isBatchScanning = false;
   bool _showSentDrawer = false;
   String? _openDeleteDocId;
+  StreamSubscription<LanDisconnectReason>? _disconnectSub;
 
   @override
   void initState() {
@@ -47,10 +51,31 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
       text: widget.controller.defaultBatchName,
     );
     _inlineRenameFocus.addListener(_onRenameFocusChanged);
+    _subscribeDisconnectEvents();
+  }
+
+  @override
+  void didUpdateWidget(covariant WorkTabScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _disconnectSub?.cancel();
+      _subscribeDisconnectEvents();
+    }
+  }
+
+  void _subscribeDisconnectEvents() {
+    _disconnectSub = widget.controller.desktopDisconnectEvents.listen((reason) {
+      if (!mounted) return;
+      if (reason == LanDisconnectReason.host) {
+        setState(() => _showSentDrawer = false);
+        _showStatusSnack('電腦端已中斷配對連線');
+      }
+    });
   }
 
   @override
   void dispose() {
+    _disconnectSub?.cancel();
     _inlineRenameFocus.removeListener(_onRenameFocusChanged);
     _inlineRenameFocus.dispose();
     _preBatchController.dispose();
@@ -147,17 +172,19 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
       ),
     );
 
-    if (confirmed == true) {
+    if (confirmed == true && mounted) {
       setState(() {
         _reviewMode = false;
         _openDeleteDocId = null;
       });
       await widget.controller.endActiveBatch();
+      if (!mounted) return;
       _preBatchController.text = widget.controller.defaultBatchName;
     }
   }
 
   void _showStatusSnack(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -202,11 +229,24 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
           pipeline: widget.recognitionPipeline,
         );
         if (!mounted || savedDocs.isEmpty) return;
-        _showStatusSnack(
-          widget.controller.isPairedWithDesktop
-              ? '已傳送 ${savedDocs.length} 張發票至電腦'
-              : '已掃描並加入 ${savedDocs.length} 張發票至清單',
-        );
+        if (widget.controller.isPairedWithDesktop) {
+          final outbox = widget.controller.desktopOutboxCount;
+          _showStatusSnack(
+            outbox > 0
+                ? '已掃描 ${savedDocs.length} 張發票（$outbox 張待補傳）'
+                : '已傳送 ${savedDocs.length} 張發票至電腦',
+          );
+        }
+      } on PlatformException catch (e) {
+        if (!mounted) return;
+        if (e.code == 'CAMERA_PERMISSION_DENIED') {
+          _showStatusSnack('請於系統設定開啟 Invox 相機權限');
+        } else {
+          _showStatusSnack(e.message ?? '掃描失敗，請重試');
+        }
+      } catch (_) {
+        if (!mounted) return;
+        _showStatusSnack('掃描過程發生錯誤，請重試');
       } finally {
         if (mounted) {
           setState(() => _isBatchScanning = false);
@@ -244,12 +284,11 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             );
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
-            if (mounted && saved != null) {
-              _showStatusSnack(
-                saved.synced
-                    ? '已確認並寫入 Google Sheets（${saved.invoiceNo}）'
-                    : '已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）',
-              );
+            if (mounted &&
+                saved != null &&
+                !saved.synced &&
+                widget.controller.sheetTarget != null) {
+              _showStatusSnack('已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）');
             }
           },
           onEdit: (recognized, flattenedJpeg) async {
@@ -276,12 +315,11 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             );
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
-            if (mounted && saved != null) {
-              _showStatusSnack(
-                saved.synced
-                    ? '已儲存並寫入 Google Sheets（${saved.invoiceNo}）'
-                    : '已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）',
-              );
+            if (mounted &&
+                saved != null &&
+                !saved.synced &&
+                widget.controller.sheetTarget != null) {
+              _showStatusSnack('已存入本機批次，待網路恢復後同步（${saved.invoiceNo}）');
             }
           },
         ),
@@ -304,10 +342,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
   }
 
   void _toggleReviewMode(Batch batch) {
-    if (!_reviewMode && batch.documents.isEmpty) {
-      _showStatusSnack('目前尚無可校對的發票，請先掃描發票');
-      return;
-    }
+    if (!_reviewMode && batch.documents.isEmpty) return;
     setState(() {
       _reviewMode = !_reviewMode;
       _openDeleteDocId = null;
@@ -331,19 +366,20 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     final saved = await widget.controller.saveInvoiceDocument(
       edited.copyWith(recognitionSource: 'manual'),
     );
-    if (mounted && saved != null) {
-      _showStatusSnack(
-        saved.synced
-            ? '已儲存並更新 Google Sheets 對應列（${saved.invoiceNo}）'
-            : saved.verified
-            ? '已更新本機資料，待網路恢復後同步（${saved.invoiceNo}）'
-            : '已儲存本機修改，核可後將同步至 Google Sheets（${saved.invoiceNo}）',
-      );
+    if (mounted &&
+        saved != null &&
+        !saved.synced &&
+        saved.verified &&
+        widget.controller.sheetTarget != null) {
+      _showStatusSnack('已更新本機資料，待網路恢復後同步（${saved.invoiceNo}）');
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.controller.isPairedWithDesktop) {
+      return _buildPreSession(context);
+    }
     final activeBatch = widget.controller.activeBatch;
     if (activeBatch == null) {
       return _buildPreSession(context);
@@ -417,13 +453,27 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
         await widget.controller.disconnectDesktop();
         if (mounted) {
           setState(() => _showSentDrawer = false);
-          _showStatusSnack('已中斷與電腦的配對連線');
         }
       }
       return;
     }
 
-    final rawQr = await scanNativePairingQr();
+    String? rawQr;
+    try {
+      rawQr = await scanNativePairingQr();
+    } on PlatformException catch (e) {
+      if (!mounted) return;
+      if (e.code == 'CAMERA_PERMISSION_DENIED') {
+        _showStatusSnack('請於系統設定開啟 Invox 相機權限以掃描配對碼');
+      } else {
+        _showStatusSnack(e.message ?? '無法開啟配對掃碼相機');
+      }
+      return;
+    } catch (_) {
+      if (!mounted) return;
+      _showStatusSnack('無法開啟配對掃碼相機');
+      return;
+    }
     if (!mounted) return;
     if (rawQr == null || rawQr.trim().isEmpty) {
       return;
@@ -437,8 +487,6 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
 
     try {
       await widget.controller.pairWithDesktop(info);
-      if (!mounted) return;
-      _showStatusSnack('已配對至電腦（${info.host}）');
     } catch (_) {
       if (!mounted) return;
       _showStatusSnack('無法連線至電腦，請確認手機與電腦在同一個 Wi-Fi 區網');
@@ -464,6 +512,14 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
   Widget _buildPairedStatusBar() {
     final info = widget.controller.pairedDesktopInfo;
     final sentDocs = widget.controller.sentToDesktopDocuments;
+    final batchName = widget.controller.pairedDesktopBatchName.trim();
+    final hostName = widget.controller.pairedDesktopHostName.trim();
+    final outboxCount = widget.controller.desktopOutboxCount;
+    final statusLabel = batchName.isNotEmpty
+        ? '已配對 · $batchName'
+        : hostName.isNotEmpty
+        ? '已配對 · $hostName'
+        : '已配對${info != null ? ' · ${info.host}' : ''}';
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -489,7 +545,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  '已配對${info != null ? ' · ${info.host}' : ''}',
+                  statusLabel,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 12,
@@ -498,6 +554,27 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                   ),
                 ),
               ),
+              if (outboxCount > 0) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFFEF3C7),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '$outboxCount 待補傳',
+                    style: const TextStyle(
+                      fontSize: 10,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFB45309),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               InkWell(
                 key: const Key('paired-sent-list-toggle-btn'),
                 onTap: () => setState(() => _showSentDrawer = !_showSentDrawer),
@@ -699,7 +776,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                             ),
                             icon: const Icon(Icons.camera_alt_outlined, size: 18),
                             label: Text(
-                              _isBatchScanning ? '傳送中…' : '傳送',
+                              _isBatchScanning ? '傳送中…' : '掃描並傳送',
                               style: const TextStyle(
                                 fontSize: 14,
                                 fontWeight: FontWeight.w600,
@@ -1018,6 +1095,12 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                       onDelete: () async {
                         setState(() => _openDeleteDocId = null);
                         await widget.controller.deleteDocument(doc.id);
+                        if (mounted &&
+                            _reviewMode &&
+                            (widget.controller.activeBatch?.documents.isEmpty ??
+                                true)) {
+                          setState(() => _reviewMode = false);
+                        }
                       },
                     );
                   },
@@ -1060,7 +1143,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               Expanded(
                 child: FilledButton(
                   key: const Key('start-review-mode-btn'),
-                  onPressed: () => _toggleReviewMode(batch),
+                  onPressed: (!_reviewMode && batch.documents.isEmpty)
+                      ? null
+                      : () => _toggleReviewMode(batch),
                   style: FilledButton.styleFrom(
                     backgroundColor: _reviewMode
                         ? InvoxTheme.emerald
@@ -1377,30 +1462,27 @@ class _SwipeableInvoiceTileState extends State<_SwipeableInvoiceTile> {
                                             ),
                                           ),
                                         ),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: doc.synced
-                                              ? InvoxTheme.emeraldSurface
-                                              : const Color(0xFFFEF3C7),
-                                          borderRadius: BorderRadius.circular(
-                                            999,
+                                      if (!doc.synced)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFFEF3C7),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            '待同步',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w600,
+                                              color: Color(0xFFB45309),
+                                            ),
                                           ),
                                         ),
-                                        child: Text(
-                                          doc.synced ? '已同步' : '待同步',
-                                          style: TextStyle(
-                                            fontSize: 10,
-                                            fontWeight: FontWeight.w600,
-                                            color: doc.synced
-                                                ? InvoxTheme.emerald
-                                                : const Color(0xFFB45309),
-                                          ),
-                                        ),
-                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 3),

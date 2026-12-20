@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
@@ -14,7 +16,7 @@ import 'screens/settings_tab_screen.dart';
 import 'screens/work_tab_screen.dart';
 import 'theme/invox_theme.dart';
 
-class InvoxApp extends StatelessWidget {
+class InvoxApp extends StatefulWidget {
   const InvoxApp({
     super.key,
     required this.controller,
@@ -32,11 +34,48 @@ class InvoxApp extends StatelessWidget {
   final LanPairingServer? lanPairingServer;
   final bool autoStartLanServer;
 
+  @override
+  State<InvoxApp> createState() => _InvoxAppState();
+}
+
+class _InvoxAppState extends State<InvoxApp> {
+  late bool _isSignedIn;
+
   bool get _isDesktopPlatform {
-    if (forceDesktop != null) return forceDesktop!;
+    if (widget.forceDesktop != null) return widget.forceDesktop!;
     return defaultTargetPlatform == TargetPlatform.macOS ||
         defaultTargetPlatform == TargetPlatform.windows ||
         defaultTargetPlatform == TargetPlatform.linux;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _isSignedIn = widget.controller.isSignedIn;
+    widget.controller.addListener(_onAuthStateChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant InvoxApp oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onAuthStateChanged);
+      _isSignedIn = widget.controller.isSignedIn;
+      widget.controller.addListener(_onAuthStateChanged);
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.controller.removeListener(_onAuthStateChanged);
+    super.dispose();
+  }
+
+  void _onAuthStateChanged() {
+    final signedIn = widget.controller.isSignedIn;
+    if (signedIn != _isSignedIn && mounted) {
+      setState(() => _isSignedIn = signedIn);
+    }
   }
 
   @override
@@ -45,26 +84,22 @@ class InvoxApp extends StatelessWidget {
       title: 'Invox',
       debugShowCheckedModeBanner: false,
       theme: InvoxTheme.light(),
-      home: AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) {
-          if (!controller.isSignedIn) {
-            return LoginScreen(controller: controller);
-          }
-          if (_isDesktopPlatform) {
-            return DesktopWorkbenchScreen(
-              controller: controller,
-              lanPairingServer: lanPairingServer,
-              autoStartLanServer: autoStartLanServer,
-            );
-          }
-          return _MainShell(
-            controller: controller,
-            scannerBridge: scannerBridge,
-            recognitionPipeline: recognitionPipeline,
-          );
-        },
-      ),
+      home: !_isSignedIn
+          ? AnimatedBuilder(
+              animation: widget.controller,
+              builder: (_, _) => LoginScreen(controller: widget.controller),
+            )
+          : _isDesktopPlatform
+          ? DesktopWorkbenchScreen(
+              controller: widget.controller,
+              lanPairingServer: widget.lanPairingServer,
+              autoStartLanServer: widget.autoStartLanServer,
+            )
+          : _MainShell(
+              controller: widget.controller,
+              scannerBridge: widget.scannerBridge,
+              recognitionPipeline: widget.recognitionPipeline,
+            ),
     );
   }
 }
@@ -82,50 +117,60 @@ class _MainShell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tab = controller.activeTab;
-    return Scaffold(
-      resizeToAvoidBottomInset: false,
-      backgroundColor: InvoxTheme.background,
-      body: SafeArea(
-        bottom: false,
-        child: switch (tab) {
-          MobileTab.work => WorkTabScreen(
-            controller: controller,
-            scannerBridge: scannerBridge,
-            recognitionPipeline: recognitionPipeline,
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final tab = controller.activeTab;
+        return Scaffold(
+          resizeToAvoidBottomInset: false,
+          backgroundColor: InvoxTheme.background,
+          body: SafeArea(
+            bottom: false,
+            child: switch (tab) {
+              MobileTab.work => WorkTabScreen(
+                controller: controller,
+                scannerBridge: scannerBridge,
+                recognitionPipeline: recognitionPipeline,
+              ),
+              MobileTab.history => HistoryTabScreen(controller: controller),
+              MobileTab.settings => SettingsTabScreen(controller: controller),
+            },
           ),
-          MobileTab.history => HistoryTabScreen(controller: controller),
-          MobileTab.settings => SettingsTabScreen(controller: controller),
-        },
-      ),
-      bottomNavigationBar: Container(
-        decoration: const BoxDecoration(
-          border: Border(top: BorderSide(color: InvoxTheme.border)),
-        ),
-        child: NavigationBar(
-          height: 60,
-          selectedIndex: tab.index,
-          onDestinationSelected: (i) =>
-              controller.selectTab(MobileTab.values[i]),
-          destinations: const [
-            NavigationDestination(
-              icon: Icon(Icons.qr_code_scanner_outlined),
-              selectedIcon: Icon(Icons.qr_code_scanner),
-              label: '作業',
+          bottomNavigationBar: Container(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: InvoxTheme.border)),
             ),
-            NavigationDestination(
-              icon: Icon(Icons.history_outlined),
-              selectedIcon: Icon(Icons.history),
-              label: '歷史批次',
+            child: NavigationBar(
+              height: 60,
+              selectedIndex: tab.index,
+              onDestinationSelected: (i) {
+                final next = MobileTab.values[i];
+                if (next == MobileTab.history) {
+                  unawaited(controller.ensureHistoryLoaded());
+                }
+                controller.selectTab(next);
+              },
+              destinations: const [
+                NavigationDestination(
+                  icon: Icon(Icons.qr_code_scanner_outlined),
+                  selectedIcon: Icon(Icons.qr_code_scanner),
+                  label: '作業',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.history_outlined),
+                  selectedIcon: Icon(Icons.history),
+                  label: '歷史批次',
+                ),
+                NavigationDestination(
+                  icon: Icon(Icons.settings_outlined),
+                  selectedIcon: Icon(Icons.settings),
+                  label: '設定',
+                ),
+              ],
             ),
-            NavigationDestination(
-              icon: Icon(Icons.settings_outlined),
-              selectedIcon: Icon(Icons.settings),
-              label: '設定',
-            ),
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 }

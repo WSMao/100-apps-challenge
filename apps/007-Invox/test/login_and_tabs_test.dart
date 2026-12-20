@@ -26,7 +26,8 @@ void main() {
         // Unauthenticated: login gate is displayed, bottom nav is hidden.
         expect(find.text('Invox'), findsOneWidget);
         expect(find.text('使用 Google 帳號登入'), findsOneWidget);
-        expect(find.textContaining('drive.file'), findsOneWidget);
+        expect(find.textContaining('drive.file'), findsNothing);
+        expect(find.textContaining('由 Invox 建立或您選擇的試算表'), findsOneWidget);
         expect(find.byType(NavigationBar), findsNothing);
 
         // Tap Google sign-in -> lands on default Work tab with 3 bottom tabs.

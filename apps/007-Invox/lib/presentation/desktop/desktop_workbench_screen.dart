@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
@@ -6,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
 import '../../domain/models.dart';
+import '../../domain/recognition/duplicate_detector.dart';
 import '../../services/lan_sync_service.dart';
 import '../../services/share_service.dart';
 import '../screens/settings_tab_screen.dart';
@@ -41,7 +43,9 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   late final LanPairingServer _lanServer;
   late final bool _ownsLanServer;
   bool _sidebarOpen = true;
+  bool _isConfirming = false;
   String? _selectedDocumentId;
+  String _lastPushedBatchName = '';
 
   @override
   void initState() {
@@ -49,19 +53,27 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     _ownsLanServer = widget.lanPairingServer == null;
     _lanServer = widget.lanPairingServer ?? LanPairingServer();
     _lanServer.onInvoiceReceived = _handleIncomingPairedInvoice;
+    widget.controller.addListener(_syncServerBatchStatus);
+    _syncServerBatchStatus();
     if (widget.autoStartLanServer && !_lanServer.isRunning) {
-      unawaited(
-        _lanServer.start().catchError((_) => const LanPairingInfo(
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _lanServer.isRunning) return;
+        unawaited(
+          _lanServer.start().catchError(
+            (_) => const LanPairingInfo(
               host: '127.0.0.1',
               port: 0,
               token: '000000',
-            )),
-      );
+            ),
+          ),
+        );
+      });
     }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_syncServerBatchStatus);
     if (_lanServer.onInvoiceReceived == _handleIncomingPairedInvoice) {
       _lanServer.onInvoiceReceived = null;
     }
@@ -72,13 +84,33 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     super.dispose();
   }
 
+  void _syncServerBatchStatus() {
+    final name = widget.controller.activeBatch?.name ?? '';
+    if (name == _lastPushedBatchName && _lanServer.hostName.isNotEmpty) return;
+    _lastPushedBatchName = name;
+    String hostName = '';
+    try {
+      hostName = Platform.localHostname;
+    } catch (_) {}
+    _lanServer.updateStatus(batchName: name, hostName: hostName);
+  }
+
   Future<void> _handleIncomingPairedInvoice(InvoiceDocument doc) async {
     final added = await widget.controller.receivePairedInvoice(doc);
     if (!mounted) return;
+    final currentSelected = _resolveSelectedDocument(
+      widget.controller.activeBatch,
+    );
     setState(() {
-      _selectedDocumentId ??= added.id;
+      if (_selectedDocumentId == null ||
+          currentSelected == null ||
+          currentSelected.verified) {
+        _selectedDocumentId = added.id;
+      }
     });
-    _showStatusMessage('收到手機傳送發票：${added.invoiceNo.isNotEmpty ? added.invoiceNo : '新掃描單據'}');
+    _showStatusMessage(
+      '收到手機傳送發票：${added.invoiceNo.isNotEmpty ? added.invoiceNo : '新掃描單據'}',
+    );
   }
 
   void _showStatusMessage(String message) {
@@ -129,28 +161,123 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   }
 
   Future<void> _confirmAndSaveDocument(InvoiceDocument updated) async {
-    final wasPending = !updated.verified;
-    final saved = await widget.controller.saveInvoiceDocument(
-      updated.copyWith(verified: true),
-    );
-    if (!mounted || saved == null) return;
-
-    if (wasPending) {
-      final remainingPending = widget.controller.activeBatch?.documents
-          .where((d) => !d.verified)
-          .toList();
-      if (remainingPending != null && remainingPending.isNotEmpty) {
-        setState(() => _selectedDocumentId = remainingPending.first.id);
-      } else {
-        setState(() => _selectedDocumentId = saved.id);
+    if (_isConfirming) return;
+    _isConfirming = true;
+    try {
+      final dupCheck = widget.controller.checkDuplicateInvoice(
+        updated.invoiceNo,
+        excludeDocumentId: updated.id,
+      );
+      if (dupCheck.isDuplicate) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            key: const Key('desktop-duplicate-confirm-dialog'),
+            backgroundColor: InvoxTheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            title: const Text(
+              '重複發票號碼',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: InvoxTheme.inkPrimary,
+              ),
+            ),
+            content: Text(
+              '發票號碼 ${updated.invoiceNo} 已存在於目前批次中，仍要確認儲存嗎？',
+              style: const TextStyle(
+                fontSize: 13,
+                color: InvoxTheme.inkSecondary,
+              ),
+            ),
+            actions: [
+              OutlinedButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const Key('desktop-duplicate-confirm-btn'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: InvoxTheme.inkPrimary,
+                  foregroundColor: InvoxTheme.surface,
+                ),
+                child: const Text('仍要儲存'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true || !mounted) return;
       }
-      _showStatusMessage(
-        '已確認並同步（${saved.invoiceNo.isNotEmpty ? saved.invoiceNo : '發票'}）',
+
+      final wasPending = !updated.verified;
+      final saved = await widget.controller.saveInvoiceDocument(
+        updated.copyWith(verified: true),
       );
-    } else {
-      _showStatusMessage(
-        '已更新發票（${saved.invoiceNo.isNotEmpty ? saved.invoiceNo : '發票'}）',
-      );
+      if (!mounted || saved == null) return;
+
+      if (wasPending) {
+        final remainingPending = widget.controller.activeBatch?.documents
+            .where((d) => !d.verified)
+            .toList();
+        if (remainingPending != null && remainingPending.isNotEmpty) {
+          setState(() => _selectedDocumentId = remainingPending.first.id);
+        } else {
+          setState(() => _selectedDocumentId = saved.id);
+        }
+      }
+      if (!saved.synced && widget.controller.sheetTarget != null) {
+        _showStatusMessage('已儲存本機，等待同步至試算表');
+      }
+    } finally {
+      _isConfirming = false;
+    }
+  }
+
+  Future<void> _confirmDeleteDocument(InvoiceDocument doc) async {
+    final label = doc.invoiceNo.isNotEmpty ? doc.invoiceNo : '此筆發票';
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('desktop-delete-doc-dialog'),
+        backgroundColor: InvoxTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text(
+          '刪除發票',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: InvoxTheme.inkPrimary,
+          ),
+        ),
+        content: Text(
+          '確定要從目前批次刪除「$label」嗎？',
+          style: const TextStyle(fontSize: 13, color: InvoxTheme.inkSecondary),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('desktop-delete-doc-confirm-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: InvoxTheme.surface,
+            ),
+            child: const Text('刪除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await widget.controller.deleteDocument(doc.id);
+    if (!mounted) return;
+    if (_selectedDocumentId == doc.id) {
+      setState(() => _selectedDocumentId = null);
     }
   }
 
@@ -210,7 +337,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     await widget.controller.startBatch(createdName);
     if (!mounted) return;
     setState(() => _selectedDocumentId = null);
-    _showStatusMessage('已建立新批次：${widget.controller.activeBatch?.name ?? ''}');
   }
 
   Future<void> _switchBatch(String batchId) async {
@@ -218,76 +344,18 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     await widget.controller.reopenHistoryBatch(batchId);
     if (!mounted) return;
     setState(() => _selectedDocumentId = null);
-    _showStatusMessage('已切換至批次：${widget.controller.activeBatch?.name ?? ''}');
   }
 
-  Future<void> _openExportPdfDialog(Batch batch) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('desktop-export-pdf-dialog'),
-        backgroundColor: InvoxTheme.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text(
-          '匯出整批合併 PDF',
-          style: TextStyle(
-            fontSize: 15,
-            fontWeight: FontWeight.w700,
-            color: InvoxTheme.inkPrimary,
-          ),
-        ),
-        content: Container(
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: InvoxTheme.background,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: InvoxTheme.border),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                '• 檔案名稱：${batch.name}.pdf',
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '• 頁數規格：A4 直式共 ${batch.documents.length} 頁',
-                style: const TextStyle(fontSize: 12),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                '• 頁眉摘要：${widget.controller.pdfHeaderEnabled ? '已開啟' : '已關閉'}',
-                style: const TextStyle(fontSize: 12),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          OutlinedButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            key: const Key('desktop-export-pdf-confirm-btn'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: InvoxTheme.inkPrimary,
-              foregroundColor: InvoxTheme.surface,
-            ),
-            child: const Text('確認匯出合併 PDF'),
-          ),
-        ],
-      ),
-    );
-
-    if (confirmed != true || !mounted) return;
-    await widget.controller.exportBatchPdf(
-      batch,
-      destination: ShareDestination.files,
-    );
-    _showStatusMessage('已匯出合併 PDF：${batch.name}.pdf');
+  Future<void> _exportBatchPdfDirectly(Batch batch) async {
+    if (batch.documents.isEmpty) return;
+    try {
+      await widget.controller.exportBatchPdf(
+        batch,
+        destination: ShareDestination.files,
+      );
+    } catch (e) {
+      _showStatusMessage('匯出 PDF 失敗：$e');
+    }
   }
 
   Future<void> _openSettingsDialog() async {
@@ -338,12 +406,18 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         animation: Listenable.merge([widget.controller, _lanServer]),
         builder: (context, _) {
           final activeBatch = widget.controller.activeBatch;
-          final pendingDocs =
-              activeBatch?.documents.where((d) => !d.verified).toList() ??
-              const <InvoiceDocument>[];
-          final verifiedDocs =
-              activeBatch?.documents.where((d) => d.verified).toList() ??
-              const <InvoiceDocument>[];
+          final allDocs = activeBatch?.documents ?? const <InvoiceDocument>[];
+          final invoiceNoCounts = <String, int>{};
+          for (final doc in allDocs) {
+            final norm = DuplicateInvoiceDetector.normalizeInvoiceNo(
+              doc.invoiceNo,
+            );
+            if (norm.isNotEmpty) {
+              invoiceNoCounts[norm] = (invoiceNoCounts[norm] ?? 0) + 1;
+            }
+          }
+          final pendingDocs = allDocs.where((d) => !d.verified).toList();
+          final verifiedDocs = allDocs.where((d) => d.verified).toList();
           final selectedDoc = _resolveSelectedDocument(activeBatch);
 
           return Scaffold(
@@ -365,6 +439,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               child: _buildSidebar(
                                 pendingDocs: pendingDocs,
                                 verifiedDocs: verifiedDocs,
+                                invoiceNoCounts: invoiceNoCounts,
                                 selectedId: selectedDoc?.id,
                               ),
                             ),
@@ -378,8 +453,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               key: _reviewFormKey,
                               document: selectedDoc,
                               schema: widget.controller.fieldSchema,
-                              batchDocuments:
-                                  activeBatch?.documents ?? const [],
+                              batchDocuments: allDocs,
+                              invoiceNoCounts: invoiceNoCounts,
                               taxReverseEnabled:
                                   widget.controller.taxReverseEnabled,
                               onConfirm: _confirmAndSaveDocument,
@@ -621,9 +696,9 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           const SizedBox(width: 8),
           FilledButton(
             key: const Key('desktop-export-pdf-btn'),
-            onPressed: activeBatch == null
+            onPressed: activeBatch == null || activeBatch.documents.isEmpty
                 ? null
-                : () => _openExportPdfDialog(activeBatch),
+                : () => _exportBatchPdfDirectly(activeBatch),
             style: FilledButton.styleFrom(
               backgroundColor: InvoxTheme.inkPrimary,
               foregroundColor: InvoxTheme.surface,
@@ -660,8 +735,14 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   Widget _buildSidebar({
     required List<InvoiceDocument> pendingDocs,
     required List<InvoiceDocument> verifiedDocs,
+    required Map<String, int> invoiceNoCounts,
     required String? selectedId,
   }) {
+    bool isDocDuplicate(InvoiceDocument doc) {
+      final norm = DuplicateInvoiceDetector.normalizeInvoiceNo(doc.invoiceNo);
+      return norm.isNotEmpty && (invoiceNoCounts[norm] ?? 0) > 1;
+    }
+
     return Container(
       decoration: const BoxDecoration(
         color: InvoxTheme.surface,
@@ -694,18 +775,13 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 6),
                     itemBuilder: (context, index) {
                       final doc = pendingDocs[index];
-                      final isDup = widget.controller
-                          .checkDuplicateInvoice(
-                            doc.invoiceNo,
-                            excludeDocumentId: doc.id,
-                          )
-                          .isDuplicate;
                       return _SidebarDocTile(
                         document: doc,
                         selected: doc.id == selectedId,
-                        isDuplicate: isDup,
+                        isDuplicate: isDocDuplicate(doc),
                         showSyncBadge: false,
                         onTap: () => _selectDocument(doc.id),
+                        onDelete: () => _confirmDeleteDocument(doc),
                       );
                     },
                   ),
@@ -742,6 +818,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         isDuplicate: false,
                         showSyncBadge: true,
                         onTap: () => _selectDocument(doc.id),
+                        onDelete: () => _confirmDeleteDocument(doc),
                       );
                     },
                   ),
@@ -814,6 +891,7 @@ class _SidebarDocTile extends StatelessWidget {
     required this.isDuplicate,
     required this.showSyncBadge,
     required this.onTap,
+    required this.onDelete,
   });
 
   final InvoiceDocument document;
@@ -821,6 +899,7 @@ class _SidebarDocTile extends StatelessWidget {
   final bool isDuplicate;
   final bool showSyncBadge;
   final VoidCallback onTap;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -859,34 +938,26 @@ class _SidebarDocTile extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 4),
-                if (showSyncBadge)
+                if (showSyncBadge && !document.synced)
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 5,
                       vertical: 1,
                     ),
                     decoration: BoxDecoration(
-                      color: document.synced
-                          ? (selected
-                                ? InvoxTheme.emerald.withValues(alpha: 0.25)
-                                : InvoxTheme.emeraldSurface)
-                          : const Color(0xFFFEF3C7),
+                      color: const Color(0xFFFEF3C7),
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Text(
-                      document.synced ? '已同步' : '待同步',
+                    child: const Text(
+                      '待同步',
                       style: TextStyle(
                         fontSize: 10,
                         fontWeight: FontWeight.w600,
-                        color: document.synced
-                            ? (selected
-                                  ? const Color(0xFF6EE7B7)
-                                  : InvoxTheme.emerald)
-                            : const Color(0xFF92400E),
+                        color: Color(0xFF92400E),
                       ),
                     ),
                   )
-                else
+                else if (!showSyncBadge)
                   Text(
                     '\$${document.total.isNotEmpty ? document.total : '?'}',
                     style: TextStyle(
@@ -898,6 +969,25 @@ class _SidebarDocTile extends StatelessWidget {
                           : InvoxTheme.inkSecondary,
                     ),
                   ),
+                const SizedBox(width: 2),
+                Tooltip(
+                  message: '刪除',
+                  child: InkWell(
+                    key: Key('desktop-doc-delete-${document.id}'),
+                    onTap: onDelete,
+                    borderRadius: BorderRadius.circular(4),
+                    child: Padding(
+                      padding: const EdgeInsets.all(2),
+                      child: Icon(
+                        Icons.close,
+                        size: 13,
+                        color: selected
+                            ? const Color(0xFF94A3B8)
+                            : InvoxTheme.inkMuted,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 4),

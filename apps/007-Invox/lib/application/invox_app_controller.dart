@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../domain/field_schema.dart';
 import '../domain/models.dart';
 import '../domain/ports.dart';
 import '../domain/recognition/recognition.dart';
+import '../services/file_batch_store.dart';
 import '../services/google_sheets_client.dart';
 import '../services/lan_sync_service.dart';
 import '../services/native_scanner_bridge.dart';
@@ -25,6 +28,7 @@ class InvoxAppController extends ChangeNotifier {
     this._clock = const SystemClock(),
     LanPairingClient? lanPairingClient,
   }) : _settingsStore = settingsStore ?? InMemorySettingsStore(),
+       _ownsLanClient = lanPairingClient == null,
        _lanPairingClient = lanPairingClient ?? LanPairingClient(),
        _sheetsService =
            sheetsService ??
@@ -48,6 +52,7 @@ class InvoxAppController extends ChangeNotifier {
   final GoogleSheetsService _sheetsService;
   late final PendingSyncQueue _pendingSyncQueue;
   final LanPairingClient _lanPairingClient;
+  final bool _ownsLanClient;
   final ExternalUrlLauncher _urlLauncher;
   final PdfMergerService _pdfMergerService;
   final ShareService _shareService;
@@ -61,6 +66,9 @@ class InvoxAppController extends ChangeNotifier {
   Batch? _activeBatch;
   List<Batch> _historyBatches = const [];
   AppPreferences _preferences = AppPreferences();
+  bool _historyLoaded = false;
+  Future<void>? _historyLoading;
+  bool _disposed = false;
   bool _isSigningIn = false;
   String? _signInError;
   bool _isOnline = true;
@@ -86,6 +94,12 @@ class InvoxAppController extends ChangeNotifier {
   bool isAiFixing(String documentId) => _aiFixingIds.contains(documentId);
   bool get isPairedWithDesktop => _lanPairingClient.isConnected;
   LanPairingInfo? get pairedDesktopInfo => _lanPairingClient.connectedInfo;
+  String get pairedDesktopBatchName => _lanPairingClient.batchName;
+  String get pairedDesktopHostName => _lanPairingClient.hostName;
+  int get desktopOutboxCount => _lanPairingClient.outbox.length;
+  bool get isReconnectingDesktop => _lanPairingClient.isReconnecting;
+  Stream<LanDisconnectReason> get desktopDisconnectEvents =>
+      _lanPairingClient.disconnectEvents;
   List<InvoiceDocument> get sentToDesktopDocuments =>
       _lanPairingClient.sentDocuments;
 
@@ -94,7 +108,20 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<bool> reconnectLastDesktop() => _lanPairingClient.reconnectLast();
+
   Future<void> disconnectDesktop() async {
+    final pendingOutbox = _lanPairingClient.drainOutbox();
+    if (pendingOutbox.isNotEmpty) {
+      if (_activeBatch == null) {
+        await startBatch(defaultBatchName);
+      }
+      for (final doc in pendingOutbox) {
+        await _upsertDocumentInActiveBatch(
+          doc.copyWith(verified: false, synced: false),
+        );
+      }
+    }
     await _lanPairingClient.disconnect();
     notifyListeners();
   }
@@ -111,13 +138,57 @@ class InvoxAppController extends ChangeNotifier {
     return '$y-$m-$day';
   }
 
-  Future<void> initialize() async {
-    _currentUser = await _authClient.currentUser();
-    _activeBatch = await _batchStore.loadActiveBatch();
-    _historyBatches = await _batchStore.loadHistoryBatches();
-    _preferences = await _settingsStore.loadPreferences();
-    await _pendingSyncQueue.initialize();
+  /// Loads persisted state in parallel. With [loadHistory] = false the (large)
+  /// history list is deferred until [ensureHistoryLoaded] is called.
+  Future<void> initialize({bool loadHistory = true}) async {
+    final results = await Future.wait<Object?>([
+      _authClient.currentUser(),
+      _batchStore.loadActiveBatch(),
+      _settingsStore.loadPreferences(),
+      _pendingSyncQueue.initialize(),
+      if (loadHistory) _batchStore.loadHistoryBatches(),
+    ]);
+    _currentUser = results[0] as GoogleUser?;
+    _activeBatch = results[1] as Batch?;
+    _preferences = results[2] as AppPreferences;
+    if (loadHistory) {
+      _historyBatches = results[4] as List<Batch>;
+      _historyLoaded = true;
+    }
     notifyListeners();
+    if (sheetTarget != null && pendingSyncCount > 0) {
+      unawaited(retryPendingSync().then<void>((_) {}, onError: (_) {}));
+    }
+  }
+
+  bool get isHistoryLoaded => _historyLoaded;
+
+  /// Loads history batches once (idempotent, concurrent-safe).
+  Future<void> ensureHistoryLoaded() {
+    if (_historyLoaded) return Future.value();
+    return _historyLoading ??= () async {
+      try {
+        _historyBatches = await _batchStore.loadHistoryBatches();
+        _historyLoaded = true;
+        notifyListeners();
+      } finally {
+        _historyLoading = null;
+      }
+    }();
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _lanPairingClient.removeListener(notifyListeners);
+    if (_ownsLanClient) _lanPairingClient.dispose();
+    super.dispose();
+  }
+
+  @override
+  void notifyListeners() {
+    if (_disposed) return;
+    super.notifyListeners();
   }
 
   Future<void> signInWithGoogle() async {
@@ -141,8 +212,14 @@ class InvoxAppController extends ChangeNotifier {
 
   Future<void> signOut() async {
     await _authClient.signOut();
+    await _lanPairingClient.disconnect();
     _currentUser = null;
     _activeBatch = null;
+    _historyBatches = const [];
+    _historyLoaded = false;
+    _aiFixingIds.clear();
+    _signInError = null;
+    _isSigningIn = false;
     _activeTab = MobileTab.work;
     notifyListeners();
   }
@@ -187,6 +264,7 @@ class InvoxAppController extends ChangeNotifier {
     );
     await _batchStore.saveHistoryBatch(archived);
     _historyBatches = await _batchStore.loadHistoryBatches();
+    _historyLoaded = true;
     _activeBatch = null;
     await _batchStore.saveActiveBatch(null);
     notifyListeners();
@@ -196,6 +274,7 @@ class InvoxAppController extends ChangeNotifier {
     String batchId, {
     bool saveCurrent = true,
   }) async {
+    await ensureHistoryLoaded();
     final idx = _historyBatches.indexWhere((b) => b.id == batchId);
     if (idx < 0) return;
     final target = _historyBatches[idx];
@@ -205,7 +284,8 @@ class InvoxAppController extends ChangeNotifier {
       if (saveCurrent) {
         await _batchStore.saveHistoryBatch(current);
         _historyBatches = await _batchStore.loadHistoryBatches();
-      } else {
+      } else if (!_historyBatches.any((b) => b.id == current.id)) {
+        // Only discard images of an active batch that has no history copy.
         await _batchStore.clearBatchImages(current.id);
       }
     }
@@ -218,6 +298,14 @@ class InvoxAppController extends ChangeNotifier {
   }
 
   Future<void> deleteHistoryBatch(String batchId) async {
+    // Never delete the batch currently being worked on.
+    if (_activeBatch?.id == batchId) return;
+    await ensureHistoryLoaded();
+    for (final b in _historyBatches.where((b) => b.id == batchId)) {
+      for (final d in b.documents) {
+        await _pendingSyncQueue.removeEntry(d.id);
+      }
+    }
     await _batchStore.deleteHistoryBatch(batchId);
     _historyBatches = await _batchStore.loadHistoryBatches();
     notifyListeners();
@@ -335,6 +423,9 @@ class InvoxAppController extends ChangeNotifier {
       await _batchStore.saveActiveBatch(updatedActive);
     }
     notifyListeners();
+    if (pendingSyncCount > 0) {
+      unawaited(retryPendingSync().then<void>((_) {}, onError: (_) {}));
+    }
   }
 
   Future<bool> openTargetSpreadsheet() async {
@@ -613,18 +704,18 @@ class InvoxAppController extends ChangeNotifier {
     final current = batch.documents[idx];
     if (current.verified == verified) return;
 
-    var updated = current.copyWith(verified: verified);
+    final updated = current.copyWith(verified: verified);
     await _upsertDocumentInActiveBatch(updated);
     notifyListeners();
 
     if (verified) {
       final syncedDoc = await _pendingSyncQueue.syncDocument(
-        target: _preferences.sheetTarget,
+        target: _resolveSyncTarget(batch.id),
         schema: _preferences.fieldSchema,
         batchId: batch.id,
         document: updated,
       );
-      await _upsertDocumentInActiveBatch(syncedDoc);
+      await _mergeSyncResult(syncedDoc, batchId: batch.id);
       notifyListeners();
     }
   }
@@ -637,6 +728,7 @@ class InvoxAppController extends ChangeNotifier {
     _aiFixingIds.remove(documentId);
     _activeBatch = batch.copyWith(documents: docs);
     await _batchStore.saveActiveBatch(_activeBatch);
+    await _pendingSyncQueue.removeEntry(documentId);
     notifyListeners();
   }
 
@@ -695,18 +787,23 @@ class InvoxAppController extends ChangeNotifier {
 
     final shouldSync =
         syncToSheets ?? (document.verified || document.sheetRowIndex != null);
-    final savedDoc = shouldSync
-        ? await _pendingSyncQueue.syncDocument(
-            target: _preferences.sheetTarget,
-            schema: _preferences.fieldSchema,
-            batchId: batch.id,
-            document: document,
-          )
-        : document;
-
-    await _upsertDocumentInActiveBatch(savedDoc);
+    // Persist the user's edit first so later network write-backs only need to
+    // merge sync metadata and can never overwrite newer edits.
+    await _upsertDocumentInActiveBatch(document);
+    if (!shouldSync) {
+      notifyListeners();
+      return document;
+    }
     notifyListeners();
-    return savedDoc;
+    final syncedDoc = await _pendingSyncQueue.syncDocument(
+      target: _resolveSyncTarget(batch.id),
+      schema: _preferences.fieldSchema,
+      batchId: batch.id,
+      document: document,
+    );
+    final merged = await _mergeSyncResult(syncedDoc, batchId: batch.id);
+    notifyListeners();
+    return merged ?? syncedDoc;
   }
 
   /// Accepts an unverified [InvoiceDocument] pushed from a LAN-paired mobile
@@ -723,14 +820,34 @@ class InvoxAppController extends ChangeNotifier {
   }
 
   Future<SyncRetryResult> retryPendingSync() async {
+    if (!_historyLoaded &&
+        _pendingSyncQueue.pendingEntries.any(
+          (e) => e.batchId != _activeBatch?.id,
+        )) {
+      await ensureHistoryLoaded();
+    }
     final result = await _pendingSyncQueue.retryAll(
       target: _preferences.sheetTarget,
       schema: _preferences.fieldSchema,
       resolveDocument: _findDocumentById,
-      onDocumentSynced: _replaceDocumentAcrossBatches,
+      resolveTarget: _resolveSyncTarget,
+      onDocumentSynced: (updated) async {
+        await _mergeSyncResult(updated);
+      },
     );
     notifyListeners();
     return result;
+  }
+
+  SpreadsheetTarget? _resolveSyncTarget(String batchId) {
+    final active = _activeBatch;
+    if (active != null && active.id == batchId && active.sheetTarget != null) {
+      return active.sheetTarget;
+    }
+    for (final b in _historyBatches) {
+      if (b.id == batchId && b.sheetTarget != null) return b.sheetTarget;
+    }
+    return _preferences.sheetTarget;
   }
 
   Future<void> setConnectivityOnline(bool online) async {
@@ -752,8 +869,26 @@ class InvoxAppController extends ChangeNotifier {
     } else {
       list.insert(0, doc);
     }
-    _activeBatch = batch.copyWith(documents: list);
-    await _batchStore.saveActiveBatch(_activeBatch);
+    final nextBatch = batch.copyWith(documents: list);
+    _activeBatch = nextBatch;
+    if (_batchStore is FileLocalBatchStore) {
+      final persisted = await _batchStore.persistActiveBatch(nextBatch);
+      final current = _activeBatch;
+      if (current != null && current.id == persisted.id) {
+        final persistedById = <String, InvoiceDocument>{
+          for (final d in persisted.documents) d.id: d,
+        };
+        _activeBatch = current.copyWith(
+          documents: current.documents.map((d) {
+            final p = persistedById[d.id];
+            if (p == null || p.imagePath == null) return d;
+            return d.copyWith(imagePath: p.imagePath, clearImageBytes: true);
+          }).toList(),
+        );
+      }
+    } else {
+      await _batchStore.saveActiveBatch(nextBatch);
+    }
   }
 
   InvoiceDocument? _findDocumentById(String id) {
@@ -771,29 +906,42 @@ class InvoxAppController extends ChangeNotifier {
     return null;
   }
 
-  Future<void> _replaceDocumentAcrossBatches(InvoiceDocument updated) async {
+  /// Merges only the sync metadata of [result] into the document with the same
+  /// id that still exists in its original batch. Deleted documents are never
+  /// resurrected and newer edits are never overwritten.
+  Future<InvoiceDocument?> _mergeSyncResult(
+    InvoiceDocument result, {
+    String? batchId,
+  }) async {
+    InvoiceDocument mergeInto(InvoiceDocument d) => d.copyWith(
+      synced: result.synced,
+      sheetRowIndex: result.sheetRowIndex,
+      syncedSpreadsheetId: result.syncedSpreadsheetId,
+      syncedSheetTabName: result.syncedSheetTabName,
+    );
+
     final active = _activeBatch;
-    if (active != null) {
-      final idx = active.documents.indexWhere((d) => d.id == updated.id);
+    if (active != null && (batchId == null || active.id == batchId)) {
+      final idx = active.documents.indexWhere((d) => d.id == result.id);
       if (idx >= 0) {
         final docs = List<InvoiceDocument>.of(active.documents);
-        docs[idx] = updated;
+        docs[idx] = mergeInto(docs[idx]);
         _activeBatch = active.copyWith(documents: docs);
         await _batchStore.saveActiveBatch(_activeBatch);
-        return;
+        return docs[idx];
       }
     }
-    for (var i = 0; i < _historyBatches.length; i++) {
-      final b = _historyBatches[i];
-      final idx = b.documents.indexWhere((d) => d.id == updated.id);
+    for (final b in _historyBatches) {
+      if (batchId != null && b.id != batchId) continue;
+      final idx = b.documents.indexWhere((d) => d.id == result.id);
       if (idx >= 0) {
         final docs = List<InvoiceDocument>.of(b.documents);
-        docs[idx] = updated;
-        final updatedBatch = b.copyWith(documents: docs);
-        await _batchStore.saveHistoryBatch(updatedBatch);
+        docs[idx] = mergeInto(docs[idx]);
+        await _batchStore.saveHistoryBatch(b.copyWith(documents: docs));
         _historyBatches = await _batchStore.loadHistoryBatches();
-        return;
+        return docs[idx];
       }
     }
+    return null;
   }
 }

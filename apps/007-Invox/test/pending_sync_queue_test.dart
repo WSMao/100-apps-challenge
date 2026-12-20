@@ -69,6 +69,7 @@ class ToggleableSheetsTransport implements GoogleSheetsTransport {
 }
 
 void main() {
+  targetScopedTests();
   const target = SpreadsheetTarget(
     spreadsheetId: 'demo-sheet-1',
     spreadsheetTitle: '2026_公司報帳',
@@ -234,6 +235,107 @@ void main() {
       expect(doc.sheetRowIndex, 2);
       expect(transport.appendCalls, 1);
       expect(transport.updateRowCalls, 1);
+      expect(queue.pendingCount, 0);
+    });
+  });
+}
+
+void targetScopedTests() {
+  const tabA = SpreadsheetTarget(
+    spreadsheetId: 'demo-sheet-1',
+    spreadsheetTitle: 't',
+    sheetTabName: '12月',
+  );
+  const tabB = SpreadsheetTarget(
+    spreadsheetId: 'demo-sheet-1',
+    spreadsheetTitle: 't',
+    sheetTabName: '11月',
+  );
+  const doc = InvoiceDocument(
+    id: 'doc-1',
+    invoiceNo: 'AB-12345678',
+    date: '2026-12-19',
+    sellerName: 's',
+    total: '185',
+  );
+
+  PendingSyncQueue build(ToggleableSheetsTransport t) => PendingSyncQueue(
+        sheetsService: GoogleSheetsService(
+          transport: t,
+          accessTokenProvider: () async => 'token',
+        ),
+        store: InMemoryPendingSyncStore(),
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+
+  group('PendingSyncQueue target-scoped writes', () {
+    test('changing target appends instead of updating the old row index', () async {
+      final transport = ToggleableSheetsTransport();
+      final queue = build(transport);
+      await queue.initialize();
+      final first = await queue.syncDocument(
+        target: tabA,
+        schema: FieldSchema.defaults(),
+        batchId: 'b',
+        document: doc,
+      );
+      expect(first.syncedSheetTabName, '12月');
+      final again = await queue.syncDocument(
+        target: tabA,
+        schema: FieldSchema.defaults(),
+        batchId: 'b',
+        document: first,
+      );
+      expect(transport.appendCalls, 1);
+      expect(again.sheetRowIndex, first.sheetRowIndex);
+      final moved = await queue.syncDocument(
+        target: tabB,
+        schema: FieldSchema.defaults(),
+        batchId: 'b',
+        document: again,
+      );
+      expect(transport.appendCalls, 2);
+      expect(moved.syncedSheetTabName, '11月');
+    });
+
+    test('removeEntry drops the queued document; retryAll resolves per-batch target', () async {
+      final transport = ToggleableSheetsTransport()..offline = true;
+      final queue = build(transport);
+      await queue.initialize();
+      await queue.syncDocument(
+        target: tabA,
+        schema: FieldSchema.defaults(),
+        batchId: 'b1',
+        document: doc,
+      );
+      expect(queue.pendingCount, 1);
+      transport.offline = false;
+      final synced = <InvoiceDocument>[];
+      final result = await queue.retryAll(
+        target: null,
+        schema: FieldSchema.defaults(),
+        resolveDocument: (_) => doc,
+        resolveTarget: (batchId) => batchId == 'b1' ? tabB : null,
+        onDocumentSynced: (d) async => synced.add(d),
+      );
+      expect(result.succeededCount, 1);
+      expect(synced.single.syncedSheetTabName, '11月');
+
+      transport.offline = true;
+      await queue.syncDocument(
+        target: tabA,
+        schema: FieldSchema.defaults(),
+        batchId: 'b1',
+        document: const InvoiceDocument(
+          id: 'doc-2',
+          invoiceNo: 'X',
+          date: '2026-12-19',
+          sellerName: 's',
+          total: '1',
+        ),
+      );
+      expect(queue.pendingCount, 1);
+      await queue.removeEntry('doc-2');
       expect(queue.pendingCount, 0);
     });
   });

@@ -9,6 +9,7 @@ import 'package:invox/domain/models.dart';
 import 'package:invox/domain/ports.dart';
 import 'package:invox/domain/recognition/recognition.dart';
 import 'package:invox/services/google_sheets_client.dart';
+import 'package:invox/services/lan_sync_service.dart';
 import 'package:invox/services/share_service.dart';
 
 import 'fakes.dart';
@@ -501,6 +502,219 @@ void main() {
       expect(verifiedDoc.verified, isTrue);
       expect(verifiedDoc.synced, isTrue);
       expect(verifiedDoc.sheetRowIndex, 2);
+    });
+
+    test('initialize(loadHistory: false) defers history and auto-retries pending sync', () async {
+      final batchStore = InMemoryLocalBatchStore()
+        ..history.add(
+          Batch(
+            id: 'h-1',
+            name: '歷史批次',
+            createdAt: DateTime(2026, 12, 18),
+            isArchived: true,
+            documents: const [
+              InvoiceDocument(
+                id: 'doc-h1',
+                invoiceNo: 'AB-11112222',
+                date: '2026-12-18',
+                sellerName: '商店',
+                total: '100',
+                verified: true,
+              ),
+            ],
+          ),
+        );
+      final settingsStore = InMemorySettingsStore();
+      await settingsStore.savePreferences(
+        AppPreferences(
+          sheetTarget: const SpreadsheetTarget(
+            spreadsheetId: 'demo-sheet-1',
+            spreadsheetTitle: '2026_公司報帳',
+            sheetTabName: '12月',
+          ),
+        ),
+      );
+      final pendingStore = InMemoryPendingSyncStore();
+      await pendingStore.savePendingEntries([
+        PendingSyncEntry(
+          documentId: 'doc-h1',
+          batchId: 'h-1',
+          operation: PendingSyncOperation.append,
+          enqueuedAt: DateTime(2026, 12, 18),
+        ),
+      ]);
+      final sheets = GoogleSheetsService(
+        transport: ToggleableSheetsTransport(),
+        accessTokenProvider: () async => 'token',
+      );
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: batchStore,
+        settingsStore: settingsStore,
+        sheetsService: sheets,
+        pendingSyncQueue: PendingSyncQueue(
+          sheetsService: sheets,
+          store: pendingStore,
+          clock: FixedClock(DateTime(2026, 12, 19)),
+        ),
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      addTearDown(controller.dispose);
+
+      await controller.initialize(loadHistory: false);
+      // Background retryPendingSync loads history and syncs doc-h1.
+      for (var i = 0; i < 30 && controller.pendingSyncCount > 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(controller.isHistoryLoaded, isTrue);
+      expect(controller.pendingSyncCount, 0);
+      expect(controller.historyBatches.single.documents.single.synced, isTrue);
+    });
+
+    test('deleteDocument cleans PendingSyncQueue, deleteHistoryBatch protects activeBatch, reopenHistoryBatch preserves history images', () async {
+      final transport = ToggleableSheetsTransport()..offline = true;
+      final sheets = GoogleSheetsService(
+        transport: transport,
+        accessTokenProvider: () async => 'token',
+      );
+      final batchStore = InMemoryLocalBatchStore();
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: batchStore,
+        sheetsService: sheets,
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.selectSpreadsheetTarget(
+        const SpreadsheetTarget(
+          spreadsheetId: 'demo-sheet-1',
+          spreadsheetTitle: 't',
+          sheetTabName: '12月',
+        ),
+      );
+      await controller.startBatch('B1');
+      final b1Id = controller.activeBatch!.id;
+      await controller.saveInvoiceDocument(
+        InvoiceDocument(
+          id: 'd1',
+          invoiceNo: 'AA-1',
+          date: '2026-12-19',
+          sellerName: 's',
+          total: '50',
+          verified: true,
+          imageBytes: Uint8List.fromList([1, 2, 3]),
+        ),
+      );
+      expect(controller.pendingSyncCount, 1);
+
+      // Deleting the document also removes it from PendingSyncQueue.
+      await controller.deleteDocument('d1');
+      expect(controller.pendingSyncCount, 0);
+
+      // Save another doc, archive B1, create B2, archive B2, reopen B1.
+      await controller.saveInvoiceDocument(
+        InvoiceDocument(
+          id: 'd2',
+          invoiceNo: 'AA-2',
+          date: '2026-12-19',
+          sellerName: 's',
+          total: '60',
+          imageBytes: Uint8List.fromList([4, 5, 6]),
+        ),
+      );
+      await controller.endActiveBatch();
+      await batchStore.saveHistoryBatch(
+        Batch(
+          id: 'b2-distinct',
+          name: 'B2',
+          createdAt: DateTime(2026, 12, 20),
+          isArchived: true,
+        ),
+      );
+      await controller.initialize();
+      const b2Id = 'b2-distinct';
+
+      await controller.reopenHistoryBatch(b1Id);
+      // Guard: cannot delete active batch from history.
+      await controller.deleteHistoryBatch(b1Id);
+      expect(controller.historyBatches.any((b) => b.id == b1Id), isTrue);
+
+      // Switching to B2 with saveCurrent=false must NOT wipe B1's history images.
+      await controller.reopenHistoryBatch(b2Id, saveCurrent: false);
+      final b1InHistory =
+          controller.historyBatches.firstWhere((b) => b.id == b1Id);
+      expect(b1InHistory.hasLocalImages, isTrue);
+
+      // signOut clears active & history state.
+      await controller.signOut();
+      expect(controller.activeBatch, isNull);
+      expect(controller.historyBatches, isEmpty);
+      expect(controller.isHistoryLoaded, isFalse);
+    });
+
+    test('selectSpreadsheetTarget auto-retries pending sync and disconnectDesktop drains outbox to activeBatch', () async {
+      final sheets = GoogleSheetsService(
+        transport: ToggleableSheetsTransport(),
+        accessTokenProvider: () async => 'token',
+      );
+      final lanClient = LanPairingClient();
+      addTearDown(lanClient.dispose);
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: InMemoryLocalBatchStore(),
+        sheetsService: sheets,
+        lanPairingClient: lanClient,
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      await controller.startBatch('B-auto');
+      // Save verified doc with no sheetTarget -> queued in PendingSyncQueue.
+      await controller.saveInvoiceDocument(
+        const InvoiceDocument(
+          id: 'd-pending',
+          invoiceNo: 'CC-1',
+          date: '2026-12-19',
+          sellerName: 's',
+          total: '80',
+          verified: true,
+        ),
+      );
+      expect(controller.pendingSyncCount, 1);
+
+      // Selecting spreadsheet target triggers background retryPendingSync.
+      await controller.selectSpreadsheetTarget(
+        const SpreadsheetTarget(
+          spreadsheetId: 'demo-sheet-1',
+          spreadsheetTitle: 't',
+          sheetTabName: '12月',
+        ),
+      );
+      for (var i = 0; i < 30 && controller.pendingSyncCount > 0; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+      }
+      expect(controller.pendingSyncCount, 0);
+      expect(controller.activeBatch!.documents.single.synced, isTrue);
+
+      // Sending while disconnected queues into outbox; disconnectDesktop drains to local batch.
+      final sent = await controller.sendDocumentToDesktop(
+        const InvoiceDocument(
+          id: 'd-outbox',
+          invoiceNo: 'DD-2',
+          date: '2026-12-19',
+          sellerName: 's',
+          total: '90',
+        ),
+      );
+      expect(sent, isFalse);
+      expect(controller.desktopOutboxCount, 1);
+      await controller.disconnectDesktop();
+      expect(controller.desktopOutboxCount, 0);
+      expect(
+        controller.activeBatch!.documents.any((d) => d.id == 'd-outbox'),
+        isTrue,
+      );
     });
   });
 }

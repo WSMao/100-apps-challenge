@@ -10,7 +10,6 @@ Future<void> showPdfShareSheet(
   required InvoxAppController controller,
   required Batch batch,
 }) async {
-  final messenger = ScaffoldMessenger.of(context);
   final destination = await showModalBottomSheet<ShareDestination>(
     context: context,
     backgroundColor: Colors.transparent,
@@ -131,17 +130,4 @@ Future<void> showPdfShareSheet(
   if (destination == null) return;
 
   await controller.exportBatchPdf(batch, destination: destination);
-  final feedback = destination == ShareDestination.files
-      ? '已開啟系統檔案選單：選擇儲存位置'
-      : '已開啟 AirDrop / LINE / 郵件 分享選單';
-  messenger
-    ..hideCurrentSnackBar()
-    ..showSnackBar(
-      SnackBar(
-        content: Text(feedback, style: const TextStyle(fontSize: 12)),
-        behavior: SnackBarBehavior.floating,
-        backgroundColor: InvoxTheme.inkPrimary,
-        duration: const Duration(seconds: 2),
-      ),
-    );
 }

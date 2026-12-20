@@ -8,6 +8,7 @@ import 'package:invox/domain/models.dart';
 import 'package:invox/services/lan_sync_service.dart';
 
 void main() {
+  lanHardeningTests();
   group('LanPairingServer', () {
     late LanPairingServer server;
 
@@ -168,6 +169,172 @@ void main() {
 
       await client.disconnect();
       expect(client.isConnected, isFalse);
+    });
+  });
+}
+
+void lanHardeningTests() {
+  InvoiceDocument doc(String id) => InvoiceDocument(
+        id: id,
+        invoiceNo: 'AB-1',
+        date: '2026-12-20',
+        sellerName: 's',
+        total: '10',
+        imageBytes: Uint8List.fromList([1, 2, 3]),
+      );
+
+  group('LAN hardening', () {
+    test('pickLanIp prefers en0, skips virtual interfaces, exact 172.16/12', () {
+      expect(
+        LanPairingServer.pickLanIp({
+          'utun3': ['10.8.0.2'],
+          'bridge100': ['192.168.64.1'],
+          'en0': ['192.168.1.20'],
+        }),
+        '192.168.1.20',
+      );
+      expect(
+        LanPairingServer.pickLanIp({
+          'docker0': ['172.17.0.1'],
+          'eth0': ['172.32.0.5'],
+        }),
+        isNull,
+      );
+      expect(
+        LanPairingServer.pickLanIp({'eth0': ['172.31.0.5']}),
+        '172.31.0.5',
+      );
+    });
+
+    test('server acks only after async onInvoiceReceived completes, serially', () async {
+      final order = <String>[];
+      final server = LanPairingServer(
+        bindAddress: InternetAddress.loopbackIPv4,
+        port: 0,
+        initialToken: '111111',
+        onInvoiceReceived: (d) async {
+          order.add('start-${d.id}');
+          await Future<void>.delayed(const Duration(milliseconds: 80));
+          order.add('saved-${d.id}');
+        },
+      );
+      addTearDown(server.stop);
+      final info = await server.start();
+      final client = LanPairingClient();
+      addTearDown(client.dispose);
+      await client.connect(info);
+      final results = await Future.wait([
+        client.sendInvoice(doc('a')),
+        client.sendInvoice(doc('b')),
+      ]);
+      expect(results, [true, true]);
+      expect(order, ['start-a', 'saved-a', 'start-b', 'saved-b']);
+      expect(client.sentDocuments.every((d) => d.imageBytes == null), isTrue);
+    });
+
+    test('ack timeout returns false, keeps doc in outbox, not in sentDocuments', () async {
+      final server = LanPairingServer(
+        bindAddress: InternetAddress.loopbackIPv4,
+        port: 0,
+        initialToken: '222222',
+        onInvoiceReceived: (_) => Completer<void>().future, // never persists
+      );
+      addTearDown(server.stop);
+      final info = await server.start();
+      final client = LanPairingClient();
+      addTearDown(client.dispose);
+      await client.connect(info);
+      final ok = await client.sendInvoice(
+        doc('x'),
+        ackTimeout: const Duration(milliseconds: 150),
+      );
+      expect(ok, isFalse);
+      expect(client.sentDocuments, isEmpty);
+      expect(client.outbox.single.id, 'x');
+    });
+
+    test('server pushes status to client', () async {
+      final server = LanPairingServer(
+        bindAddress: InternetAddress.loopbackIPv4,
+        port: 0,
+        initialToken: '333333',
+      );
+      addTearDown(server.stop);
+      final info = await server.start();
+      final client = LanPairingClient();
+      addTearDown(client.dispose);
+      await client.connect(info);
+      server.updateStatus(batchName: '12月差旅', hostName: 'MacBook');
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      expect(client.batchName, '12月差旅');
+      expect(client.hostName, 'MacBook');
+    });
+
+    test('disconnected_by_host disables auto-reconnect and emits host event', () async {
+      final server = LanPairingServer(
+        bindAddress: InternetAddress.loopbackIPv4,
+        port: 0,
+        initialToken: '444444',
+      );
+      addTearDown(server.stop);
+      final info = await server.start();
+      final client = LanPairingClient(
+        reconnectDelays: const [Duration(milliseconds: 30)],
+      );
+      addTearDown(client.dispose);
+      await client.connect(info);
+      final event = client.disconnectEvents.first;
+      await server.disconnectClient();
+      expect(await event.timeout(const Duration(seconds: 3)), LanDisconnectReason.host);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      expect(client.isConnected, isFalse);
+      expect(client.isReconnecting, isFalse);
+    });
+
+    test('abnormal disconnect auto-reconnects and flushes the outbox', () async {
+      final received = <String>[];
+      var connections = 0;
+      final raw = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => raw.close(force: true));
+      raw.listen((req) async {
+        final ws = await WebSocketTransformer.upgrade(req);
+        connections++;
+        final n = connections;
+        ws.listen((data) {
+          final m = jsonDecode(data as String) as Map;
+          if (m['type'] == 'invoice') {
+            final id = (m['payload'] as Map)['id'] as String;
+            if (n == 1) return; // never ack on first connection
+            received.add(id);
+            ws.add(jsonEncode({'type': 'ack', 'id': id, 'status': 'received'}));
+          }
+        });
+        if (n == 1) {
+          Future<void>.delayed(
+            const Duration(milliseconds: 150),
+            () => ws.close(WebSocketStatus.goingAway),
+          );
+        }
+      });
+      final client = LanPairingClient(
+        reconnectDelays: const [Duration(milliseconds: 50)],
+      );
+      addTearDown(client.dispose);
+      await client.connect(
+        LanPairingInfo(host: '127.0.0.1', port: raw.port, token: 'tk'),
+      );
+      final ok = await client.sendInvoice(
+        doc('r1'),
+        ackTimeout: const Duration(milliseconds: 60),
+      );
+      expect(ok, isFalse);
+      for (var i = 0; i < 50 && client.outbox.isNotEmpty; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      expect(connections, 2);
+      expect(received, ['r1']);
+      expect(client.outbox, isEmpty);
+      expect(client.sentDocuments.single.id, 'r1');
     });
   });
 }

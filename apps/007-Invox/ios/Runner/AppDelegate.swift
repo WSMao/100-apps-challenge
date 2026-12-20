@@ -86,7 +86,7 @@ final class IosOAuthChannel: NSObject, FlutterPlugin, ASWebAuthenticationPresent
         callbackURLScheme: callbackScheme
       ) { [weak self] callbackURL, error in
         DispatchQueue.main.async {
-          self?.activeSession = nil
+          if self?.activeSession === session { self?.activeSession = nil }
           if let error = error as NSError? {
             if error.domain == ASWebAuthenticationSessionErrorDomain,
               error.code == ASWebAuthenticationSessionError.canceledLogin.rawValue

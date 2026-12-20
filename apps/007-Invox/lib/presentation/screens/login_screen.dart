@@ -112,7 +112,7 @@ class LoginScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    '僅申請非敏感 drive.file 權限 · 不存取其他雲端檔案',
+                    '僅存取由 Invox 建立或您選擇的試算表',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: InvoxTheme.inkMuted,

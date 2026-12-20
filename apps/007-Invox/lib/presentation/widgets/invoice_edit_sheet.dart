@@ -214,6 +214,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   bool _hasInputFocus = false;
   bool _noteExpanded = false;
   bool _isAutoUpdatingTax = false;
+  bool _isSaving = false;
   String _lastTotalForTaxCalc = '';
   MethodChannel? _previewLiveTextChannel;
   bool _previewAssignDialogOpen = false;
@@ -239,7 +240,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
           ? raw
           : (field.defaultValue ?? '');
       final controller = TextEditingController(text: initial);
-      controller.addListener(_onFieldChanged);
+      if (field.key == StandardFieldKeys.total) {
+        controller.addListener(_onTotalFieldChanged);
+      }
       _controllers[field.key] = controller;
 
       final focusNode = FocusNode();
@@ -276,9 +279,11 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       node.removeListener(_onInputFocusChanged);
       node.dispose();
     }
-    for (final controller in _controllers.values) {
-      controller.removeListener(_onFieldChanged);
-      controller.dispose();
+    for (final entry in _controllers.entries) {
+      if (entry.key == StandardFieldKeys.total) {
+        entry.value.removeListener(_onTotalFieldChanged);
+      }
+      entry.value.dispose();
     }
     super.dispose();
   }
@@ -297,6 +302,16 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
   void _applyFivePercentTaxReverse(String rawTotal) {
     final digits = rawTotal.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      _isAutoUpdatingTax = true;
+      try {
+        _controllers[StandardFieldKeys.subtotal]?.text = '';
+        _controllers[StandardFieldKeys.tax]?.text = '';
+      } finally {
+        _isAutoUpdatingTax = false;
+      }
+      return;
+    }
     final totalAmount = int.tryParse(digits);
     if (totalAmount == null || totalAmount <= 0) return;
 
@@ -312,17 +327,16 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     }
   }
 
-  void _onFieldChanged() {
-    if (!mounted) return;
-    if (!_isAutoUpdatingTax && widget.enableFivePercentTaxFallback) {
-      final currentTotal =
-          _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
-      if (currentTotal != _lastTotalForTaxCalc) {
-        _lastTotalForTaxCalc = currentTotal;
-        _applyFivePercentTaxReverse(currentTotal);
-      }
+  void _onTotalFieldChanged() {
+    if (!mounted || _isAutoUpdatingTax || !widget.enableFivePercentTaxFallback) {
+      return;
     }
-    setState(() {});
+    final currentTotal =
+        _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
+    if (currentTotal != _lastTotalForTaxCalc) {
+      _lastTotalForTaxCalc = currentTotal;
+      _applyFivePercentTaxReverse(currentTotal);
+    }
   }
 
   DateTime _parseDateOrDefault(String raw) {
@@ -494,18 +508,23 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   }
 
   Future<void> _handleSave() async {
-    if (widget.readOnly) return;
-    final dup = _duplicateResult;
-    final updated = _buildUpdatedDocument();
-    if (dup.isDuplicate) {
-      final override = await showDuplicateInvoiceDialog(
-        context,
-        invoiceNo: updated.invoiceNo,
-        matchingDocument: dup.matchingDocument,
-      );
-      if (!override || !mounted) return;
+    if (widget.readOnly || _isSaving) return;
+    _isSaving = true;
+    try {
+      final dup = _duplicateResult;
+      final updated = _buildUpdatedDocument();
+      if (dup.isDuplicate) {
+        final override = await showDuplicateInvoiceDialog(
+          context,
+          invoiceNo: updated.invoiceNo,
+          matchingDocument: dup.matchingDocument,
+        );
+        if (!override || !mounted) return;
+      }
+      widget.onSaved?.call(updated);
+    } finally {
+      _isSaving = false;
     }
-    widget.onSaved?.call(updated);
   }
 
   List<Widget> _buildFormRows() {
@@ -677,7 +696,6 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     }
 
     final controller = _controllers[field.key]!;
-    final isEmpty = controller.text.trim().isEmpty;
     final isNumeric =
         field.key == StandardFieldKeys.total ||
         field.key == StandardFieldKeys.subtotal ||
@@ -698,60 +716,67 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
           ),
         ),
         const SizedBox(height: 4),
-        TextField(
-          key: Key('edit-field-${field.key}'),
-          controller: controller,
-          focusNode: _focusNodes[field.key],
-          readOnly: widget.readOnly,
-          canRequestFocus: !widget.readOnly,
-          showCursor: !widget.readOnly,
-          keyboardType: isNumeric ? TextInputType.number : TextInputType.text,
-          textInputAction: TextInputAction.done,
-          onSubmitted: widget.readOnly ? null : (_) => _dismissKeyboard(),
-          onTapOutside: widget.readOnly ? null : (_) => _dismissKeyboard(),
-          style: TextStyle(
-            fontSize: 12,
-            color: InvoxTheme.inkPrimary,
-            fontFamily:
-                field.key == StandardFieldKeys.invoiceNo || isNumeric
-                ? 'monospace'
-                : null,
-          ),
-          decoration: InputDecoration(
-            isDense: true,
-            filled: true,
-            fillColor: widget.readOnly
-                ? InvoxTheme.background
-                : (isEmpty ? kEmptyFieldBackground : InvoxTheme.surface),
-            contentPadding: const EdgeInsets.symmetric(
-              horizontal: 10,
-              vertical: 8,
-            ),
-            border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(
-                color: !widget.readOnly && isEmpty
-                    ? kEmptyFieldBorder
-                    : InvoxTheme.border,
+        ValueListenableBuilder<TextEditingValue>(
+          valueListenable: controller,
+          builder: (context, value, _) {
+            final isEmpty = value.text.trim().isEmpty;
+            return TextField(
+              key: Key('edit-field-${field.key}'),
+              controller: controller,
+              focusNode: _focusNodes[field.key],
+              readOnly: widget.readOnly,
+              canRequestFocus: !widget.readOnly,
+              showCursor: !widget.readOnly,
+              keyboardType:
+                  isNumeric ? TextInputType.number : TextInputType.text,
+              textInputAction: TextInputAction.done,
+              onSubmitted: widget.readOnly ? null : (_) => _dismissKeyboard(),
+              onTapOutside: widget.readOnly ? null : (_) => _dismissKeyboard(),
+              style: TextStyle(
+                fontSize: 12,
+                color: InvoxTheme.inkPrimary,
+                fontFamily:
+                    field.key == StandardFieldKeys.invoiceNo || isNumeric
+                    ? 'monospace'
+                    : null,
               ),
-            ),
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(
-                color: !widget.readOnly && isEmpty
-                    ? kEmptyFieldBorder
-                    : InvoxTheme.border,
+              decoration: InputDecoration(
+                isDense: true,
+                filled: true,
+                fillColor: widget.readOnly
+                    ? InvoxTheme.background
+                    : (isEmpty ? kEmptyFieldBackground : InvoxTheme.surface),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(
+                    color: !widget.readOnly && isEmpty
+                        ? kEmptyFieldBorder
+                        : InvoxTheme.border,
+                  ),
+                ),
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(
+                    color: !widget.readOnly && isEmpty
+                        ? kEmptyFieldBorder
+                        : InvoxTheme.border,
+                  ),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                  borderSide: BorderSide(
+                    color: widget.readOnly
+                        ? InvoxTheme.border
+                        : InvoxTheme.inkPrimary,
+                  ),
+                ),
               ),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(
-                color: widget.readOnly
-                    ? InvoxTheme.border
-                    : InvoxTheme.inkPrimary,
-              ),
-            ),
-          ),
+            );
+          },
         ),
       ],
     );
@@ -888,10 +913,13 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     }
   }
 
-  Future<void> _showPreviewFieldAssignDialog(String selectedText) async {
-    if (_previewAssignDialogOpen || !mounted) return;
+  Future<bool> _showPreviewFieldAssignDialog(
+    String selectedText, {
+    bool clearInlineSelection = true,
+  }) async {
+    if (_previewAssignDialogOpen || !mounted) return false;
     final trimmed = selectedText.trim();
-    if (trimmed.isEmpty) return;
+    if (trimmed.isEmpty) return false;
 
     _previewAssignDialogOpen = true;
     try {
@@ -917,8 +945,14 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
             _controllers[chosen.key]?.text = editedText;
           }
         });
-        unawaited(_previewLiveTextChannel?.invokeMethod<void>('clearSelection'));
+        if (clearInlineSelection) {
+          unawaited(
+            _previewLiveTextChannel?.invokeMethod<void>('clearSelection'),
+          );
+        }
+        return true;
       }
+      return false;
     } finally {
       _previewAssignDialogOpen = false;
     }
@@ -933,10 +967,11 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       builder: (ctx) => _ExpandedPhotoPreviewDialog(
         document: widget.document,
         onSelectedTextTapped: widget.readOnly
-            ? (_) {}
-            : (text) {
-                unawaited(_showPreviewFieldAssignDialog(text));
-              },
+            ? (_) async => false
+            : (text) => _showPreviewFieldAssignDialog(
+                text,
+                clearInlineSelection: false,
+              ),
       ),
     );
   }
@@ -979,20 +1014,17 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
           ),
         );
       } else if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
-        final file = File(doc.imagePath!);
-        if (file.existsSync()) {
-          img = Image.file(
-            file,
-            fit: BoxFit.contain,
-            gaplessPlayback: true,
-            errorBuilder: (_, _, _) => const Center(
-              child: Text(
-                '無法載入發票預覽',
-                style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
-              ),
+        img = Image.file(
+          File(doc.imagePath!),
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const Center(
+            child: Text(
+              '無法載入發票預覽',
+              style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8)),
             ),
-          );
-        }
+          ),
+        );
       }
       if (img != null) {
         previewChild = InteractiveViewer(
@@ -1098,7 +1130,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final dup = _duplicateResult;
+    final invoiceNoController = _controllers[StandardFieldKeys.invoiceNo];
     final keyboardVisible =
         MediaQuery.viewInsetsOf(context).bottom > 0 || _hasInputFocus;
 
@@ -1151,9 +1183,18 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                   ),
                 ),
 
-                // Duplicate warning banner
-                if (!widget.readOnly && dup.isDuplicate)
-                  _buildDuplicateBanner(dup),
+                // Duplicate warning banner (scoped rebuild to invoiceNo changes)
+                if (!widget.readOnly && invoiceNoController != null)
+                  ValueListenableBuilder<TextEditingValue>(
+                    valueListenable: invoiceNoController,
+                    builder: (context, _, _) {
+                      final dup = _duplicateResult;
+                      if (!dup.isDuplicate) return const SizedBox.shrink();
+                      return _buildDuplicateBanner(dup);
+                    },
+                  )
+                else if (!widget.readOnly && _duplicateResult.isDuplicate)
+                  _buildDuplicateBanner(_duplicateResult),
 
                 // Compact form fields + zoomable invoice photo preview below 備註
                 Expanded(
@@ -1297,13 +1338,22 @@ class _WheelDatePickerDrawerState extends State<_WheelDatePickerDrawer> {
     final nextYear = year ?? _selectedYear;
     final nextMonth = month ?? _selectedMonth;
     final maxDay = DateTime(nextYear, nextMonth + 1, 0).day;
-    final nextDay = (day ?? _selectedDay).clamp(1, maxDay);
+    final rawDay = day ?? _selectedDay;
+    final nextDay = rawDay.clamp(1, maxDay);
+    final dayClamped = nextDay != rawDay;
 
     setState(() {
       _selectedYear = nextYear;
       _selectedMonth = nextMonth;
       _selectedDay = nextDay;
     });
+    if (dayClamped) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _dayController.hasClients) {
+          _dayController.jumpToItem(nextDay - 1);
+        }
+      });
+    }
     widget.onChanged(nextYear, nextMonth, nextDay);
   }
 
@@ -1606,7 +1656,7 @@ class _ExpandedPhotoPreviewDialog extends StatefulWidget {
   });
 
   final InvoiceDocument document;
-  final ValueChanged<String> onSelectedTextTapped;
+  final Future<bool> Function(String text) onSelectedTextTapped;
 
   @override
   State<_ExpandedPhotoPreviewDialog> createState() =>
@@ -1635,7 +1685,10 @@ class _ExpandedPhotoPreviewDialogState
         final args = call.arguments as Map<Object?, Object?>?;
         final text = (args?['selectedText'] as String?)?.trim() ?? '';
         if (text.isNotEmpty) {
-          widget.onSelectedTextTapped(text);
+          final assigned = await widget.onSelectedTextTapped(text);
+          if (assigned && mounted) {
+            unawaited(_liveTextChannel?.invokeMethod<void>('clearSelection'));
+          }
         }
       }
     });
@@ -1675,20 +1728,17 @@ class _ExpandedPhotoPreviewDialogState
         ),
       );
     } else if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
-      final file = File(doc.imagePath!);
-      if (file.existsSync()) {
-        img = Image.file(
-          file,
-          fit: BoxFit.contain,
-          gaplessPlayback: true,
-          errorBuilder: (_, _, _) => const Center(
-            child: Text(
-              '無法載入發票預覽',
-              style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
-            ),
+      img = Image.file(
+        File(doc.imagePath!),
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => const Center(
+          child: Text(
+            '無法載入發票預覽',
+            style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
           ),
-        );
-      }
+        ),
+      );
     }
 
     return InteractiveViewer(

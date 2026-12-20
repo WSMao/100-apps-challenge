@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/models.dart';
@@ -34,7 +33,9 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   void didUpdateWidget(covariant DesktopInvoiceViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document?.id != widget.document?.id) {
-      _resetView();
+      _quarterTurns = 0;
+      _zoom = 1.0;
+      _transformController.value = Matrix4.identity();
     }
   }
 
@@ -54,7 +55,15 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
 
   void _applyZoomDelta(double delta) {
     final target = (_zoom + delta).clamp(0.5, 3.5);
-    _transformController.value = Matrix4.diagonal3Values(target, target, 1.0);
+    final current = _transformController.value;
+    final tx = current.storage[12];
+    final ty = current.storage[13];
+    final next = Matrix4.identity();
+    next.storage[0] = target;
+    next.storage[5] = target;
+    next.storage[12] = tx;
+    next.storage[13] = ty;
+    _transformController.value = next;
     setState(() => _zoom = target);
   }
 
@@ -165,58 +174,22 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
                       ),
                     ),
                   )
-                : Stack(
-                    children: [
-                      Listener(
-                        onPointerSignal: (event) {
-                          if (event is PointerScrollEvent) {
-                            final delta = event.scrollDelta.dy < 0 ? 0.12 : -0.12;
-                            _applyZoomDelta(delta);
-                          }
-                        },
-                        child: InteractiveViewer(
-                          key: const Key('desktop-invoice-interactive-viewer'),
-                          transformationController: _transformController,
-                          minScale: 0.5,
-                          maxScale: 3.5,
-                          boundaryMargin: const EdgeInsets.all(80),
-                          child: Center(
-                            child: Padding(
-                              padding: const EdgeInsets.all(20),
-                              child: RotatedBox(
-                                key: const Key('desktop-invoice-rotated-box'),
-                                quarterTurns: _quarterTurns,
-                                child: _buildInvoiceVisual(doc),
-                              ),
-                            ),
-                          ),
+                : InteractiveViewer(
+                    key: const Key('desktop-invoice-interactive-viewer'),
+                    transformationController: _transformController,
+                    minScale: 0.5,
+                    maxScale: 3.5,
+                    boundaryMargin: const EdgeInsets.all(80),
+                    child: Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: RotatedBox(
+                          key: const Key('desktop-invoice-rotated-box'),
+                          quarterTurns: _quarterTurns,
+                          child: _buildInvoiceVisual(doc),
                         ),
                       ),
-                      Positioned(
-                        left: 12,
-                        bottom: 10,
-                        child: IgnorePointer(
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: InvoxTheme.surface.withValues(alpha: 0.92),
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(color: InvoxTheme.border),
-                            ),
-                            child: const Text(
-                              '滾輪縮放 · 拖曳平移 · 梯形校正原圖',
-                              style: TextStyle(
-                                fontSize: 11,
-                                color: InvoxTheme.inkSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
           ),
         ],
@@ -236,17 +209,14 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
       );
     }
     if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
-      final file = File(doc.imagePath!);
-      if (file.existsSync()) {
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(10),
-          child: Image.file(
-            file,
-            fit: BoxFit.contain,
-            errorBuilder: (_, _, _) => _InvoicePaperFallback(document: doc),
-          ),
-        );
-      }
+      return ClipRRect(
+        borderRadius: BorderRadius.circular(10),
+        child: Image.file(
+          File(doc.imagePath!),
+          fit: BoxFit.contain,
+          errorBuilder: (_, _, _) => _InvoicePaperFallback(document: doc),
+        ),
+      );
     }
     return _InvoicePaperFallback(document: doc);
   }

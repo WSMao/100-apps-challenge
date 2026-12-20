@@ -69,6 +69,7 @@ class StubGoogleSheetsTransport implements GoogleSheetsTransport {
 }
 
 void main() {
+  a1RangeTests();
   group('GoogleSheetsService HTTP contract (drive.file scope)', () {
     test('exposes only non-sensitive drive.file scope per ADR-0003', () {
       expect(
@@ -307,6 +308,33 @@ void main() {
             SheetsErrorKind.networkOffline,
           ),
         ),
+      );
+    });
+  });
+}
+
+void a1RangeTests() {
+  group('A1 range handling', () {
+    test('parseRowIndexFromRange throws on unparseable range', () {
+      expect(
+        () => GoogleSheetsService.parseRowIndexFromRange('garbage'),
+        throwsA(isA<GoogleSheetsException>()),
+      );
+      expect(
+        GoogleSheetsService.parseRowIndexFromRange("'12月'!A14:G14"),
+        14,
+      );
+    });
+
+    test('formatA1Range quotes and escapes tab names', () {
+      expect(GoogleSheetsService.formatA1Range('12月', 'A1'), "'12月'!A1");
+      expect(
+        GoogleSheetsService.formatA1Range("O'Brien", '1:1'),
+        "'O''Brien'!1:1",
+      );
+      expect(
+        GoogleSheetsService.splitA1Range("'O''Brien'!1:1"),
+        ("O'Brien", '1:1'),
       );
     });
   });

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart' show DeviceOrientation, SystemChrome;
@@ -14,6 +15,7 @@ import 'services/google_oauth_client.dart';
 import 'services/google_sheets_client.dart';
 import 'services/http_google_sheets_transport.dart';
 import 'services/ios_url_launcher.dart';
+import 'services/lan_sync_service.dart';
 import 'services/native_scanner_bridge.dart';
 import 'services/share_service.dart';
 
@@ -72,12 +74,17 @@ Future<void> main() async {
         ? const DesktopShareService()
         : const IosShareService(),
     urlLauncher: urlLauncher,
+    lanPairingClient: LanPairingClient(
+      pairingStoreFile: File('${storageDir.path}/last_pairing.json'),
+    ),
   );
-  await controller.initialize();
+  await controller.initialize(loadHistory: false);
   runApp(
     InvoxApp(
       controller: controller,
       scannerBridge: isMobile ? const MethodChannelNativeScannerBridge() : null,
     ),
   );
+  // History can be large: load it after the first frame.
+  unawaited(controller.ensureHistoryLoaded());
 }

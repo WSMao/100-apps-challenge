@@ -22,6 +22,7 @@ class DesktopReviewForm extends StatefulWidget {
     required this.document,
     required this.schema,
     required this.batchDocuments,
+    this.invoiceNoCounts,
     required this.taxReverseEnabled,
     required this.onConfirm,
     required this.onNavigate,
@@ -30,6 +31,7 @@ class DesktopReviewForm extends StatefulWidget {
   final InvoiceDocument? document;
   final FieldSchema schema;
   final List<InvoiceDocument> batchDocuments;
+  final Map<String, int>? invoiceNoCounts;
   final bool taxReverseEnabled;
   final ValueChanged<InvoiceDocument> onConfirm;
   final ValueChanged<int> onNavigate;
@@ -43,6 +45,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       DuplicateInvoiceDetector();
 
   final Map<String, TextEditingController> _controllers = {};
+  final Map<String, String> _lastSyncedValues = {};
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
   String _lastTotalForTaxCalc = '';
@@ -50,7 +53,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   @override
   void initState() {
     super.initState();
-    _syncControllersFromDocument();
+    _syncControllersFromDocument(force: true);
   }
 
   @override
@@ -61,9 +64,12 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         oldWidget.schema.enabledFields.map((f) => f.key).join(',') !=
         widget.schema.enabledFields.map((f) => f.key).join(',');
     if (docChanged || schemaChanged) {
-      _syncControllersFromDocument();
-    } else if (!oldWidget.taxReverseEnabled && widget.taxReverseEnabled) {
-      _maybeAutoFillTaxReverse();
+      _syncControllersFromDocument(force: true);
+    } else if (widget.document != null) {
+      _syncControllersFromDocument(force: false);
+      if (!oldWidget.taxReverseEnabled && widget.taxReverseEnabled) {
+        _maybeAutoFillTaxReverse();
+      }
     }
   }
 
@@ -74,34 +80,59 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       c.dispose();
     }
     _controllers.clear();
+    _lastSyncedValues.clear();
     super.dispose();
   }
 
-  void _syncControllersFromDocument() {
+  void _syncControllersFromDocument({required bool force}) {
     final doc = widget.document;
-    if (doc == null) return;
+    if (doc == null) {
+      if (force) _lastSyncedValues.clear();
+      return;
+    }
 
     _isSyncingControllers = true;
     try {
+      final enabledFields = widget.schema.enabledFields;
+      final activeKeys = enabledFields.map((f) => f.key).toSet();
+      final staleKeys = _controllers.keys
+          .where((k) => !activeKeys.contains(k))
+          .toList();
+      for (final key in staleKeys) {
+        final removed = _controllers.remove(key);
+        removed?.removeListener(_onFieldChanged);
+        removed?.dispose();
+        _lastSyncedValues.remove(key);
+      }
+
       final values = doc.toFieldValueMap();
-      for (final field in widget.schema.enabledFields) {
+      for (final field in enabledFields) {
         final raw = values[field.key];
-        final initial = (raw != null && raw.isNotEmpty)
+        final nextValue = (raw != null && raw.isNotEmpty)
             ? raw
             : (field.defaultValue ?? '');
         final existing = _controllers[field.key];
+        final prevSynced = _lastSyncedValues[field.key];
         if (existing != null) {
-          existing.text = initial;
+          final isUnedited = prevSynced == null || existing.text == prevSynced;
+          if (force || (nextValue != prevSynced && isUnedited)) {
+            if (existing.text != nextValue) {
+              existing.text = nextValue;
+            }
+          }
         } else {
-          final controller = TextEditingController(text: initial);
+          final controller = TextEditingController(text: nextValue);
           controller.addListener(_onFieldChanged);
           _controllers[field.key] = controller;
         }
+        _lastSyncedValues[field.key] = nextValue;
       }
 
-      _lastTotalForTaxCalc =
-          _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
-      _maybeAutoFillTaxReverse();
+      if (force) {
+        _lastTotalForTaxCalc =
+            _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
+        _maybeAutoFillTaxReverse();
+      }
     } finally {
       _isSyncingControllers = false;
     }
@@ -120,6 +151,16 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
   void _applyFivePercentTaxReverse(String rawTotal) {
     final digits = rawTotal.replaceAll(RegExp(r'[^0-9]'), '');
+    if (digits.isEmpty) {
+      _isAutoUpdatingTax = true;
+      try {
+        _controllers[StandardFieldKeys.subtotal]?.text = '';
+        _controllers[StandardFieldKeys.tax]?.text = '';
+      } finally {
+        _isAutoUpdatingTax = false;
+      }
+      return;
+    }
     final totalAmount = int.tryParse(digits);
     if (totalAmount == null || totalAmount <= 0) return;
 
@@ -193,15 +234,24 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     if (doc == null) return false;
     final currentNo =
         _controllers[StandardFieldKeys.invoiceNo]?.text ?? doc.invoiceNo;
-    if (currentNo.trim().isEmpty) return false;
-    final tempBatch = Batch(
-      id: 'active',
-      name: 'active',
-      createdAt: DateTime.fromMillisecondsSinceEpoch(0),
-      documents: widget.batchDocuments,
-    );
+    final normalized = DuplicateInvoiceDetector.normalizeInvoiceNo(currentNo);
+    if (normalized.isEmpty) return false;
+
+    final counts = widget.invoiceNoCounts;
+    if (counts != null) {
+      final count = counts[normalized] ?? 0;
+      final originalNorm = DuplicateInvoiceDetector.normalizeInvoiceNo(
+        doc.invoiceNo,
+      );
+      return normalized == originalNorm ? count > 1 : count > 0;
+    }
+
     return _duplicateDetector
-        .checkInBatch(tempBatch, currentNo, excludeDocumentId: doc.id)
+        .checkInDocuments(
+          widget.batchDocuments,
+          currentNo,
+          excludeDocumentId: doc.id,
+        )
         .isDuplicate;
   }
 
@@ -241,9 +291,9 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                       Text(
                         doc != null && doc.verified
                             ? (doc.synced && doc.sheetRowIndex != null
-                                  ? '將同步更新 Google Sheets 第 ${doc.sheetRowIndex} 列'
-                                  : '目前為待同步狀態，儲存後將嘗試寫入')
-                            : '空值欄位以淺橘色高亮提示，點擊即可編輯',
+                                  ? '同步更新試算表第 ${doc.sheetRowIndex} 列'
+                                  : '待同步，儲存後將寫入試算表')
+                            : '點擊欄位即可編輯',
                         style: const TextStyle(
                           fontSize: 11,
                           color: InvoxTheme.inkSecondary,
@@ -378,7 +428,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                               ),
                               if (isEmpty)
                                 const Text(
-                                  '未辨識 / 待填',
+                                  '待填',
                                   style: TextStyle(
                                     fontSize: 10,
                                     fontWeight: FontWeight.w600,
@@ -403,11 +453,6 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                               fillColor: isEmpty
                                   ? kEmptyFieldBackground
                                   : InvoxTheme.surface,
-                              hintText: '請輸入${field.label}...',
-                              hintStyle: const TextStyle(
-                                fontSize: 12,
-                                color: InvoxTheme.inkMuted,
-                              ),
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 10,
                                 vertical: 9,
@@ -457,9 +502,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                     ),
                   ),
                   child: Text(
-                    doc != null && doc.verified
-                        ? '儲存並更新 (Enter)'
-                        : '確認並下一張 (Enter)',
+                    doc != null && doc.verified ? '儲存並更新' : '確認並下一張',
                     style: const TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -470,8 +513,8 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                 const Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    _ShortcutHint(keys: ['Enter'], label: '確認並切下一張'),
-                    _ShortcutHint(keys: ['←', '→'], label: '切換上下筆'),
+                    _ShortcutHint(keys: ['Enter'], label: '確認'),
+                    _ShortcutHint(keys: ['←', '→'], label: '切換'),
                   ],
                 ),
               ],

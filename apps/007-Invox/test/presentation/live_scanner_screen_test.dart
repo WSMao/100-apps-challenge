@@ -197,7 +197,6 @@ void main() {
 
         // Translucent green QR summary card is rendered
         expect(find.byKey(const Key('scanner-qr-overlay')), findsOneWidget);
-        expect(find.text('QR Code 辨識結果'), findsOneWidget);
         expect(find.text('AB-12345678'), findsOneWidget);
         expect(find.textContaining('2026-03-18'), findsOneWidget);
         expect(find.textContaining('22555003'), findsOneWidget);

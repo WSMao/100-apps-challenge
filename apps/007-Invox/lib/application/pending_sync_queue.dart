@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../domain/field_schema.dart';
 import '../domain/models.dart';
 import '../domain/ports.dart';
@@ -84,6 +86,7 @@ class PendingSyncQueue {
 
   final List<PendingSyncEntry> _entries = [];
   bool _isRetrying = false;
+  Future<void>? _lock;
 
   List<PendingSyncEntry> get pendingEntries =>
       List<PendingSyncEntry>.unmodifiable(_entries);
@@ -97,6 +100,31 @@ class PendingSyncQueue {
       ..addAll(loaded);
   }
 
+  Future<T> _locked<T>(Future<T> Function() action) async {
+    while (_lock != null) {
+      await _lock;
+    }
+    final completer = Completer<void>();
+    _lock = completer.future;
+    try {
+      return await action();
+    } finally {
+      _lock = null;
+      completer.complete();
+    }
+  }
+
+  /// Removes any queued entry for [documentId] (e.g. when the document was deleted).
+  Future<void> removeEntry(String documentId) =>
+      _locked(() => _removeByDocumentId(documentId));
+
+  /// A document may be updated in place only if it was previously written to
+  /// exactly this spreadsheet + tab; otherwise it must be appended.
+  bool _canUpdateIn(InvoiceDocument doc, SpreadsheetTarget target) =>
+      doc.sheetRowIndex != null &&
+      doc.syncedSpreadsheetId == target.spreadsheetId &&
+      doc.syncedSheetTabName == target.sheetTabName;
+
   /// Attempts to write or update [document] in Google Sheets.
   /// On missing target or any network/HTTP error, enqueues idempotently and
   /// returns the document marked with `synced = false`.
@@ -105,8 +133,8 @@ class PendingSyncQueue {
     required FieldSchema schema,
     required String batchId,
     required InvoiceDocument document,
-  }) async {
-    final operation = document.sheetRowIndex != null
+  }) => _locked(() async {
+    final operation = target != null && _canUpdateIn(document, target)
         ? PendingSyncOperation.update
         : PendingSyncOperation.append;
 
@@ -121,14 +149,13 @@ class PendingSyncQueue {
     }
 
     try {
-      final rowIndex = await _writeDocumentRow(
+      final written = await _writeDocumentRow(
         target: target,
         schema: schema,
         document: document,
       );
-
       await _removeByDocumentId(document.id);
-      return document.copyWith(synced: true, sheetRowIndex: rowIndex);
+      return written;
     } catch (error) {
       await _enqueueIdempotent(
         documentId: document.id,
@@ -138,16 +165,26 @@ class PendingSyncQueue {
       );
       return document.copyWith(synced: false);
     }
-  }
+  });
 
-  /// Idempotently retries all queued entries in FIFO order.
+  /// Idempotently retries all queued entries in FIFO order, persisting after
+  /// every entry. The target is resolved per entry via [resolveTarget] (by
+  /// batchId), falling back to [target].
   Future<SyncRetryResult> retryAll({
     required SpreadsheetTarget? target,
     required FieldSchema schema,
     required InvoiceDocument? Function(String documentId) resolveDocument,
     required Future<void> Function(InvoiceDocument updated) onDocumentSynced,
+    SpreadsheetTarget? Function(String batchId)? resolveTarget,
   }) async {
-    if (_isRetrying || target == null || _entries.isEmpty) {
+    if (_isRetrying || _entries.isEmpty) {
+      return SyncRetryResult(
+        succeededCount: 0,
+        failedCount: 0,
+        remainingCount: _entries.length,
+      );
+    }
+    if (target == null && resolveTarget == null) {
       return SyncRetryResult(
         succeededCount: 0,
         failedCount: 0,
@@ -156,68 +193,83 @@ class PendingSyncQueue {
     }
 
     _isRetrying = true;
-    var succeeded = 0;
-    var failed = 0;
     try {
-      final snapshot = List<PendingSyncEntry>.of(_entries);
-      for (final entry in snapshot) {
-        final doc = resolveDocument(entry.documentId);
-        if (doc == null) {
-          _entries.removeWhere((e) => e.documentId == entry.documentId);
-          continue;
-        }
-        try {
-          final rowIndex = await _writeDocumentRow(
-            target: target,
-            schema: schema,
-            document: doc,
-          );
-          await onDocumentSynced(
-            doc.copyWith(synced: true, sheetRowIndex: rowIndex),
-          );
-          _entries.removeWhere((e) => e.documentId == entry.documentId);
-          succeeded++;
-        } catch (error) {
-          final idx = _entries.indexWhere(
-            (e) => e.documentId == entry.documentId,
-          );
-          if (idx >= 0) {
-            _entries[idx] = _entries[idx].copyWith(
-              attempts: _entries[idx].attempts + 1,
-              lastError: error.toString(),
-            );
+      return await _locked(() async {
+        var succeeded = 0;
+        var failed = 0;
+        final snapshot = List<PendingSyncEntry>.of(_entries);
+        for (final entry in snapshot) {
+          if (!_entries.any((e) => e.documentId == entry.documentId)) continue;
+          final doc = resolveDocument(entry.documentId);
+          if (doc == null) {
+            await _removeByDocumentId(entry.documentId);
+            continue;
           }
-          failed++;
+          final entryTarget = resolveTarget != null
+              ? resolveTarget(entry.batchId)
+              : target;
+          if (entryTarget == null) continue;
+          try {
+            final written = await _writeDocumentRow(
+              target: entryTarget,
+              schema: schema,
+              document: doc,
+            );
+            await onDocumentSynced(written);
+            await _removeByDocumentId(entry.documentId);
+            succeeded++;
+          } catch (error) {
+            final idx = _entries.indexWhere(
+              (e) => e.documentId == entry.documentId,
+            );
+            if (idx >= 0) {
+              _entries[idx] = _entries[idx].copyWith(
+                attempts: _entries[idx].attempts + 1,
+                lastError: error.toString(),
+              );
+              await _store.savePendingEntries(_entries);
+            }
+            failed++;
+          }
         }
-      }
-      await _store.savePendingEntries(_entries);
-      return SyncRetryResult(
-        succeededCount: succeeded,
-        failedCount: failed,
-        remainingCount: _entries.length,
-      );
+        return SyncRetryResult(
+          succeededCount: succeeded,
+          failedCount: failed,
+          remainingCount: _entries.length,
+        );
+      });
     } finally {
       _isRetrying = false;
     }
   }
 
-  Future<int> _writeDocumentRow({
+  /// Writes the row (update in place only for the same spreadsheet + tab,
+  /// otherwise append) and returns the document stamped with the sync target.
+  Future<InvoiceDocument> _writeDocumentRow({
     required SpreadsheetTarget target,
     required FieldSchema schema,
     required InvoiceDocument document,
-  }) {
-    if (document.sheetRowIndex != null) {
-      return _sheetsService.updateDocumentRow(
+  }) async {
+    final int rowIndex;
+    if (_canUpdateIn(document, target)) {
+      rowIndex = await _sheetsService.updateDocumentRow(
         target: target,
         schema: schema,
         document: document,
         rowIndex: document.sheetRowIndex!,
       );
+    } else {
+      rowIndex = await _sheetsService.appendDocumentRow(
+        target: target,
+        schema: schema,
+        document: document,
+      );
     }
-    return _sheetsService.appendDocumentRow(
-      target: target,
-      schema: schema,
-      document: document,
+    return document.copyWith(
+      synced: true,
+      sheetRowIndex: rowIndex,
+      syncedSpreadsheetId: target.spreadsheetId,
+      syncedSheetTabName: target.sheetTabName,
     );
   }
 

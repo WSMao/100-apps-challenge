@@ -334,8 +334,7 @@ void main() {
 
       expect(find.byKey(const Key('desktop-pairing-dialog')), findsOneWidget);
       expect(find.byKey(const Key('pairing-qr-code-box')), findsOneWidget);
-      expect(find.textContaining('127.0.0.1:'), findsOneWidget);
-      expect(find.textContaining('246810'), findsOneWidget);
+      expect(find.byKey(const Key('pairing-lan-info-text')), findsNothing);
     });
   });
 }

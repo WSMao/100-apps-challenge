@@ -526,18 +526,8 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text(
-            'QR Code 辨識結果',
-            style: TextStyle(
-              color: Color(0xFFD1FAE5),
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 0.4,
-            ),
-          ),
           if (_recognized.invoiceNo != null &&
               _recognized.invoiceNo!.isNotEmpty) ...[
-            const SizedBox(height: 4),
             Text(
               _recognized.invoiceNo!,
               style: const TextStyle(
@@ -678,18 +668,6 @@ class _LiveScannerScreenState extends State<LiveScannerScreen> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (qrFailed) ...[
-            const Text(
-              '此發票無 QR Code，請切換至【OCR】或點擊【修正】手填',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: Color(0xFFFCA5A5),
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-            const SizedBox(height: 8),
-          ],
           Row(
             children: [
               Expanded(

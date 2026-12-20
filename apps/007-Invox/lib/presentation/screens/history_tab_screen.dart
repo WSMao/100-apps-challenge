@@ -35,6 +35,7 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
   }
 
   void _showFeedback(String message) {
+    if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
@@ -145,9 +146,6 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
       batch.id,
       saveCurrent: saveCurrent,
     );
-    if (mounted) {
-      _showFeedback('已在「作業」分頁開啟：${batch.name}');
-    }
   }
 
   Future<void> _confirmDeleteBatch(Batch batch) async {
@@ -221,9 +219,6 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
         setState(() => _previewBatchId = null);
       }
       await widget.controller.deleteHistoryBatch(batch.id);
-      if (mounted) {
-        _showFeedback('已刪除歷史批次：${batch.name}');
-      }
     }
   }
 
@@ -581,30 +576,26 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                                             color: InvoxTheme.inkPrimary,
                                           ),
                                         ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: doc.synced
-                                                ? InvoxTheme.emeraldSurface
-                                                : const Color(0xFFFEF3C7),
-                                            borderRadius: BorderRadius.circular(
-                                              999,
+                                        if (!doc.synced)
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 6,
+                                              vertical: 2,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              color: const Color(0xFFFEF3C7),
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            child: const Text(
+                                              '待同步',
+                                              style: TextStyle(
+                                                fontSize: 10,
+                                                fontWeight: FontWeight.w600,
+                                                color: Color(0xFFB45309),
+                                              ),
                                             ),
                                           ),
-                                          child: Text(
-                                            doc.synced ? '已同步' : '待同步',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w600,
-                                              color: doc.synced
-                                                  ? InvoxTheme.emerald
-                                                  : const Color(0xFFB45309),
-                                            ),
-                                          ),
-                                        ),
                                       ],
                                     ),
                                     const SizedBox(height: 3),
