@@ -343,15 +343,16 @@ void main() {
         await tester.pump(const Duration(milliseconds: 1100));
         expect(find.text('已是第一筆資料'), findsNothing);
 
-        // Toggle approve -> switches 未核可 -> 核可
+        // Tap approve on unverified index 0 -> marks verified and immediately advances to index 1 (doc-ocr)!
         expect(find.text('未核可'), findsOneWidget);
         await tester.tap(find.byKey(const Key('review-approve-btn')));
         await tester.pumpAndSettle();
-        expect(find.text('核可'), findsOneWidget);
-
-        // Step Next -> index 1 (doc-ocr) uses the same non-overlapping top info panel (no OCR overlay clutter)
-        await tester.tap(find.byKey(const Key('review-next-btn')));
-        await tester.pumpAndSettle();
+        expect(
+          controller.activeBatch!.documents
+              .firstWhere((d) => d.id == 'doc-qr')
+              .verified,
+          isTrue,
+        );
         expect(find.text('2 / 2'), findsOneWidget);
         expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
         expect(find.byKey(const Key('review-ocr-fixed-layer')), findsNothing);

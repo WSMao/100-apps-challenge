@@ -289,7 +289,19 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     final doc = _currentDoc;
     if (doc == null) return;
     _closeFixMenus();
-    await widget.controller.setDocumentVerified(doc.id, !doc.verified);
+    final nextVerified = !doc.verified;
+    await widget.controller.setDocumentVerified(doc.id, nextVerified);
+    if (!mounted) return;
+    if (nextVerified) {
+      if (_currentIndex + 1 < _documents.length) {
+        setState(() {
+          _currentIndex++;
+          _resetAllTransforms();
+        });
+      } else {
+        _showCenterHud('已核可（沒有下一筆資料）');
+      }
+    }
   }
 
   Future<void> _executeMenuAction(String action) async {

@@ -523,6 +523,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
   private var analysisTask: Task<Void, Never>?
   private var lastSelectionChangeTime: CFTimeInterval = 0
   private var lastLayoutSize: CGSize = .zero
+  private var hasPerformedInitialLayout = false
 
   // Stored as AnyObject to stay iOS 15-safe at compile time while using iOS 16+ VisionKit.
   private var liveTextInteractionObj: AnyObject?
@@ -538,6 +539,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
 
     scrollView.delegate = self
     scrollView.clipsToBounds = true
+    scrollView.contentInsetAdjustmentBehavior = .never
     scrollView.minimumZoomScale = 1.0
     scrollView.maximumZoomScale = 4.0
     scrollView.bouncesZoom = true
@@ -591,6 +593,9 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
     guard bounds.width > 0, bounds.height > 0 else { return }
 
     let sizeChanged = bounds.size != lastLayoutSize
+    let isFirstLayout = !hasPerformedInitialLayout
+    let savedOffset = scrollView.contentOffset
+
     scrollView.frame = bounds
 
     // Generous contentInset enables smooth 1-finger panning even at 1.0x zoom!
@@ -601,7 +606,7 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
       scrollView.contentInset = desiredInset
     }
 
-    if sizeChanged {
+    if sizeChanged || isFirstLayout {
       lastLayoutSize = bounds.size
       let previousZoom = scrollView.zoomScale
       if previousZoom != 1.0 {
@@ -611,6 +616,12 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
       scrollView.contentSize = bounds.size
       if previousZoom != 1.0 {
         scrollView.setZoomScale(previousZoom, animated: false)
+      }
+      if isFirstLayout {
+        hasPerformedInitialLayout = true
+        scrollView.contentOffset = .zero
+      } else {
+        scrollView.contentOffset = savedOffset
       }
     }
   }
