@@ -136,6 +136,7 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
   required FieldSchema schema,
   List<InvoiceDocument> existingDocuments = const [],
   bool isExistingDocument = false,
+  bool enableFivePercentTaxFallback = false,
   DateTime? defaultPickerDate,
 }) {
   return showModalBottomSheet<InvoiceDocument>(
@@ -155,6 +156,7 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
             schema: schema,
             existingDocuments: existingDocuments,
             isExistingDocument: isExistingDocument,
+            enableFivePercentTaxFallback: enableFivePercentTaxFallback,
             defaultPickerDate: defaultPickerDate,
             onSaved: (updated) => Navigator.of(ctx).pop(updated),
             onCancel: () => Navigator.of(ctx).pop(),
@@ -175,6 +177,7 @@ class InvoiceEditSheet extends StatefulWidget {
     required this.schema,
     this.existingDocuments = const [],
     this.isExistingDocument = false,
+    this.enableFivePercentTaxFallback = false,
     this.defaultPickerDate,
     required this.onSaved,
     required this.onCancel,
@@ -185,6 +188,7 @@ class InvoiceEditSheet extends StatefulWidget {
   final FieldSchema schema;
   final List<InvoiceDocument> existingDocuments;
   final bool isExistingDocument;
+  final bool enableFivePercentTaxFallback;
   final DateTime? defaultPickerDate;
   final ValueChanged<InvoiceDocument> onSaved;
   final VoidCallback onCancel;
@@ -205,6 +209,8 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   late String _dateValue;
   bool _hasInputFocus = false;
   bool _noteExpanded = false;
+  bool _isAutoUpdatingTax = false;
+  String _lastTotalForTaxCalc = '';
   MethodChannel? _previewLiveTextChannel;
   bool _previewAssignDialogOpen = false;
 
@@ -243,6 +249,19 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     _wheelDay = parsed.day;
     _noteExpanded =
         (_controllers[StandardFieldKeys.note]?.text.trim().isNotEmpty ?? false);
+
+    _lastTotalForTaxCalc =
+        _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
+    if (widget.enableFivePercentTaxFallback) {
+      final subEmpty =
+          (_controllers[StandardFieldKeys.subtotal]?.text.trim().isEmpty ??
+              true);
+      final taxEmpty =
+          (_controllers[StandardFieldKeys.tax]?.text.trim().isEmpty ?? true);
+      if (subEmpty && taxEmpty && _lastTotalForTaxCalc.isNotEmpty) {
+        _applyFivePercentTaxReverse(_lastTotalForTaxCalc);
+      }
+    }
   }
 
   @override
@@ -272,10 +291,34 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     FocusScope.of(context).unfocus();
   }
 
-  void _onFieldChanged() {
-    if (mounted) {
-      setState(() {});
+  void _applyFivePercentTaxReverse(String rawTotal) {
+    final digits = rawTotal.replaceAll(RegExp(r'[^0-9]'), '');
+    final totalAmount = int.tryParse(digits);
+    if (totalAmount == null || totalAmount <= 0) return;
+
+    final preTax = (totalAmount / 1.05).round();
+    final tax = totalAmount - preTax;
+
+    _isAutoUpdatingTax = true;
+    try {
+      _controllers[StandardFieldKeys.subtotal]?.text = '$preTax';
+      _controllers[StandardFieldKeys.tax]?.text = '$tax';
+    } finally {
+      _isAutoUpdatingTax = false;
     }
+  }
+
+  void _onFieldChanged() {
+    if (!mounted) return;
+    if (!_isAutoUpdatingTax && widget.enableFivePercentTaxFallback) {
+      final currentTotal =
+          _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
+      if (currentTotal != _lastTotalForTaxCalc) {
+        _lastTotalForTaxCalc = currentTotal;
+        _applyFivePercentTaxReverse(currentTotal);
+      }
+    }
+    setState(() {});
   }
 
   DateTime _parseDateOrDefault(String raw) {

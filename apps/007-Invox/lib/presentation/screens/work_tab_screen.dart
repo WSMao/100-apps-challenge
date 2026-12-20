@@ -258,6 +258,8 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               existingDocuments:
                   widget.controller.activeBatch?.documents ?? const [],
               isExistingDocument: false,
+              enableFivePercentTaxFallback:
+                  widget.controller.taxReverseEnabled,
               defaultPickerDate: _defaultPickerDate,
             );
             if (edited == null || !scannerContext.mounted) return;
@@ -314,6 +316,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
       schema: widget.controller.fieldSchema,
       existingDocuments: widget.controller.activeBatch?.documents ?? const [],
       isExistingDocument: true,
+      enableFivePercentTaxFallback: widget.controller.taxReverseEnabled,
       defaultPickerDate: _defaultPickerDate,
     );
     if (edited == null || !mounted) return;

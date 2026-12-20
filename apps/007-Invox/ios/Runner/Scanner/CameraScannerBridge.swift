@@ -513,8 +513,17 @@ private final class _LiveTextImageView: UIImageView {
 }
 
 @MainActor
+private final class _LiveTextScrollView: UIScrollView {
+  /// Prevent UIKit / VisionKit from auto-scrolling the photo when long-pressing
+  /// text or adjusting selection handles inside a contentInset-padded scroll view.
+  override func scrollRectToVisible(_ rect: CGRect, animated: Bool) {
+    // Intentionally no-op so the photo never jumps unexpectedly on text selection.
+  }
+}
+
+@MainActor
 private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
-  private let scrollView = UIScrollView()
+  private let scrollView = _LiveTextScrollView()
   private let imageView = _LiveTextImageView()
   private let channel: FlutterMethodChannel
 
@@ -650,17 +659,58 @@ private final class _LiveTextScrollContainerView: UIView, UIScrollViewDelegate, 
     true
   }
 
+  @available(iOS 16.0, *)
+  private func isPointInsideActiveSelection(
+    _ ptInImageView: CGPoint,
+    interaction: ImageAnalysisInteraction
+  ) -> Bool {
+    if let hitRect = findSelectedTextRect(in: imageView, pointInImageView: ptInImageView) {
+      return hitRect
+    }
+    return interaction.hasText(at: ptInImageView)
+  }
+
+  private func findSelectedTextRect(in view: UIView, pointInImageView: CGPoint) -> Bool? {
+    if let textInput = view as? UITextInput,
+       let range = textInput.selectedTextRange,
+       !range.isEmpty {
+      let rects = textInput.selectionRects(for: range)
+      if !rects.isEmpty {
+        let ptInView = imageView.convert(pointInImageView, to: view)
+        for selRect in rects {
+          if selRect.rect.insetBy(dx: -16, dy: -16).contains(ptInView) {
+            return true
+          }
+        }
+        return false
+      }
+    }
+    for sub in view.subviews {
+      if let found = findSelectedTextRect(in: sub, pointInImageView: pointInImageView) {
+        return found
+      }
+    }
+    return nil
+  }
+
   @objc private func handleImageTap(_ recognizer: UITapGestureRecognizer) {
     guard recognizer.state == .ended else { return }
     dismissSystemEditMenus(in: self)
     if #available(iOS 17.0, *),
        let interaction = liveTextInteractionObj as? ImageAnalysisInteraction,
        interaction.hasActiveTextSelection {
+      let pt = recognizer.location(in: imageView)
       let text = interaction.selectedText.trimmingCharacters(in: .whitespacesAndNewlines)
       let elapsed = CACurrentMediaTime() - lastSelectionChangeTime
-      // Only open our centered menu on a deliberate second tap after selecting text.
-      if !text.isEmpty && elapsed >= 0.35 {
-        channel.invokeMethod("onSelectedTextTapped", arguments: ["selectedText": text])
+
+      if isPointInsideActiveSelection(pt, interaction: interaction) {
+        // Deliberate tap ON the selected text range -> open our centered assign menu.
+        if !text.isEmpty && elapsed >= 0.35 {
+          channel.invokeMethod("onSelectedTextTapped", arguments: ["selectedText": text])
+        }
+      } else {
+        // Tap OUTSIDE the selected text range -> cancel selection cleanly.
+        interaction.resetTextSelection()
       }
       return
     }

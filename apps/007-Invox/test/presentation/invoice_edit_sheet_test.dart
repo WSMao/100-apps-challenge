@@ -435,5 +435,61 @@ void main() {
         expect(find.byKey(const Key('edit-form-save-btn')), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'auto-calculates 5% pre-tax and tax when enableFivePercentTaxFallback is enabled',
+      (tester) async {
+        InvoiceDocument? savedDoc;
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: InvoiceEditSheet(
+                title: '編輯發票資料',
+                schema: canonicalSchemaWithCategory(),
+                enableFivePercentTaxFallback: true,
+                document: const InvoiceDocument(
+                  id: 'doc-tax-1',
+                  invoiceNo: 'AB-88888888',
+                  date: '2026-12-20',
+                  sellerName: '統一超商',
+                  total: '2100',
+                ),
+                onSaved: (doc) => savedDoc = doc,
+                onCancel: () {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Pre-filled on open when subtotal/tax were empty
+        final subField = tester.widget<TextField>(
+          find.byKey(const Key('edit-field-subtotal')),
+        );
+        final taxField = tester.widget<TextField>(
+          find.byKey(const Key('edit-field-tax')),
+        );
+        expect(subField.controller?.text, '2000');
+        expect(taxField.controller?.text, '100');
+
+        // Updating total live-recalculates subtotal and tax
+        await tester.enterText(
+          find.byKey(const Key('edit-field-total')),
+          '1050',
+        );
+        await tester.pumpAndSettle();
+        expect(subField.controller?.text, '1000');
+        expect(taxField.controller?.text, '50');
+
+        await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('edit-form-save-btn')));
+        await tester.pumpAndSettle();
+
+        expect(savedDoc?.subtotal, '1000');
+        expect(savedDoc?.tax, '50');
+        expect(savedDoc?.total, '1050');
+      },
+    );
   });
 }

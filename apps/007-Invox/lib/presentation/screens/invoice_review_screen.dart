@@ -343,6 +343,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         schema: widget.controller.fieldSchema,
         existingDocuments: _documents,
         isExistingDocument: true,
+        enableFivePercentTaxFallback: widget.controller.taxReverseEnabled,
         defaultPickerDate: widget.defaultPickerDate,
       );
       if (edited == null || !mounted) return;
