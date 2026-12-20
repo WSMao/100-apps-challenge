@@ -60,6 +60,7 @@ class _MainShell extends StatelessWidget {
   Widget build(BuildContext context) {
     final tab = controller.activeTab;
     return Scaffold(
+      resizeToAvoidBottomInset: false,
       backgroundColor: InvoxTheme.background,
       body: SafeArea(
         bottom: false,

@@ -544,28 +544,6 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                               size: 13,
                               color: InvoxTheme.inkMuted,
                             ),
-                            if (_reviewMode) ...[
-                              const SizedBox(width: 6),
-                              Container(
-                                key: const Key('review-mode-badge'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: InvoxTheme.emeraldSurface,
-                                  borderRadius: BorderRadius.circular(999),
-                                ),
-                                child: const Text(
-                                  '校對模式',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w700,
-                                    color: InvoxTheme.emerald,
-                                  ),
-                                ),
-                              ),
-                            ],
                           ],
                         ),
                       ),
@@ -1067,27 +1045,6 @@ class _SwipeableInvoiceTileState extends State<_SwipeableInvoiceTile> {
                                             ),
                                           ),
                                         ),
-                                      if (doc.verified)
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 6,
-                                            vertical: 2,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: InvoxTheme.emerald,
-                                            borderRadius: BorderRadius.circular(
-                                              999,
-                                            ),
-                                          ),
-                                          child: const Text(
-                                            '✓ 已核對',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: Colors.white,
-                                            ),
-                                          ),
-                                        ),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 6,
@@ -1127,25 +1084,13 @@ class _SwipeableInvoiceTileState extends State<_SwipeableInvoiceTile> {
                               ),
                             ),
                             const SizedBox(width: 8),
-                            Column(
-                              crossAxisAlignment: CrossAxisAlignment.end,
-                              children: [
-                                Text(
-                                  '\$${doc.total.isEmpty ? '—' : doc.total}',
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                    color: InvoxTheme.inkPrimary,
-                                  ),
-                                ),
-                                Text(
-                                  widget.reviewMode ? '點此校對 ›' : '點擊編輯',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: InvoxTheme.inkMuted,
-                                  ),
-                                ),
-                              ],
+                            Text(
+                              '\$${doc.total.isEmpty ? '—' : doc.total}',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w700,
+                                color: InvoxTheme.inkPrimary,
+                              ),
                             ),
                           ],
                         ),

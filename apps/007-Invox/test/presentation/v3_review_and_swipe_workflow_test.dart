@@ -285,11 +285,14 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Activate Review Mode (middle button lights up)
+        // Activate Review Mode (middle button lights up; no top 校對模式 tag or per-card hints)
         await tester.tap(find.byKey(const Key('start-review-mode-btn')));
         await tester.pumpAndSettle();
         expect(find.text('校對中 ✓'), findsOneWidget);
-        expect(find.byKey(const Key('review-mode-badge')), findsOneWidget);
+        expect(find.text('校對模式'), findsNothing);
+        expect(find.text('點此校對 ›'), findsNothing);
+        expect(find.text('點擊編輯'), findsNothing);
+        expect(find.text('✓ 已核對'), findsNothing);
 
         // Tap first item (doc-qr, inserted at index 0) -> opens fullscreen Review Screen
         await tester.tap(find.byKey(const Key('work-doc-card-doc-qr')));
