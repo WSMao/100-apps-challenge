@@ -169,8 +169,8 @@ void main() {
         await tester.tap(find.byKey(const Key('scanner-confirm-btn')));
         await tester.pumpAndSettle();
 
-        // Back on WorkTabScreen with 1 synced invoice & captured JPEG
-        expect(find.text('已核對 0 / 1 張發票'), findsOneWidget);
+        // Back on WorkTabScreen with 1 verified & synced invoice & captured JPEG
+        expect(find.text('已核對 1 / 1 張發票'), findsOneWidget);
         expect(find.text('AB-12345678'), findsOneWidget);
         expect(find.text('已同步'), findsOneWidget);
         expect(controller.activeBatch!.documents.length, 1);
@@ -209,7 +209,7 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(controller.activeBatch!.documents.length, 2);
-        expect(find.text('已核對 0 / 2 張發票'), findsOneWidget);
+        expect(find.text('已核對 2 / 2 張發票'), findsOneWidget);
       },
     );
 
@@ -257,7 +257,7 @@ void main() {
         await tester.tap(find.byKey(const Key('edit-form-save-btn')));
         await tester.pumpAndSettle();
 
-        expect(find.text('已核對 0 / 1 張發票'), findsOneWidget);
+        expect(find.text('已核對 1 / 1 張發票'), findsOneWidget);
         expect(find.text('CD-77310924'), findsOneWidget);
         expect(find.text('待同步'), findsOneWidget);
         expect(controller.pendingSyncCount, 1);

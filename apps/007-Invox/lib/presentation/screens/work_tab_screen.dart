@@ -233,7 +233,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               if (!override || !scannerContext.mounted) return;
             }
 
-            final saved = await widget.controller.saveInvoiceDocument(draft);
+            final saved = await widget.controller.saveInvoiceDocument(
+              draft.copyWith(verified: true),
+            );
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
             if (mounted && saved != null) {
@@ -264,7 +266,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             if (edited == null || !scannerContext.mounted) return;
 
             final saved = await widget.controller.saveInvoiceDocument(
-              edited.copyWith(recognitionSource: 'manual'),
+              edited.copyWith(recognitionSource: 'manual', verified: true),
             );
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
@@ -327,7 +329,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
       _showStatusSnack(
         saved.synced
             ? '已儲存並更新 Google Sheets 對應列（${saved.invoiceNo}）'
-            : '已更新本機資料，待網路恢復後同步（${saved.invoiceNo}）',
+            : saved.verified
+            ? '已更新本機資料，待網路恢復後同步（${saved.invoiceNo}）'
+            : '已儲存本機修改，核可後將同步至 Google Sheets（${saved.invoiceNo}）',
       );
     }
   }

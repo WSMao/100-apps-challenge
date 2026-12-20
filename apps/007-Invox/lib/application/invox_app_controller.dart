@@ -565,7 +565,7 @@ class InvoxAppController extends ChangeNotifier {
         ocrBlocks: capture.frame.ocrBlocks,
         imageAspectRatio: capture.aspectRatio,
       );
-      final saved = await saveInvoiceDocument(draft);
+      final saved = await saveInvoiceDocument(draft, syncToSheets: false);
       if (saved != null) {
         savedDocs.add(saved);
       }
@@ -580,12 +580,21 @@ class InvoxAppController extends ChangeNotifier {
     if (idx < 0) return;
     final current = batch.documents[idx];
     if (current.verified == verified) return;
-    final updated = current.copyWith(verified: verified);
-    final docs = List<InvoiceDocument>.of(batch.documents);
-    docs[idx] = updated;
-    _activeBatch = batch.copyWith(documents: docs);
-    await _batchStore.saveActiveBatch(_activeBatch);
+
+    var updated = current.copyWith(verified: verified);
+    await _upsertDocumentInActiveBatch(updated);
     notifyListeners();
+
+    if (verified) {
+      final syncedDoc = await _pendingSyncQueue.syncDocument(
+        target: _preferences.sheetTarget,
+        schema: _preferences.fieldSchema,
+        batchId: batch.id,
+        document: updated,
+      );
+      await _upsertDocumentInActiveBatch(syncedDoc);
+      notifyListeners();
+    }
   }
 
   Future<void> deleteDocument(String documentId) async {
@@ -645,20 +654,27 @@ class InvoxAppController extends ChangeNotifier {
     );
   }
 
-  Future<InvoiceDocument?> saveInvoiceDocument(InvoiceDocument document) async {
+  Future<InvoiceDocument?> saveInvoiceDocument(
+    InvoiceDocument document, {
+    bool? syncToSheets,
+  }) async {
     final batch = _activeBatch;
     if (batch == null) return null;
 
-    final syncedDoc = await _pendingSyncQueue.syncDocument(
-      target: _preferences.sheetTarget,
-      schema: _preferences.fieldSchema,
-      batchId: batch.id,
-      document: document,
-    );
+    final shouldSync =
+        syncToSheets ?? (document.verified || document.sheetRowIndex != null);
+    final savedDoc = shouldSync
+        ? await _pendingSyncQueue.syncDocument(
+            target: _preferences.sheetTarget,
+            schema: _preferences.fieldSchema,
+            batchId: batch.id,
+            document: document,
+          )
+        : document;
 
-    await _upsertDocumentInActiveBatch(syncedDoc);
+    await _upsertDocumentInActiveBatch(savedDoc);
     notifyListeners();
-    return syncedDoc;
+    return savedDoc;
   }
 
   /// Accepts an unverified [InvoiceDocument] pushed from a LAN-paired mobile

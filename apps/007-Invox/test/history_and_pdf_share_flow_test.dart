@@ -353,8 +353,16 @@ void main() {
           'https://docs.google.com/spreadsheets/d/existing-sheet-99',
         );
 
-        // Create and link a new spreadsheet for this history batch
+        // Create and link a new spreadsheet for this history batch (pre-filled with batch name)
         await tester.tap(find.byKey(const Key('create-invox-sheet-btn')));
+        await tester.pumpAndSettle();
+
+        final titleInput = tester.widget<TextField>(
+          find.byKey(const Key('create-sheet-name-input')),
+        );
+        expect(titleInput.controller?.text, '2026-12-19 差旅報帳');
+
+        await tester.tap(find.byKey(const Key('confirm-create-sheet-btn')));
         await tester.pumpAndSettle();
 
         final updatedBatch = controller.historyBatches.firstWhere(
@@ -362,7 +370,7 @@ void main() {
         );
         expect(updatedBatch.sheetTarget, isNotNull);
         expect(updatedBatch.sheetTarget!.spreadsheetId, isNot('existing-sheet-99'));
-        expect(updatedBatch.sheetTarget!.spreadsheetTitle, 'Invox_2026-12-19 差旅報帳');
+        expect(updatedBatch.sheetTarget!.spreadsheetTitle, '2026-12-19 差旅報帳');
       },
     );
 

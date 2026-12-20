@@ -171,7 +171,17 @@ void main() {
         await tester.tap(find.byKey(const Key('create-invox-sheet-btn')));
         await tester.pumpAndSettle();
 
+        // Filename input is pre-filled with the active batch name
+        final titleField = tester.widget<TextField>(
+          find.byKey(const Key('create-sheet-name-input')),
+        );
+        expect(titleField.controller?.text, '2026-12-19');
+
+        await tester.tap(find.byKey(const Key('confirm-create-sheet-btn')));
+        await tester.pumpAndSettle();
+
         expect(controller.sheetTarget, isNotNull);
+        expect(controller.sheetTarget!.spreadsheetTitle, '2026-12-19');
         expect(find.byKey(const Key('open-target-sheet-btn')), findsOneWidget);
 
         // Open target spreadsheet
@@ -196,6 +206,7 @@ void main() {
             date: '2026-12-19',
             sellerName: '統一超商',
             total: '185',
+            verified: true,
           ),
         );
         await tester.pumpAndSettle();

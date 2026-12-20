@@ -314,6 +314,7 @@ void main() {
           date: '2026-12-19',
           sellerName: '統一超商',
           total: '185',
+          verified: true,
         ),
       );
 
@@ -439,6 +440,7 @@ void main() {
           sellerName: '全聯',
           total: '320',
           note: '初版',
+          verified: true,
         ),
       );
       expect(saved?.synced, isTrue);
@@ -453,6 +455,52 @@ void main() {
       expect(controller.activeBatch?.documents.length, 1);
       expect(controller.activeBatch?.documents.single.total, '450');
       expect(controller.activeBatch?.documents.single.note, '已修正金額');
+    });
+
+    test('unverified scanned document does NOT sync to Google Sheets until verified', () async {
+      final transport = ToggleableSheetsTransport();
+      final sheets = GoogleSheetsService(
+        transport: transport,
+        accessTokenProvider: () async => 'token',
+      );
+      final controller = InvoxAppController(
+        authClient: FakeGoogleAuthClient(),
+        batchStore: InMemoryLocalBatchStore(),
+        sheetsService: sheets,
+        clock: FixedClock(DateTime(2026, 12, 19)),
+      );
+      await controller.initialize();
+      await controller.selectSpreadsheetTarget(
+        const SpreadsheetTarget(
+          spreadsheetId: 'demo-sheet-1',
+          spreadsheetTitle: '2026_公司報帳',
+          sheetTabName: '12月',
+        ),
+      );
+      await controller.startBatch('2026-12-19');
+
+      // Saving an unverified draft keeps it local-only (not synced, not queued)
+      final draft = await controller.saveInvoiceDocument(
+        const InvoiceDocument(
+          id: 'doc-unverified-1',
+          invoiceNo: 'GH-55667788',
+          date: '2026-12-19',
+          sellerName: '全家便利商店',
+          total: '95',
+          verified: false,
+        ),
+      );
+      expect(draft?.verified, isFalse);
+      expect(draft?.synced, isFalse);
+      expect(draft?.sheetRowIndex, isNull);
+      expect(controller.pendingSyncCount, 0);
+
+      // Verifying (核可) triggers Google Sheets sync immediately
+      await controller.setDocumentVerified('doc-unverified-1', true);
+      final verifiedDoc = controller.activeBatch!.documents.single;
+      expect(verifiedDoc.verified, isTrue);
+      expect(verifiedDoc.synced, isTrue);
+      expect(verifiedDoc.sheetRowIndex, 2);
     });
   });
 }
