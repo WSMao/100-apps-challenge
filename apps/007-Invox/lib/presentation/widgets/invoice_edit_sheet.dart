@@ -204,6 +204,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       TransformationController();
   late String _dateValue;
   bool _hasInputFocus = false;
+  bool _noteExpanded = false;
   MethodChannel? _previewLiveTextChannel;
   bool _previewAssignDialogOpen = false;
 
@@ -240,6 +241,8 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     _wheelYear = parsed.year;
     _wheelMonth = parsed.month;
     _wheelDay = parsed.day;
+    _noteExpanded =
+        (_controllers[StandardFieldKeys.note]?.text.trim().isNotEmpty ?? false);
   }
 
   @override
@@ -302,9 +305,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     return '$y-$m-$d';
   }
 
-  /// Orders enabled fields per the canonical compact 2-column design:
-  /// 賣方名稱 (full) -> 日期 | 類別 -> 發票號碼 | 賣方統編 -> 總計金額 (full) ->
-  /// 未稅金額 | 稅額 -> 備註 (full) -> remaining enabled fields.
+  /// Orders enabled fields per the compact form layout:
+  /// 賣方名稱 (full) -> 日期 | 類別 -> 發票號碼 | 賣方統編 ->
+  /// 未稅金額 | 稅額 | 總計金額 (3-column row) -> 備註 (collapsible) -> remaining enabled fields.
   static List<FieldDefinition> _orderFieldsForCompactForm(FieldSchema schema) {
     final enabled = schema.enabledFields;
     const priorityByKey = <String, int>{
@@ -313,9 +316,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       'category': 2,
       StandardFieldKeys.invoiceNo: 3,
       StandardFieldKeys.sellerTaxId: 4,
-      StandardFieldKeys.total: 5,
-      StandardFieldKeys.subtotal: 6,
-      StandardFieldKeys.tax: 7,
+      StandardFieldKeys.subtotal: 5,
+      StandardFieldKeys.tax: 6,
+      StandardFieldKeys.total: 7,
       StandardFieldKeys.note: 8,
     };
 
@@ -340,10 +343,15 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     return [for (final item in indexed) item.$1];
   }
 
+  static bool _isAmountField(FieldDefinition field) {
+    return field.key == StandardFieldKeys.subtotal ||
+        field.key == StandardFieldKeys.tax ||
+        field.key == StandardFieldKeys.total;
+  }
+
   static bool _isShortField(FieldDefinition field) {
     return switch (field.key) {
       StandardFieldKeys.sellerName ||
-      StandardFieldKeys.total ||
       StandardFieldKeys.note ||
       StandardFieldKeys.itemSummary => false,
       _ => true,
@@ -457,12 +465,40 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     var i = 0;
     while (i < _orderedEnabledFields.length) {
       final current = _orderedEnabledFields[i];
-      if (!_isShortField(current)) {
+      var rowContainsDate = false;
+
+      if (_isAmountField(current)) {
+        // Place 未稅金額 | 稅額 | 總計金額 side-by-side on the same row.
+        final amountGroup = <FieldDefinition>[current];
+        var j = i + 1;
+        while (j < _orderedEnabledFields.length &&
+            _isAmountField(_orderedEnabledFields[j])) {
+          amountGroup.add(_orderedEnabledFields[j]);
+          j++;
+        }
+        rows.add(
+          Row(
+            key: const Key('edit-amounts-row'),
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var k = 0; k < amountGroup.length; k++) ...[
+                if (k > 0) const SizedBox(width: 8),
+                Expanded(child: _buildFieldCell(amountGroup[k])),
+              ],
+            ],
+          ),
+        );
+        i = j;
+      } else if (!_isShortField(current)) {
         rows.add(_buildFieldCell(current));
         i += 1;
       } else if (i + 1 < _orderedEnabledFields.length &&
-          _isShortField(_orderedEnabledFields[i + 1])) {
+          _isShortField(_orderedEnabledFields[i + 1]) &&
+          !_isAmountField(_orderedEnabledFields[i + 1])) {
         final next = _orderedEnabledFields[i + 1];
+        rowContainsDate =
+            current.key == StandardFieldKeys.date ||
+            next.key == StandardFieldKeys.date;
         rows.add(
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -475,6 +511,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
         );
         i += 2;
       } else {
+        rowContainsDate = current.key == StandardFieldKeys.date;
         rows.add(
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -487,6 +524,27 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
         );
         i += 1;
       }
+
+      // Attach wheel date picker directly underneath the 日期 row when open.
+      if (rowContainsDate && _wheelPickerOpen) {
+        rows.add(const SizedBox(height: 8));
+        rows.add(
+          _WheelDatePickerDrawer(
+            year: _wheelYear,
+            month: _wheelMonth,
+            day: _wheelDay,
+            onChanged: (y, m, d) {
+              setState(() {
+                _wheelYear = y;
+                _wheelMonth = m;
+                _wheelDay = d;
+              });
+            },
+            onDone: _confirmWheelDate,
+          ),
+        );
+      }
+
       if (i < _orderedEnabledFields.length) {
         rows.add(const SizedBox(height: 10));
       }
@@ -497,6 +555,47 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   Widget _buildFieldCell(FieldDefinition field) {
     if (field.key == StandardFieldKeys.date) {
       return _buildDateField(field);
+    }
+
+    if (field.key == StandardFieldKeys.note && !_noteExpanded) {
+      return Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Text(
+            field.label,
+            style: const TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              color: InvoxTheme.inkSecondary,
+            ),
+          ),
+          InkWell(
+            key: const Key('edit-note-expand-btn'),
+            onTap: () {
+              setState(() => _noteExpanded = true);
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (mounted) {
+                  _focusNodes[StandardFieldKeys.note]?.requestFocus();
+                }
+              });
+            },
+            borderRadius: BorderRadius.circular(8),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: InvoxTheme.background,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: InvoxTheme.border),
+              ),
+              child: const Icon(
+                Icons.add,
+                size: 16,
+                color: InvoxTheme.inkPrimary,
+              ),
+            ),
+          ),
+        ],
+      );
     }
 
     final controller = _controllers[field.key]!;
@@ -716,6 +815,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
           if (chosen.key == StandardFieldKeys.date) {
             _dateValue = editedText;
           } else {
+            if (chosen.key == StandardFieldKeys.note) {
+              _noteExpanded = true;
+            }
             _controllers[chosen.key]?.text = editedText;
           }
         });
@@ -724,6 +826,21 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     } finally {
       _previewAssignDialogOpen = false;
     }
+  }
+
+  Future<void> _openExpandedPhotoPreview() async {
+    _dismissKeyboard();
+    await showDialog<void>(
+      context: context,
+      useSafeArea: false,
+      barrierColor: const Color(0xF00F172A),
+      builder: (ctx) => _ExpandedPhotoPreviewDialog(
+        document: widget.document,
+        onSelectedTextTapped: (text) {
+          unawaited(_showPreviewFieldAssignDialog(text));
+        },
+      ),
+    );
   }
 
   Widget _buildInvoicePhotoPreview() {
@@ -807,40 +924,59 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                 color: InvoxTheme.inkSecondary,
               ),
             ),
-            InkWell(
-              key: const Key('edit-photo-reset-btn'),
-              onTap: () {
-                if (_previewLiveTextChannel != null) {
-                  unawaited(
-                    _previewLiveTextChannel!.invokeMethod<void>('resetFit'),
-                  );
-                } else {
-                  _previewTransformController.value = Matrix4.identity();
-                }
-              },
-              borderRadius: BorderRadius.circular(6),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      Icons.fit_screen_outlined,
-                      size: 13,
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  key: const Key('edit-photo-reset-btn'),
+                  onTap: () {
+                    if (_previewLiveTextChannel != null) {
+                      unawaited(
+                        _previewLiveTextChannel!.invokeMethod<void>('resetFit'),
+                      );
+                    } else {
+                      _previewTransformController.value = Matrix4.identity();
+                    }
+                  },
+                  borderRadius: BorderRadius.circular(6),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.fit_screen_outlined,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                        SizedBox(width: 3),
+                        Text(
+                          '歸位',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                InkWell(
+                  key: const Key('edit-photo-expand-btn'),
+                  onTap: _openExpandedPhotoPreview,
+                  borderRadius: BorderRadius.circular(6),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                    child: Icon(
+                      Icons.open_in_full_rounded,
+                      size: 14,
                       color: InvoxTheme.inkSecondary,
                     ),
-                    SizedBox(width: 3),
-                    Text(
-                      '歸位',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: InvoxTheme.inkSecondary,
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
-              ),
+              ],
             ),
           ],
         ),
@@ -918,7 +1054,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                 // Duplicate warning banner
                 if (dup.isDuplicate) _buildDuplicateBanner(dup),
 
-                // Compact 2-column form fields + zoomable invoice photo preview below 備註
+                // Compact form fields + zoomable invoice photo preview below 備註
                 Expanded(
                   child: SingleChildScrollView(
                     keyboardDismissBehavior:
@@ -934,22 +1070,6 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                     ),
                   ),
                 ),
-
-                // Wheel Date Picker drawer (hidden until 日期 tapped)
-                if (_wheelPickerOpen)
-                  _WheelDatePickerDrawer(
-                    year: _wheelYear,
-                    month: _wheelMonth,
-                    day: _wheelDay,
-                    onChanged: (y, m, d) {
-                      setState(() {
-                        _wheelYear = y;
-                        _wheelMonth = m;
-                        _wheelDay = d;
-                      });
-                    },
-                    onDone: _confirmWheelDate,
-                  ),
 
                 // Bottom action: show ONLY 【完成】 while keyboard is open,
                 // and 【儲存】 at the very bottom once keyboard is dismissed.
@@ -1370,6 +1490,211 @@ class _EditPreviewFieldAssignDialogState
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+
+class _ExpandedPhotoPreviewDialog extends StatefulWidget {
+  const _ExpandedPhotoPreviewDialog({
+    required this.document,
+    required this.onSelectedTextTapped,
+  });
+
+  final InvoiceDocument document;
+  final ValueChanged<String> onSelectedTextTapped;
+
+  @override
+  State<_ExpandedPhotoPreviewDialog> createState() =>
+      _ExpandedPhotoPreviewDialogState();
+}
+
+class _ExpandedPhotoPreviewDialogState
+    extends State<_ExpandedPhotoPreviewDialog> {
+  final TransformationController _transformController =
+      TransformationController();
+  MethodChannel? _liveTextChannel;
+
+  @override
+  void dispose() {
+    _liveTextChannel?.setMethodCallHandler(null);
+    _transformController.dispose();
+    super.dispose();
+  }
+
+  void _onPlatformViewCreated(int viewId) {
+    _liveTextChannel?.setMethodCallHandler(null);
+    final channel = MethodChannel('com.invox.livetext/methods/$viewId');
+    channel.setMethodCallHandler((call) async {
+      if (!mounted) return;
+      if (call.method == 'onSelectedTextTapped') {
+        final args = call.arguments as Map<Object?, Object?>?;
+        final text = (args?['selectedText'] as String?)?.trim() ?? '';
+        if (text.isNotEmpty) {
+          widget.onSelectedTextTapped(text);
+        }
+      }
+    });
+    _liveTextChannel = channel;
+  }
+
+  Widget _buildPhotoContent() {
+    final doc = widget.document;
+    if (defaultTargetPlatform == TargetPlatform.iOS && doc.hasLocalImage) {
+      final creationParams = <String, Object?>{
+        if (doc.imageBytes != null && doc.imageBytes!.isNotEmpty)
+          'bytes': doc.imageBytes,
+        if (doc.imagePath != null && doc.imagePath!.isNotEmpty)
+          'path': doc.imagePath,
+      };
+      return UiKitView(
+        key: ValueKey('edit-expanded-livetext-${doc.id}'),
+        viewType: 'com.invox.livetext/view',
+        creationParams: creationParams,
+        creationParamsCodec: const StandardMessageCodec(),
+        onPlatformViewCreated: _onPlatformViewCreated,
+      );
+    }
+
+    Widget? img;
+    final bytes = doc.imageBytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      img = Image.memory(
+        bytes,
+        fit: BoxFit.contain,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => const Center(
+          child: Text(
+            '無法載入發票預覽',
+            style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+          ),
+        ),
+      );
+    } else if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
+      final file = File(doc.imagePath!);
+      if (file.existsSync()) {
+        img = Image.file(
+          file,
+          fit: BoxFit.contain,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => const Center(
+            child: Text(
+              '無法載入發票預覽',
+              style: TextStyle(fontSize: 12, color: Color(0xFF94A3B8)),
+            ),
+          ),
+        );
+      }
+    }
+
+    return InteractiveViewer(
+      transformationController: _transformController,
+      minScale: 1.0,
+      maxScale: 5.0,
+      boundaryMargin: const EdgeInsets.all(80),
+      child: Center(child: img ?? const SizedBox.shrink()),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog.fullscreen(
+      key: const Key('edit-photo-fullscreen-dialog'),
+      backgroundColor: const Color(0xFF0F172A),
+      child: Column(
+        children: [
+          SafeArea(
+            bottom: false,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              decoration: const BoxDecoration(
+                color: Color(0xFF0F172A),
+                border: Border(bottom: BorderSide(color: Color(0xFF1E293B))),
+              ),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  TextButton.icon(
+                    key: const Key('edit-photo-fullscreen-close-btn'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: TextButton.styleFrom(
+                      backgroundColor: const Color(0xFF1E293B),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    icon: const Icon(Icons.close, size: 15),
+                    label: const Text(
+                      '關閉',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    '發票預覽',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      IconButton(
+                        tooltip: '歸位',
+                        onPressed: () {
+                          if (_liveTextChannel != null) {
+                            unawaited(
+                              _liveTextChannel!.invokeMethod<void>('resetFit'),
+                            );
+                          } else {
+                            _transformController.value = Matrix4.identity();
+                          }
+                        },
+                        style: IconButton.styleFrom(
+                          backgroundColor: const Color(0xFF1E293B),
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.fit_screen_outlined, size: 18),
+                      ),
+                      if (defaultTargetPlatform == TargetPlatform.iOS) ...[
+                        const SizedBox(width: 6),
+                        IconButton(
+                          tooltip: '旋轉 90°',
+                          onPressed: () {
+                            unawaited(
+                              _liveTextChannel?.invokeMethod<void>('rotate90'),
+                            );
+                          },
+                          style: IconButton.styleFrom(
+                            backgroundColor: const Color(0xFF1E293B),
+                            foregroundColor: Colors.white,
+                          ),
+                          icon: const Icon(Icons.rotate_right_rounded, size: 18),
+                        ),
+                      ],
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+          Expanded(
+            child: Container(
+              color: const Color(0xFF1E293B),
+              child: _buildPhotoContent(),
+            ),
+          ),
+        ],
       ),
     );
   }

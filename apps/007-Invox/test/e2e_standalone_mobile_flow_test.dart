@@ -283,6 +283,8 @@ void main() {
           find.byKey(const Key('edit-field-total')),
           '1500',
         );
+        await tester.tap(find.byKey(const Key('edit-note-expand-btn')));
+        await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const Key('edit-field-note')),
           '已補開收據',

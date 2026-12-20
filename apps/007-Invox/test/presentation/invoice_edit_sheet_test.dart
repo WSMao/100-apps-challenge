@@ -113,16 +113,14 @@ void main() {
         expect((invoiceNoRect.top - sellerTaxIdRect.top).abs(), lessThan(6));
         expect(invoiceNoRect.left, lessThan(sellerTaxIdRect.left));
 
-        // Row 4 (full width): 總計金額
-        expect(totalRect.top, greaterThan(invoiceNoRect.top));
-        expect(totalRect.width, greaterThan(invoiceNoRect.width * 1.5));
-
-        // Row 5 (2 cols): 未稅金額 | 稅額
-        expect(subtotalRect.top, greaterThan(totalRect.top));
+        // Row 4 (3 cols): 未稅金額 | 稅額 | 總計金額
+        expect(subtotalRect.top, greaterThan(invoiceNoRect.top));
         expect((subtotalRect.top - taxRect.top).abs(), lessThan(6));
+        expect((taxRect.top - totalRect.top).abs(), lessThan(6));
         expect(subtotalRect.left, lessThan(taxRect.left));
+        expect(taxRect.left, lessThan(totalRect.left));
 
-        // Row 6 (full width): 備註
+        // Row 5 (full width): 備註 (shown immediately because doc has non-empty note)
         expect(noteRect.top, greaterThan(subtotalRect.top));
         expect(noteRect.width, greaterThan(subtotalRect.width * 1.5));
 
@@ -385,10 +383,44 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Zoomable invoice photo preview renders below 備註
+        // Zoomable invoice photo preview renders below 備註 with 歸位 and 展開 icons
         expect(find.byKey(const Key('edit-invoice-photo-preview')), findsOneWidget);
         expect(find.byKey(const Key('edit-invoice-photo-viewer')), findsOneWidget);
         expect(find.byKey(const Key('edit-photo-reset-btn')), findsOneWidget);
+        expect(find.byKey(const Key('edit-photo-expand-btn')), findsOneWidget);
+
+        // Empty 備註 starts collapsed with '+' button; tapping '+' reveals the text field
+        expect(find.byKey(const Key('edit-field-note')), findsNothing);
+        expect(find.byKey(const Key('edit-note-expand-btn')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('edit-note-expand-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-field-note')), findsOneWidget);
+        // Dismiss keyboard from note focus
+        await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
+        await tester.pumpAndSettle();
+
+        // Tapping expand icon opens fullscreen photo preview dialog
+        await tester.tap(find.byKey(const Key('edit-photo-expand-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-photo-fullscreen-dialog')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('edit-photo-fullscreen-close-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-photo-fullscreen-dialog')), findsNothing);
+
+        // Tapping 日期 opens wheel date picker directly below 日期 (above 發票號碼)
+        await tester.tap(find.byKey(const Key('edit-field-date')));
+        await tester.pumpAndSettle();
+        final dateRect = tester.getRect(find.byKey(const Key('edit-field-date')));
+        final pickerRect = tester.getRect(
+          find.byKey(const Key('wheel-date-picker-drawer')),
+        );
+        final invoiceNoRect = tester.getRect(
+          find.byKey(const Key('edit-field-invoiceNo')),
+        );
+        expect(pickerRect.top, greaterThanOrEqualTo(dateRect.bottom - 2));
+        expect(pickerRect.bottom, lessThanOrEqualTo(invoiceNoRect.top + 2));
+        await tester.tap(find.byKey(const Key('wheel-date-picker-done-btn')));
+        await tester.pumpAndSettle();
 
         // Focusing a numeric field shows ONLY 完成 (hides 儲存 until keyboard is dismissed)
         await tester.tap(find.byKey(const Key('edit-field-total')));
