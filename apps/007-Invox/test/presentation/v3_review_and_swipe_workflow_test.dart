@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
+import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
 import 'package:invox/domain/ports.dart';
 import 'package:invox/domain/recognition/recognition_models.dart';
@@ -231,6 +232,39 @@ void main() {
                 top: 0.2,
                 width: 0.3,
                 height: 0.05,
+                fieldKey: StandardFieldKeys.invoiceNo,
+                fieldLabel: '發票號碼',
+              ),
+              // Unmatched raw block should NOT render in automatic OCR overlay!
+              OcrOverlayBox(
+                text: '無關廣告文字',
+                left: 0.2,
+                top: 0.5,
+                width: 0.4,
+                height: 0.05,
+              ),
+            ],
+            rawOcrBlocks: [
+              OcrOverlayBox(
+                text: 'EF-33333333',
+                left: 0.2,
+                top: 0.2,
+                width: 0.3,
+                height: 0.05,
+              ),
+              OcrOverlayBox(
+                text: '28471920',
+                left: 0.2,
+                top: 0.4,
+                width: 0.3,
+                height: 0.05,
+              ),
+              OcrOverlayBox(
+                text: '無關廣告文字',
+                left: 0.2,
+                top: 0.5,
+                width: 0.4,
+                height: 0.05,
               ),
             ],
           ),
@@ -278,11 +312,45 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.text('核可'), findsOneWidget);
 
-        // Step Next -> index 1 (doc-ocr) shows initial OCR fixed overlay!
+        // Step Next -> index 1 (doc-ocr) shows ONLY matched enabled OCR field overlay (no unmatched clutter!)
         await tester.tap(find.byKey(const Key('review-next-btn')));
         await tester.pumpAndSettle();
         expect(find.text('2 / 2'), findsOneWidget);
         expect(find.byKey(const Key('review-ocr-fixed-layer')), findsOneWidget);
+        expect(find.text('發票號碼 EF-33333333'), findsOneWidget);
+        expect(find.text('無關廣告文字'), findsNothing);
+
+        // Vertical swipe up/down does NOT switch invoices anymore (only right-edge arrows do)
+        await tester.fling(
+          find.byKey(const Key('review-image-gesture-layer')),
+          const Offset(0, 260),
+          1200,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2 / 2'), findsOneWidget);
+
+        // Interactive OCR text selection: enable OCR 選字 -> select block -> assign to 賣方統編
+        await tester.tap(find.byKey(const Key('review-ocr-select-btn')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review-ocr-selectable-layer')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('review-ocr-select-block-1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review-ocr-assign-bar')), findsOneWidget);
+        await tester.tap(
+          find.byKey(const Key('review-assign-field-${StandardFieldKeys.sellerTaxId}')),
+        );
+        await tester.pump();
+        expect(
+          controller.activeBatch!.documents
+              .firstWhere((d) => d.id == 'doc-ocr')
+              .sellerTaxId,
+          '28471920',
+        );
+        await tester.pump(const Duration(milliseconds: 1100));
+
+        // Exit OCR 選字 mode before testing Fix menu
+        await tester.tap(find.byKey(const Key('review-ocr-select-btn')));
+        await tester.pumpAndSettle();
 
         // Tap Fix -> opens 2-option fan (AI + 手動), tap AI -> vertical stack (圖片辨識 + OCR 文字)
         await tester.tap(find.byKey(const Key('review-fix-btn')));

@@ -80,6 +80,8 @@ class OcrOverlayBox {
     required this.top,
     required this.width,
     required this.height,
+    this.fieldKey,
+    this.fieldLabel,
   });
 
   final String text;
@@ -87,6 +89,8 @@ class OcrOverlayBox {
   final double top;
   final double width;
   final double height;
+  final String? fieldKey;
+  final String? fieldLabel;
 
   Map<String, Object?> toJson() => {
     'text': text,
@@ -94,6 +98,8 @@ class OcrOverlayBox {
     'top': top,
     'width': width,
     'height': height,
+    'fieldKey': fieldKey,
+    'fieldLabel': fieldLabel,
   };
 
   factory OcrOverlayBox.fromJson(Map<Object?, Object?> json) {
@@ -104,6 +110,8 @@ class OcrOverlayBox {
       top: toD(json['top']).clamp(0.0, 1.0),
       width: toD(json['width']).clamp(0.0, 1.0),
       height: toD(json['height']).clamp(0.0, 1.0),
+      fieldKey: json['fieldKey'] as String?,
+      fieldLabel: json['fieldLabel'] as String?,
     );
   }
 }
@@ -127,6 +135,7 @@ class InvoiceDocument {
     this.verified = false,
     this.recognitionSource = 'ocr',
     this.ocrOverlays = const [],
+    this.rawOcrBlocks = const [],
     this.imageAspectRatio = 0.68,
     this.sheetRowIndex,
     this.imagePath,
@@ -150,6 +159,7 @@ class InvoiceDocument {
   final bool verified;
   final String recognitionSource;
   final List<OcrOverlayBox> ocrOverlays;
+  final List<OcrOverlayBox> rawOcrBlocks;
   final double imageAspectRatio;
   final int? sheetRowIndex;
   final String? imagePath;
@@ -198,6 +208,7 @@ class InvoiceDocument {
     bool? verified,
     String? recognitionSource,
     List<OcrOverlayBox>? ocrOverlays,
+    List<OcrOverlayBox>? rawOcrBlocks,
     double? imageAspectRatio,
     int? sheetRowIndex,
     bool clearSheetRowIndex = false,
@@ -223,6 +234,7 @@ class InvoiceDocument {
       verified: verified ?? this.verified,
       recognitionSource: recognitionSource ?? this.recognitionSource,
       ocrOverlays: ocrOverlays ?? this.ocrOverlays,
+      rawOcrBlocks: rawOcrBlocks ?? this.rawOcrBlocks,
       imageAspectRatio: imageAspectRatio ?? this.imageAspectRatio,
       sheetRowIndex: clearSheetRowIndex
           ? null
@@ -250,6 +262,7 @@ class InvoiceDocument {
     'verified': verified,
     'recognitionSource': recognitionSource,
     'ocrOverlays': ocrOverlays.map((e) => e.toJson()).toList(),
+    'rawOcrBlocks': rawOcrBlocks.map((e) => e.toJson()).toList(),
     'imageAspectRatio': imageAspectRatio,
     'sheetRowIndex': sheetRowIndex,
     'imagePath': imagePath,
@@ -258,6 +271,7 @@ class InvoiceDocument {
   factory InvoiceDocument.fromJson(Map<String, Object?> json) {
     final rawCustom = (json['customFields'] as Map<Object?, Object?>?) ?? const {};
     final rawOcr = (json['ocrOverlays'] as List<Object?>?) ?? const [];
+    final rawAllOcr = (json['rawOcrBlocks'] as List<Object?>?) ?? const [];
     final aspect = json['imageAspectRatio'];
     return InvoiceDocument(
       id: (json['id'] as String?) ?? '',
@@ -277,6 +291,10 @@ class InvoiceDocument {
       verified: (json['verified'] as bool?) ?? false,
       recognitionSource: (json['recognitionSource'] as String?) ?? 'ocr',
       ocrOverlays: rawOcr
+          .whereType<Map<Object?, Object?>>()
+          .map(OcrOverlayBox.fromJson)
+          .toList(),
+      rawOcrBlocks: rawAllOcr
           .whereType<Map<Object?, Object?>>()
           .map(OcrOverlayBox.fromJson)
           .toList(),

@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
 
+import 'package:flutter/rendering.dart' show SelectedContent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
+import '../../domain/field_schema.dart';
 import '../../domain/models.dart';
 import '../widgets/invoice_edit_sheet.dart';
 
@@ -50,7 +52,11 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   double _rotationStart = 0.0;
   Offset _panStart = Offset.zero;
   Offset _focalStart = Offset.zero;
-  double _verticalSwipeAccum = 0.0;
+
+  // Interactive OCR Live-Text selection mode
+  bool _ocrSelectMode = false;
+  String _selectedOcrText = '';
+  int _selectionAreaEpoch = 0;
 
   // 2-level Fix menu state (Fan: AI + Manual; Vertical stack above AI: Image + OCR Text)
   bool _fanMenuOpen = false;
@@ -120,6 +126,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _fanMenuOpen = false;
     _aiSubMenuOpen = false;
     _hoveredMenuAction = null;
+    _ocrSelectMode = false;
+    _selectedOcrText = '';
+    _selectionAreaEpoch++;
   }
 
   void _resetImageFit() {
@@ -175,11 +184,70 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
 
   void _toggleOverlayVisibility() {
     setState(() {
+      if (_overlayVisible && _topLayer == _ReviewLayer.image) {
+        // Overlay was covered behind the photo: bring it back to top first!
+        _topLayer = _ReviewLayer.overlay;
+        return;
+      }
       _overlayVisible = !_overlayVisible;
       if (_overlayVisible) {
         _overlayOffset = Offset.zero;
+        _topLayer = _ReviewLayer.overlay;
       }
     });
+  }
+
+  void _toggleOcrSelectMode() {
+    final doc = _currentDoc;
+    if (doc == null) return;
+    final selectableBlocks = _selectableOcrBlocks(doc);
+    if (!_ocrSelectMode && selectableBlocks.isEmpty) {
+      _showCenterHud('此發票無可選取的 OCR 文字');
+      return;
+    }
+    _closeFixMenus();
+    setState(() {
+      _ocrSelectMode = !_ocrSelectMode;
+      _selectedOcrText = '';
+      _selectionAreaEpoch++;
+    });
+  }
+
+  List<OcrOverlayBox> _selectableOcrBlocks(InvoiceDocument doc) {
+    if (doc.rawOcrBlocks.isNotEmpty) return doc.rawOcrBlocks;
+    return doc.ocrOverlays;
+  }
+
+  List<OcrOverlayBox> _visibleMatchedOcrOverlays(InvoiceDocument doc) {
+    final enabledKeys = widget.controller.fieldSchema.fields
+        .where((f) => f.enabled)
+        .map((f) => f.key)
+        .toSet();
+    return doc.ocrOverlays
+        .where(
+          (b) =>
+              b.fieldKey != null &&
+              enabledKeys.contains(b.fieldKey) &&
+              b.text.trim().isNotEmpty,
+        )
+        .toList(growable: false);
+  }
+
+  Future<void> _assignSelectedTextToField(FieldDefinition field) async {
+    final doc = _currentDoc;
+    final text = _selectedOcrText.trim();
+    if (doc == null || text.isEmpty) return;
+    await widget.controller.assignFieldValue(
+      doc.id,
+      fieldKey: field.key,
+      value: text,
+    );
+    if (!mounted) return;
+    setState(() {
+      _selectedOcrText = '';
+      _selectionAreaEpoch++;
+    });
+    _showCenterHud('已指派至「${field.label}」');
   }
 
   Future<void> _toggleApprove() async {
@@ -393,6 +461,39 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   Widget _buildImageLayer(InvoiceDocument doc) {
+    final transformedPhoto = Center(
+      child: Transform(
+        alignment: Alignment.center,
+        transform: Matrix4.identity()
+          ..translateByDouble(_imgPan.dx, _imgPan.dy, 0, 1)
+          ..scaleByDouble(_imgScale, _imgScale, 1, 1)
+          ..rotateZ(_imgRotationRad),
+        child: AspectRatio(
+          aspectRatio: doc.imageAspectRatio.clamp(0.35, 1.8),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              _buildImageContent(doc),
+              if (_ocrSelectMode) _buildInteractiveOcrSelectionOverlay(doc),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    // When OCR Live-Text selection mode is ON, disable photo pan/drag so
+    // long-press and handle dragging select text smoothly (like Apple Photos).
+    if (_ocrSelectMode) {
+      return Positioned.fill(
+        child: GestureDetector(
+          key: const Key('review-image-gesture-layer'),
+          behavior: HitTestBehavior.translucent,
+          onTap: _closeFixMenus,
+          child: transformedPhoto,
+        ),
+      );
+    }
+
     return Positioned.fill(
       child: GestureDetector(
         key: const Key('review-image-gesture-layer'),
@@ -412,7 +513,6 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
           _rotationStart = _imgRotationRad;
           _panStart = _imgPan;
           _focalStart = details.focalPoint;
-          _verticalSwipeAccum = 0.0;
         },
         onScaleUpdate: (details) {
           setState(() {
@@ -422,77 +522,243 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
             }
             final delta = details.focalPoint - _focalStart;
             _imgPan = _panStart + delta;
-            if (details.pointerCount == 1) {
-              _verticalSwipeAccum = delta.dy;
-            }
           });
         },
-        onScaleEnd: (details) {
-          // Allow quick vertical fling to switch prev/next when at 1x scale and near center
-          final velocityY = details.velocity.pixelsPerSecond.dy;
-          if (_imgScale <= 1.05 &&
-              _imgPan.dx.abs() < 60 &&
-              (velocityY.abs() > 750 || _verticalSwipeAccum.abs() > 140)) {
-            if (velocityY < -750 || _verticalSwipeAccum < -140) {
-              _stepReview(1);
-            } else if (velocityY > 750 || _verticalSwipeAccum > 140) {
-              _stepReview(-1);
+        child: transformedPhoto,
+      ),
+    );
+  }
+
+  Widget _buildInteractiveOcrSelectionOverlay(InvoiceDocument doc) {
+    final blocks = _selectableOcrBlocks(doc);
+    final enabledFields = widget.controller.fieldSchema.fields
+        .where((f) => f.enabled)
+        .toList(growable: false);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return SelectionArea(
+          key: ValueKey('review-ocr-selection-area-$_selectionAreaEpoch'),
+          onSelectionChanged: (SelectedContent? content) {
+            final next = content?.plainText.trim() ?? '';
+            if (next != _selectedOcrText) {
+              setState(() => _selectedOcrText = next);
             }
-          }
-        },
-        child: Center(
-          child: Transform(
-            alignment: Alignment.center,
-            transform: Matrix4.identity()
-              ..translateByDouble(_imgPan.dx, _imgPan.dy, 0, 1)
-              ..scaleByDouble(_imgScale, _imgScale, 1, 1)
-              ..rotateZ(_imgRotationRad),
-            child: AspectRatio(
-              aspectRatio: doc.imageAspectRatio.clamp(0.35, 1.8),
-              child: _buildImageContent(doc),
-            ),
+          },
+          contextMenuBuilder: (ctx, selectableRegionState) {
+            final anchors = selectableRegionState.contextMenuAnchors;
+            final items = <ContextMenuButtonItem>[
+              for (final field in enabledFields)
+                ContextMenuButtonItem(
+                  label: field.label,
+                  onPressed: () {
+                    selectableRegionState.hideToolbar();
+                    unawaited(_assignSelectedTextToField(field));
+                  },
+                ),
+            ];
+            return AdaptiveTextSelectionToolbar.buttonItems(
+              anchors: anchors,
+              buttonItems: items,
+            );
+          },
+          child: Stack(
+            key: const Key('review-ocr-selectable-layer'),
+            children: [
+              for (var i = 0; i < blocks.length; i++)
+                Positioned(
+                  left: (blocks[i].left * constraints.maxWidth).clamp(
+                    0.0,
+                    math.max(0.0, constraints.maxWidth - 28),
+                  ),
+                  top: (blocks[i].top * constraints.maxHeight).clamp(
+                    0.0,
+                    math.max(0.0, constraints.maxHeight - 20),
+                  ),
+                  child: GestureDetector(
+                    key: Key('review-ocr-select-block-$i'),
+                    onTap: () {
+                      setState(() => _selectedOcrText = blocks[i].text.trim());
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xCC0F172A),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: const Color(0xFF38BDF8),
+                          width: 1.0,
+                        ),
+                      ),
+                      child: Text(
+                        blocks[i].text,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _buildOcrFieldAssignBar() {
+    final enabledFields = widget.controller.fieldSchema.fields
+        .where((f) => f.enabled)
+        .toList(growable: false);
+    return Positioned(
+      left: 12,
+      right: 12,
+      bottom: 102,
+      child: SafeArea(
+        top: false,
+        child: Container(
+          key: const Key('review-ocr-assign-bar'),
+          padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+          decoration: BoxDecoration(
+            color: const Color(0xF20F172A),
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: const Color(0xFF38BDF8), width: 1.2),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x77000000),
+                blurRadius: 18,
+                offset: Offset(0, 6),
+              ),
+            ],
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '指定「$_selectedOcrText」為：',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ),
+                  GestureDetector(
+                    key: const Key('review-ocr-assign-clear-btn'),
+                    onTap: () => setState(() {
+                      _selectedOcrText = '';
+                      _selectionAreaEpoch++;
+                    }),
+                    child: const Icon(
+                      Icons.close,
+                      size: 16,
+                      color: Color(0xFF94A3B8),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  children: [
+                    for (final field in enabledFields) ...[
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: ActionChip(
+                          key: Key('review-assign-field-${field.key}'),
+                          backgroundColor: const Color(0xFF1E293B),
+                          side: const BorderSide(color: Color(0xFF38BDF8)),
+                          label: Text(
+                            field.label,
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Colors.white,
+                            ),
+                          ),
+                          onPressed: () => _assignSelectedTextToField(field),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
 
-  Widget _buildInitialOcrFixedLayer(InvoiceDocument doc) {
+  Widget _buildInitialOcrFixedLayer(
+    InvoiceDocument doc,
+    List<OcrOverlayBox> matchedBoxes,
+  ) {
     return Positioned.fill(
-      child: IgnorePointer(
-        child: Center(
-          child: AspectRatio(
-            aspectRatio: doc.imageAspectRatio.clamp(0.35, 1.8),
-            child: LayoutBuilder(
-              builder: (context, constraints) {
-                return Stack(
-                  key: const Key('review-ocr-fixed-layer'),
-                  children: [
-                    for (final box in doc.ocrOverlays)
-                      Positioned(
-                        left: (box.left * constraints.maxWidth).clamp(
-                          0.0,
-                          math.max(0.0, constraints.maxWidth - 24),
-                        ),
-                        top: (box.top * constraints.maxHeight).clamp(
-                          0.0,
-                          math.max(0.0, constraints.maxHeight - 18),
-                        ),
+      child: Center(
+        child: AspectRatio(
+          aspectRatio: doc.imageAspectRatio.clamp(0.35, 1.8),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              return Stack(
+                key: const Key('review-ocr-fixed-layer'),
+                children: [
+                  for (var i = 0; i < matchedBoxes.length; i++)
+                    Positioned(
+                      left: (matchedBoxes[i].left * constraints.maxWidth).clamp(
+                        0.0,
+                        math.max(0.0, constraints.maxWidth - 24),
+                      ),
+                      top: (matchedBoxes[i].top * constraints.maxHeight).clamp(
+                        0.0,
+                        math.max(0.0, constraints.maxHeight - 18),
+                      ),
+                      child: GestureDetector(
+                        key: Key('review-ocr-badge-${matchedBoxes[i].fieldKey ?? i}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          _closeFixMenus();
+                          if (_topLayer != _ReviewLayer.overlay) {
+                            setState(() => _topLayer = _ReviewLayer.overlay);
+                          }
+                        },
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 5,
-                            vertical: 2,
+                            horizontal: 6,
+                            vertical: 3,
                           ),
                           decoration: BoxDecoration(
                             color: _emeraldSolid,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: BorderRadius.circular(5),
                             border: Border.all(
                               color: const Color(0xFF6EE7B7),
-                              width: 0.8,
+                              width: 0.9,
                             ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x44000000),
+                                blurRadius: 6,
+                                offset: Offset(0, 2),
+                              ),
+                            ],
                           ),
                           child: Text(
-                            box.text,
+                            matchedBoxes[i].fieldLabel != null &&
+                                    matchedBoxes[i].fieldLabel!.isNotEmpty
+                                ? '${matchedBoxes[i].fieldLabel} ${matchedBoxes[i].text}'
+                                : matchedBoxes[i].text,
                             style: const TextStyle(
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
@@ -501,10 +767,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                           ),
                         ),
                       ),
-                  ],
-                );
-              },
-            ),
+                    ),
+                ],
+              );
+            },
           ),
         ),
       ),
@@ -898,15 +1164,15 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     }
 
     final aiFixing = widget.controller.isAiFixing(doc.id);
-    final isInitialOcrOverlay =
-        doc.recognitionSource == 'ocr' &&
-        !aiFixing &&
-        doc.ocrOverlays.isNotEmpty;
+    final matchedOcrBoxes = _visibleMatchedOcrOverlays(doc);
+    final isInitialOcrOverlay = doc.recognitionSource == 'ocr' && !aiFixing;
 
     final imageLayer = _buildImageLayer(doc);
-    final overlayLayer = _overlayVisible
+    final overlayLayer = (!_ocrSelectMode && _overlayVisible)
         ? (isInitialOcrOverlay
-              ? _buildInitialOcrFixedLayer(doc)
+              ? (matchedOcrBoxes.isNotEmpty
+                    ? _buildInitialOcrFixedLayer(doc, matchedOcrBoxes)
+                    : null)
               : _buildDraggableInfoCardLayer(doc, aiFixing))
         : null;
 
@@ -965,24 +1231,62 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                         color: Color(0xFFCBD5E1),
                       ),
                     ),
-                    IconButton(
-                      key: const Key('review-eye-toggle-btn'),
-                      tooltip: _overlayVisible ? '隱藏辨識疊層' : '顯示辨識疊層',
-                      onPressed: _toggleOverlayVisibility,
-                      style: IconButton.styleFrom(
-                        backgroundColor: _overlayVisible
-                            ? _emeraldBright
-                            : const Color(0xFF1E293B),
-                        foregroundColor: _overlayVisible
-                            ? Colors.white
-                            : const Color(0xFFCBD5E1),
-                      ),
-                      icon: Icon(
-                        _overlayVisible
-                            ? Icons.visibility_outlined
-                            : Icons.visibility_off_outlined,
-                        size: 18,
-                      ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        TextButton.icon(
+                          key: const Key('review-ocr-select-btn'),
+                          onPressed: _toggleOcrSelectMode,
+                          style: TextButton.styleFrom(
+                            backgroundColor: _ocrSelectMode
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF1E293B),
+                            foregroundColor: Colors.white,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          icon: const Icon(
+                            Icons.document_scanner_outlined,
+                            size: 15,
+                          ),
+                          label: Text(
+                            _ocrSelectMode ? 'OCR 選字中' : 'OCR 選字',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        IconButton(
+                          key: const Key('review-eye-toggle-btn'),
+                          tooltip: _overlayVisible ? '隱藏辨識疊層' : '顯示辨識疊層',
+                          onPressed: _toggleOverlayVisibility,
+                          style: IconButton.styleFrom(
+                            backgroundColor:
+                                (_overlayVisible &&
+                                    _topLayer == _ReviewLayer.overlay)
+                                ? _emeraldBright
+                                : const Color(0xFF1E293B),
+                            foregroundColor:
+                                (_overlayVisible &&
+                                    _topLayer == _ReviewLayer.overlay)
+                                ? Colors.white
+                                : const Color(0xFFCBD5E1),
+                          ),
+                          icon: Icon(
+                            _overlayVisible
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                            size: 18,
+                          ),
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -1061,6 +1365,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
                         ),
                       ),
                     ),
+
+                    // Interactive OCR Text Selection Field Assign Bar
+                    if (_ocrSelectMode && _selectedOcrText.isNotEmpty)
+                      _buildOcrFieldAssignBar(),
 
                     // Floating Symmetrical Bottom Row: 【修正】 & 【核可 / 未核可】
                     _buildFloatingActionRow(doc, aiFixing),

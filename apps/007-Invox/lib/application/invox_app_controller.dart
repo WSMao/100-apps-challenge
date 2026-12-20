@@ -315,7 +315,7 @@ class InvoxAppController extends ChangeNotifier {
       RecognitionSource.ocr || RecognitionSource.none => 'ocr',
     };
 
-    final overlays = ocrBlocks
+    final rawBlocks = ocrBlocks
         .map(
           (b) => OcrOverlayBox(
             text: b.text,
@@ -326,6 +326,87 @@ class InvoxAppController extends ChangeNotifier {
           ),
         )
         .toList(growable: false);
+
+    // Only emit matched OCR overlays for fields that are enabled in FieldSchema.
+    // Unmatched or disabled text is omitted from the automatic overlay to avoid clutter.
+    final enabledByKey = <String, FieldDefinition>{
+      for (final f in _preferences.fieldSchema.fields)
+        if (f.enabled) f.key: f,
+    };
+    final matchedOverlays = <OcrOverlayBox>[];
+    void tryAddFieldOverlay(
+      InvoiceFieldKey recognitionKey,
+      String schemaKey,
+      String? value,
+    ) {
+      final def = enabledByKey[schemaKey];
+      final box = recognized.fieldBoxes[recognitionKey];
+      if (def == null || box == null || value == null || value.trim().isEmpty) {
+        return;
+      }
+      matchedOverlays.add(
+        OcrOverlayBox(
+          text: value.trim(),
+          left: box.left,
+          top: box.top,
+          width: box.width,
+          height: box.height,
+          fieldKey: schemaKey,
+          fieldLabel: def.label,
+        ),
+      );
+    }
+
+    tryAddFieldOverlay(
+      InvoiceFieldKey.invoiceNo,
+      StandardFieldKeys.invoiceNo,
+      recognized.invoiceNo,
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.date,
+      StandardFieldKeys.date,
+      recognized.date,
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.sellerName,
+      StandardFieldKeys.sellerName,
+      recognized.sellerName,
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.sellerTaxId,
+      StandardFieldKeys.sellerTaxId,
+      recognized.sellerTaxId,
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.buyerTaxId,
+      StandardFieldKeys.buyerTaxId,
+      recognized.buyerTaxId,
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.preTaxAmount,
+      StandardFieldKeys.subtotal,
+      recognized.preTaxAmount?.toString(),
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.taxAmount,
+      StandardFieldKeys.tax,
+      recognized.taxAmount?.toString(),
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.totalAmount,
+      StandardFieldKeys.total,
+      recognized.totalAmount?.toString(),
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.invoiceType,
+      StandardFieldKeys.invoiceType,
+      recognized.invoiceType,
+    );
+    tryAddFieldOverlay(
+      InvoiceFieldKey.itemsSummary,
+      StandardFieldKeys.itemSummary,
+      recognized.itemsSummary,
+    );
 
     return InvoiceDocument(
       id: 'inv-${now.microsecondsSinceEpoch}-$_documentSeq',
@@ -341,11 +422,57 @@ class InvoxAppController extends ChangeNotifier {
       itemSummary: recognized.itemsSummary ?? '',
       customFields: customDefaults,
       recognitionSource: sourceStr,
-      ocrOverlays: overlays,
+      ocrOverlays: List.unmodifiable(matchedOverlays),
+      rawOcrBlocks: rawBlocks,
       imageAspectRatio: imageAspectRatio > 0 ? imageAspectRatio : 0.68,
       imagePath: imagePath,
       imageBytes: flattenedJpeg,
     );
+  }
+
+  /// Assigns a user-selected text snippet (e.g. from interactive OCR text selection)
+  /// directly to the specified standard or custom [fieldKey] on [documentId].
+  Future<InvoiceDocument?> assignFieldValue(
+    String documentId, {
+    required String fieldKey,
+    required String value,
+  }) async {
+    final existing = _findDocumentById(documentId);
+    if (existing == null) return null;
+    final trimmed = value.trim();
+    if (trimmed.isEmpty) return null;
+
+    InvoiceDocument updated;
+    switch (fieldKey) {
+      case StandardFieldKeys.date:
+        updated = existing.copyWith(date: trimmed);
+      case StandardFieldKeys.invoiceNo:
+        updated = existing.copyWith(invoiceNo: trimmed);
+      case StandardFieldKeys.sellerTaxId:
+        updated = existing.copyWith(sellerTaxId: trimmed);
+      case StandardFieldKeys.buyerTaxId:
+        updated = existing.copyWith(buyerTaxId: trimmed);
+      case StandardFieldKeys.sellerName:
+        updated = existing.copyWith(sellerName: trimmed);
+      case StandardFieldKeys.subtotal:
+        updated = existing.copyWith(subtotal: trimmed);
+      case StandardFieldKeys.tax:
+        updated = existing.copyWith(tax: trimmed);
+      case StandardFieldKeys.total:
+        updated = existing.copyWith(total: trimmed);
+      case StandardFieldKeys.invoiceType:
+        updated = existing.copyWith(invoiceType: trimmed);
+      case StandardFieldKeys.itemSummary:
+        updated = existing.copyWith(itemSummary: trimmed);
+      case StandardFieldKeys.note:
+        updated = existing.copyWith(note: trimmed);
+      default:
+        final nextCustom = Map<String, String>.of(existing.customFields);
+        nextCustom[fieldKey] = trimmed;
+        updated = existing.copyWith(customFields: nextCustom);
+    }
+
+    return saveInvoiceDocument(updated);
   }
 
   /// Processes all scanned pages from `VNDocumentCameraViewController`,
