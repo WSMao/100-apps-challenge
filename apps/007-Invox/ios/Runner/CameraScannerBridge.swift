@@ -73,6 +73,10 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
       Task { @MainActor [weak self] in
         self?.presentDocumentCamera(result: result, multiPage: true)
       }
+    case "scanPairingQr":
+      Task { @MainActor [weak self] in
+        self?.presentPairingQrScanner(result: result)
+      }
     default:
       result(FlutterMethodNotImplemented)
     }
@@ -172,6 +176,25 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
     if captureSession.canAddOutput(videoOutput) {
       captureSession.addOutput(videoOutput)
     }
+  }
+
+  @MainActor
+  private func presentPairingQrScanner(result: @escaping FlutterResult) {
+    guard let presenter = Self.topViewController() else {
+      result(
+        FlutterError(
+          code: "NO_PRESENTER",
+          message: "Unable to find active root view controller.",
+          details: nil
+        )
+      )
+      return
+    }
+    let scannerVC = _PairingQrScannerViewController { qrPayload in
+      result(qrPayload)
+    }
+    scannerVC.modalPresentationStyle = .fullScreen
+    presenter.present(scannerVC, animated: true)
   }
 
   @MainActor
@@ -850,5 +873,167 @@ extension _LiveTextScrollContainerView: ImageAnalysisInteractionDelegate {
         "hasSelection": interaction.hasActiveTextSelection,
       ]
     )
+  }
+}
+
+@MainActor
+private final class _PairingQrScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
+  private let onFinished: (String?) -> Void
+  private let captureSession = AVCaptureSession()
+  private let sessionQueue = DispatchQueue(label: "com.invox.pairing.qr.session")
+  private var previewLayer: AVCaptureVideoPreviewLayer?
+  private var hasFinished = false
+
+  init(onFinished: @escaping (String?) -> Void) {
+    self.onFinished = onFinished
+    super.init(nibName: nil, bundle: nil)
+  }
+
+  @available(*, unavailable)
+  required init?(coder: NSCoder) {
+    fatalError("init(coder:) has not been implemented")
+  }
+
+  override func viewDidLoad() {
+    super.viewDidLoad()
+    view.backgroundColor = .black
+
+    let preview = AVCaptureVideoPreviewLayer(session: captureSession)
+    preview.videoGravity = .resizeAspectFill
+    preview.frame = view.bounds
+    view.layer.addSublayer(preview)
+    previewLayer = preview
+
+    buildOverlayUI()
+    configureAndStartCamera()
+  }
+
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    previewLayer?.frame = view.bounds
+  }
+
+  private func buildOverlayUI() {
+    let header = UIView()
+    header.translatesAutoresizingMaskIntoConstraints = false
+    header.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+    view.addSubview(header)
+
+    let titleLabel = UILabel()
+    titleLabel.translatesAutoresizingMaskIntoConstraints = false
+    titleLabel.text = "掃描電腦配對 QR Code"
+    titleLabel.textColor = .white
+    titleLabel.font = .systemFont(ofSize: 16, weight: .semibold)
+    header.addSubview(titleLabel)
+
+    let cancelBtn = UIButton(type: .system)
+    cancelBtn.translatesAutoresizingMaskIntoConstraints = false
+    cancelBtn.setTitle("取消", for: .normal)
+    cancelBtn.setTitleColor(.white, for: .normal)
+    cancelBtn.titleLabel?.font = .systemFont(ofSize: 15, weight: .medium)
+    cancelBtn.addTarget(self, action: #selector(handleCancel), for: .touchUpInside)
+    header.addSubview(cancelBtn)
+
+    let reticle = UIView()
+    reticle.translatesAutoresizingMaskIntoConstraints = false
+    reticle.backgroundColor = .clear
+    reticle.layer.borderColor = UIColor(red: 0.06, green: 0.72, blue: 0.51, alpha: 0.95).cgColor
+    reticle.layer.borderWidth = 2.5
+    reticle.layer.cornerRadius = 16
+    view.addSubview(reticle)
+
+    let hintLabel = UILabel()
+    hintLabel.translatesAutoresizingMaskIntoConstraints = false
+    hintLabel.text = "請將框框對準桌機版顯示的配對 QR Code"
+    hintLabel.textColor = UIColor.white.withAlphaComponent(0.9)
+    hintLabel.font = .systemFont(ofSize: 13, weight: .medium)
+    hintLabel.textAlignment = .center
+    view.addSubview(hintLabel)
+
+    NSLayoutConstraint.activate([
+      header.topAnchor.constraint(equalTo: view.topAnchor),
+      header.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      header.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      header.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor, constant: 52),
+
+      titleLabel.centerXAnchor.constraint(equalTo: header.centerXAnchor),
+      titleLabel.bottomAnchor.constraint(equalTo: header.bottomAnchor, constant: -14),
+
+      cancelBtn.trailingAnchor.constraint(equalTo: header.trailingAnchor, constant: -16),
+      cancelBtn.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+
+      reticle.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+      reticle.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+      reticle.widthAnchor.constraint(equalToConstant: 240),
+      reticle.heightAnchor.constraint(equalToConstant: 240),
+
+      hintLabel.topAnchor.constraint(equalTo: reticle.bottomAnchor, constant: 20),
+      hintLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 24),
+      hintLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -24),
+    ])
+  }
+
+  private func configureAndStartCamera() {
+    let session = captureSession
+    sessionQueue.async { [weak self] in
+      guard let self = self else { return }
+      session.beginConfiguration()
+      defer { session.commitConfiguration() }
+      guard
+        let device = AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back),
+        let input = try? AVCaptureDeviceInput(device: device),
+        session.canAddInput(input)
+      else {
+        DispatchQueue.main.async {
+          self.finish(with: nil)
+        }
+        return
+      }
+      session.addInput(input)
+
+      let metadataOutput = AVCaptureMetadataOutput()
+      if session.canAddOutput(metadataOutput) {
+        session.addOutput(metadataOutput)
+        metadataOutput.setMetadataObjectsDelegate(self, queue: DispatchQueue.main)
+        metadataOutput.metadataObjectTypes = [.qr]
+      }
+      session.startRunning()
+    }
+  }
+
+  @objc private func handleCancel() {
+    finish(with: nil)
+  }
+
+  nonisolated func metadataOutput(
+    _ output: AVCaptureMetadataOutput,
+    didOutput metadataObjects: [AVMetadataObject],
+    from connection: AVCaptureConnection
+  ) {
+    guard
+      let readable = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
+      readable.type == .qr,
+      let value = readable.stringValue,
+      !value.isEmpty
+    else {
+      return
+    }
+    DispatchQueue.main.async { [weak self] in
+      self?.finish(with: value)
+    }
+  }
+
+  private func finish(with value: String?) {
+    guard !hasFinished else { return }
+    hasFinished = true
+    let session = captureSession
+    sessionQueue.async {
+      if session.isRunning {
+        session.stopRunning()
+      }
+    }
+    dismiss(animated: true) { [onFinished] in
+      onFinished(value)
+    }
   }
 }

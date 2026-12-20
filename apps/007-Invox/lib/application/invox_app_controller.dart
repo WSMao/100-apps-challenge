@@ -5,6 +5,7 @@ import '../domain/models.dart';
 import '../domain/ports.dart';
 import '../domain/recognition/recognition.dart';
 import '../services/google_sheets_client.dart';
+import '../services/lan_sync_service.dart';
 import '../services/native_scanner_bridge.dart';
 import '../services/pdf_merger_service.dart';
 import '../services/share_service.dart';
@@ -22,7 +23,9 @@ class InvoxAppController extends ChangeNotifier {
     this._shareService = const IosShareService(),
     this._aiFixer = const LocalStubAiInvoiceFixer(),
     this._clock = const SystemClock(),
+    LanPairingClient? lanPairingClient,
   }) : _settingsStore = settingsStore ?? InMemorySettingsStore(),
+       _lanPairingClient = lanPairingClient ?? LanPairingClient(),
        _sheetsService =
            sheetsService ??
            GoogleSheetsService(
@@ -36,6 +39,7 @@ class InvoxAppController extends ChangeNotifier {
           store: InMemoryPendingSyncStore(),
           clock: _clock,
         );
+    _lanPairingClient.addListener(notifyListeners);
   }
 
   final GoogleAuthClient _authClient;
@@ -43,6 +47,7 @@ class InvoxAppController extends ChangeNotifier {
   final LocalSettingsStore _settingsStore;
   final GoogleSheetsService _sheetsService;
   late final PendingSyncQueue _pendingSyncQueue;
+  final LanPairingClient _lanPairingClient;
   final ExternalUrlLauncher _urlLauncher;
   final PdfMergerService _pdfMergerService;
   final ShareService _shareService;
@@ -79,6 +84,24 @@ class InvoxAppController extends ChangeNotifier {
   bool get isSyncing => _pendingSyncQueue.isRetrying;
   bool get isOnline => _isOnline;
   bool isAiFixing(String documentId) => _aiFixingIds.contains(documentId);
+  bool get isPairedWithDesktop => _lanPairingClient.isConnected;
+  LanPairingInfo? get pairedDesktopInfo => _lanPairingClient.connectedInfo;
+  List<InvoiceDocument> get sentToDesktopDocuments =>
+      _lanPairingClient.sentDocuments;
+
+  Future<void> pairWithDesktop(LanPairingInfo info) async {
+    await _lanPairingClient.connect(info);
+    notifyListeners();
+  }
+
+  Future<void> disconnectDesktop() async {
+    await _lanPairingClient.disconnect();
+    notifyListeners();
+  }
+
+  Future<bool> sendDocumentToDesktop(InvoiceDocument doc) {
+    return _lanPairingClient.sendInvoice(doc);
+  }
 
   String get defaultBatchName {
     final d = _clock.now();
@@ -547,7 +570,9 @@ class InvoxAppController extends ChangeNotifier {
     List<ScannedDocumentCapture> captures, {
     RecognitionPipeline pipeline = const RecognitionPipeline(),
   }) async {
-    if (_activeBatch == null || captures.isEmpty) return const [];
+    if ((_activeBatch == null && !isPairedWithDesktop) || captures.isEmpty) {
+      return const [];
+    }
     final savedDocs = <InvoiceDocument>[];
     for (final capture in captures) {
       final recognized = await pipeline.recognize(
@@ -565,9 +590,16 @@ class InvoxAppController extends ChangeNotifier {
         ocrBlocks: capture.frame.ocrBlocks,
         imageAspectRatio: capture.aspectRatio,
       );
-      final saved = await saveInvoiceDocument(draft, syncToSheets: false);
-      if (saved != null) {
-        savedDocs.add(saved);
+      if (isPairedWithDesktop) {
+        final sent = await _lanPairingClient.sendInvoice(draft);
+        if (sent) {
+          savedDocs.add(draft);
+        }
+      } else {
+        final saved = await saveInvoiceDocument(draft, syncToSheets: false);
+        if (saved != null) {
+          savedDocs.add(saved);
+        }
       }
     }
     return savedDocs;

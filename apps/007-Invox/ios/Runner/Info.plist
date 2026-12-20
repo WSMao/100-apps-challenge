@@ -39,6 +39,8 @@
 	<true/>
 	<key>NSCameraUsageDescription</key>
 	<string>Invox 需要使用相機以即時掃描發票 QR Code 與文字辨識。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Invox 需要使用區域網路以連線至同一 Wi-Fi 下的桌機版進行即時發票同步。</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

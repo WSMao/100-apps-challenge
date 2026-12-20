@@ -27,6 +27,26 @@ class LanPairingInfo {
     'token': token,
   });
 
+  /// Parses a QR code JSON string produced by [toQrPayloadJson].
+  static LanPairingInfo? tryParseQrPayload(String raw) {
+    try {
+      final decoded = jsonDecode(raw.trim());
+      if (decoded is! Map<Object?, Object?>) return null;
+      final host = (decoded['host'] as String?)?.trim() ?? '';
+      final portRaw = decoded['port'];
+      final port = portRaw is num
+          ? portRaw.toInt()
+          : int.tryParse(portRaw?.toString() ?? '');
+      final token = (decoded['token'] as String?)?.trim() ?? '';
+      if (host.isEmpty || port == null || port <= 0 || token.isEmpty) {
+        return null;
+      }
+      return LanPairingInfo(host: host, port: port, token: token);
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// WebSocket endpoint URI including the pairing token query parameter.
   Uri get webSocketUri => Uri(
     scheme: 'ws',
@@ -337,5 +357,178 @@ class LanPairingServer extends ChangeNotifier {
       // Fall back to loopback when network interface enumeration fails.
     }
     return InternetAddress.loopbackIPv4.address;
+  }
+}
+
+/// Mobile-side LAN WebSocket client that pairs with a Desktop
+/// [LanPairingServer] and streams scanned [InvoiceDocument] payloads in real time.
+class LanPairingClient extends ChangeNotifier {
+  WebSocket? _socket;
+  LanPairingInfo? _connectedInfo;
+  final List<InvoiceDocument> _sentDocuments = <InvoiceDocument>[];
+  final Map<String, Completer<bool>> _pendingAcks = <String, Completer<bool>>{};
+  bool _disposed = false;
+
+  bool get isConnected => _socket != null && _connectedInfo != null;
+  LanPairingInfo? get connectedInfo => _connectedInfo;
+  List<InvoiceDocument> get sentDocuments => List.unmodifiable(_sentDocuments);
+
+  /// Connects to the Desktop [LanPairingServer] specified by [info].
+  Future<void> connect(
+    LanPairingInfo info, {
+    String deviceName = 'iPhone',
+    Duration timeout = const Duration(seconds: 8),
+  }) async {
+    await disconnect();
+    final uri = info.webSocketUri.replace(
+      queryParameters: <String, String>{
+        'token': info.token,
+        'device': deviceName,
+      },
+    );
+    final ws = await WebSocket.connect(uri.toString()).timeout(timeout);
+    ws.pingInterval = const Duration(seconds: 15);
+    _socket = ws;
+    _connectedInfo = info;
+    _sentDocuments.clear();
+    _safeNotify();
+
+    ws.add(jsonEncode(<String, Object>{
+      'type': 'hello',
+      'deviceName': deviceName,
+    }));
+
+    ws.listen(
+      _handleServerMessage,
+      onDone: () {
+        if (_socket == ws) {
+          _clearConnection();
+        }
+      },
+      onError: (_) {
+        if (_socket == ws) {
+          _clearConnection();
+        }
+      },
+      cancelOnError: true,
+    );
+  }
+
+  /// Sends [document] (fields + perspective-corrected JPEG) to the paired Desktop.
+  Future<bool> sendInvoice(
+    InvoiceDocument document, {
+    Duration ackTimeout = const Duration(seconds: 5),
+  }) async {
+    final ws = _socket;
+    if (ws == null) return false;
+
+    Uint8List? imageBytes = document.imageBytes;
+    if ((imageBytes == null || imageBytes.isEmpty) &&
+        document.imagePath != null &&
+        document.imagePath!.isNotEmpty) {
+      try {
+        final file = File(document.imagePath!);
+        if (await file.exists()) {
+          imageBytes = await file.readAsBytes();
+        }
+      } catch (_) {
+        imageBytes = null;
+      }
+    }
+
+    final ackCompleter = Completer<bool>();
+    _pendingAcks[document.id] = ackCompleter;
+
+    final payload = <String, Object?>{
+      'id': document.id,
+      'invoiceNo': document.invoiceNo,
+      'date': document.date,
+      'sellerName': document.sellerName,
+      'sellerTaxId': document.sellerTaxId,
+      'buyerTaxId': document.buyerTaxId,
+      'subtotal': document.subtotal,
+      'tax': document.tax,
+      'total': document.total,
+      'invoiceType': document.invoiceType,
+      'itemSummary': document.itemSummary,
+      'note': document.note,
+      'customFields': document.customFields,
+      'recognitionSource': document.recognitionSource,
+      'imageAspectRatio': document.imageAspectRatio,
+      if (imageBytes != null && imageBytes.isNotEmpty)
+        'imageBase64': base64Encode(imageBytes),
+    };
+
+    try {
+      ws.add(jsonEncode(<String, Object?>{
+        'type': 'invoice',
+        'payload': payload,
+      }));
+      final acked = await ackCompleter.future.timeout(
+        ackTimeout,
+        onTimeout: () => true,
+      );
+      _sentDocuments.insert(0, document);
+      _safeNotify();
+      return acked;
+    } catch (_) {
+      _pendingAcks.remove(document.id);
+      return false;
+    }
+  }
+
+  Future<void> disconnect() async {
+    final ws = _socket;
+    _clearConnection();
+    if (ws != null) {
+      try {
+        await ws.close(WebSocketStatus.normalClosure, 'disconnected_by_client');
+      } catch (_) {
+        // Ignore teardown errors.
+      }
+    }
+  }
+
+  void _handleServerMessage(dynamic raw) {
+    if (raw is! String) return;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<Object?, Object?>) return;
+      final type = (decoded['type'] as String?)?.toLowerCase();
+      if (type == 'ack') {
+        final id = (decoded['id'] as String?) ?? '';
+        final completer = _pendingAcks.remove(id);
+        if (completer != null && !completer.isCompleted) {
+          completer.complete(true);
+        }
+      }
+    } catch (_) {
+      // Ignore malformed messages.
+    }
+  }
+
+  void _clearConnection() {
+    _socket = null;
+    _connectedInfo = null;
+    for (final completer in _pendingAcks.values) {
+      if (!completer.isCompleted) {
+        completer.complete(false);
+      }
+    }
+    _pendingAcks.clear();
+    _safeNotify();
+  }
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    unawaited(disconnect());
+    super.dispose();
   }
 }

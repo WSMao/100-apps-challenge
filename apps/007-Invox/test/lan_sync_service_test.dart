@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/domain/models.dart';
@@ -116,6 +117,57 @@ void main() {
       } finally {
         await ws.close();
       }
+    });
+
+    test('LanPairingClient parses QR payload, connects, and streams invoice with JPEG to server', () async {
+      final received = Completer<InvoiceDocument>();
+      server = LanPairingServer(
+        bindAddress: InternetAddress.loopbackIPv4,
+        port: 0,
+        initialToken: '246810',
+        onInvoiceReceived: (doc) {
+          if (!received.isCompleted) {
+            received.complete(doc);
+          }
+        },
+      );
+      final info = await server.start();
+      final parsed = LanPairingInfo.tryParseQrPayload(info.toQrPayloadJson());
+      expect(parsed, isNotNull);
+      expect(parsed!.host, info.host);
+      expect(parsed.port, info.port);
+      expect(parsed.token, info.token);
+
+      final client = LanPairingClient();
+      addTearDown(client.dispose);
+
+      await client.connect(parsed, deviceName: 'iPhone 15');
+      expect(client.isConnected, isTrue);
+
+      final jpegBytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, 0x01, 0x02]);
+      final sent = await client.sendInvoice(
+        InvoiceDocument(
+          id: 'client-doc-1',
+          invoiceNo: 'XY-11223344',
+          date: '2026-12-20',
+          sellerName: '全聯福利中心',
+          total: '420',
+          recognitionSource: 'qr',
+          imageBytes: jpegBytes,
+        ),
+      );
+      expect(sent, isTrue);
+      expect(client.sentDocuments.length, 1);
+
+      final serverDoc = await received.future.timeout(const Duration(seconds: 5));
+      expect(serverDoc.id, 'client-doc-1');
+      expect(serverDoc.invoiceNo, 'XY-11223344');
+      expect(serverDoc.sellerName, '全聯福利中心');
+      expect(serverDoc.total, '420');
+      expect(serverDoc.imageBytes, jpegBytes);
+
+      await client.disconnect();
+      expect(client.isConnected, isFalse);
     });
   });
 }

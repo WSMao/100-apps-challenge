@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../application/invox_app_controller.dart';
 import '../../domain/models.dart';
 import '../../domain/recognition/recognition.dart';
+import '../../services/lan_sync_service.dart';
 import '../../services/native_scanner_bridge.dart';
 import '../theme/invox_theme.dart';
 import '../widgets/google_sheets_manager_dialog.dart';
@@ -36,6 +37,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
   bool _isRenaming = false;
   bool _reviewMode = false;
   bool _isBatchScanning = false;
+  bool _showSentDrawer = false;
   String? _openDeleteDocId;
 
   @override
@@ -200,7 +202,11 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
           pipeline: widget.recognitionPipeline,
         );
         if (!mounted || savedDocs.isEmpty) return;
-        _showStatusSnack('已掃描並加入 ${savedDocs.length} 張發票至清單');
+        _showStatusSnack(
+          widget.controller.isPairedWithDesktop
+              ? '已傳送 ${savedDocs.length} 張發票至電腦'
+              : '已掃描並加入 ${savedDocs.length} 張發票至清單',
+        );
       } finally {
         if (mounted) {
           setState(() => _isBatchScanning = false);
@@ -345,20 +351,264 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     return _buildActiveSession(context, activeBatch);
   }
 
+  Future<void> _handlePairingTap() async {
+    if (widget.controller.isPairedWithDesktop) {
+      final disconnect = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          backgroundColor: InvoxTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            '取消配對電腦？',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: InvoxTheme.inkPrimary,
+            ),
+          ),
+          content: Text(
+            '目前已連線至 ${widget.controller.pairedDesktopInfo?.host ?? '電腦'}，確定要中斷配對嗎？',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              color: InvoxTheme.inkSecondary,
+              height: 1.5,
+            ),
+          ),
+          actions: [
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(ctx).pop(false),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: InvoxTheme.inkPrimary,
+                      side: const BorderSide(color: InvoxTheme.border),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text('保持連線', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(ctx).pop(true),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: const Color(0xFFDC2626),
+                      foregroundColor: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: const Text('取消配對', style: TextStyle(fontSize: 12)),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+      if (disconnect == true && mounted) {
+        await widget.controller.disconnectDesktop();
+        if (mounted) {
+          setState(() => _showSentDrawer = false);
+          _showStatusSnack('已中斷與電腦的配對連線');
+        }
+      }
+      return;
+    }
+
+    final rawQr = await scanNativePairingQr();
+    if (!mounted) return;
+    if (rawQr == null || rawQr.trim().isEmpty) {
+      return;
+    }
+
+    final info = LanPairingInfo.tryParseQrPayload(rawQr);
+    if (info == null) {
+      _showStatusSnack('無法辨識配對 QR Code，請對準電腦版顯示的配對碼');
+      return;
+    }
+
+    try {
+      await widget.controller.pairWithDesktop(info);
+      if (!mounted) return;
+      _showStatusSnack('已配對至電腦（${info.host}）');
+    } catch (_) {
+      if (!mounted) return;
+      _showStatusSnack('無法連線至電腦，請確認手機與電腦在同一個 Wi-Fi 區網');
+    }
+  }
+
   Widget _buildPairingButton() {
+    final paired = widget.controller.isPairedWithDesktop;
     return _TopIconButton(
       key: const Key('work-pair-icon-btn'),
-      tooltip: '掃碼配對電腦',
-      onPressed: () => _showStatusSnack('配對電腦功能將於雙端協作階段啟用'),
-      child: const Icon(
-        Icons.devices_outlined,
+      tooltip: paired ? '已配對（點擊可中斷）' : '掃碼配對電腦',
+      backgroundColor: paired ? InvoxTheme.emeraldSurface : InvoxTheme.surface,
+      borderColor: paired ? InvoxTheme.emeraldBorder : InvoxTheme.border,
+      onPressed: _handlePairingTap,
+      child: Icon(
+        paired ? Icons.devices : Icons.qr_code_scanner_rounded,
         size: 18,
-        color: InvoxTheme.inkPrimary,
+        color: paired ? InvoxTheme.emerald : InvoxTheme.inkPrimary,
       ),
     );
   }
 
+  Widget _buildPairedStatusBar() {
+    final info = widget.controller.pairedDesktopInfo;
+    final sentDocs = widget.controller.sentToDesktopDocuments;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Container(
+          key: const Key('paired-status-bar'),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+          decoration: const BoxDecoration(
+            color: InvoxTheme.emeraldSurface,
+            border: Border(
+              bottom: BorderSide(color: InvoxTheme.emeraldBorder),
+            ),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 8,
+                height: 8,
+                decoration: const BoxDecoration(
+                  color: InvoxTheme.emerald,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  '已配對${info != null ? ' · ${info.host}' : ''}',
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: InvoxTheme.emerald,
+                  ),
+                ),
+              ),
+              InkWell(
+                key: const Key('paired-sent-list-toggle-btn'),
+                onTap: () => setState(() => _showSentDrawer = !_showSentDrawer),
+                borderRadius: BorderRadius.circular(8),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: _showSentDrawer
+                        ? InvoxTheme.emerald
+                        : InvoxTheme.surface,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: InvoxTheme.emeraldBorder),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.list_alt_rounded,
+                        size: 14,
+                        color: _showSentDrawer
+                            ? Colors.white
+                            : InvoxTheme.emerald,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        '${sentDocs.length}',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: _showSentDrawer
+                              ? Colors.white
+                              : InvoxTheme.emerald,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (_showSentDrawer)
+          Container(
+            constraints: const BoxConstraints(maxHeight: 160),
+            width: double.infinity,
+            decoration: const BoxDecoration(
+              color: InvoxTheme.surface,
+              border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+            ),
+            child: sentDocs.isEmpty
+                ? const Padding(
+                    padding: EdgeInsets.all(14),
+                    child: Text(
+                      '尚未傳送任何發票至電腦',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: InvoxTheme.inkMuted,
+                      ),
+                    ),
+                  )
+                : ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    itemCount: sentDocs.length,
+                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    itemBuilder: (_, idx) {
+                      final d = sentDocs[idx];
+                      return Row(
+                        children: [
+                          const Icon(
+                            Icons.check_circle,
+                            size: 14,
+                            color: InvoxTheme.emerald,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              '${d.invoiceNo.isEmpty ? '待辨識發票' : d.invoiceNo} · ${d.sellerName.isEmpty ? '待補賣方' : d.sellerName}',
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            '\$${d.total.isEmpty ? '—' : d.total}',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: InvoxTheme.inkPrimary,
+                            ),
+                          ),
+                        ],
+                      );
+                    },
+                  ),
+          ),
+      ],
+    );
+  }
+
   Widget _buildPreSession(BuildContext context) {
+    final paired = widget.controller.isPairedWithDesktop;
     return Column(
       children: [
         Container(
@@ -382,8 +632,86 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             ],
           ),
         ),
+        if (paired) _buildPairedStatusBar(),
         Expanded(
-          child: Center(
+          child: paired
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 64,
+                          height: 64,
+                          decoration: BoxDecoration(
+                            color: InvoxTheme.emeraldSurface,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(
+                              color: InvoxTheme.emeraldBorder,
+                            ),
+                          ),
+                          child: const Icon(
+                            Icons.document_scanner_outlined,
+                            size: 30,
+                            color: InvoxTheme.emerald,
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        const Text(
+                          '極簡掃描傳送模式',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: InvoxTheme.inkPrimary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text(
+                          '掃描發票後將自動校正並即時傳送至電腦端核對',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 20),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            key: const Key('paired-scan-send-btn'),
+                            onPressed: _isBatchScanning
+                                ? null
+                                : () {
+                                    if (widget.onScanInvoice != null) {
+                                      widget.onScanInvoice!();
+                                    } else {
+                                      _openLiveScanner();
+                                    }
+                                  },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: InvoxTheme.emerald,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            icon: const Icon(Icons.camera_alt_outlined, size: 18),
+                            label: Text(
+                              _isBatchScanning ? '傳送中…' : '傳送',
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : Center(
             child: SingleChildScrollView(
               padding: const EdgeInsets.symmetric(horizontal: 24),
               child: Container(
@@ -612,6 +940,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             ],
           ),
         ),
+        if (widget.controller.isPairedWithDesktop) _buildPairedStatusBar(),
         Expanded(
           child: batch.documents.isEmpty
               ? const Center(

@@ -281,6 +281,20 @@ class MethodChannelNativeScannerBridge implements NativeScannerBridge {
   }
 }
 
+/// Launches the native iOS 1-shot QR scanner (`scanPairingQr`) to read a
+/// Desktop pairing QR code payload, returning `null` if cancelled or unsupported.
+Future<String?> scanNativePairingQr({
+  MethodChannel channel = const MethodChannel(
+    MethodChannelNativeScannerBridge.defaultMethodChannelName,
+  ),
+}) async {
+  try {
+    return await channel.invokeMethod<String>('scanPairingQr');
+  } catch (_) {
+    return null;
+  }
+}
+
 double? _toDouble(Object? value) {
   if (value is num) {
     return value.toDouble();
