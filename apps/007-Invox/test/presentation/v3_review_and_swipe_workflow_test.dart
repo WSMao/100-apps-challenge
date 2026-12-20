@@ -359,7 +359,7 @@ void main() {
         expect(
           find.descendant(
             of: find.byKey(const Key('review-info-panel')),
-            matching: find.text('EF-33333333'),
+            matching: find.textContaining('EF-33333333'),
           ),
           findsOneWidget,
         );
@@ -481,7 +481,7 @@ void main() {
           findsNothing,
         );
         expect(find.byKey(const Key('review-info-field-custom_1')), findsOneWidget);
-        expect(find.text('PRJ-01'), findsOneWidget);
+        expect(find.textContaining('PRJ-01'), findsOneWidget);
 
         // Panel height adapts dynamically to enabled field count without overlapping photo stage
         final panelRectMany = tester.getRect(find.byKey(const Key('review-info-panel')));
@@ -512,7 +512,14 @@ void main() {
         expect(stageRectFew.height, greaterThan(stageRectMany.height));
         expect(panelRectFew.bottom, lessThanOrEqualTo(stageRectFew.top));
         // Total already prefixed with '$' should not render '$$'
-        expect(find.text('\$999'), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const Key('review-info-panel')),
+            matching: find.text('總計 \$999'),
+          ),
+          findsOneWidget,
+        );
+        expect(find.textContaining('\$\$'), findsNothing);
         expect(find.text('\$\$999'), findsNothing);
 
         // Edge case: disable all fields -> shows empty hint without crashing

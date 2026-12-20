@@ -483,7 +483,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
           ),
           const Spacer(),
           Text(
-            '總計 \$${doc.total.isEmpty ? '—' : doc.total}',
+            '總計 ${doc.total.isEmpty ? '\$—' : (doc.total.startsWith('\$') ? doc.total : '\$${doc.total}')}',
             style: const TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w700,
@@ -649,6 +649,19 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     return '—';
   }
 
+  String _shortFieldLabel(FieldDefinition field) {
+    return switch (field.key) {
+      StandardFieldKeys.invoiceNo => '號碼',
+      StandardFieldKeys.date => '日期',
+      StandardFieldKeys.sellerTaxId => '統編',
+      StandardFieldKeys.buyerTaxId => '買方統編',
+      StandardFieldKeys.itemSummary => '品項',
+      StandardFieldKeys.invoiceType => '類型',
+      StandardFieldKeys.note => '備註',
+      _ => field.label,
+    };
+  }
+
   Widget _buildRecognitionInfoPanel(InvoiceDocument doc, bool aiFixing) {
     final sourceLabel = aiFixing
         ? 'AI 修正中…'
@@ -659,11 +672,38 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
             _ => 'OCR 辨識',
           };
 
-    final badgeColor = aiFixing ? _violetSolid : _emeraldSolid;
+    final cardColor = aiFixing ? _violetSolid : _emeraldSolid;
+    final borderColor = aiFixing
+        ? const Color(0xFFC4B5FD)
+        : const Color(0xFF34D399);
     final enabledFields = widget.controller.fieldSchema.enabledFields;
     final values = doc.toFieldValueMap();
     final screenHeight = MediaQuery.sizeOf(context).height;
     final maxPanelHeight = math.max(120.0, screenHeight * 0.38);
+
+    FieldDefinition? findEnabled(String key) {
+      for (final f in enabledFields) {
+        if (f.key == key) return f;
+      }
+      return null;
+    }
+
+    final sellerField = findEnabled(StandardFieldKeys.sellerName);
+    final subtotalField = findEnabled(StandardFieldKeys.subtotal);
+    final taxField = findEnabled(StandardFieldKeys.tax);
+    final totalField = findEnabled(StandardFieldKeys.total);
+    final hasAmountFooter =
+        subtotalField != null || taxField != null || totalField != null;
+
+    const reservedKeys = {
+      StandardFieldKeys.sellerName,
+      StandardFieldKeys.subtotal,
+      StandardFieldKeys.tax,
+      StandardFieldKeys.total,
+    };
+    final bodyFields = enabledFields
+        .where((f) => !reservedKeys.contains(f.key))
+        .toList(growable: false);
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -671,152 +711,187 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
       child: Container(
         key: const Key('review-info-panel'),
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
-        decoration: BoxDecoration(
-          color: _backdropColor,
-          border: Border(
-            bottom: BorderSide(
-              color: aiFixing
-                  ? const Color(0xFF7C3AED)
-                  : const Color(0xFF334155),
-              width: 1,
-            ),
-          ),
-        ),
+        color: _backdropColor,
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
         child: ConstrainedBox(
           constraints: BoxConstraints(maxHeight: maxPanelHeight),
-          child: SingleChildScrollView(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: cardColor,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: borderColor, width: 1.2),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x44000000),
+                  blurRadius: 12,
+                  offset: Offset(0, 4),
+                ),
+              ],
+            ),
+            child: SingleChildScrollView(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  // Top-left translucent source badge
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0x33000000),
+                      borderRadius: BorderRadius.circular(4),
+                    ),
+                    child: Text(
+                      sourceLabel,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: Colors.white,
                       ),
-                      decoration: BoxDecoration(
-                        color: badgeColor,
-                        borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+
+                  if (enabledFields.isEmpty) ...[
+                    const SizedBox(height: 6),
+                    const Text(
+                      '尚未於設定中開啟任何顯示欄位',
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: Color(0xE6FFFFFF),
                       ),
-                      child: Text(
-                        sourceLabel,
+                    ),
+                  ] else ...[
+                    // Seller Name headline (when enabled)
+                    if (sellerField != null) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        doc.sellerName.trim().isEmpty
+                            ? '（未辨識賣方）'
+                            : doc.sellerName.trim(),
+                        key: Key('review-info-field-${sellerField.key}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
-                          fontSize: 10,
+                          fontSize: 13,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    Text(
-                      '顯示 ${enabledFields.length} 欄位',
-                      style: const TextStyle(
-                        fontSize: 10,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF94A3B8),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                if (enabledFields.isEmpty)
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF1E293B),
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(color: const Color(0xFF334155)),
-                    ),
-                    child: const Text(
-                      '尚未於設定中開啟任何顯示欄位',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: Color(0xFF94A3B8),
-                      ),
-                    ),
-                  )
-                else
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      const gap = 8.0;
-                      final tileWidth = math.max(
-                        100.0,
-                        (constraints.maxWidth - gap) / 2,
-                      );
-                      return Wrap(
-                        spacing: gap,
-                        runSpacing: 5,
-                        children: [
-                          for (final field in enabledFields)
-                            Builder(
-                              builder: (_) {
-                                final displayValue = _resolveFieldDisplayValue(
-                                  field,
-                                  values,
-                                );
-                                final isMissing = displayValue == '—';
-                                return Container(
+                    ],
+
+                    // Compact 2-column text-only rows for remaining enabled fields
+                    if (bodyFields.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      LayoutBuilder(
+                        builder: (context, constraints) {
+                          const gap = 8.0;
+                          final colWidth = math.max(
+                            100.0,
+                            (constraints.maxWidth - gap) / 2,
+                          );
+                          return Wrap(
+                            spacing: gap,
+                            runSpacing: 2,
+                            children: [
+                              for (final field in bodyFields)
+                                SizedBox(
                                   key: Key('review-info-field-${field.key}'),
-                                  width: tileWidth,
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 4,
-                                  ),
-                                  decoration: BoxDecoration(
-                                    color: const Color(0xFF1E293B),
-                                    borderRadius: BorderRadius.circular(8),
-                                    border: Border.all(
-                                      color: isMissing
-                                          ? const Color(0x66F59E0B)
-                                          : const Color(0xFF334155),
-                                      width: 0.8,
+                                  width: colWidth,
+                                  child: Text(
+                                    '${_shortFieldLabel(field)}：${_resolveFieldDisplayValue(field, values)}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w500,
+                                      color: Colors.white,
                                     ),
                                   ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    mainAxisSize: MainAxisSize.min,
-                                    children: [
+                                ),
+                            ],
+                          );
+                        },
+                      ),
+                    ],
+
+                    // Bottom divider amount footer (only enabled amount fields)
+                    if (hasAmountFooter) ...[
+                      const SizedBox(height: 6),
+                      Container(
+                        padding: const EdgeInsets.only(top: 6),
+                        decoration: const BoxDecoration(
+                          border: Border(
+                            top: BorderSide(color: Color(0x40FFFFFF)),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            if (subtotalField != null || taxField != null)
+                              Flexible(
+                                child: Wrap(
+                                  spacing: 6,
+                                  children: [
+                                    if (subtotalField != null)
                                       Text(
-                                        field.label,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                        '未稅 ${_resolveFieldDisplayValue(subtotalField, values)}',
+                                        key: Key(
+                                          'review-info-field-${subtotalField.key}',
+                                        ),
                                         style: const TextStyle(
-                                          fontSize: 10,
+                                          fontSize: 11,
                                           fontWeight: FontWeight.w600,
-                                          color: Color(0xFF94A3B8),
+                                          color: Colors.white,
                                         ),
                                       ),
-                                      const SizedBox(height: 1),
-                                      Text(
-                                        displayValue,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
+                                    if (subtotalField != null &&
+                                        taxField != null)
+                                      const Text(
+                                        '/',
                                         style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w700,
-                                          color: isMissing
-                                              ? const Color(0xFF64748B)
-                                              : Colors.white,
+                                          fontSize: 11,
+                                          color: Color(0xCCFFFFFF),
                                         ),
                                       ),
-                                    ],
-                                  ),
-                                );
-                              },
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-              ],
+                                    if (taxField != null)
+                                      Text(
+                                        '稅 ${_resolveFieldDisplayValue(taxField, values)}',
+                                        key: Key(
+                                          'review-info-field-${taxField.key}',
+                                        ),
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              )
+                            else
+                              const SizedBox.shrink(),
+                            if (totalField != null)
+                              Text(
+                                '總計 ${_resolveFieldDisplayValue(totalField, values)}',
+                                key: Key(
+                                  'review-info-field-${totalField.key}',
+                                ),
+                                style: const TextStyle(
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w800,
+                                  color: Colors.white,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
             ),
           ),
         ),
