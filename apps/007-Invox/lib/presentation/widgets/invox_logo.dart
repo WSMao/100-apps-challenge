@@ -47,19 +47,19 @@ class InvoxAppIconBadge extends StatelessWidget {
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Padding(
-                padding: EdgeInsets.symmetric(horizontal: size * 0.08),
+                padding: EdgeInsets.symmetric(horizontal: size * 0.10),
                 child: FittedBox(
                   fit: BoxFit.scaleDown,
                   child: InvoxWordmark(
-                    fontSize: size * 0.30,
+                    fontSize: size * 0.265,
                     darkBackground: true,
                   ),
                 ),
               ),
               SizedBox(height: size * 0.08),
               Container(
-                width: size * 0.44,
-                height: (size * 0.032).clamp(2.5, 4.5),
+                width: size * 0.40,
+                height: (size * 0.030).clamp(2.2, 4.2),
                 decoration: BoxDecoration(
                   color: const Color(0xD934D399),
                   borderRadius: BorderRadius.circular(999),
