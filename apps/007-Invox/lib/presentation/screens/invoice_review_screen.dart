@@ -285,6 +285,54 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     _showCenterHud('已指派至「${field.label}」');
   }
 
+  Future<void> _showAllVerifiedAndExit() async {
+    if (!mounted) return;
+    var dialogDismissed = false;
+    final dialogFuture = showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => Dialog(
+        key: const Key('review-all-verified-dialog'),
+        backgroundColor: const Color(0xFF0F172A),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: const BorderSide(color: _emeraldBright, width: 1.4),
+        ),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 24, vertical: 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              CircleAvatar(
+                radius: 22,
+                backgroundColor: _emeraldBright,
+                child: Icon(Icons.check_rounded, size: 28, color: Colors.white),
+              ),
+              SizedBox(height: 12),
+              Text(
+                '完成所有校對',
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ).whenComplete(() => dialogDismissed = true);
+
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+    if (!dialogDismissed) {
+      Navigator.of(context).pop();
+      await dialogFuture;
+    }
+    if (!mounted) return;
+    Navigator.of(context).pop();
+  }
+
   Future<void> _toggleApprove() async {
     final doc = _currentDoc;
     if (doc == null) return;
@@ -293,6 +341,12 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
     await widget.controller.setDocumentVerified(doc.id, nextVerified);
     if (!mounted) return;
     if (nextVerified) {
+      final allVerified =
+          _documents.isNotEmpty && _documents.every((d) => d.verified);
+      if (allVerified) {
+        await _showAllVerifiedAndExit();
+        return;
+      }
       if (_currentIndex + 1 < _documents.length) {
         setState(() {
           _currentIndex++;

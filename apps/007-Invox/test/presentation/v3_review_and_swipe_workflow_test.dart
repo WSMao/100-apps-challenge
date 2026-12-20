@@ -433,9 +433,17 @@ void main() {
         expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
         expect(find.text('AI 修正結果'), findsOneWidget);
 
-        // Exit fullscreen Review Mode via dedicated 退出 button
-        await tester.tap(find.byKey(const Key('review-exit-btn')));
+        // Approve the last remaining invoice (now ALL 2 invoices are verified!)
+        // -> shows 「完成所有校對」 dialog and automatically exits Review Mode!
+        await tester.tap(find.byKey(const Key('review-approve-btn')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(find.byKey(const Key('review-all-verified-dialog')), findsOneWidget);
+        expect(find.text('完成所有校對'), findsOneWidget);
+
+        await tester.pump(const Duration(milliseconds: 1200));
         await tester.pumpAndSettle();
+        expect(find.byKey(const Key('review-all-verified-dialog')), findsNothing);
         expect(find.byKey(const Key('start-review-mode-btn')), findsOneWidget);
       },
     );
