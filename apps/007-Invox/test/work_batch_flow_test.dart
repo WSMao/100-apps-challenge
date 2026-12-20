@@ -49,16 +49,17 @@ void main() {
         await tester.tap(find.text('開始作業'));
         await tester.pumpAndSettle();
 
-        // Active work screen: batch name top-left, 3 icons top-right, empty state, bottom buttons
+        // Active work screen: batch name top-left, 3 icons top-right, empty state, 3-step bottom bar
         expect(find.byKey(const Key('active-batch-name-btn')), findsOneWidget);
         expect(find.text('2026-12-19'), findsOneWidget);
-        expect(find.text('已記錄 0 張發票'), findsOneWidget);
+        expect(find.text('已核對 0 / 0 張發票'), findsOneWidget);
         expect(find.byKey(const Key('work-pair-icon-btn')), findsOneWidget);
         expect(find.byKey(const Key('work-sheets-icon-btn')), findsOneWidget);
         expect(find.byKey(const Key('work-share-icon-btn')), findsOneWidget);
         expect(find.text('尚無發票紀錄'), findsOneWidget);
-        expect(find.text('結束作業'), findsOneWidget);
         expect(find.text('掃描發票'), findsOneWidget);
+        expect(find.text('開始校對'), findsOneWidget);
+        expect(find.text('結束作業'), findsOneWidget);
         expect(store.activeBatch?.name, '2026-12-19');
       },
     );

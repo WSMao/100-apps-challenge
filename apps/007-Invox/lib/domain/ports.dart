@@ -46,6 +46,34 @@ class InMemorySettingsStore implements LocalSettingsStore {
   }
 }
 
+/// External AI semantic correction boundary (BYOK text/vision LLM in Issue #353).
+abstract interface class AiInvoiceFixer {
+  Future<InvoiceDocument> fixInvoice(
+    InvoiceDocument document, {
+    required AiFixMode mode,
+  });
+}
+
+/// Default local placeholder implementation until BYOK provider keys are configured.
+class LocalStubAiInvoiceFixer implements AiInvoiceFixer {
+  const LocalStubAiInvoiceFixer({
+    this.simulatedDelay = const Duration(milliseconds: 900),
+  });
+
+  final Duration simulatedDelay;
+
+  @override
+  Future<InvoiceDocument> fixInvoice(
+    InvoiceDocument document, {
+    required AiFixMode mode,
+  }) async {
+    if (simulatedDelay > Duration.zero) {
+      await Future<void>.delayed(simulatedDelay);
+    }
+    return document.copyWith(recognitionSource: 'ai');
+  }
+}
+
 /// External time boundary for deterministic batch date defaults.
 abstract interface class Clock {
   DateTime now();

@@ -5,6 +5,7 @@ import '../domain/models.dart';
 import '../domain/ports.dart';
 import '../domain/recognition/recognition.dart';
 import '../services/google_sheets_client.dart';
+import '../services/native_scanner_bridge.dart';
 import '../services/pdf_merger_service.dart';
 import '../services/share_service.dart';
 import 'pending_sync_queue.dart';
@@ -19,6 +20,7 @@ class InvoxAppController extends ChangeNotifier {
     this._urlLauncher = const NoOpUrlLauncher(),
     this._pdfMergerService = const PdfMergerService(),
     this._shareService = const IosShareService(),
+    this._aiFixer = const LocalStubAiInvoiceFixer(),
     this._clock = const SystemClock(),
   }) : _settingsStore = settingsStore ?? InMemorySettingsStore(),
        _sheetsService =
@@ -44,6 +46,7 @@ class InvoxAppController extends ChangeNotifier {
   final ExternalUrlLauncher _urlLauncher;
   final PdfMergerService _pdfMergerService;
   final ShareService _shareService;
+  final AiInvoiceFixer _aiFixer;
   final Clock _clock;
   final DuplicateInvoiceDetector _duplicateDetector =
       const DuplicateInvoiceDetector();
@@ -56,6 +59,7 @@ class InvoxAppController extends ChangeNotifier {
   bool _isSigningIn = false;
   bool _isOnline = true;
   int _documentSeq = 0;
+  final Set<String> _aiFixingIds = <String>{};
 
   GoogleUser? get currentUser => _currentUser;
   bool get isSignedIn => _currentUser != null;
@@ -72,6 +76,7 @@ class InvoxAppController extends ChangeNotifier {
   int get pendingSyncCount => _pendingSyncQueue.pendingCount;
   bool get isSyncing => _pendingSyncQueue.isRetrying;
   bool get isOnline => _isOnline;
+  bool isAiFixing(String documentId) => _aiFixingIds.contains(documentId);
 
   String get defaultBatchName {
     final d = _clock.now();
@@ -290,6 +295,8 @@ class InvoxAppController extends ChangeNotifier {
     RecognizedInvoice recognized, {
     Uint8List? flattenedJpeg,
     String? imagePath,
+    List<OcrTextBlock> ocrBlocks = const [],
+    double imageAspectRatio = 0.68,
   }) {
     _documentSeq++;
     final now = _clock.now();
@@ -301,6 +308,24 @@ class InvoxAppController extends ChangeNotifier {
         customDefaults[field.key] = field.defaultValue!;
       }
     }
+
+    final sourceStr = switch (recognized.source) {
+      RecognitionSource.qr || RecognitionSource.qrWithOcr => 'qr',
+      RecognitionSource.external => 'ai',
+      RecognitionSource.ocr || RecognitionSource.none => 'ocr',
+    };
+
+    final overlays = ocrBlocks
+        .map(
+          (b) => OcrOverlayBox(
+            text: b.text,
+            left: b.boundingBox.left,
+            top: b.boundingBox.top,
+            width: b.boundingBox.width,
+            height: b.boundingBox.height,
+          ),
+        )
+        .toList(growable: false);
 
     return InvoiceDocument(
       id: 'inv-${now.microsecondsSinceEpoch}-$_documentSeq',
@@ -315,9 +340,94 @@ class InvoxAppController extends ChangeNotifier {
       invoiceType: recognized.invoiceType ?? '',
       itemSummary: recognized.itemsSummary ?? '',
       customFields: customDefaults,
+      recognitionSource: sourceStr,
+      ocrOverlays: overlays,
+      imageAspectRatio: imageAspectRatio > 0 ? imageAspectRatio : 0.68,
       imagePath: imagePath,
       imageBytes: flattenedJpeg,
     );
+  }
+
+  /// Processes all scanned pages from `VNDocumentCameraViewController`,
+  /// runs QR/OCR recognition on each page, and saves them directly into
+  /// the active batch (v3 scan-first workflow).
+  Future<List<InvoiceDocument>> ingestScannedCaptures(
+    List<ScannedDocumentCapture> captures, {
+    RecognitionPipeline pipeline = const RecognitionPipeline(),
+  }) async {
+    if (_activeBatch == null || captures.isEmpty) return const [];
+    final savedDocs = <InvoiceDocument>[];
+    for (final capture in captures) {
+      final recognized = await pipeline.recognize(
+        RecognitionInput(
+          qrPayloads: capture.frame.qrPayloads,
+          qrRawBytes: capture.frame.qrRawBytes,
+          ocrBlocks: capture.frame.ocrBlocks,
+          mode: RecognitionMode.auto,
+          enableFivePercentTaxFallback: taxReverseEnabled,
+        ),
+      );
+      final draft = createDocumentFromRecognition(
+        recognized,
+        flattenedJpeg: capture.jpegBytes,
+        ocrBlocks: capture.frame.ocrBlocks,
+        imageAspectRatio: capture.aspectRatio,
+      );
+      final saved = await saveInvoiceDocument(draft);
+      if (saved != null) {
+        savedDocs.add(saved);
+      }
+    }
+    return savedDocs;
+  }
+
+  Future<void> setDocumentVerified(String documentId, bool verified) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final idx = batch.documents.indexWhere((d) => d.id == documentId);
+    if (idx < 0) return;
+    final current = batch.documents[idx];
+    if (current.verified == verified) return;
+    final updated = current.copyWith(verified: verified);
+    final docs = List<InvoiceDocument>.of(batch.documents);
+    docs[idx] = updated;
+    _activeBatch = batch.copyWith(documents: docs);
+    await _batchStore.saveActiveBatch(_activeBatch);
+    notifyListeners();
+  }
+
+  Future<void> deleteDocument(String documentId) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final docs = batch.documents.where((d) => d.id != documentId).toList();
+    if (docs.length == batch.documents.length) return;
+    _aiFixingIds.remove(documentId);
+    _activeBatch = batch.copyWith(documents: docs);
+    await _batchStore.saveActiveBatch(_activeBatch);
+    notifyListeners();
+  }
+
+  /// Triggers non-blocking async AI correction for [documentId].
+  /// Immediately marks [isAiFixing] as true so the user can navigate to
+  /// other invoices while waiting; saves the corrected document on completion.
+  Future<InvoiceDocument?> requestAsyncAiFix(
+    String documentId, {
+    required AiFixMode mode,
+  }) async {
+    final existing = _findDocumentById(documentId);
+    if (existing == null || _aiFixingIds.contains(documentId)) return null;
+
+    _aiFixingIds.add(documentId);
+    notifyListeners();
+    try {
+      final fixed = await _aiFixer.fixInvoice(existing, mode: mode);
+      final normalized = fixed.copyWith(recognitionSource: 'ai');
+      if (_findDocumentById(documentId) == null) return null;
+      return await saveInvoiceDocument(normalized);
+    } finally {
+      _aiFixingIds.remove(documentId);
+      notifyListeners();
+    }
   }
 
   /// Checks whether [invoiceNo] duplicates any existing document in

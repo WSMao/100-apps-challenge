@@ -71,6 +71,43 @@ class AppPreferences {
   }
 }
 
+enum AiFixMode { ocrText, fullImage }
+
+class OcrOverlayBox {
+  const OcrOverlayBox({
+    required this.text,
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.height,
+  });
+
+  final String text;
+  final double left;
+  final double top;
+  final double width;
+  final double height;
+
+  Map<String, Object?> toJson() => {
+    'text': text,
+    'left': left,
+    'top': top,
+    'width': width,
+    'height': height,
+  };
+
+  factory OcrOverlayBox.fromJson(Map<Object?, Object?> json) {
+    double toD(Object? v) => v is num ? v.toDouble() : 0.0;
+    return OcrOverlayBox(
+      text: (json['text'] as String?) ?? '',
+      left: toD(json['left']).clamp(0.0, 1.0),
+      top: toD(json['top']).clamp(0.0, 1.0),
+      width: toD(json['width']).clamp(0.0, 1.0),
+      height: toD(json['height']).clamp(0.0, 1.0),
+    );
+  }
+}
+
 class InvoiceDocument {
   const InvoiceDocument({
     required this.id,
@@ -87,6 +124,10 @@ class InvoiceDocument {
     this.note = '',
     this.customFields = const {},
     this.synced = false,
+    this.verified = false,
+    this.recognitionSource = 'ocr',
+    this.ocrOverlays = const [],
+    this.imageAspectRatio = 0.68,
     this.sheetRowIndex,
     this.imagePath,
     this.imageBytes,
@@ -106,6 +147,10 @@ class InvoiceDocument {
   final String note;
   final Map<String, String> customFields;
   final bool synced;
+  final bool verified;
+  final String recognitionSource;
+  final List<OcrOverlayBox> ocrOverlays;
+  final double imageAspectRatio;
   final int? sheetRowIndex;
   final String? imagePath;
   final Uint8List? imageBytes;
@@ -150,6 +195,10 @@ class InvoiceDocument {
     String? note,
     Map<String, String>? customFields,
     bool? synced,
+    bool? verified,
+    String? recognitionSource,
+    List<OcrOverlayBox>? ocrOverlays,
+    double? imageAspectRatio,
     int? sheetRowIndex,
     bool clearSheetRowIndex = false,
     String? imagePath,
@@ -171,6 +220,10 @@ class InvoiceDocument {
       note: note ?? this.note,
       customFields: customFields ?? this.customFields,
       synced: synced ?? this.synced,
+      verified: verified ?? this.verified,
+      recognitionSource: recognitionSource ?? this.recognitionSource,
+      ocrOverlays: ocrOverlays ?? this.ocrOverlays,
+      imageAspectRatio: imageAspectRatio ?? this.imageAspectRatio,
       sheetRowIndex: clearSheetRowIndex
           ? null
           : (sheetRowIndex ?? this.sheetRowIndex),
@@ -194,12 +247,18 @@ class InvoiceDocument {
     'note': note,
     'customFields': customFields,
     'synced': synced,
+    'verified': verified,
+    'recognitionSource': recognitionSource,
+    'ocrOverlays': ocrOverlays.map((e) => e.toJson()).toList(),
+    'imageAspectRatio': imageAspectRatio,
     'sheetRowIndex': sheetRowIndex,
     'imagePath': imagePath,
   };
 
   factory InvoiceDocument.fromJson(Map<String, Object?> json) {
     final rawCustom = (json['customFields'] as Map<Object?, Object?>?) ?? const {};
+    final rawOcr = (json['ocrOverlays'] as List<Object?>?) ?? const [];
+    final aspect = json['imageAspectRatio'];
     return InvoiceDocument(
       id: (json['id'] as String?) ?? '',
       invoiceNo: (json['invoiceNo'] as String?) ?? '',
@@ -215,6 +274,13 @@ class InvoiceDocument {
       note: (json['note'] as String?) ?? '',
       customFields: rawCustom.map((k, v) => MapEntry(k.toString(), v?.toString() ?? '')),
       synced: (json['synced'] as bool?) ?? false,
+      verified: (json['verified'] as bool?) ?? false,
+      recognitionSource: (json['recognitionSource'] as String?) ?? 'ocr',
+      ocrOverlays: rawOcr
+          .whereType<Map<Object?, Object?>>()
+          .map(OcrOverlayBox.fromJson)
+          .toList(),
+      imageAspectRatio: aspect is num && aspect > 0 ? aspect.toDouble() : 0.68,
       sheetRowIndex: json['sheetRowIndex'] as int?,
       imagePath: json['imagePath'] as String?,
     );

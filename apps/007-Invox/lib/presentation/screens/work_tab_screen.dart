@@ -7,6 +7,7 @@ import '../../services/native_scanner_bridge.dart';
 import '../theme/invox_theme.dart';
 import '../widgets/invoice_edit_sheet.dart';
 import '../widgets/pdf_share_sheet.dart';
+import 'invoice_review_screen.dart';
 import 'live_scanner_screen.dart';
 
 class WorkTabScreen extends StatefulWidget {
@@ -32,6 +33,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
   final TextEditingController _inlineRenameController = TextEditingController();
   final FocusNode _inlineRenameFocus = FocusNode();
   bool _isRenaming = false;
+  bool _reviewMode = false;
+  bool _isBatchScanning = false;
+  String? _openDeleteDocId;
 
   @override
   void initState() {
@@ -141,6 +145,10 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     );
 
     if (confirmed == true) {
+      setState(() {
+        _reviewMode = false;
+        _openDeleteDocId = null;
+      });
       await widget.controller.endActiveBatch();
       _preBatchController.text = widget.controller.defaultBatchName;
     }
@@ -176,6 +184,31 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
   Future<void> _openLiveScanner() async {
     final bridge =
         widget.scannerBridge ?? const MethodChannelNativeScannerBridge();
+
+    // v3 workflow: iOS VNDocumentCameraViewController scans 1..N pages and
+    // returns directly to the Work Tab list without an intermediate review screen.
+    if (bridge.usesDocumentScanner) {
+      if (_isBatchScanning) return;
+      setState(() {
+        _isBatchScanning = true;
+        _openDeleteDocId = null;
+      });
+      try {
+        final captures = await bridge.scanDocuments();
+        if (!mounted || captures.isEmpty) return;
+        final savedDocs = await widget.controller.ingestScannedCaptures(
+          captures,
+          pipeline: widget.recognitionPipeline,
+        );
+        if (!mounted || savedDocs.isEmpty) return;
+        _showStatusSnack('已掃描並加入 ${savedDocs.length} 張發票至清單');
+      } finally {
+        if (mounted) {
+          setState(() => _isBatchScanning = false);
+        }
+      }
+      return;
+    }
 
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -229,7 +262,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
             );
             if (edited == null || !scannerContext.mounted) return;
 
-            final saved = await widget.controller.saveInvoiceDocument(edited);
+            final saved = await widget.controller.saveInvoiceDocument(
+              edited.copyWith(recognitionSource: 'manual'),
+            );
             if (!scannerContext.mounted) return;
             Navigator.of(scannerContext).pop();
             if (mounted && saved != null) {
@@ -245,7 +280,33 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     );
   }
 
+  Future<void> _openFullscreenReview(int index) async {
+    setState(() => _openDeleteDocId = null);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => InvoiceReviewScreen(
+          controller: widget.controller,
+          initialIndex: index,
+          defaultPickerDate: _defaultPickerDate,
+        ),
+      ),
+    );
+  }
+
+  void _toggleReviewMode(Batch batch) {
+    if (!_reviewMode && batch.documents.isEmpty) {
+      _showStatusSnack('目前尚無可校對的發票，請先掃描發票');
+      return;
+    }
+    setState(() {
+      _reviewMode = !_reviewMode;
+      _openDeleteDocId = null;
+    });
+  }
+
   Future<void> _editExistingDocument(InvoiceDocument doc) async {
+    setState(() => _openDeleteDocId = null);
     final edited = await showInvoiceEditSheet(
       context,
       title: '編輯發票資料',
@@ -257,7 +318,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     );
     if (edited == null || !mounted) return;
 
-    final saved = await widget.controller.saveInvoiceDocument(edited);
+    final saved = await widget.controller.saveInvoiceDocument(
+      edited.copyWith(recognitionSource: 'manual'),
+    );
     if (mounted && saved != null) {
       _showStatusSnack(
         saved.synced
@@ -478,12 +541,34 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                               size: 13,
                               color: InvoxTheme.inkMuted,
                             ),
+                            if (_reviewMode) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                key: const Key('review-mode-badge'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: InvoxTheme.emeraldSurface,
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: const Text(
+                                  '校對模式',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: InvoxTheme.emerald,
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                     const SizedBox(height: 2),
                     Text(
-                      '已記錄 ${batch.documents.length} 張發票',
+                      '已核對 ${batch.documents.where((d) => d.verified).length} / ${batch.documents.length} 張發票',
                       style: const TextStyle(
                         fontSize: 11,
                         color: InvoxTheme.inkSecondary,
@@ -580,16 +665,360 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                   separatorBuilder: (_, _) => const SizedBox(height: 8),
                   itemBuilder: (context, index) {
                     final doc = batch.documents[index];
-                    return InkWell(
-                      key: Key('work-doc-card-${doc.id}'),
-                      onTap: () => _editExistingDocument(doc),
+                    return _SwipeableInvoiceTile(
+                      key: Key('work-swipe-row-${doc.id}'),
+                      document: doc,
+                      reviewMode: _reviewMode,
+                      aiFixing: widget.controller.isAiFixing(doc.id),
+                      isDeleteRevealed:
+                          _openDeleteDocId == doc.id && !doc.verified,
+                      onTap: () {
+                        if (_openDeleteDocId != null) {
+                          setState(() => _openDeleteDocId = null);
+                          return;
+                        }
+                        if (_reviewMode) {
+                          _openFullscreenReview(index);
+                        } else {
+                          _editExistingDocument(doc);
+                        }
+                      },
+                      onVerify: () async {
+                        setState(() => _openDeleteDocId = null);
+                        await widget.controller.setDocumentVerified(
+                          doc.id,
+                          true,
+                        );
+                      },
+                      onUnverify: () async {
+                        setState(() => _openDeleteDocId = null);
+                        await widget.controller.setDocumentVerified(
+                          doc.id,
+                          false,
+                        );
+                      },
+                      onDeleteRevealChanged: (revealed) {
+                        setState(() {
+                          _openDeleteDocId = revealed ? doc.id : null;
+                        });
+                      },
+                      onDelete: () async {
+                        setState(() => _openDeleteDocId = null);
+                        await widget.controller.deleteDocument(doc.id);
+                      },
+                    );
+                  },
+                ),
+        ),
+        // Unified 3-Step Bottom Action Bar (Left -> Center -> Right):
+        // 1. 掃描發票 | 2. 開始校對 (lights up when active) | 3. 結束作業
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: const BoxDecoration(
+            color: InvoxTheme.surface,
+            border: Border(top: BorderSide(color: InvoxTheme.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: FilledButton(
+                  key: const Key('scan-invoice-btn'),
+                  onPressed: _isBatchScanning
+                      ? null
+                      : (widget.onScanInvoice ?? _openLiveScanner),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: InvoxTheme.inkPrimary,
+                    foregroundColor: InvoxTheme.surface,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    _isBatchScanning ? '掃描中…' : '掃描發票',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  key: const Key('start-review-mode-btn'),
+                  onPressed: () => _toggleReviewMode(batch),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: _reviewMode
+                        ? InvoxTheme.emerald
+                        : InvoxTheme.inkPrimary,
+                    foregroundColor: InvoxTheme.surface,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    _reviewMode ? '校對中 ✓' : '開始校對',
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: FilledButton(
+                  key: const Key('end-session-btn'),
+                  onPressed: () => _confirmEndSession(batch),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: InvoxTheme.inkPrimary,
+                    foregroundColor: InvoxTheme.surface,
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text(
+                    '結束作業',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _SwipeableInvoiceTile extends StatefulWidget {
+  const _SwipeableInvoiceTile({
+    super.key,
+    required this.document,
+    required this.reviewMode,
+    required this.aiFixing,
+    required this.isDeleteRevealed,
+    required this.onTap,
+    required this.onVerify,
+    required this.onUnverify,
+    required this.onDeleteRevealChanged,
+    required this.onDelete,
+  });
+
+  final InvoiceDocument document;
+  final bool reviewMode;
+  final bool aiFixing;
+  final bool isDeleteRevealed;
+  final VoidCallback onTap;
+  final Future<void> Function() onVerify;
+  final Future<void> Function() onUnverify;
+  final ValueChanged<bool> onDeleteRevealChanged;
+  final Future<void> Function() onDelete;
+
+  @override
+  State<_SwipeableInvoiceTile> createState() => _SwipeableInvoiceTileState();
+}
+
+class _SwipeableInvoiceTileState extends State<_SwipeableInvoiceTile> {
+  static const double _trashRevealOffset = -72.0;
+  static const double _verifyThreshold = 68.0;
+  static const double _unverifyThreshold = -68.0;
+  static const double _lightDeleteThreshold = -52.0;
+
+  double _dragOffset = 0.0;
+  bool _isDragging = false;
+
+  @override
+  void didUpdateWidget(covariant _SwipeableInvoiceTile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_isDragging) {
+      if (widget.isDeleteRevealed && !widget.document.verified) {
+        _dragOffset = _trashRevealOffset;
+      } else if (!widget.isDeleteRevealed && _dragOffset == _trashRevealOffset) {
+        _dragOffset = 0.0;
+      }
+    }
+  }
+
+  double get _effectiveOffset => _isDragging
+      ? _dragOffset
+      : (widget.isDeleteRevealed && !widget.document.verified
+            ? _trashRevealOffset
+            : 0.0);
+
+  void _onDragStart(DragStartDetails details) {
+    setState(() {
+      _isDragging = true;
+      _dragOffset = _effectiveOffset;
+    });
+  }
+
+  void _onDragUpdate(DragUpdateDetails details, double maxWidth) {
+    setState(() {
+      var next = _dragOffset + details.delta.dx;
+      if (widget.document.verified) {
+        // Verified: only allow left swipe (unverify)
+        next = next.clamp(-140.0, 0.0);
+      } else {
+        // Unverified: right swipe to verify, left swipe to light/full delete
+        next = next.clamp(-maxWidth * 0.85, 130.0);
+      }
+      _dragOffset = next;
+    });
+  }
+
+  Future<void> _onDragEnd(DragEndDetails details, double maxWidth) async {
+    final dx = _dragOffset;
+    final fullDeleteThreshold = -(maxWidth * 0.52).clamp(150.0, 260.0);
+    setState(() {
+      _isDragging = false;
+      _dragOffset = 0.0;
+    });
+
+    if (!widget.document.verified && dx >= _verifyThreshold) {
+      await widget.onVerify();
+      return;
+    }
+
+    if (widget.document.verified && dx <= _unverifyThreshold) {
+      await widget.onUnverify();
+      return;
+    }
+
+    if (!widget.document.verified && dx <= fullDeleteThreshold) {
+      await widget.onDelete();
+      return;
+    }
+
+    if (!widget.document.verified && dx <= _lightDeleteThreshold) {
+      widget.onDeleteRevealChanged(true);
+      return;
+    }
+
+    if (widget.isDeleteRevealed) {
+      widget.onDeleteRevealChanged(false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final doc = widget.document;
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final maxWidth = constraints.maxWidth > 0 ? constraints.maxWidth : 340.0;
+        final fullDeleteThreshold = -(maxWidth * 0.52).clamp(150.0, 260.0);
+        final offset = _effectiveOffset;
+        final isFullDeleteReady =
+            !doc.verified && _isDragging && offset <= fullDeleteThreshold;
+
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Stack(
+            children: [
+              // Background swipe actions
+              Positioned.fill(
+                child: offset > 0
+                    ? Container(
+                        color: InvoxTheme.emerald,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        alignment: Alignment.centerLeft,
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.check, size: 16, color: Colors.white),
+                            SizedBox(width: 6),
+                            Text(
+                              '核對完成',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                      )
+                    : Container(
+                        color: doc.verified
+                            ? const Color(0xFFF59E0B)
+                            : const Color(0xFFDC2626),
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        alignment: Alignment.centerRight,
+                        child: doc.verified
+                            ? const Text(
+                                '↩ 取消核對',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (isFullDeleteReady) ...[
+                                    const Text(
+                                      '放開立即刪除',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                  ],
+                                  Material(
+                                    color: const Color(0xFFB91C1C),
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: InkWell(
+                                      key: Key('swipe-delete-btn-${doc.id}'),
+                                      borderRadius: BorderRadius.circular(8),
+                                      onTap: widget.onDelete,
+                                      child: const SizedBox(
+                                        width: 40,
+                                        height: 40,
+                                        child: Icon(
+                                          Icons.delete_outline,
+                                          size: 20,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                      ),
+              ),
+              // Foreground draggable card
+              GestureDetector(
+                onHorizontalDragStart: _onDragStart,
+                onHorizontalDragUpdate: (d) => _onDragUpdate(d, maxWidth),
+                onHorizontalDragEnd: (d) => _onDragEnd(d, maxWidth),
+                child: AnimatedContainer(
+                  duration: _isDragging
+                      ? Duration.zero
+                      : const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                  transform: Matrix4.translationValues(offset, 0, 0),
+                  child: Material(
+                    color: doc.verified
+                        ? const Color(0xFFF0FDF4)
+                        : InvoxTheme.surface,
+                    child: InkWell(
+                      key: Key('work-doc-card-${doc.id}'),
+                      onTap: widget.onTap,
                       child: Container(
                         padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: InvoxTheme.surface,
                           borderRadius: BorderRadius.circular(12),
-                          border: Border.all(color: InvoxTheme.border),
+                          border: Border.all(
+                            color: doc.verified
+                                ? InvoxTheme.emeraldBorder
+                                : InvoxTheme.border,
+                          ),
                         ),
                         child: Row(
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -598,23 +1027,64 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Row(
-                                    mainAxisSize: MainAxisSize.min,
+                                  Wrap(
+                                    spacing: 6,
+                                    runSpacing: 4,
+                                    crossAxisAlignment:
+                                        WrapCrossAlignment.center,
                                     children: [
-                                      Flexible(
-                                        child: Text(
-                                          doc.invoiceNo.isEmpty
-                                              ? '未填發票號碼'
-                                              : doc.invoiceNo,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            fontSize: 13,
-                                            fontWeight: FontWeight.w600,
-                                            color: InvoxTheme.inkPrimary,
-                                          ),
+                                      Text(
+                                        doc.invoiceNo.isEmpty
+                                            ? '未填發票號碼'
+                                            : doc.invoiceNo,
+                                        style: const TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: InvoxTheme.inkPrimary,
                                         ),
                                       ),
-                                      const SizedBox(width: 6),
+                                      if (widget.aiFixing)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEDE9FE),
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            'AI 修正中…',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: Color(0xFF6D28D9),
+                                            ),
+                                          ),
+                                        ),
+                                      if (doc.verified)
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: InvoxTheme.emerald,
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                          ),
+                                          child: const Text(
+                                            '✓ 已核對',
+                                            style: TextStyle(
+                                              fontSize: 10,
+                                              fontWeight: FontWeight.w700,
+                                              color: Colors.white,
+                                            ),
+                                          ),
+                                        ),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 6,
@@ -641,9 +1111,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 2),
+                                  const SizedBox(height: 3),
                                   Text(
-                                    '${doc.sellerName} · ${doc.date}',
+                                    '${doc.sellerName.isEmpty ? '待補賣方' : doc.sellerName} · ${doc.date.isEmpty ? '待補日期' : doc.date}',
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 11,
@@ -658,16 +1128,16 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 Text(
-                                  '\$${doc.total}',
+                                  '\$${doc.total.isEmpty ? '—' : doc.total}',
                                   style: const TextStyle(
                                     fontSize: 14,
                                     fontWeight: FontWeight.w700,
                                     color: InvoxTheme.inkPrimary,
                                   ),
                                 ),
-                                const Text(
-                                  '點擊編輯',
-                                  style: TextStyle(
+                                Text(
+                                  widget.reviewMode ? '點此校對 ›' : '點擊編輯',
+                                  style: const TextStyle(
                                     fontSize: 10,
                                     color: InvoxTheme.inkMuted,
                                   ),
@@ -677,61 +1147,14 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                           ],
                         ),
                       ),
-                    );
-                  },
-                ),
-        ),
-        Container(
-          padding: const EdgeInsets.all(12),
-          decoration: const BoxDecoration(
-            color: InvoxTheme.surface,
-            border: Border(top: BorderSide(color: InvoxTheme.border)),
-          ),
-          child: Row(
-            children: [
-              OutlinedButton(
-                key: const Key('end-session-btn'),
-                onPressed: () => _confirmEndSession(batch),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: InvoxTheme.inkPrimary,
-                  side: const BorderSide(color: InvoxTheme.border),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                child: const Text(
-                  '結束作業',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: FilledButton.icon(
-                  key: const Key('scan-invoice-btn'),
-                  onPressed: widget.onScanInvoice ?? _openLiveScanner,
-                  style: FilledButton.styleFrom(
-                    backgroundColor: InvoxTheme.inkPrimary,
-                    foregroundColor: InvoxTheme.surface,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(12),
                     ),
-                  ),
-                  icon: const Icon(Icons.qr_code_scanner, size: 18),
-                  label: const Text(
-                    '掃描發票',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                 ),
               ),
             ],
           ),
-        ),
-      ],
+        );
+      },
     );
   }
 }

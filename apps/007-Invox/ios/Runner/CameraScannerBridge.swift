@@ -28,6 +28,7 @@ final class CameraScannerBridge: NSObject {
   private var latestPixelBuffer: CVPixelBuffer?
   private var latestCorners: VisionDocumentCorners?
   private var pendingScanResult: FlutterResult?
+  private var pendingScanMulti = false
 
   static func register(with registry: FlutterPluginRegistry) {
     guard let registrar = registry.registrar(forPlugin: "CameraScannerBridge") else {
@@ -61,7 +62,11 @@ final class CameraScannerBridge: NSObject {
       captureFlattenedJpeg(result: result)
     case "scanDocument":
       Task { @MainActor [weak self] in
-        self?.presentDocumentCamera(result: result)
+        self?.presentDocumentCamera(result: result, multiPage: false)
+      }
+    case "scanDocuments":
+      Task { @MainActor [weak self] in
+        self?.presentDocumentCamera(result: result, multiPage: true)
       }
     default:
       result(FlutterMethodNotImplemented)
@@ -165,7 +170,7 @@ final class CameraScannerBridge: NSObject {
   }
 
   @MainActor
-  private func presentDocumentCamera(result: @escaping FlutterResult) {
+  private func presentDocumentCamera(result: @escaping FlutterResult, multiPage: Bool) {
     guard VNDocumentCameraViewController.isSupported else {
       result(
         FlutterError(
@@ -191,6 +196,7 @@ final class CameraScannerBridge: NSObject {
       pendingScanResult = nil
     }
     pendingScanResult = result
+    pendingScanMulti = multiPage
     let scanner = VNDocumentCameraViewController()
     scanner.delegate = self
     presenter.present(scanner, animated: true)
@@ -248,26 +254,48 @@ extension CameraScannerBridge: VNDocumentCameraViewControllerDelegate {
       return
     }
 
-    // Grab the flattened, glare-reduced image from page 0 (last scanned if user retakes).
-    let pageImage = scan.imageOfPage(at: scan.pageCount - 1)
+    let pageCount = scan.pageCount
+    let images: [UIImage] = (0..<pageCount).map { scan.imageOfPage(at: $0) }
     Task { @MainActor [weak self] in
       controller.dismiss(animated: true)
       guard let self = self else { return }
       let callback = self.pendingScanResult
+      let isMulti = self.pendingScanMulti
       self.pendingScanResult = nil
+      self.pendingScanMulti = false
 
       self.visionQueue.async {
-        guard let normalized = self.corrector.normalizeAndCompress(uiImage: pageImage) else {
-          DispatchQueue.main.async { callback?(nil) }
-          return
-        }
-        let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
-        var payload = frameResult.toEventPayload()
-        payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
-        payload["imageWidth"] = normalized.width
-        payload["imageHeight"] = normalized.height
-        DispatchQueue.main.async {
-          callback?(payload)
+        if isMulti {
+          var payloads: [[String: Any]] = []
+          payloads.reserveCapacity(images.count)
+          for image in images {
+            guard let normalized = self.corrector.normalizeAndCompress(uiImage: image) else {
+              continue
+            }
+            let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
+            var payload = frameResult.toEventPayload()
+            payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
+            payload["imageWidth"] = normalized.width
+            payload["imageHeight"] = normalized.height
+            payloads.append(payload)
+          }
+          DispatchQueue.main.async {
+            callback?(payloads)
+          }
+        } else {
+          guard let lastImage = images.last,
+                let normalized = self.corrector.normalizeAndCompress(uiImage: lastImage) else {
+            DispatchQueue.main.async { callback?(nil) }
+            return
+          }
+          let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
+          var payload = frameResult.toEventPayload()
+          payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
+          payload["imageWidth"] = normalized.width
+          payload["imageHeight"] = normalized.height
+          DispatchQueue.main.async {
+            callback?(payload)
+          }
         }
       }
     }

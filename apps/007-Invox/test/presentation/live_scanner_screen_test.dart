@@ -33,6 +33,13 @@ class FakeNativeScannerBridge implements NativeScannerBridge {
     return nextDocumentCapture;
   }
 
+  @override
+  Future<List<ScannedDocumentCapture>> scanDocuments() async {
+    scanDocumentCalls++;
+    final cap = nextDocumentCapture;
+    return cap == null ? const [] : [cap];
+  }
+
   void emitFrame(ScannerFrame frame) {
     _controller.add(frame);
   }

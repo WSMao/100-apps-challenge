@@ -200,6 +200,10 @@ abstract interface class NativeScannerBridge {
   /// `null` if the user cancels.
   Future<ScannedDocumentCapture?> scanDocument();
 
+  /// Launches the native system document scanner (`VNDocumentCameraViewController`)
+  /// and returns ALL scanned pages from that session (empty list if cancelled).
+  Future<List<ScannedDocumentCapture>> scanDocuments();
+
   Stream<ScannerFrame> frames();
 
   Future<void> start();
@@ -234,6 +238,21 @@ class MethodChannelNativeScannerBridge implements NativeScannerBridge {
       return ScannedDocumentCapture.fromMap(raw);
     }
     return null;
+  }
+
+  @override
+  Future<List<ScannedDocumentCapture>> scanDocuments() async {
+    final raw = await methodChannel.invokeMethod<Object?>('scanDocuments');
+    if (raw is List) {
+      return raw
+          .whereType<Map<Object?, Object?>>()
+          .map(ScannedDocumentCapture.fromMap)
+          .toList(growable: false);
+    }
+    if (raw is Map) {
+      return [ScannedDocumentCapture.fromMap(raw)];
+    }
+    return const [];
   }
 
   @override

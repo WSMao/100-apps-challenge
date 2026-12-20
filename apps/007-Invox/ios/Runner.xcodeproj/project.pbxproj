@@ -3,7 +3,7 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 54;
+	objectVersion = 60;
 	objects = {
 
 /* Begin PBXBuildFile section */
@@ -13,6 +13,12 @@
 		74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74858FAE1ED2DC5600515810 /* AppDelegate.swift */; };
 		7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */; };
 		78A318202AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage in Frameworks */ = {isa = PBXBuildFile; productRef = 78A3181F2AECB46A00862997 /* FlutterGeneratedPluginSwiftPackage */; };
+		8410E13230D6E21D0044F14B /* ScannerCoordinateMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8410E13030D6E21D0044F14B /* ScannerCoordinateMapper.swift */; };
+		8410E13330D6E21D0044F14B /* DocumentPerspectiveCorrector.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8410E12F30D6E21D0044F14B /* DocumentPerspectiveCorrector.swift */; };
+		8410E13430D6E21D0044F14B /* VisionInvoiceAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8410E13130D6E21D0044F14B /* VisionInvoiceAnalyzer.swift */; };
+		8410E13530D6E21D0044F14B /* CameraScannerBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8410E12E30D6E21D0044F14B /* CameraScannerBridge.swift */; };
+		8410E13730D6E22C0044F14B /* IosShareChannel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8410E13630D6E22C0044F14B /* IosShareChannel.swift */; };
+		8410E13930D6E2530044F14B /* ScannerBridgeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8410E13830D6E2530044F14B /* ScannerBridgeTests.swift */; };
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
@@ -52,6 +58,12 @@
 		7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SceneDelegate.swift; sourceTree = "<group>"; };
 		78E0A7A72DC9AD7400C4905E /* FlutterGeneratedPluginSwiftPackage */ = {isa = PBXFileReference; lastKnownFileType = wrapper; name = FlutterGeneratedPluginSwiftPackage; path = Flutter/ephemeral/Packages/FlutterGeneratedPluginSwiftPackage; sourceTree = "<group>"; };
 		7AFA3C8E1D35360C0083082E /* Release.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; name = Release.xcconfig; path = Flutter/Release.xcconfig; sourceTree = "<group>"; };
+		8410E12E30D6E21D0044F14B /* CameraScannerBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraScannerBridge.swift; sourceTree = "<group>"; };
+		8410E12F30D6E21D0044F14B /* DocumentPerspectiveCorrector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DocumentPerspectiveCorrector.swift; sourceTree = "<group>"; };
+		8410E13030D6E21D0044F14B /* ScannerCoordinateMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerCoordinateMapper.swift; sourceTree = "<group>"; };
+		8410E13130D6E21D0044F14B /* VisionInvoiceAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VisionInvoiceAnalyzer.swift; sourceTree = "<group>"; };
+		8410E13630D6E22C0044F14B /* IosShareChannel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IosShareChannel.swift; sourceTree = "<group>"; };
+		8410E13830D6E2530044F14B /* ScannerBridgeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerBridgeTests.swift; sourceTree = "<group>"; };
 		9740EEB21CF90195004384FC /* Debug.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Debug.xcconfig; path = Flutter/Debug.xcconfig; sourceTree = "<group>"; };
 		9740EEB31CF90195004384FC /* Generated.xcconfig */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = text.xcconfig; name = Generated.xcconfig; path = Flutter/Generated.xcconfig; sourceTree = "<group>"; };
 		97C146EE1CF9000F007C117D /* Runner.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Runner.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -77,6 +89,7 @@
 			isa = PBXGroup;
 			children = (
 				331C807B294A618700263BE5 /* RunnerTests.swift */,
+				8410E13830D6E2530044F14B /* ScannerBridgeTests.swift */,
 			);
 			path = RunnerTests;
 			sourceTree = "<group>";
@@ -124,6 +137,11 @@
 				74858FAE1ED2DC5600515810 /* AppDelegate.swift */,
 				7884E8672EC3CC0400C636F2 /* SceneDelegate.swift */,
 				74858FAD1ED2DC5600515810 /* Runner-Bridging-Header.h */,
+				8410E12E30D6E21D0044F14B /* CameraScannerBridge.swift */,
+				8410E12F30D6E21D0044F14B /* DocumentPerspectiveCorrector.swift */,
+				8410E13030D6E21D0044F14B /* ScannerCoordinateMapper.swift */,
+				8410E13130D6E21D0044F14B /* VisionInvoiceAnalyzer.swift */,
+				8410E13630D6E22C0044F14B /* IosShareChannel.swift */,
 			);
 			path = Runner;
 			sourceTree = "<group>";
@@ -274,6 +292,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				331C808B294A63AB00263BE5 /* RunnerTests.swift in Sources */,
+				8410E13930D6E2530044F14B /* ScannerBridgeTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -282,8 +301,13 @@
 			buildActionMask = 2147483647;
 			files = (
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
+				8410E13230D6E21D0044F14B /* ScannerCoordinateMapper.swift in Sources */,
+				8410E13330D6E21D0044F14B /* DocumentPerspectiveCorrector.swift in Sources */,
+				8410E13430D6E21D0044F14B /* VisionInvoiceAnalyzer.swift in Sources */,
+				8410E13530D6E21D0044F14B /* CameraScannerBridge.swift in Sources */,
 				1498D2341E8E89220040F4C2 /* GeneratedPluginRegistrant.m in Sources */,
 				7884E8682EC3CC0700C636F2 /* SceneDelegate.swift in Sources */,
+				8410E13730D6E22C0044F14B /* IosShareChannel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

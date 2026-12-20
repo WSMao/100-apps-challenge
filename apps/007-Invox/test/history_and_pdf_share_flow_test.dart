@@ -149,7 +149,7 @@ void main() {
 
         expect(controller.activeTab, MobileTab.work);
         expect(controller.activeBatch?.id, 'hist-1');
-        expect(find.text('已記錄 2 張發票'), findsOneWidget);
+        expect(find.text('已核對 0 / 2 張發票'), findsOneWidget);
         expect(find.text('AB-12345678'), findsOneWidget);
       },
     );
