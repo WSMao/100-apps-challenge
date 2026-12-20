@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
 import '../theme/invox_theme.dart';
+import '../widgets/invox_logo.dart';
 
 class LoginScreen extends StatelessWidget {
   const LoginScreen({super.key, required this.controller});
@@ -22,25 +23,11 @@ class LoginScreen extends StatelessWidget {
                 padding: const EdgeInsets.only(top: 56),
                 child: Column(
                   children: [
-                    Container(
-                      width: 56,
-                      height: 56,
-                      decoration: BoxDecoration(
-                        color: InvoxTheme.inkPrimary,
-                        borderRadius: BorderRadius.circular(16),
-                      ),
-                      alignment: Alignment.center,
-                      child: const Text(
-                        'IX',
-                        style: TextStyle(
-                          color: InvoxTheme.surface,
-                          fontSize: 20,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.5,
-                        ),
-                      ),
+                    const InvoxAppIconBadge(
+                      key: Key('login-app-icon-badge'),
+                      size: 72,
                     ),
-                    const SizedBox(height: 16),
+                    const SizedBox(height: 18),
                     const Text(
                       'Invox',
                       style: TextStyle(
