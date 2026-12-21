@@ -220,15 +220,18 @@ void main() {
       expect(find.text('Enter'), findsNothing);
       expect(find.text('切換'), findsNothing);
 
-      // ArrowDown moves to next invoice (first verified doc)
+      // ArrowDown at the bottom of 待確認佇列 stays on CD-77310924 (does NOT cross into 已確認清單) and notifies
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       final nextField = tester.widget<TextField>(
         find.byKey(const Key('desktop-field-invoiceNo')),
       );
-      expect(nextField.controller?.text, isNot('CD-77310924'));
+      expect(nextField.controller?.text, 'CD-77310924');
+      expect(find.text('已到待確認佇列最底部'), findsOneWidget);
 
-      // Moving verified invoice back up to 待確認佇列 via ↑ control button
+      // Select verified doc-1 and move it back up to 待確認佇列 via ↑ control button
+      await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-1')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('desktop-move-to-pending-btn')));
       await tester.pumpAndSettle();
       final movedUpDoc = controller.activeBatch!.documents.firstWhere(
@@ -2280,6 +2283,135 @@ void main() {
           ('ai-1', AiFixMode.fullImage),
           ('ai-2', AiFixMode.fullImage),
         ]);
+      },
+    );
+
+    testWidgets(
+      'arrow keys navigate only within the active filtered section, stop at top/bottom with notice, and ignore empty filtered lists',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final batch = Batch(
+          id: 'b-arrow-bounds',
+          name: '方向鍵邊界與篩選測試',
+          createdAt: DateTime(2026, 12, 21),
+          documents: const [
+            InvoiceDocument(
+              id: 'p-qr',
+              invoiceNo: 'PQ-11111111',
+              date: '2026-12-21',
+              sellerName: '待確認 QR',
+              total: '100',
+              recognitionSource: 'qr',
+              scanOrder: 1,
+            ),
+            InvoiceDocument(
+              id: 'p-ocr-1',
+              invoiceNo: 'PO-22222222',
+              date: '2026-12-21',
+              sellerName: '待確認 OCR 1',
+              total: '200',
+              recognitionSource: 'ocr',
+              scanOrder: 2,
+            ),
+            InvoiceDocument(
+              id: 'p-ocr-2',
+              invoiceNo: 'PO-33333333',
+              date: '2026-12-21',
+              sellerName: '待確認 OCR 2',
+              total: '300',
+              recognitionSource: 'ocr',
+              scanOrder: 3,
+            ),
+            InvoiceDocument(
+              id: 'v-ocr-1',
+              invoiceNo: 'VO-44444444',
+              date: '2026-12-21',
+              sellerName: '已確認 OCR 1',
+              total: '400',
+              recognitionSource: 'ocr',
+              verified: true,
+              scanOrder: 4,
+            ),
+          ],
+        );
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: batch,
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        String currentInvoiceNo() =>
+            tester
+                .widget<TextField>(
+                  find.byKey(const Key('desktop-field-invoiceNo')),
+                )
+                .controller
+                ?.text ??
+            '';
+
+        // Enable OCR filter -> pending has [p-ocr-1, p-ocr-2], verified has [v-ocr-1]
+        await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-ocr')));
+        await tester.pumpAndSettle();
+
+        // Select p-ocr-1
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-p-ocr-1')));
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'PO-22222222');
+
+        // ArrowUp at top of filtered 待確認佇列 -> stays on p-ocr-1 (never jumps to hidden p-qr) & shows notice
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'PO-22222222');
+        expect(find.text('已到待確認佇列最上方'), findsOneWidget);
+
+        // ArrowDown moves to p-ocr-2
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'PO-33333333');
+
+        // ArrowDown at bottom of 待確認佇列 -> stays on p-ocr-2 (does NOT cross into v-ocr-1) & shows notice
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'PO-33333333');
+        expect(find.text('已到待確認佇列最底部'), findsOneWidget);
+
+        // Click v-ocr-1 in 已確認清單 -> ArrowUp stays at top of 已確認清單 (does NOT cross into 待確認佇列)
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-v-ocr-1')));
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'VO-44444444');
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'VO-44444444');
+        expect(find.text('已到已確認清單最上方'), findsOneWidget);
+
+        // Filter to a query matching 0 items -> ArrowDown/ArrowUp do not switch selection
+        await tester.tap(find.byKey(const Key('desktop-sidebar-search-btn')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-sidebar-filter-input')),
+          'NO-MATCH-ZZZZ',
+        );
+        await tester.pumpAndSettle();
+        // Close search bar so focus returns to workbench
+        await tester.tap(find.byKey(const Key('desktop-sidebar-search-btn')));
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+        await tester.pumpAndSettle();
+        expect(currentInvoiceNo(), 'VO-44444444');
       },
     );
   });

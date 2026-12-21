@@ -291,27 +291,67 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
 
   void _navigateByDelta(int delta, {bool extendSelection = false}) {
     final batch = widget.controller.activeBatch;
-    final ordered = _orderedDocuments(batch);
-    if (ordered.isEmpty) return;
+    final visiblePending = _visiblePendingDocuments();
+    final visibleVerified = _visibleVerifiedDocuments();
+    if (visiblePending.isEmpty && visibleVerified.isEmpty) return;
+
     final current = _resolveSelectedDocument(batch);
+    final List<InvoiceDocument> sectionDocs;
+    final String sectionName;
+    if (current != null && visiblePending.any((d) => d.id == current.id)) {
+      sectionDocs = visiblePending;
+      sectionName = '待確認佇列';
+    } else if (current != null &&
+        visibleVerified.any((d) => d.id == current.id)) {
+      sectionDocs = visibleVerified;
+      sectionName = '已確認清單';
+    } else if (current != null) {
+      sectionDocs = current.verified ? visibleVerified : visiblePending;
+      sectionName = current.verified ? '已確認清單' : '待確認佇列';
+    } else if (visiblePending.isNotEmpty) {
+      sectionDocs = visiblePending;
+      sectionName = '待確認佇列';
+    } else {
+      sectionDocs = visibleVerified;
+      sectionName = '已確認清單';
+    }
 
-    if (extendSelection && current != null) {
-      final sectionDocs = ordered
-          .where((d) => d.verified == current.verified)
-          .toList();
-      if (sectionDocs.isEmpty) return;
-      final currentIdx = sectionDocs.indexWhere((d) => d.id == current.id);
-      if (currentIdx < 0) return;
+    if (sectionDocs.isEmpty) return;
 
+    final currentIdx = current == null
+        ? -1
+        : sectionDocs.indexWhere((d) => d.id == current.id);
+
+    if (currentIdx < 0) {
+      if (extendSelection) return;
+      final nextId = sectionDocs.first.id;
+      setState(() {
+        _checkedIds.clear();
+        _selectionAnchorId = nextId;
+        _selectedDocumentId = nextId;
+      });
+      return;
+    }
+
+    final rawNextIdx = currentIdx + delta;
+    if (rawNextIdx < 0) {
+      _showStatusMessage('已到$sectionName最上方');
+      return;
+    }
+    if (rawNextIdx >= sectionDocs.length) {
+      _showStatusMessage('已到$sectionName最底部');
+      return;
+    }
+
+    if (extendSelection) {
       final anchorId =
           (_selectionAnchorId != null &&
               sectionDocs.any((d) => d.id == _selectionAnchorId))
           ? _selectionAnchorId!
-          : current.id;
+          : current!.id;
       final anchorIdx = sectionDocs.indexWhere((d) => d.id == anchorId);
-      final nextIdx = (currentIdx + delta).clamp(0, sectionDocs.length - 1);
-      final low = anchorIdx < nextIdx ? anchorIdx : nextIdx;
-      final high = anchorIdx < nextIdx ? nextIdx : anchorIdx;
+      final low = anchorIdx < rawNextIdx ? anchorIdx : rawNextIdx;
+      final high = anchorIdx < rawNextIdx ? rawNextIdx : anchorIdx;
       final sectionIds = sectionDocs.map((d) => d.id).toSet();
 
       setState(() {
@@ -320,17 +360,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           _checkedIds.add(sectionDocs[i].id);
         }
         _selectionAnchorId = anchorId;
-        _selectedDocumentId = sectionDocs[nextIdx].id;
+        _selectedDocumentId = sectionDocs[rawNextIdx].id;
       });
       return;
     }
 
-    final idx = current == null
-        ? 0
-        : ordered.indexWhere((d) => d.id == current.id);
-    final nextIdx = (idx + delta) % ordered.length;
-    final wrappedIdx = nextIdx < 0 ? nextIdx + ordered.length : nextIdx;
-    final nextId = ordered[wrappedIdx].id;
+    final nextId = sectionDocs[rawNextIdx].id;
     setState(() {
       _checkedIds.clear();
       _selectionAnchorId = nextId;
@@ -679,6 +714,16 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     if (!_hasActiveSidebarFilter) return pendingDocs;
     final counts = _computeInvoiceNoCounts(allDocs);
     return pendingDocs
+        .where((d) => _matchesSidebarFilter(d, counts))
+        .toList();
+  }
+
+  List<InvoiceDocument> _visibleVerifiedDocuments() {
+    final allDocs = widget.controller.activeBatch?.documents ?? const [];
+    final verifiedDocs = allDocs.where((d) => d.verified).toList();
+    if (!_hasActiveSidebarFilter) return verifiedDocs;
+    final counts = _computeInvoiceNoCounts(allDocs);
+    return verifiedDocs
         .where((d) => _matchesSidebarFilter(d, counts))
         .toList();
   }
