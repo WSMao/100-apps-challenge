@@ -1540,6 +1540,7 @@ void main() {
               date: '2026-12-12',
               sellerName: '中',
               total: '200',
+              note: '餐費',
               scanOrder: 3,
             ),
           ],
@@ -1624,6 +1625,30 @@ void main() {
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
 
+        await tester.tap(
+          find.byKey(const Key('desktop-sidebar-filter-clear-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+
+        // Filter by specific field (備註) -> 未填 vs 已填
+        await tester.tap(
+          find.byKey(const Key('desktop-filter-field-dropdown')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('備註').last);
+        await tester.pumpAndSettle();
+        // Default is 未填: d-mid has note '餐費', so d-mid is hidden while d-early & d-late show
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsNothing);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+
+        // Switch to 已填 -> only d-mid shows
+        await tester.tap(find.byKey(const Key('desktop-filter-field-filled')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
+
+        // Clear filter
         await tester.tap(
           find.byKey(const Key('desktop-sidebar-filter-clear-btn')),
         );

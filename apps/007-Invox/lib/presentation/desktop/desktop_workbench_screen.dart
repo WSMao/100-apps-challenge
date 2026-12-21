@@ -53,6 +53,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   _SidebarExpandState _sidebarExpand = _SidebarExpandState.split;
   bool _filterBarOpen = false;
   _SidebarFilterMode _filterMode = _SidebarFilterMode.all;
+  String? _filterFieldKey;
+  bool _filterFieldMustBeEmpty = true;
   _SidebarSortMode _sortMode = _SidebarSortMode.manual;
   final TextEditingController _filterQueryController = TextEditingController();
   String _filterQuery = '';
@@ -1289,6 +1291,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
 
     final schema = widget.controller.fieldSchema;
+    final enabledFields = schema.enabledFields;
+    if (_filterFieldKey != null &&
+        !enabledFields.any((f) => f.key == _filterFieldKey)) {
+      _filterFieldKey = null;
+    }
     final query = _filterQuery.trim().toLowerCase();
     bool matchesFilter(InvoiceDocument doc) {
       if (query.isNotEmpty) {
@@ -1296,6 +1303,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             '${doc.invoiceNo} ${doc.sellerName} ${doc.sellerTaxId} ${doc.date} ${doc.total} ${doc.note}'
                 .toLowerCase();
         if (!haystack.contains(query)) return false;
+      }
+      if (_filterFieldKey != null) {
+        final val = (doc.toFieldValueMap()[_filterFieldKey!] ?? '').trim();
+        if (_filterFieldMustBeEmpty && val.isNotEmpty) return false;
+        if (!_filterFieldMustBeEmpty && val.isEmpty) return false;
       }
       switch (_filterMode) {
         case _SidebarFilterMode.all:
@@ -1310,7 +1322,9 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
 
     final hasActiveFilter =
-        query.isNotEmpty || _filterMode != _SidebarFilterMode.all;
+        query.isNotEmpty ||
+        _filterMode != _SidebarFilterMode.all ||
+        _filterFieldKey != null;
     final visiblePendingDocs = hasActiveFilter
         ? pendingDocs.where(matchesFilter).toList()
         : pendingDocs;
@@ -1662,6 +1676,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                           setState(() {
                             _filterQuery = '';
                             _filterMode = _SidebarFilterMode.all;
+                            _filterFieldKey = null;
                           });
                         },
                         borderRadius: BorderRadius.circular(4),
@@ -1720,6 +1735,123 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         borderSide: const BorderSide(color: InvoxTheme.border),
                       ),
                     ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Container(
+                          height: 26,
+                          padding: const EdgeInsets.symmetric(horizontal: 6),
+                          decoration: BoxDecoration(
+                            color: InvoxTheme.surface,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: InvoxTheme.border),
+                          ),
+                          child: DropdownButtonHideUnderline(
+                            child: DropdownButton<String?>(
+                              key: const Key('desktop-filter-field-dropdown'),
+                              value: _filterFieldKey,
+                              isExpanded: true,
+                              isDense: true,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                              items: [
+                                const DropdownMenuItem<String?>(
+                                  value: null,
+                                  child: Text(
+                                    '指定欄位（不限）',
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                for (final f in enabledFields)
+                                  DropdownMenuItem<String?>(
+                                    value: f.key,
+                                    child: Text(
+                                      f.label,
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
+                              ],
+                              onChanged: (nextKey) =>
+                                  setState(() => _filterFieldKey = nextKey),
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_filterFieldKey != null) ...[
+                        const SizedBox(width: 4),
+                        InkWell(
+                          key: const Key('desktop-filter-field-empty'),
+                          onTap: () =>
+                              setState(() => _filterFieldMustBeEmpty = true),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _filterFieldMustBeEmpty
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: _filterFieldMustBeEmpty
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.border,
+                              ),
+                            ),
+                            child: Text(
+                              '未填',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: _filterFieldMustBeEmpty
+                                    ? InvoxTheme.surface
+                                    : InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 3),
+                        InkWell(
+                          key: const Key('desktop-filter-field-filled'),
+                          onTap: () =>
+                              setState(() => _filterFieldMustBeEmpty = false),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: !_filterFieldMustBeEmpty
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.surface,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: !_filterFieldMustBeEmpty
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.border,
+                              ),
+                            ),
+                            child: Text(
+                              '已填',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: !_filterFieldMustBeEmpty
+                                    ? InvoxTheme.surface
+                                    : InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Wrap(
@@ -1812,8 +1944,27 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     message: '反轉上下順序',
                     child: InkWell(
                       key: const Key('desktop-reverse-pending-btn'),
-                      onTap: () => widget.controller
-                          .reverseDocumentsInSection(verified: false),
+                      onTap: () async {
+                        await widget.controller.reverseDocumentsInSection(
+                          verified: false,
+                        );
+                        if (mounted && _sortMode != _SidebarSortMode.manual) {
+                          setState(() {
+                            _sortMode = switch (_sortMode) {
+                              _SidebarSortMode.dateAsc =>
+                                _SidebarSortMode.dateDesc,
+                              _SidebarSortMode.dateDesc =>
+                                _SidebarSortMode.dateAsc,
+                              _SidebarSortMode.amountDesc =>
+                                _SidebarSortMode.amountAsc,
+                              _SidebarSortMode.amountAsc =>
+                                _SidebarSortMode.amountDesc,
+                              _SidebarSortMode.manual =>
+                                _SidebarSortMode.manual,
+                            };
+                          });
+                        }
+                      },
                       borderRadius: BorderRadius.circular(5),
                       child: Container(
                         padding: const EdgeInsets.all(3),
@@ -2052,8 +2203,27 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     message: '反轉上下順序',
                     child: InkWell(
                       key: const Key('desktop-reverse-verified-btn'),
-                      onTap: () => widget.controller
-                          .reverseDocumentsInSection(verified: true),
+                      onTap: () async {
+                        await widget.controller.reverseDocumentsInSection(
+                          verified: true,
+                        );
+                        if (mounted && _sortMode != _SidebarSortMode.manual) {
+                          setState(() {
+                            _sortMode = switch (_sortMode) {
+                              _SidebarSortMode.dateAsc =>
+                                _SidebarSortMode.dateDesc,
+                              _SidebarSortMode.dateDesc =>
+                                _SidebarSortMode.dateAsc,
+                              _SidebarSortMode.amountDesc =>
+                                _SidebarSortMode.amountAsc,
+                              _SidebarSortMode.amountAsc =>
+                                _SidebarSortMode.amountDesc,
+                              _SidebarSortMode.manual =>
+                                _SidebarSortMode.manual,
+                            };
+                          });
+                        }
+                      },
                       borderRadius: BorderRadius.circular(5),
                       child: Container(
                         padding: const EdgeInsets.all(3),
