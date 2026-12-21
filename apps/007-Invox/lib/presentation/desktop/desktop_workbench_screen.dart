@@ -610,6 +610,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                             child: DesktopInvoiceViewer(
                               document: selectedDoc,
                               dateFormat: widget.controller.dateFormat,
+                              enabledFields:
+                                  widget.controller.fieldSchema.enabledFields,
+                              onAssignField: (fieldKey, value) => _reviewFormKey
+                                  .currentState
+                                  ?.setFieldValue(fieldKey, value),
                               onRotationChanged: selectedDoc == null
                                   ? null
                                   : (turns) => widget.controller

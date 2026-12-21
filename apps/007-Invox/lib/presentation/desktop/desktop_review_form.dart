@@ -399,6 +399,29 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     return true;
   }
 
+  /// Assigns [value] (e.g. from Desktop OCR selection) directly into [fieldKey].
+  void setFieldValue(String fieldKey, String value) {
+    final controller = _controllers[fieldKey];
+    if (controller == null) return;
+    final trimmed = value.trim();
+    final nextValue = fieldKey == StandardFieldKeys.date
+        ? widget.dateFormat.formatString(trimmed)
+        : trimmed;
+    controller.value = TextEditingValue(
+      text: nextValue,
+      selection: TextSelection.collapsed(offset: nextValue.length),
+    );
+    final node = _focusNodes[fieldKey];
+    final ctx = node?.context;
+    if (ctx != null && ctx.mounted) {
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 120),
+      );
+    }
+  }
+
   bool _isCurrentInvoiceDuplicate() {
     final doc = widget.document;
     if (doc == null) return false;

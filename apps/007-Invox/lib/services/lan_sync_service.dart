@@ -385,6 +385,13 @@ class LanPairingServer extends ChangeNotifier {
 
     final aspect = payload['imageAspectRatio'];
     final ratio = aspect is num && aspect > 0 ? aspect.toDouble() : 0.68;
+    final rawBlocksList =
+        (payload['rawOcrBlocks'] as List<Object?>?) ?? const [];
+    final rawOcrBlocks = rawBlocksList
+        .whereType<Map<Object?, Object?>>()
+        .map(OcrOverlayBox.fromJson)
+        .where((b) => b.text.trim().isNotEmpty)
+        .toList(growable: false);
 
     return InvoiceDocument(
       id: id,
@@ -401,6 +408,7 @@ class LanPairingServer extends ChangeNotifier {
       note: (payload['note'] as String?) ?? '',
       customFields: customFields,
       recognitionSource: (payload['recognitionSource'] as String?) ?? 'ocr',
+      rawOcrBlocks: rawOcrBlocks,
       imageAspectRatio: ratio,
       imageBytes: imageBytes,
       verified: false,
@@ -755,6 +763,8 @@ class LanPairingClient extends ChangeNotifier {
       'customFields': document.customFields,
       'recognitionSource': document.recognitionSource,
       'imageAspectRatio': document.imageAspectRatio,
+      if (document.rawOcrBlocks.isNotEmpty)
+        'rawOcrBlocks': document.rawOcrBlocks.map((b) => b.toJson()).toList(),
       if (imageBytes != null && imageBytes.isNotEmpty)
         'imageBase64': base64Encode(imageBytes),
     };

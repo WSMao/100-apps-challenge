@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:flutter/gestures.dart'
+    show kPrimaryMouseButton, kSecondaryMouseButton;
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
@@ -950,6 +952,155 @@ void main() {
         final tf = tester.widget<TextField>(fieldFinder);
         expect(tf.controller?.text, 'AB-48291035');
         expect(tf.focusNode?.hasFocus, isFalse);
+      },
+    );
+
+    testWidgets(
+      'zooms around viewport center and supports OCR toggle, double-click select, handle adjust, right-click assign, and right-drag pan',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final ocrDoc = InvoiceDocument(
+          id: 'doc-ocr',
+          invoiceNo: 'AB-48291035',
+          date: '2026-12-19',
+          sellerName: '統一超商',
+          sellerTaxId: '22555003',
+          subtotal: '100',
+          tax: '5',
+          total: '105',
+          recognitionSource: 'ocr',
+          rawOcrBlocks: const [
+            OcrOverlayBox(
+              text: 'ZX-88776655',
+              left: 0.1,
+              top: 0.2,
+              width: 0.8,
+              height: 0.15,
+            ),
+            OcrOverlayBox(
+              text: '總計 999',
+              left: 0.1,
+              top: 0.5,
+              width: 0.8,
+              height: 0.15,
+            ),
+          ],
+        );
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: Batch(
+            id: 'batch-ocr',
+            name: '2026-12-21',
+            createdAt: DateTime(2026, 12, 21),
+            documents: [ocrDoc],
+          ),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Center-anchored zoom: zooming in sets negative translation proportional to viewport center
+        final ivFinder = find.byKey(
+          const Key('desktop-invoice-interactive-viewer'),
+        );
+        final ivRect = tester.getRect(ivFinder);
+        await tester.tap(find.byKey(const Key('desktop-zoom-in-btn')));
+        await tester.pumpAndSettle();
+        final iv = tester.widget<InteractiveViewer>(ivFinder);
+        final m = iv.transformationController!.value;
+        expect(m.getMaxScaleOnAxis(), closeTo(1.2, 0.01));
+        expect(m.storage[12], closeTo(-ivRect.width * 0.1, 1.5));
+        expect(m.storage[13], closeTo(-ivRect.height * 0.1, 1.5));
+
+        // Reset zoom before OCR interaction
+        await tester.tap(find.byKey(const Key('desktop-reset-view-btn')));
+        await tester.pumpAndSettle();
+
+        // 2. Toggle OCR mode ON
+        await tester.tap(find.byKey(const Key('desktop-ocr-toggle-btn')));
+        await tester.pumpAndSettle();
+        final canvasFinder = find.byKey(
+          const Key('desktop-ocr-overlay-canvas'),
+        );
+        expect(canvasFinder, findsOneWidget);
+
+        // 3. Left double-click on first OCR block ('ZX-88776655') selects it and shows start/end handles
+        final canvasRect = tester.getRect(canvasFinder);
+        final block1Center = Offset(
+          canvasRect.left + canvasRect.width * 0.5,
+          canvasRect.top + canvasRect.height * 0.275,
+        );
+        final g1 = await tester.startGesture(
+          block1Center,
+          buttons: kPrimaryMouseButton,
+        );
+        await g1.up();
+        await tester.pump(const Duration(milliseconds: 50));
+        final g2 = await tester.startGesture(
+          block1Center,
+          buttons: kPrimaryMouseButton,
+        );
+        await g2.up();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('desktop-ocr-start-handle')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('desktop-ocr-end-handle')), findsOneWidget);
+
+        // 4. Right-click (no drag) opens context menu with 複製文字 and field assignment options
+        final rClick = await tester.startGesture(
+          block1Center,
+          buttons: kSecondaryMouseButton,
+        );
+        await rClick.up();
+        await tester.pumpAndSettle();
+
+        expect(find.text('複製文字'), findsOneWidget);
+        expect(
+          find.byKey(const Key('desktop-ocr-assign-invoiceNo')),
+          findsOneWidget,
+        );
+
+        // Assign selected text to 發票號碼 field
+        await tester.tap(find.byKey(const Key('desktop-ocr-assign-invoiceNo')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const Key('desktop-field-invoiceNo')),
+              )
+              .controller
+              ?.text,
+          'ZX-88776655',
+        );
+
+        // 5. Right-drag pans the photo without opening context menu
+        final beforeTx = iv.transformationController!.value.storage[12];
+        final rDrag = await tester.startGesture(
+          block1Center,
+          buttons: kSecondaryMouseButton,
+        );
+        await rDrag.moveBy(const Offset(40, 20));
+        await rDrag.up();
+        await tester.pumpAndSettle();
+
+        expect(
+          iv.transformationController!.value.storage[12],
+          closeTo(beforeTx + 40, 2.0),
+        );
+        expect(find.text('複製文字'), findsNothing);
       },
     );
   });
