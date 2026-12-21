@@ -546,6 +546,35 @@ class GoogleSheetsService {
     return insertAtRowIndex;
   }
 
+  /// Adds a new worksheet tab [tabName] to an existing [spreadsheetId].
+  Future<String> addSheetTab({
+    required String spreadsheetId,
+    required String tabName,
+  }) async {
+    final trimmed = tabName.trim();
+    final safeName = trimmed.isEmpty ? '發票紀錄' : trimmed;
+    final headers = await _authHeaders();
+    final batchUpdateUri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(spreadsheetId)}:batchUpdate',
+    );
+    await _execute(
+      () => _transport.post(
+        batchUpdateUri,
+        headers: headers,
+        body: {
+          'requests': [
+            {
+              'addSheet': {
+                'properties': {'title': safeName},
+              },
+            },
+          ],
+        },
+      ),
+    );
+    return safeName;
+  }
+
   /// Physically deletes the 1-based [rowIndex] from [target] using
   /// `batchUpdate` (`deleteDimension`), shifting rows below it up by 1.
   Future<void> deleteDocumentRow({
@@ -776,6 +805,17 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
             if (startIdx >= 0 && startIdx < rows.length && endIdx > startIdx) {
               rows.removeRange(startIdx, endIdx.clamp(startIdx, rows.length));
             }
+          }
+        }
+        final add = req['addSheet'] as Map<String, dynamic>?;
+        if (add != null) {
+          final title =
+              ((add['properties'] as Map<String, dynamic>?)?['title'])
+                  ?.toString()
+                  .trim() ??
+              '';
+          if (title.isNotEmpty) {
+            tabs.putIfAbsent(title, () => <List<String>>[]);
           }
         }
         final ins = req['insertDimension'] as Map<String, dynamic>?;

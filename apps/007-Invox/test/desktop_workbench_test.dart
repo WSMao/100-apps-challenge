@@ -156,6 +156,10 @@ void main() {
       await tester.tap(find.byKey(const Key('desktop-new-batch-confirm-btn')));
       await tester.pumpAndSettle();
       expect(controller.activeBatch?.name, '2026-12-20 新報帳');
+      // New batch starts unlinked from any Google Sheet until manually linked
+      expect(controller.sheetTarget, isNull);
+      expect(controller.activeBatch?.sheetTarget, isNull);
+      expect(find.text('連結試算表'), findsOneWidget);
 
       // Switch to history batch via dropdown
       await tester.tap(find.byKey(const Key('desktop-batch-dropdown')));
@@ -1432,6 +1436,72 @@ void main() {
           'CC-30000003',
           'BB-20000002',
         ]);
+      },
+    );
+
+    testWidgets(
+      'Google Sheets dialog lets user edit worksheet tab name on create and switch or add tabs on existing sheet',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Google Sheets manager dialog
+        await tester.tap(find.byKey(const Key('desktop-sheets-btn')));
+        await tester.pumpAndSettle();
+
+        // Open create form -> worksheet tab defaults to 發票紀錄 and is editable
+        await tester.tap(find.byKey(const Key('create-invox-sheet-btn')));
+        await tester.pumpAndSettle();
+        final tabInput = find.byKey(const Key('create-sheet-tab-input'));
+        expect(tabInput, findsOneWidget);
+        expect(tester.widget<TextField>(tabInput).controller?.text, '發票紀錄');
+
+        await tester.enterText(
+          find.byKey(const Key('create-sheet-name-input')),
+          '2026 專案報帳',
+        );
+        await tester.enterText(tabInput, 'Q4差旅');
+        await tester.tap(find.byKey(const Key('confirm-create-sheet-btn')));
+        await tester.pumpAndSettle();
+
+        expect(controller.sheetTarget?.spreadsheetTitle, '2026 專案報帳');
+        expect(controller.sheetTarget?.sheetTabName, 'Q4差旅');
+
+        // Reopen dialog -> switch to existing spreadsheet and add a new worksheet tab
+        await tester.tap(find.byKey(const Key('desktop-sheets-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('toggle-existing-sheets-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('2026_公司報帳').first);
+        await tester.pumpAndSettle();
+
+        expect(find.text('12月'), findsOneWidget);
+        expect(find.text('11月'), findsOneWidget);
+
+        await tester.enterText(
+          find.byKey(const Key('add-existing-sheet-tab-input')),
+          '01月補報',
+        );
+        await tester.tap(find.byKey(const Key('add-existing-sheet-tab-btn')));
+        await tester.pumpAndSettle();
+
+        expect(controller.sheetTarget?.spreadsheetTitle, '2026_公司報帳');
+        expect(controller.sheetTarget?.sheetTabName, '01月補報');
       },
     );
   });

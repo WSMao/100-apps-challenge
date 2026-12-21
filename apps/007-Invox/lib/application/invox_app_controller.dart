@@ -88,7 +88,8 @@ class InvoxAppController extends ChangeNotifier {
   bool get taxReverseEnabled => _preferences.taxReverseEnabled;
   bool get pdfHeaderEnabled => _preferences.pdfHeaderEnabled;
   InvoiceDateFormat get dateFormat => _preferences.dateFormat;
-  SpreadsheetTarget? get sheetTarget => _preferences.sheetTarget;
+  SpreadsheetTarget? get sheetTarget =>
+      _activeBatch != null ? _activeBatch!.sheetTarget : _preferences.sheetTarget;
   int get pendingSyncCount => _pendingSyncQueue.pendingCount;
   bool get isSyncing => _pendingSyncQueue.isRetrying;
   bool get isOnline => _isOnline;
@@ -239,7 +240,6 @@ class InvoxAppController extends ChangeNotifier {
       id: 'batch-${now.microsecondsSinceEpoch}',
       name: name,
       createdAt: now,
-      sheetTarget: _preferences.sheetTarget,
     );
     _activeBatch = batch;
     await _batchStore.saveActiveBatch(batch);
@@ -259,10 +259,7 @@ class InvoxAppController extends ChangeNotifier {
   Future<void> endActiveBatch() async {
     final batch = _activeBatch;
     if (batch == null) return;
-    final archived = batch.copyWith(
-      isArchived: true,
-      sheetTarget: batch.sheetTarget ?? _preferences.sheetTarget,
-    );
+    final archived = batch.copyWith(isArchived: true);
     await _batchStore.saveHistoryBatch(archived);
     _historyBatches = await _batchStore.loadHistoryBatches();
     _historyLoaded = true;
@@ -430,6 +427,16 @@ class InvoxAppController extends ChangeNotifier {
     return _sheetsService.listSheetTabs(spreadsheetId);
   }
 
+  Future<String> addSheetTab({
+    required String spreadsheetId,
+    required String tabName,
+  }) {
+    return _sheetsService.addSheetTab(
+      spreadsheetId: spreadsheetId,
+      tabName: tabName,
+    );
+  }
+
   Future<void> selectSpreadsheetTarget(SpreadsheetTarget target) async {
     _preferences = _preferences.copyWith(sheetTarget: target);
     await _settingsStore.savePreferences(_preferences);
@@ -446,7 +453,7 @@ class InvoxAppController extends ChangeNotifier {
   }
 
   Future<bool> openTargetSpreadsheet() async {
-    final target = _preferences.sheetTarget;
+    final target = sheetTarget;
     if (target == null) return false;
     return openSpreadsheetTarget(target);
   }
@@ -1100,7 +1107,7 @@ class InvoxAppController extends ChangeNotifier {
       await ensureHistoryLoaded();
     }
     final result = await _pendingSyncQueue.retryAll(
-      target: _preferences.sheetTarget,
+      target: sheetTarget,
       schema: _preferences.fieldSchema,
       resolveDocument: _findDocumentById,
       resolveTarget: _resolveSyncTarget,
@@ -1114,13 +1121,13 @@ class InvoxAppController extends ChangeNotifier {
 
   SpreadsheetTarget? _resolveSyncTarget(String batchId) {
     final active = _activeBatch;
-    if (active != null && active.id == batchId && active.sheetTarget != null) {
+    if (active != null && active.id == batchId) {
       return active.sheetTarget;
     }
     for (final b in _historyBatches) {
-      if (b.id == batchId && b.sheetTarget != null) return b.sheetTarget;
+      if (b.id == batchId) return b.sheetTarget;
     }
-    return _preferences.sheetTarget;
+    return null;
   }
 
   Future<void> setConnectivityOnline(bool online) async {

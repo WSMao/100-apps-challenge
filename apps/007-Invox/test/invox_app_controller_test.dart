@@ -297,6 +297,7 @@ void main() {
         clock: FixedClock(DateTime(2026, 12, 19)),
       );
       await controller.initialize();
+      await controller.startBatch('2026-12-19');
       await controller.selectSpreadsheetTarget(
         const SpreadsheetTarget(
           spreadsheetId: 'demo-sheet-1',
@@ -304,7 +305,6 @@ void main() {
           sheetTabName: '12月',
         ),
       );
-      await controller.startBatch('2026-12-19');
 
       // Save while offline -> queued locally with synced = false
       await controller.setConnectivityOnline(false);
@@ -424,6 +424,7 @@ void main() {
         clock: FixedClock(DateTime(2026, 12, 19)),
       );
       await controller.initialize();
+      await controller.startBatch('2026-12-19');
       await controller.selectSpreadsheetTarget(
         const SpreadsheetTarget(
           spreadsheetId: 'demo-sheet-1',
@@ -431,7 +432,6 @@ void main() {
           sheetTabName: '12月',
         ),
       );
-      await controller.startBatch('2026-12-19');
 
       final saved = await controller.saveInvoiceDocument(
         const InvoiceDocument(
@@ -471,6 +471,7 @@ void main() {
         clock: FixedClock(DateTime(2026, 12, 19)),
       );
       await controller.initialize();
+      await controller.startBatch('2026-12-19');
       await controller.selectSpreadsheetTarget(
         const SpreadsheetTarget(
           spreadsheetId: 'demo-sheet-1',
@@ -478,7 +479,6 @@ void main() {
           sheetTabName: '12月',
         ),
       );
-      await controller.startBatch('2026-12-19');
 
       // Saving an unverified draft keeps it local-only (not synced, not queued)
       final draft = await controller.saveInvoiceDocument(
@@ -512,6 +512,11 @@ void main() {
             name: '歷史批次',
             createdAt: DateTime(2026, 12, 18),
             isArchived: true,
+            sheetTarget: const SpreadsheetTarget(
+              spreadsheetId: 'demo-sheet-1',
+              spreadsheetTitle: '2026_公司報帳',
+              sheetTabName: '12月',
+            ),
             documents: const [
               InvoiceDocument(
                 id: 'doc-h1',
@@ -586,6 +591,7 @@ void main() {
       );
       addTearDown(controller.dispose);
       await controller.initialize();
+      await controller.startBatch('B1');
       await controller.selectSpreadsheetTarget(
         const SpreadsheetTarget(
           spreadsheetId: 'demo-sheet-1',
@@ -593,7 +599,6 @@ void main() {
           sheetTabName: '12月',
         ),
       );
-      await controller.startBatch('B1');
       final b1Id = controller.activeBatch!.id;
       await controller.saveInvoiceDocument(
         InvoiceDocument(

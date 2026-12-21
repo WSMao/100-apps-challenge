@@ -126,6 +126,7 @@ void main() {
     await controller.initialize();
     await controller.toggleFieldEnabled(StandardFieldKeys.sellerName, true);
     await controller.addCustomField(label: '類別');
+    await controller.startBatch('2026-12-19');
     await controller.selectSpreadsheetTarget(
       const SpreadsheetTarget(
         spreadsheetId: 'demo-sheet-1',
@@ -133,7 +134,6 @@ void main() {
         sheetTabName: '12月',
       ),
     );
-    await controller.startBatch('2026-12-19');
   });
 
   tearDown(() async {

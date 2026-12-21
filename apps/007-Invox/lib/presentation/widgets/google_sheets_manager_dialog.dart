@@ -48,7 +48,14 @@ class GoogleSheetsManagerDialog extends StatefulWidget {
 }
 
 class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
+  static const String _defaultTabName = '發票紀錄';
+
   final TextEditingController _titleController = TextEditingController();
+  final TextEditingController _tabNameController = TextEditingController(
+    text: _defaultTabName,
+  );
+  final TextEditingController _newExistingTabController =
+      TextEditingController();
 
   List<SpreadsheetTarget> _availableSheets = const [];
   List<String> _tabsForPickedSheet = const [];
@@ -92,6 +99,8 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
   @override
   void dispose() {
     _titleController.dispose();
+    _tabNameController.dispose();
+    _newExistingTabController.dispose();
     super.dispose();
   }
 
@@ -119,6 +128,7 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
         baseOffset: 0,
         extentOffset: _titleController.text.length,
       );
+      _tabNameController.text = _defaultTabName;
       _showCreateForm = true;
       _error = null;
     });
@@ -127,6 +137,8 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
   Future<void> _confirmCreateSpreadsheet() async {
     final trimmed = _titleController.text.trim();
     final title = trimmed.isEmpty ? _defaultSpreadsheetTitle : trimmed;
+    final trimmedTab = _tabNameController.text.trim();
+    final tabName = trimmedTab.isEmpty ? _defaultTabName : trimmedTab;
 
     setState(() {
       _busy = true;
@@ -137,12 +149,12 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
         await widget.controller.createSpreadsheetForHistoryBatch(
           batchId: widget.historyBatchId!,
           title: title,
-          tabName: '發票紀錄',
+          tabName: tabName,
         );
       } else {
         await widget.controller.createSpreadsheet(
           title: title,
-          tabName: '發票紀錄',
+          tabName: tabName,
         );
       }
       if (!mounted) return;
@@ -178,14 +190,35 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     try {
       final tabs = await widget.controller.listSheetTabs(sheet.spreadsheetId);
       if (!mounted) return;
-      if (tabs.length == 1) {
-        await _selectTab(sheet, tabs.first);
-        return;
-      }
+      _newExistingTabController.clear();
       setState(() => _tabsForPickedSheet = tabs);
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = '無法讀取工作表分頁');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _createAndSelectTabOnPickedSheet() async {
+    final sheet = _pickedSheet;
+    if (sheet == null) return;
+    final rawTab = _newExistingTabController.text.trim();
+    final tabName = rawTab.isEmpty ? _defaultTabName : rawTab;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final createdTab = await widget.controller.addSheetTab(
+        spreadsheetId: sheet.spreadsheetId,
+        tabName: tabName,
+      );
+      if (!mounted) return;
+      await _selectTab(sheet, createdTab);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = '新增工作表失敗，請檢查工作表名稱是否重複');
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -457,15 +490,64 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                                   color: InvoxTheme.border,
                                 ),
                               ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: const BorderSide(
-                                  color: InvoxTheme.inkPrimary,
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: InvoxTheme.inkPrimary,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 8),
+                            const SizedBox(height: 8),
+                            const Text(
+                              '工作表名稱',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            TextField(
+                              key: const Key('create-sheet-tab-input'),
+                              controller: _tabNameController,
+                              textInputAction: TextInputAction.done,
+                              onSubmitted: (_) =>
+                                  _busy ? null : _confirmCreateSpreadsheet(),
+                              style: const TextStyle(
+                                fontSize: 13,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                              decoration: InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: InvoxTheme.surface,
+                                hintText: _defaultTabName,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                border: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: InvoxTheme.border,
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: InvoxTheme.border,
+                                  ),
+                                ),
+                                focusedBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(8),
+                                  borderSide: const BorderSide(
+                                    color: InvoxTheme.inkPrimary,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 8),
                           Row(
                             children: [
                               Expanded(
@@ -599,27 +681,152 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  '選擇「${_pickedSheet!.spreadsheetTitle}」的工作表：',
-                                  style: const TextStyle(
-                                    fontSize: 11,
-                                    color: InvoxTheme.inkPrimary,
-                                  ),
+                                Row(
+                                  children: [
+                                    InkWell(
+                                      key: const Key('back-to-sheets-list-btn'),
+                                      onTap: _busy
+                                          ? null
+                                          : () => setState(() {
+                                              _pickedSheet = null;
+                                              _tabsForPickedSheet = const [];
+                                            }),
+                                      borderRadius: BorderRadius.circular(6),
+                                      child: const Padding(
+                                        padding: EdgeInsets.symmetric(
+                                          horizontal: 4,
+                                          vertical: 2,
+                                        ),
+                                        child: Icon(
+                                          Icons.arrow_back_ios_new_rounded,
+                                          size: 13,
+                                          color: InvoxTheme.inkSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Expanded(
+                                      child: Text(
+                                        '選擇「${_pickedSheet!.spreadsheetTitle}」的工作表：',
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: InvoxTheme.inkPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(height: 6),
+                                const SizedBox(height: 8),
                                 Wrap(
                                   spacing: 6,
                                   runSpacing: 6,
                                   children: [
                                     for (final tab in _tabsForPickedSheet)
                                       OutlinedButton(
-                                        onPressed: () =>
-                                            _selectTab(_pickedSheet!, tab),
+                                        onPressed: _busy
+                                            ? null
+                                            : () => _selectTab(
+                                                _pickedSheet!,
+                                                tab,
+                                              ),
+                                        style: OutlinedButton.styleFrom(
+                                          backgroundColor:
+                                              target?.spreadsheetId ==
+                                                      _pickedSheet!
+                                                          .spreadsheetId &&
+                                                  target?.sheetTabName == tab
+                                              ? InvoxTheme.emeraldSurface
+                                              : null,
+                                          side: BorderSide(
+                                            color:
+                                                target?.spreadsheetId ==
+                                                        _pickedSheet!
+                                                            .spreadsheetId &&
+                                                    target?.sheetTabName == tab
+                                                ? InvoxTheme.emeraldBorder
+                                                : InvoxTheme.border,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 6,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
                                         child: Text(
                                           tab,
-                                          style: const TextStyle(fontSize: 11),
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            color: InvoxTheme.inkPrimary,
+                                          ),
                                         ),
                                       ),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        key: const Key(
+                                          'add-existing-sheet-tab-input',
+                                        ),
+                                        controller: _newExistingTabController,
+                                        enabled: !_busy,
+                                        onSubmitted: (_) => _busy
+                                            ? null
+                                            : _createAndSelectTabOnPickedSheet(),
+                                        style: const TextStyle(fontSize: 12),
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          filled: true,
+                                          fillColor: InvoxTheme.background,
+                                          hintText: '或輸入新工作表名稱…',
+                                          contentPadding:
+                                              const EdgeInsets.symmetric(
+                                                horizontal: 8,
+                                                vertical: 7,
+                                              ),
+                                          border: OutlineInputBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                            borderSide: const BorderSide(
+                                              color: InvoxTheme.border,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    OutlinedButton(
+                                      key: const Key(
+                                        'add-existing-sheet-tab-btn',
+                                      ),
+                                      onPressed: _busy
+                                          ? null
+                                          : _createAndSelectTabOnPickedSheet,
+                                      style: OutlinedButton.styleFrom(
+                                        foregroundColor: InvoxTheme.inkPrimary,
+                                        side: const BorderSide(
+                                          color: InvoxTheme.border,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 7,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        '＋ 新增工作表',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ),
                                   ],
                                 ),
                               ],
