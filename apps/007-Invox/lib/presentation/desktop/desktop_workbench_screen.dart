@@ -45,6 +45,7 @@ enum _SidebarFilterMode {
   pendingSync,
   ocr,
   qrCode,
+  ai,
 }
 
 enum _SidebarFilterOperator {
@@ -210,22 +211,19 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       );
   }
 
-  List<InvoiceDocument> _orderedDocuments(Batch? batch) {
-    if (batch == null) return const [];
-    final pending = batch.documents.where((d) => !d.verified).toList();
-    final verified = batch.documents.where((d) => d.verified).toList();
-    return [...pending, ...verified];
-  }
-
   InvoiceDocument? _resolveSelectedDocument(Batch? batch) {
-    final ordered = _orderedDocuments(batch);
-    if (ordered.isEmpty) return null;
+    if (batch == null) return null;
+    final visibleOrdered = [
+      ..._visiblePendingDocuments(),
+      ..._visibleVerifiedDocuments(),
+    ];
+    if (visibleOrdered.isEmpty) return null;
     if (_selectedDocumentId != null) {
-      for (final d in ordered) {
+      for (final d in visibleOrdered) {
         if (d.id == _selectedDocumentId) return d;
       }
     }
-    return ordered.first;
+    return visibleOrdered.first;
   }
 
   void _selectDocument(String id, {List<InvoiceDocument>? sectionDocs}) {
@@ -713,6 +711,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         return doc.recognitionSource.trim().toLowerCase() == 'ocr';
       case _SidebarFilterMode.qrCode:
         return doc.recognitionSource.trim().toLowerCase() == 'qr';
+      case _SidebarFilterMode.ai:
+        return doc.recognitionSource.trim().toLowerCase() == 'ai';
     }
   }
 
@@ -768,10 +768,13 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     Offset globalPosition, {
     required List<InvoiceDocument> sectionDocs,
   }) async {
-    final allDocs = widget.controller.activeBatch?.documents ?? const [];
+    final visibleDocs = [
+      ..._visiblePendingDocuments(),
+      ..._visibleVerifiedDocuments(),
+    ];
     final List<InvoiceDocument> targets;
     if (_checkedIds.contains(doc.id) && _checkedIds.length > 1) {
-      targets = allDocs.where((d) => _checkedIds.contains(d.id)).toList();
+      targets = visibleDocs.where((d) => _checkedIds.contains(d.id)).toList();
     } else {
       if (_selectedDocumentId != doc.id || _checkedIds.isNotEmpty) {
         setState(() {
@@ -924,15 +927,20 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     AiFixMode mode,
   ) async {
     if (docs.isEmpty) return;
+    final total = docs.length;
     _showStatusMessage(
-      docs.length > 1
-          ? '開始 AI 辨識（${docs.length} 筆，${mode.label}）…'
+      total > 1
+          ? '開始 AI 辨識（$total 筆，${mode.label}）…'
           : '開始 AI 辨識（${mode.label}）…',
     );
     var completed = 0;
     String? firstError;
-    for (final doc in docs) {
+    for (var i = 0; i < total; i++) {
       if (!mounted) return;
+      final doc = docs[i];
+      if (total > 1 && i > 0) {
+        _showStatusMessage('AI 辨識中（${i + 1}/$total）…');
+      }
       try {
         final res = await widget.controller.requestAsyncAiFix(
           doc.id,
@@ -947,12 +955,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     if (firstError != null) {
       _showStatusMessage(
         completed > 0
-            ? '已完成 $completed 筆，部分失敗：$firstError'
+            ? '已完成 $completed/$total 筆，部分失敗：$firstError'
             : firstError,
       );
     } else if (completed > 0) {
       _showStatusMessage(
-        docs.length > 1 ? '已完成 $completed 筆 AI 辨識' : '已完成 AI 辨識',
+        total > 1 ? '已完成 $completed 筆 AI 辨識' : '已完成 AI 辨識',
       );
     }
   }
@@ -1317,14 +1325,33 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               enabledFields:
                                   widget.controller.fieldSchema.enabledFields,
                               isAiFixing:
-                                  selectedDoc != null &&
-                                  widget.controller.isAiFixing(selectedDoc.id),
+                                  (selectedDoc != null &&
+                                      widget.controller.isAiFixing(
+                                        selectedDoc.id,
+                                      )) ||
+                                  _checkedIds.any(
+                                    (id) => widget.controller.isAiFixing(id),
+                                  ),
                               onRequestAiFix: selectedDoc == null
                                   ? null
-                                  : (mode) => _triggerAiFixForDocuments(
-                                      [selectedDoc],
-                                      mode,
-                                    ),
+                                  : (mode) {
+                                      final visibleDocs = [
+                                        ..._visiblePendingDocuments(),
+                                        ..._visibleVerifiedDocuments(),
+                                      ];
+                                      final multiTargets = _checkedIds.length > 1
+                                          ? visibleDocs
+                                                .where(
+                                                  (d) =>
+                                                      _checkedIds.contains(d.id),
+                                                )
+                                                .toList()
+                                          : const <InvoiceDocument>[];
+                                      final targets = multiTargets.length > 1
+                                          ? multiTargets
+                                          : [selectedDoc];
+                                      _triggerAiFixForDocuments(targets, mode);
+                                    },
                               onAssignField: (fieldKey, value) => _reviewFormKey
                                   .currentState
                                   ?.setFieldValue(fieldKey, value),
@@ -2770,6 +2797,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         (_SidebarFilterMode.pendingSync, '待同步'),
                         (_SidebarFilterMode.ocr, 'OCR'),
                         (_SidebarFilterMode.qrCode, 'QR Code'),
+                        (_SidebarFilterMode.ai, 'AI 辨識'),
                       ])
                         InkWell(
                           key: Key('desktop-filter-chip-${entry.$1.name}'),

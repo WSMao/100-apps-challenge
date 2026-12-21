@@ -2248,7 +2248,7 @@ void main() {
           '先嘗試文字辨識，無法辨識則自動改用圖片',
         );
 
-        // Select 自動先文字後圖片 -> triggers AI recognition on selected doc ai-1
+        // Select 自動先文字後圖片 -> triggers AI recognition on selected doc ai-1, badge shows AI 辨識
         await tester.tap(
           find.byKey(const Key('desktop-ai-fix-mode-autoTextThenImage')),
         );
@@ -2260,12 +2260,35 @@ void main() {
               .recognitionSource,
           'ai',
         );
+        expect(find.text('AI 辨識'), findsWidgets);
 
-        // Multi-select both pending invoices -> right-click shows AI 辨識（2 筆）-> select 以圖片進行辨識
+        // Quick filter AI 辨識 shows only ai-1 (ai-2 is still ocr)
+        await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-ai')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-ai-1')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-ai-2')), findsNothing);
+        // Toggle AI 辨識 chip off to show both again
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-ai')));
+        await tester.pumpAndSettle();
+
+        // Multi-select both pending invoices -> clicking toolbar AI 辨識 button recognizes ALL selected docs!
         await tester.tap(
           find.byKey(const Key('desktop-select-all-pending-btn')),
         );
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-ai-fix-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-ai-fix-mode-ocrText')));
+        await tester.pumpAndSettle();
+        expect(recordedCalls, [
+          ('ai-1', AiFixMode.autoTextThenImage),
+          ('ai-1', AiFixMode.ocrText),
+          ('ai-2', AiFixMode.ocrText),
+        ]);
+
+        // Right-click on multi-selected invoices -> shows AI 辨識（2 筆）-> select 以圖片進行辨識
         await tester.tap(
           find.byKey(const Key('desktop-doc-tile-ai-1')),
           buttons: kSecondaryMouseButton,
@@ -2280,6 +2303,8 @@ void main() {
         await tester.pumpAndSettle();
         expect(recordedCalls, [
           ('ai-1', AiFixMode.autoTextThenImage),
+          ('ai-1', AiFixMode.ocrText),
+          ('ai-2', AiFixMode.ocrText),
           ('ai-1', AiFixMode.fullImage),
           ('ai-2', AiFixMode.fullImage),
         ]);
@@ -2398,7 +2423,7 @@ void main() {
         expect(currentInvoiceNo(), 'VO-44444444');
         expect(find.text('已到已確認清單最上方'), findsOneWidget);
 
-        // Filter to a query matching 0 items -> ArrowDown/ArrowUp do not switch selection
+        // Filter to a query matching 0 items -> clears selected doc so form is NOT editable, and ArrowDown does nothing
         await tester.tap(find.byKey(const Key('desktop-sidebar-search-btn')));
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -2409,9 +2434,11 @@ void main() {
         // Close search bar so focus returns to workbench
         await tester.tap(find.byKey(const Key('desktop-sidebar-search-btn')));
         await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-field-invoiceNo')), findsNothing);
+        expect(find.text('目前沒有可檢視的發票'), findsOneWidget);
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
         await tester.pumpAndSettle();
-        expect(currentInvoiceNo(), 'VO-44444444');
+        expect(find.byKey(const Key('desktop-field-invoiceNo')), findsNothing);
       },
     );
 

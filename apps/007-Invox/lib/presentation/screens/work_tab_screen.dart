@@ -1459,7 +1459,7 @@ class _SwipeableInvoiceTileState extends State<_SwipeableInvoiceTile> {
                                             ),
                                           ),
                                           child: const Text(
-                                            'AI 修正中…',
+                                            'AI 辨識中…',
                                             style: TextStyle(
                                               fontSize: 10,
                                               fontWeight: FontWeight.w700,

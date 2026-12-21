@@ -1376,7 +1376,7 @@ class _SourceBadge extends StatelessWidget {
         InvoxTheme.border,
       ),
       'ai' => (
-        'AI 修正',
+        'AI 辨識',
         const Color(0xFFF5F3FF),
         const Color(0xFF6D28D9),
         const Color(0xFFDDD6FE),

@@ -422,7 +422,7 @@ void main() {
         await tester.pump();
         expect(aiFixer.lastMode, AiFixMode.ocrText);
         expect(controller.isAiFixing('doc-ocr'), isTrue);
-        expect(find.text('AI 修正中…'), findsOneWidget);
+        expect(find.text('AI 辨識中…'), findsOneWidget);
 
         // Complete async AI fix -> updates top info panel to AI 修正結果!
         aiFixer.pendingCompleter!.complete(
@@ -433,7 +433,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 1100));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('review-info-panel')), findsOneWidget);
-        expect(find.text('AI 修正'), findsOneWidget);
+        expect(find.text('AI 辨識'), findsOneWidget);
 
         // Approve the last remaining invoice (now ALL 2 invoices are verified!)
         // -> exits Review Mode directly without blocking 1.2s dialog!

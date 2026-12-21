@@ -715,10 +715,10 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
 
   Widget _buildRecognitionInfoPanel(InvoiceDocument doc, bool aiFixing) {
     final sourceLabel = aiFixing
-        ? 'AI 修正中…'
+        ? 'AI 辨識中…'
         : switch (doc.recognitionSource) {
             'qr' => 'QR Code',
-            'ai' => 'AI 修正',
+            'ai' => 'AI 辨識',
             'manual' => '手動',
             _ => 'OCR',
           };
