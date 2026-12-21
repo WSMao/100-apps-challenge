@@ -57,6 +57,9 @@ class _ControllableAiFixer implements AiInvoiceFixer {
     pendingCompleter = completer;
     return completer.future;
   }
+
+  @override
+  Future<String> testConnection() async => '已連線（測試）';
 }
 
 void main() {

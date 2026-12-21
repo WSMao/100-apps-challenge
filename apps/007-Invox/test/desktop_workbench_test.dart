@@ -2429,4 +2429,7 @@ class _RecordingAiFixer implements AiInvoiceFixer {
   }) async {
     return _handler(document, mode);
   }
+
+  @override
+  Future<String> testConnection() async => '連線成功（測試）';
 }

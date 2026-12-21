@@ -53,6 +53,9 @@ abstract interface class AiInvoiceFixer {
     InvoiceDocument document, {
     required AiFixMode mode,
   });
+
+  /// Verifies the active BYOK provider credentials and model availability.
+  Future<String> testConnection() async => '已連線（本機模擬）';
 }
 
 /// Default local placeholder implementation until BYOK provider keys are configured.
@@ -73,6 +76,9 @@ class LocalStubAiInvoiceFixer implements AiInvoiceFixer {
     }
     return document.copyWith(recognitionSource: 'ai');
   }
+
+  @override
+  Future<String> testConnection() async => '已連線（本機模擬）';
 }
 
 /// External time boundary for deterministic batch date defaults.

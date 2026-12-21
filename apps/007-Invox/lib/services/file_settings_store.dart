@@ -26,6 +26,7 @@ class FileLocalSettingsStore implements LocalSettingsStore {
       final map = raw.cast<String, Object?>();
       final rawFields = map['fieldSchema'];
       final rawSheet = map['sheetTarget'];
+      final rawAi = map['aiConfig'];
       return AppPreferences(
         fieldSchema: rawFields is List<Object?>
             ? FieldSchema.fromJsonList(rawFields)
@@ -36,6 +37,9 @@ class FileLocalSettingsStore implements LocalSettingsStore {
         sheetTarget: rawSheet is Map<Object?, Object?>
             ? SpreadsheetTarget.fromJson(rawSheet.cast<String, Object?>())
             : null,
+        aiConfig: rawAi is Map<Object?, Object?>
+            ? AiProviderConfig.fromJson(rawAi.cast<String, Object?>())
+            : const AiProviderConfig(),
       );
     } catch (_) {
       return AppPreferences();
@@ -52,7 +56,13 @@ class FileLocalSettingsStore implements LocalSettingsStore {
       'dateFormat': preferences.dateFormat.id,
       if (preferences.sheetTarget != null)
         'sheetTarget': preferences.sheetTarget!.toJson(),
+      'aiConfig': preferences.aiConfig.toJson(),
     };
     await _prefsFile.writeAsString(jsonEncode(payload));
+    if (!Platform.isWindows) {
+      try {
+        await Process.run('chmod', ['600', _prefsFile.path]);
+      } catch (_) {}
+    }
   }
 }

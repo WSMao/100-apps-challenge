@@ -7,6 +7,8 @@ import 'package:material_ui/material_ui.dart';
 import 'application/invox_app_controller.dart';
 import 'application/pending_sync_queue.dart';
 import 'presentation/invox_app.dart';
+import 'services/byok_ai_invoice_fixer.dart';
+import 'services/desktop_ocr_service.dart';
 import 'services/desktop_url_launcher.dart';
 import 'services/file_batch_store.dart';
 import 'services/file_pending_sync_store.dart';
@@ -64,12 +66,21 @@ Future<void> main() async {
     store: FileLocalPendingSyncStore(rootDirectory: storageDir),
   );
 
-  final controller = InvoxAppController(
+  late final InvoxAppController controller;
+  final aiFixer = ByokAiInvoiceFixer(
+    configProvider: () => controller.aiConfig,
+    schemaProvider: () => controller.fieldSchema,
+    dateFormatProvider: () => controller.dateFormat,
+    ocrService: isDesktop ? const MethodChannelDesktopOcrService() : null,
+  );
+
+  controller = InvoxAppController(
     authClient: oauthClient,
     batchStore: FileLocalBatchStore(rootDirectory: storageDir),
     settingsStore: FileLocalSettingsStore(rootDirectory: storageDir),
     sheetsService: sheetsService,
     pendingSyncQueue: pendingSyncQueue,
+    aiFixer: aiFixer,
     shareService: isDesktop
         ? const DesktopShareService()
         : const IosShareService(),

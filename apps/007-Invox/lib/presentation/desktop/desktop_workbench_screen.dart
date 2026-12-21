@@ -922,13 +922,27 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           : '開始 AI 辨識（${mode.label}）…',
     );
     var completed = 0;
+    String? firstError;
     for (final doc in docs) {
       if (!mounted) return;
-      final res = await widget.controller.requestAsyncAiFix(doc.id, mode: mode);
-      if (res != null) completed++;
+      try {
+        final res = await widget.controller.requestAsyncAiFix(
+          doc.id,
+          mode: mode,
+        );
+        if (res != null) completed++;
+      } catch (error) {
+        firstError ??= error.toString();
+      }
     }
     if (!mounted) return;
-    if (completed > 0) {
+    if (firstError != null) {
+      _showStatusMessage(
+        completed > 0
+            ? '已完成 $completed 筆，部分失敗：$firstError'
+            : firstError,
+      );
+    } else if (completed > 0) {
       _showStatusMessage(
         docs.length > 1 ? '已完成 $completed 筆 AI 辨識' : '已完成 AI 辨識',
       );

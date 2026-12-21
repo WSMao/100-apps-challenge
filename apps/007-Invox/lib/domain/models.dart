@@ -169,6 +169,86 @@ class SpreadsheetTarget {
   }
 }
 
+enum AiProvider {
+  gemini('gemini', 'Google Gemini', 'gemini-2.5-flash'),
+  openai('openai', 'OpenAI', 'gpt-4o-mini');
+
+  const AiProvider(this.id, this.displayName, this.defaultModel);
+
+  final String id;
+  final String displayName;
+  final String defaultModel;
+
+  static AiProvider fromId(String? id) {
+    for (final p in AiProvider.values) {
+      if (p.id == id) return p;
+    }
+    return AiProvider.gemini;
+  }
+}
+
+class AiProviderConfig {
+  const AiProviderConfig({
+    this.provider = AiProvider.gemini,
+    this.geminiApiKey = '',
+    this.geminiModel = 'gemini-2.5-flash',
+    this.openaiApiKey = '',
+    this.openaiModel = 'gpt-4o-mini',
+  });
+
+  final AiProvider provider;
+  final String geminiApiKey;
+  final String geminiModel;
+  final String openaiApiKey;
+  final String openaiModel;
+
+  String get activeApiKey =>
+      provider == AiProvider.gemini ? geminiApiKey.trim() : openaiApiKey.trim();
+
+  String get activeModel {
+    final raw = provider == AiProvider.gemini
+        ? geminiModel.trim()
+        : openaiModel.trim();
+    return raw.isNotEmpty ? raw : provider.defaultModel;
+  }
+
+  bool get isConfigured => activeApiKey.isNotEmpty;
+
+  AiProviderConfig copyWith({
+    AiProvider? provider,
+    String? geminiApiKey,
+    String? geminiModel,
+    String? openaiApiKey,
+    String? openaiModel,
+  }) {
+    return AiProviderConfig(
+      provider: provider ?? this.provider,
+      geminiApiKey: geminiApiKey ?? this.geminiApiKey,
+      geminiModel: geminiModel ?? this.geminiModel,
+      openaiApiKey: openaiApiKey ?? this.openaiApiKey,
+      openaiModel: openaiModel ?? this.openaiModel,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'provider': provider.id,
+    'geminiApiKey': geminiApiKey,
+    'geminiModel': geminiModel,
+    'openaiApiKey': openaiApiKey,
+    'openaiModel': openaiModel,
+  };
+
+  factory AiProviderConfig.fromJson(Map<String, Object?> json) {
+    return AiProviderConfig(
+      provider: AiProvider.fromId(json['provider'] as String?),
+      geminiApiKey: (json['geminiApiKey'] as String?) ?? '',
+      geminiModel: (json['geminiModel'] as String?) ?? 'gemini-2.5-flash',
+      openaiApiKey: (json['openaiApiKey'] as String?) ?? '',
+      openaiModel: (json['openaiModel'] as String?) ?? 'gpt-4o-mini',
+    );
+  }
+}
+
 class AppPreferences {
   AppPreferences({
     FieldSchema? fieldSchema,
@@ -176,6 +256,7 @@ class AppPreferences {
     this.pdfHeaderEnabled = true,
     this.dateFormat = InvoiceDateFormat.isoDash,
     this.sheetTarget,
+    this.aiConfig = const AiProviderConfig(),
   }) : fieldSchema = fieldSchema ?? FieldSchema.defaults();
 
   final FieldSchema fieldSchema;
@@ -183,6 +264,7 @@ class AppPreferences {
   final bool pdfHeaderEnabled;
   final InvoiceDateFormat dateFormat;
   final SpreadsheetTarget? sheetTarget;
+  final AiProviderConfig aiConfig;
 
   AppPreferences copyWith({
     FieldSchema? fieldSchema,
@@ -191,6 +273,7 @@ class AppPreferences {
     InvoiceDateFormat? dateFormat,
     SpreadsheetTarget? sheetTarget,
     bool clearSheetTarget = false,
+    AiProviderConfig? aiConfig,
   }) {
     return AppPreferences(
       fieldSchema: fieldSchema ?? this.fieldSchema,
@@ -198,6 +281,7 @@ class AppPreferences {
       pdfHeaderEnabled: pdfHeaderEnabled ?? this.pdfHeaderEnabled,
       dateFormat: dateFormat ?? this.dateFormat,
       sheetTarget: clearSheetTarget ? null : (sheetTarget ?? this.sheetTarget),
+      aiConfig: aiConfig ?? this.aiConfig,
     );
   }
 }

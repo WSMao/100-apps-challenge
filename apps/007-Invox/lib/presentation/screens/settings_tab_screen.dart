@@ -182,10 +182,359 @@ class SettingsTabScreen extends StatelessWidget {
                   ],
                 ),
               ),
+              const SizedBox(height: 12),
+              _AiProviderSettingsCard(controller: controller),
             ],
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AiProviderSettingsCard extends StatefulWidget {
+  const _AiProviderSettingsCard({required this.controller});
+
+  final InvoxAppController controller;
+
+  @override
+  State<_AiProviderSettingsCard> createState() =>
+      _AiProviderSettingsCardState();
+}
+
+class _AiProviderSettingsCardState extends State<_AiProviderSettingsCard> {
+  late AiProvider _provider;
+  late final TextEditingController _apiKeyController;
+  late final TextEditingController _modelController;
+  bool _obscureKey = true;
+  bool _testing = false;
+  bool _savedFeedback = false;
+  String? _statusText;
+  bool _statusIsError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final cfg = widget.controller.aiConfig;
+    _provider = cfg.provider;
+    _apiKeyController = TextEditingController(text: cfg.activeApiKey);
+    _modelController = TextEditingController(text: cfg.activeModel);
+  }
+
+  @override
+  void dispose() {
+    _apiKeyController.dispose();
+    _modelController.dispose();
+    super.dispose();
+  }
+
+  void _switchProvider(AiProvider next) {
+    if (next == _provider) return;
+    final current = _buildUpdatedConfig();
+    widget.controller.setAiProviderConfig(current.copyWith(provider: next));
+    setState(() {
+      _provider = next;
+      _apiKeyController.text = next == AiProvider.gemini
+          ? current.geminiApiKey
+          : current.openaiApiKey;
+      _modelController.text = next == AiProvider.gemini
+          ? (current.geminiModel.trim().isNotEmpty
+                ? current.geminiModel
+                : AiProvider.gemini.defaultModel)
+          : (current.openaiModel.trim().isNotEmpty
+                ? current.openaiModel
+                : AiProvider.openai.defaultModel);
+      _statusText = null;
+      _savedFeedback = false;
+    });
+  }
+
+  AiProviderConfig _buildUpdatedConfig() {
+    final base = widget.controller.aiConfig;
+    final keyText = _apiKeyController.text.trim();
+    final modelText = _modelController.text.trim().isEmpty
+        ? _provider.defaultModel
+        : _modelController.text.trim();
+    return _provider == AiProvider.gemini
+        ? base.copyWith(
+            provider: _provider,
+            geminiApiKey: keyText,
+            geminiModel: modelText,
+          )
+        : base.copyWith(
+            provider: _provider,
+            openaiApiKey: keyText,
+            openaiModel: modelText,
+          );
+  }
+
+  Future<void> _saveConfig() async {
+    final updated = _buildUpdatedConfig();
+    await widget.controller.setAiProviderConfig(updated);
+    if (!mounted) return;
+    setState(() {
+      _savedFeedback = true;
+      _statusText = updated.isConfigured ? '已儲存 AI 設定' : '已清除 API Key';
+      _statusIsError = false;
+    });
+  }
+
+  Future<void> _testConnection() async {
+    await widget.controller.setAiProviderConfig(_buildUpdatedConfig());
+    if (!mounted) return;
+    setState(() {
+      _testing = true;
+      _statusText = null;
+      _statusIsError = false;
+    });
+    try {
+      final msg = await widget.controller.testAiConnection();
+      if (!mounted) return;
+      setState(() {
+        _statusText = msg;
+        _statusIsError = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _statusText = error.toString();
+        _statusIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final isConfigured = widget.controller.aiConfig.isConfigured;
+    return Container(
+      key: const Key('settings-ai-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: InvoxTheme.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: InvoxTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'AI 辨識設定（BYOK）',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: InvoxTheme.inkPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 2),
+                    Text(
+                      '僅儲存在本機裝置，用於發票文字與圖片 AI 辨識',
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isConfigured
+                      ? InvoxTheme.emeraldSurface
+                      : InvoxTheme.background,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isConfigured
+                        ? InvoxTheme.emeraldBorder
+                        : InvoxTheme.border,
+                  ),
+                ),
+                child: Text(
+                  isConfigured ? '已設定' : '未設定',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w700,
+                    color: isConfigured
+                        ? InvoxTheme.emerald
+                        : InvoxTheme.inkMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              for (final p in AiProvider.values) ...[
+                if (p != AiProvider.values.first) const SizedBox(width: 8),
+                Expanded(
+                  child: InkWell(
+                    key: Key('settings-ai-provider-${p.id}'),
+                    onTap: () => _switchProvider(p),
+                    borderRadius: BorderRadius.circular(8),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        color: _provider == p
+                            ? InvoxTheme.inkPrimary
+                            : InvoxTheme.background,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: _provider == p
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.border,
+                        ),
+                      ),
+                      child: Text(
+                        p.displayName,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: _provider == p
+                              ? InvoxTheme.surface
+                              : InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('settings-ai-api-key-input'),
+            controller: _apiKeyController,
+            obscureText: _obscureKey,
+            onChanged: (_) {
+              if (_savedFeedback) setState(() => _savedFeedback = false);
+            },
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: InvoxTheme.background,
+              labelText: '${_provider.displayName} API Key',
+              labelStyle: const TextStyle(fontSize: 11),
+              hintText: _provider == AiProvider.gemini ? 'AIza...' : 'sk-...',
+              hintStyle: const TextStyle(
+                fontSize: 11,
+                color: InvoxTheme.inkMuted,
+              ),
+              suffixIcon: IconButton(
+                key: const Key('settings-ai-toggle-visibility-btn'),
+                tooltip: _obscureKey ? '顯示 API Key' : '隱藏 API Key',
+                onPressed: () => setState(() => _obscureKey = !_obscureKey),
+                icon: Icon(
+                  _obscureKey
+                      ? Icons.visibility_outlined
+                      : Icons.visibility_off_outlined,
+                  size: 16,
+                  color: InvoxTheme.inkSecondary,
+                ),
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: InvoxTheme.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: InvoxTheme.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          TextField(
+            key: const Key('settings-ai-model-input'),
+            controller: _modelController,
+            onChanged: (_) {
+              if (_savedFeedback) setState(() => _savedFeedback = false);
+            },
+            style: const TextStyle(fontSize: 12, fontFamily: 'monospace'),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: InvoxTheme.background,
+              labelText: '模型名稱',
+              labelStyle: const TextStyle(fontSize: 11),
+              hintText: _provider.defaultModel,
+              hintStyle: const TextStyle(
+                fontSize: 11,
+                color: InvoxTheme.inkMuted,
+              ),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: InvoxTheme.border),
+              ),
+              enabledBorder: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+                borderSide: const BorderSide(color: InvoxTheme.border),
+              ),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              OutlinedButton(
+                key: const Key('settings-ai-test-btn'),
+                onPressed: _testing ? null : _testConnection,
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: InvoxTheme.inkPrimary,
+                  side: const BorderSide(color: InvoxTheme.border),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                ),
+                child: _testing
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 1.8),
+                      )
+                    : const Text('測試連線', style: TextStyle(fontSize: 12)),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                key: const Key('settings-ai-save-btn'),
+                onPressed: _saveConfig,
+                style: FilledButton.styleFrom(
+                  backgroundColor: InvoxTheme.inkPrimary,
+                  foregroundColor: InvoxTheme.surface,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                ),
+                child: const Text('儲存設定', style: TextStyle(fontSize: 12)),
+              ),
+            ],
+          ),
+          if (_statusText != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              _statusText!,
+              key: const Key('settings-ai-status-text'),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: _statusIsError
+                    ? const Color(0xFFDC2626)
+                    : InvoxTheme.emerald,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

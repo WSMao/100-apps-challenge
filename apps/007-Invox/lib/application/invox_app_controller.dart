@@ -88,6 +88,7 @@ class InvoxAppController extends ChangeNotifier {
   bool get taxReverseEnabled => _preferences.taxReverseEnabled;
   bool get pdfHeaderEnabled => _preferences.pdfHeaderEnabled;
   InvoiceDateFormat get dateFormat => _preferences.dateFormat;
+  AiProviderConfig get aiConfig => _preferences.aiConfig;
   SpreadsheetTarget? get sheetTarget =>
       _activeBatch != null ? _activeBatch!.sheetTarget : _preferences.sheetTarget;
   int get pendingSyncCount => _pendingSyncQueue.pendingCount;
@@ -363,6 +364,14 @@ class InvoxAppController extends ChangeNotifier {
     await _settingsStore.savePreferences(_preferences);
     notifyListeners();
   }
+
+  Future<void> setAiProviderConfig(AiProviderConfig config) async {
+    _preferences = _preferences.copyWith(aiConfig: config);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<String> testAiConnection() => _aiFixer.testConnection();
 
   Future<void> toggleFieldEnabled(String key, bool enabled) async {
     _preferences = _preferences.copyWith(
