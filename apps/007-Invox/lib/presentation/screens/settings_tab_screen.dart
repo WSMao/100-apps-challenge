@@ -9,6 +9,13 @@ class SettingsTabScreen extends StatelessWidget {
 
   final InvoxAppController controller;
 
+  Future<void> _openPdfHeaderSettingsDialog(BuildContext context) async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _PdfHeaderSettingsDialog(controller: controller),
+    );
+  }
+
   Future<void> _openFieldSchemaEditor(BuildContext context) async {
     await showDialog<void>(
       context: context,
@@ -166,13 +173,63 @@ class SettingsTabScreen extends StatelessWidget {
                           controller.toggleTaxReverse(val ?? false),
                     ),
                     const Divider(height: 20, color: InvoxTheme.border),
-                    _PreferenceCheckboxRow(
-                      checkboxKey: const Key('settings-pdf-header-checkbox'),
-                      title: 'PDF 頁眉開關',
-                      subtitle: '每頁頂部印出辨識摘要行',
-                      value: controller.pdfHeaderEnabled,
-                      onChanged: (val) =>
-                          controller.togglePdfHeader(val ?? true),
+                    InkWell(
+                      key: const Key('settings-pdf-header-entry'),
+                      onTap: () => _openPdfHeaderSettingsDialog(context),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'PDF 頁眉',
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: InvoxTheme.inkPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  controller.pdfHeaderEnabled
+                                      ? '已開啟 · 已啟用 ${controller.pdfHeaderEnabledKeys.length} 個欄位'
+                                      : '已關閉',
+                                  style: const TextStyle(
+                                    fontSize: 11,
+                                    color: InvoxTheme.inkSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          OutlinedButton(
+                            key: const Key('settings-pdf-header-edit-btn'),
+                            onPressed: () =>
+                                _openPdfHeaderSettingsDialog(context),
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: InvoxTheme.inkPrimary,
+                              side: const BorderSide(color: InvoxTheme.border),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(8),
+                              ),
+                            ),
+                            child: const Text(
+                              '設定',
+                              style: TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
                     const Divider(height: 20, color: InvoxTheme.border),
                     _DateFormatPreferenceRow(
@@ -1004,6 +1061,214 @@ class _FieldSchemaEditorDialogState extends State<_FieldSchemaEditorDialog> {
                         child: const Text('新增', style: TextStyle(fontSize: 12)),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _PdfHeaderSettingsDialog extends StatelessWidget {
+  const _PdfHeaderSettingsDialog({required this.controller});
+
+  final InvoxAppController controller;
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: controller,
+      builder: (context, _) {
+        final fields = controller.pdfHeaderFields;
+        final enabledSet = controller.pdfHeaderEnabledKeys.toSet();
+        final headerEnabled = controller.pdfHeaderEnabled;
+
+        return Dialog(
+          key: const Key('pdf-header-settings-dialog'),
+          backgroundColor: InvoxTheme.surface,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 24,
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420, maxHeight: 560),
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'PDF 頁眉設定',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: InvoxTheme.inkPrimary,
+                        ),
+                      ),
+                      IconButton(
+                        key: const Key('pdf-header-settings-close-btn'),
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(
+                          Icons.close,
+                          size: 18,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: InvoxTheme.background,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: InvoxTheme.border),
+                    ),
+                    child: _PreferenceCheckboxRow(
+                      checkboxKey: const Key('settings-pdf-header-checkbox'),
+                      title: 'PDF 頁眉開關',
+                      subtitle: '每頁頂部依序印出已啟用的欄位摘要',
+                      value: headerEnabled,
+                      onChanged: (val) =>
+                          controller.togglePdfHeader(val ?? true),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  const Divider(height: 1, color: InvoxTheme.border),
+                  // Fixed sticky column header (欄位名稱 + 啟用 only, no 必要欄位)
+                  Container(
+                    key: const Key('pdf-header-column-row'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: InvoxTheme.surface,
+                      border: Border(
+                        bottom: BorderSide(color: InvoxTheme.border),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        SizedBox(width: 26),
+                        Expanded(
+                          child: Text(
+                            '欄位名稱',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: InvoxTheme.inkSecondary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 44,
+                          child: Center(
+                            child: Text(
+                              '啟用',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Expanded(
+                    child: Opacity(
+                      opacity: headerEnabled ? 1.0 : 0.45,
+                      child: ReorderableListView.builder(
+                        key: const Key('pdf-header-reorder-list'),
+                        buildDefaultDragHandles: false,
+                        itemCount: fields.length,
+                        onReorderItem: (oldIdx, newIdx) =>
+                            controller.reorderPdfHeaderFields(
+                              oldIdx,
+                              newIdx > oldIdx ? newIdx + 1 : newIdx,
+                            ),
+                        itemBuilder: (context, index) {
+                          final field = fields[index];
+                          final isFieldEnabled = enabledSet.contains(field.key);
+                          return Container(
+                            key: ValueKey('pdf-header-${field.key}'),
+                            margin: const EdgeInsets.only(bottom: 6),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: InvoxTheme.background,
+                              borderRadius: BorderRadius.circular(8),
+                              border: Border.all(color: InvoxTheme.border),
+                            ),
+                            child: Row(
+                              children: [
+                                ReorderableDragStartListener(
+                                  index: index,
+                                  child: const Padding(
+                                    padding: EdgeInsets.only(right: 8),
+                                    child: Icon(
+                                      Icons.drag_handle,
+                                      size: 18,
+                                      color: InvoxTheme.inkMuted,
+                                    ),
+                                  ),
+                                ),
+                                Expanded(
+                                  child: Text(
+                                    field.label,
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: InvoxTheme.inkPrimary,
+                                    ),
+                                  ),
+                                ),
+                                SizedBox(
+                                  width: 44,
+                                  child: Center(
+                                    child: Checkbox(
+                                      key: Key(
+                                        'pdf-header-field-checkbox-${field.key}',
+                                      ),
+                                      value: isFieldEnabled,
+                                      onChanged: headerEnabled
+                                          ? (val) =>
+                                                controller.togglePdfHeaderField(
+                                                  field.key,
+                                                  val ?? false,
+                                                )
+                                          : null,
+                                      activeColor: InvoxTheme.inkPrimary,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          );
+                        },
+                      ),
+                    ),
                   ),
                 ],
               ),

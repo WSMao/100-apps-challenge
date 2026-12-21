@@ -291,10 +291,17 @@ void main() {
         await tester.tap(find.text('設定'));
         await tester.pumpAndSettle();
 
+        expect(find.text('PDF 頁眉'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('settings-pdf-header-entry')));
+        await tester.pumpAndSettle();
         expect(find.text('PDF 頁眉開關'), findsOneWidget);
         await tester.tap(find.byKey(const Key('settings-pdf-header-checkbox')));
         await tester.pumpAndSettle();
         expect(controller.pdfHeaderEnabled, isFalse);
+        await tester.tap(
+          find.byKey(const Key('pdf-header-settings-close-btn')),
+        );
+        await tester.pumpAndSettle();
 
         await tester.tap(find.text('作業'));
         await tester.pumpAndSettle();

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
+import '../domain/field_schema.dart';
 import '../domain/models.dart';
 
 /// Generates a real A4 portrait multi-page PDF archive for a [Batch].
@@ -20,24 +21,37 @@ class PdfMergerService {
   /// When omitted, falls back to PDF standard Helvetica with ASCII-safe text.
   final pw.Font? headerFont;
 
-  /// Formats the single-line header summary for an [InvoiceDocument].
+  /// Formats the single-line header summary for an [InvoiceDocument] following
+  /// the enabled [headerFieldKeys] order.
   String formatHeaderSummary(
     InvoiceDocument doc, {
     InvoiceDateFormat? dateFormat,
+    List<String>? headerFieldKeys,
   }) {
-    final taxId = doc.sellerTaxId.isEmpty ? '-' : doc.sellerTaxId;
-    final total = doc.total.startsWith('NT\$') ? doc.total : 'NT\$ ${doc.total}';
-    final dateText = dateFormat != null
-        ? dateFormat.formatString(doc.date)
-        : doc.date;
-    final raw = '$dateText | ${doc.invoiceNo} | $taxId | $total';
-    return headerFont != null ? raw : _toAsciiSafe(raw);
+    final keys = headerFieldKeys ?? AppPreferences.defaultPdfHeaderEnabledKeys;
+    if (keys.isEmpty) return '';
+    final values = doc.toFieldValueMap(dateFormat: dateFormat);
+    final parts = <String>[];
+    for (final key in keys) {
+      final raw = (values[key] ?? '').trim();
+      if (key == StandardFieldKeys.total) {
+        parts.add(raw.startsWith('NT\$') ? raw : 'NT\$ $raw');
+      } else if (key == StandardFieldKeys.sellerTaxId ||
+          key == StandardFieldKeys.buyerTaxId) {
+        parts.add(raw.isEmpty ? '-' : raw);
+      } else {
+        parts.add(raw.isEmpty ? '-' : raw);
+      }
+    }
+    final rawLine = parts.join(' | ');
+    return headerFont != null ? rawLine : _toAsciiSafe(rawLine);
   }
 
   Future<Uint8List> generateBatchPdf({
     required Batch batch,
     required bool includeHeaderSummary,
     InvoiceDateFormat? dateFormat,
+    List<String>? headerFieldKeys,
   }) async {
     final pdf = pw.Document(
       title: _toAsciiSafe(batch.name),
@@ -73,7 +87,9 @@ class PdfMergerService {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.stretch,
               children: [
-                if (includeHeaderSummary) ...[
+                if (includeHeaderSummary &&
+                    (headerFieldKeys == null ||
+                        headerFieldKeys.isNotEmpty)) ...[
                   pw.Container(
                     padding: const pw.EdgeInsets.only(bottom: 8),
                     decoration: const pw.BoxDecoration(
@@ -85,7 +101,11 @@ class PdfMergerService {
                       ),
                     ),
                     child: pw.Text(
-                      formatHeaderSummary(doc, dateFormat: dateFormat),
+                      formatHeaderSummary(
+                        doc,
+                        dateFormat: dateFormat,
+                        headerFieldKeys: headerFieldKeys,
+                      ),
                       maxLines: 1,
                       style: pw.TextStyle(
                         font: font,

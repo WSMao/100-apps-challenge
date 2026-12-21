@@ -87,6 +87,10 @@ class InvoxAppController extends ChangeNotifier {
   FieldSchema get fieldSchema => _preferences.fieldSchema;
   bool get taxReverseEnabled => _preferences.taxReverseEnabled;
   bool get pdfHeaderEnabled => _preferences.pdfHeaderEnabled;
+  List<FieldDefinition> get pdfHeaderFields =>
+      _preferences.orderedPdfHeaderFields;
+  List<String> get pdfHeaderEnabledKeys =>
+      _preferences.orderedEnabledPdfHeaderKeys;
   InvoiceDateFormat get dateFormat => _preferences.dateFormat;
   AiProviderConfig get aiConfig => _preferences.aiConfig;
   SpreadsheetTarget? get sheetTarget =>
@@ -323,6 +327,7 @@ class InvoxAppController extends ChangeNotifier {
       batch: batch,
       includeHeaderSummary: _preferences.pdfHeaderEnabled,
       dateFormat: _preferences.dateFormat,
+      headerFieldKeys: _preferences.orderedEnabledPdfHeaderKeys,
     );
     await _shareService.sharePdf(
       SharePdfRequest(
@@ -354,6 +359,33 @@ class InvoxAppController extends ChangeNotifier {
   Future<void> togglePdfHeader(bool enabled) async {
     if (_preferences.pdfHeaderEnabled == enabled) return;
     _preferences = _preferences.copyWith(pdfHeaderEnabled: enabled);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> togglePdfHeaderField(String key, bool enabled) async {
+    final next = List<String>.of(_preferences.pdfHeaderEnabledKeys);
+    if (enabled) {
+      if (!next.contains(key)) next.add(key);
+    } else {
+      next.remove(key);
+    }
+    _preferences = _preferences.copyWith(pdfHeaderEnabledKeys: next);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> reorderPdfHeaderFields(int oldIndex, int newIndex) async {
+    final orderedKeys = [
+      for (final f in _preferences.orderedPdfHeaderFields) f.key,
+    ];
+    if (oldIndex < 0 || oldIndex >= orderedKeys.length) return;
+    var targetIndex = newIndex;
+    if (targetIndex > oldIndex) targetIndex -= 1;
+    targetIndex = targetIndex.clamp(0, orderedKeys.length - 1);
+    final moved = orderedKeys.removeAt(oldIndex);
+    orderedKeys.insert(targetIndex, moved);
+    _preferences = _preferences.copyWith(pdfHeaderFieldOrder: orderedKeys);
     await _settingsStore.savePreferences(_preferences);
     notifyListeners();
   }

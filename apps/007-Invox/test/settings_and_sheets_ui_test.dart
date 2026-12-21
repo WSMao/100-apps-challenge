@@ -76,26 +76,47 @@ void main() {
 
         expect(find.text('5% 反推'), findsOneWidget);
         expect(find.text('無未稅／稅額時自動計算'), findsOneWidget);
-        expect(find.text('PDF 頁眉開關'), findsOneWidget);
-        expect(find.text('每頁頂部印出辨識摘要行'), findsOneWidget);
+        expect(find.text('PDF 頁眉'), findsOneWidget);
+        expect(find.text('已開啟 · 已啟用 4 個欄位'), findsOneWidget);
 
-        // Default checkbox values: 5% reverse = false, PDF header = true
+        // Default checkbox value: 5% reverse = false
         final taxCheckbox = tester.widget<Checkbox>(
           find.byKey(const Key('settings-tax-reverse-checkbox')),
         );
-        final pdfCheckbox = tester.widget<Checkbox>(
-          find.byKey(const Key('settings-pdf-header-checkbox')),
-        );
         expect(taxCheckbox.value, isFalse);
-        expect(pdfCheckbox.value, isTrue);
+        expect(controller.pdfHeaderEnabled, isTrue);
 
-        // Toggle both switches
+        // Toggle 5% reverse
         await tester.tap(find.byKey(const Key('settings-tax-reverse-checkbox')));
+        await tester.pumpAndSettle();
+        expect(controller.taxReverseEnabled, isTrue);
+
+        // Open PDF 頁眉 settings dialog -> shows PDF 頁眉開關, 欄位名稱 & 啟用 (no 必要欄位, no 新增自訂欄位)
+        await tester.tap(find.byKey(const Key('settings-pdf-header-entry')));
+        await tester.pumpAndSettle();
+        expect(find.text('PDF 頁眉開關'), findsOneWidget);
+        expect(find.text('欄位名稱'), findsOneWidget);
+        expect(find.text('啟用'), findsOneWidget);
+        expect(find.text('必要欄位'), findsNothing);
+        expect(find.text('新增'), findsNothing);
+
+        // Reorder and toggle fields in PDF header dialog
+        await tester.tap(
+          find.byKey(const Key('pdf-header-field-checkbox-sellerTaxId')),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.pdfHeaderEnabledKeys, ['date', 'invoiceNo', 'total']);
+
+        // Toggle PDF header switch off
         await tester.tap(find.byKey(const Key('settings-pdf-header-checkbox')));
         await tester.pumpAndSettle();
-
-        expect(controller.taxReverseEnabled, isTrue);
         expect(controller.pdfHeaderEnabled, isFalse);
+
+        await tester.tap(
+          find.byKey(const Key('pdf-header-settings-close-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('已關閉'), findsOneWidget);
       },
     );
 

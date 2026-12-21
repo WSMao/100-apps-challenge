@@ -257,7 +257,19 @@ class AppPreferences {
     this.dateFormat = InvoiceDateFormat.isoDash,
     this.sheetTarget,
     this.aiConfig = const AiProviderConfig(),
-  }) : fieldSchema = fieldSchema ?? FieldSchema.defaults();
+    List<String>? pdfHeaderFieldOrder,
+    List<String>? pdfHeaderEnabledKeys,
+  }) : fieldSchema = fieldSchema ?? FieldSchema.defaults(),
+       pdfHeaderFieldOrder = pdfHeaderFieldOrder ?? const [],
+       pdfHeaderEnabledKeys =
+           pdfHeaderEnabledKeys ?? defaultPdfHeaderEnabledKeys;
+
+  static const List<String> defaultPdfHeaderEnabledKeys = [
+    StandardFieldKeys.date,
+    StandardFieldKeys.invoiceNo,
+    StandardFieldKeys.sellerTaxId,
+    StandardFieldKeys.total,
+  ];
 
   final FieldSchema fieldSchema;
   final bool taxReverseEnabled;
@@ -265,6 +277,37 @@ class AppPreferences {
   final InvoiceDateFormat dateFormat;
   final SpreadsheetTarget? sheetTarget;
   final AiProviderConfig aiConfig;
+  final List<String> pdfHeaderFieldOrder;
+  final List<String> pdfHeaderEnabledKeys;
+
+  /// All fields from [fieldSchema] ordered according to [pdfHeaderFieldOrder],
+  /// with any newly added custom fields appended at the end.
+  List<FieldDefinition> get orderedPdfHeaderFields {
+    final byKey = {for (final f in fieldSchema.fields) f.key: f};
+    final result = <FieldDefinition>[];
+    final seen = <String>{};
+    for (final key in pdfHeaderFieldOrder) {
+      final f = byKey[key];
+      if (f != null && seen.add(key)) {
+        result.add(f);
+      }
+    }
+    for (final f in fieldSchema.fields) {
+      if (seen.add(f.key)) {
+        result.add(f);
+      }
+    }
+    return List<FieldDefinition>.unmodifiable(result);
+  }
+
+  /// Enabled PDF header field keys in the exact display/export order.
+  List<String> get orderedEnabledPdfHeaderKeys {
+    final enabledSet = pdfHeaderEnabledKeys.toSet();
+    return [
+      for (final f in orderedPdfHeaderFields)
+        if (enabledSet.contains(f.key)) f.key,
+    ];
+  }
 
   AppPreferences copyWith({
     FieldSchema? fieldSchema,
@@ -274,6 +317,8 @@ class AppPreferences {
     SpreadsheetTarget? sheetTarget,
     bool clearSheetTarget = false,
     AiProviderConfig? aiConfig,
+    List<String>? pdfHeaderFieldOrder,
+    List<String>? pdfHeaderEnabledKeys,
   }) {
     return AppPreferences(
       fieldSchema: fieldSchema ?? this.fieldSchema,
@@ -282,6 +327,8 @@ class AppPreferences {
       dateFormat: dateFormat ?? this.dateFormat,
       sheetTarget: clearSheetTarget ? null : (sheetTarget ?? this.sheetTarget),
       aiConfig: aiConfig ?? this.aiConfig,
+      pdfHeaderFieldOrder: pdfHeaderFieldOrder ?? this.pdfHeaderFieldOrder,
+      pdfHeaderEnabledKeys: pdfHeaderEnabledKeys ?? this.pdfHeaderEnabledKeys,
     );
   }
 }
