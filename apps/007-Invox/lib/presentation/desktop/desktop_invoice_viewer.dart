@@ -8,9 +8,14 @@ import '../theme/invox_theme.dart';
 /// Center pane of the Desktop Workbench: displays the perspective-corrected
 /// invoice photo with zoom, drag pan, 90° rotation, fit reset, and source tag.
 class DesktopInvoiceViewer extends StatefulWidget {
-  const DesktopInvoiceViewer({super.key, required this.document});
+  const DesktopInvoiceViewer({
+    super.key,
+    required this.document,
+    this.onRotationChanged,
+  });
 
   final InvoiceDocument? document;
+  final ValueChanged<int>? onRotationChanged;
 
   @override
   State<DesktopInvoiceViewer> createState() => _DesktopInvoiceViewerState();
@@ -26,6 +31,7 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   @override
   void initState() {
     super.initState();
+    _quarterTurns = widget.document?.rotationQuarterTurns ?? 0;
     _transformController.addListener(_syncZoomFromController);
   }
 
@@ -33,9 +39,12 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   void didUpdateWidget(covariant DesktopInvoiceViewer oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.document?.id != widget.document?.id) {
-      _quarterTurns = 0;
+      _quarterTurns = widget.document?.rotationQuarterTurns ?? 0;
       _zoom = 1.0;
       _transformController.value = Matrix4.identity();
+    } else if (oldWidget.document?.rotationQuarterTurns !=
+        widget.document?.rotationQuarterTurns) {
+      _quarterTurns = widget.document?.rotationQuarterTurns ?? 0;
     }
   }
 
@@ -68,9 +77,11 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   }
 
   void _rotateBy(int quarterDelta) {
+    final nextTurns = ((_quarterTurns + quarterDelta) % 4 + 4) % 4;
     setState(() {
-      _quarterTurns = (_quarterTurns + quarterDelta) % 4;
+      _quarterTurns = nextTurns;
     });
+    widget.onRotationChanged?.call(nextTurns);
   }
 
   void _resetView() {
@@ -79,6 +90,7 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
       _quarterTurns = 0;
       _zoom = 1.0;
     });
+    widget.onRotationChanged?.call(0);
   }
 
   @override

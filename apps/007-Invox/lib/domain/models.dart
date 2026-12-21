@@ -148,6 +148,7 @@ class InvoiceDocument {
     this.ocrOverlays = const [],
     this.rawOcrBlocks = const [],
     this.imageAspectRatio = 0.68,
+    this.rotationQuarterTurns = 0,
     this.sheetRowIndex,
     this.syncedSpreadsheetId,
     this.syncedSheetTabName,
@@ -174,6 +175,7 @@ class InvoiceDocument {
   final List<OcrOverlayBox> ocrOverlays;
   final List<OcrOverlayBox> rawOcrBlocks;
   final double imageAspectRatio;
+  final int rotationQuarterTurns;
   final int? sheetRowIndex;
   final String? syncedSpreadsheetId;
   final String? syncedSheetTabName;
@@ -225,6 +227,7 @@ class InvoiceDocument {
     List<OcrOverlayBox>? ocrOverlays,
     List<OcrOverlayBox>? rawOcrBlocks,
     double? imageAspectRatio,
+    int? rotationQuarterTurns,
     int? sheetRowIndex,
     bool clearSheetRowIndex = false,
     String? syncedSpreadsheetId,
@@ -255,6 +258,7 @@ class InvoiceDocument {
       ocrOverlays: ocrOverlays ?? this.ocrOverlays,
       rawOcrBlocks: rawOcrBlocks ?? this.rawOcrBlocks,
       imageAspectRatio: imageAspectRatio ?? this.imageAspectRatio,
+      rotationQuarterTurns: rotationQuarterTurns ?? this.rotationQuarterTurns,
       sheetRowIndex: clearSheetRowIndex
           ? null
           : (sheetRowIndex ?? this.sheetRowIndex),
@@ -291,6 +295,7 @@ class InvoiceDocument {
     'ocrOverlays': ocrOverlays.map((e) => e.toJson()).toList(),
     'rawOcrBlocks': rawOcrBlocks.map((e) => e.toJson()).toList(),
     'imageAspectRatio': imageAspectRatio,
+    'rotationQuarterTurns': rotationQuarterTurns,
     'sheetRowIndex': sheetRowIndex,
     'syncedSpreadsheetId': syncedSpreadsheetId,
     'syncedSheetTabName': syncedSheetTabName,
@@ -331,6 +336,8 @@ class InvoiceDocument {
           .map(OcrOverlayBox.fromJson)
           .toList(),
       imageAspectRatio: aspect is num && aspect > 0 ? aspect.toDouble() : 0.68,
+      rotationQuarterTurns:
+          (((json['rotationQuarterTurns'] as num?)?.toInt() ?? 0) % 4 + 4) % 4,
       sheetRowIndex: json['sheetRowIndex'] as int?,
       syncedSpreadsheetId: json['syncedSpreadsheetId'] as String?,
       syncedSheetTabName: json['syncedSheetTabName'] as String?,

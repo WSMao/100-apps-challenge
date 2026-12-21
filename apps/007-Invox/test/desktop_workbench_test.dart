@@ -271,6 +271,15 @@ void main() {
       await tester.pumpAndSettle();
       expect(rotatedBox().quarterTurns, 1);
 
+      // Switching away to doc-2 and returning to doc-1 preserves saved rotation
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(rotatedBox().quarterTurns, 0);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(rotatedBox().quarterTurns, 1);
+
       await tester.tap(find.byKey(const Key('desktop-rotate-left-btn')));
       await tester.pumpAndSettle();
       expect(rotatedBox().quarterTurns, 0);

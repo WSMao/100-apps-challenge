@@ -445,7 +445,16 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                             ),
                           Expanded(
                             flex: 40,
-                            child: DesktopInvoiceViewer(document: selectedDoc),
+                            child: DesktopInvoiceViewer(
+                              document: selectedDoc,
+                              onRotationChanged: selectedDoc == null
+                                  ? null
+                                  : (turns) => widget.controller
+                                        .setDocumentRotation(
+                                          selectedDoc.id,
+                                          turns,
+                                        ),
+                            ),
                           ),
                           Expanded(
                             flex: 38,

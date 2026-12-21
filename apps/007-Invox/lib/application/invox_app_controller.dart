@@ -696,6 +696,20 @@ class InvoxAppController extends ChangeNotifier {
     return savedDocs;
   }
 
+  Future<void> setDocumentRotation(String documentId, int quarterTurns) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final idx = batch.documents.indexWhere((d) => d.id == documentId);
+    if (idx < 0) return;
+    final normalized = ((quarterTurns % 4) + 4) % 4;
+    final current = batch.documents[idx];
+    if (current.rotationQuarterTurns == normalized) return;
+    await _upsertDocumentInActiveBatch(
+      current.copyWith(rotationQuarterTurns: normalized),
+    );
+    notifyListeners();
+  }
+
   Future<void> setDocumentVerified(String documentId, bool verified) async {
     final batch = _activeBatch;
     if (batch == null) return;
