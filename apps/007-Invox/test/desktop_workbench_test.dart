@@ -387,9 +387,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Multi-select both pending docs via checkboxes and move them down together
-      await tester.tap(find.byKey(const Key('desktop-doc-check-doc-1')));
-      await tester.tap(find.byKey(const Key('desktop-doc-check-doc-2')));
+      // No per-row checkboxes; multi-select uses Cmd/Ctrl + click or Shift + click
+      expect(find.byKey(const Key('desktop-doc-check-doc-1')), findsNothing);
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+      await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-2')));
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const Key('desktop-move-to-verified-btn')));
