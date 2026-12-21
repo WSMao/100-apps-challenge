@@ -211,6 +211,7 @@ class OcrOverlayBox {
     required this.top,
     required this.width,
     required this.height,
+    this.charEdges = const [],
     this.fieldKey,
     this.fieldLabel,
   });
@@ -220,6 +221,9 @@ class OcrOverlayBox {
   final double top;
   final double width;
   final double height;
+  /// Optional normalized X-coordinates (length == text.length + 1) for each
+  /// character boundary in image space (0.0..1.0), from Vision boundingBox(for:).
+  final List<double> charEdges;
   final String? fieldKey;
   final String? fieldLabel;
 
@@ -229,18 +233,27 @@ class OcrOverlayBox {
     'top': top,
     'width': width,
     'height': height,
+    if (charEdges.isNotEmpty) 'charEdges': charEdges,
     'fieldKey': fieldKey,
     'fieldLabel': fieldLabel,
   };
 
   factory OcrOverlayBox.fromJson(Map<Object?, Object?> json) {
     double toD(Object? v) => v is num ? v.toDouble() : 0.0;
+    final rawEdges = json['charEdges'];
+    final edges = rawEdges is List<Object?>
+        ? rawEdges
+              .whereType<num>()
+              .map((n) => n.toDouble().clamp(0.0, 1.0))
+              .toList(growable: false)
+        : const <double>[];
     return OcrOverlayBox(
       text: (json['text'] as String?) ?? '',
       left: toD(json['left']).clamp(0.0, 1.0),
       top: toD(json['top']).clamp(0.0, 1.0),
       width: toD(json['width']).clamp(0.0, 1.0),
       height: toD(json['height']).clamp(0.0, 1.0),
+      charEdges: edges,
       fieldKey: json['fieldKey'] as String?,
       fieldLabel: json['fieldLabel'] as String?,
     );

@@ -70,19 +70,49 @@ class MainFlutterWindow: NSWindow {
       blocks.reserveCapacity(observations.count)
       for obs in observations {
         guard let candidate = obs.topCandidates(1).first else { continue }
-        let text = candidate.string.trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawString = candidate.string
+        let text = rawString.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { continue }
         let box = obs.boundingBox
         let top = max(0.0, min(1.0, 1.0 - box.maxY))
         let left = max(0.0, min(1.0, box.minX))
         let width = max(0.0, min(1.0 - left, box.width))
         let height = max(0.0, min(1.0 - top, box.height))
+
+        // Extract exact per-character X edges via Vision boundingBox(for:)
+        var charEdges: [Double] = []
+        if let trimmedRange = rawString.range(of: text) {
+          let utf16Count = text.utf16.count
+          charEdges.reserveCapacity(utf16Count + 1)
+          var cursor = trimmedRange.lowerBound
+          var prevRight = Double(left)
+          charEdges.append(Double(left))
+          while cursor < trimmedRange.upperBound {
+            let next = rawString.index(after: cursor)
+            let unitCount = rawString[cursor..<next].utf16.count
+            var charRight = prevRight
+            if let charBox = try? candidate.boundingBox(for: cursor..<next)?.boundingBox {
+              charRight = max(prevRight, min(1.0, Double(charBox.maxX)))
+            }
+            for u in 1...max(1, unitCount) {
+              let frac = Double(u) / Double(max(1, unitCount))
+              charEdges.append(prevRight + (charRight - prevRight) * frac)
+            }
+            prevRight = charRight
+            cursor = next
+          }
+          if charEdges.count != utf16Count + 1 {
+            charEdges = []
+          }
+        }
+
         blocks.append([
           "text": text,
           "left": Double(left),
           "top": Double(top),
           "width": Double(width),
           "height": Double(height),
+          "charEdges": charEdges,
         ])
       }
 

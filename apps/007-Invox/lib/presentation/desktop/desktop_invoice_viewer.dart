@@ -74,7 +74,6 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   // OCR selection state (normalized in sorted block reading order)
   _OcrAnchor? _selectionStart;
   _OcrAnchor? _selectionEnd;
-  Rect? _marqueeLocalRect;
   String? _statusToast;
   Timer? _toastTimer;
 
@@ -165,7 +164,6 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
       if (!next) {
         _selectionStart = null;
         _selectionEnd = null;
-        _marqueeLocalRect = null;
       }
     });
     if (next) {
@@ -176,7 +174,6 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   void _clearSelection() {
     _selectionStart = null;
     _selectionEnd = null;
-    _marqueeLocalRect = null;
   }
 
   (_OcrAnchor, _OcrAnchor)? get _orderedSelection {
@@ -406,31 +403,7 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
                 children: [
                   if (doc != null) _SourceBadge(source: doc.recognitionSource),
                   if (doc != null) const SizedBox(width: 8),
-                  Text(
-                    '${(_zoom * 100).round()}%',
-                    key: const Key('desktop-zoom-label'),
-                    style: const TextStyle(
-                      fontSize: 11,
-                      fontFamily: 'monospace',
-                      color: InvoxTheme.inkSecondary,
-                    ),
-                  ),
-                  const Spacer(),
-                  _ToolbarIconButton(
-                    buttonKey: const Key('desktop-zoom-out-btn'),
-                    tooltip: '縮小',
-                    icon: Icons.remove,
-                    onPressed: doc == null ? null : () => _applyZoomDelta(-0.2),
-                  ),
-                  const SizedBox(width: 4),
-                  _ToolbarIconButton(
-                    buttonKey: const Key('desktop-zoom-in-btn'),
-                    tooltip: '放大',
-                    icon: Icons.add,
-                    onPressed: doc == null ? null : () => _applyZoomDelta(0.2),
-                  ),
-                  const SizedBox(width: 6),
-                  // Bright-highlighted OCR recognition toggle button
+                  // Bright-highlighted OCR recognition toggle button (placed right of source badge)
                   Tooltip(
                     message: _ocrModeEnabled
                         ? '關閉 OCR 辨識（左鍵框選文字、右鍵拖曳移動照片）'
@@ -500,7 +473,21 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
                       ),
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const Spacer(),
+                  _ToolbarIconButton(
+                    buttonKey: const Key('desktop-zoom-out-btn'),
+                    tooltip: '縮小',
+                    icon: Icons.remove,
+                    onPressed: doc == null ? null : () => _applyZoomDelta(-0.2),
+                  ),
+                  const SizedBox(width: 4),
+                  _ToolbarIconButton(
+                    buttonKey: const Key('desktop-zoom-in-btn'),
+                    tooltip: '放大',
+                    icon: Icons.add,
+                    onPressed: doc == null ? null : () => _applyZoomDelta(0.2),
+                  ),
+                  const SizedBox(width: 4),
                   _ToolbarIconButton(
                     buttonKey: const Key('desktop-rotate-left-btn'),
                     tooltip: '逆時針旋轉 90°',
@@ -703,17 +690,12 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
             blocks: blocks,
             selectionStart: _selectionStart,
             selectionEnd: _selectionEnd,
-            marqueeLocalRect: _marqueeLocalRect,
-            onSelectionChanged: (start, end, marquee) {
+            onSelectionChanged: (start, end) {
               _ocrKeyboardFocusNode.requestFocus();
               setState(() {
                 _selectionStart = start;
                 _selectionEnd = end;
-                _marqueeLocalRect = marquee;
               });
-            },
-            onSecondaryTapSelected: (globalPos) {
-              unawaited(_showSelectionContextMenu(globalPos, blocks));
             },
           ),
         ),
@@ -760,18 +742,13 @@ class _DesktopOcrSelectionOverlay extends StatefulWidget {
     required this.blocks,
     required this.selectionStart,
     required this.selectionEnd,
-    required this.marqueeLocalRect,
     required this.onSelectionChanged,
-    required this.onSecondaryTapSelected,
   });
 
   final List<OcrOverlayBox> blocks;
   final _OcrAnchor? selectionStart;
   final _OcrAnchor? selectionEnd;
-  final Rect? marqueeLocalRect;
-  final void Function(_OcrAnchor? start, _OcrAnchor? end, Rect? marquee)
-  onSelectionChanged;
-  final ValueChanged<Offset> onSecondaryTapSelected;
+  final void Function(_OcrAnchor? start, _OcrAnchor? end) onSelectionChanged;
 
   @override
   State<_DesktopOcrSelectionOverlay> createState() =>
@@ -780,8 +757,10 @@ class _DesktopOcrSelectionOverlay extends StatefulWidget {
 
 class _DesktopOcrSelectionOverlayState
     extends State<_DesktopOcrSelectionOverlay> {
-  Offset? _dragStartLocal;
+  _OcrAnchor? _dragAnchor;
+  Offset? _dragDownPos;
   bool _draggingPrimary = false;
+  int? _hoveredBlockIndex;
   int _lastTapMs = 0;
   Offset? _lastTapPos;
 
@@ -794,17 +773,32 @@ class _DesktopOcrSelectionOverlayState
     );
   }
 
-  Rect _subRect(OcrOverlayBox b, int startChar, int endChar, Size size) {
-    final len = math.max(1, b.text.length);
-    final s = startChar.clamp(0, len);
-    final e = endChar.clamp(s, len);
+  /// Exact X pixel position of character boundary [charIdx] (0..text.length),
+  /// using Apple Vision's per-character [OcrOverlayBox.charEdges] when present.
+  double _charBoundaryX(OcrOverlayBox b, int charIdx, Size size) {
+    final len = b.text.length;
+    final clamped = charIdx.clamp(0, len);
+    if (b.charEdges.length == len + 1) {
+      return b.charEdges[clamped] * size.width;
+    }
     final full = _blockRect(b, size);
-    final left = full.left + full.width * (s / len);
-    final right = full.left + full.width * (e / len);
-    return Rect.fromLTRB(left, full.top, right, full.bottom);
+    if (len == 0) return full.left;
+    return full.left + full.width * (clamped / len);
   }
 
-  int? _hitTestBlock(Offset localPos, Size size, {double pad = 4.0}) {
+  Rect _subRect(OcrOverlayBox b, int startChar, int endChar, Size size) {
+    final full = _blockRect(b, size);
+    final left = _charBoundaryX(b, startChar, size);
+    final right = _charBoundaryX(b, endChar, size);
+    return Rect.fromLTRB(
+      math.min(left, right),
+      full.top,
+      math.max(left, right),
+      full.bottom,
+    );
+  }
+
+  int? _hitTestBlock(Offset localPos, Size size, {double pad = 5.0}) {
     for (var i = 0; i < widget.blocks.length; i++) {
       final rect = _blockRect(widget.blocks[i], size).inflate(pad);
       if (rect.contains(localPos)) return i;
@@ -812,67 +806,49 @@ class _DesktopOcrSelectionOverlayState
     return null;
   }
 
+  int _nearestCharIndex(OcrOverlayBox b, double localX, Size size) {
+    final len = b.text.length;
+    if (len == 0) return 0;
+    if (b.charEdges.length == len + 1) {
+      var bestIdx = 0;
+      var bestDist = double.infinity;
+      for (var c = 0; c <= len; c++) {
+        final dist = (localX - b.charEdges[c] * size.width).abs();
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestIdx = c;
+        }
+      }
+      return bestIdx;
+    }
+    final rect = _blockRect(b, size);
+    if (rect.width <= 0) return 0;
+    final ratio = ((localX - rect.left) / rect.width).clamp(0.0, 1.0);
+    return (ratio * len).round().clamp(0, len);
+  }
+
   _OcrAnchor? _nearestAnchor(Offset localPos, Size size) {
     if (widget.blocks.isEmpty) return null;
-    int bestIdx = 0;
-    double bestDist = double.infinity;
+    // Prefer a block whose vertical band contains localPos.dy for smooth line sweeping
+    int? bestIdx;
+    double bestScore = double.infinity;
     for (var i = 0; i < widget.blocks.length; i++) {
       final rect = _blockRect(widget.blocks[i], size);
       final clampedX = localPos.dx.clamp(rect.left, rect.right);
       final clampedY = localPos.dy.clamp(rect.top, rect.bottom);
-      final dist = (localPos - Offset(clampedX, clampedY)).distanceSquared;
-      if (dist < bestDist) {
-        bestDist = dist;
+      final dx = localPos.dx - clampedX;
+      final dy = localPos.dy - clampedY;
+      // Weight vertical distance slightly higher so sweeping across a line stays on that line
+      final score = dx * dx + (dy * dy) * 2.5;
+      if (score < bestScore) {
+        bestScore = score;
         bestIdx = i;
       }
     }
+    if (bestIdx == null) return null;
     final b = widget.blocks[bestIdx];
-    final rect = _blockRect(b, size);
-    final ratio = rect.width <= 0
-        ? 0.0
-        : ((localPos.dx - rect.left) / rect.width).clamp(0.0, 1.0);
-    final charIdx = (ratio * b.text.length).round().clamp(0, b.text.length);
+    final charIdx = _nearestCharIndex(b, localPos.dx, size);
     return _OcrAnchor(bestIdx, charIdx);
-  }
-
-  (_OcrAnchor, _OcrAnchor)? _selectByMarquee(Rect marquee, Size size) {
-    if (widget.blocks.isEmpty) return null;
-    final hits = <int>[];
-    for (var i = 0; i < widget.blocks.length; i++) {
-      if (_blockRect(widget.blocks[i], size).overlaps(marquee)) {
-        hits.add(i);
-      }
-    }
-    if (hits.isEmpty) return null;
-    if (hits.length == 1) {
-      final idx = hits.first;
-      final b = widget.blocks[idx];
-      final rect = _blockRect(b, size);
-      if (rect.width <= 0) {
-        return (_OcrAnchor(idx, 0), _OcrAnchor(idx, b.text.length));
-      }
-      final leftRatio = ((marquee.left - rect.left) / rect.width).clamp(
-        0.0,
-        1.0,
-      );
-      final rightRatio = ((marquee.right - rect.left) / rect.width).clamp(
-        0.0,
-        1.0,
-      );
-      var s = (leftRatio * b.text.length).floor().clamp(0, b.text.length);
-      var e = (rightRatio * b.text.length).ceil().clamp(0, b.text.length);
-      if (e <= s) {
-        e = (s + 1).clamp(0, b.text.length);
-        if (e <= s && s > 0) s = e - 1;
-      }
-      return (_OcrAnchor(idx, s), _OcrAnchor(idx, e));
-    }
-    final firstIdx = hits.first;
-    final lastIdx = hits.last;
-    return (
-      _OcrAnchor(firstIdx, 0),
-      _OcrAnchor(lastIdx, widget.blocks[lastIdx].text.length),
-    );
   }
 
   (_OcrAnchor, _OcrAnchor)? get _ordered {
@@ -913,136 +889,158 @@ class _DesktopOcrSelectionOverlayState
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            // Background listener for left-drag marquee & left double-click block select
+            // Background listener for Live-Text-style fluid cross-line sweep & double-click select
             Positioned.fill(
-              child: Listener(
-                behavior: HitTestBehavior.opaque,
-                onPointerDown: (event) {
-                  if (event.buttons != kPrimaryMouseButton) return;
-                  final nowMs = DateTime.now().millisecondsSinceEpoch;
-                  final localPos = event.localPosition;
-                  final isDoubleClick =
-                      _lastTapPos != null &&
-                      (nowMs - _lastTapMs) <= 360 &&
-                      (localPos - _lastTapPos!).distance <= 14;
-                  _lastTapMs = nowMs;
-                  _lastTapPos = localPos;
+              child: MouseRegion(
+                onHover: (event) {
+                  final hit = _hitTestBlock(event.localPosition, size);
+                  if (hit != _hoveredBlockIndex) {
+                    setState(() => _hoveredBlockIndex = hit);
+                  }
+                },
+                onExit: (_) {
+                  if (_hoveredBlockIndex != null) {
+                    setState(() => _hoveredBlockIndex = null);
+                  }
+                },
+                child: Listener(
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: (event) {
+                    if (event.buttons != kPrimaryMouseButton) return;
+                    final nowMs = DateTime.now().millisecondsSinceEpoch;
+                    final localPos = event.localPosition;
+                    final isDoubleClick =
+                        _lastTapPos != null &&
+                        (nowMs - _lastTapMs) <= 360 &&
+                        (localPos - _lastTapPos!).distance <= 14;
+                    _lastTapMs = nowMs;
+                    _lastTapPos = localPos;
 
-                  if (isDoubleClick) {
-                    _draggingPrimary = false;
-                    _dragStartLocal = null;
-                    final hitIdx = _hitTestBlock(localPos, size, pad: 6);
-                    if (hitIdx != null) {
-                      widget.onSelectionChanged(
-                        _OcrAnchor(hitIdx, 0),
-                        _OcrAnchor(hitIdx, widget.blocks[hitIdx].text.length),
-                        null,
-                      );
+                    if (isDoubleClick) {
+                      _draggingPrimary = false;
+                      _dragAnchor = null;
+                      _dragDownPos = null;
+                      final hitIdx = _hitTestBlock(localPos, size, pad: 6);
+                      if (hitIdx != null) {
+                        widget.onSelectionChanged(
+                          _OcrAnchor(hitIdx, 0),
+                          _OcrAnchor(hitIdx, widget.blocks[hitIdx].text.length),
+                        );
+                      }
+                      return;
                     }
-                    return;
-                  }
 
-                  _draggingPrimary = true;
-                  _dragStartLocal = localPos;
-                },
-                onPointerMove: (event) {
-                  if (!_draggingPrimary || _dragStartLocal == null) return;
-                  if ((event.buttons & kPrimaryMouseButton) == 0) return;
-                  final marquee = Rect.fromPoints(
-                    _dragStartLocal!,
-                    event.localPosition,
-                  );
-                  if (marquee.width < 3 && marquee.height < 3) return;
-                  final sel = _selectByMarquee(marquee, size);
-                  widget.onSelectionChanged(sel?.$1, sel?.$2, marquee);
-                },
-                onPointerUp: (event) {
-                  if (!_draggingPrimary || _dragStartLocal == null) return;
-                  final startPos = _dragStartLocal!;
-                  _draggingPrimary = false;
-                  _dragStartLocal = null;
-                  final moved = (event.localPosition - startPos).distance;
-                  if (moved < 4) {
-                    // Single click clears selection
-                    widget.onSelectionChanged(null, null, null);
-                  } else {
-                    // Finalize selection & hide marquee box
-                    widget.onSelectionChanged(
-                      widget.selectionStart,
-                      widget.selectionEnd,
-                      null,
-                    );
-                  }
-                },
-                onPointerCancel: (_) {
-                  _draggingPrimary = false;
-                  _dragStartLocal = null;
-                  if (widget.marqueeLocalRect != null) {
-                    widget.onSelectionChanged(
-                      widget.selectionStart,
-                      widget.selectionEnd,
-                      null,
-                    );
-                  }
-                },
-                child: CustomPaint(
-                  key: const Key('desktop-ocr-overlay-canvas'),
-                  painter: _OcrOverlayPainter(
-                    blocks: widget.blocks,
-                    selectedRects: selectedRects,
-                    marqueeRect: widget.marqueeLocalRect,
+                    final anchor = _nearestAnchor(localPos, size);
+                    _draggingPrimary = anchor != null;
+                    _dragAnchor = anchor;
+                    _dragDownPos = localPos;
+                  },
+                  onPointerMove: (event) {
+                    if (!_draggingPrimary ||
+                        _dragAnchor == null ||
+                        _dragDownPos == null) {
+                      return;
+                    }
+                    if ((event.buttons & kPrimaryMouseButton) == 0) return;
+                    if ((event.localPosition - _dragDownPos!).distance < 3) {
+                      return;
+                    }
+                    final focus = _nearestAnchor(event.localPosition, size);
+                    if (focus != null) {
+                      widget.onSelectionChanged(_dragAnchor, focus);
+                    }
+                  },
+                  onPointerUp: (event) {
+                    if (!_draggingPrimary || _dragDownPos == null) return;
+                    final downPos = _dragDownPos!;
+                    _draggingPrimary = false;
+                    _dragAnchor = null;
+                    _dragDownPos = null;
+                    if ((event.localPosition - downPos).distance < 4) {
+                      // Single click clears selection
+                      widget.onSelectionChanged(null, null);
+                    }
+                  },
+                  onPointerCancel: (_) {
+                    _draggingPrimary = false;
+                    _dragAnchor = null;
+                    _dragDownPos = null;
+                  },
+                  child: CustomPaint(
+                    key: const Key('desktop-ocr-overlay-canvas'),
+                    painter: _OcrOverlayPainter(
+                      blocks: widget.blocks,
+                      hoveredBlockIndex: _hoveredBlockIndex,
+                      selectedRects: selectedRects,
+                    ),
                   ),
                 ),
               ),
             ),
-            // Start drag handle (前端點) — sibling above Listener so handle drag never triggers marquee
-            if (startRect != null && _ordered != null)
-              Positioned(
-                left: (startRect.left - 7).clamp(
-                  0.0,
-                  math.max(0.0, size.width - 14),
-                ),
-                top: (startRect.top - 7).clamp(
-                  0.0,
-                  math.max(0.0, size.height - 14),
-                ),
-                child: _OcrDragHandle(
-                  key: const Key('desktop-ocr-start-handle'),
-                  onDragGlobal: (globalPos) {
-                    final box = context.findRenderObject() as RenderBox?;
-                    if (box == null) return;
-                    final local = box.globalToLocal(globalPos);
-                    final nextStart = _nearestAnchor(local, size);
-                    if (nextStart != null && _ordered != null) {
-                      widget.onSelectionChanged(nextStart, _ordered!.$2, null);
-                    }
-                  },
-                ),
-              ),
-            // End drag handle (後端點)
-            if (endRect != null && _ordered != null)
-              Positioned(
-                left: (endRect.right - 7).clamp(
-                  0.0,
-                  math.max(0.0, size.width - 14),
-                ),
-                top: (endRect.bottom - 7).clamp(
-                  0.0,
-                  math.max(0.0, size.height - 14),
-                ),
-                child: _OcrDragHandle(
-                  key: const Key('desktop-ocr-end-handle'),
-                  onDragGlobal: (globalPos) {
-                    final box = context.findRenderObject() as RenderBox?;
-                    if (box == null) return;
-                    final local = box.globalToLocal(globalPos);
-                    final nextEnd = _nearestAnchor(local, size);
-                    if (nextEnd != null && _ordered != null) {
-                      widget.onSelectionChanged(_ordered!.$1, nextEnd, null);
-                    }
-                  },
-                ),
-              ),
+            // Adaptive-height Start handle (前端點: height matches start text line)
+            if (startRect != null && _ordered != null) ...[
+              () {
+                final dotSize = (startRect.height * 0.36).clamp(7.0, 12.0);
+                final handleHeight = startRect.height + dotSize;
+                return Positioned(
+                  left: (startRect.left - 8).clamp(
+                    0.0,
+                    math.max(0.0, size.width - 16),
+                  ),
+                  top: (startRect.top - dotSize).clamp(
+                    0.0,
+                    math.max(0.0, size.height - handleHeight),
+                  ),
+                  child: _OcrDragHandle(
+                    key: const Key('desktop-ocr-start-handle'),
+                    lineHeight: startRect.height,
+                    dotSize: dotSize,
+                    isStart: true,
+                    onDragGlobal: (globalPos) {
+                      final box = context.findRenderObject() as RenderBox?;
+                      if (box == null) return;
+                      final local = box.globalToLocal(globalPos);
+                      final nextStart = _nearestAnchor(local, size);
+                      if (nextStart != null && _ordered != null) {
+                        widget.onSelectionChanged(nextStart, _ordered!.$2);
+                      }
+                    },
+                  ),
+                );
+              }(),
+            ],
+            // Adaptive-height End handle (後端點: height matches end text line)
+            if (endRect != null && _ordered != null) ...[
+              () {
+                final dotSize = (endRect.height * 0.36).clamp(7.0, 12.0);
+                final handleHeight = endRect.height + dotSize;
+                return Positioned(
+                  left: (endRect.right - 8).clamp(
+                    0.0,
+                    math.max(0.0, size.width - 16),
+                  ),
+                  top: endRect.top.clamp(
+                    0.0,
+                    math.max(0.0, size.height - handleHeight),
+                  ),
+                  child: _OcrDragHandle(
+                    key: const Key('desktop-ocr-end-handle'),
+                    lineHeight: endRect.height,
+                    dotSize: dotSize,
+                    isStart: false,
+                    onDragGlobal: (globalPos) {
+                      final box = context.findRenderObject() as RenderBox?;
+                      if (box == null) return;
+                      final local = box.globalToLocal(globalPos);
+                      final nextEnd = _nearestAnchor(local, size);
+                      if (nextEnd != null && _ordered != null) {
+                        widget.onSelectionChanged(_ordered!.$1, nextEnd);
+                      }
+                    },
+                  ),
+                );
+              }(),
+            ],
           ],
         );
       },
@@ -1050,32 +1048,58 @@ class _DesktopOcrSelectionOverlayState
   }
 }
 
+/// Apple Photos / Live Text style vertical cursor bar + lollipop drag handle
+/// whose height dynamically adapts to the selected text line's height.
 class _OcrDragHandle extends StatelessWidget {
-  const _OcrDragHandle({super.key, required this.onDragGlobal});
+  const _OcrDragHandle({
+    super.key,
+    required this.lineHeight,
+    required this.dotSize,
+    required this.isStart,
+    required this.onDragGlobal,
+  });
 
+  final double lineHeight;
+  final double dotSize;
+  final bool isStart;
   final ValueChanged<Offset> onDragGlobal;
 
   @override
   Widget build(BuildContext context) {
+    final barHeight = math.max(8.0, lineHeight);
+    final dot = Container(
+      width: dotSize,
+      height: dotSize,
+      decoration: BoxDecoration(
+        color: const Color(0xFF0284C7),
+        shape: BoxShape.circle,
+        border: Border.all(color: Colors.white, width: 1.5),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x330F172A),
+            blurRadius: 3,
+            offset: Offset(0, 1),
+          ),
+        ],
+      ),
+    );
+    final bar = Container(
+      width: 2.2,
+      height: barHeight,
+      color: const Color(0xFF0284C7),
+    );
+
     return MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onPanUpdate: (details) => onDragGlobal(details.globalPosition),
-        child: Container(
-          width: 14,
-          height: 14,
-          decoration: BoxDecoration(
-            color: const Color(0xFF0284C7),
-            shape: BoxShape.circle,
-            border: Border.all(color: Colors.white, width: 2),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x330F172A),
-                blurRadius: 4,
-                offset: Offset(0, 1),
-              ),
-            ],
+        child: SizedBox(
+          width: 16,
+          height: barHeight + dotSize,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: isStart ? [dot, bar] : [bar, dot],
           ),
         ),
       ),
@@ -1086,26 +1110,20 @@ class _OcrDragHandle extends StatelessWidget {
 class _OcrOverlayPainter extends CustomPainter {
   const _OcrOverlayPainter({
     required this.blocks,
+    required this.hoveredBlockIndex,
     required this.selectedRects,
-    required this.marqueeRect,
   });
 
   final List<OcrOverlayBox> blocks;
+  final int? hoveredBlockIndex;
   final List<Rect> selectedRects;
-  final Rect? marqueeRect;
 
   @override
   void paint(Canvas canvas, Size size) {
-    // Subtle hoverable outline for detected OCR blocks
-    final blockFill = Paint()
-      ..color = const Color(0x140EA5E9)
-      ..style = PaintingStyle.fill;
-    final blockBorder = Paint()
-      ..color = const Color(0x550284C7)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 0.8;
-
-    for (final b in blocks) {
+    // Subtle Live-Text pill outlines for detected blocks (brighter on hover)
+    for (var i = 0; i < blocks.length; i++) {
+      final b = blocks[i];
+      final hovered = i == hoveredBlockIndex;
       final r = RRect.fromRectAndRadius(
         Rect.fromLTWH(
           b.left * size.width,
@@ -1113,47 +1131,42 @@ class _OcrOverlayPainter extends CustomPainter {
           b.width * size.width,
           b.height * size.height,
         ),
-        const Radius.circular(2),
+        const Radius.circular(3),
       );
-      canvas.drawRRect(r, blockFill);
-      canvas.drawRRect(r, blockBorder);
+      canvas.drawRRect(
+        r,
+        Paint()
+          ..color = hovered ? const Color(0x260EA5E9) : const Color(0x100EA5E9)
+          ..style = PaintingStyle.fill,
+      );
+      canvas.drawRRect(
+        r,
+        Paint()
+          ..color = hovered ? const Color(0x990284C7) : const Color(0x440284C7)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = hovered ? 1.1 : 0.7,
+      );
     }
 
-    // Selected text highlight
+    // Native-height per-line blue selection highlight (adapts to each block's font size)
     if (selectedRects.isNotEmpty) {
       final selFill = Paint()
-        ..color = const Color(0x550284C7)
+        ..color = const Color(0x4D0EA5E9)
         ..style = PaintingStyle.fill;
-      final selBorder = Paint()
-        ..color = const Color(0xFF0284C7)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4;
       for (final r in selectedRects) {
-        final rr = RRect.fromRectAndRadius(r, const Radius.circular(2));
-        canvas.drawRRect(rr, selFill);
-        canvas.drawRRect(rr, selBorder);
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(r, const Radius.circular(2.5)),
+          selFill,
+        );
       }
-    }
-
-    // Active left-drag marquee rectangle
-    if (marqueeRect != null) {
-      final mFill = Paint()
-        ..color = const Color(0x220EA5E9)
-        ..style = PaintingStyle.fill;
-      final mBorder = Paint()
-        ..color = const Color(0xCC0284C7)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0;
-      canvas.drawRect(marqueeRect!, mFill);
-      canvas.drawRect(marqueeRect!, mBorder);
     }
   }
 
   @override
   bool shouldRepaint(covariant _OcrOverlayPainter oldDelegate) {
     return oldDelegate.blocks != blocks ||
-        oldDelegate.selectedRects != selectedRects ||
-        oldDelegate.marqueeRect != marqueeRect;
+        oldDelegate.hoveredBlockIndex != hoveredBlockIndex ||
+        oldDelegate.selectedRects != selectedRects;
   }
 }
 

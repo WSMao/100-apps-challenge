@@ -980,14 +980,14 @@ void main() {
               left: 0.1,
               top: 0.2,
               width: 0.8,
-              height: 0.15,
+              height: 0.22,
             ),
             OcrOverlayBox(
               text: '總計 999',
               left: 0.1,
-              top: 0.5,
+              top: 0.55,
               width: 0.8,
-              height: 0.15,
+              height: 0.09,
             ),
           ],
         );
@@ -1027,6 +1027,16 @@ void main() {
         await tester.tap(find.byKey(const Key('desktop-reset-view-btn')));
         await tester.pumpAndSettle();
 
+        // Zoom percentage label is removed; OCR toggle sits right of source badge
+        expect(find.byKey(const Key('desktop-zoom-label')), findsNothing);
+        final badgeRect = tester.getRect(
+          find.byKey(const Key('desktop-source-badge')),
+        );
+        final ocrBtnRect = tester.getRect(
+          find.byKey(const Key('desktop-ocr-toggle-btn')),
+        );
+        expect(ocrBtnRect.left, greaterThan(badgeRect.right));
+
         // 2. Toggle OCR mode ON
         await tester.tap(find.byKey(const Key('desktop-ocr-toggle-btn')));
         await tester.pumpAndSettle();
@@ -1035,11 +1045,36 @@ void main() {
         );
         expect(canvasFinder, findsOneWidget);
 
-        // 3. Left double-click on first OCR block ('ZX-88776655') selects it and shows start/end handles
+        // 2b. Fluid cross-line drag from tall block 1 into shorter block 2 adapts handle heights
         final canvasRect = tester.getRect(canvasFinder);
+        final block1Start = Offset(
+          canvasRect.left + canvasRect.width * 0.12,
+          canvasRect.top + canvasRect.height * 0.31,
+        );
+        final block2End = Offset(
+          canvasRect.left + canvasRect.width * 0.88,
+          canvasRect.top + canvasRect.height * 0.59,
+        );
+        final sweep = await tester.startGesture(
+          block1Start,
+          buttons: kPrimaryMouseButton,
+        );
+        await sweep.moveTo(block2End);
+        await sweep.up();
+        await tester.pumpAndSettle();
+
+        final startHandleSize = tester.getSize(
+          find.byKey(const Key('desktop-ocr-start-handle')),
+        );
+        final endHandleSize = tester.getSize(
+          find.byKey(const Key('desktop-ocr-end-handle')),
+        );
+        expect(startHandleSize.height, greaterThan(endHandleSize.height));
+
+        // 3. Left double-click on first OCR block ('ZX-88776655') selects it and shows start/end handles
         final block1Center = Offset(
           canvasRect.left + canvasRect.width * 0.5,
-          canvasRect.top + canvasRect.height * 0.275,
+          canvasRect.top + canvasRect.height * 0.31,
         );
         final g1 = await tester.startGesture(
           block1Center,
