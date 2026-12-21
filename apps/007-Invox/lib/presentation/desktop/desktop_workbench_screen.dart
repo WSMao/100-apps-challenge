@@ -256,10 +256,64 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     });
   }
 
+  Future<bool> _confirmMissingRequiredFields(List<String> missingLabels) async {
+    final proceed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('desktop-missing-required-dialog'),
+        backgroundColor: InvoxTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text(
+          '尚有必要欄位未填寫',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: InvoxTheme.inkPrimary,
+          ),
+        ),
+        content: Text(
+          '以下必要欄位尚未填寫：${missingLabels.join('、')}。\n確定仍要核可並移至已確認清單嗎？',
+          style: const TextStyle(
+            fontSize: 13,
+            color: InvoxTheme.inkSecondary,
+            height: 1.5,
+          ),
+        ),
+        actions: [
+          OutlinedButton(
+            key: const Key('desktop-missing-required-cancel-btn'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('desktop-missing-required-confirm-btn'),
+            autofocus: true,
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: InvoxTheme.inkPrimary,
+              foregroundColor: InvoxTheme.surface,
+            ),
+            child: const Text('仍要確認'),
+          ),
+        ],
+      ),
+    );
+    return proceed == true;
+  }
+
   Future<void> _confirmAndSaveDocument(InvoiceDocument updated) async {
     if (_isConfirming) return;
     _isConfirming = true;
     try {
+      final missingRequired = widget.controller.fieldSchema
+          .missingRequiredFields(updated.toFieldValueMap());
+      if (missingRequired.isNotEmpty) {
+        final proceed = await _confirmMissingRequiredFields(
+          missingRequired.map((f) => f.label).toList(),
+        );
+        if (!proceed || !mounted) return;
+      }
+
       final dupCheck = widget.controller.checkDuplicateInvoice(
         updated.invoiceNo,
         excludeDocumentId: updated.id,
@@ -877,20 +931,23 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     _isConfirming = true;
     try {
       final schema = widget.controller.fieldSchema;
-      InvoiceDocument? firstBlocked;
-      List<String> firstBlockedLabels = const [];
-      final movedIds = <String>[];
-
+      final missingLabelSet = <String>{};
       for (final doc in docs) {
         if (doc.verified) continue;
-        final missing = schema.missingRequiredFields(doc.toFieldValueMap());
-        if (missing.isNotEmpty) {
-          firstBlocked ??= doc;
-          if (firstBlockedLabels.isEmpty) {
-            firstBlockedLabels = missing.map((f) => f.label).toList();
-          }
-          continue;
+        for (final f in schema.missingRequiredFields(doc.toFieldValueMap())) {
+          missingLabelSet.add(f.label);
         }
+      }
+      if (missingLabelSet.isNotEmpty) {
+        final proceed = await _confirmMissingRequiredFields(
+          missingLabelSet.toList(),
+        );
+        if (!proceed || !mounted) return;
+      }
+
+      final movedIds = <String>[];
+      for (final doc in docs) {
+        if (doc.verified) continue;
         await widget.controller.setDocumentVerified(doc.id, true);
         movedIds.add(doc.id);
       }
@@ -899,24 +956,15 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         for (final id in movedIds) {
           _checkedIds.remove(id);
         }
-        if (firstBlocked != null) {
-          _selectedDocumentId = firstBlocked.id;
-        } else {
-          final remainingPending = widget.controller.activeBatch?.documents
-              .where((d) => !d.verified)
-              .toList();
-          if (remainingPending != null && remainingPending.isNotEmpty) {
-            _selectedDocumentId = remainingPending.first.id;
-          } else if (movedIds.isNotEmpty) {
-            _selectedDocumentId = movedIds.last;
-          }
+        final remainingPending = widget.controller.activeBatch?.documents
+            .where((d) => !d.verified)
+            .toList();
+        if (remainingPending != null && remainingPending.isNotEmpty) {
+          _selectedDocumentId = remainingPending.first.id;
+        } else if (movedIds.isNotEmpty) {
+          _selectedDocumentId = movedIds.last;
         }
       });
-      if (firstBlocked != null) {
-        _showStatusMessage(
-          '請先補齊必要欄位：${firstBlockedLabels.join('、')}',
-        );
-      }
     } finally {
       _isConfirming = false;
     }

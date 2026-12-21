@@ -522,24 +522,25 @@ void main() {
       expect(find.text(' *'), findsAtLeastNWidgets(2));
       expect(find.text('待填'), findsOneWidget);
 
-      // Pressing Enter is blocked when required invoiceNo is empty
+      // Pressing Enter when required invoiceNo is empty opens confirmation dialog
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const Key('desktop-missing-required-banner')),
+        find.byKey(const Key('desktop-missing-required-dialog')),
         findsOneWidget,
       );
-      expect(controller.activeBatch!.documents.single.verified, isFalse);
 
-      // Filling invoiceNo clears 待填 and allows Enter to confirm
-      await tester.enterText(
-        find.byKey(const Key('desktop-field-invoiceNo')),
-        'ZZ-12345678',
+      // Cancel keeps invoice pending
+      await tester.tap(
+        find.byKey(const Key('desktop-missing-required-cancel-btn')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('待填'), findsNothing);
+      expect(controller.activeBatch!.documents.single.verified, isFalse);
 
+      // Pressing Enter again while dialog is focused on 仍要確認 confirms immediately
       await tester.tap(find.byKey(const Key('desktop-confirm-btn')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(controller.activeBatch!.documents.single.verified, isTrue);
     });

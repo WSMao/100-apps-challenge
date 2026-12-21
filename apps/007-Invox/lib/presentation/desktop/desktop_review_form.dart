@@ -49,7 +49,6 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
   String _lastTotalForTaxCalc = '';
-  String? _validationError;
 
   @override
   void initState() {
@@ -65,7 +64,6 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         oldWidget.schema.enabledFields.map((f) => f.key).join(',') !=
         widget.schema.enabledFields.map((f) => f.key).join(',');
     if (docChanged || schemaChanged) {
-      _validationError = null;
       _syncControllersFromDocument(force: true);
     } else if (widget.document != null) {
       _syncControllersFromDocument(force: false);
@@ -180,7 +178,6 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
   void _onFieldChanged() {
     if (!mounted || _isSyncingControllers) return;
-    _validationError = null;
     if (!_isAutoUpdatingTax && widget.taxReverseEnabled) {
       final currentTotal =
           _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
@@ -227,21 +224,9 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
   void submitCurrentDocument() {
     final updated = buildCurrentDocument();
-    if (updated == null) return;
-    final missing = widget.schema.missingRequiredFields(
-      updated.toFieldValueMap(),
-    );
-    if (missing.isNotEmpty) {
-      setState(() {
-        _validationError =
-            '請先補齊必要欄位：${missing.map((f) => f.label).join('、')}';
-      });
-      return;
+    if (updated != null) {
+      widget.onConfirm(updated);
     }
-    if (_validationError != null) {
-      setState(() => _validationError = null);
-    }
-    widget.onConfirm(updated);
   }
 
   bool _isCurrentInvoiceDuplicate() {
@@ -399,38 +384,6 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                           ),
                         ),
                       ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-          if (_validationError != null)
-            Container(
-              key: const Key('desktop-missing-required-banner'),
-              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              decoration: BoxDecoration(
-                color: kEmptyFieldBackground,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: kEmptyFieldBorder),
-              ),
-              child: Row(
-                children: [
-                  const Icon(
-                    Icons.error_outline_rounded,
-                    size: 15,
-                    color: Color(0xFFEA580C),
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      _validationError!,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: Color(0xFF9A3412),
-                      ),
                     ),
                   ),
                 ],
