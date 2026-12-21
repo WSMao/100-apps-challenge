@@ -6,6 +6,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
+import '../../domain/field_schema.dart';
 import '../../domain/models.dart';
 import '../../domain/recognition/duplicate_detector.dart';
 import '../../services/lan_sync_service.dart';
@@ -46,6 +47,46 @@ enum _SidebarFilterMode {
   qrCode,
 }
 
+enum _SidebarFilterOperator {
+  isEmpty('未填'),
+  isNotEmpty('已填'),
+  equals('等於'),
+  dateBefore('之前'),
+  dateAfter('之後'),
+  dateBetween('介於'),
+  greaterThan('大於'),
+  lessThan('小於');
+
+  const _SidebarFilterOperator(this.label);
+  final String label;
+
+  bool get needsPrimaryValue =>
+      this != _SidebarFilterOperator.isEmpty &&
+      this != _SidebarFilterOperator.isNotEmpty;
+
+  bool get needsSecondaryValue => this == _SidebarFilterOperator.dateBetween;
+}
+
+class _SidebarFilterRule {
+  _SidebarFilterRule({
+    required this.id,
+    required this.fieldKey,
+    required this.operator,
+  }) : valueController = TextEditingController(),
+       secondaryValueController = TextEditingController();
+
+  final String id;
+  String fieldKey;
+  _SidebarFilterOperator operator;
+  final TextEditingController valueController;
+  final TextEditingController secondaryValueController;
+
+  void dispose() {
+    valueController.dispose();
+    secondaryValueController.dispose();
+  }
+}
+
 enum _SidebarSortMode { manual, dateAsc, dateDesc, amountDesc, amountAsc }
 
 class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
@@ -61,8 +102,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   bool _filterBarOpen = false;
   bool _searchBarOpen = false;
   _SidebarFilterMode _filterMode = _SidebarFilterMode.all;
-  String? _filterFieldKey;
-  bool _filterFieldMustBeEmpty = true;
+  final List<_SidebarFilterRule> _filterRules = [];
+  int _nextFilterRuleSeq = 0;
   _SidebarSortMode _sortMode = _SidebarSortMode.manual;
   final TextEditingController _filterQueryController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'sidebar-search');
@@ -109,6 +150,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     _keyboardFocusNode.dispose();
     _searchFocusNode.dispose();
     _filterQueryController.dispose();
+    for (final rule in _filterRules) {
+      rule.dispose();
+    }
+    _filterRules.clear();
     super.dispose();
   }
 
@@ -440,10 +485,161 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     return counts;
   }
 
+  static List<_SidebarFilterOperator> _operatorsForField(String fieldKey) {
+    if (fieldKey == StandardFieldKeys.date) {
+      return const [
+        _SidebarFilterOperator.dateBefore,
+        _SidebarFilterOperator.dateAfter,
+        _SidebarFilterOperator.dateBetween,
+        _SidebarFilterOperator.isEmpty,
+        _SidebarFilterOperator.isNotEmpty,
+      ];
+    }
+    if (fieldKey == StandardFieldKeys.invoiceNo ||
+        fieldKey == StandardFieldKeys.sellerTaxId ||
+        fieldKey == StandardFieldKeys.buyerTaxId) {
+      return const [
+        _SidebarFilterOperator.equals,
+        _SidebarFilterOperator.isEmpty,
+        _SidebarFilterOperator.isNotEmpty,
+      ];
+    }
+    if (fieldKey == StandardFieldKeys.total ||
+        fieldKey == StandardFieldKeys.subtotal ||
+        fieldKey == StandardFieldKeys.tax) {
+      return const [
+        _SidebarFilterOperator.greaterThan,
+        _SidebarFilterOperator.equals,
+        _SidebarFilterOperator.lessThan,
+        _SidebarFilterOperator.isEmpty,
+        _SidebarFilterOperator.isNotEmpty,
+      ];
+    }
+    return const [
+      _SidebarFilterOperator.isEmpty,
+      _SidebarFilterOperator.isNotEmpty,
+    ];
+  }
+
+  static bool _isNumericField(String fieldKey) =>
+      fieldKey == StandardFieldKeys.total ||
+      fieldKey == StandardFieldKeys.subtotal ||
+      fieldKey == StandardFieldKeys.tax;
+
   bool get _hasActiveSidebarFilter =>
       _filterQuery.trim().isNotEmpty ||
       _filterMode != _SidebarFilterMode.all ||
-      _filterFieldKey != null;
+      _filterRules.isNotEmpty;
+
+  bool _matchesFilterRule(InvoiceDocument doc, _SidebarFilterRule rule) {
+    final raw = (doc.toFieldValueMap()[rule.fieldKey] ?? '').trim();
+    switch (rule.operator) {
+      case _SidebarFilterOperator.isEmpty:
+        return raw.isEmpty;
+      case _SidebarFilterOperator.isNotEmpty:
+        return raw.isNotEmpty;
+      case _SidebarFilterOperator.dateBefore:
+        final target = InvoiceDateFormat.tryParse(
+          rule.valueController.text.trim(),
+        );
+        if (target == null) return true;
+        final docDate = InvoiceDateFormat.tryParse(raw);
+        if (docDate == null) return false;
+        return docDate.isBefore(target);
+      case _SidebarFilterOperator.dateAfter:
+        final target = InvoiceDateFormat.tryParse(
+          rule.valueController.text.trim(),
+        );
+        if (target == null) return true;
+        final docDate = InvoiceDateFormat.tryParse(raw);
+        if (docDate == null) return false;
+        return docDate.isAfter(target);
+      case _SidebarFilterOperator.dateBetween:
+        final start = InvoiceDateFormat.tryParse(
+          rule.valueController.text.trim(),
+        );
+        final end = InvoiceDateFormat.tryParse(
+          rule.secondaryValueController.text.trim(),
+        );
+        if (start == null && end == null) return true;
+        final docDate = InvoiceDateFormat.tryParse(raw);
+        if (docDate == null) return false;
+        if (start != null && docDate.isBefore(start)) return false;
+        if (end != null && docDate.isAfter(end)) return false;
+        return true;
+      case _SidebarFilterOperator.greaterThan:
+        final target = double.tryParse(
+          rule.valueController.text.trim().replaceAll(',', ''),
+        );
+        if (target == null) return true;
+        final numVal = double.tryParse(raw.replaceAll(',', ''));
+        if (numVal == null) return false;
+        return numVal > target;
+      case _SidebarFilterOperator.lessThan:
+        final target = double.tryParse(
+          rule.valueController.text.trim().replaceAll(',', ''),
+        );
+        if (target == null) return true;
+        final numVal = double.tryParse(raw.replaceAll(',', ''));
+        if (numVal == null) return false;
+        return numVal < target;
+      case _SidebarFilterOperator.equals:
+        if (_isNumericField(rule.fieldKey)) {
+          final target = double.tryParse(
+            rule.valueController.text.trim().replaceAll(',', ''),
+          );
+          if (target == null) return true;
+          final numVal = double.tryParse(raw.replaceAll(',', ''));
+          if (numVal == null) return false;
+          return numVal == target;
+        }
+        if (rule.fieldKey == StandardFieldKeys.invoiceNo) {
+          final target = DuplicateInvoiceDetector.normalizeInvoiceNo(
+            rule.valueController.text,
+          );
+          if (target.isEmpty) return true;
+          return DuplicateInvoiceDetector.normalizeInvoiceNo(raw) == target;
+        }
+        final target = rule.valueController.text.trim();
+        if (target.isEmpty) return true;
+        return raw == target;
+    }
+  }
+
+  void _addFilterRule(List<FieldDefinition> enabledFields) {
+    if (enabledFields.isEmpty) return;
+    final defaultFieldKey = enabledFields.first.key;
+    final ops = _operatorsForField(defaultFieldKey);
+    setState(() {
+      _filterRules.add(
+        _SidebarFilterRule(
+          id: 'rule-${_nextFilterRuleSeq++}',
+          fieldKey: defaultFieldKey,
+          operator: ops.first,
+        ),
+      );
+    });
+  }
+
+  void _removeFilterRule(int index) {
+    if (index < 0 || index >= _filterRules.length) return;
+    setState(() {
+      final removed = _filterRules.removeAt(index);
+      removed.dispose();
+    });
+  }
+
+  void _clearAllFilters() {
+    _filterQueryController.clear();
+    setState(() {
+      _filterQuery = '';
+      _filterMode = _SidebarFilterMode.all;
+      for (final rule in _filterRules) {
+        rule.dispose();
+      }
+      _filterRules.clear();
+    });
+  }
 
   bool _matchesSidebarFilter(
     InvoiceDocument doc,
@@ -456,12 +652,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
               .toLowerCase();
       if (!haystack.contains(query)) return false;
     }
-    final schema = widget.controller.fieldSchema;
-    if (_filterFieldKey != null) {
-      final val = (doc.toFieldValueMap()[_filterFieldKey!] ?? '').trim();
-      if (_filterFieldMustBeEmpty && val.isNotEmpty) return false;
-      if (!_filterFieldMustBeEmpty && val.isEmpty) return false;
+    for (final rule in _filterRules) {
+      if (!_matchesFilterRule(doc, rule)) return false;
     }
+    final schema = widget.controller.fieldSchema;
     switch (_filterMode) {
       case _SidebarFilterMode.all:
         return true;
@@ -1446,6 +1640,303 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
   }
 
+  Widget _buildFilterRuleCard({
+    required int index,
+    required _SidebarFilterRule rule,
+    required List<FieldDefinition> enabledFields,
+  }) {
+    final ops = _operatorsForField(rule.fieldKey);
+    if (!ops.contains(rule.operator)) {
+      rule.operator = ops.first;
+    }
+    final fieldLabel =
+        enabledFields
+            .where((f) => f.key == rule.fieldKey)
+            .map((f) => f.label)
+            .firstOrNull ??
+        rule.fieldKey;
+    final dateHint = widget.controller.dateFormat.example;
+    final primaryHint = switch (rule.fieldKey) {
+      StandardFieldKeys.date =>
+        rule.operator == _SidebarFilterOperator.dateBetween
+            ? '起日 ($dateHint)'
+            : dateHint,
+      StandardFieldKeys.invoiceNo => '例：AB-12345678',
+      StandardFieldKeys.sellerTaxId || StandardFieldKeys.buyerTaxId => '8 碼統編',
+      StandardFieldKeys.total ||
+      StandardFieldKeys.subtotal ||
+      StandardFieldKeys.tax => '金額數字',
+      _ => '輸入值',
+    };
+
+    InputDecoration compactInputDecoration(String hint) => InputDecoration(
+      isDense: true,
+      filled: true,
+      fillColor: InvoxTheme.background,
+      hintText: hint,
+      hintStyle: const TextStyle(fontSize: 10, color: InvoxTheme.inkMuted),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(6),
+        borderSide: const BorderSide(color: InvoxTheme.border),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(6),
+        borderSide: const BorderSide(color: InvoxTheme.border),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(6),
+        borderSide: const BorderSide(color: InvoxTheme.inkPrimary),
+      ),
+    );
+
+    return Container(
+      key: Key('desktop-filter-rule-$index'),
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: InvoxTheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: InvoxTheme.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              // Field selector
+              Expanded(
+                flex: 6,
+                child: PopupMenuButton<String>(
+                  key: Key('desktop-filter-rule-field-$index'),
+                  tooltip: '選擇欄位',
+                  offset: const Offset(0, 28),
+                  elevation: 8,
+                  color: InvoxTheme.surface,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: const BorderSide(color: InvoxTheme.border),
+                  ),
+                  onSelected: (nextKey) {
+                    final nextOps = _operatorsForField(nextKey);
+                    setState(() {
+                      rule.fieldKey = nextKey;
+                      if (!nextOps.contains(rule.operator)) {
+                        rule.operator = nextOps.first;
+                      }
+                      rule.valueController.clear();
+                      rule.secondaryValueController.clear();
+                    });
+                  },
+                  itemBuilder: (_) => [
+                    for (final f in enabledFields)
+                      PopupMenuItem<String>(
+                        value: f.key,
+                        height: 30,
+                        child: Row(
+                          children: [
+                            Icon(
+                              rule.fieldKey == f.key
+                                  ? Icons.check_rounded
+                                  : Icons.label_outline_rounded,
+                              size: 13,
+                              color: rule.fieldKey == f.key
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.inkMuted,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                f.label,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: rule.fieldKey == f.key
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: Container(
+                    height: 24,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: InvoxTheme.background,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: InvoxTheme.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            fieldLabel,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: InvoxTheme.inkPrimary,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              // Operator selector
+              Expanded(
+                flex: 4,
+                child: PopupMenuButton<_SidebarFilterOperator>(
+                  key: Key('desktop-filter-rule-op-$index'),
+                  tooltip: '選擇條件',
+                  offset: const Offset(0, 28),
+                  elevation: 8,
+                  color: InvoxTheme.surface,
+                  surfaceTintColor: Colors.transparent,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: const BorderSide(color: InvoxTheme.border),
+                  ),
+                  onSelected: (nextOp) {
+                    setState(() => rule.operator = nextOp);
+                  },
+                  itemBuilder: (_) => [
+                    for (final op in ops)
+                      PopupMenuItem<_SidebarFilterOperator>(
+                        value: op,
+                        height: 30,
+                        child: Row(
+                          children: [
+                            SizedBox(
+                              width: 15,
+                              child: rule.operator == op
+                                  ? const Icon(
+                                      Icons.check_rounded,
+                                      size: 13,
+                                      color: InvoxTheme.inkPrimary,
+                                    )
+                                  : null,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              op.label,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: rule.operator == op
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                  child: Container(
+                    height: 24,
+                    padding: const EdgeInsets.symmetric(horizontal: 6),
+                    decoration: BoxDecoration(
+                      color: InvoxTheme.background,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: InvoxTheme.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            rule.operator.label,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w600,
+                              color: InvoxTheme.inkSecondary,
+                            ),
+                          ),
+                        ),
+                        const Icon(
+                          Icons.keyboard_arrow_down_rounded,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              InkWell(
+                key: Key('desktop-filter-rule-remove-$index'),
+                onTap: () => _removeFilterRule(index),
+                borderRadius: BorderRadius.circular(4),
+                child: const Padding(
+                  padding: EdgeInsets.all(2),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 13,
+                    color: InvoxTheme.inkMuted,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (rule.operator.needsPrimaryValue) ...[
+            const SizedBox(height: 5),
+            if (rule.operator.needsSecondaryValue)
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: Key('desktop-filter-rule-value-$index'),
+                      controller: rule.valueController,
+                      onChanged: (_) => setState(() {}),
+                      style: const TextStyle(fontSize: 10.5),
+                      decoration: compactInputDecoration(primaryHint),
+                    ),
+                  ),
+                  const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 4),
+                    child: Text(
+                      '~',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: InvoxTheme.inkMuted,
+                      ),
+                    ),
+                  ),
+                  Expanded(
+                    child: TextField(
+                      key: Key('desktop-filter-rule-value2-$index'),
+                      controller: rule.secondaryValueController,
+                      onChanged: (_) => setState(() {}),
+                      style: const TextStyle(fontSize: 10.5),
+                      decoration: compactInputDecoration('迄日 ($dateHint)'),
+                    ),
+                  ),
+                ],
+              )
+            else
+              TextField(
+                key: Key('desktop-filter-rule-value-$index'),
+                controller: rule.valueController,
+                onChanged: (_) => setState(() {}),
+                style: const TextStyle(fontSize: 10.5),
+                decoration: compactInputDecoration(primaryHint),
+              ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _buildSidebar({
     required List<InvoiceDocument> pendingDocs,
     required List<InvoiceDocument> verifiedDocs,
@@ -1489,10 +1980,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
 
     final schema = widget.controller.fieldSchema;
     final enabledFields = schema.enabledFields;
-    if (_filterFieldKey != null &&
-        !enabledFields.any((f) => f.key == _filterFieldKey)) {
-      _filterFieldKey = null;
-    }
+    final enabledKeys = {for (final f in enabledFields) f.key};
+    _filterRules.removeWhere((rule) {
+      if (enabledKeys.contains(rule.fieldKey)) return false;
+      rule.dispose();
+      return true;
+    });
     final hasActiveFilter = _hasActiveSidebarFilter;
     final visiblePendingDocs = hasActiveFilter
         ? pendingDocs
@@ -1880,7 +2373,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                     (_filterBarOpen ||
                                         _filterMode !=
                                             _SidebarFilterMode.all ||
-                                        _filterFieldKey != null)
+                                        _filterRules.isNotEmpty)
                                     ? InvoxTheme.inkPrimary
                                     : InvoxTheme.surface,
                                 borderRadius: BorderRadius.circular(6),
@@ -1889,7 +2382,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                       (_filterBarOpen ||
                                           _filterMode !=
                                               _SidebarFilterMode.all ||
-                                          _filterFieldKey != null)
+                                          _filterRules.isNotEmpty)
                                       ? InvoxTheme.inkPrimary
                                       : InvoxTheme.border,
                                 ),
@@ -1904,7 +2397,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                         (_filterBarOpen ||
                                             _filterMode !=
                                                 _SidebarFilterMode.all ||
-                                            _filterFieldKey != null)
+                                            _filterRules.isNotEmpty)
                                         ? InvoxTheme.surface
                                         : InvoxTheme.inkSecondary,
                                   ),
@@ -1918,7 +2411,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                           (_filterBarOpen ||
                                               _filterMode !=
                                                   _SidebarFilterMode.all ||
-                                              _filterFieldKey != null)
+                                              _filterRules.isNotEmpty)
                                           ? InvoxTheme.surface
                                           : InvoxTheme.inkPrimary,
                                     ),
@@ -2047,229 +2540,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                   Row(
                     children: [
                       const Text(
-                        '指定欄位',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: InvoxTheme.inkSecondary,
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: PopupMenuButton<String>(
-                          key: const Key('desktop-filter-field-dropdown'),
-                          tooltip: '選擇篩選欄位',
-                          offset: const Offset(0, 30),
-                          elevation: 8,
-                          color: InvoxTheme.surface,
-                          surfaceTintColor: Colors.transparent,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(10),
-                            side: const BorderSide(color: InvoxTheme.border),
-                          ),
-                          onSelected: (value) {
-                            setState(() {
-                              _filterFieldKey = value == '__any__'
-                                  ? null
-                                  : value;
-                            });
-                          },
-                          itemBuilder: (context) => [
-                            PopupMenuItem<String>(
-                              value: '__any__',
-                              height: 32,
-                              child: Row(
-                                children: [
-                                  Icon(
-                                    _filterFieldKey == null
-                                        ? Icons.check_rounded
-                                        : Icons.tune_rounded,
-                                    size: 14,
-                                    color: _filterFieldKey == null
-                                        ? InvoxTheme.inkPrimary
-                                        : InvoxTheme.inkMuted,
-                                  ),
-                                  const SizedBox(width: 8),
-                                  Text(
-                                    '不限',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: _filterFieldKey == null
-                                          ? FontWeight.w700
-                                          : FontWeight.w500,
-                                      color: InvoxTheme.inkPrimary,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const PopupMenuDivider(height: 6),
-                            for (final f in enabledFields)
-                              PopupMenuItem<String>(
-                                value: f.key,
-                                height: 32,
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      _filterFieldKey == f.key
-                                          ? Icons.check_rounded
-                                          : Icons.label_outline_rounded,
-                                      size: 14,
-                                      color: _filterFieldKey == f.key
-                                          ? InvoxTheme.inkPrimary
-                                          : InvoxTheme.inkMuted,
-                                    ),
-                                    const SizedBox(width: 8),
-                                    Expanded(
-                                      child: Text(
-                                        f.label,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12,
-                                          fontWeight: _filterFieldKey == f.key
-                                              ? FontWeight.w700
-                                              : FontWeight.w500,
-                                          color: InvoxTheme.inkPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                          child: Container(
-                            height: 26,
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            decoration: BoxDecoration(
-                              color: InvoxTheme.surface,
-                              borderRadius: BorderRadius.circular(7),
-                              border: Border.all(
-                                color: _filterFieldKey != null
-                                    ? InvoxTheme.inkPrimary
-                                    : InvoxTheme.border,
-                              ),
-                              boxShadow: const [
-                                BoxShadow(
-                                  color: Color(0x0A0F172A),
-                                  blurRadius: 3,
-                                  offset: Offset(0, 1),
-                                ),
-                              ],
-                            ),
-                            child: Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _filterFieldKey == null
-                                        ? '不限'
-                                        : enabledFields
-                                                  .where(
-                                                    (f) =>
-                                                        f.key ==
-                                                        _filterFieldKey,
-                                                  )
-                                                  .map((f) => f.label)
-                                                  .firstOrNull ??
-                                              '不限',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: _filterFieldKey != null
-                                          ? FontWeight.w600
-                                          : FontWeight.w500,
-                                      color: _filterFieldKey != null
-                                          ? InvoxTheme.inkPrimary
-                                          : InvoxTheme.inkSecondary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 2),
-                                const Icon(
-                                  Icons.keyboard_arrow_down_rounded,
-                                  size: 14,
-                                  color: InvoxTheme.inkSecondary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (_filterFieldKey != null) ...[
-                        const SizedBox(width: 4),
-                        InkWell(
-                          key: const Key('desktop-filter-field-empty'),
-                          onTap: () =>
-                              setState(() => _filterFieldMustBeEmpty = true),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: _filterFieldMustBeEmpty
-                                  ? InvoxTheme.inkPrimary
-                                  : InvoxTheme.surface,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: _filterFieldMustBeEmpty
-                                    ? InvoxTheme.inkPrimary
-                                    : InvoxTheme.border,
-                              ),
-                            ),
-                            child: Text(
-                              '未填',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: _filterFieldMustBeEmpty
-                                    ? InvoxTheme.surface
-                                    : InvoxTheme.inkSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 3),
-                        InkWell(
-                          key: const Key('desktop-filter-field-filled'),
-                          onTap: () =>
-                              setState(() => _filterFieldMustBeEmpty = false),
-                          borderRadius: BorderRadius.circular(6),
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: !_filterFieldMustBeEmpty
-                                  ? InvoxTheme.inkPrimary
-                                  : InvoxTheme.surface,
-                              borderRadius: BorderRadius.circular(6),
-                              border: Border.all(
-                                color: !_filterFieldMustBeEmpty
-                                    ? InvoxTheme.inkPrimary
-                                    : InvoxTheme.border,
-                              ),
-                            ),
-                            child: Text(
-                              '已填',
-                              style: TextStyle(
-                                fontSize: 10,
-                                fontWeight: FontWeight.w600,
-                                color: !_filterFieldMustBeEmpty
-                                    ? InvoxTheme.surface
-                                    : InvoxTheme.inkSecondary,
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      const Text(
                         '快速篩選',
                         style: TextStyle(
                           fontSize: 10,
@@ -2281,14 +2551,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       if (hasActiveFilter)
                         InkWell(
                           key: const Key('desktop-sidebar-filter-clear-btn'),
-                          onTap: () {
-                            _filterQueryController.clear();
-                            setState(() {
-                              _filterQuery = '';
-                              _filterMode = _SidebarFilterMode.all;
-                              _filterFieldKey = null;
-                            });
-                          },
+                          onTap: _clearAllFilters,
                           borderRadius: BorderRadius.circular(4),
                           child: const Padding(
                             padding: EdgeInsets.symmetric(
@@ -2313,7 +2576,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     runSpacing: 4,
                     children: [
                       for (final entry in const [
-                        (_SidebarFilterMode.all, '全部'),
                         (_SidebarFilterMode.missingRequired, '缺必要欄'),
                         (_SidebarFilterMode.duplicate, '重複'),
                         (_SidebarFilterMode.pendingSync, '待同步'),
@@ -2322,7 +2584,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ])
                         InkWell(
                           key: Key('desktop-filter-chip-${entry.$1.name}'),
-                          onTap: () => setState(() => _filterMode = entry.$1),
+                          onTap: () => setState(() {
+                            _filterMode = _filterMode == entry.$1
+                                ? _SidebarFilterMode.all
+                                : entry.$1;
+                          }),
                           borderRadius: BorderRadius.circular(999),
                           child: Container(
                             padding: const EdgeInsets.symmetric(
@@ -2353,6 +2619,56 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                           ),
                         ),
                     ],
+                  ),
+                  if (_filterRules.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    for (var i = 0; i < _filterRules.length; i++) ...[
+                      if (i > 0) const SizedBox(height: 6),
+                      _buildFilterRuleCard(
+                        index: i,
+                        rule: _filterRules[i],
+                        enabledFields: enabledFields,
+                      ),
+                    ],
+                  ],
+                  const SizedBox(height: 6),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: InkWell(
+                      key: const Key('desktop-filter-add-rule-btn'),
+                      onTap: () => _addFilterRule(enabledFields),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: InvoxTheme.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.add_rounded,
+                              size: 13,
+                              color: InvoxTheme.inkSecondary,
+                            ),
+                            SizedBox(width: 3),
+                            Text(
+                              '新增篩選條件',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ],

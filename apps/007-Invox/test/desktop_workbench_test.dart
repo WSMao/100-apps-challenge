@@ -1771,12 +1771,12 @@ void main() {
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
 
-        // Open Filter panel (separate from search input)
+        // Open Filter panel (separate from search input): 快速篩選 at top (no 全部 chip), ＋ 新增篩選條件 below
         await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
         await tester.pumpAndSettle();
-        expect(find.text('指定欄位'), findsOneWidget);
-        expect(find.text('不限'), findsOneWidget);
         expect(find.text('快速篩選'), findsOneWidget);
+        expect(find.text('全部'), findsNothing);
+        expect(find.byKey(const Key('desktop-filter-add-rule-btn')), findsOneWidget);
         expect(find.text('清除篩選'), findsOneWidget);
 
         await tester.tap(
@@ -1785,41 +1785,73 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
 
-        // Filter by specific field (備註) -> 未填 vs 已填
-        await tester.tap(
-          find.byKey(const Key('desktop-filter-field-dropdown')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('備註').last);
-        await tester.pumpAndSettle();
-        // Default is 未填: d-mid has note '餐費', so d-mid is hidden while d-early & d-late show
-        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsNothing);
-        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
-
-        // Switch to 已填 -> only d-mid shows
-        await tester.tap(find.byKey(const Key('desktop-filter-field-filled')));
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
-        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
-
-        // Clear field filter before testing source filter chips
-        await tester.tap(
-          find.byKey(const Key('desktop-sidebar-filter-clear-btn')),
-        );
-        await tester.pumpAndSettle();
-        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
-
-        // Filter by recognition source: OCR vs QR Code
+        // Quick filter chips are single-select and toggleable (tapping active chip clears it back to all)
         await tester.tap(find.byKey(const Key('desktop-filter-chip-ocr')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
 
+        // Switching to QR Code replaces OCR (single-select)
         await tester.tap(find.byKey(const Key('desktop-filter-chip-qrCode')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsNothing);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-late')), findsOneWidget);
+
+        // Tapping QR Code again toggles it OFF -> shows all items
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-qrCode')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+
+        // Condition builder: click ＋ 新增篩選條件 -> Date 介於 (between 2026-12-10 and 2026-12-20 -> only d-mid 2026-12-12)
+        await tester.tap(find.byKey(const Key('desktop-filter-add-rule-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-filter-rule-op-0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('介於').last);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-filter-rule-value-0')),
+          '2026-12-10',
+        );
+        await tester.enterText(
+          find.byKey(const Key('desktop-filter-rule-value2-0')),
+          '2026-12-20',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
+        expect(find.byKey(const Key('desktop-doc-tile-d-late')), findsNothing);
+
+        // Switch rule 0 field to 總計金額 -> 大於 150 -> shows d-mid (200) and d-late (300)
+        await tester.tap(find.byKey(const Key('desktop-filter-rule-field-0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('總計金額').last);
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-filter-rule-value-0')),
+          '150',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-late')), findsOneWidget);
+
+        // Switch rule 0 field to 備註 -> default 未填 hides d-mid ('餐費'), 已填 shows only d-mid
+        await tester.tap(find.byKey(const Key('desktop-filter-rule-field-0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('備註').last);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsNothing);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('desktop-filter-rule-op-0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('已填').last);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
 
         // Clear filter
         await tester.tap(
