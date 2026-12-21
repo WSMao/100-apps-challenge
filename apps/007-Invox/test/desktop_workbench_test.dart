@@ -1630,6 +1630,54 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
 
+        // Selecting dateAsc marks Sort active; manual reorder breaking date order resets Sort to manual
+        await tester.tap(find.byKey(const Key('desktop-sidebar-sort-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-sort-date-asc')));
+        await tester.pumpAndSettle();
+        expect(find.text('Sort ↑'), findsOneWidget);
+
+        // Invoke ReorderableListView.onReorderItem to move d-late (index 2) to index 0 -> prompts dialog
+        final reorderList = tester.widget<ReorderableListView>(
+          find.byKey(const Key('desktop-pending-reorder-list')),
+        );
+        reorderList.onReorderItem!(2, 0);
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop-sort-violation-dialog')),
+          findsOneWidget,
+        );
+
+        // Choosing 取消 keeps dateAsc active and cancels the move
+        await tester.tap(
+          find.byKey(const Key('desktop-sort-violation-cancel-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sort ↑'), findsOneWidget);
+        expect(
+          controller.activeBatch!.documents.map((d) => d.id).toList(),
+          ['d-early', 'd-mid', 'd-late'],
+        );
+
+        // Trigger again and choose 取消排序 -> clears Sort and applies the move
+        reorderList.onReorderItem!(2, 0);
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('desktop-sort-violation-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('Sort'), findsOneWidget);
+        expect(
+          controller.activeBatch!.documents.map((d) => d.id).toList(),
+          ['d-late', 'd-early', 'd-mid'],
+        );
+
+        // Restore amount_desc so subsequent LAN check matches ['d-late', 'd-mid', 'd-early']
+        await tester.tap(find.byKey(const Key('desktop-sidebar-sort-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-sort-amount-desc')));
+        await tester.pumpAndSettle();
+
         // Start loopback LAN server and connect mobile client inside runAsync -> mirrors full desktop list
         await tester.runAsync(() async {
           final info = await lanServer.start();

@@ -39,6 +39,8 @@ enum _SidebarExpandState { split, pendingExpanded, verifiedExpanded }
 
 enum _SidebarFilterMode { all, missingRequired, duplicate, pendingSync }
 
+enum _SidebarSortMode { manual, dateAsc, dateDesc, amountDesc, amountAsc }
+
 class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'DesktopWorkbench');
   final GlobalKey<DesktopReviewFormState> _reviewFormKey =
@@ -51,6 +53,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   _SidebarExpandState _sidebarExpand = _SidebarExpandState.split;
   bool _filterBarOpen = false;
   _SidebarFilterMode _filterMode = _SidebarFilterMode.all;
+  _SidebarSortMode _sortMode = _SidebarSortMode.manual;
   final TextEditingController _filterQueryController = TextEditingController();
   String _filterQuery = '';
   bool _isConfirming = false;
@@ -504,6 +507,109 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
 
     return KeyEventResult.ignored;
+  }
+
+  /// Checks whether [docs] still satisfies the active [_sortMode].
+  /// Same-day (or equal-amount) swaps keep the sort invariant intact;
+  /// moving an item across a different date/amount boundary clears [_sortMode].
+  static bool _satisfiesSortMode(
+    List<InvoiceDocument> docs,
+    _SidebarSortMode mode,
+  ) {
+    if (mode == _SidebarSortMode.manual || docs.length < 2) return true;
+    for (var i = 0; i < docs.length - 1; i++) {
+      final a = docs[i];
+      final b = docs[i + 1];
+      switch (mode) {
+        case _SidebarSortMode.dateAsc:
+        case _SidebarSortMode.dateDesc:
+          final da = InvoiceDateFormat.tryParse(a.date);
+          final db = InvoiceDateFormat.tryParse(b.date);
+          if (da == null && db != null) return false;
+          if (da != null && db != null) {
+            final cmp = da.compareTo(db);
+            if (mode == _SidebarSortMode.dateAsc && cmp > 0) return false;
+            if (mode == _SidebarSortMode.dateDesc && cmp < 0) return false;
+          }
+        case _SidebarSortMode.amountDesc:
+          if (a.numericTotal < b.numericTotal) return false;
+        case _SidebarSortMode.amountAsc:
+          if (a.numericTotal > b.numericTotal) return false;
+        case _SidebarSortMode.manual:
+          break;
+      }
+    }
+    return true;
+  }
+
+  Future<void> _handleManualReorder({
+    required bool verified,
+    required int oldIndex,
+    required int newIndex,
+  }) async {
+    final batch = widget.controller.activeBatch;
+    if (batch == null) return;
+    final sectionDocs = batch.documents
+        .where((d) => d.verified == verified)
+        .toList();
+    if (oldIndex < 0 || oldIndex >= sectionDocs.length) return;
+    final targetIndex = newIndex.clamp(0, sectionDocs.length - 1);
+    if (oldIndex == targetIndex) return;
+
+    if (_sortMode != _SidebarSortMode.manual) {
+      final simulated = List<InvoiceDocument>.of(sectionDocs);
+      final moved = simulated.removeAt(oldIndex);
+      simulated.insert(targetIndex, moved);
+
+      if (!_satisfiesSortMode(simulated, _sortMode)) {
+        final cancelSort = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            key: const Key('desktop-sort-violation-dialog'),
+            backgroundColor: InvoxTheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            title: const Text(
+              '違反目前排序規則',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w700,
+                color: InvoxTheme.inkPrimary,
+              ),
+            ),
+            content: const Text(
+              '此次手動調整違反了目前的排序順序。是否取消排序並套用這次移動？\n（選擇「取消」將維持原排序並撤銷本次拖拉）',
+              style: TextStyle(fontSize: 13, color: InvoxTheme.inkSecondary),
+            ),
+            actions: [
+              OutlinedButton(
+                key: const Key('desktop-sort-violation-cancel-btn'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const Key('desktop-sort-violation-confirm-btn'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: InvoxTheme.inkPrimary,
+                  foregroundColor: InvoxTheme.surface,
+                ),
+                child: const Text('取消排序'),
+              ),
+            ],
+          ),
+        );
+        if (cancelSort != true || !mounted) return;
+        setState(() => _sortMode = _SidebarSortMode.manual);
+      }
+    }
+
+    await widget.controller.reorderDocumentsInSection(
+      verified: verified,
+      oldIndex: oldIndex,
+      newIndex: newIndex,
+    );
   }
 
   Future<void> _openBatchManagerDialog() async {
@@ -1237,7 +1343,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
+                Wrap(
+                  spacing: 4,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     PopupMenuButton<String>(
                       key: const Key('desktop-sidebar-sort-btn'),
@@ -1262,6 +1371,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   verified: true,
                                   ascending: true,
                                 );
+                            if (mounted) {
+                              setState(
+                                () => _sortMode = _SidebarSortMode.dateAsc,
+                              );
+                            }
                           case 'date_desc':
                             await widget.controller
                                 .sortDocumentsByDateInSection(
@@ -1273,6 +1387,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   verified: true,
                                   ascending: false,
                                 );
+                            if (mounted) {
+                              setState(
+                                () => _sortMode = _SidebarSortMode.dateDesc,
+                              );
+                            }
                           case 'amount_desc':
                             await widget.controller
                                 .sortDocumentsByAmountInSection(
@@ -1284,6 +1403,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   verified: true,
                                   ascending: false,
                                 );
+                            if (mounted) {
+                              setState(
+                                () => _sortMode = _SidebarSortMode.amountDesc,
+                              );
+                            }
                           case 'amount_asc':
                             await widget.controller
                                 .sortDocumentsByAmountInSection(
@@ -1295,6 +1419,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   verified: true,
                                   ascending: true,
                                 );
+                            if (mounted) {
+                              setState(
+                                () => _sortMode = _SidebarSortMode.amountAsc,
+                              );
+                            }
                           case 'reverse':
                             await widget.controller.reverseDocumentsInSection(
                               verified: false,
@@ -1302,53 +1431,90 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                             await widget.controller.reverseDocumentsInSection(
                               verified: true,
                             );
+                            if (mounted) {
+                              setState(() {
+                                _sortMode = switch (_sortMode) {
+                                  _SidebarSortMode.dateAsc =>
+                                    _SidebarSortMode.dateDesc,
+                                  _SidebarSortMode.dateDesc =>
+                                    _SidebarSortMode.dateAsc,
+                                  _SidebarSortMode.amountDesc =>
+                                    _SidebarSortMode.amountAsc,
+                                  _SidebarSortMode.amountAsc =>
+                                    _SidebarSortMode.amountDesc,
+                                  _SidebarSortMode.manual =>
+                                    _SidebarSortMode.manual,
+                                };
+                              });
+                            }
                         }
                       },
-                      itemBuilder: (_) => const [
-                        PopupMenuItem<String>(
-                          key: Key('desktop-sort-date-asc'),
-                          value: 'date_asc',
-                          height: 34,
-                          child: Text(
+                      itemBuilder: (_) => [
+                        for (final item in const [
+                          (
+                            'date_asc',
+                            'desktop-sort-date-asc',
                             '依日期（舊 → 新）',
-                            style: TextStyle(fontSize: 12),
+                            _SidebarSortMode.dateAsc,
                           ),
-                        ),
-                        PopupMenuItem<String>(
-                          key: Key('desktop-sort-date-desc'),
-                          value: 'date_desc',
-                          height: 34,
-                          child: Text(
+                          (
+                            'date_desc',
+                            'desktop-sort-date-desc',
                             '依日期（新 → 舊）',
-                            style: TextStyle(fontSize: 12),
+                            _SidebarSortMode.dateDesc,
                           ),
-                        ),
-                        PopupMenuItem<String>(
-                          key: Key('desktop-sort-amount-desc'),
-                          value: 'amount_desc',
-                          height: 34,
-                          child: Text(
+                          (
+                            'amount_desc',
+                            'desktop-sort-amount-desc',
                             '依金額（高 → 低）',
-                            style: TextStyle(fontSize: 12),
+                            _SidebarSortMode.amountDesc,
                           ),
-                        ),
-                        PopupMenuItem<String>(
-                          key: Key('desktop-sort-amount-asc'),
-                          value: 'amount_asc',
-                          height: 34,
-                          child: Text(
+                          (
+                            'amount_asc',
+                            'desktop-sort-amount-asc',
                             '依金額（低 → 高）',
-                            style: TextStyle(fontSize: 12),
+                            _SidebarSortMode.amountAsc,
                           ),
-                        ),
-                        PopupMenuDivider(height: 8),
-                        PopupMenuItem<String>(
+                        ])
+                          PopupMenuItem<String>(
+                            key: Key(item.$2),
+                            value: item.$1,
+                            height: 34,
+                            child: Row(
+                              children: [
+                                SizedBox(
+                                  width: 16,
+                                  child: _sortMode == item.$4
+                                      ? const Icon(
+                                          Icons.check_rounded,
+                                          size: 14,
+                                          color: InvoxTheme.emerald,
+                                        )
+                                      : null,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  item.$3,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: _sortMode == item.$4
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        const PopupMenuDivider(height: 8),
+                        const PopupMenuItem<String>(
                           key: Key('desktop-sort-reverse-all'),
                           value: 'reverse',
                           height: 34,
-                          child: Text(
-                            '反轉目前順序',
-                            style: TextStyle(fontSize: 12),
+                          child: Row(
+                            children: [
+                              SizedBox(width: 20),
+                              Text('反轉目前順序', style: TextStyle(fontSize: 12)),
+                            ],
                           ),
                         ),
                       ],
@@ -1358,31 +1524,50 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: InvoxTheme.surface,
+                          color: _sortMode != _SidebarSortMode.manual
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.surface,
                           borderRadius: BorderRadius.circular(6),
-                          border: Border.all(color: InvoxTheme.border),
+                          border: Border.all(
+                            color: _sortMode != _SidebarSortMode.manual
+                                ? InvoxTheme.inkPrimary
+                                : InvoxTheme.border,
+                          ),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
                               Icons.sort_rounded,
                               size: 13,
-                              color: InvoxTheme.inkSecondary,
+                              color: _sortMode != _SidebarSortMode.manual
+                                  ? InvoxTheme.surface
+                                  : InvoxTheme.inkSecondary,
                             ),
-                            SizedBox(width: 3),
+                            const SizedBox(width: 3),
                             Text(
-                              'Sort',
+                              switch (_sortMode) {
+                                _SidebarSortMode.dateAsc => 'Sort ↑',
+                                _SidebarSortMode.dateDesc => 'Sort ↓',
+                                _SidebarSortMode.amountDesc => 'Sort \$↓',
+                                _SidebarSortMode.amountAsc => 'Sort \$↑',
+                                _SidebarSortMode.manual => 'Sort',
+                              },
+                              key: const Key('desktop-sidebar-sort-label'),
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w600,
-                                color: InvoxTheme.inkPrimary,
+                                color: _sortMode != _SidebarSortMode.manual
+                                    ? InvoxTheme.surface
+                                    : InvoxTheme.inkPrimary,
                               ),
                             ),
                             Icon(
                               Icons.keyboard_arrow_down_rounded,
                               size: 13,
-                              color: InvoxTheme.inkMuted,
+                              color: _sortMode != _SidebarSortMode.manual
+                                  ? InvoxTheme.surface
+                                  : InvoxTheme.inkMuted,
                             ),
                           ],
                         ),
@@ -1469,8 +1654,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         ),
                       ),
                     ),
-                    if (hasActiveFilter) ...[
-                      const Spacer(),
+                    if (hasActiveFilter)
                       InkWell(
                         key: const Key('desktop-sidebar-filter-clear-btn'),
                         onTap: () {
@@ -1496,7 +1680,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                           ),
                         ),
                       ),
-                    ],
                   ],
                 ),
                 if (_filterBarOpen) ...[
@@ -1715,7 +1898,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       itemCount: visiblePendingDocs.length,
                       onReorderItem: (oldIndex, newIndex) {
                         if (hasActiveFilter) return;
-                        widget.controller.reorderDocumentsInSection(
+                        _handleManualReorder(
                           verified: false,
                           oldIndex: oldIndex,
                           newIndex: newIndex,
@@ -1955,7 +2138,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       itemCount: visibleVerifiedDocs.length,
                       onReorderItem: (oldIndex, newIndex) {
                         if (hasActiveFilter) return;
-                        widget.controller.reorderDocumentsInSection(
+                        _handleManualReorder(
                           verified: true,
                           oldIndex: oldIndex,
                           newIndex: newIndex,
