@@ -97,6 +97,7 @@ class LanPairingServer extends ChangeNotifier {
   String _connectedClientName = 'iPhone';
   String _batchName = '';
   String _hostName = '';
+  List<Map<String, Object?>> _documentSummaries = const [];
   int _receivedSeq = 0;
   bool _disposed = false;
   Future<void> _ingestQueue = Future<void>.value();
@@ -179,10 +180,31 @@ class LanPairingServer extends ChangeNotifier {
     return _pairingInfo;
   }
 
-  /// Updates the status (active batch / host name) pushed to the paired client.
-  void updateStatus({String? batchName, String? hostName}) {
+  /// Updates the status (active batch, host name, and lightweight document list)
+  /// pushed to the paired mobile client.
+  void updateStatus({
+    String? batchName,
+    String? hostName,
+    List<InvoiceDocument>? documents,
+  }) {
     _batchName = batchName ?? _batchName;
     _hostName = hostName ?? _hostName;
+    if (documents != null) {
+      _documentSummaries = [
+        for (final doc in documents)
+          <String, Object?>{
+            'id': doc.id,
+            'invoiceNo': doc.invoiceNo,
+            'date': doc.date,
+            'sellerName': doc.sellerName,
+            'total': doc.total,
+            'verified': doc.verified,
+            'synced': doc.synced,
+            'recognitionSource': doc.recognitionSource,
+            if (doc.scanOrder != null) 'scanOrder': doc.scanOrder,
+          },
+      ];
+    }
     final ws = _clientSocket;
     if (ws != null) _sendStatus(ws);
   }
@@ -194,6 +216,7 @@ class LanPairingServer extends ChangeNotifier {
           'type': 'status',
           'batchName': _batchName,
           'hostName': _hostName,
+          'documents': _documentSummaries,
         }),
       );
     } catch (_) {}
@@ -828,6 +851,16 @@ class LanPairingClient extends ChangeNotifier {
       } else if (type == 'status') {
         _hostName = (decoded['hostName'] as String?) ?? _hostName;
         _batchName = (decoded['batchName'] as String?) ?? _batchName;
+        final rawDocs = decoded['documents'];
+        if (rawDocs is List<Object?>) {
+          _sentDocuments
+            ..clear()
+            ..addAll(
+              rawDocs.whereType<Map<Object?, Object?>>().map(
+                (m) => InvoiceDocument.fromJson(m.cast<String, Object?>()),
+              ),
+            );
+        }
         _safeNotify();
       }
     } catch (_) {

@@ -1504,5 +1504,128 @@ void main() {
         expect(controller.sheetTarget?.sheetTabName, '01月補報');
       },
     );
+
+    testWidgets(
+      'sort-by-date button sorts invoices chronologically (including ROC dates) and updates scanOrder; LAN server syncs full desktop list to paired mobile',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final batch = Batch(
+          id: 'b-date-sort',
+          name: '日期排序測試',
+          createdAt: DateTime(2026, 12, 20),
+          documents: const [
+            InvoiceDocument(
+              id: 'd-late',
+              invoiceNo: 'CC-33333333',
+              date: '2026-12-25',
+              sellerName: '晚',
+              total: '300',
+              scanOrder: 1,
+            ),
+            InvoiceDocument(
+              id: 'd-early',
+              invoiceNo: 'AA-11111111',
+              date: '115/12/05',
+              sellerName: '早',
+              total: '100',
+              scanOrder: 2,
+            ),
+            InvoiceDocument(
+              id: 'd-mid',
+              invoiceNo: 'BB-22222222',
+              date: '2026-12-12',
+              sellerName: '中',
+              total: '200',
+              scanOrder: 3,
+            ),
+          ],
+        );
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: batch,
+        );
+        final lanServer = LanPairingServer();
+        addTearDown(lanServer.dispose);
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            lanPairingServer: lanServer,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Click sort-by-date button in pending header
+        await tester.tap(find.byKey(const Key('desktop-sort-date-pending-btn')));
+        await tester.pumpAndSettle();
+
+        final sorted = controller.activeBatch!.documents;
+        expect(
+          sorted.map((d) => '${d.id}:${d.scanOrder}').toList(),
+          ['d-early:1', 'd-mid:2', 'd-late:3'],
+        );
+
+        // Test sidebar expand/collapse toggles
+        await tester.tap(find.byKey(const Key('desktop-expand-pending-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop-pending-reorder-list')),
+          findsOneWidget,
+        );
+        expect(find.text('尚無已確認單據'), findsNothing);
+        expect(find.text('已確認清單'), findsOneWidget);
+
+        // Expand verified list -> hides pending body, keeps pending header
+        await tester.tap(find.byKey(const Key('desktop-expand-verified-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop-pending-reorder-list')),
+          findsNothing,
+        );
+        expect(find.text('待確認佇列'), findsOneWidget);
+        expect(find.text('尚無已確認單據'), findsOneWidget);
+
+        // Tap again -> restores 50/50 split
+        await tester.tap(find.byKey(const Key('desktop-expand-verified-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop-pending-reorder-list')),
+          findsOneWidget,
+        );
+        expect(find.text('尚無已確認單據'), findsOneWidget);
+
+        // Start loopback LAN server and connect mobile client inside runAsync -> mirrors full desktop list
+        await tester.runAsync(() async {
+          final info = await lanServer.start();
+          final client = LanPairingClient();
+          try {
+            await client.connect(
+              LanPairingInfo(
+                host: '127.0.0.1',
+                port: info.port,
+                token: info.token,
+              ),
+            );
+            for (var i = 0; i < 40 && client.sentDocuments.length < 3; i++) {
+              await Future<void>.delayed(const Duration(milliseconds: 25));
+            }
+            expect(client.batchName, '日期排序測試');
+            expect(
+              client.sentDocuments.map((d) => d.id).toList(),
+              ['d-early', 'd-mid', 'd-late'],
+            );
+          } finally {
+            client.dispose();
+            await lanServer.stop();
+          }
+        });
+      },
+    );
   });
 }

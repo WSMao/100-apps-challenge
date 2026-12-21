@@ -35,6 +35,8 @@ class DesktopWorkbenchScreen extends StatefulWidget {
   State<DesktopWorkbenchScreen> createState() => _DesktopWorkbenchScreenState();
 }
 
+enum _SidebarExpandState { split, pendingExpanded, verifiedExpanded }
+
 class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'DesktopWorkbench');
   final GlobalKey<DesktopReviewFormState> _reviewFormKey =
@@ -44,11 +46,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   late final bool _ownsLanServer;
   bool _sidebarOpen = true;
   bool _showScanOrder = false;
+  _SidebarExpandState _sidebarExpand = _SidebarExpandState.split;
   bool _isConfirming = false;
   String? _selectedDocumentId;
   String? _selectionAnchorId;
   final Set<String> _checkedIds = <String>{};
-  String _lastPushedBatchName = '';
+  String _lastPushedStatusFingerprint = '';
 
   @override
   void initState() {
@@ -88,14 +91,25 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   }
 
   void _syncServerBatchStatus() {
-    final name = widget.controller.activeBatch?.name ?? '';
-    if (name == _lastPushedBatchName && _lanServer.hostName.isNotEmpty) return;
-    _lastPushedBatchName = name;
+    final batch = widget.controller.activeBatch;
+    final name = batch?.name ?? '';
+    final docs = batch?.documents ?? const <InvoiceDocument>[];
+    final fingerprint =
+        '$name|${docs.map((d) => '${d.id}:${d.invoiceNo}:${d.date}:${d.sellerName}:${d.total}:${d.verified}:${d.synced}:${d.scanOrder}').join(',')}';
+    if (fingerprint == _lastPushedStatusFingerprint &&
+        _lanServer.hostName.isNotEmpty) {
+      return;
+    }
+    _lastPushedStatusFingerprint = fingerprint;
     String hostName = '';
     try {
       hostName = Platform.localHostname;
     } catch (_) {}
-    _lanServer.updateStatus(batchName: name, hostName: hostName);
+    _lanServer.updateStatus(
+      batchName: name,
+      hostName: hostName,
+      documents: docs,
+    );
   }
 
   Future<void> _handleIncomingPairedInvoice(InvoiceDocument doc) async {
@@ -1223,6 +1237,28 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                 if (pendingDocs.length >= 2) ...[
                   const SizedBox(width: 4),
                   Tooltip(
+                    message: '依日期先後排序',
+                    child: InkWell(
+                      key: const Key('desktop-sort-date-pending-btn'),
+                      onTap: () => widget.controller
+                          .sortDocumentsByDateInSection(verified: false),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Tooltip(
                     message: '反轉上下順序',
                     child: InkWell(
                       key: const Key('desktop-reverse-pending-btn'),
@@ -1244,11 +1280,58 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(width: 4),
+                Tooltip(
+                  message:
+                      _sidebarExpand == _SidebarExpandState.pendingExpanded
+                      ? '還原上下分割'
+                      : '放大待確認佇列',
+                  child: InkWell(
+                    key: const Key('desktop-expand-pending-btn'),
+                    onTap: () => setState(() {
+                      _sidebarExpand =
+                          _sidebarExpand == _SidebarExpandState.pendingExpanded
+                          ? _SidebarExpandState.split
+                          : _SidebarExpandState.pendingExpanded;
+                    }),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color:
+                            _sidebarExpand ==
+                                _SidebarExpandState.pendingExpanded
+                            ? InvoxTheme.inkPrimary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color:
+                              _sidebarExpand ==
+                                  _SidebarExpandState.pendingExpanded
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.border,
+                        ),
+                      ),
+                      child: Icon(
+                        _sidebarExpand == _SidebarExpandState.pendingExpanded
+                            ? Icons.close_fullscreen_rounded
+                            : Icons.open_in_full_rounded,
+                        size: 13,
+                        color:
+                            _sidebarExpand ==
+                                _SidebarExpandState.pendingExpanded
+                            ? InvoxTheme.surface
+                            : InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          Expanded(
-            child: pendingDocs.isEmpty
+          if (_sidebarExpand != _SidebarExpandState.verifiedExpanded)
+            Expanded(
+              child: pendingDocs.isEmpty
                 ? const Center(
                     child: Text(
                       '佇列已清空 ✓',
@@ -1422,6 +1505,28 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                 if (verifiedDocs.length >= 2) ...[
                   const SizedBox(width: 4),
                   Tooltip(
+                    message: '依日期先後排序',
+                    child: InkWell(
+                      key: const Key('desktop-sort-date-verified-btn'),
+                      onTap: () => widget.controller
+                          .sortDocumentsByDateInSection(verified: true),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: const Icon(
+                          Icons.calendar_today_outlined,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  Tooltip(
                     message: '反轉上下順序',
                     child: InkWell(
                       key: const Key('desktop-reverse-verified-btn'),
@@ -1443,11 +1548,58 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     ),
                   ),
                 ],
+                const SizedBox(width: 4),
+                Tooltip(
+                  message:
+                      _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                      ? '還原上下分割'
+                      : '放大已確認清單',
+                  child: InkWell(
+                    key: const Key('desktop-expand-verified-btn'),
+                    onTap: () => setState(() {
+                      _sidebarExpand =
+                          _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                          ? _SidebarExpandState.split
+                          : _SidebarExpandState.verifiedExpanded;
+                    }),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color:
+                            _sidebarExpand ==
+                                _SidebarExpandState.verifiedExpanded
+                            ? InvoxTheme.inkPrimary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color:
+                              _sidebarExpand ==
+                                  _SidebarExpandState.verifiedExpanded
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.border,
+                        ),
+                      ),
+                      child: Icon(
+                        _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                            ? Icons.close_fullscreen_rounded
+                            : Icons.open_in_full_rounded,
+                        size: 13,
+                        color:
+                            _sidebarExpand ==
+                                _SidebarExpandState.verifiedExpanded
+                            ? InvoxTheme.surface
+                            : InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
-          Expanded(
-            child: verifiedDocs.isEmpty
+          if (_sidebarExpand != _SidebarExpandState.pendingExpanded)
+            Expanded(
+              child: verifiedDocs.isEmpty
                 ? const Center(
                     child: Text(
                       '尚無已確認單據',

@@ -799,6 +799,53 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sorts documents in the pending (`verified: false`) or confirmed
+  /// (`verified: true`) section chronologically by invoice transaction date
+  /// (earliest first; unparseable/blank dates placed at the end) and updates
+  /// their `scanOrder` slots to match the sorted order.
+  Future<void> sortDocumentsByDateInSection({
+    required bool verified,
+    bool ascending = true,
+  }) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final sectionDocs = batch.documents
+        .where((d) => d.verified == verified)
+        .toList();
+    if (sectionDocs.length < 2) return;
+
+    final indexed = [
+      for (var i = 0; i < sectionDocs.length; i++)
+        (i, sectionDocs[i], InvoiceDateFormat.tryParse(sectionDocs[i].date)),
+    ];
+    indexed.sort((a, b) {
+      final da = a.$3;
+      final db = b.$3;
+      if (da != null && db != null) {
+        final cmp = ascending ? da.compareTo(db) : db.compareTo(da);
+        if (cmp != 0) return cmp;
+      } else if (da != null && db == null) {
+        return -1;
+      } else if (da == null && db != null) {
+        return 1;
+      }
+      return a.$1.compareTo(b.$1);
+    });
+
+    final sortedSection = _reassignSectionScanOrders([
+      for (final item in indexed) item.$2,
+    ]);
+    final otherDocs = batch.documents
+        .where((d) => d.verified != verified)
+        .toList();
+    final reordered = verified
+        ? [...otherDocs, ...sortedSection]
+        : [...sortedSection, ...otherDocs];
+    _activeBatch = batch.copyWith(documents: reordered);
+    await _batchStore.saveActiveBatch(_activeBatch);
+    notifyListeners();
+  }
+
   Future<void> setDocumentRotation(String documentId, int quarterTurns) async {
     final batch = _activeBatch;
     if (batch == null) return;
