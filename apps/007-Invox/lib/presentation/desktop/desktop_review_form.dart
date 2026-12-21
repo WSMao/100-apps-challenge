@@ -509,58 +509,11 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                     ),
                   ),
                 ),
-                const SizedBox(height: 8),
-                const Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    _ShortcutHint(keys: ['Enter'], label: '確認'),
-                    _ShortcutHint(keys: ['←', '→'], label: '切換'),
-                  ],
-                ),
               ],
             ),
           ),
         ],
       ),
-    );
-  }
-}
-
-class _ShortcutHint extends StatelessWidget {
-  const _ShortcutHint({required this.keys, required this.label});
-
-  final List<String> keys;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final k in keys) ...[
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-            decoration: BoxDecoration(
-              color: const Color(0xFFF1F5F9),
-              borderRadius: BorderRadius.circular(4),
-              border: Border.all(color: const Color(0xFFCBD5E1)),
-            ),
-            child: Text(
-              k,
-              style: const TextStyle(
-                fontSize: 10,
-                fontFamily: 'monospace',
-                color: Color(0xFF334155),
-              ),
-            ),
-          ),
-          const SizedBox(width: 4),
-        ],
-        Text(
-          label,
-          style: const TextStyle(fontSize: 11, color: InvoxTheme.inkSecondary),
-        ),
-      ],
     );
   }
 }

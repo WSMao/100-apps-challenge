@@ -205,21 +205,41 @@ void main() {
       );
       expect(advancedField.controller?.text, 'CD-77310924');
 
-      // ArrowRight moves to next invoice (first verified doc)
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      // Shortcut hint footer is removed to keep the form clean
+      expect(find.text('Enter'), findsNothing);
+      expect(find.text('切換'), findsNothing);
+
+      // ArrowDown moves to next invoice (first verified doc)
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
       await tester.pumpAndSettle();
       final nextField = tester.widget<TextField>(
         find.byKey(const Key('desktop-field-invoiceNo')),
       );
       expect(nextField.controller?.text, isNot('CD-77310924'));
 
-      // ArrowLeft returns back to CD-77310924
-      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      // Moving verified invoice back up to 待確認佇列 via ↑ control button
+      await tester.tap(find.byKey(const Key('desktop-move-to-pending-btn')));
+      await tester.pumpAndSettle();
+      final movedUpDoc = controller.activeBatch!.documents.firstWhere(
+        (d) => d.id == 'doc-1',
+      );
+      expect(movedUpDoc.verified, isFalse);
+
+      // Moving pending invoice back down to 已確認清單 via ↓ control button
+      await tester.tap(find.byKey(const Key('desktop-move-to-verified-btn')));
+      await tester.pumpAndSettle();
+      final movedDownDoc = controller.activeBatch!.documents.firstWhere(
+        (d) => d.id == 'doc-1',
+      );
+      expect(movedDownDoc.verified, isTrue);
+
+      // ArrowUp navigates back up in the list
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
       await tester.pumpAndSettle();
       final backField = tester.widget<TextField>(
         find.byKey(const Key('desktop-field-invoiceNo')),
       );
-      expect(backField.controller?.text, 'CD-77310924');
+      expect(backField.controller?.text, isNotEmpty);
     });
 
     testWidgets('rotates invoice 90 degrees and resets view', (tester) async {

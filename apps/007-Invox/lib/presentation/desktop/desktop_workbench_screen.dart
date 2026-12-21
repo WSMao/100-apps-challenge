@@ -310,12 +310,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       return KeyEventResult.handled;
     }
 
-    if (key == LogicalKeyboardKey.arrowLeft && (isAlt || !inTextField)) {
+    if (key == LogicalKeyboardKey.arrowUp && (isAlt || !inTextField)) {
       _navigateByDelta(-1);
       return KeyEventResult.handled;
     }
 
-    if (key == LogicalKeyboardKey.arrowRight && (isAlt || !inTextField)) {
+    if (key == LogicalKeyboardKey.arrowDown && (isAlt || !inTextField)) {
       _navigateByDelta(1);
       return KeyEventResult.handled;
     }
@@ -436,12 +436,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                             SizedBox(
                               key: const Key('desktop-sidebar'),
                               width: sidebarWidth,
-                              child: _buildSidebar(
-                                pendingDocs: pendingDocs,
-                                verifiedDocs: verifiedDocs,
-                                invoiceNoCounts: invoiceNoCounts,
-                                selectedId: selectedDoc?.id,
-                              ),
+                                child: _buildSidebar(
+                                  pendingDocs: pendingDocs,
+                                  verifiedDocs: verifiedDocs,
+                                  invoiceNoCounts: invoiceNoCounts,
+                                  selectedDoc: selectedDoc,
+                                ),
                             ),
                           Expanded(
                             flex: 40,
@@ -732,12 +732,22 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     );
   }
 
+  Future<void> _moveSelectedToPending(InvoiceDocument doc) async {
+    if (!doc.verified) return;
+    await widget.controller.setDocumentVerified(doc.id, false);
+    if (!mounted) return;
+    setState(() => _selectedDocumentId = doc.id);
+  }
+
   Widget _buildSidebar({
     required List<InvoiceDocument> pendingDocs,
     required List<InvoiceDocument> verifiedDocs,
     required Map<String, int> invoiceNoCounts,
-    required String? selectedId,
+    required InvoiceDocument? selectedDoc,
   }) {
+    final selectedId = selectedDoc?.id;
+    final canMoveUp = selectedDoc != null && selectedDoc.verified;
+    final canMoveDown = selectedDoc != null && !selectedDoc.verified;
     bool isDocDuplicate(InvoiceDocument doc) {
       final norm = DuplicateInvoiceDetector.normalizeInvoiceNo(doc.invoiceNo);
       return norm.isNotEmpty && (invoiceNoCounts[norm] ?? 0) > 1;
@@ -786,7 +796,81 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     },
                   ),
           ),
-          const Divider(height: 1, color: InvoxTheme.border),
+          Container(
+            key: const Key('desktop-queue-transfer-bar'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: const BoxDecoration(
+              color: InvoxTheme.background,
+              border: Border.symmetric(
+                horizontal: BorderSide(color: InvoxTheme.border),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                OutlinedButton(
+                  key: const Key('desktop-move-to-pending-btn'),
+                  onPressed: canMoveUp
+                      ? () => _moveSelectedToPending(selectedDoc)
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: InvoxTheme.inkPrimary,
+                    disabledForegroundColor: InvoxTheme.inkMuted,
+                    side: BorderSide(
+                      color: canMoveUp
+                          ? InvoxTheme.border
+                          : const Color(0xFFE2E8F0),
+                    ),
+                    backgroundColor: InvoxTheme.surface,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Tooltip(
+                    message: '移回待確認佇列',
+                    child: Icon(Icons.arrow_upward_rounded, size: 16),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                OutlinedButton(
+                  key: const Key('desktop-move-to-verified-btn'),
+                  onPressed: canMoveDown
+                      ? () => _reviewFormKey.currentState
+                            ?.submitCurrentDocument()
+                      : null,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: InvoxTheme.inkPrimary,
+                    disabledForegroundColor: InvoxTheme.inkMuted,
+                    side: BorderSide(
+                      color: canMoveDown
+                          ? InvoxTheme.border
+                          : const Color(0xFFE2E8F0),
+                    ),
+                    backgroundColor: InvoxTheme.surface,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 4,
+                    ),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                  ),
+                  child: const Tooltip(
+                    message: '移至已確認清單',
+                    child: Icon(Icons.arrow_downward_rounded, size: 16),
+                  ),
+                ),
+              ],
+            ),
+          ),
           // Bottom section: 已確認清單
           _SidebarSectionHeader(
             title: '已確認清單',
