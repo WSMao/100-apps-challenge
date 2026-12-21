@@ -31,6 +31,7 @@ final class IosOAuthChannel: NSObject, FlutterPlugin, ASWebAuthenticationPresent
   nonisolated static let channelName = "com.invox.oauth/methods"
 
   private var activeSession: ASWebAuthenticationSession?
+  private var sessionEpoch = 0
 
   nonisolated static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
@@ -81,12 +82,14 @@ final class IosOAuthChannel: NSObject, FlutterPlugin, ASWebAuthenticationPresent
       }
 
       activeSession?.cancel()
+      sessionEpoch += 1
+      let currentEpoch = sessionEpoch
       let session = ASWebAuthenticationSession(
         url: authUrl,
         callbackURLScheme: callbackScheme
       ) { [weak self] callbackURL, error in
         DispatchQueue.main.async {
-          if self?.activeSession === session { self?.activeSession = nil }
+          if self?.sessionEpoch == currentEpoch { self?.activeSession = nil }
           if let error = error as NSError? {
             if error.domain == ASWebAuthenticationSessionErrorDomain,
               error.code == ASWebAuthenticationSessionError.canceledLogin.rawValue

@@ -178,6 +178,13 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
     }
   }
 
+  nonisolated private func stopLiveSessionIfRunning() {
+    let live = captureSession
+    sessionQueue.async {
+      if live.isRunning { live.stopRunning() }
+    }
+  }
+
   @MainActor
   private func presentPairingQrScanner(result: @escaping FlutterResult) {
     guard let presenter = Self.topViewController() else {
@@ -201,13 +208,8 @@ final class CameraScannerBridge: NSObject, @unchecked Sendable {
       return
     }
     let present: @MainActor () -> Void = { [weak self] in
-      // Release the live-preview session before opening a second camera.
-      if let self = self {
-        let live = self.captureSession
-        self.sessionQueue.async {
-          if live.isRunning { live.stopRunning() }
-        }
-      }
+      // Release the live-preview session off the main actor before opening a second camera.
+      self?.stopLiveSessionIfRunning()
       let scannerVC = _PairingQrScannerViewController { qrPayload in
         result(qrPayload)
       }
@@ -328,42 +330,60 @@ extension CameraScannerBridge: VNDocumentCameraViewControllerDelegate {
       let isMulti = self.pendingScanMulti
       self.pendingScanResult = nil
       self.pendingScanMulti = false
+      self.processScannedDocument(
+        scan,
+        pageCount: pageCount,
+        isMulti: isMulti,
+        callback: callback
+      )
+    }
+  }
 
-      self.visionQueue.async {
-        if isMulti {
-          var payloads: [[String: Any]] = []
-          payloads.reserveCapacity(pageCount)
-          for index in 0..<pageCount {
-            autoreleasepool {
-              let image = scan.imageOfPage(at: index)
-              guard let normalized = self.corrector.normalizeAndCompress(uiImage: image) else {
-                return
-              }
-              let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
-              var payload = frameResult.toEventPayload()
-              payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
-              payload["imageWidth"] = normalized.width
-              payload["imageHeight"] = normalized.height
-              payloads.append(payload)
+  nonisolated private func processScannedDocument(
+    _ scan: VNDocumentCameraScan,
+    pageCount: Int,
+    isMulti: Bool,
+    callback: FlutterResult?
+  ) {
+    nonisolated(unsafe) let scan = scan
+    visionQueue.async { [weak self] in
+      guard let self = self else {
+        DispatchQueue.main.async { callback?(nil) }
+        return
+      }
+      if isMulti {
+        var payloads: [[String: Any]] = []
+        payloads.reserveCapacity(pageCount)
+        for index in 0..<pageCount {
+          autoreleasepool {
+            let image = scan.imageOfPage(at: index)
+            guard let normalized = self.corrector.normalizeAndCompress(uiImage: image) else {
+              return
             }
+            let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
+            var payload = frameResult.toEventPayload()
+            payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
+            payload["imageWidth"] = normalized.width
+            payload["imageHeight"] = normalized.height
+            payloads.append(payload)
           }
-          DispatchQueue.main.async {
-            callback?(payloads)
-          }
-        } else {
-          let lastImage = scan.imageOfPage(at: pageCount - 1)
-          guard let normalized = self.corrector.normalizeAndCompress(uiImage: lastImage) else {
-            DispatchQueue.main.async { callback?(nil) }
-            return
-          }
-          let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
-          var payload = frameResult.toEventPayload()
-          payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
-          payload["imageWidth"] = normalized.width
-          payload["imageHeight"] = normalized.height
-          DispatchQueue.main.async {
-            callback?(payload)
-          }
+        }
+        DispatchQueue.main.async {
+          callback?(payloads)
+        }
+      } else {
+        let lastImage = scan.imageOfPage(at: pageCount - 1)
+        guard let normalized = self.corrector.normalizeAndCompress(uiImage: lastImage) else {
+          DispatchQueue.main.async { callback?(nil) }
+          return
+        }
+        let frameResult = self.analyzer.analyze(cgImage: normalized.cgImage)
+        var payload = frameResult.toEventPayload()
+        payload["jpegBytes"] = FlutterStandardTypedData(bytes: normalized.jpegData)
+        payload["imageWidth"] = normalized.width
+        payload["imageHeight"] = normalized.height
+        DispatchQueue.main.async {
+          callback?(payload)
         }
       }
     }
@@ -1052,7 +1072,7 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
       queue: sessionQueue,
       delegate: self,
       onFailure: { [weak self] in
-        DispatchQueue.main.async { self?.finish(with: nil) }
+        self?.finish(with: nil)
       }
     )
   }
@@ -1062,7 +1082,7 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
     session: AVCaptureSession,
     queue: DispatchQueue,
     delegate: AVCaptureMetadataOutputObjectsDelegate,
-    onFailure: @escaping @Sendable () -> Void
+    onFailure: @escaping @MainActor @Sendable () -> Void
   ) {
     nonisolated(unsafe) let session = session
     nonisolated(unsafe) let delegate = delegate
@@ -1074,7 +1094,7 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
         session.canAddInput(input)
       else {
         session.commitConfiguration()
-        onFailure()
+        DispatchQueue.main.async { MainActor.assumeIsolated { onFailure() } }
         return
       }
       session.addInput(input)
@@ -1082,7 +1102,7 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
       let metadataOutput = AVCaptureMetadataOutput()
       guard session.canAddOutput(metadataOutput) else {
         session.commitConfiguration()
-        onFailure()
+        DispatchQueue.main.async { MainActor.assumeIsolated { onFailure() } }
         return
       }
       session.addOutput(metadataOutput)
@@ -1091,7 +1111,7 @@ private final class _PairingQrScannerViewController: UIViewController, AVCapture
         metadataOutput.metadataObjectTypes = [.qr]
       } else {
         session.commitConfiguration()
-        onFailure()
+        DispatchQueue.main.async { MainActor.assumeIsolated { onFailure() } }
         return
       }
       session.commitConfiguration()
