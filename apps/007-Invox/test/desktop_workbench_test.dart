@@ -1733,11 +1733,15 @@ void main() {
 
         await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
         await tester.pumpAndSettle();
+        expect(find.text('指定欄位'), findsOneWidget);
+        expect(find.text('不限'), findsOneWidget);
+        expect(find.text('快速篩選'), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('desktop-sidebar-filter-input')),
           'BB-22222222',
         );
         await tester.pumpAndSettle();
+        expect(find.text('清除篩選'), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
 

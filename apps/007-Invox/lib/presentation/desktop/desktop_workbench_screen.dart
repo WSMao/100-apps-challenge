@@ -1726,33 +1726,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         ),
                       ),
                     ),
-                    if (hasActiveFilter)
-                      InkWell(
-                        key: const Key('desktop-sidebar-filter-clear-btn'),
-                        onTap: () {
-                          _filterQueryController.clear();
-                          setState(() {
-                            _filterQuery = '';
-                            _filterMode = _SidebarFilterMode.all;
-                            _filterFieldKey = null;
-                          });
-                        },
-                        borderRadius: BorderRadius.circular(4),
-                        child: const Padding(
-                          padding: EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 2,
-                          ),
-                          child: Text(
-                            '清除',
-                            style: TextStyle(
-                              fontSize: 10,
-                              fontWeight: FontWeight.w600,
-                              color: Color(0xFFDC2626),
-                            ),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
                 if (_filterBarOpen) ...[
@@ -1794,47 +1767,153 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
                   Row(
                     children: [
+                      const Text(
+                        '指定欄位',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
                       Expanded(
-                        child: Container(
-                          height: 26,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          decoration: BoxDecoration(
-                            color: InvoxTheme.surface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: InvoxTheme.border),
+                        child: PopupMenuButton<String>(
+                          key: const Key('desktop-filter-field-dropdown'),
+                          tooltip: '選擇篩選欄位',
+                          offset: const Offset(0, 30),
+                          elevation: 8,
+                          color: InvoxTheme.surface,
+                          surfaceTintColor: Colors.transparent,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(10),
+                            side: const BorderSide(color: InvoxTheme.border),
                           ),
-                          child: DropdownButtonHideUnderline(
-                            child: DropdownButton<String?>(
-                              key: const Key('desktop-filter-field-dropdown'),
-                              value: _filterFieldKey,
-                              isExpanded: true,
-                              isDense: true,
-                              style: const TextStyle(
-                                fontSize: 11,
-                                color: InvoxTheme.inkPrimary,
-                              ),
-                              items: [
-                                const DropdownMenuItem<String?>(
-                                  value: null,
-                                  child: Text(
-                                    '指定欄位（不限）',
-                                    overflow: TextOverflow.ellipsis,
+                          onSelected: (value) {
+                            setState(() {
+                              _filterFieldKey = value == '__any__'
+                                  ? null
+                                  : value;
+                            });
+                          },
+                          itemBuilder: (context) => [
+                            PopupMenuItem<String>(
+                              value: '__any__',
+                              height: 32,
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    _filterFieldKey == null
+                                        ? Icons.check_rounded
+                                        : Icons.tune_rounded,
+                                    size: 14,
+                                    color: _filterFieldKey == null
+                                        ? InvoxTheme.inkPrimary
+                                        : InvoxTheme.inkMuted,
                                   ),
-                                ),
-                                for (final f in enabledFields)
-                                  DropdownMenuItem<String?>(
-                                    value: f.key,
-                                    child: Text(
-                                      f.label,
-                                      overflow: TextOverflow.ellipsis,
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '不限',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: _filterFieldKey == null
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                      color: InvoxTheme.inkPrimary,
                                     ),
                                   ),
+                                ],
+                              ),
+                            ),
+                            const PopupMenuDivider(height: 6),
+                            for (final f in enabledFields)
+                              PopupMenuItem<String>(
+                                value: f.key,
+                                height: 32,
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      _filterFieldKey == f.key
+                                          ? Icons.check_rounded
+                                          : Icons.label_outline_rounded,
+                                      size: 14,
+                                      color: _filterFieldKey == f.key
+                                          ? InvoxTheme.inkPrimary
+                                          : InvoxTheme.inkMuted,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Text(
+                                        f.label,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: _filterFieldKey == f.key
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: InvoxTheme.inkPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          child: Container(
+                            height: 26,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            decoration: BoxDecoration(
+                              color: InvoxTheme.surface,
+                              borderRadius: BorderRadius.circular(7),
+                              border: Border.all(
+                                color: _filterFieldKey != null
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.border,
+                              ),
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x0A0F172A),
+                                  blurRadius: 3,
+                                  offset: Offset(0, 1),
+                                ),
                               ],
-                              onChanged: (nextKey) =>
-                                  setState(() => _filterFieldKey = nextKey),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    _filterFieldKey == null
+                                        ? '不限'
+                                        : enabledFields
+                                                  .where(
+                                                    (f) =>
+                                                        f.key ==
+                                                        _filterFieldKey,
+                                                  )
+                                                  .map((f) => f.label)
+                                                  .firstOrNull ??
+                                              '不限',
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: _filterFieldKey != null
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                      color: _filterFieldKey != null
+                                          ? InvoxTheme.inkPrimary
+                                          : InvoxTheme.inkSecondary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                                const Icon(
+                                  Icons.keyboard_arrow_down_rounded,
+                                  size: 14,
+                                  color: InvoxTheme.inkSecondary,
+                                ),
+                              ],
                             ),
                           ),
                         ),
@@ -1911,7 +1990,48 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ],
                     ],
                   ),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 8),
+                  Row(
+                    children: [
+                      const Text(
+                        '快速篩選',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                      const Spacer(),
+                      if (hasActiveFilter)
+                        InkWell(
+                          key: const Key('desktop-sidebar-filter-clear-btn'),
+                          onTap: () {
+                            _filterQueryController.clear();
+                            setState(() {
+                              _filterQuery = '';
+                              _filterMode = _SidebarFilterMode.all;
+                              _filterFieldKey = null;
+                            });
+                          },
+                          borderRadius: BorderRadius.circular(4),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 4,
+                              vertical: 2,
+                            ),
+                            child: Text(
+                              '清除篩選',
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: Color(0xFFDC2626),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 4),
                   Wrap(
                     spacing: 4,
                     runSpacing: 4,
