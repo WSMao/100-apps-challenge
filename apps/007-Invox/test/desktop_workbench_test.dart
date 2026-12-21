@@ -2184,9 +2184,10 @@ void main() {
           activeBatch: batch,
           aiFixer: _RecordingAiFixer((doc, mode) {
             recordedCalls.add((doc.id, mode));
-            return doc.copyWith(recognitionSource: 'ai');
+            return doc.copyWith(total: '1050', recognitionSource: 'ai');
           }),
         );
+        await controller.toggleTaxReverse(true);
 
         await tester.pumpWidget(
           InvoxApp(
@@ -2254,12 +2255,13 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(recordedCalls, [('ai-1', AiFixMode.autoTextThenImage)]);
-        expect(
-          controller.activeBatch!.documents
-              .firstWhere((d) => d.id == 'ai-1')
-              .recognitionSource,
-          'ai',
+        final ai1 = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 'ai-1',
         );
+        expect(ai1.recognitionSource, 'ai');
+        expect(ai1.total, '1050');
+        expect(ai1.subtotal, '1000');
+        expect(ai1.tax, '50');
         expect(find.text('AI 辨識'), findsWidgets);
 
         // Quick filter AI 辨識 shows only ai-1 (ai-2 is still ocr)

@@ -1128,13 +1128,39 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
     try {
       final fixed = await _aiFixer.fixInvoice(existing, mode: mode);
-      final normalized = fixed.copyWith(recognitionSource: 'ai');
+      var normalized = fixed.copyWith(recognitionSource: 'ai');
+      if (_preferences.taxReverseEnabled) {
+        normalized = _applyTaxReverseIfNeeded(existing, normalized);
+      }
       if (_findDocumentById(documentId) == null) return null;
       return await saveInvoiceDocument(normalized);
     } finally {
       _aiFixingIds.remove(documentId);
       notifyListeners();
     }
+  }
+
+  InvoiceDocument _applyTaxReverseIfNeeded(
+    InvoiceDocument previous,
+    InvoiceDocument updated,
+  ) {
+    final digits = updated.total.replaceAll(RegExp(r'[^0-9]'), '');
+    final totalAmount = int.tryParse(digits);
+    if (totalAmount == null || totalAmount <= 0) return updated;
+
+    final subEmpty = updated.subtotal.trim().isEmpty;
+    final taxEmpty = updated.tax.trim().isEmpty;
+    final totalChangedWithoutTaxUpdate =
+        updated.total.trim() != previous.total.trim() &&
+        updated.subtotal.trim() == previous.subtotal.trim() &&
+        updated.tax.trim() == previous.tax.trim();
+
+    if ((subEmpty && taxEmpty) || totalChangedWithoutTaxUpdate) {
+      final preTax = (totalAmount / 1.05).round();
+      final tax = totalAmount - preTax;
+      return updated.copyWith(subtotal: '$preTax', tax: '$tax');
+    }
+    return updated;
   }
 
   /// Checks whether [invoiceNo] duplicates any existing document in
