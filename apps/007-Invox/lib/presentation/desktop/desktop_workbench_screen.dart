@@ -2,7 +2,7 @@ import 'dart:async';
 import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart'
-    show HardwareKeyboard, KeyDownEvent, LogicalKeyboardKey;
+    show HardwareKeyboard, KeyDownEvent, KeyRepeatEvent, LogicalKeyboardKey;
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
@@ -46,6 +46,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   bool _showScanOrder = false;
   bool _isConfirming = false;
   String? _selectedDocumentId;
+  String? _selectionAnchorId;
   final Set<String> _checkedIds = <String>{};
   String _lastPushedBatchName = '';
 
@@ -152,6 +153,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         HardwareKeyboard.instance.isControlPressed;
     final isShift = HardwareKeyboard.instance.isShiftPressed;
     final anchorId =
+        _selectionAnchorId ??
         _selectedDocumentId ??
         _resolveSelectedDocument(widget.controller.activeBatch)?.id;
 
@@ -162,9 +164,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         if (startIdx >= 0 && endIdx >= 0) {
           final low = startIdx < endIdx ? startIdx : endIdx;
           final high = startIdx < endIdx ? endIdx : startIdx;
+          final sectionIds = sectionDocs.map((d) => d.id).toSet();
+          _checkedIds.removeAll(sectionIds);
           for (var i = low; i <= high; i++) {
             _checkedIds.add(sectionDocs[i].id);
           }
+          _selectionAnchorId = anchorId;
           _selectedDocumentId = id;
           return;
         }
@@ -177,11 +182,13 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         if (!_checkedIds.remove(id)) {
           _checkedIds.add(id);
         }
+        _selectionAnchorId = id;
         _selectedDocumentId = id;
         return;
       }
 
       _checkedIds.clear();
+      _selectionAnchorId = id;
       _selectedDocumentId = id;
     });
   }
@@ -200,16 +207,53 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     });
   }
 
-  void _navigateByDelta(int delta) {
-    final ordered = _orderedDocuments(widget.controller.activeBatch);
+  void _navigateByDelta(int delta, {bool extendSelection = false}) {
+    final batch = widget.controller.activeBatch;
+    final ordered = _orderedDocuments(batch);
     if (ordered.isEmpty) return;
-    final current = _resolveSelectedDocument(widget.controller.activeBatch);
+    final current = _resolveSelectedDocument(batch);
+
+    if (extendSelection && current != null) {
+      final sectionDocs = ordered
+          .where((d) => d.verified == current.verified)
+          .toList();
+      if (sectionDocs.isEmpty) return;
+      final currentIdx = sectionDocs.indexWhere((d) => d.id == current.id);
+      if (currentIdx < 0) return;
+
+      final anchorId =
+          (_selectionAnchorId != null &&
+              sectionDocs.any((d) => d.id == _selectionAnchorId))
+          ? _selectionAnchorId!
+          : current.id;
+      final anchorIdx = sectionDocs.indexWhere((d) => d.id == anchorId);
+      final nextIdx = (currentIdx + delta).clamp(0, sectionDocs.length - 1);
+      final low = anchorIdx < nextIdx ? anchorIdx : nextIdx;
+      final high = anchorIdx < nextIdx ? nextIdx : anchorIdx;
+      final sectionIds = sectionDocs.map((d) => d.id).toSet();
+
+      setState(() {
+        _checkedIds.removeAll(sectionIds);
+        for (var i = low; i <= high; i++) {
+          _checkedIds.add(sectionDocs[i].id);
+        }
+        _selectionAnchorId = anchorId;
+        _selectedDocumentId = sectionDocs[nextIdx].id;
+      });
+      return;
+    }
+
     final idx = current == null
         ? 0
         : ordered.indexWhere((d) => d.id == current.id);
     final nextIdx = (idx + delta) % ordered.length;
     final wrappedIdx = nextIdx < 0 ? nextIdx + ordered.length : nextIdx;
-    setState(() => _selectedDocumentId = ordered[wrappedIdx].id);
+    final nextId = ordered[wrappedIdx].id;
+    setState(() {
+      _checkedIds.clear();
+      _selectionAnchorId = nextId;
+      _selectedDocumentId = nextId;
+    });
   }
 
   Future<void> _confirmAndSaveDocument(InvoiceDocument updated) async {
@@ -342,7 +386,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final isDownOrRepeat = event is KeyDownEvent || event is KeyRepeatEvent;
+    if (!isDownOrRepeat) return KeyEventResult.ignored;
     if (ModalRoute.of(context)?.isCurrent != true) {
       return KeyEventResult.ignored;
     }
@@ -355,20 +400,21 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         HardwareKeyboard.instance.isMetaPressed ||
         HardwareKeyboard.instance.isControlPressed;
     final isAlt = HardwareKeyboard.instance.isAltPressed;
+    final isShift = HardwareKeyboard.instance.isShiftPressed;
     final inTextField = _isTextInputFocused();
 
-    if (isEnter && (isMetaOrCtrl || !inTextField)) {
+    if (event is KeyDownEvent && isEnter && (isMetaOrCtrl || !inTextField)) {
       _reviewFormKey.currentState?.submitCurrentDocument();
       return KeyEventResult.handled;
     }
 
     if (key == LogicalKeyboardKey.arrowUp && (isAlt || !inTextField)) {
-      _navigateByDelta(-1);
+      _navigateByDelta(-1, extendSelection: isShift);
       return KeyEventResult.handled;
     }
 
     if (key == LogicalKeyboardKey.arrowDown && (isAlt || !inTextField)) {
-      _navigateByDelta(1);
+      _navigateByDelta(1, extendSelection: isShift);
       return KeyEventResult.handled;
     }
 

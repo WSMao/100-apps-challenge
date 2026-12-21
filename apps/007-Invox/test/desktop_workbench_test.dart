@@ -543,5 +543,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(controller.activeBatch!.documents.single.verified, isTrue);
     });
+
+    testWidgets('supports Shift + Up/Down arrow keys for range multi-selection', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Press Shift + ArrowDown from doc-1 -> selects both doc-1 and doc-2
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+
+      // Move both selected pending docs down to 已確認清單
+      await tester.tap(find.byKey(const Key('desktop-move-to-verified-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.activeBatch!.documents.where((d) => !d.verified),
+        isEmpty,
+      );
+      expect(
+        controller.activeBatch!.documents.where((d) => d.verified).length,
+        3,
+      );
+    });
   });
 }
