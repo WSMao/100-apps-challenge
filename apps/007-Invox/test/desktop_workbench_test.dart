@@ -897,5 +897,60 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'pressing Escape while editing a field reverts to its previous value and exits input; verified list has scan-order toggle',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Verified list header has scan-order toggle button
+        final verifiedToggle = find.byKey(
+          const Key('desktop-toggle-verified-scan-order-btn'),
+        );
+        expect(verifiedToggle, findsOneWidget);
+        await tester.tap(verifiedToggle);
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-order-doc-3')), findsOneWidget);
+
+        final fieldFinder = find.byKey(const Key('desktop-field-invoiceNo'));
+        expect(
+          tester.widget<TextField>(fieldFinder).controller?.text,
+          'AB-48291035',
+        );
+
+        // Enter field, modify halfway, then press Escape -> reverts to AB-12345678
+        await tester.tap(fieldFinder);
+        await tester.pumpAndSettle();
+        await tester.enterText(fieldFinder, 'ZZ-9999');
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextField>(fieldFinder).controller?.text,
+          'ZZ-9999',
+        );
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        final tf = tester.widget<TextField>(fieldFinder);
+        expect(tf.controller?.text, 'AB-48291035');
+        expect(tf.focusNode?.hasFocus, isFalse);
+      },
+    );
   });
 }

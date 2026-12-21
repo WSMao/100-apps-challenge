@@ -1250,8 +1250,42 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             onToggleSelectAll: verifiedDocs.isEmpty
                 ? null
                 : () => _toggleSelectAllInSection(verifiedDocs),
-            leadingAction: verifiedDocs.length >= 2
-                ? Tooltip(
+            leadingAction: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
+                  child: InkWell(
+                    key: const Key('desktop-toggle-verified-scan-order-btn'),
+                    onTap: () =>
+                        setState(() => _showScanOrder = !_showScanOrder),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: _showScanOrder
+                            ? InvoxTheme.inkPrimary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: _showScanOrder
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.border,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.format_list_numbered_rounded,
+                        size: 13,
+                        color: _showScanOrder
+                            ? InvoxTheme.surface
+                            : InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                if (verifiedDocs.length >= 2) ...[
+                  const SizedBox(width: 4),
+                  Tooltip(
                     message: '反轉上下順序',
                     child: InkWell(
                       key: const Key('desktop-reverse-verified-btn'),
@@ -1271,8 +1305,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         ),
                       ),
                     ),
-                  )
-                : null,
+                  ),
+                ],
+              ],
+            ),
           ),
           Expanded(
             child: verifiedDocs.isEmpty

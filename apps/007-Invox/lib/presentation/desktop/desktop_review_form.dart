@@ -53,6 +53,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
   final Map<String, TextEditingController> _controllers = {};
   final Map<String, FocusNode> _focusNodes = {};
+  final Map<String, String> _editStartValues = {};
   final FocusNode _datePickerBtnFocusNode = FocusNode(
     skipTraversal: true,
     canRequestFocus: false,
@@ -116,6 +117,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       node.dispose();
     }
     _focusNodes.clear();
+    _editStartValues.clear();
     _datePickerBtnFocusNode.dispose();
     _lastSyncedValues.clear();
     super.dispose();
@@ -127,6 +129,21 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   }
 
   KeyEventResult _handleFieldKeyEvent(String fieldKey, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      final controller = _controllers[fieldKey];
+      final previous =
+          _editStartValues[fieldKey] ?? _lastSyncedValues[fieldKey] ?? '';
+      if (controller != null) {
+        controller.value = TextEditingValue(
+          text: previous,
+          selection: TextSelection.collapsed(offset: previous.length),
+        );
+      }
+      _finishFieldEditing(fieldKey);
+      return KeyEventResult.handled;
+    }
+
     final isEnter =
         event.logicalKey == LogicalKeyboardKey.enter ||
         event.logicalKey == LogicalKeyboardKey.numpadEnter;
@@ -200,15 +217,23 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         _lastSyncedValues.remove(key);
       }
 
+      if (force) {
+        _editStartValues.clear();
+      }
       final values = doc.toFieldValueMap(dateFormat: widget.dateFormat);
       for (final field in enabledFields) {
-        _focusNodes.putIfAbsent(
-          field.key,
-          () => FocusNode(
+        _focusNodes.putIfAbsent(field.key, () {
+          final node = FocusNode(
             debugLabel: 'desktop-field-${field.key}',
             onKeyEvent: (_, event) => _handleFieldKeyEvent(field.key, event),
-          ),
-        );
+          );
+          node.addListener(() {
+            if (node.hasFocus) {
+              _editStartValues[field.key] = _controllers[field.key]?.text ?? '';
+            }
+          });
+          return node;
+        });
         final raw = values[field.key];
         final nextValue = (raw != null && raw.isNotEmpty)
             ? raw
