@@ -222,6 +222,40 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     );
   }
 
+  DateTime _parseDateOrToday(String raw) {
+    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(
+      raw.trim(),
+    );
+    if (match != null) {
+      final y = int.tryParse(match.group(1)!);
+      final m = int.tryParse(match.group(2)!);
+      final d = int.tryParse(match.group(3)!);
+      if (y != null && m != null && d != null && m >= 1 && m <= 12) {
+        final maxDay = DateTime(y, m + 1, 0).day;
+        return DateTime(y, m, d.clamp(1, maxDay));
+      }
+    }
+    return DateTime.now();
+  }
+
+  Future<void> _openDatePicker(TextEditingController controller) async {
+    final initial = _parseDateOrToday(controller.text);
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: initial,
+      firstDate: DateTime(2000),
+      lastDate: DateTime(2100),
+      helpText: '選擇發票日期',
+      cancelText: '取消',
+      confirmText: '確定',
+    );
+    if (picked == null || !mounted) return;
+    final y = picked.year.toString().padLeft(4, '0');
+    final m = picked.month.toString().padLeft(2, '0');
+    final d = picked.day.toString().padLeft(2, '0');
+    controller.text = '$y-$m-$d';
+  }
+
   void submitCurrentDocument() {
     final updated = buildCurrentDocument();
     if (updated != null) {
@@ -472,6 +506,31 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                                 horizontal: 10,
                                 vertical: 9,
                               ),
+                              suffixIcon: field.key == StandardFieldKeys.date
+                                  ? IconButton(
+                                      key: const Key('desktop-date-picker-btn'),
+                                      tooltip: '選擇日期',
+                                      onPressed: () =>
+                                          _openDatePicker(controller),
+                                      icon: const Icon(
+                                        Icons.calendar_today_outlined,
+                                        size: 15,
+                                        color: InvoxTheme.inkSecondary,
+                                      ),
+                                      padding: EdgeInsets.zero,
+                                      constraints: const BoxConstraints(
+                                        minWidth: 32,
+                                        minHeight: 32,
+                                      ),
+                                    )
+                                  : null,
+                              suffixIconConstraints:
+                                  field.key == StandardFieldKeys.date
+                                  ? const BoxConstraints(
+                                      minWidth: 32,
+                                      minHeight: 32,
+                                    )
+                                  : null,
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                                 borderSide: BorderSide(

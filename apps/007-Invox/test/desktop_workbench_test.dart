@@ -585,5 +585,57 @@ void main() {
         3,
       );
     });
+
+    testWidgets('desktop date field supports both manual typing and calendar date picker', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Manual typing works
+      await tester.enterText(
+        find.byKey(const Key('desktop-field-date')),
+        '2026-11-05',
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-11-05',
+      );
+
+      // Clicking calendar icon opens DatePicker and writes selected date back
+      await tester.tap(find.byKey(const Key('desktop-date-picker-btn')));
+      await tester.pumpAndSettle();
+      expect(find.text('選擇發票日期'), findsOneWidget);
+
+      await tester.tap(find.text('12'));
+      await tester.tap(find.text('確定'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-11-12',
+      );
+    });
   });
 }
