@@ -1749,7 +1749,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
               ),
             ),
             child: const Text(
-              '匯出合併 PDF',
+              '匯出 PDF',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
             ),
           ),

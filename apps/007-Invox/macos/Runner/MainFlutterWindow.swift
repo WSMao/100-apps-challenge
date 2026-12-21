@@ -1,6 +1,7 @@
 import Cocoa
 import FlutterMacOS
 import ImageIO
+import UniformTypeIdentifiers
 import Vision
 
 class MainFlutterWindow: NSWindow {
@@ -12,8 +13,62 @@ class MainFlutterWindow: NSWindow {
 
     RegisterGeneratedPlugins(registry: flutterViewController)
     registerDesktopOcrChannel(controller: flutterViewController)
+    registerDesktopShareChannel(controller: flutterViewController)
 
     super.awakeFromNib()
+  }
+
+  private func registerDesktopShareChannel(controller: FlutterViewController) {
+    let channel = FlutterMethodChannel(
+      name: "invox/desktop_share",
+      binaryMessenger: controller.engine.binaryMessenger
+    )
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "savePdf" else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let args = call.arguments as? [String: Any]
+      let fileName = (args?["fileName"] as? String) ?? "Invox.pdf"
+      guard let pdfData = (args?["bytes"] as? FlutterStandardTypedData)?.data else {
+        result(FlutterError(code: "INVALID_ARGS", message: "Missing PDF bytes", details: nil))
+        return
+      }
+      DispatchQueue.main.async {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileName
+        panel.canCreateDirectories = true
+        if #available(macOS 11.0, *) {
+          panel.allowedContentTypes = [.pdf]
+        } else {
+          panel.allowedFileTypes = ["pdf"]
+        }
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { response in
+          guard response == .OK, let url = panel.url else {
+            result(nil)
+            return
+          }
+          do {
+            try pdfData.write(to: url, options: .atomic)
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            result(url.path)
+          } catch {
+            result(FlutterError(
+              code: "WRITE_FAILED",
+              message: error.localizedDescription,
+              details: nil
+            ))
+          }
+        }
+
+        if let window = self {
+          panel.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+          handleResponse(panel.runModal())
+        }
+      }
+    }
   }
 
   private func registerDesktopOcrChannel(controller: FlutterViewController) {

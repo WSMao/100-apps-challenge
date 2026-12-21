@@ -515,7 +515,7 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
                               ),
                             const SizedBox(width: 4),
                             Text(
-                              'OCR 辨識',
+                              'OCR',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: _ocrModeEnabled

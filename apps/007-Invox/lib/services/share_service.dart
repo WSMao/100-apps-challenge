@@ -57,9 +57,13 @@ class IosShareService implements ShareService {
 /// Desktop (macOS/Windows/Linux) PDF export adapter that writes the merged PDF
 /// into the user's Downloads folder and reveals/opens it in the OS file manager.
 class DesktopShareService implements ShareService {
-  const DesktopShareService({this.downloadsDirectoryOverride});
+  const DesktopShareService({
+    this.downloadsDirectoryOverride,
+    this.channel = const MethodChannel('invox/desktop_share'),
+  });
 
   final Directory? downloadsDirectoryOverride;
+  final MethodChannel channel;
 
   Directory _resolveDownloadsDirectory() {
     if (downloadsDirectoryOverride != null) {
@@ -82,6 +86,18 @@ class DesktopShareService implements ShareService {
   @override
   Future<void> sharePdf(SharePdfRequest request) async {
     final safeName = request.fileName.replaceAll(RegExp(r'[/\\:*?"<>|]'), '_');
+    if (Platform.isMacOS && downloadsDirectoryOverride == null) {
+      try {
+        await channel.invokeMethod<String?>('savePdf', {
+          'fileName': safeName,
+          'bytes': request.pdfBytes,
+        });
+        return;
+      } on MissingPluginException {
+        // Fall through to filesystem fallback in unit tests or headless runs.
+      }
+    }
+
     final targetDir = _resolveDownloadsDirectory();
     if (!await targetDir.exists()) {
       await targetDir.create(recursive: true);
