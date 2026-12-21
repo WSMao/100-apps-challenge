@@ -1291,5 +1291,148 @@ void main() {
         expect(controller.activeBatch?.id, 'batch-1');
       },
     );
+
+    test(
+      'Google Sheets sync inserts rows by scanOrder after existing rows and deletes row on unverify with row-index shift',
+      () async {
+        final transport = LocalDemoGoogleSheetsTransport();
+        final sheetsService = GoogleSheetsService(
+          accessTokenProvider: () async => 'demo-token',
+          transport: transport,
+        );
+        final doc1 = const InvoiceDocument(
+          id: 's-1',
+          invoiceNo: 'AA-10000001',
+          date: '2026-12-20',
+          sellerName: '店家一',
+          total: '100',
+          scanOrder: 1,
+        );
+        final doc2 = const InvoiceDocument(
+          id: 's-2',
+          invoiceNo: 'BB-20000002',
+          date: '2026-12-20',
+          sellerName: '店家二',
+          total: '200',
+          scanOrder: 2,
+        );
+        final doc3 = const InvoiceDocument(
+          id: 's-3',
+          invoiceNo: 'CC-30000003',
+          date: '2026-12-20',
+          sellerName: '店家三',
+          total: '300',
+          scanOrder: 3,
+        );
+
+        final store = InMemoryLocalBatchStore()
+          ..activeBatch = Batch(
+            id: 'batch-order',
+            name: '2026-12-20',
+            createdAt: DateTime(2026, 12, 20),
+            documents: [doc1, doc2, doc3],
+          );
+
+        final controller = InvoxAppController(
+          authClient: FakeGoogleAuthClient(
+            initialUser: const GoogleUser(
+              id: 'u1',
+              email: 'alice@example.com',
+              displayName: 'Alice',
+            ),
+          ),
+          batchStore: store,
+          sheetsService: sheetsService,
+          shareService: FakeShareService(),
+          clock: FixedClock(DateTime(2026, 12, 20)),
+        );
+        await controller.initialize();
+        final target = await controller.createSpreadsheet(
+          title: '掃描順序測試',
+          tabName: '12月',
+        );
+
+        // Seed a pre-existing row in the sheet (Row 2) before this batch starts
+        await sheetsService.appendDocumentRow(
+          target: target,
+          schema: controller.fieldSchema,
+          document: const InvoiceDocument(
+            id: 'old-0',
+            invoiceNo: 'OLD-00000000',
+            date: '2026-12-01',
+            sellerName: '舊資料',
+            total: '50',
+          ),
+        );
+
+        // Confirm OUT OF ORDER: doc3 (order 3) -> doc1 (order 1) -> doc2 (order 2)
+        await controller.setDocumentVerified('s-3', true);
+        await controller.setDocumentVerified('s-1', true);
+        await controller.setDocumentVerified('s-2', true);
+
+        List<String> sheetInvoiceNos() {
+          final rows = transport.rowsOf(
+            target.spreadsheetId,
+            target.sheetTabName,
+          );
+          final noCol = rows.first.indexOf('發票號碼');
+          return [for (final r in rows.skip(1)) r[noCol]];
+        }
+
+        // Appended after OLD-00000000 and strictly sorted by scanOrder (1, 2, 3)
+        expect(sheetInvoiceNos(), [
+          'OLD-00000000',
+          'AA-10000001',
+          'BB-20000002',
+          'CC-30000003',
+        ]);
+
+        // Unverify doc2 -> deletes its row from Google Sheet & shifts doc3 rowIndex up by 1
+        await controller.setDocumentVerified('s-2', false);
+        expect(sheetInvoiceNos(), [
+          'OLD-00000000',
+          'AA-10000001',
+          'CC-30000003',
+        ]);
+        final d2AfterUnverify = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 's-2',
+        );
+        final d3AfterUnverify = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 's-3',
+        );
+        expect(d2AfterUnverify.verified, isFalse);
+        expect(d2AfterUnverify.synced, isFalse);
+        expect(d2AfterUnverify.sheetRowIndex, isNull);
+        expect(d3AfterUnverify.sheetRowIndex, 4); // Row 1 header, 2 OLD, 3 doc1, 4 doc3
+
+        // Dragging s-3 above s-1 updates scanOrder slots; verifying out of order writes in the new order
+        await controller.setDocumentVerified('s-1', false);
+        await controller.setDocumentVerified('s-2', false);
+        await controller.setDocumentVerified('s-3', false);
+        expect(sheetInvoiceNos(), ['OLD-00000000']);
+
+        // Move s-3 (index 2) to index 0 -> new order: [s-3 (1), s-1 (2), s-2 (3)]
+        await controller.reorderDocumentsInSection(
+          verified: false,
+          oldIndex: 2,
+          newIndex: 0,
+        );
+        expect(
+          controller.activeBatch!.documents
+              .map((d) => '${d.id}:${d.scanOrder}')
+              .toList(),
+          ['s-3:1', 's-1:2', 's-2:3'],
+        );
+
+        // Confirm s-2 first, then s-3 -> Sheet inserts s-3 before s-2!
+        await controller.setDocumentVerified('s-2', true);
+        await controller.setDocumentVerified('s-3', true);
+        expect(sheetInvoiceNos(), [
+          'OLD-00000000',
+          'CC-30000003',
+          'BB-20000002',
+        ]);
+      },
+    );
   });
 }

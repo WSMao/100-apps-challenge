@@ -228,8 +228,23 @@ class GoogleSheetsService {
 
       if (batch.documents.isEmpty) continue;
 
+      final indexedDocs = [
+        for (var idx = 0; idx < batch.documents.length; idx++)
+          (idx, batch.documents[idx]),
+      ];
+      indexedDocs.sort((a, b) {
+        final oa = a.$2.scanOrder;
+        final ob = b.$2.scanOrder;
+        if (oa != null && ob != null && oa != ob) {
+          return oa.compareTo(ob);
+        }
+        if (oa != null && ob == null) return -1;
+        if (oa == null && ob != null) return 1;
+        return a.$1.compareTo(b.$1);
+      });
+
       final rowValuesList = <List<String>>[
-        for (final doc in batch.documents)
+        for (final (_, doc) in indexedDocs)
           () {
             final map = doc.toFieldValueMap(dateFormat: dateFormat);
             return [for (final f in enabledFields) map[f.key] ?? ''];
@@ -430,6 +445,146 @@ class GoogleSheetsService {
     return rowIndex;
   }
 
+  Future<int?> _findSheetId(String spreadsheetId, String tabName) async {
+    final headers = await _authHeaders();
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(spreadsheetId)}',
+    ).replace(queryParameters: {'fields': 'sheets.properties(sheetId,title)'});
+    final response = await _execute(
+      () => _transport.get(uri, headers: headers),
+    );
+    final sheets = response.body['sheets'] as List<dynamic>? ?? const [];
+    for (final sheet in sheets) {
+      if (sheet is Map<String, dynamic>) {
+        final props = sheet['properties'] as Map<String, dynamic>?;
+        if (props?['title']?.toString() == tabName) {
+          final id = props?['sheetId'];
+          if (id is int) return id;
+          if (id is num) return id.toInt();
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Inserts a new row at 1-based [insertAtRowIndex] (shifting existing rows at
+  /// or below it down by 1) and writes [document] aligned by Row 1 headers.
+  Future<int> insertDocumentRow({
+    required SpreadsheetTarget target,
+    required FieldSchema schema,
+    required InvoiceDocument document,
+    required int insertAtRowIndex,
+  }) async {
+    final existingHeaders = await readHeaderRow(target);
+    final alignment = alignRowToHeaders(
+      existingHeaders: existingHeaders,
+      schema: schema,
+      valuesByKey: document.toFieldValueMap(),
+    );
+
+    if (alignment.headersChanged) {
+      await writeHeaderRow(target, alignment.updatedHeaders);
+    }
+
+    final sheetId = await _findSheetId(
+      target.spreadsheetId,
+      target.sheetTabName,
+    );
+    if (sheetId == null) {
+      return appendDocumentRow(
+        target: target,
+        schema: schema,
+        document: document,
+      );
+    }
+
+    final headers = await _authHeaders();
+    final batchUpdateUri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}:batchUpdate',
+    );
+    await _execute(
+      () => _transport.post(
+        batchUpdateUri,
+        headers: headers,
+        body: {
+          'requests': [
+            {
+              'insertDimension': {
+                'range': {
+                  'sheetId': sheetId,
+                  'dimension': 'ROWS',
+                  'startIndex': insertAtRowIndex - 1,
+                  'endIndex': insertAtRowIndex,
+                },
+                'inheritFromBefore': insertAtRowIndex > 2,
+              },
+            },
+          ],
+        },
+      ),
+    );
+
+    final range = GoogleSheetsService.formatA1Range(
+      target.sheetTabName,
+      'A$insertAtRowIndex',
+    );
+    final putUri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
+      '/values/${Uri.encodeComponent(range)}',
+    ).replace(queryParameters: {'valueInputOption': 'USER_ENTERED'});
+
+    await _execute(
+      () => _transport.put(
+        putUri,
+        headers: headers,
+        body: {
+          'values': [alignment.rowValues],
+        },
+      ),
+    );
+
+    return insertAtRowIndex;
+  }
+
+  /// Physically deletes the 1-based [rowIndex] from [target] using
+  /// `batchUpdate` (`deleteDimension`), shifting rows below it up by 1.
+  Future<void> deleteDocumentRow({
+    required SpreadsheetTarget target,
+    required int rowIndex,
+  }) async {
+    if (rowIndex < 2) return; // Never delete Row 1 header.
+    final sheetId = await _findSheetId(
+      target.spreadsheetId,
+      target.sheetTabName,
+    );
+    if (sheetId == null) return;
+
+    final headers = await _authHeaders();
+    final batchUpdateUri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}:batchUpdate',
+    );
+    await _execute(
+      () => _transport.post(
+        batchUpdateUri,
+        headers: headers,
+        body: {
+          'requests': [
+            {
+              'deleteDimension': {
+                'range': {
+                  'sheetId': sheetId,
+                  'dimension': 'ROWS',
+                  'startIndex': rowIndex - 1,
+                  'endIndex': rowIndex,
+                },
+              },
+            },
+          ],
+        },
+      ),
+    );
+  }
+
   /// Parses the 1-based starting row index from an A1 range such as `'12月'!A14:G14`.
   static int parseRowIndexFromRange(String a1Range) {
     final bangIdx = a1Range.lastIndexOf('!');
@@ -526,13 +681,14 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
         );
       }
 
+      final tabList = tabs.keys.toList();
       return SheetsHttpResponse(
         statusCode: 200,
         body: {
           'sheets': [
-            for (final name in tabs.keys)
+            for (var i = 0; i < tabList.length; i++)
               {
-                'properties': {'title': name},
+                'properties': {'sheetId': i, 'title': tabList[i]},
               },
           ],
         },
@@ -586,6 +742,59 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
           ],
         },
       );
+    }
+
+    if (uri.pathSegments.isNotEmpty &&
+        uri.pathSegments.last.endsWith(':batchUpdate')) {
+      final segments = uri.pathSegments;
+      final spIdx = segments.indexOf('spreadsheets');
+      final spreadsheetId = segments[spIdx + 1].replaceFirst(
+        ':batchUpdate',
+        '',
+      );
+      final tabs = _sheets[spreadsheetId];
+      if (tabs == null) {
+        return const SheetsHttpResponse(
+          statusCode: 404,
+          body: {
+            'error': {'message': 'Spreadsheet not found'},
+          },
+        );
+      }
+      final tabNames = tabs.keys.toList();
+      final requests = body?['requests'] as List<dynamic>? ?? const [];
+      for (final req in requests) {
+        if (req is! Map<String, dynamic>) continue;
+        final del = req['deleteDimension'] as Map<String, dynamic>?;
+        if (del != null) {
+          final range = del['range'] as Map<String, dynamic>?;
+          final sheetId = (range?['sheetId'] as num?)?.toInt() ?? 0;
+          final startIdx = (range?['startIndex'] as num?)?.toInt() ?? -1;
+          final endIdx = (range?['endIndex'] as num?)?.toInt() ?? -1;
+          if (sheetId >= 0 && sheetId < tabNames.length) {
+            final rows = tabs[tabNames[sheetId]]!;
+            if (startIdx >= 0 && startIdx < rows.length && endIdx > startIdx) {
+              rows.removeRange(startIdx, endIdx.clamp(startIdx, rows.length));
+            }
+          }
+        }
+        final ins = req['insertDimension'] as Map<String, dynamic>?;
+        if (ins != null) {
+          final range = ins['range'] as Map<String, dynamic>?;
+          final sheetId = (range?['sheetId'] as num?)?.toInt() ?? 0;
+          final startIdx = (range?['startIndex'] as num?)?.toInt() ?? -1;
+          final endIdx = (range?['endIndex'] as num?)?.toInt() ?? -1;
+          if (sheetId >= 0 && sheetId < tabNames.length) {
+            final rows = tabs[tabNames[sheetId]]!;
+            final count = (endIdx - startIdx).clamp(0, 100);
+            final clampedStart = startIdx.clamp(0, rows.length);
+            for (var c = 0; c < count; c++) {
+              rows.insert(clampedStart, <String>[]);
+            }
+          }
+        }
+      }
+      return const SheetsHttpResponse(statusCode: 200, body: {'replies': []});
     }
 
     if (uri.pathSegments.isNotEmpty &&

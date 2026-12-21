@@ -727,6 +727,21 @@ class InvoxAppController extends ChangeNotifier {
     return savedDocs;
   }
 
+  /// Reassigns the existing sorted [scanOrder] slots of [sectionDocs] in their
+  /// new visual order so dragging/reversing updates each item's effective order.
+  static List<InvoiceDocument> _reassignSectionScanOrders(
+    List<InvoiceDocument> sectionDocs,
+  ) {
+    final orders = [
+      for (var i = 0; i < sectionDocs.length; i++)
+        sectionDocs[i].scanOrder ?? (i + 1),
+    ]..sort();
+    return [
+      for (var i = 0; i < sectionDocs.length; i++)
+        sectionDocs[i].copyWith(scanOrder: orders[i]),
+    ];
+  }
+
   Future<void> reorderDocumentsInSection({
     required bool verified,
     required int oldIndex,
@@ -743,13 +758,14 @@ class InvoxAppController extends ChangeNotifier {
 
     final moved = sectionDocs.removeAt(oldIndex);
     sectionDocs.insert(targetIndex, moved);
+    final updatedSection = _reassignSectionScanOrders(sectionDocs);
 
     final otherDocs = batch.documents
         .where((d) => d.verified != verified)
         .toList();
     final reordered = verified
-        ? [...otherDocs, ...sectionDocs]
-        : [...sectionDocs, ...otherDocs];
+        ? [...otherDocs, ...updatedSection]
+        : [...updatedSection, ...otherDocs];
     _activeBatch = batch.copyWith(documents: reordered);
     await _batchStore.saveActiveBatch(_activeBatch);
     notifyListeners();
@@ -762,7 +778,9 @@ class InvoxAppController extends ChangeNotifier {
         .where((d) => d.verified == verified)
         .toList();
     if (sectionDocs.length < 2) return;
-    final reversedSection = sectionDocs.reversed.toList();
+    final reversedSection = _reassignSectionScanOrders(
+      sectionDocs.reversed.toList(),
+    );
     final otherDocs = batch.documents
         .where((d) => d.verified != verified)
         .toList();
@@ -788,6 +806,154 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> _shiftSyncedRowIndices({
+    required String spreadsheetId,
+    required String sheetTabName,
+    required int fromRowIndex,
+    required int delta,
+    String? excludeDocumentId,
+  }) async {
+    final batch = _activeBatch;
+    if (batch == null || delta == 0) return;
+    var changed = false;
+    final nextDocs = <InvoiceDocument>[];
+    for (final doc in batch.documents) {
+      if (doc.id != excludeDocumentId &&
+          doc.sheetRowIndex != null &&
+          doc.sheetRowIndex! >= fromRowIndex &&
+          doc.syncedSpreadsheetId == spreadsheetId &&
+          doc.syncedSheetTabName == sheetTabName) {
+        final nextRow = doc.sheetRowIndex! + delta;
+        if (nextRow >= 2) {
+          nextDocs.add(doc.copyWith(sheetRowIndex: nextRow));
+          changed = true;
+          continue;
+        }
+      }
+      nextDocs.add(doc);
+    }
+    if (changed) {
+      _activeBatch = batch.copyWith(documents: nextDocs);
+      await _batchStore.saveActiveBatch(_activeBatch);
+    }
+  }
+
+  int? _resolveScanOrderInsertRow(
+    Batch batch,
+    SpreadsheetTarget target,
+    InvoiceDocument doc,
+  ) {
+    final myOrder = doc.scanOrder;
+    if (myOrder == null) return null;
+    int? earliestRowAfter;
+    for (final other in batch.documents) {
+      if (other.id == doc.id) continue;
+      if (other.sheetRowIndex == null) continue;
+      if (other.syncedSpreadsheetId != target.spreadsheetId ||
+          other.syncedSheetTabName != target.sheetTabName) {
+        continue;
+      }
+      final otherOrder = other.scanOrder;
+      if (otherOrder != null && otherOrder > myOrder) {
+        if (earliestRowAfter == null ||
+            other.sheetRowIndex! < earliestRowAfter) {
+          earliestRowAfter = other.sheetRowIndex!;
+        }
+      }
+    }
+    return earliestRowAfter;
+  }
+
+  Future<InvoiceDocument?> _syncDocumentOrdered(
+    Batch batch,
+    InvoiceDocument document,
+  ) async {
+    final target = _resolveSyncTarget(batch.id);
+    final docToSync = document.copyWith(
+      date: _preferences.dateFormat.formatString(document.date),
+    );
+
+    if (target != null && _isOnline && document.sheetRowIndex == null) {
+      final insertRow = _resolveScanOrderInsertRow(batch, target, document);
+      if (insertRow != null) {
+        try {
+          final insertedRow = await _sheetsService.insertDocumentRow(
+            target: target,
+            schema: _preferences.fieldSchema,
+            document: docToSync,
+            insertAtRowIndex: insertRow,
+          );
+          await _shiftSyncedRowIndices(
+            spreadsheetId: target.spreadsheetId,
+            sheetTabName: target.sheetTabName,
+            fromRowIndex: insertedRow,
+            delta: 1,
+            excludeDocumentId: document.id,
+          );
+          final syncedDoc = docToSync.copyWith(
+            synced: true,
+            sheetRowIndex: insertedRow,
+            syncedSpreadsheetId: target.spreadsheetId,
+            syncedSheetTabName: target.sheetTabName,
+          );
+          await _pendingSyncQueue.removeEntry(document.id);
+          return await _mergeSyncResult(syncedDoc, batchId: batch.id) ??
+              syncedDoc;
+        } catch (_) {
+          // Fall back to standard pending sync queue on transient network error.
+        }
+      }
+    }
+
+    final syncedDoc = await _pendingSyncQueue.syncDocument(
+      target: target,
+      schema: _preferences.fieldSchema,
+      batchId: batch.id,
+      document: docToSync,
+    );
+    return await _mergeSyncResult(syncedDoc, batchId: batch.id) ?? syncedDoc;
+  }
+
+  Future<void> _deleteSyncedRowIfPresent(
+    Batch batch,
+    InvoiceDocument doc,
+  ) async {
+    final rowIndex = doc.sheetRowIndex;
+    if (rowIndex == null || rowIndex < 2) return;
+    final fallbackTarget = _resolveSyncTarget(batch.id);
+    final spreadsheetId =
+        doc.syncedSpreadsheetId ?? fallbackTarget?.spreadsheetId;
+    final tabName = doc.syncedSheetTabName ?? fallbackTarget?.sheetTabName;
+    if (spreadsheetId == null ||
+        spreadsheetId.isEmpty ||
+        tabName == null ||
+        tabName.isEmpty) {
+      return;
+    }
+    final target = SpreadsheetTarget(
+      spreadsheetId: spreadsheetId,
+      spreadsheetTitle: fallbackTarget?.spreadsheetTitle ?? '',
+      sheetTabName: tabName,
+    );
+    try {
+      if (_isOnline) {
+        await _sheetsService.deleteDocumentRow(
+          target: target,
+          rowIndex: rowIndex,
+        );
+        await _shiftSyncedRowIndices(
+          spreadsheetId: spreadsheetId,
+          sheetTabName: tabName,
+          fromRowIndex: rowIndex + 1,
+          delta: -1,
+          excludeDocumentId: doc.id,
+        );
+      }
+    } catch (_) {
+      // Best-effort remote deletion; local state is always updated cleanly.
+    }
+  }
+
   Future<void> setDocumentVerified(String documentId, bool verified) async {
     final batch = _activeBatch;
     if (batch == null) return;
@@ -796,32 +962,49 @@ class InvoxAppController extends ChangeNotifier {
     final current = batch.documents[idx];
     if (current.verified == verified) return;
 
-    final updated = current.copyWith(verified: verified);
+    if (!verified) {
+      await _pendingSyncQueue.removeEntry(documentId);
+      await _deleteSyncedRowIfPresent(batch, current);
+      final latestBatch = _activeBatch;
+      final latestDoc =
+          latestBatch?.documents
+              .where((d) => d.id == documentId)
+              .firstOrNull ??
+          current;
+      final reverted = latestDoc.copyWith(
+        verified: false,
+        synced: false,
+        clearSheetRowIndex: true,
+        clearSyncedTarget: true,
+      );
+      await _upsertDocumentInActiveBatch(reverted);
+      notifyListeners();
+      return;
+    }
+
+    final updated = current.copyWith(verified: true);
     await _upsertDocumentInActiveBatch(updated);
     notifyListeners();
 
-    if (verified) {
-      final docToSync = updated.copyWith(
-        date: _preferences.dateFormat.formatString(updated.date),
-      );
-      final syncedDoc = await _pendingSyncQueue.syncDocument(
-        target: _resolveSyncTarget(batch.id),
-        schema: _preferences.fieldSchema,
-        batchId: batch.id,
-        document: docToSync,
-      );
-      await _mergeSyncResult(syncedDoc, batchId: batch.id);
-      notifyListeners();
-    }
+    final latestBatch = _activeBatch ?? batch;
+    await _syncDocumentOrdered(latestBatch, updated);
+    notifyListeners();
   }
 
   Future<void> deleteDocument(String documentId) async {
     final batch = _activeBatch;
     if (batch == null) return;
-    final docs = batch.documents.where((d) => d.id != documentId).toList();
-    if (docs.length == batch.documents.length) return;
+    final targetDoc = batch.documents
+        .where((d) => d.id == documentId)
+        .firstOrNull;
+    if (targetDoc == null) return;
+    await _deleteSyncedRowIfPresent(batch, targetDoc);
+    final latestBatch = _activeBatch ?? batch;
+    final docs = latestBatch.documents
+        .where((d) => d.id != documentId)
+        .toList();
     _aiFixingIds.remove(documentId);
-    _activeBatch = batch.copyWith(documents: docs);
+    _activeBatch = latestBatch.copyWith(documents: docs);
     await _batchStore.saveActiveBatch(_activeBatch);
     await _pendingSyncQueue.removeEntry(documentId);
     notifyListeners();
@@ -890,18 +1073,10 @@ class InvoxAppController extends ChangeNotifier {
       return document;
     }
     notifyListeners();
-    final docToSync = document.copyWith(
-      date: _preferences.dateFormat.formatString(document.date),
-    );
-    final syncedDoc = await _pendingSyncQueue.syncDocument(
-      target: _resolveSyncTarget(batch.id),
-      schema: _preferences.fieldSchema,
-      batchId: batch.id,
-      document: docToSync,
-    );
-    final merged = await _mergeSyncResult(syncedDoc, batchId: batch.id);
+    final latestBatch = _activeBatch ?? batch;
+    final syncedDoc = await _syncDocumentOrdered(latestBatch, document);
     notifyListeners();
-    return merged ?? syncedDoc;
+    return syncedDoc;
   }
 
   /// Accepts an unverified [InvoiceDocument] pushed from a LAN-paired mobile
