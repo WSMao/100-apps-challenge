@@ -356,6 +356,24 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     }
   }
 
+  /// Moves keyboard focus directly into the first enabled input field.
+  bool focusFirstField() {
+    final enabledFields = widget.schema.enabledFields;
+    if (widget.document == null || enabledFields.isEmpty) return false;
+    final firstNode = _focusNodes[enabledFields.first.key];
+    if (firstNode == null) return false;
+    firstNode.requestFocus();
+    final targetContext = firstNode.context;
+    if (targetContext != null && targetContext.mounted) {
+      Scrollable.ensureVisible(
+        targetContext,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 120),
+      );
+    }
+    return true;
+  }
+
   bool _isCurrentInvoiceDuplicate() {
     final doc = widget.document;
     if (doc == null) return false;

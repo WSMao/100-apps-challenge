@@ -797,6 +797,15 @@ void main() {
         await tester.pumpAndSettle();
         expect(isFocused(StandardFieldKeys.date), isTrue);
 
+        // Clicking an invoice in sidebar clears input focus; pressing Tab focuses the first field
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-1')));
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.date), isFalse);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.date), isTrue);
+
         // Single Tab -> Invoice No (skips calendar button & sidebar)
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();

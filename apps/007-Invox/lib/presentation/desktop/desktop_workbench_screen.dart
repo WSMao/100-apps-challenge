@@ -157,6 +157,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         _selectedDocumentId ??
         _resolveSelectedDocument(widget.controller.activeBatch)?.id;
 
+    _keyboardFocusNode.requestFocus();
     setState(() {
       if (isShift && sectionDocs != null && anchorId != null) {
         final startIdx = sectionDocs.indexWhere((d) => d.id == anchorId);
@@ -456,6 +457,15 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     final isAlt = HardwareKeyboard.instance.isAltPressed;
     final isShift = HardwareKeyboard.instance.isShiftPressed;
     final inTextField = _isTextInputFocused();
+
+    if (event is KeyDownEvent &&
+        key == LogicalKeyboardKey.tab &&
+        !inTextField) {
+      final focused = _reviewFormKey.currentState?.focusFirstField() ?? false;
+      if (focused) {
+        return KeyEventResult.handled;
+      }
+    }
 
     if (event is KeyDownEvent && isEnter && (isMetaOrCtrl || !inTextField)) {
       _reviewFormKey.currentState?.submitCurrentDocument();
