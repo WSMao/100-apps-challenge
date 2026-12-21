@@ -1354,7 +1354,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ],
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                          horizontal: 6,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
@@ -1370,7 +1370,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               size: 13,
                               color: InvoxTheme.inkSecondary,
                             ),
-                            SizedBox(width: 4),
+                            SizedBox(width: 3),
                             Text(
                               'Sort',
                               style: TextStyle(
@@ -1379,7 +1379,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                 color: InvoxTheme.inkPrimary,
                               ),
                             ),
-                            SizedBox(width: 2),
                             Icon(
                               Icons.keyboard_arrow_down_rounded,
                               size: 13,
@@ -1389,7 +1388,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: 4),
                     InkWell(
                       key: const Key('desktop-sidebar-filter-btn'),
                       onTap: () =>
@@ -1397,7 +1396,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       borderRadius: BorderRadius.circular(6),
                       child: Container(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
+                          horizontal: 6,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
@@ -1421,7 +1420,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   ? InvoxTheme.surface
                                   : InvoxTheme.inkSecondary,
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 3),
                             Text(
                               'Filter',
                               style: TextStyle(
@@ -1433,6 +1432,40 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
+                      child: InkWell(
+                        key: const Key('desktop-toggle-scan-order-btn'),
+                        onTap: () =>
+                            setState(() => _showScanOrder = !_showScanOrder),
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _showScanOrder
+                                ? InvoxTheme.inkPrimary
+                                : InvoxTheme.surface,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(
+                              color: _showScanOrder
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.border,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.format_list_numbered_rounded,
+                            size: 13,
+                            color: _showScanOrder
+                                ? InvoxTheme.surface
+                                : InvoxTheme.inkSecondary,
+                          ),
                         ),
                       ),
                     ),
@@ -1569,38 +1602,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             leadingAction: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Tooltip(
-                  message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
-                  child: InkWell(
-                    key: const Key('desktop-toggle-scan-order-btn'),
-                    onTap: () =>
-                        setState(() => _showScanOrder = !_showScanOrder),
-                    borderRadius: BorderRadius.circular(5),
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: _showScanOrder
-                            ? InvoxTheme.inkPrimary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: _showScanOrder
-                              ? InvoxTheme.inkPrimary
-                              : InvoxTheme.border,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.format_list_numbered_rounded,
-                        size: 13,
-                        color: _showScanOrder
-                            ? InvoxTheme.surface
-                            : InvoxTheme.inkSecondary,
-                      ),
-                    ),
-                  ),
-                ),
                 if (pendingDocs.length >= 2) ...[
-                  const SizedBox(width: 4),
                   Tooltip(
                     message: '依日期先後排序',
                     child: InkWell(
@@ -1840,38 +1842,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             leadingAction: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                Tooltip(
-                  message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
-                  child: InkWell(
-                    key: const Key('desktop-toggle-verified-scan-order-btn'),
-                    onTap: () =>
-                        setState(() => _showScanOrder = !_showScanOrder),
-                    borderRadius: BorderRadius.circular(5),
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color: _showScanOrder
-                            ? InvoxTheme.inkPrimary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color: _showScanOrder
-                              ? InvoxTheme.inkPrimary
-                              : InvoxTheme.border,
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.format_list_numbered_rounded,
-                        size: 13,
-                        color: _showScanOrder
-                            ? InvoxTheme.surface
-                            : InvoxTheme.inkSecondary,
-                      ),
-                    ),
-                  ),
-                ),
                 if (verifiedDocs.length >= 2) ...[
-                  const SizedBox(width: 4),
                   Tooltip(
                     message: '依日期先後排序',
                     child: InkWell(

@@ -926,12 +926,12 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Verified list header has scan-order toggle button
-        final verifiedToggle = find.byKey(
-          const Key('desktop-toggle-verified-scan-order-btn'),
+        // Shared control bar scan-order toggle shows badges on both pending and verified lists
+        final scanOrderToggle = find.byKey(
+          const Key('desktop-toggle-scan-order-btn'),
         );
-        expect(verifiedToggle, findsOneWidget);
-        await tester.tap(verifiedToggle);
+        expect(scanOrderToggle, findsOneWidget);
+        await tester.tap(scanOrderToggle);
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('desktop-doc-order-doc-3')), findsOneWidget);
 
