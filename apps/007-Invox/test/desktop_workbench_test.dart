@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
+import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
 import 'package:invox/presentation/invox_app.dart';
 import 'package:invox/services/lan_sync_service.dart';
@@ -717,6 +718,131 @@ void main() {
               .controller
               ?.text,
           '115/12/20',
+        );
+      },
+    );
+
+    testWidgets(
+      'pressing Tab once moves focus directly to the next input field and Shift+Tab moves back',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        bool isFocused(String fieldKey) {
+          final tf = tester.widget<TextField>(
+            find.byKey(Key('desktop-field-$fieldKey')),
+          );
+          return tf.focusNode?.hasFocus ?? false;
+        }
+
+        // Focus Date field
+        await tester.tap(find.byKey(const Key('desktop-field-date')));
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.date), isTrue);
+
+        // Single Tab -> Invoice No (skips calendar button & sidebar)
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.invoiceNo), isTrue);
+
+        // Single Tab -> Seller Tax ID
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.sellerTaxId), isTrue);
+
+        // Single Tab -> Subtotal
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.subtotal), isTrue);
+
+        // Shift+Tab -> back to Seller Tax ID in one press
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+        await tester.pumpAndSettle();
+        expect(isFocused(StandardFieldKeys.sellerTaxId), isTrue);
+      },
+    );
+
+    testWidgets(
+      'pressing Enter inside a text field exits editing first; a second Enter confirms and advances',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Focus sellerTaxId field and type an edit
+        await tester.tap(find.byKey(const Key('desktop-field-sellerTaxId')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-field-sellerTaxId')),
+          '87654321',
+        );
+        await tester.pumpAndSettle();
+
+        final taxIdField = tester.widget<TextField>(
+          find.byKey(const Key('desktop-field-sellerTaxId')),
+        );
+        expect(taxIdField.focusNode?.hasFocus, isTrue);
+
+        // 1st Enter: exits text field editing, does NOT confirm yet
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(taxIdField.focusNode?.hasFocus, isFalse);
+        expect(
+          controller.activeBatch!.documents
+              .firstWhere((d) => d.id == 'doc-1')
+              .verified,
+          isFalse,
+        );
+
+        // 2nd Enter (outside input): confirms and advances to doc-2
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        final doc1 = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 'doc-1',
+        );
+        expect(doc1.verified, isTrue);
+        expect(doc1.sellerTaxId, '87654321');
+        expect(
+          tester
+              .widget<TextField>(
+                find.byKey(const Key('desktop-field-invoiceNo')),
+              )
+              .controller
+              ?.text,
+          'CD-77310924',
         );
       },
     );

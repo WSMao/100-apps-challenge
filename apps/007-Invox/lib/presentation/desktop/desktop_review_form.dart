@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/field_schema.dart';
@@ -27,6 +28,7 @@ class DesktopReviewForm extends StatefulWidget {
     this.dateFormat = InvoiceDateFormat.isoDash,
     required this.onConfirm,
     required this.onNavigate,
+    this.onFinishEditing,
   });
 
   final InvoiceDocument? document;
@@ -37,6 +39,7 @@ class DesktopReviewForm extends StatefulWidget {
   final InvoiceDateFormat dateFormat;
   final ValueChanged<InvoiceDocument> onConfirm;
   final ValueChanged<int> onNavigate;
+  final VoidCallback? onFinishEditing;
 
   @override
   State<DesktopReviewForm> createState() => DesktopReviewFormState();
@@ -47,6 +50,11 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       DuplicateInvoiceDetector();
 
   final Map<String, TextEditingController> _controllers = {};
+  final Map<String, FocusNode> _focusNodes = {};
+  final FocusNode _datePickerBtnFocusNode = FocusNode(
+    skipTraversal: true,
+    canRequestFocus: false,
+  );
   final Map<String, String> _lastSyncedValues = {};
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
@@ -98,8 +106,70 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       c.dispose();
     }
     _controllers.clear();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
+    _focusNodes.clear();
+    _datePickerBtnFocusNode.dispose();
     _lastSyncedValues.clear();
     super.dispose();
+  }
+
+  void _finishFieldEditing(String fieldKey) {
+    _focusNodes[fieldKey]?.unfocus();
+    widget.onFinishEditing?.call();
+  }
+
+  KeyEventResult _handleFieldKeyEvent(String fieldKey, KeyEvent event) {
+    final isEnter =
+        event.logicalKey == LogicalKeyboardKey.enter ||
+        event.logicalKey == LogicalKeyboardKey.numpadEnter;
+    if (event is KeyDownEvent && isEnter) {
+      final isMetaOrCtrl =
+          HardwareKeyboard.instance.isMetaPressed ||
+          HardwareKeyboard.instance.isControlPressed;
+      if (isMetaOrCtrl) {
+        return KeyEventResult.ignored;
+      }
+      final controller = _controllers[fieldKey];
+      final composing = controller?.value.composing;
+      final isComposing =
+          composing != null && composing.isValid && !composing.isCollapsed;
+      if (isComposing) {
+        return KeyEventResult.ignored;
+      }
+      _finishFieldEditing(fieldKey);
+      return KeyEventResult.handled;
+    }
+
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey != LogicalKeyboardKey.tab) {
+      return KeyEventResult.ignored;
+    }
+    final enabledFields = widget.schema.enabledFields;
+    final currentIndex = enabledFields.indexWhere((f) => f.key == fieldKey);
+    if (currentIndex < 0) return KeyEventResult.ignored;
+
+    final isShift = HardwareKeyboard.instance.isShiftPressed;
+    final nextIndex = isShift ? currentIndex - 1 : currentIndex + 1;
+    if (nextIndex < 0 || nextIndex >= enabledFields.length) {
+      return KeyEventResult.ignored;
+    }
+
+    final targetNode = _focusNodes[enabledFields[nextIndex].key];
+    if (targetNode == null) return KeyEventResult.ignored;
+    targetNode.requestFocus();
+    final targetContext = targetNode.context;
+    if (targetContext != null && targetContext.mounted) {
+      Scrollable.ensureVisible(
+        targetContext,
+        alignment: 0.5,
+        duration: const Duration(milliseconds: 120),
+      );
+    }
+    return KeyEventResult.handled;
   }
 
   void _syncControllersFromDocument({required bool force}) {
@@ -120,11 +190,19 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         final removed = _controllers.remove(key);
         removed?.removeListener(_onFieldChanged);
         removed?.dispose();
+        _focusNodes.remove(key)?.dispose();
         _lastSyncedValues.remove(key);
       }
 
       final values = doc.toFieldValueMap(dateFormat: widget.dateFormat);
       for (final field in enabledFields) {
+        _focusNodes.putIfAbsent(
+          field.key,
+          () => FocusNode(
+            debugLabel: 'desktop-field-${field.key}',
+            onKeyEvent: (_, event) => _handleFieldKeyEvent(field.key, event),
+          ),
+        );
         final raw = values[field.key];
         final nextValue = (raw != null && raw.isNotEmpty)
             ? raw
@@ -439,121 +517,135 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                       ),
                     ),
                   )
-                : ListView.separated(
-                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
-                    itemCount: enabledFields.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 10),
-                    itemBuilder: (context, index) {
-                      final field = enabledFields[index];
-                      final controller = _controllers[field.key];
-                      if (controller == null) return const SizedBox.shrink();
-                      final isEmpty = controller.text.trim().isEmpty;
-                      final showRequiredWarning = field.required && isEmpty;
+                : FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: ListView.separated(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                      itemCount: enabledFields.length,
+                      separatorBuilder: (_, _) => const SizedBox(height: 10),
+                      itemBuilder: (context, index) {
+                        final field = enabledFields[index];
+                        final controller = _controllers[field.key];
+                        if (controller == null) return const SizedBox.shrink();
+                        final focusNode = _focusNodes[field.key];
+                        final isEmpty = controller.text.trim().isEmpty;
+                        final showRequiredWarning = field.required && isEmpty;
 
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        return FocusTraversalOrder(
+                          order: NumericFocusOrder(index.toDouble()),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Row(
-                                mainAxisSize: MainAxisSize.min,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
-                                  Text(
-                                    field.label,
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      fontWeight: FontWeight.w600,
-                                      color: InvoxTheme.inkSecondary,
-                                    ),
+                                  Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        field.label,
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                          color: InvoxTheme.inkSecondary,
+                                        ),
+                                      ),
+                                      if (field.required)
+                                        const Text(
+                                          ' *',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFFDC2626),
+                                          ),
+                                        ),
+                                    ],
                                   ),
-                                  if (field.required)
+                                  if (showRequiredWarning)
                                     const Text(
-                                      ' *',
+                                      '待填',
                                       style: TextStyle(
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w700,
-                                        color: Color(0xFFDC2626),
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFEA580C),
                                       ),
                                     ),
                                 ],
                               ),
-                              if (showRequiredWarning)
-                                const Text(
-                                  '待填',
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: Color(0xFFEA580C),
+                              const SizedBox(height: 4),
+                              TextField(
+                                key: Key('desktop-field-${field.key}'),
+                                controller: controller,
+                                focusNode: focusNode,
+                                textInputAction: TextInputAction.done,
+                                onSubmitted: (_) =>
+                                    _finishFieldEditing(field.key),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  color: InvoxTheme.inkPrimary,
+                                ),
+                                decoration: InputDecoration(
+                                  isDense: true,
+                                  filled: true,
+                                  fillColor: showRequiredWarning
+                                      ? kEmptyFieldBackground
+                                      : InvoxTheme.surface,
+                                  contentPadding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 9,
+                                  ),
+                                  suffixIcon:
+                                      field.key == StandardFieldKeys.date
+                                      ? IconButton(
+                                          key: const Key(
+                                            'desktop-date-picker-btn',
+                                          ),
+                                          focusNode: _datePickerBtnFocusNode,
+                                          tooltip: '選擇日期',
+                                          onPressed: () =>
+                                              _openDatePicker(controller),
+                                          icon: const Icon(
+                                            Icons.calendar_today_outlined,
+                                            size: 15,
+                                            color: InvoxTheme.inkSecondary,
+                                          ),
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 32,
+                                            minHeight: 32,
+                                          ),
+                                        )
+                                      : null,
+                                  suffixIconConstraints:
+                                      field.key == StandardFieldKeys.date
+                                      ? const BoxConstraints(
+                                          minWidth: 32,
+                                          minHeight: 32,
+                                        )
+                                      : null,
+                                  enabledBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                    borderSide: BorderSide(
+                                      color: showRequiredWarning
+                                          ? kEmptyFieldBorder
+                                          : InvoxTheme.border,
+                                    ),
+                                  ),
+                                  focusedBorder: OutlineInputBorder(
+                                    borderRadius: BorderRadius.circular(8),
+                                    borderSide: const BorderSide(
+                                      color: InvoxTheme.inkPrimary,
+                                      width: 1.4,
+                                    ),
                                   ),
                                 ),
+                              ),
                             ],
                           ),
-                          const SizedBox(height: 4),
-                          TextField(
-                            key: Key('desktop-field-${field.key}'),
-                            controller: controller,
-                            textInputAction: TextInputAction.done,
-                            onSubmitted: (_) => submitCurrentDocument(),
-                            style: const TextStyle(
-                              fontSize: 13,
-                              color: InvoxTheme.inkPrimary,
-                            ),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              filled: true,
-                              fillColor: showRequiredWarning
-                                  ? kEmptyFieldBackground
-                                  : InvoxTheme.surface,
-                              contentPadding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 9,
-                              ),
-                              suffixIcon: field.key == StandardFieldKeys.date
-                                  ? IconButton(
-                                      key: const Key('desktop-date-picker-btn'),
-                                      tooltip: '選擇日期',
-                                      onPressed: () =>
-                                          _openDatePicker(controller),
-                                      icon: const Icon(
-                                        Icons.calendar_today_outlined,
-                                        size: 15,
-                                        color: InvoxTheme.inkSecondary,
-                                      ),
-                                      padding: EdgeInsets.zero,
-                                      constraints: const BoxConstraints(
-                                        minWidth: 32,
-                                        minHeight: 32,
-                                      ),
-                                    )
-                                  : null,
-                              suffixIconConstraints:
-                                  field.key == StandardFieldKeys.date
-                                  ? const BoxConstraints(
-                                      minWidth: 32,
-                                      minHeight: 32,
-                                    )
-                                  : null,
-                              enabledBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: BorderSide(
-                                  color: showRequiredWarning
-                                      ? kEmptyFieldBorder
-                                      : InvoxTheme.border,
-                                ),
-                              ),
-                              focusedBorder: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(8),
-                                borderSide: const BorderSide(
-                                  color: InvoxTheme.inkPrimary,
-                                  width: 1.4,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
           ),
 

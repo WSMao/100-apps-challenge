@@ -622,6 +622,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               dateFormat: widget.controller.dateFormat,
                               onConfirm: _confirmAndSaveDocument,
                               onNavigate: _navigateByDelta,
+                              onFinishEditing: () =>
+                                  _keyboardFocusNode.requestFocus(),
                             ),
                           ),
                         ],
