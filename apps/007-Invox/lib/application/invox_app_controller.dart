@@ -1197,7 +1197,13 @@ class InvoxAppController extends ChangeNotifier {
     final result = await _pendingSyncQueue.retryAll(
       target: sheetTarget,
       schema: _preferences.fieldSchema,
-      resolveDocument: _findDocumentById,
+      resolveDocument: (id) {
+        final doc = _findDocumentById(id);
+        if (doc == null) return null;
+        return doc.copyWith(
+          date: _preferences.dateFormat.formatString(doc.date),
+        );
+      },
       resolveTarget: _resolveSyncTarget,
       onDocumentSynced: (updated) async {
         await _mergeSyncResult(updated);

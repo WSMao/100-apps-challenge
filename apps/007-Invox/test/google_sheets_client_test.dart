@@ -190,8 +190,12 @@ void main() {
         ['日期', '發票號碼', '賣方統編', '未稅金額', '稅額', '總計金額', '備註'],
       ]);
       expect(transport.calls[2].method, 'POST');
+      expect(
+        transport.calls[2].uri.queryParameters['valueInputOption'],
+        'RAW',
+      );
       expect(transport.calls[2].body?['values'], [
-        ['2026-12-19', 'AB-48291035', '24536806', '', '', '185', '會議咖啡'],
+        ['2026-12-19', 'AB-48291035', '24536806', '', '', 185, '會議咖啡'],
       ]);
     });
 
@@ -247,15 +251,19 @@ void main() {
       ]);
       expect(transport.calls[2].method, 'PUT');
       expect(transport.calls[2].uri.toString(), contains('A14'));
+      expect(
+        transport.calls[2].uri.queryParameters['valueInputOption'],
+        'RAW',
+      );
       expect(transport.calls[2].body?['values'], [
         [
           'EF-11203948',
           '2026-12-18',
-          '1000',
+          1000,
           '公務車加油（已修正）',
           '53091822',
-          '952',
-          '48',
+          952,
+          48,
           '交際費',
         ],
       ]);

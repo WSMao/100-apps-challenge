@@ -243,11 +243,14 @@ class GoogleSheetsService {
         return a.$1.compareTo(b.$1);
       });
 
-      final rowValuesList = <List<String>>[
+      final rowValuesList = <List<Object>>[
         for (final (_, doc) in indexedDocs)
           () {
             final map = doc.toFieldValueMap(dateFormat: dateFormat);
-            return [for (final f in enabledFields) map[f.key] ?? ''];
+            return [
+              for (final f in enabledFields)
+                _encodeCellValue(f.key, map[f.key] ?? ''),
+            ];
           }(),
       ];
 
@@ -258,7 +261,7 @@ class GoogleSheetsService {
             '/values/${Uri.encodeComponent(range)}:append',
           ).replace(
             queryParameters: {
-              'valueInputOption': 'USER_ENTERED',
+              'valueInputOption': 'RAW',
               'insertDataOption': 'INSERT_ROWS',
             },
           );
@@ -347,7 +350,7 @@ class GoogleSheetsService {
     final uri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
       '/values/${Uri.encodeComponent(range)}',
-    ).replace(queryParameters: {'valueInputOption': 'USER_ENTERED'});
+    ).replace(queryParameters: {'valueInputOption': 'RAW'});
     await _execute(
       () => _transport.put(
         uri,
@@ -384,7 +387,7 @@ class GoogleSheetsService {
           '/values/${Uri.encodeComponent(range)}:append',
         ).replace(
           queryParameters: {
-            'valueInputOption': 'USER_ENTERED',
+            'valueInputOption': 'RAW',
             'insertDataOption': 'INSERT_ROWS',
           },
         );
@@ -394,7 +397,13 @@ class GoogleSheetsService {
         uri,
         headers: headers,
         body: {
-          'values': [alignment.rowValues],
+          'values': [
+            _encodeAlignedRow(
+              headers: alignment.updatedHeaders,
+              schema: schema,
+              rowValues: alignment.rowValues,
+            ),
+          ],
         },
       ),
     );
@@ -430,14 +439,20 @@ class GoogleSheetsService {
     final uri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
       '/values/${Uri.encodeComponent(range)}',
-    ).replace(queryParameters: {'valueInputOption': 'USER_ENTERED'});
+    ).replace(queryParameters: {'valueInputOption': 'RAW'});
 
     await _execute(
       () => _transport.put(
         uri,
         headers: headers,
         body: {
-          'values': [alignment.rowValues],
+          'values': [
+            _encodeAlignedRow(
+              headers: alignment.updatedHeaders,
+              schema: schema,
+              rowValues: alignment.rowValues,
+            ),
+          ],
         },
       ),
     );
@@ -531,19 +546,67 @@ class GoogleSheetsService {
     final putUri = Uri.parse(
       '$_sheetsBaseUrl/${Uri.encodeComponent(target.spreadsheetId)}'
       '/values/${Uri.encodeComponent(range)}',
-    ).replace(queryParameters: {'valueInputOption': 'USER_ENTERED'});
+    ).replace(queryParameters: {'valueInputOption': 'RAW'});
 
     await _execute(
       () => _transport.put(
         putUri,
         headers: headers,
         body: {
-          'values': [alignment.rowValues],
+          'values': [
+            _encodeAlignedRow(
+              headers: alignment.updatedHeaders,
+              schema: schema,
+              rowValues: alignment.rowValues,
+            ),
+          ],
         },
       ),
     );
 
     return insertAtRowIndex;
+  }
+
+  static const Set<String> _numericFieldKeys = {
+    StandardFieldKeys.subtotal,
+    StandardFieldKeys.tax,
+    StandardFieldKeys.total,
+  };
+
+  /// Encodes a single cell value for `valueInputOption=RAW`:
+  /// - Dates (including ROC dates like `115-11-28`), Tax IDs with leading
+  ///   zeros (`05076416`), and text fields stay verbatim [String]s so Google
+  ///   Sheets never misparses ROC years as Gregorian `0115` or strips zeros.
+  /// - Pure numeric amount fields (`subtotal`, `tax`, `total`) are encoded as
+  ///   JSON numbers so spreadsheet formulas like `=SUM(...)` work natively.
+  static Object _encodeCellValue(String? fieldKey, String rawValue) {
+    if (fieldKey != null && _numericFieldKeys.contains(fieldKey)) {
+      final cleaned = rawValue.trim().replaceAll(',', '');
+      if (cleaned.isNotEmpty) {
+        final asInt = int.tryParse(cleaned);
+        if (asInt != null) return asInt;
+        final asDouble = double.tryParse(cleaned);
+        if (asDouble != null && asDouble.isFinite) return asDouble;
+      }
+    }
+    return rawValue;
+  }
+
+  static List<Object> _encodeAlignedRow({
+    required List<String> headers,
+    required FieldSchema schema,
+    required List<String> rowValues,
+  }) {
+    final keyByLabel = <String, String>{
+      for (final f in schema.fields) f.label.trim(): f.key,
+    };
+    return [
+      for (var i = 0; i < rowValues.length; i++)
+        _encodeCellValue(
+          i < headers.length ? keyByLabel[headers[i].trim()] : null,
+          rowValues[i],
+        ),
+    ];
   }
 
   /// Adds a new worksheet tab [tabName] to an existing [spreadsheetId].
