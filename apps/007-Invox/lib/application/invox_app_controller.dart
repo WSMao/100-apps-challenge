@@ -361,6 +361,14 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  Future<void> toggleFieldRequired(String key, bool required) async {
+    _preferences = _preferences.copyWith(
+      fieldSchema: _preferences.fieldSchema.toggleFieldRequired(key, required),
+    );
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
   Future<void> reorderFields(int oldIndex, int newIndex) async {
     _preferences = _preferences.copyWith(
       fieldSchema: _preferences.fieldSchema.reorder(oldIndex, newIndex),

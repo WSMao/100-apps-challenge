@@ -49,6 +49,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
   String _lastTotalForTaxCalc = '';
+  String? _validationError;
 
   @override
   void initState() {
@@ -64,6 +65,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         oldWidget.schema.enabledFields.map((f) => f.key).join(',') !=
         widget.schema.enabledFields.map((f) => f.key).join(',');
     if (docChanged || schemaChanged) {
+      _validationError = null;
       _syncControllersFromDocument(force: true);
     } else if (widget.document != null) {
       _syncControllersFromDocument(force: false);
@@ -178,6 +180,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
   void _onFieldChanged() {
     if (!mounted || _isSyncingControllers) return;
+    _validationError = null;
     if (!_isAutoUpdatingTax && widget.taxReverseEnabled) {
       final currentTotal =
           _controllers[StandardFieldKeys.total]?.text.trim() ?? '';
@@ -224,9 +227,21 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
   void submitCurrentDocument() {
     final updated = buildCurrentDocument();
-    if (updated != null) {
-      widget.onConfirm(updated);
+    if (updated == null) return;
+    final missing = widget.schema.missingRequiredFields(
+      updated.toFieldValueMap(),
+    );
+    if (missing.isNotEmpty) {
+      setState(() {
+        _validationError =
+            '請先補齊必要欄位：${missing.map((f) => f.label).join('、')}';
+      });
+      return;
     }
+    if (_validationError != null) {
+      setState(() => _validationError = null);
+    }
+    widget.onConfirm(updated);
   }
 
   bool _isCurrentInvoiceDuplicate() {
@@ -390,6 +405,38 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
               ),
             ),
 
+          if (_validationError != null)
+            Container(
+              key: const Key('desktop-missing-required-banner'),
+              margin: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                color: kEmptyFieldBackground,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: kEmptyFieldBorder),
+              ),
+              child: Row(
+                children: [
+                  const Icon(
+                    Icons.error_outline_rounded,
+                    size: 15,
+                    color: Color(0xFFEA580C),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      _validationError!,
+                      style: const TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF9A3412),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+
           // Form Fields
           Expanded(
             child: doc == null
@@ -411,6 +458,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                       final controller = _controllers[field.key];
                       if (controller == null) return const SizedBox.shrink();
                       final isEmpty = controller.text.trim().isEmpty;
+                      final showRequiredWarning = field.required && isEmpty;
 
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -418,15 +466,29 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                           Row(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
-                              Text(
-                                field.label,
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: InvoxTheme.inkSecondary,
-                                ),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    field.label,
+                                    style: const TextStyle(
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w600,
+                                      color: InvoxTheme.inkSecondary,
+                                    ),
+                                  ),
+                                  if (field.required)
+                                    const Text(
+                                      ' *',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: Color(0xFFDC2626),
+                                      ),
+                                    ),
+                                ],
                               ),
-                              if (isEmpty)
+                              if (showRequiredWarning)
                                 const Text(
                                   '待填',
                                   style: TextStyle(
@@ -450,7 +512,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                             decoration: InputDecoration(
                               isDense: true,
                               filled: true,
-                              fillColor: isEmpty
+                              fillColor: showRequiredWarning
                                   ? kEmptyFieldBackground
                                   : InvoxTheme.surface,
                               contentPadding: const EdgeInsets.symmetric(
@@ -460,7 +522,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(8),
                                 borderSide: BorderSide(
-                                  color: isEmpty
+                                  color: showRequiredWarning
                                       ? kEmptyFieldBorder
                                       : InvoxTheme.border,
                                 ),

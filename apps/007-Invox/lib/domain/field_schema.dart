@@ -21,6 +21,7 @@ class FieldDefinition {
     required this.key,
     required this.label,
     required this.enabled,
+    this.required = false,
     this.isCustom = false,
     this.defaultValue,
   });
@@ -28,6 +29,7 @@ class FieldDefinition {
   final String key;
   final String label;
   final bool enabled;
+  final bool required;
   final bool isCustom;
   final String? defaultValue;
 
@@ -35,6 +37,7 @@ class FieldDefinition {
     'key': key,
     'label': label,
     'enabled': enabled,
+    'required': required,
     'isCustom': isCustom,
     if (defaultValue != null) 'defaultValue': defaultValue,
   };
@@ -44,6 +47,7 @@ class FieldDefinition {
       key: (json['key'] as String?) ?? '',
       label: (json['label'] as String?) ?? '',
       enabled: (json['enabled'] as bool?) ?? true,
+      required: (json['required'] as bool?) ?? false,
       isCustom: (json['isCustom'] as bool?) ?? false,
       defaultValue: json['defaultValue'] as String?,
     );
@@ -52,6 +56,7 @@ class FieldDefinition {
   FieldDefinition copyWith({
     String? label,
     bool? enabled,
+    bool? required,
     String? defaultValue,
     bool clearDefaultValue = false,
   }) {
@@ -59,6 +64,7 @@ class FieldDefinition {
       key: key,
       label: label ?? this.label,
       enabled: enabled ?? this.enabled,
+      required: required ?? this.required,
       isCustom: isCustom,
       defaultValue: clearDefaultValue
           ? null
@@ -86,6 +92,7 @@ class FieldSchema {
         key: StandardFieldKeys.invoiceNo,
         label: '發票號碼',
         enabled: true,
+        required: true,
       ),
       FieldDefinition(
         key: StandardFieldKeys.sellerTaxId,
@@ -116,6 +123,7 @@ class FieldSchema {
         key: StandardFieldKeys.total,
         label: '總計金額',
         enabled: true,
+        required: true,
       ),
       FieldDefinition(
         key: StandardFieldKeys.invoiceType,
@@ -142,6 +150,24 @@ class FieldSchema {
 
   List<String> get enabledHeaders =>
       enabledFields.map((f) => f.label).toList(growable: false);
+
+  List<FieldDefinition> get requiredEnabledFields =>
+      fields.where((f) => f.enabled && f.required).toList(growable: false);
+
+  /// Returns all enabled required fields whose value in [valuesByKey] is blank.
+  List<FieldDefinition> missingRequiredFields(Map<String, String> valuesByKey) {
+    return [
+      for (final field in requiredEnabledFields)
+        if ((valuesByKey[field.key] ?? '').trim().isEmpty) field,
+    ];
+  }
+
+  FieldSchema toggleFieldRequired(String key, bool required) {
+    return FieldSchema([
+      for (final f in fields)
+        if (f.key == key) f.copyWith(required: required) else f,
+    ]);
+  }
 
   FieldSchema toggleField(String key, bool enabled) {
     final updated = [

@@ -707,74 +707,114 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          field.label,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: InvoxTheme.inkSecondary,
-          ),
-        ),
-        const SizedBox(height: 4),
         ValueListenableBuilder<TextEditingValue>(
           valueListenable: controller,
           builder: (context, value, _) {
             final isEmpty = value.text.trim().isEmpty;
-            return TextField(
-              key: Key('edit-field-${field.key}'),
-              controller: controller,
-              focusNode: _focusNodes[field.key],
-              readOnly: widget.readOnly,
-              canRequestFocus: !widget.readOnly,
-              showCursor: !widget.readOnly,
-              keyboardType:
-                  isNumeric ? TextInputType.number : TextInputType.text,
-              textInputAction: TextInputAction.done,
-              onSubmitted: widget.readOnly ? null : (_) => _dismissKeyboard(),
-              onTapOutside: widget.readOnly ? null : (_) => _dismissKeyboard(),
-              style: TextStyle(
-                fontSize: 12,
-                color: InvoxTheme.inkPrimary,
-                fontFamily:
-                    field.key == StandardFieldKeys.invoiceNo || isNumeric
-                    ? 'monospace'
-                    : null,
-              ),
-              decoration: InputDecoration(
-                isDense: true,
-                filled: true,
-                fillColor: widget.readOnly
-                    ? InvoxTheme.background
-                    : (isEmpty ? kEmptyFieldBackground : InvoxTheme.surface),
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
+            final showRequiredWarning =
+                !widget.readOnly && field.required && isEmpty;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          field.label,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                        if (field.required)
+                          const Text(
+                            ' *',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (showRequiredWarning)
+                      const Text(
+                        '待填',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: Color(0xFFEA580C),
+                        ),
+                      ),
+                  ],
                 ),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(
-                    color: !widget.readOnly && isEmpty
-                        ? kEmptyFieldBorder
-                        : InvoxTheme.border,
+                const SizedBox(height: 4),
+                TextField(
+                  key: Key('edit-field-${field.key}'),
+                  controller: controller,
+                  focusNode: _focusNodes[field.key],
+                  readOnly: widget.readOnly,
+                  canRequestFocus: !widget.readOnly,
+                  showCursor: !widget.readOnly,
+                  keyboardType:
+                      isNumeric ? TextInputType.number : TextInputType.text,
+                  textInputAction: TextInputAction.done,
+                  onSubmitted:
+                      widget.readOnly ? null : (_) => _dismissKeyboard(),
+                  onTapOutside:
+                      widget.readOnly ? null : (_) => _dismissKeyboard(),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: InvoxTheme.inkPrimary,
+                    fontFamily:
+                        field.key == StandardFieldKeys.invoiceNo || isNumeric
+                        ? 'monospace'
+                        : null,
+                  ),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    filled: true,
+                    fillColor: widget.readOnly
+                        ? InvoxTheme.background
+                        : (showRequiredWarning
+                              ? kEmptyFieldBackground
+                              : InvoxTheme.surface),
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: showRequiredWarning
+                            ? kEmptyFieldBorder
+                            : InvoxTheme.border,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: showRequiredWarning
+                            ? kEmptyFieldBorder
+                            : InvoxTheme.border,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(8),
+                      borderSide: BorderSide(
+                        color: widget.readOnly
+                            ? InvoxTheme.border
+                            : InvoxTheme.inkPrimary,
+                      ),
+                    ),
                   ),
                 ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(
-                    color: !widget.readOnly && isEmpty
-                        ? kEmptyFieldBorder
-                        : InvoxTheme.border,
-                  ),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(
-                    color: widget.readOnly
-                        ? InvoxTheme.border
-                        : InvoxTheme.inkPrimary,
-                  ),
-                ),
-              ),
+              ],
             );
           },
         ),
@@ -784,17 +824,46 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
 
   Widget _buildDateField(FieldDefinition field) {
     final isEmpty = _dateValue.trim().isEmpty;
+    final showRequiredWarning = !widget.readOnly && field.required && isEmpty;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
       children: [
-        Text(
-          field.label,
-          style: const TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: InvoxTheme.inkSecondary,
-          ),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  field.label,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: InvoxTheme.inkSecondary,
+                  ),
+                ),
+                if (field.required)
+                  const Text(
+                    ' *',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: Color(0xFFDC2626),
+                    ),
+                  ),
+              ],
+            ),
+            if (showRequiredWarning)
+              const Text(
+                '待填',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFEA580C),
+                ),
+              ),
+          ],
         ),
         const SizedBox(height: 4),
         InkWell(
@@ -807,10 +876,12 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
             decoration: BoxDecoration(
               color: widget.readOnly
                   ? InvoxTheme.background
-                  : (isEmpty ? kEmptyFieldBackground : InvoxTheme.surface),
+                  : (showRequiredWarning
+                        ? kEmptyFieldBackground
+                        : InvoxTheme.surface),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: !widget.readOnly && isEmpty
+                color: showRequiredWarning
                     ? kEmptyFieldBorder
                     : InvoxTheme.border,
               ),

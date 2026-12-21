@@ -830,25 +830,47 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
 
     _isConfirming = true;
     try {
+      final schema = widget.controller.fieldSchema;
+      InvoiceDocument? firstBlocked;
+      List<String> firstBlockedLabels = const [];
+      final movedIds = <String>[];
+
       for (final doc in docs) {
-        if (!doc.verified) {
-          await widget.controller.setDocumentVerified(doc.id, true);
+        if (doc.verified) continue;
+        final missing = schema.missingRequiredFields(doc.toFieldValueMap());
+        if (missing.isNotEmpty) {
+          firstBlocked ??= doc;
+          if (firstBlockedLabels.isEmpty) {
+            firstBlockedLabels = missing.map((f) => f.label).toList();
+          }
+          continue;
         }
+        await widget.controller.setDocumentVerified(doc.id, true);
+        movedIds.add(doc.id);
       }
       if (!mounted) return;
       setState(() {
-        for (final doc in docs) {
-          _checkedIds.remove(doc.id);
+        for (final id in movedIds) {
+          _checkedIds.remove(id);
         }
-        final remainingPending = widget.controller.activeBatch?.documents
-            .where((d) => !d.verified)
-            .toList();
-        if (remainingPending != null && remainingPending.isNotEmpty) {
-          _selectedDocumentId = remainingPending.first.id;
+        if (firstBlocked != null) {
+          _selectedDocumentId = firstBlocked.id;
         } else {
-          _selectedDocumentId = docs.last.id;
+          final remainingPending = widget.controller.activeBatch?.documents
+              .where((d) => !d.verified)
+              .toList();
+          if (remainingPending != null && remainingPending.isNotEmpty) {
+            _selectedDocumentId = remainingPending.first.id;
+          } else if (movedIds.isNotEmpty) {
+            _selectedDocumentId = movedIds.last;
+          }
         }
       });
+      if (firstBlocked != null) {
+        _showStatusMessage(
+          '請先補齊必要欄位：${firstBlockedLabels.join('、')}',
+        );
+      }
     } finally {
       _isConfirming = false;
     }

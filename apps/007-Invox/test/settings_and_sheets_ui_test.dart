@@ -115,14 +115,34 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.text('欄位範本設定'), findsOneWidget);
+        expect(find.byKey(const Key('field-schema-header-row')), findsOneWidget);
+        expect(find.text('欄位名稱'), findsOneWidget);
+        expect(find.text('必要欄位'), findsOneWidget);
+        expect(find.text('啟用'), findsOneWidget);
 
-        // Enable 賣方名稱
+        // Enable 賣方名稱 and mark it required
         final sellerNameCheckbox = find.byKey(
           const Key('field-checkbox-${StandardFieldKeys.sellerName}'),
         );
-        await tester.ensureVisible(sellerNameCheckbox);
+        await tester.scrollUntilVisible(
+          sellerNameCheckbox,
+          60,
+          scrollable: find.byType(Scrollable).last,
+        );
         await tester.tap(sellerNameCheckbox);
         await tester.pumpAndSettle();
+
+        final sellerRequiredCheckbox = find.byKey(
+          const Key('field-required-checkbox-${StandardFieldKeys.sellerName}'),
+        );
+        await tester.tap(sellerRequiredCheckbox);
+        await tester.pumpAndSettle();
+        expect(
+          controller.fieldSchema.fields
+              .firstWhere((f) => f.key == StandardFieldKeys.sellerName)
+              .required,
+          isTrue,
+        );
 
         // Add custom field 類別 with default value 差旅費
         await tester.enterText(

@@ -479,5 +479,69 @@ void main() {
           .toList();
       expect(pendingReversed.map((d) => d.id).toList(), ['doc-1', 'doc-2']);
     });
+
+    testWidgets('enforces required fields with * and 待填, blocks Enter when empty, and ignores optional empty fields', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final batchWithEmptyInvoiceNo = Batch(
+        id: 'batch-req',
+        name: '2026-12-21',
+        createdAt: DateTime(2026, 12, 21),
+        documents: const [
+          InvoiceDocument(
+            id: 'req-doc-1',
+            invoiceNo: '',
+            date: '2026-12-21',
+            sellerName: '',
+            total: '500',
+            note: '',
+            verified: false,
+          ),
+        ],
+      );
+      final controller = await _createSignedInDesktopController(
+        activeBatch: batchWithEmptyInvoiceNo,
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // invoiceNo is required by default and empty -> shows * and exactly one 待填
+      // (optional empty fields like note/subtotal/tax do NOT show 待填)
+      expect(find.text(' *'), findsAtLeastNWidgets(2));
+      expect(find.text('待填'), findsOneWidget);
+
+      // Pressing Enter is blocked when required invoiceNo is empty
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('desktop-missing-required-banner')),
+        findsOneWidget,
+      );
+      expect(controller.activeBatch!.documents.single.verified, isFalse);
+
+      // Filling invoiceNo clears 待填 and allows Enter to confirm
+      await tester.enterText(
+        find.byKey(const Key('desktop-field-invoiceNo')),
+        'ZZ-12345678',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('待填'), findsNothing);
+
+      await tester.tap(find.byKey(const Key('desktop-confirm-btn')));
+      await tester.pumpAndSettle();
+      expect(controller.activeBatch!.documents.single.verified, isTrue);
+    });
   });
 }

@@ -160,18 +160,28 @@ void main() {
         TextField sellerField() => tester.widget<TextField>(
           find.byKey(const Key('edit-field-sellerName')),
         );
+        TextField totalField() => tester.widget<TextField>(
+          find.byKey(const Key('edit-field-total')),
+        );
         TextField invoiceNoField() => tester.widget<TextField>(
           find.byKey(const Key('edit-field-invoiceNo')),
         );
 
-        // Empty field has soft orange fill & border
-        expect(sellerField().decoration?.fillColor, const Color(0xFFFFF7ED));
+        // Required empty field (total) has soft orange fill & border;
+        // optional empty field (sellerName) uses standard surface/border
+        expect(totalField().decoration?.fillColor, const Color(0xFFFFF7ED));
         final emptyBorder =
-            sellerField().decoration?.enabledBorder as OutlineInputBorder;
+            totalField().decoration?.enabledBorder as OutlineInputBorder;
         expect(emptyBorder.borderSide.color, const Color(0xFFFDBA74));
+        expect(sellerField().decoration?.fillColor, InvoxTheme.surface);
 
-        // Non-empty field uses standard surface/border
+        // Non-empty required field uses standard surface/border
         expect(invoiceNoField().decoration?.fillColor, InvoxTheme.surface);
+
+        // Typing into total clears orange highlight
+        await tester.enterText(find.byKey(const Key('edit-field-total')), '185');
+        await tester.pumpAndSettle();
+        expect(totalField().decoration?.fillColor, InvoxTheme.surface);
 
         // Entering text clears the orange highlight
         await tester.enterText(

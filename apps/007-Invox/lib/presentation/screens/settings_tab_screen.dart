@@ -322,7 +322,62 @@ class _FieldSchemaEditorDialogState extends State<_FieldSchemaEditorDialog> {
                   ),
                   const SizedBox(height: 8),
                   const Divider(height: 1, color: InvoxTheme.border),
-                  const SizedBox(height: 8),
+                  // Fixed sticky column header (does not scroll with the list)
+                  Container(
+                    key: const Key('field-schema-header-row'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 8,
+                    ),
+                    decoration: const BoxDecoration(
+                      color: InvoxTheme.surface,
+                      border: Border(
+                        bottom: BorderSide(color: InvoxTheme.border),
+                      ),
+                    ),
+                    child: const Row(
+                      children: [
+                        SizedBox(width: 26),
+                        Expanded(
+                          child: Text(
+                            '欄位名稱',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: InvoxTheme.inkSecondary,
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 56,
+                          child: Center(
+                            child: Text(
+                              '必要欄位',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        SizedBox(
+                          width: 44,
+                          child: Center(
+                            child: Text(
+                              '啟用',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w700,
+                                color: InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 6),
                   Expanded(
                     child: ReorderableListView.builder(
                       buildDefaultDragHandles: false,
@@ -399,17 +454,43 @@ class _FieldSchemaEditorDialogState extends State<_FieldSchemaEditorDialog> {
                                     minHeight: 28,
                                   ),
                                 ),
-                              Checkbox(
-                                key: Key('field-checkbox-${field.key}'),
-                                value: field.enabled,
-                                activeColor: InvoxTheme.inkPrimary,
-                                materialTapTargetSize:
-                                    MaterialTapTargetSize.shrinkWrap,
-                                onChanged: (val) => widget.controller
-                                    .toggleFieldEnabled(
-                                      field.key,
-                                      val ?? false,
+                              SizedBox(
+                                width: 56,
+                                child: Center(
+                                  child: Checkbox(
+                                    key: Key(
+                                      'field-required-checkbox-${field.key}',
                                     ),
+                                    value: field.required && field.enabled,
+                                    activeColor: const Color(0xFFEA580C),
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    onChanged: field.enabled
+                                        ? (val) => widget.controller
+                                              .toggleFieldRequired(
+                                                field.key,
+                                                val ?? false,
+                                              )
+                                        : null,
+                                  ),
+                                ),
+                              ),
+                              SizedBox(
+                                width: 44,
+                                child: Center(
+                                  child: Checkbox(
+                                    key: Key('field-checkbox-${field.key}'),
+                                    value: field.enabled,
+                                    activeColor: InvoxTheme.inkPrimary,
+                                    materialTapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                    onChanged: (val) => widget.controller
+                                        .toggleFieldEnabled(
+                                          field.key,
+                                          val ?? false,
+                                        ),
+                                  ),
+                                ),
                               ),
                             ],
                           ),
