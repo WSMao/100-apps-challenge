@@ -484,6 +484,20 @@ class InvoxAppController extends ChangeNotifier {
     return created;
   }
 
+  /// Exports one or more [batches] into a single Google Spreadsheet file,
+  /// creating one dedicated sheet tab per batch.
+  Future<SpreadsheetTarget> exportBatchesToGoogleSheet({
+    required String title,
+    required List<Batch> batches,
+  }) async {
+    return _sheetsService.exportBatchesToSpreadsheet(
+      title: title,
+      batches: batches,
+      schema: _preferences.fieldSchema,
+      dateFormat: _preferences.dateFormat,
+    );
+  }
+
   /// Converts a [RecognizedInvoice] and optional perspective-corrected JPEG
   /// bytes into a new [InvoiceDocument], populating default values for any
   /// enabled custom fields in [fieldSchema].

@@ -485,6 +485,19 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     return KeyEventResult.ignored;
   }
 
+  Future<void> _openBatchManagerDialog() async {
+    await widget.controller.ensureHistoryLoaded();
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _BatchManagerDialog(
+        controller: widget.controller,
+        onSwitchBatch: (batchId) => _switchBatch(batchId),
+        onShowStatus: (msg) => _showStatusMessage(msg),
+      ),
+    );
+  }
+
   Future<void> _openNewBatchDialog() async {
     final createdName = await showDialog<String>(
       context: context,
@@ -690,43 +703,163 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             constraints: const BoxConstraints(minWidth: 32, minHeight: 32),
           ),
           const SizedBox(width: 6),
-          Container(
-            height: 32,
-            padding: const EdgeInsets.symmetric(horizontal: 10),
-            decoration: BoxDecoration(
-              color: InvoxTheme.background,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: InvoxTheme.border),
+          // Modern Batch Selector Popover
+          PopupMenuButton<String>(
+            key: const Key('desktop-batch-dropdown'),
+            tooltip: '切換作業批次',
+            offset: const Offset(0, 38),
+            elevation: 8,
+            color: InvoxTheme.surface,
+            surfaceTintColor: Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+              side: const BorderSide(color: InvoxTheme.border),
             ),
-            child: DropdownButtonHideUnderline(
-              child: DropdownButton<String>(
-                key: const Key('desktop-batch-dropdown'),
-                value: activeBatch?.id,
-                hint: const Text(
-                  '選擇或建立批次',
-                  style: TextStyle(fontSize: 12, color: InvoxTheme.inkSecondary),
+            onSelected: (value) {
+              if (value == '__manage__') {
+                _openBatchManagerDialog();
+              } else {
+                _switchBatch(value);
+              }
+            },
+            itemBuilder: (context) => [
+              for (final b in allBatches)
+                PopupMenuItem<String>(
+                  value: b.id,
+                  height: 44,
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 18,
+                        child: b.id == activeBatch?.id
+                            ? const Icon(
+                                Icons.check_rounded,
+                                size: 15,
+                                color: InvoxTheme.emerald,
+                              )
+                            : const Icon(
+                                Icons.folder_outlined,
+                                size: 14,
+                                color: InvoxTheme.inkMuted,
+                              ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              b.isArchived ? '${b.name} (已封存)' : b.name,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: b.id == activeBatch?.id
+                                    ? FontWeight.w700
+                                    : FontWeight.w500,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                            ),
+                            Text(
+                              '${b.documents.length} 張 · NT\$ ${b.totalAmount}',
+                              style: const TextStyle(
+                                fontSize: 10,
+                                color: InvoxTheme.inkMuted,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-                isDense: true,
-                style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: InvoxTheme.inkPrimary,
-                ),
-                items: [
-                  for (final b in allBatches)
-                    DropdownMenuItem<String>(
-                      value: b.id,
-                      child: Text(
-                        b.isArchived ? '${b.name} (已封存)' : b.name,
-                        overflow: TextOverflow.ellipsis,
+              const PopupMenuDivider(height: 8),
+              const PopupMenuItem<String>(
+                key: Key('desktop-batch-menu-manage-item'),
+                value: '__manage__',
+                height: 36,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.tune_rounded,
+                      size: 14,
+                      color: InvoxTheme.inkPrimary,
+                    ),
+                    SizedBox(width: 8),
+                    Text(
+                      '批次管理…',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: InvoxTheme.inkPrimary,
                       ),
                     ),
+                  ],
+                ),
+              ),
+            ],
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                color: InvoxTheme.background,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: InvoxTheme.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.folder_outlined,
+                    size: 14,
+                    color: InvoxTheme.inkSecondary,
+                  ),
+                  const SizedBox(width: 7),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 168),
+                    child: Text(
+                      activeBatch?.name ?? '選擇或建立批次',
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: activeBatch != null
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        color: activeBatch != null
+                            ? InvoxTheme.inkPrimary
+                            : InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                  if (activeBatch != null) ...[
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1,
+                      ),
+                      decoration: BoxDecoration(
+                        color: InvoxTheme.surface,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: InvoxTheme.border),
+                      ),
+                      child: Text(
+                        '${activeBatch.documents.length} 張',
+                        style: const TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w600,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    size: 16,
+                    color: InvoxTheme.inkSecondary,
+                  ),
                 ],
-                onChanged: (id) {
-                  if (id != null) {
-                    _switchBatch(id);
-                  }
-                },
               ),
             ),
           ),
@@ -747,6 +880,26 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             child: const Text(
               '＋ 新批次',
               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+            ),
+          ),
+          const SizedBox(width: 6),
+          OutlinedButton.icon(
+            key: const Key('desktop-batch-manager-btn'),
+            onPressed: _openBatchManagerDialog,
+            icon: const Icon(Icons.folder_copy_outlined, size: 13),
+            label: const Text(
+              '批次管理',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+            ),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: InvoxTheme.inkSecondary,
+              side: const BorderSide(color: InvoxTheme.border),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
           ),
 
@@ -1731,6 +1884,662 @@ class _NewBatchDialogState extends State<_NewBatchDialog> {
             foregroundColor: InvoxTheme.surface,
           ),
           child: const Text('建立並切換'),
+        ),
+      ],
+    );
+  }
+}
+
+class _BatchManagerDialog extends StatefulWidget {
+  const _BatchManagerDialog({
+    required this.controller,
+    required this.onSwitchBatch,
+    required this.onShowStatus,
+  });
+
+  final InvoxAppController controller;
+  final Future<void> Function(String batchId) onSwitchBatch;
+  final ValueChanged<String> onShowStatus;
+
+  @override
+  State<_BatchManagerDialog> createState() => _BatchManagerDialogState();
+}
+
+class _BatchManagerDialogState extends State<_BatchManagerDialog> {
+  final Set<String> _selectedIds = <String>{};
+  bool _isBusy = false;
+
+  List<Batch> _allBatches() {
+    final active = widget.controller.activeBatch;
+    return <Batch>[
+      ?active,
+      ...widget.controller.historyBatches.where((b) => b.id != active?.id),
+    ];
+  }
+
+  Future<void> _handleDeleteSelected(List<Batch> allBatches) async {
+    final activeId = widget.controller.activeBatch?.id;
+    final deletable = allBatches
+        .where((b) => _selectedIds.contains(b.id) && b.id != activeId)
+        .toList();
+    if (deletable.isEmpty) {
+      widget.onShowStatus('無法刪除目前作業中的批次');
+      return;
+    }
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        key: const Key('batch-manager-delete-confirm-dialog'),
+        backgroundColor: InvoxTheme.surface,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        title: const Text(
+          '刪除歷史批次',
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: InvoxTheme.inkPrimary,
+          ),
+        ),
+        content: Text(
+          '確定要刪除已選取的 ${deletable.length} 個歷史批次？此操作無法復原。',
+          style: const TextStyle(fontSize: 13, color: InvoxTheme.inkSecondary),
+        ),
+        actions: [
+          OutlinedButton(
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('batch-manager-delete-confirm-btn'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('確認刪除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _isBusy = true);
+    try {
+      for (final batch in deletable) {
+        await widget.controller.deleteHistoryBatch(batch.id);
+        _selectedIds.remove(batch.id);
+      }
+      if (mounted) {
+        widget.onShowStatus('已刪除 ${deletable.length} 個歷史批次');
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _handleExportPdf(List<Batch> selectedBatches) async {
+    if (selectedBatches.isEmpty) return;
+    setState(() => _isBusy = true);
+    var exported = 0;
+    try {
+      for (final batch in selectedBatches) {
+        if (batch.documents.isEmpty) continue;
+        await widget.controller.exportBatchPdf(
+          batch,
+          destination: ShareDestination.files,
+        );
+        exported++;
+      }
+      if (mounted) {
+        widget.onShowStatus(
+          exported > 0 ? '已匯出 $exported 份 PDF 歸檔' : '選取的批次沒有可匯出的發票',
+        );
+      }
+    } catch (e) {
+      if (mounted) widget.onShowStatus('匯出 PDF 失敗：$e');
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  Future<void> _handleExportGoogleSheet(List<Batch> selectedBatches) async {
+    if (selectedBatches.isEmpty) return;
+    final defaultTitle = selectedBatches.length == 1
+        ? selectedBatches.first.name
+        : 'Invox 批次匯出 ${widget.controller.defaultBatchName}';
+
+    final chosenTitle = await showDialog<String>(
+      context: context,
+      builder: (_) => _SheetExportTitleDialog(
+        initialTitle: defaultTitle,
+        batchCount: selectedBatches.length,
+      ),
+    );
+    if (chosenTitle == null || chosenTitle.isEmpty || !mounted) return;
+
+    setState(() => _isBusy = true);
+    try {
+      final created = await widget.controller.exportBatchesToGoogleSheet(
+        title: chosenTitle,
+        batches: selectedBatches,
+      );
+      if (mounted) {
+        widget.onShowStatus(
+          '已匯出至「${created.spreadsheetTitle}」（共 ${selectedBatches.length} 個分頁）',
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        widget.onShowStatus('匯出至 Google Sheet 失敗：$e');
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      key: const Key('desktop-batch-manager-dialog'),
+      backgroundColor: InvoxTheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 540),
+        child: AnimatedBuilder(
+          animation: widget.controller,
+          builder: (context, _) {
+            final allBatches = _allBatches();
+            final activeId = widget.controller.activeBatch?.id;
+            final validIds = allBatches.map((b) => b.id).toSet();
+            _selectedIds.removeWhere((id) => !validIds.contains(id));
+
+            final selectedBatches = allBatches
+                .where((b) => _selectedIds.contains(b.id))
+                .toList();
+            final allSelected =
+                allBatches.isNotEmpty &&
+                _selectedIds.length == allBatches.length;
+            final hasDeletable = selectedBatches.any((b) => b.id != activeId);
+
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                // Header
+                Container(
+                  padding: const EdgeInsets.fromLTRB(18, 14, 10, 14),
+                  decoration: const BoxDecoration(
+                    border: Border(
+                      bottom: BorderSide(color: InvoxTheme.border),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.folder_copy_outlined,
+                        size: 18,
+                        color: InvoxTheme.inkPrimary,
+                      ),
+                      const SizedBox(width: 8),
+                      const Text(
+                        '批次管理',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w700,
+                          color: InvoxTheme.inkPrimary,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '共 ${allBatches.length} 個批次',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: InvoxTheme.inkMuted,
+                        ),
+                      ),
+                      const Spacer(),
+                      IconButton(
+                        key: const Key('batch-manager-close-btn'),
+                        onPressed: _isBusy
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        icon: const Icon(
+                          Icons.close,
+                          size: 18,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Select-all bar
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 6,
+                  ),
+                  color: InvoxTheme.background,
+                  child: Row(
+                    children: [
+                      Checkbox(
+                        key: const Key('batch-manager-select-all'),
+                        value: allSelected,
+                        onChanged: allBatches.isEmpty || _isBusy
+                            ? null
+                            : (checked) {
+                                setState(() {
+                                  if (checked == true) {
+                                    _selectedIds
+                                      ..clear()
+                                      ..addAll(allBatches.map((b) => b.id));
+                                  } else {
+                                    _selectedIds.clear();
+                                  }
+                                });
+                              },
+                        activeColor: InvoxTheme.inkPrimary,
+                        materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        _selectedIds.isEmpty
+                            ? '勾選批次以進行匯出或刪除'
+                            : '已選取 ${_selectedIds.length} 個批次',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Batch List
+                Expanded(
+                  child: allBatches.isEmpty
+                      ? const Center(
+                          child: Text(
+                            '尚無任何作業批次',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: InvoxTheme.inkMuted,
+                            ),
+                          ),
+                        )
+                      : ListView.separated(
+                          padding: const EdgeInsets.all(12),
+                          itemCount: allBatches.length,
+                          separatorBuilder: (_, _) =>
+                              const SizedBox(height: 8),
+                          itemBuilder: (context, index) {
+                            final batch = allBatches[index];
+                            final isActive = batch.id == activeId;
+                            final isSelected = _selectedIds.contains(batch.id);
+                            return InkWell(
+                              onTap: _isBusy
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        if (!isSelected) {
+                                          _selectedIds.add(batch.id);
+                                        } else {
+                                          _selectedIds.remove(batch.id);
+                                        }
+                                      });
+                                    },
+                              borderRadius: BorderRadius.circular(10),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 10,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: isSelected
+                                      ? const Color(0xFFF8FAFC)
+                                      : InvoxTheme.surface,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? InvoxTheme.inkPrimary
+                                        : InvoxTheme.border,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Checkbox(
+                                      key: Key(
+                                        'batch-manager-check-${batch.id}',
+                                      ),
+                                      value: isSelected,
+                                      onChanged: _isBusy
+                                          ? null
+                                          : (val) {
+                                              setState(() {
+                                                if (val == true) {
+                                                  _selectedIds.add(batch.id);
+                                                } else {
+                                                  _selectedIds.remove(batch.id);
+                                                }
+                                              });
+                                            },
+                                      activeColor: InvoxTheme.inkPrimary,
+                                      materialTapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Flexible(
+                                                child: Text(
+                                                  batch.name,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: const TextStyle(
+                                                    fontSize: 13,
+                                                    fontWeight: FontWeight.w600,
+                                                    color:
+                                                        InvoxTheme.inkPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Container(
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 6,
+                                                      vertical: 1,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color: isActive
+                                                      ? InvoxTheme
+                                                            .emeraldSurface
+                                                      : InvoxTheme.background,
+                                                  borderRadius:
+                                                      BorderRadius.circular(
+                                                        999,
+                                                      ),
+                                                  border: Border.all(
+                                                    color: isActive
+                                                        ? InvoxTheme
+                                                              .emeraldBorder
+                                                        : InvoxTheme.border,
+                                                  ),
+                                                ),
+                                                child: Text(
+                                                  isActive ? '作業中' : '歷史',
+                                                  style: TextStyle(
+                                                    fontSize: 10,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: isActive
+                                                        ? InvoxTheme.emerald
+                                                        : InvoxTheme
+                                                              .inkSecondary,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            '${batch.documents.length} 張發票 · 總計 NT\$ ${batch.totalAmount}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              color: InvoxTheme.inkSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    if (!isActive)
+                                      OutlinedButton(
+                                        key: Key(
+                                          'batch-manager-open-${batch.id}',
+                                        ),
+                                        onPressed: _isBusy
+                                            ? null
+                                            : () async {
+                                                await widget.onSwitchBatch(
+                                                  batch.id,
+                                                );
+                                                if (context.mounted) {
+                                                  Navigator.of(context).pop();
+                                                }
+                                              },
+                                        style: OutlinedButton.styleFrom(
+                                          foregroundColor:
+                                              InvoxTheme.inkPrimary,
+                                          side: const BorderSide(
+                                            color: InvoxTheme.border,
+                                          ),
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 5,
+                                          ),
+                                          minimumSize: Size.zero,
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                          shape: RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              6,
+                                            ),
+                                          ),
+                                        ),
+                                        child: const Text(
+                                          '開啟',
+                                          style: TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                ),
+                // Footer Action Bar
+                Container(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+                  decoration: const BoxDecoration(
+                    color: InvoxTheme.background,
+                    border: Border(top: BorderSide(color: InvoxTheme.border)),
+                    borderRadius: BorderRadius.vertical(
+                      bottom: Radius.circular(16),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      OutlinedButton.icon(
+                        key: const Key('batch-manager-delete-btn'),
+                        onPressed: !_isBusy && hasDeletable
+                            ? () => _handleDeleteSelected(allBatches)
+                            : null,
+                        icon: const Icon(Icons.delete_outline, size: 15),
+                        label: const Text(
+                          '刪除',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: const Color(0xFFDC2626),
+                          side: BorderSide(
+                            color: hasDeletable
+                                ? const Color(0xFFFCA5A5)
+                                : InvoxTheme.border,
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                      const Spacer(),
+                      OutlinedButton.icon(
+                        key: const Key('batch-manager-export-pdf-btn'),
+                        onPressed: !_isBusy && selectedBatches.isNotEmpty
+                            ? () => _handleExportPdf(selectedBatches)
+                            : null,
+                        icon: const Icon(
+                          Icons.picture_as_pdf_outlined,
+                          size: 15,
+                        ),
+                        label: const Text(
+                          '匯出 PDF',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: InvoxTheme.inkPrimary,
+                          side: const BorderSide(color: InvoxTheme.border),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        key: const Key('batch-manager-export-sheets-btn'),
+                        onPressed: !_isBusy && selectedBatches.isNotEmpty
+                            ? () => _handleExportGoogleSheet(selectedBatches)
+                            : null,
+                        icon: _isBusy
+                            ? const SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.table_chart_outlined,
+                                size: 15,
+                              ),
+                        label: const Text(
+                          '匯出至 Google Sheet',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: InvoxTheme.inkPrimary,
+                          foregroundColor: InvoxTheme.surface,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SheetExportTitleDialog extends StatefulWidget {
+  const _SheetExportTitleDialog({
+    required this.initialTitle,
+    required this.batchCount,
+  });
+
+  final String initialTitle;
+  final int batchCount;
+
+  @override
+  State<_SheetExportTitleDialog> createState() =>
+      _SheetExportTitleDialogState();
+}
+
+class _SheetExportTitleDialogState extends State<_SheetExportTitleDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialTitle);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      key: const Key('batch-manager-sheets-name-dialog'),
+      backgroundColor: InvoxTheme.surface,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+      title: const Text(
+        '匯出至 Google Sheet',
+        style: TextStyle(
+          fontSize: 15,
+          fontWeight: FontWeight.w700,
+          color: InvoxTheme.inkPrimary,
+        ),
+      ),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            widget.batchCount == 1
+                ? '將建立 1 份試算表（含 1 個分頁）。'
+                : '將建立 1 份試算表，並為 ${widget.batchCount} 個批次各建立獨立分頁。',
+            style: const TextStyle(
+              fontSize: 12,
+              color: InvoxTheme.inkSecondary,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TextField(
+            key: const Key('batch-manager-sheets-title-input'),
+            controller: _controller,
+            autofocus: true,
+            onSubmitted: (v) => Navigator.of(context).pop(v.trim()),
+            decoration: InputDecoration(
+              hintText: '輸入試算表檔案名稱…',
+              isDense: true,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
+          ),
+        ],
+      ),
+      actions: [
+        OutlinedButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          key: const Key('batch-manager-sheets-confirm-btn'),
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          style: FilledButton.styleFrom(
+            backgroundColor: InvoxTheme.inkPrimary,
+            foregroundColor: InvoxTheme.surface,
+          ),
+          child: const Text('開始匯出'),
         ),
       ],
     );

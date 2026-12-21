@@ -158,6 +158,111 @@ class GoogleSheetsService {
     );
   }
 
+  /// Sanitizes a Google Sheet tab title (removes forbidden `: \ / ? * [ ]`,
+  /// trims, caps at 100 chars, and deduplicates against [usedTitles]).
+  static String sanitizeSheetTabName(String raw, Set<String> usedTitles) {
+    var base = raw.replaceAll(RegExp(r'[:\\/?*\[\]]'), ' ').trim();
+    if (base.isEmpty) base = '批次';
+    if (base.length > 90) base = base.substring(0, 90).trim();
+    var candidate = base;
+    var suffix = 2;
+    while (usedTitles.contains(candidate)) {
+      candidate = '$base ($suffix)';
+      suffix++;
+    }
+    usedTitles.add(candidate);
+    return candidate;
+  }
+
+  /// Creates a single Google Spreadsheet containing one tab per batch in
+  /// [batches], writing the enabled [schema] header row and all invoice rows
+  /// (with dates formatted using [dateFormat]) into each batch's dedicated tab.
+  Future<SpreadsheetTarget> exportBatchesToSpreadsheet({
+    required String title,
+    required List<Batch> batches,
+    required FieldSchema schema,
+    InvoiceDateFormat dateFormat = InvoiceDateFormat.isoDash,
+  }) async {
+    if (batches.isEmpty) {
+      return createSpreadsheet(title: title);
+    }
+
+    final usedTabs = <String>{};
+    final tabNames = [
+      for (final batch in batches) sanitizeSheetTabName(batch.name, usedTabs),
+    ];
+
+    final headers = await _authHeaders();
+    final response = await _execute(
+      () => _transport.post(
+        Uri.parse(_sheetsBaseUrl),
+        headers: headers,
+        body: {
+          'properties': {'title': title},
+          'sheets': [
+            for (final tab in tabNames)
+              {
+                'properties': {'title': tab},
+              },
+          ],
+        },
+      ),
+    );
+
+    final id = response.body['spreadsheetId']?.toString() ?? '';
+    final props = response.body['properties'] as Map<String, dynamic>?;
+    final resolvedTitle = props?['title']?.toString() ?? title;
+    final enabledFields = schema.enabledFields;
+    final headerLabels = [for (final f in enabledFields) f.label];
+
+    for (var i = 0; i < batches.length; i++) {
+      final batch = batches[i];
+      final tabName = tabNames[i];
+      final tabTarget = SpreadsheetTarget(
+        spreadsheetId: id,
+        spreadsheetTitle: resolvedTitle,
+        sheetTabName: tabName,
+      );
+
+      await writeHeaderRow(tabTarget, headerLabels);
+
+      if (batch.documents.isEmpty) continue;
+
+      final rowValuesList = <List<String>>[
+        for (final doc in batch.documents)
+          () {
+            final map = doc.toFieldValueMap(dateFormat: dateFormat);
+            return [for (final f in enabledFields) map[f.key] ?? ''];
+          }(),
+      ];
+
+      final range = GoogleSheetsService.formatA1Range(tabName, 'A1');
+      final uri =
+          Uri.parse(
+            '$_sheetsBaseUrl/${Uri.encodeComponent(id)}'
+            '/values/${Uri.encodeComponent(range)}:append',
+          ).replace(
+            queryParameters: {
+              'valueInputOption': 'USER_ENTERED',
+              'insertDataOption': 'INSERT_ROWS',
+            },
+          );
+      await _execute(
+        () => _transport.post(
+          uri,
+          headers: headers,
+          body: {'values': rowValuesList},
+        ),
+      );
+    }
+
+    return SpreadsheetTarget(
+      spreadsheetId: id,
+      spreadsheetTitle: resolvedTitle,
+      sheetTabName: tabNames.first,
+    );
+  }
+
   Future<List<SpreadsheetTarget>> listAccessibleSpreadsheets() async {
     final headers = await _authHeaders();
     final uri = Uri.parse(_driveFilesUrl).replace(
@@ -368,6 +473,11 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
   };
   int _seq = 1;
 
+  List<List<String>> rowsOf(String spreadsheetId, String tabName) {
+    final rows = _sheets[spreadsheetId]?[tabName] ?? const <List<String>>[];
+    return [for (final r in rows) List<String>.unmodifiable(r)];
+  }
+
   @override
   Future<SheetsHttpResponse> get(
     Uri uri, {
@@ -449,22 +559,30 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
       final props = body?['properties'] as Map<String, dynamic>?;
       final title = props?['title']?.toString() ?? 'Invox 報帳表';
       final sheets = body?['sheets'] as List<dynamic>?;
-      final tabName =
-          ((sheets?.firstOrNull as Map<String, dynamic>?)?['properties']
-                  as Map<String, dynamic>?)?['title']
-              ?.toString() ??
-          'Invox';
+      final tabNames = <String>[
+        if (sheets != null)
+          for (final entry in sheets)
+            if (entry is Map<String, dynamic>)
+              if (((entry['properties'] as Map<String, dynamic>?)?['title']) !=
+                  null)
+                (entry['properties'] as Map<String, dynamic>)['title']
+                    .toString(),
+      ];
+      if (tabNames.isEmpty) {
+        tabNames.add('Invox');
+      }
       _titles[id] = title;
-      _sheets[id] = {tabName: []};
+      _sheets[id] = {for (final t in tabNames) t: <List<String>>[]};
       return SheetsHttpResponse(
         statusCode: 200,
         body: {
           'spreadsheetId': id,
           'properties': {'title': title},
           'sheets': [
-            {
-              'properties': {'title': tabName},
-            },
+            for (final t in tabNames)
+              {
+                'properties': {'title': t},
+              },
           ],
         },
       );

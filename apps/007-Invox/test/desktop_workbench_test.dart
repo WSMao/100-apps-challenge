@@ -8,6 +8,7 @@ import 'package:invox/application/invox_app_controller.dart';
 import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
 import 'package:invox/presentation/invox_app.dart';
+import 'package:invox/services/google_sheets_client.dart';
 import 'package:invox/services/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -1101,6 +1102,158 @@ void main() {
           closeTo(beforeTx + 40, 2.0),
         );
         expect(find.text('複製文字'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Batch Manager supports multi-select export to single Google Sheet with per-batch tabs, PDF export, and history batch deletion',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final hist1 = Batch(
+          id: 'hist-1',
+          name: '2026-12-10 差旅',
+          createdAt: DateTime(2026, 12, 10),
+          isArchived: true,
+          documents: const [
+            InvoiceDocument(
+              id: 'h1-doc',
+              invoiceNo: 'AA-11111111',
+              date: '2026-12-10',
+              sellerName: '高鐵',
+              total: '1490',
+              verified: true,
+            ),
+          ],
+        );
+        final hist2 = Batch(
+          id: 'hist-2',
+          name: '2026-12-11 辦公',
+          createdAt: DateTime(2026, 12, 11),
+          isArchived: true,
+          documents: const [
+            InvoiceDocument(
+              id: 'h2-doc',
+              invoiceNo: 'BB-22222222',
+              date: '2026-12-11',
+              sellerName: '文具行',
+              total: '350',
+              verified: true,
+            ),
+          ],
+        );
+
+        final store = InMemoryLocalBatchStore()..activeBatch = _sampleBatch();
+        await store.saveHistoryBatch(hist1);
+        await store.saveHistoryBatch(hist2);
+
+        final transport = LocalDemoGoogleSheetsTransport();
+        final sheetsService = GoogleSheetsService(
+          accessTokenProvider: () async => 'demo-token',
+          transport: transport,
+        );
+        final shareService = FakeShareService();
+
+        final controller = InvoxAppController(
+          authClient: FakeGoogleAuthClient(
+            initialUser: const GoogleUser(
+              id: 'u1',
+              email: 'alice@example.com',
+              displayName: 'Alice',
+            ),
+          ),
+          batchStore: store,
+          sheetsService: sheetsService,
+          shareService: shareService,
+          clock: FixedClock(DateTime(2026, 12, 20)),
+        );
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Batch Manager dialog
+        await tester.tap(find.byKey(const Key('desktop-batch-manager-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop-batch-manager-dialog')),
+          findsOneWidget,
+        );
+
+        // Select both history batches
+        await tester.tap(find.byKey(const Key('batch-manager-check-hist-1')));
+        await tester.tap(find.byKey(const Key('batch-manager-check-hist-2')));
+        await tester.pumpAndSettle();
+        expect(find.text('已選取 2 個批次'), findsOneWidget);
+
+        // 1. Export both selected batches to 1 Google Sheet with 2 tabs
+        await tester.tap(
+          find.byKey(const Key('batch-manager-export-sheets-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('batch-manager-sheets-name-dialog')),
+          findsOneWidget,
+        );
+        await tester.enterText(
+          find.byKey(const Key('batch-manager-sheets-title-input')),
+          '十二月彙總報帳',
+        );
+        await tester.tap(
+          find.byKey(const Key('batch-manager-sheets-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        final sheets = await sheetsService.listAccessibleSpreadsheets();
+        final exportedSheet = sheets.firstWhere(
+          (s) => s.spreadsheetTitle == '十二月彙總報帳',
+        );
+        final tabs = await sheetsService.listSheetTabs(
+          exportedSheet.spreadsheetId,
+        );
+        expect(tabs, unorderedEquals(['2026-12-10 差旅', '2026-12-11 辦公']));
+
+        final tab1Rows = transport.rowsOf(
+          exportedSheet.spreadsheetId,
+          '2026-12-10 差旅',
+        );
+        final tab2Rows = transport.rowsOf(
+          exportedSheet.spreadsheetId,
+          '2026-12-11 辦公',
+        );
+        expect(tab1Rows.length, 2); // header + 1 invoice
+        expect(tab1Rows[1], contains('AA-11111111'));
+        expect(tab2Rows.length, 2); // header + 1 invoice
+        expect(tab2Rows[1], contains('BB-22222222'));
+
+        // 2. Export PDF for selected batches
+        await tester.tap(find.byKey(const Key('batch-manager-export-pdf-btn')));
+        await tester.pumpAndSettle();
+        expect(shareService.requests.length, 2);
+
+        // 3. Delete selected history batches
+        await tester.tap(find.byKey(const Key('batch-manager-delete-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('batch-manager-delete-confirm-dialog')),
+          findsOneWidget,
+        );
+        await tester.tap(
+          find.byKey(const Key('batch-manager-delete-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(controller.historyBatches, isEmpty);
+        expect(controller.activeBatch?.id, 'batch-1');
       },
     );
   });
