@@ -3,6 +3,16 @@ import FlutterMacOS
 
 @main
 class AppDelegate: FlutterAppDelegate {
+  override func applicationDidFinishLaunching(_ notification: Notification) {
+    super.applicationDidFinishLaunching(notification)
+    if let icnsUrl = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+       let icon = NSImage(contentsOf: icnsUrl) {
+      NSApp.applicationIconImage = icon
+    } else if let icon = NSImage(named: NSImage.Name("AppIcon")) {
+      NSApp.applicationIconImage = icon
+    }
+  }
+
   override func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
     return true
   }
