@@ -92,6 +92,11 @@ class InvoxAppController extends ChangeNotifier {
       _activeBatch != null ? _activeBatch!.sheetTarget : _preferences.sheetTarget;
   int get pendingSyncCount => _pendingSyncQueue.pendingCount;
   bool get isSyncing => _pendingSyncQueue.isRetrying;
+  String? get lastPendingSyncError => _pendingSyncQueue.pendingEntries
+      .map((e) => e.lastError)
+      .whereType<String>()
+      .where((e) => e.trim().isNotEmpty)
+      .firstOrNull;
   bool get isOnline => _isOnline;
   bool isAiFixing(String documentId) => _aiFixingIds.contains(documentId);
   bool get isPairedWithDesktop => _lanPairingClient.isConnected;

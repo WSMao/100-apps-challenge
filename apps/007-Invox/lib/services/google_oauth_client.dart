@@ -30,15 +30,32 @@ class GoogleOAuthConfig {
     this.desktopClientSecret = defaultDesktopClientSecret,
   });
 
+  static const String _builtinIosClientId =
+      '889720943641-i0l08gfc83ni5arbmvqurb7cs7bstu3p.apps.googleusercontent.com';
+  static const String _builtinDesktopClientId =
+      '889720943641-vdkflkim32qr925ghvokd7donoj6albk.apps.googleusercontent.com';
+
   static const String defaultIosClientId = String.fromEnvironment(
     'GOOGLE_OAUTH_CLIENT_ID_IOS',
-    defaultValue: '889720943641-i0l08gfc83ni5arbmvqurb7cs7bstu3p.apps.googleusercontent.com',
+    defaultValue: _builtinIosClientId,
   );
 
   static const String defaultDesktopClientId = String.fromEnvironment(
     'GOOGLE_OAUTH_CLIENT_ID_DESKTOP',
-    defaultValue: '889720943641-vdkflkim32qr925ghvokd7donoj6albk.apps.googleusercontent.com',
+    defaultValue: _builtinDesktopClientId,
   );
+
+  static String _sanitizeClientId(String candidate, String fallback) {
+    final trimmed = candidate.trim();
+    if (trimmed.isEmpty || trimmed.startsWith('your-')) return fallback;
+    return trimmed;
+  }
+
+  String get effectiveIosClientId =>
+      _sanitizeClientId(iosClientId, _builtinIosClientId);
+
+  String get effectiveDesktopClientId =>
+      _sanitizeClientId(desktopClientId, _builtinDesktopClientId);
 
   /// Optional Desktop OAuth Client Secret (Google's token endpoint requires
   /// `client_secret` for Desktop app OAuth clients). Supply via
@@ -63,14 +80,15 @@ class GoogleOAuthConfig {
   /// `com.googleusercontent.apps.123-abc`.
   String get iosCallbackScheme {
     const suffix = '.apps.googleusercontent.com';
-    if (iosClientId.endsWith(suffix)) {
-      final prefix = iosClientId.substring(
+    final effective = effectiveIosClientId;
+    if (effective.endsWith(suffix)) {
+      final prefix = effective.substring(
         0,
-        iosClientId.length - suffix.length,
+        effective.length - suffix.length,
       );
       return 'com.googleusercontent.apps.$prefix';
     }
-    return iosClientId;
+    return effective;
   }
 
   /// Resolves desktop client secret from compile-time define, process env, or
@@ -284,7 +302,9 @@ class GoogleOAuthClient implements GoogleAuthClient {
     String refreshToken,
     int epoch,
   ) async {
-    final clientId = _isIos ? config.iosClientId : config.desktopClientId;
+    final clientId = _isIos
+        ? config.effectiveIosClientId
+        : config.effectiveDesktopClientId;
     final form = <String, String>{
       'client_id': clientId,
       'grant_type': 'refresh_token',
@@ -351,7 +371,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
     final scheme = config.iosCallbackScheme;
     final redirectUri = '$scheme:/oauth2redirect/google';
     final authUri = _buildAuthUri(
-      clientId: config.iosClientId,
+      clientId: config.effectiveIosClientId,
       redirectUri: redirectUri,
       codeChallenge: codeChallenge,
       state: state,
@@ -379,7 +399,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
       expectedState: state,
     );
     return _exchangeCodeAndLoadUser(
-      clientId: config.iosClientId,
+      clientId: config.effectiveIosClientId,
       redirectUri: redirectUri,
       code: code,
       codeVerifier: codeVerifier,
@@ -394,7 +414,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final redirectUri = 'http://127.0.0.1:${server.port}/oauth2redirect';
     final authUri = _buildAuthUri(
-      clientId: config.desktopClientId,
+      clientId: config.effectiveDesktopClientId,
       redirectUri: redirectUri,
       codeChallenge: codeChallenge,
       state: state,
@@ -434,7 +454,7 @@ class GoogleOAuthClient implements GoogleAuthClient {
 
       final code = _extractAuthorizationCode(callbackUri, expectedState: state);
       return await _exchangeCodeAndLoadUser(
-        clientId: config.desktopClientId,
+        clientId: config.effectiveDesktopClientId,
         clientSecret: config.resolveDesktopClientSecret(),
         redirectUri: redirectUri,
         code: code,

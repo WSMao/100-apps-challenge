@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
 import '../../domain/models.dart';
+import '../../services/google_oauth_client.dart';
+import '../../services/google_sheets_client.dart';
 import '../theme/invox_theme.dart';
 
 /// Opens the Google Sheets linking & management dialog.
@@ -104,6 +106,19 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     super.dispose();
   }
 
+  String _formatSyncError(Object error, String fallback) {
+    if (error is GoogleOAuthException) {
+      return error.message;
+    }
+    if (error is GoogleSheetsException) {
+      if (error.kind == SheetsErrorKind.unauthorized) {
+        return 'Google 授權已過期或權限不足，請重新登入（${error.message}）';
+      }
+      return '$fallback（${error.message}）';
+    }
+    return fallback;
+  }
+
   Future<void> _loadExistingSpreadsheets() async {
     setState(() {
       _loadingSheets = true;
@@ -113,9 +128,9 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       final list = await widget.controller.listAccessibleSpreadsheets();
       if (!mounted) return;
       setState(() => _availableSheets = list);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = '無法讀取試算表清單');
+      setState(() => _error = _formatSyncError(error, '無法讀取試算表清單'));
     } finally {
       if (mounted) setState(() => _loadingSheets = false);
     }
@@ -159,9 +174,9 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       }
       if (!mounted) return;
       Navigator.of(context).pop();
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = '新建試算表失敗，請檢查網路連線');
+      setState(() => _error = _formatSyncError(error, '新建試算表失敗'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -192,9 +207,9 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       if (!mounted) return;
       _newExistingTabController.clear();
       setState(() => _tabsForPickedSheet = tabs);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = '無法讀取工作表分頁');
+      setState(() => _error = _formatSyncError(error, '無法讀取工作表分頁'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -216,9 +231,9 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       );
       if (!mounted) return;
       await _selectTab(sheet, createdTab);
-    } catch (_) {
+    } catch (error) {
       if (!mounted) return;
-      setState(() => _error = '新增工作表失敗，請檢查工作表名稱是否重複');
+      setState(() => _error = _formatSyncError(error, '新增工作表失敗，請檢查工作表名稱是否重複'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -239,13 +254,20 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
   }
 
   Future<void> _retryPending() async {
-    setState(() => _busy = true);
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
     try {
       final result = await widget.controller.retryPendingSync();
       if (!mounted) return;
       if (result.remainingCount == 0) {
         widget.onStatusMessage('已補寫完成 ${result.succeededCount} 筆單據');
       } else {
+        final firstError = widget.controller.lastPendingSyncError;
+        if (firstError != null && firstError.isNotEmpty) {
+          setState(() => _error = '補寫失敗：$firstError');
+        }
         widget.onStatusMessage(
           '成功 ${result.succeededCount} 筆，尚有 ${result.remainingCount} 筆待同步',
         );
