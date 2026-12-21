@@ -111,22 +111,64 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
     super.dispose();
   }
 
+  String _ocrCacheKey(String docId) => '$docId@$_quarterTurns';
+
   List<OcrOverlayBox> _resolvedOcrBlocks(InvoiceDocument? doc) {
     if (doc == null) return const [];
-    final cached = _ocrCache[doc.id];
+    final cached = _ocrCache[_ocrCacheKey(doc.id)];
     if (cached != null) return cached;
-    if (doc.rawOcrBlocks.isNotEmpty) return _sortReadingOrder(doc.rawOcrBlocks);
-    if (doc.ocrOverlays.isNotEmpty) return _sortReadingOrder(doc.ocrOverlays);
-    return const [];
+    final raw = doc.rawOcrBlocks.isNotEmpty
+        ? doc.rawOcrBlocks
+        : doc.ocrOverlays;
+    if (raw.isEmpty) return const [];
+    if (_quarterTurns == 0) return _sortReadingOrder(raw);
+    return _sortReadingOrder([
+      for (final b in raw) _rotateBoxClockwise(b, _quarterTurns),
+    ]);
   }
 
+  static OcrOverlayBox _rotateBoxClockwise(OcrOverlayBox b, int quarterTurns) {
+    final turns = ((quarterTurns % 4) + 4) % 4;
+    if (turns == 0) return b;
+    double l = b.left;
+    double t = b.top;
+    double w = b.width;
+    double h = b.height;
+    for (var i = 0; i < turns; i++) {
+      // 90° CW: (x, y) -> (1 - y, x)
+      final nextL = (1.0 - (t + h)).clamp(0.0, 1.0);
+      final nextT = l.clamp(0.0, 1.0);
+      final nextW = h;
+      final nextH = w;
+      l = nextL;
+      t = nextT;
+      w = nextW;
+      h = nextH;
+    }
+    return OcrOverlayBox(
+      text: b.text,
+      left: l,
+      top: t,
+      width: w,
+      height: h,
+      fieldKey: b.fieldKey,
+      fieldLabel: b.fieldLabel,
+    );
+  }
+
+  /// Sorts OCR blocks in strict reading order: top-to-bottom by visual line
+  /// (blocks whose vertical centers overlap within 60% of the shorter line
+  /// height share the same visual line) and strictly left-to-right within each line.
   static List<OcrOverlayBox> _sortReadingOrder(List<OcrOverlayBox> raw) {
     final list = raw
         .where((b) => b.text.trim().isNotEmpty && b.width > 0 && b.height > 0)
         .toList();
     list.sort((a, b) {
-      if ((a.top - b.top).abs() > 0.015) {
-        return a.top.compareTo(b.top);
+      final aCenterY = a.top + a.height / 2;
+      final bCenterY = b.top + b.height / 2;
+      final lineTolerance = math.min(a.height, b.height) * 0.6;
+      if ((aCenterY - bCenterY).abs() > lineTolerance) {
+        return aCenterY.compareTo(bCenterY);
       }
       return a.left.compareTo(b.left);
     });
@@ -134,9 +176,12 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   }
 
   Future<void> _ensureOcrBlocksLoaded(InvoiceDocument doc) async {
-    if (_ocrCache.containsKey(doc.id)) return;
-    if (doc.rawOcrBlocks.isNotEmpty) {
-      _ocrCache[doc.id] = _sortReadingOrder(doc.rawOcrBlocks);
+    final cacheKey = _ocrCacheKey(doc.id);
+    if (_ocrCache.containsKey(cacheKey)) return;
+    if (_quarterTurns == 0 &&
+        doc.rawOcrBlocks.isNotEmpty &&
+        doc.rawOcrBlocks.any((b) => b.charEdges.isNotEmpty)) {
+      _ocrCache[cacheKey] = _sortReadingOrder(doc.rawOcrBlocks);
       return;
     }
     if (!doc.hasLocalImage) return;
@@ -145,9 +190,12 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
       final blocks = await _ocrService.recognize(
         imagePath: doc.imagePath,
         imageBytes: doc.imageBytes,
+        quarterTurns: _quarterTurns,
       );
       if (!mounted) return;
-      _ocrCache[doc.id] = _sortReadingOrder(blocks);
+      if (blocks.isNotEmpty) {
+        _ocrCache[cacheKey] = _sortReadingOrder(blocks);
+      }
     } finally {
       if (mounted) {
         setState(() => _isRunningOcr = false);
@@ -345,8 +393,12 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
     final nextTurns = ((_quarterTurns + quarterDelta) % 4 + 4) % 4;
     setState(() {
       _quarterTurns = nextTurns;
+      _clearSelection();
     });
     widget.onRotationChanged?.call(nextTurns);
+    if (_ocrModeEnabled && widget.document != null) {
+      unawaited(_ensureOcrBlocksLoaded(widget.document!));
+    }
   }
 
   void _resetView() {
@@ -354,8 +406,12 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
     setState(() {
       _quarterTurns = 0;
       _zoom = 1.0;
+      _clearSelection();
     });
     widget.onRotationChanged?.call(0);
+    if (_ocrModeEnabled && widget.document != null) {
+      unawaited(_ensureOcrBlocksLoaded(widget.document!));
+    }
   }
 
   @override
@@ -618,15 +674,9 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
                                   child: Center(
                                     child: Padding(
                                       padding: const EdgeInsets.all(20),
-                                      child: RotatedBox(
-                                        key: const Key(
-                                          'desktop-invoice-rotated-box',
-                                        ),
-                                        quarterTurns: _quarterTurns,
-                                        child: _buildInvoiceVisualWithOcr(
-                                          doc,
-                                          blocks,
-                                        ),
+                                      child: _buildInvoiceVisualWithOcr(
+                                        doc,
+                                        blocks,
                                       ),
                                     ),
                                   ),
@@ -679,12 +729,16 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
     InvoiceDocument doc,
     List<OcrOverlayBox> blocks,
   ) {
-    final baseVisual = _buildInvoiceVisual(doc);
-    if (!_ocrModeEnabled) return baseVisual;
+    final rotatedVisual = RotatedBox(
+      key: const Key('desktop-invoice-rotated-box'),
+      quarterTurns: _quarterTurns,
+      child: _buildInvoiceVisual(doc),
+    );
+    if (!_ocrModeEnabled) return rotatedVisual;
 
     return Stack(
       children: [
-        baseVisual,
+        rotatedVisual,
         Positioned.fill(
           child: _DesktopOcrSelectionOverlay(
             blocks: blocks,

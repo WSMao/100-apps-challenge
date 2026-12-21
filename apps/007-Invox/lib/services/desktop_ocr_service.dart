@@ -7,6 +7,7 @@ abstract class DesktopOcrService {
   Future<List<OcrOverlayBox>> recognize({
     String? imagePath,
     Uint8List? imageBytes,
+    int quarterTurns = 0,
   });
 }
 
@@ -23,6 +24,7 @@ class MethodChannelDesktopOcrService implements DesktopOcrService {
   Future<List<OcrOverlayBox>> recognize({
     String? imagePath,
     Uint8List? imageBytes,
+    int quarterTurns = 0,
   }) async {
     if ((imagePath == null || imagePath.isEmpty) &&
         (imageBytes == null || imageBytes.isEmpty)) {
@@ -35,6 +37,7 @@ class MethodChannelDesktopOcrService implements DesktopOcrService {
           if (imagePath != null && imagePath.isNotEmpty) 'imagePath': imagePath,
           if (imageBytes != null && imageBytes.isNotEmpty)
             'imageBytes': imageBytes,
+          'quarterTurns': ((quarterTurns % 4) + 4) % 4,
         },
       );
       if (result == null) return const [];

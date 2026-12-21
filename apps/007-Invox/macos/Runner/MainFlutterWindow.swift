@@ -1,5 +1,6 @@
 import Cocoa
 import FlutterMacOS
+import ImageIO
 import Vision
 
 class MainFlutterWindow: NSWindow {
@@ -28,8 +29,13 @@ class MainFlutterWindow: NSWindow {
       let args = call.arguments as? [String: Any]
       let imagePath = args?["imagePath"] as? String
       let imageBytes = (args?["imageBytes"] as? FlutterStandardTypedData)?.data
+      let quarterTurns = (args?["quarterTurns"] as? Int) ?? 0
 
-      Self.recognizeTextInBackground(imagePath: imagePath, imageBytes: imageBytes) { blocks in
+      Self.recognizeTextInBackground(
+        imagePath: imagePath,
+        imageBytes: imageBytes,
+        quarterTurns: quarterTurns
+      ) { blocks in
         DispatchQueue.main.async {
           result(blocks)
         }
@@ -37,17 +43,70 @@ class MainFlutterWindow: NSWindow {
     }
   }
 
+  /// Combines the image's EXIF orientation with additional clockwise 90°
+  /// [quarterTurns] from Flutter's `RotatedBox` so Vision always analyzes the
+  /// photo in the exact upright orientation the user sees on screen.
+  nonisolated private static func resolveOrientation(
+    base: CGImagePropertyOrientation,
+    quarterTurns: Int
+  ) -> CGImagePropertyOrientation {
+    let turns = ((quarterTurns % 4) + 4) % 4
+    if turns == 0 { return base }
+    let cwCycle: [CGImagePropertyOrientation] = [.up, .right, .down, .left]
+    let cwMirrored: [CGImagePropertyOrientation] = [
+      .upMirrored, .rightMirrored, .downMirrored, .leftMirrored,
+    ]
+    if let idx = cwCycle.firstIndex(of: base) {
+      return cwCycle[(idx + turns) % 4]
+    }
+    if let idx = cwMirrored.firstIndex(of: base) {
+      return cwMirrored[(idx + turns) % 4]
+    }
+    return cwCycle[turns]
+  }
+
+  nonisolated private static func readExifOrientation(
+    imagePath: String?,
+    imageBytes: Data?
+  ) -> CGImagePropertyOrientation {
+    let source: CGImageSource?
+    if let data = imageBytes, !data.isEmpty {
+      source = CGImageSourceCreateWithData(data as CFData, nil)
+    } else if let path = imagePath, !path.isEmpty {
+      source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil)
+    } else {
+      source = nil
+    }
+    guard
+      let src = source,
+      let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
+      let raw = props[kCGImagePropertyOrientation] as? UInt32,
+      let parsed = CGImagePropertyOrientation(rawValue: raw)
+    else {
+      return .up
+    }
+    return parsed
+  }
+
   nonisolated private static func recognizeTextInBackground(
     imagePath: String?,
     imageBytes: Data?,
+    quarterTurns: Int,
     completion: @escaping ([[String: Any]]) -> Void
   ) {
     DispatchQueue.global(qos: .userInitiated).async {
+      let baseOrientation = readExifOrientation(imagePath: imagePath, imageBytes: imageBytes)
+      let orientation = resolveOrientation(base: baseOrientation, quarterTurns: quarterTurns)
+
       let handler: VNImageRequestHandler
       if let data = imageBytes, !data.isEmpty {
-        handler = VNImageRequestHandler(data: data, options: [:])
+        handler = VNImageRequestHandler(data: data, orientation: orientation, options: [:])
       } else if let path = imagePath, !path.isEmpty {
-        handler = VNImageRequestHandler(url: URL(fileURLWithPath: path), options: [:])
+        handler = VNImageRequestHandler(
+          url: URL(fileURLWithPath: path),
+          orientation: orientation,
+          options: [:]
+        )
       } else {
         completion([])
         return
