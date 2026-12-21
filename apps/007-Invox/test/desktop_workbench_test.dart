@@ -1870,5 +1870,110 @@ void main() {
         });
       },
     );
+
+    testWidgets(
+      'hides inline delete X button and supports single and multi-select right-click delete with confirmation',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final batch = Batch(
+          id: 'b-ctx-delete',
+          name: '右鍵刪除測試',
+          createdAt: DateTime(2026, 12, 21),
+          documents: const [
+            InvoiceDocument(
+              id: 'doc-a',
+              invoiceNo: 'AA-11111111',
+              date: '2026-12-21',
+              sellerName: '商店 A',
+              total: '100',
+              scanOrder: 1,
+            ),
+            InvoiceDocument(
+              id: 'doc-b',
+              invoiceNo: 'BB-22222222',
+              date: '2026-12-21',
+              sellerName: '商店 B',
+              total: '200',
+              scanOrder: 2,
+            ),
+            InvoiceDocument(
+              id: 'doc-c',
+              invoiceNo: 'CC-33333333',
+              date: '2026-12-21',
+              sellerName: '商店 C',
+              total: '300',
+              verified: true,
+              scanOrder: 3,
+            ),
+          ],
+        );
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: batch,
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Inline X delete button is no longer shown on any tile
+        expect(find.byKey(const Key('desktop-doc-delete-doc-a')), findsNothing);
+        expect(find.byKey(const Key('desktop-doc-delete-doc-c')), findsNothing);
+
+        // Single right-click on verified item -> shows context menu -> confirm dialog -> deletes doc-c
+        await tester.tap(
+          find.byKey(const Key('desktop-doc-tile-doc-c')),
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('desktop-doc-context-delete')),
+          findsOneWidget,
+        );
+        expect(find.text('刪除發票'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('desktop-doc-context-delete')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-delete-doc-dialog')), findsOneWidget);
+        await tester.tap(
+          find.byKey(const Key('desktop-delete-doc-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          controller.activeBatch!.documents.map((d) => d.id).toList(),
+          ['doc-a', 'doc-b'],
+        );
+
+        // Multi-select pending items via Select All -> right-click shows batch delete -> confirm deletes both
+        await tester.tap(
+          find.byKey(const Key('desktop-select-all-pending-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('desktop-doc-tile-doc-a')),
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('刪除已選取的 2 筆發票'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('desktop-doc-context-delete')));
+        await tester.pumpAndSettle();
+        expect(find.text('批次刪除發票'), findsOneWidget);
+        await tester.tap(
+          find.byKey(const Key('desktop-delete-doc-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(controller.activeBatch!.documents, isEmpty);
+      },
+    );
   });
 }

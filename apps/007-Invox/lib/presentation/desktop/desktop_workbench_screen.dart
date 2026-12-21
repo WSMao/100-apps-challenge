@@ -420,24 +420,98 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
   }
 
-  Future<void> _confirmDeleteDocument(InvoiceDocument doc) async {
-    final label = doc.invoiceNo.isNotEmpty ? doc.invoiceNo : '此筆發票';
+  Future<void> _showDocumentContextMenu(
+    InvoiceDocument doc,
+    Offset globalPosition, {
+    required List<InvoiceDocument> sectionDocs,
+  }) async {
+    final allDocs = widget.controller.activeBatch?.documents ?? const [];
+    final List<InvoiceDocument> targets;
+    if (_checkedIds.contains(doc.id) && _checkedIds.length > 1) {
+      targets = allDocs.where((d) => _checkedIds.contains(d.id)).toList();
+    } else {
+      if (_selectedDocumentId != doc.id || _checkedIds.isNotEmpty) {
+        setState(() {
+          _selectedDocumentId = doc.id;
+          _selectionAnchorId = doc.id;
+          _checkedIds.clear();
+        });
+      }
+      targets = [doc];
+    }
+    if (targets.isEmpty) return;
+
+    final overlay = Overlay.of(context).context.findRenderObject() as RenderBox?;
+    final overlaySize = overlay?.size ?? MediaQuery.of(context).size;
+    final selectedAction = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+        Offset.zero & overlaySize,
+      ),
+      elevation: 8,
+      color: InvoxTheme.surface,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: InvoxTheme.border),
+      ),
+      items: [
+        PopupMenuItem<String>(
+          key: const Key('desktop-doc-context-delete'),
+          value: 'delete',
+          height: 36,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.delete_outline_rounded,
+                size: 16,
+                color: Color(0xFFDC2626),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                targets.length > 1 ? '刪除已選取的 ${targets.length} 筆發票' : '刪除發票',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: Color(0xFFDC2626),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+    if (selectedAction == 'delete' && mounted) {
+      await _confirmDeleteDocuments(targets);
+    }
+  }
+
+  Future<void> _confirmDeleteDocuments(List<InvoiceDocument> docs) async {
+    if (docs.isEmpty) return;
+    final isBatch = docs.length > 1;
+    final label = docs.first.invoiceNo.isNotEmpty
+        ? docs.first.invoiceNo
+        : '此筆發票';
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         key: const Key('desktop-delete-doc-dialog'),
         backgroundColor: InvoxTheme.surface,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text(
-          '刪除發票',
-          style: TextStyle(
+        title: Text(
+          isBatch ? '批次刪除發票' : '刪除發票',
+          style: const TextStyle(
             fontSize: 15,
             fontWeight: FontWeight.w700,
             color: InvoxTheme.inkPrimary,
           ),
         ),
         content: Text(
-          '確定要從目前批次刪除「$label」嗎？',
+          isBatch
+              ? '確定要從目前批次刪除已選取的 ${docs.length} 筆發票嗎？'
+              : '確定要從目前批次刪除「$label」嗎？',
           style: const TextStyle(fontSize: 13, color: InvoxTheme.inkSecondary),
         ),
         actions: [
@@ -458,11 +532,23 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    await widget.controller.deleteDocument(doc.id);
-    if (!mounted) return;
-    if (_selectedDocumentId == doc.id) {
-      setState(() => _selectedDocumentId = null);
+    final deletedIds = <String>{};
+    for (final doc in docs) {
+      await widget.controller.deleteDocument(doc.id);
+      deletedIds.add(doc.id);
     }
+    if (!mounted) return;
+    setState(() {
+      _checkedIds.removeAll(deletedIds);
+      if (_selectedDocumentId != null &&
+          deletedIds.contains(_selectedDocumentId)) {
+        _selectedDocumentId = null;
+      }
+      if (_selectionAnchorId != null &&
+          deletedIds.contains(_selectionAnchorId)) {
+        _selectionAnchorId = null;
+      }
+    });
   }
 
   bool _isTextInputFocused() {
@@ -2184,7 +2270,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                 doc.id,
                                 sectionDocs: visiblePendingDocs,
                               ),
-                              onDelete: () => _confirmDeleteDocument(doc),
+                              onSecondaryTapDown: (pos) =>
+                                  _showDocumentContextMenu(
+                                    doc,
+                                    pos,
+                                    sectionDocs: visiblePendingDocs,
+                                  ),
                             ),
                           ),
                         );
@@ -2369,7 +2460,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                 doc.id,
                                 sectionDocs: visibleVerifiedDocs,
                               ),
-                              onDelete: () => _confirmDeleteDocument(doc),
+                              onSecondaryTapDown: (pos) =>
+                                  _showDocumentContextMenu(
+                                    doc,
+                                    pos,
+                                    sectionDocs: visibleVerifiedDocs,
+                                  ),
                             ),
                           ),
                         );
@@ -2475,7 +2571,7 @@ class _SidebarDocTile extends StatelessWidget {
     required this.isDuplicate,
     required this.showSyncBadge,
     required this.onTap,
-    required this.onDelete,
+    required this.onSecondaryTapDown,
     this.scanOrder,
   });
 
@@ -2484,16 +2580,20 @@ class _SidebarDocTile extends StatelessWidget {
   final bool isDuplicate;
   final bool showSyncBadge;
   final VoidCallback onTap;
-  final VoidCallback onDelete;
+  final ValueChanged<Offset> onSecondaryTapDown;
   final int? scanOrder;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      key: Key('desktop-doc-tile-${document.id}'),
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onSecondaryTapDown: (details) =>
+          onSecondaryTapDown(details.globalPosition),
+      child: InkWell(
+        key: Key('desktop-doc-tile-${document.id}'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(8),
+        child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
           color: selected ? InvoxTheme.inkPrimary : InvoxTheme.surface,
@@ -2590,25 +2690,6 @@ class _SidebarDocTile extends StatelessWidget {
                           : InvoxTheme.inkSecondary,
                     ),
                   ),
-                const SizedBox(width: 2),
-                Tooltip(
-                  message: '刪除',
-                  child: InkWell(
-                    key: Key('desktop-doc-delete-${document.id}'),
-                    onTap: onDelete,
-                    borderRadius: BorderRadius.circular(4),
-                    child: Padding(
-                      padding: const EdgeInsets.all(2),
-                      child: Icon(
-                        Icons.close,
-                        size: 13,
-                        color: selected
-                            ? const Color(0xFF94A3B8)
-                            : InvoxTheme.inkMuted,
-                      ),
-                    ),
-                  ),
-                ),
               ],
             ),
             const SizedBox(height: 4),
@@ -2666,6 +2747,7 @@ class _SidebarDocTile extends StatelessWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }
