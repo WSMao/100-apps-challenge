@@ -43,6 +43,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   late final LanPairingServer _lanServer;
   late final bool _ownsLanServer;
   bool _sidebarOpen = true;
+  bool _showScanOrder = false;
   bool _isConfirming = false;
   String? _selectedDocumentId;
   final Set<String> _checkedIds = <String>{};
@@ -894,6 +895,13 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       return norm.isNotEmpty && (invoiceNoCounts[norm] ?? 0) > 1;
     }
 
+    final allDocs = widget.controller.activeBatch?.documents ?? const [];
+    int resolveScanOrder(InvoiceDocument doc) {
+      if (doc.scanOrder != null) return doc.scanOrder!;
+      final idx = allDocs.indexWhere((d) => d.id == doc.id);
+      return idx >= 0 ? idx + 1 : 1;
+    }
+
     return Container(
       decoration: const BoxDecoration(
         color: InvoxTheme.surface,
@@ -913,6 +921,65 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             onToggleSelectAll: pendingDocs.isEmpty
                 ? null
                 : () => _toggleSelectAllInSection(pendingDocs),
+            leadingAction: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Tooltip(
+                  message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
+                  child: InkWell(
+                    key: const Key('desktop-toggle-scan-order-btn'),
+                    onTap: () =>
+                        setState(() => _showScanOrder = !_showScanOrder),
+                    borderRadius: BorderRadius.circular(5),
+                    child: Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: _showScanOrder
+                            ? InvoxTheme.inkPrimary
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(
+                          color: _showScanOrder
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.border,
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.format_list_numbered_rounded,
+                        size: 13,
+                        color: _showScanOrder
+                            ? InvoxTheme.surface
+                            : InvoxTheme.inkSecondary,
+                      ),
+                    ),
+                  ),
+                ),
+                if (pendingDocs.length >= 2) ...[
+                  const SizedBox(width: 4),
+                  Tooltip(
+                    message: '反轉上下順序',
+                    child: InkWell(
+                      key: const Key('desktop-reverse-pending-btn'),
+                      onTap: () => widget.controller
+                          .reverseDocumentsInSection(verified: false),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: const Icon(
+                          Icons.swap_vert_rounded,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
           Expanded(
             child: pendingDocs.isEmpty
@@ -925,22 +992,44 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   )
-                : ListView.separated(
+                : ReorderableListView.builder(
+                    key: const Key('desktop-pending-reorder-list'),
                     padding: const EdgeInsets.all(8),
+                    buildDefaultDragHandles: false,
                     itemCount: pendingDocs.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    onReorderItem: (oldIndex, newIndex) {
+                      widget.controller.reorderDocumentsInSection(
+                        verified: false,
+                        oldIndex: oldIndex,
+                        newIndex: newIndex,
+                      );
+                    },
                     itemBuilder: (context, index) {
                       final doc = pendingDocs[index];
-                      return _SidebarDocTile(
-                        document: doc,
-                        selected:
-                            doc.id == selectedId ||
-                            _checkedIds.contains(doc.id),
-                        isDuplicate: isDocDuplicate(doc),
-                        showSyncBadge: false,
-                        onTap: () =>
-                            _selectDocument(doc.id, sectionDocs: pendingDocs),
-                        onDelete: () => _confirmDeleteDocument(doc),
+                      return ReorderableDragStartListener(
+                        key: ValueKey('pending-drag-${doc.id}'),
+                        index: index,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: index == pendingDocs.length - 1 ? 0 : 6,
+                          ),
+                          child: _SidebarDocTile(
+                            document: doc,
+                            selected:
+                                doc.id == selectedId ||
+                                _checkedIds.contains(doc.id),
+                            scanOrder: _showScanOrder
+                                ? resolveScanOrder(doc)
+                                : null,
+                            isDuplicate: isDocDuplicate(doc),
+                            showSyncBadge: false,
+                            onTap: () => _selectDocument(
+                              doc.id,
+                              sectionDocs: pendingDocs,
+                            ),
+                            onDelete: () => _confirmDeleteDocument(doc),
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -1031,6 +1120,29 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             onToggleSelectAll: verifiedDocs.isEmpty
                 ? null
                 : () => _toggleSelectAllInSection(verifiedDocs),
+            leadingAction: verifiedDocs.length >= 2
+                ? Tooltip(
+                    message: '反轉上下順序',
+                    child: InkWell(
+                      key: const Key('desktop-reverse-verified-btn'),
+                      onTap: () => widget.controller
+                          .reverseDocumentsInSection(verified: true),
+                      borderRadius: BorderRadius.circular(5),
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(5),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: const Icon(
+                          Icons.swap_vert_rounded,
+                          size: 13,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                      ),
+                    ),
+                  )
+                : null,
           ),
           Expanded(
             child: verifiedDocs.isEmpty
@@ -1043,22 +1155,44 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   )
-                : ListView.separated(
+                : ReorderableListView.builder(
+                    key: const Key('desktop-verified-reorder-list'),
                     padding: const EdgeInsets.all(8),
+                    buildDefaultDragHandles: false,
                     itemCount: verifiedDocs.length,
-                    separatorBuilder: (_, _) => const SizedBox(height: 6),
+                    onReorderItem: (oldIndex, newIndex) {
+                      widget.controller.reorderDocumentsInSection(
+                        verified: true,
+                        oldIndex: oldIndex,
+                        newIndex: newIndex,
+                      );
+                    },
                     itemBuilder: (context, index) {
                       final doc = verifiedDocs[index];
-                      return _SidebarDocTile(
-                        document: doc,
-                        selected:
-                            doc.id == selectedId ||
-                            _checkedIds.contains(doc.id),
-                        isDuplicate: false,
-                        showSyncBadge: true,
-                        onTap: () =>
-                            _selectDocument(doc.id, sectionDocs: verifiedDocs),
-                        onDelete: () => _confirmDeleteDocument(doc),
+                      return ReorderableDragStartListener(
+                        key: ValueKey('verified-drag-${doc.id}'),
+                        index: index,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            bottom: index == verifiedDocs.length - 1 ? 0 : 6,
+                          ),
+                          child: _SidebarDocTile(
+                            document: doc,
+                            selected:
+                                doc.id == selectedId ||
+                                _checkedIds.contains(doc.id),
+                            scanOrder: _showScanOrder
+                                ? resolveScanOrder(doc)
+                                : null,
+                            isDuplicate: false,
+                            showSyncBadge: true,
+                            onTap: () => _selectDocument(
+                              doc.id,
+                              sectionDocs: verifiedDocs,
+                            ),
+                            onDelete: () => _confirmDeleteDocument(doc),
+                          ),
+                        ),
                       );
                     },
                   ),
@@ -1079,6 +1213,7 @@ class _SidebarSectionHeader extends StatelessWidget {
     this.selectAllKey,
     this.allSelected = false,
     this.onToggleSelectAll,
+    this.leadingAction,
   });
 
   final String title;
@@ -1089,6 +1224,7 @@ class _SidebarSectionHeader extends StatelessWidget {
   final Key? selectAllKey;
   final bool allSelected;
   final VoidCallback? onToggleSelectAll;
+  final Widget? leadingAction;
 
   @override
   Widget build(BuildContext context) {
@@ -1108,6 +1244,10 @@ class _SidebarSectionHeader extends StatelessWidget {
             ),
           ),
           const Spacer(),
+          if (leadingAction != null) ...[
+            leadingAction!,
+            const SizedBox(width: 6),
+          ],
           if (onToggleSelectAll != null) ...[
             InkWell(
               key: selectAllKey,
@@ -1157,6 +1297,7 @@ class _SidebarDocTile extends StatelessWidget {
     required this.showSyncBadge,
     required this.onTap,
     required this.onDelete,
+    this.scanOrder,
   });
 
   final InvoiceDocument document;
@@ -1165,6 +1306,7 @@ class _SidebarDocTile extends StatelessWidget {
   final bool showSyncBadge;
   final VoidCallback onTap;
   final VoidCallback onDelete;
+  final int? scanOrder;
 
   @override
   Widget build(BuildContext context) {
@@ -1181,12 +1323,47 @@ class _SidebarDocTile extends StatelessWidget {
             color: selected ? InvoxTheme.inkPrimary : InvoxTheme.border,
           ),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Row(
-              children: [
-                Expanded(
+            if (scanOrder != null) ...[
+              Container(
+                key: Key('desktop-doc-order-${document.id}'),
+                constraints: const BoxConstraints(minWidth: 20),
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                margin: const EdgeInsets.only(right: 8),
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  color: selected
+                      ? const Color(0xFF334155)
+                      : InvoxTheme.background,
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: selected
+                        ? const Color(0xFF475569)
+                        : InvoxTheme.border,
+                  ),
+                ),
+                child: Text(
+                  '$scanOrder',
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontFamily: 'monospace',
+                    fontWeight: FontWeight.w700,
+                    color: selected
+                        ? InvoxTheme.surface
+                        : InvoxTheme.inkSecondary,
+                  ),
+                ),
+              ),
+            ],
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
                   child: Text(
                     document.invoiceNo.isNotEmpty
                         ? document.invoiceNo
@@ -1304,6 +1481,9 @@ class _SidebarDocTile extends StatelessWidget {
                   ),
               ],
             ),
+          ],
+        ),
+      ),
           ],
         ),
       ),

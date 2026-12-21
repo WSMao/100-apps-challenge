@@ -425,5 +425,59 @@ void main() {
         isEmpty,
       );
     });
+
+    testWidgets('toggles scan order badges and supports reordering items while preserving scan order', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Hidden by default
+      expect(find.byKey(const Key('desktop-doc-order-doc-1')), findsNothing);
+
+      // Toggle scan order icon ON -> shows leftmost sequence numbers
+      await tester.tap(find.byKey(const Key('desktop-toggle-scan-order-btn')));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const Key('desktop-doc-order-doc-1')), findsOneWidget);
+      expect(find.byKey(const Key('desktop-doc-order-doc-2')), findsOneWidget);
+
+      // Reorder doc-1 below doc-2 in pending list
+      await controller.reorderDocumentsInSection(
+        verified: false,
+        oldIndex: 0,
+        newIndex: 1,
+      );
+      await tester.pumpAndSettle();
+
+      final pendingAfter = controller.activeBatch!.documents
+          .where((d) => !d.verified)
+          .toList();
+      expect(pendingAfter.map((d) => d.id).toList(), ['doc-2', 'doc-1']);
+
+      // Reverse order via swap_vert button next to 全選
+      await tester.tap(find.byKey(const Key('desktop-reverse-pending-btn')));
+      await tester.pumpAndSettle();
+
+      final pendingReversed = controller.activeBatch!.documents
+          .where((d) => !d.verified)
+          .toList();
+      expect(pendingReversed.map((d) => d.id).toList(), ['doc-1', 'doc-2']);
+    });
   });
 }

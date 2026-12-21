@@ -696,6 +696,53 @@ class InvoxAppController extends ChangeNotifier {
     return savedDocs;
   }
 
+  Future<void> reorderDocumentsInSection({
+    required bool verified,
+    required int oldIndex,
+    required int newIndex,
+  }) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final sectionDocs = batch.documents
+        .where((d) => d.verified == verified)
+        .toList();
+    if (oldIndex < 0 || oldIndex >= sectionDocs.length) return;
+    final targetIndex = newIndex.clamp(0, sectionDocs.length - 1);
+    if (oldIndex == targetIndex) return;
+
+    final moved = sectionDocs.removeAt(oldIndex);
+    sectionDocs.insert(targetIndex, moved);
+
+    final otherDocs = batch.documents
+        .where((d) => d.verified != verified)
+        .toList();
+    final reordered = verified
+        ? [...otherDocs, ...sectionDocs]
+        : [...sectionDocs, ...otherDocs];
+    _activeBatch = batch.copyWith(documents: reordered);
+    await _batchStore.saveActiveBatch(_activeBatch);
+    notifyListeners();
+  }
+
+  Future<void> reverseDocumentsInSection({required bool verified}) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final sectionDocs = batch.documents
+        .where((d) => d.verified == verified)
+        .toList();
+    if (sectionDocs.length < 2) return;
+    final reversedSection = sectionDocs.reversed.toList();
+    final otherDocs = batch.documents
+        .where((d) => d.verified != verified)
+        .toList();
+    final reordered = verified
+        ? [...otherDocs, ...reversedSection]
+        : [...reversedSection, ...otherDocs];
+    _activeBatch = batch.copyWith(documents: reordered);
+    await _batchStore.saveActiveBatch(_activeBatch);
+    notifyListeners();
+  }
+
   Future<void> setDocumentRotation(String documentId, int quarterTurns) async {
     final batch = _activeBatch;
     if (batch == null) return;
@@ -879,9 +926,21 @@ class InvoxAppController extends ChangeNotifier {
     final list = List<InvoiceDocument>.of(batch.documents);
     final idx = list.indexWhere((d) => d.id == doc.id);
     if (idx >= 0) {
-      list[idx] = doc;
+      final preservedOrder = doc.scanOrder ?? list[idx].scanOrder;
+      list[idx] = preservedOrder != null && doc.scanOrder == null
+          ? doc.copyWith(scanOrder: preservedOrder)
+          : doc;
     } else {
-      list.insert(0, doc);
+      var toInsert = doc;
+      if (toInsert.scanOrder == null) {
+        final maxOrder = list.fold<int>(
+          list.length,
+          (maxVal, d) =>
+              (d.scanOrder != null && d.scanOrder! > maxVal) ? d.scanOrder! : maxVal,
+        );
+        toInsert = toInsert.copyWith(scanOrder: maxOrder + 1);
+      }
+      list.insert(0, toInsert);
     }
     final nextBatch = batch.copyWith(documents: list);
     _activeBatch = nextBatch;
