@@ -1600,6 +1600,36 @@ void main() {
         );
         expect(find.text('尚無已確認單據'), findsOneWidget);
 
+        // Test shared Sort & Filter control bar above 待確認佇列
+        expect(
+          find.byKey(const Key('desktop-sidebar-control-bar')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('desktop-sidebar-sort-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-sort-amount-desc')));
+        await tester.pumpAndSettle();
+        expect(
+          controller.activeBatch!.documents.map((d) => d.id).toList(),
+          ['d-late', 'd-mid', 'd-early'],
+        );
+
+        await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-sidebar-filter-input')),
+          'BB-22222222',
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
+
+        await tester.tap(
+          find.byKey(const Key('desktop-sidebar-filter-clear-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+
         // Start loopback LAN server and connect mobile client inside runAsync -> mirrors full desktop list
         await tester.runAsync(() async {
           final info = await lanServer.start();
@@ -1618,7 +1648,7 @@ void main() {
             expect(client.batchName, '日期排序測試');
             expect(
               client.sentDocuments.map((d) => d.id).toList(),
-              ['d-early', 'd-mid', 'd-late'],
+              ['d-late', 'd-mid', 'd-early'],
             );
           } finally {
             client.dispose();

@@ -37,6 +37,8 @@ class DesktopWorkbenchScreen extends StatefulWidget {
 
 enum _SidebarExpandState { split, pendingExpanded, verifiedExpanded }
 
+enum _SidebarFilterMode { all, missingRequired, duplicate, pendingSync }
+
 class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   final FocusNode _keyboardFocusNode = FocusNode(debugLabel: 'DesktopWorkbench');
   final GlobalKey<DesktopReviewFormState> _reviewFormKey =
@@ -47,6 +49,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   bool _sidebarOpen = true;
   bool _showScanOrder = false;
   _SidebarExpandState _sidebarExpand = _SidebarExpandState.split;
+  bool _filterBarOpen = false;
+  _SidebarFilterMode _filterMode = _SidebarFilterMode.all;
+  final TextEditingController _filterQueryController = TextEditingController();
+  String _filterQuery = '';
   bool _isConfirming = false;
   String? _selectedDocumentId;
   String? _selectionAnchorId;
@@ -87,6 +93,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       _lanServer.dispose();
     }
     _keyboardFocusNode.dispose();
+    _filterQueryController.dispose();
     super.dispose();
   }
 
@@ -1175,6 +1182,36 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       return norm.isNotEmpty && (invoiceNoCounts[norm] ?? 0) > 1;
     }
 
+    final schema = widget.controller.fieldSchema;
+    final query = _filterQuery.trim().toLowerCase();
+    bool matchesFilter(InvoiceDocument doc) {
+      if (query.isNotEmpty) {
+        final haystack =
+            '${doc.invoiceNo} ${doc.sellerName} ${doc.sellerTaxId} ${doc.date} ${doc.total} ${doc.note}'
+                .toLowerCase();
+        if (!haystack.contains(query)) return false;
+      }
+      switch (_filterMode) {
+        case _SidebarFilterMode.all:
+          return true;
+        case _SidebarFilterMode.missingRequired:
+          return schema.missingRequiredFields(doc.toFieldValueMap()).isNotEmpty;
+        case _SidebarFilterMode.duplicate:
+          return isDocDuplicate(doc);
+        case _SidebarFilterMode.pendingSync:
+          return doc.verified && !doc.synced;
+      }
+    }
+
+    final hasActiveFilter =
+        query.isNotEmpty || _filterMode != _SidebarFilterMode.all;
+    final visiblePendingDocs = hasActiveFilter
+        ? pendingDocs.where(matchesFilter).toList()
+        : pendingDocs;
+    final visibleVerifiedDocs = hasActiveFilter
+        ? verifiedDocs.where(matchesFilter).toList()
+        : verifiedDocs;
+
     final allDocs = widget.controller.activeBatch?.documents ?? const [];
     int resolveScanOrder(InvoiceDocument doc) {
       if (doc.scanOrder != null) return doc.scanOrder!;
@@ -1189,10 +1226,338 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       ),
       child: Column(
         children: [
+          // Shared Sidebar Control Bar (Sort & Filter for both Pending & Confirmed)
+          Container(
+            key: const Key('desktop-sidebar-control-bar'),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: const BoxDecoration(
+              color: InvoxTheme.background,
+              border: Border(bottom: BorderSide(color: InvoxTheme.border)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    PopupMenuButton<String>(
+                      key: const Key('desktop-sidebar-sort-btn'),
+                      tooltip: '排序待確認與已確認清單',
+                      offset: const Offset(0, 30),
+                      color: InvoxTheme.surface,
+                      surfaceTintColor: Colors.transparent,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                        side: const BorderSide(color: InvoxTheme.border),
+                      ),
+                      onSelected: (value) async {
+                        switch (value) {
+                          case 'date_asc':
+                            await widget.controller
+                                .sortDocumentsByDateInSection(
+                                  verified: false,
+                                  ascending: true,
+                                );
+                            await widget.controller
+                                .sortDocumentsByDateInSection(
+                                  verified: true,
+                                  ascending: true,
+                                );
+                          case 'date_desc':
+                            await widget.controller
+                                .sortDocumentsByDateInSection(
+                                  verified: false,
+                                  ascending: false,
+                                );
+                            await widget.controller
+                                .sortDocumentsByDateInSection(
+                                  verified: true,
+                                  ascending: false,
+                                );
+                          case 'amount_desc':
+                            await widget.controller
+                                .sortDocumentsByAmountInSection(
+                                  verified: false,
+                                  ascending: false,
+                                );
+                            await widget.controller
+                                .sortDocumentsByAmountInSection(
+                                  verified: true,
+                                  ascending: false,
+                                );
+                          case 'amount_asc':
+                            await widget.controller
+                                .sortDocumentsByAmountInSection(
+                                  verified: false,
+                                  ascending: true,
+                                );
+                            await widget.controller
+                                .sortDocumentsByAmountInSection(
+                                  verified: true,
+                                  ascending: true,
+                                );
+                          case 'reverse':
+                            await widget.controller.reverseDocumentsInSection(
+                              verified: false,
+                            );
+                            await widget.controller.reverseDocumentsInSection(
+                              verified: true,
+                            );
+                        }
+                      },
+                      itemBuilder: (_) => const [
+                        PopupMenuItem<String>(
+                          key: Key('desktop-sort-date-asc'),
+                          value: 'date_asc',
+                          height: 34,
+                          child: Text(
+                            '依日期（舊 → 新）',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          key: Key('desktop-sort-date-desc'),
+                          value: 'date_desc',
+                          height: 34,
+                          child: Text(
+                            '依日期（新 → 舊）',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          key: Key('desktop-sort-amount-desc'),
+                          value: 'amount_desc',
+                          height: 34,
+                          child: Text(
+                            '依金額（高 → 低）',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        PopupMenuItem<String>(
+                          key: Key('desktop-sort-amount-asc'),
+                          value: 'amount_asc',
+                          height: 34,
+                          child: Text(
+                            '依金額（低 → 高）',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                        PopupMenuDivider(height: 8),
+                        PopupMenuItem<String>(
+                          key: Key('desktop-sort-reverse-all'),
+                          value: 'reverse',
+                          height: 34,
+                          child: Text(
+                            '反轉目前順序',
+                            style: TextStyle(fontSize: 12),
+                          ),
+                        ),
+                      ],
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: InvoxTheme.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: InvoxTheme.border),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.sort_rounded,
+                              size: 13,
+                              color: InvoxTheme.inkSecondary,
+                            ),
+                            SizedBox(width: 4),
+                            Text(
+                              'Sort',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                            ),
+                            SizedBox(width: 2),
+                            Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 13,
+                              color: InvoxTheme.inkMuted,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    InkWell(
+                      key: const Key('desktop-sidebar-filter-btn'),
+                      onTap: () =>
+                          setState(() => _filterBarOpen = !_filterBarOpen),
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: (_filterBarOpen || hasActiveFilter)
+                              ? InvoxTheme.inkPrimary
+                              : InvoxTheme.surface,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(
+                            color: (_filterBarOpen || hasActiveFilter)
+                                ? InvoxTheme.inkPrimary
+                                : InvoxTheme.border,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.filter_list_rounded,
+                              size: 13,
+                              color: (_filterBarOpen || hasActiveFilter)
+                                  ? InvoxTheme.surface
+                                  : InvoxTheme.inkSecondary,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Filter',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: (_filterBarOpen || hasActiveFilter)
+                                    ? InvoxTheme.surface
+                                    : InvoxTheme.inkPrimary,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    if (hasActiveFilter) ...[
+                      const Spacer(),
+                      InkWell(
+                        key: const Key('desktop-sidebar-filter-clear-btn'),
+                        onTap: () {
+                          _filterQueryController.clear();
+                          setState(() {
+                            _filterQuery = '';
+                            _filterMode = _SidebarFilterMode.all;
+                          });
+                        },
+                        borderRadius: BorderRadius.circular(4),
+                        child: const Padding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 2,
+                          ),
+                          child: Text(
+                            '清除',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFDC2626),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+                if (_filterBarOpen) ...[
+                  const SizedBox(height: 6),
+                  TextField(
+                    key: const Key('desktop-sidebar-filter-input'),
+                    controller: _filterQueryController,
+                    onChanged: (v) => setState(() => _filterQuery = v),
+                    style: const TextStyle(fontSize: 11),
+                    decoration: InputDecoration(
+                      isDense: true,
+                      filled: true,
+                      fillColor: InvoxTheme.surface,
+                      hintText: '搜尋號碼、賣方、日期、金額…',
+                      hintStyle: const TextStyle(
+                        fontSize: 11,
+                        color: InvoxTheme.inkMuted,
+                      ),
+                      prefixIcon: const Icon(
+                        Icons.search_rounded,
+                        size: 14,
+                        color: InvoxTheme.inkMuted,
+                      ),
+                      prefixIconConstraints: const BoxConstraints(
+                        minWidth: 28,
+                        minHeight: 26,
+                      ),
+                      contentPadding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 6,
+                      ),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        borderSide: const BorderSide(color: InvoxTheme.border),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(6),
+                        borderSide: const BorderSide(color: InvoxTheme.border),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      for (final entry in const [
+                        (_SidebarFilterMode.all, '全部'),
+                        (_SidebarFilterMode.missingRequired, '缺必要欄'),
+                        (_SidebarFilterMode.duplicate, '重複'),
+                        (_SidebarFilterMode.pendingSync, '待同步'),
+                      ])
+                        InkWell(
+                          key: Key('desktop-filter-chip-${entry.$1.name}'),
+                          onTap: () => setState(() => _filterMode = entry.$1),
+                          borderRadius: BorderRadius.circular(999),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _filterMode == entry.$1
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.surface,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: _filterMode == entry.$1
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.border,
+                              ),
+                            ),
+                            child: Text(
+                              entry.$2,
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: _filterMode == entry.$1
+                                    ? InvoxTheme.surface
+                                    : InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ],
+            ),
+          ),
           // Top section: 待確認佇列
           _SidebarSectionHeader(
             title: '待確認佇列',
-            count: pendingDocs.length,
+            count: visiblePendingDocs.length,
             badgeKey: const Key('desktop-pending-count-badge'),
             badgeBackground: const Color(0xFFFEF3C7),
             badgeForeground: const Color(0xFF92400E),
@@ -1331,58 +1696,61 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           ),
           if (_sidebarExpand != _SidebarExpandState.verifiedExpanded)
             Expanded(
-              child: pendingDocs.isEmpty
-                ? const Center(
-                    child: Text(
-                      '佇列已清空 ✓',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: InvoxTheme.inkMuted,
-                      ),
-                    ),
-                  )
-                : ReorderableListView.builder(
-                    key: const Key('desktop-pending-reorder-list'),
-                    padding: const EdgeInsets.all(8),
-                    buildDefaultDragHandles: false,
-                    itemCount: pendingDocs.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      widget.controller.reorderDocumentsInSection(
-                        verified: false,
-                        oldIndex: oldIndex,
-                        newIndex: newIndex,
-                      );
-                    },
-                    itemBuilder: (context, index) {
-                      final doc = pendingDocs[index];
-                      return ReorderableDragStartListener(
-                        key: ValueKey('pending-drag-${doc.id}'),
-                        index: index,
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            bottom: index == pendingDocs.length - 1 ? 0 : 6,
-                          ),
-                          child: _SidebarDocTile(
-                            document: doc,
-                            selected:
-                                doc.id == selectedId ||
-                                _checkedIds.contains(doc.id),
-                            scanOrder: _showScanOrder
-                                ? resolveScanOrder(doc)
-                                : null,
-                            isDuplicate: isDocDuplicate(doc),
-                            showSyncBadge: false,
-                            onTap: () => _selectDocument(
-                              doc.id,
-                              sectionDocs: pendingDocs,
-                            ),
-                            onDelete: () => _confirmDeleteDocument(doc),
-                          ),
+              child: visiblePendingDocs.isEmpty
+                  ? Center(
+                      child: Text(
+                        hasActiveFilter ? '無符合篩選條件的單據' : '佇列已清空 ✓',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: InvoxTheme.inkMuted,
                         ),
-                      );
-                    },
-                  ),
-          ),
+                      ),
+                    )
+                  : ReorderableListView.builder(
+                      key: const Key('desktop-pending-reorder-list'),
+                      padding: const EdgeInsets.all(8),
+                      buildDefaultDragHandles: false,
+                      itemCount: visiblePendingDocs.length,
+                      onReorderItem: (oldIndex, newIndex) {
+                        if (hasActiveFilter) return;
+                        widget.controller.reorderDocumentsInSection(
+                          verified: false,
+                          oldIndex: oldIndex,
+                          newIndex: newIndex,
+                        );
+                      },
+                      itemBuilder: (context, index) {
+                        final doc = visiblePendingDocs[index];
+                        return ReorderableDragStartListener(
+                          key: ValueKey('pending-drag-${doc.id}'),
+                          index: index,
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              bottom: index == visiblePendingDocs.length - 1
+                                  ? 0
+                                  : 6,
+                            ),
+                            child: _SidebarDocTile(
+                              document: doc,
+                              selected:
+                                  doc.id == selectedId ||
+                                  _checkedIds.contains(doc.id),
+                              scanOrder: _showScanOrder
+                                  ? resolveScanOrder(doc)
+                                  : null,
+                              isDuplicate: isDocDuplicate(doc),
+                              showSyncBadge: false,
+                              onTap: () => _selectDocument(
+                                doc.id,
+                                sectionDocs: visiblePendingDocs,
+                              ),
+                              onDelete: () => _confirmDeleteDocument(doc),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
           Container(
             key: const Key('desktop-queue-transfer-bar'),
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
@@ -1460,7 +1828,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           // Bottom section: 已確認清單
           _SidebarSectionHeader(
             title: '已確認清單',
-            count: verifiedDocs.length,
+            count: visibleVerifiedDocs.length,
             badgeKey: const Key('desktop-verified-count-badge'),
             badgeBackground: const Color(0xFFF1F5F9),
             badgeForeground: InvoxTheme.inkSecondary,
@@ -1599,58 +1967,61 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           ),
           if (_sidebarExpand != _SidebarExpandState.pendingExpanded)
             Expanded(
-              child: verifiedDocs.isEmpty
-                ? const Center(
-                    child: Text(
-                      '尚無已確認單據',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: InvoxTheme.inkMuted,
-                      ),
-                    ),
-                  )
-                : ReorderableListView.builder(
-                    key: const Key('desktop-verified-reorder-list'),
-                    padding: const EdgeInsets.all(8),
-                    buildDefaultDragHandles: false,
-                    itemCount: verifiedDocs.length,
-                    onReorderItem: (oldIndex, newIndex) {
-                      widget.controller.reorderDocumentsInSection(
-                        verified: true,
-                        oldIndex: oldIndex,
-                        newIndex: newIndex,
-                      );
-                    },
-                    itemBuilder: (context, index) {
-                      final doc = verifiedDocs[index];
-                      return ReorderableDragStartListener(
-                        key: ValueKey('verified-drag-${doc.id}'),
-                        index: index,
-                        child: Padding(
-                          padding: EdgeInsets.only(
-                            bottom: index == verifiedDocs.length - 1 ? 0 : 6,
-                          ),
-                          child: _SidebarDocTile(
-                            document: doc,
-                            selected:
-                                doc.id == selectedId ||
-                                _checkedIds.contains(doc.id),
-                            scanOrder: _showScanOrder
-                                ? resolveScanOrder(doc)
-                                : null,
-                            isDuplicate: false,
-                            showSyncBadge: true,
-                            onTap: () => _selectDocument(
-                              doc.id,
-                              sectionDocs: verifiedDocs,
-                            ),
-                            onDelete: () => _confirmDeleteDocument(doc),
-                          ),
+              child: visibleVerifiedDocs.isEmpty
+                  ? Center(
+                      child: Text(
+                        hasActiveFilter ? '無符合篩選條件的單據' : '尚無已確認單據',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: InvoxTheme.inkMuted,
                         ),
-                      );
-                    },
-                  ),
-          ),
+                      ),
+                    )
+                  : ReorderableListView.builder(
+                      key: const Key('desktop-verified-reorder-list'),
+                      padding: const EdgeInsets.all(8),
+                      buildDefaultDragHandles: false,
+                      itemCount: visibleVerifiedDocs.length,
+                      onReorderItem: (oldIndex, newIndex) {
+                        if (hasActiveFilter) return;
+                        widget.controller.reorderDocumentsInSection(
+                          verified: true,
+                          oldIndex: oldIndex,
+                          newIndex: newIndex,
+                        );
+                      },
+                      itemBuilder: (context, index) {
+                        final doc = visibleVerifiedDocs[index];
+                        return ReorderableDragStartListener(
+                          key: ValueKey('verified-drag-${doc.id}'),
+                          index: index,
+                          child: Padding(
+                            padding: EdgeInsets.only(
+                              bottom: index == visibleVerifiedDocs.length - 1
+                                  ? 0
+                                  : 6,
+                            ),
+                            child: _SidebarDocTile(
+                              document: doc,
+                              selected:
+                                  doc.id == selectedId ||
+                                  _checkedIds.contains(doc.id),
+                              scanOrder: _showScanOrder
+                                  ? resolveScanOrder(doc)
+                                  : null,
+                              isDuplicate: false,
+                              showSyncBadge: true,
+                              onTap: () => _selectDocument(
+                                doc.id,
+                                sectionDocs: visibleVerifiedDocs,
+                              ),
+                              onDelete: () => _confirmDeleteDocument(doc),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+            ),
         ],
       ),
     );

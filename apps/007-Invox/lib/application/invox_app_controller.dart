@@ -846,6 +846,42 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Sorts documents in the pending (`verified: false`) or confirmed
+  /// (`verified: true`) section by numeric total amount and updates `scanOrder`.
+  Future<void> sortDocumentsByAmountInSection({
+    required bool verified,
+    bool ascending = false,
+  }) async {
+    final batch = _activeBatch;
+    if (batch == null) return;
+    final sectionDocs = batch.documents
+        .where((d) => d.verified == verified)
+        .toList();
+    if (sectionDocs.length < 2) return;
+
+    final indexed = [
+      for (var i = 0; i < sectionDocs.length; i++)
+        (i, sectionDocs[i], sectionDocs[i].numericTotal),
+    ];
+    indexed.sort((a, b) {
+      final cmp = ascending ? a.$3.compareTo(b.$3) : b.$3.compareTo(a.$3);
+      return cmp != 0 ? cmp : a.$1.compareTo(b.$1);
+    });
+
+    final sortedSection = _reassignSectionScanOrders([
+      for (final item in indexed) item.$2,
+    ]);
+    final otherDocs = batch.documents
+        .where((d) => d.verified != verified)
+        .toList();
+    final reordered = verified
+        ? [...otherDocs, ...sortedSection]
+        : [...sortedSection, ...otherDocs];
+    _activeBatch = batch.copyWith(documents: reordered);
+    await _batchStore.saveActiveBatch(_activeBatch);
+    notifyListeners();
+  }
+
   Future<void> setDocumentRotation(String documentId, int quarterTurns) async {
     final batch = _activeBatch;
     if (batch == null) return;
