@@ -1668,6 +1668,53 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         ),
                       ),
                     ),
+                    Tooltip(
+                      message: '反轉上下順序',
+                      child: InkWell(
+                        key: const Key('desktop-reverse-order-btn'),
+                        onTap: () async {
+                          await widget.controller.reverseDocumentsInSection(
+                            verified: false,
+                          );
+                          await widget.controller.reverseDocumentsInSection(
+                            verified: true,
+                          );
+                          if (mounted && _sortMode != _SidebarSortMode.manual) {
+                            setState(() {
+                              _sortMode = switch (_sortMode) {
+                                _SidebarSortMode.dateAsc =>
+                                  _SidebarSortMode.dateDesc,
+                                _SidebarSortMode.dateDesc =>
+                                  _SidebarSortMode.dateAsc,
+                                _SidebarSortMode.amountDesc =>
+                                  _SidebarSortMode.amountAsc,
+                                _SidebarSortMode.amountAsc =>
+                                  _SidebarSortMode.amountDesc,
+                                _SidebarSortMode.manual =>
+                                  _SidebarSortMode.manual,
+                              };
+                            });
+                          }
+                        },
+                        borderRadius: BorderRadius.circular(6),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: InvoxTheme.surface,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: InvoxTheme.border),
+                          ),
+                          child: const Icon(
+                            Icons.swap_vert_rounded,
+                            size: 13,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                      ),
+                    ),
                     if (hasActiveFilter)
                       InkWell(
                         key: const Key('desktop-sidebar-filter-clear-btn'),
@@ -1914,97 +1961,44 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             onToggleSelectAll: pendingDocs.isEmpty
                 ? null
                 : () => _toggleSelectAllInSection(pendingDocs),
-            leadingAction: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (pendingDocs.length >= 2)
-                  Tooltip(
-                    message: '反轉上下順序',
-                    child: InkWell(
-                      key: const Key('desktop-reverse-pending-btn'),
-                      onTap: () async {
-                        await widget.controller.reverseDocumentsInSection(
-                          verified: false,
-                        );
-                        if (mounted && _sortMode != _SidebarSortMode.manual) {
-                          setState(() {
-                            _sortMode = switch (_sortMode) {
-                              _SidebarSortMode.dateAsc =>
-                                _SidebarSortMode.dateDesc,
-                              _SidebarSortMode.dateDesc =>
-                                _SidebarSortMode.dateAsc,
-                              _SidebarSortMode.amountDesc =>
-                                _SidebarSortMode.amountAsc,
-                              _SidebarSortMode.amountAsc =>
-                                _SidebarSortMode.amountDesc,
-                              _SidebarSortMode.manual =>
-                                _SidebarSortMode.manual,
-                            };
-                          });
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(5),
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: InvoxTheme.border),
-                        ),
-                        child: const Icon(
-                          Icons.swap_vert_rounded,
-                          size: 13,
-                          color: InvoxTheme.inkSecondary,
-                        ),
-                      ),
+            leadingAction: Tooltip(
+              message: _sidebarExpand == _SidebarExpandState.pendingExpanded
+                  ? '還原上下分割'
+                  : '放大待確認佇列',
+              child: InkWell(
+                key: const Key('desktop-expand-pending-btn'),
+                onTap: () => setState(() {
+                  _sidebarExpand =
+                      _sidebarExpand == _SidebarExpandState.pendingExpanded
+                      ? _SidebarExpandState.split
+                      : _SidebarExpandState.pendingExpanded;
+                }),
+                borderRadius: BorderRadius.circular(5),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: _sidebarExpand == _SidebarExpandState.pendingExpanded
+                        ? InvoxTheme.inkPrimary
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color:
+                          _sidebarExpand == _SidebarExpandState.pendingExpanded
+                          ? InvoxTheme.inkPrimary
+                          : InvoxTheme.border,
                     ),
                   ),
-                const SizedBox(width: 4),
-                Tooltip(
-                  message:
-                      _sidebarExpand == _SidebarExpandState.pendingExpanded
-                      ? '還原上下分割'
-                      : '放大待確認佇列',
-                  child: InkWell(
-                    key: const Key('desktop-expand-pending-btn'),
-                    onTap: () => setState(() {
-                      _sidebarExpand =
-                          _sidebarExpand == _SidebarExpandState.pendingExpanded
-                          ? _SidebarExpandState.split
-                          : _SidebarExpandState.pendingExpanded;
-                    }),
-                    borderRadius: BorderRadius.circular(5),
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color:
-                            _sidebarExpand ==
-                                _SidebarExpandState.pendingExpanded
-                            ? InvoxTheme.inkPrimary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color:
-                              _sidebarExpand ==
-                                  _SidebarExpandState.pendingExpanded
-                              ? InvoxTheme.inkPrimary
-                              : InvoxTheme.border,
-                        ),
-                      ),
-                      child: Icon(
-                        _sidebarExpand == _SidebarExpandState.pendingExpanded
-                            ? Icons.close_fullscreen_rounded
-                            : Icons.open_in_full_rounded,
-                        size: 13,
-                        color:
-                            _sidebarExpand ==
-                                _SidebarExpandState.pendingExpanded
-                            ? InvoxTheme.surface
-                            : InvoxTheme.inkSecondary,
-                      ),
-                    ),
+                  child: Icon(
+                    _sidebarExpand == _SidebarExpandState.pendingExpanded
+                        ? Icons.close_fullscreen_rounded
+                        : Icons.open_in_full_rounded,
+                    size: 13,
+                    color: _sidebarExpand == _SidebarExpandState.pendingExpanded
+                        ? InvoxTheme.surface
+                        : InvoxTheme.inkSecondary,
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           if (_sidebarExpand != _SidebarExpandState.verifiedExpanded)
@@ -2150,97 +2144,46 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             onToggleSelectAll: verifiedDocs.isEmpty
                 ? null
                 : () => _toggleSelectAllInSection(verifiedDocs),
-            leadingAction: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (verifiedDocs.length >= 2)
-                  Tooltip(
-                    message: '反轉上下順序',
-                    child: InkWell(
-                      key: const Key('desktop-reverse-verified-btn'),
-                      onTap: () async {
-                        await widget.controller.reverseDocumentsInSection(
-                          verified: true,
-                        );
-                        if (mounted && _sortMode != _SidebarSortMode.manual) {
-                          setState(() {
-                            _sortMode = switch (_sortMode) {
-                              _SidebarSortMode.dateAsc =>
-                                _SidebarSortMode.dateDesc,
-                              _SidebarSortMode.dateDesc =>
-                                _SidebarSortMode.dateAsc,
-                              _SidebarSortMode.amountDesc =>
-                                _SidebarSortMode.amountAsc,
-                              _SidebarSortMode.amountAsc =>
-                                _SidebarSortMode.amountDesc,
-                              _SidebarSortMode.manual =>
-                                _SidebarSortMode.manual,
-                            };
-                          });
-                        }
-                      },
-                      borderRadius: BorderRadius.circular(5),
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: InvoxTheme.border),
-                        ),
-                        child: const Icon(
-                          Icons.swap_vert_rounded,
-                          size: 13,
-                          color: InvoxTheme.inkSecondary,
-                        ),
-                      ),
+            leadingAction: Tooltip(
+              message: _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                  ? '還原上下分割'
+                  : '放大已確認清單',
+              child: InkWell(
+                key: const Key('desktop-expand-verified-btn'),
+                onTap: () => setState(() {
+                  _sidebarExpand =
+                      _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                      ? _SidebarExpandState.split
+                      : _SidebarExpandState.verifiedExpanded;
+                }),
+                borderRadius: BorderRadius.circular(5),
+                child: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color:
+                        _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                        ? InvoxTheme.inkPrimary
+                        : Colors.transparent,
+                    borderRadius: BorderRadius.circular(5),
+                    border: Border.all(
+                      color:
+                          _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                          ? InvoxTheme.inkPrimary
+                          : InvoxTheme.border,
                     ),
                   ),
-                const SizedBox(width: 4),
-                Tooltip(
-                  message:
-                      _sidebarExpand == _SidebarExpandState.verifiedExpanded
-                      ? '還原上下分割'
-                      : '放大已確認清單',
-                  child: InkWell(
-                    key: const Key('desktop-expand-verified-btn'),
-                    onTap: () => setState(() {
-                      _sidebarExpand =
-                          _sidebarExpand == _SidebarExpandState.verifiedExpanded
-                          ? _SidebarExpandState.split
-                          : _SidebarExpandState.verifiedExpanded;
-                    }),
-                    borderRadius: BorderRadius.circular(5),
-                    child: Container(
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        color:
-                            _sidebarExpand ==
-                                _SidebarExpandState.verifiedExpanded
-                            ? InvoxTheme.inkPrimary
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(5),
-                        border: Border.all(
-                          color:
-                              _sidebarExpand ==
-                                  _SidebarExpandState.verifiedExpanded
-                              ? InvoxTheme.inkPrimary
-                              : InvoxTheme.border,
-                        ),
-                      ),
-                      child: Icon(
+                  child: Icon(
+                    _sidebarExpand == _SidebarExpandState.verifiedExpanded
+                        ? Icons.close_fullscreen_rounded
+                        : Icons.open_in_full_rounded,
+                    size: 13,
+                    color:
                         _sidebarExpand == _SidebarExpandState.verifiedExpanded
-                            ? Icons.close_fullscreen_rounded
-                            : Icons.open_in_full_rounded,
-                        size: 13,
-                        color:
-                            _sidebarExpand ==
-                                _SidebarExpandState.verifiedExpanded
-                            ? InvoxTheme.surface
-                            : InvoxTheme.inkSecondary,
-                      ),
-                    ),
+                        ? InvoxTheme.surface
+                        : InvoxTheme.inkSecondary,
                   ),
                 ),
-              ],
+              ),
             ),
           ),
           if (_sidebarExpand != _SidebarExpandState.pendingExpanded)

@@ -124,11 +124,23 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   }
 
   void _finishFieldEditing(String fieldKey) {
+    if (fieldKey == StandardFieldKeys.date && _dateWheelOpen) {
+      setState(() => _dateWheelOpen = false);
+    }
     _focusNodes[fieldKey]?.unfocus();
     widget.onFinishEditing?.call();
   }
 
   KeyEventResult _handleFieldKeyEvent(String fieldKey, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        fieldKey == StandardFieldKeys.date &&
+        event.logicalKey == LogicalKeyboardKey.arrowDown) {
+      if (!_dateWheelOpen) {
+        setState(() => _dateWheelOpen = true);
+      }
+      return KeyEventResult.handled;
+    }
+
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape) {
       final controller = _controllers[fieldKey];

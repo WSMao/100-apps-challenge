@@ -478,8 +478,8 @@ void main() {
           .toList();
       expect(pendingAfter.map((d) => d.id).toList(), ['doc-2', 'doc-1']);
 
-      // Reverse order via swap_vert button next to 全選
-      await tester.tap(find.byKey(const Key('desktop-reverse-pending-btn')));
+      // Reverse order via shared swap_vert button in top control bar
+      await tester.tap(find.byKey(const Key('desktop-reverse-order-btn')));
       await tester.pumpAndSettle();
 
       final pendingReversed = controller.activeBatch!.documents
@@ -675,6 +675,33 @@ void main() {
             ?.text,
         '2025-08-14',
       );
+
+      // Pressing ArrowDown inside date field opens the wheel picker; Enter & ESC close it
+      await tester.tap(find.byKey(const Key('desktop-field-date')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('desktop-wheel-date-picker')),
+        findsOneWidget,
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('desktop-wheel-date-picker')), findsNothing);
+
+      // Reopen via ArrowDown and close via Escape
+      await tester.tap(find.byKey(const Key('desktop-field-date')));
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('desktop-wheel-date-picker')),
+        findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('desktop-wheel-date-picker')), findsNothing);
     });
 
     test('InvoiceDateFormat parses and formats Gregorian and ROC dates', () {
