@@ -9,6 +9,7 @@ import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
 import 'package:invox/domain/ports.dart';
 import 'package:invox/presentation/invox_app.dart';
+import 'package:invox/presentation/theme/invox_theme.dart';
 import 'package:invox/services/google_sheets_client.dart';
 import 'package:invox/services/lan_sync_service.dart';
 import 'package:material_ui/material_ui.dart';
@@ -2569,6 +2570,64 @@ void main() {
           find.byKey(const Key('desktop-doc-tile-scroll-11')),
           findsOneWidget,
         );
+      },
+    );
+
+    testWidgets(
+      'Cmd+Click toggles selection off on an already-selected invoice',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        bool isTileSelected(String id) {
+          final inkWell = find.byKey(Key('desktop-doc-tile-$id'));
+          final container = tester.widget<Container>(
+            find
+                .descendant(of: inkWell, matching: find.byType(Container))
+                .first,
+          );
+          final dec = container.decoration as BoxDecoration?;
+          return dec?.color == InvoxTheme.inkPrimary;
+        }
+
+        // Initially doc-1 is selected
+        expect(isTileSelected('doc-1'), isTrue);
+        expect(isTileSelected('doc-2'), isFalse);
+
+        // Cmd+Click doc-2 -> both doc-1 and doc-2 are selected
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-2')));
+        await tester.pumpAndSettle();
+        expect(isTileSelected('doc-1'), isTrue);
+        expect(isTileSelected('doc-2'), isTrue);
+
+        // Cmd+Click doc-2 again -> deselects doc-2 while doc-1 remains selected
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-2')));
+        await tester.pumpAndSettle();
+        expect(isTileSelected('doc-1'), isTrue);
+        expect(isTileSelected('doc-2'), isFalse);
+
+        // Cmd+Click doc-1 -> deselects last item too
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-1')));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pumpAndSettle();
+        expect(isTileSelected('doc-1'), isFalse);
+        expect(isTileSelected('doc-2'), isFalse);
       },
     );
   });

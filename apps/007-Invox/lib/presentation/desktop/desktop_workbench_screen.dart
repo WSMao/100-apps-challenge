@@ -115,6 +115,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   bool _isConfirming = false;
   String? _selectedDocumentId;
   String? _selectionAnchorId;
+  bool _selectionCleared = false;
   final Set<String> _checkedIds = <String>{};
   String _lastPushedStatusFingerprint = '';
 
@@ -217,7 +218,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   }
 
   InvoiceDocument? _resolveSelectedDocument(Batch? batch) {
-    if (batch == null) return null;
+    if (batch == null || _selectionCleared) return null;
     final visibleOrdered = [
       ..._visiblePendingDocuments(),
       ..._visibleVerifiedDocuments(),
@@ -254,6 +255,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           for (var i = low; i <= high; i++) {
             _checkedIds.add(sectionDocs[i].id);
           }
+          _selectionCleared = false;
           _selectionAnchorId = anchorId;
           _selectedDocumentId = id;
           return;
@@ -261,18 +263,32 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       }
 
       if (isMetaOrCtrl) {
-        if (_checkedIds.isEmpty && anchorId != null) {
+        if (_checkedIds.isEmpty && anchorId != null && !_selectionCleared) {
           _checkedIds.add(anchorId);
         }
-        if (!_checkedIds.remove(id)) {
+        final removed = _checkedIds.remove(id);
+        if (removed) {
+          if (_checkedIds.isNotEmpty) {
+            final fallbackId = _checkedIds.last;
+            _selectionCleared = false;
+            _selectionAnchorId = fallbackId;
+            _selectedDocumentId = fallbackId;
+          } else {
+            _selectionCleared = true;
+            _selectionAnchorId = null;
+            _selectedDocumentId = null;
+          }
+        } else {
           _checkedIds.add(id);
+          _selectionCleared = false;
+          _selectionAnchorId = id;
+          _selectedDocumentId = id;
         }
-        _selectionAnchorId = id;
-        _selectedDocumentId = id;
         return;
       }
 
       _checkedIds.clear();
+      _selectionCleared = false;
       _selectionAnchorId = id;
       _selectedDocumentId = id;
     });
@@ -287,6 +303,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         _checkedIds.removeAll(sectionIds);
       } else {
         _checkedIds.addAll(sectionIds);
+        _selectionCleared = false;
         _selectedDocumentId ??= sectionDocs.first.id;
       }
     });
@@ -378,6 +395,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       final nextId = sectionDocs.first.id;
       setState(() {
         _checkedIds.clear();
+        _selectionCleared = false;
         _selectionAnchorId = nextId;
         _selectedDocumentId = nextId;
       });
@@ -841,8 +859,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     if (_checkedIds.contains(doc.id) && _checkedIds.length > 1) {
       targets = visibleDocs.where((d) => _checkedIds.contains(d.id)).toList();
     } else {
-      if (_selectedDocumentId != doc.id || _checkedIds.isNotEmpty) {
+      if (_selectedDocumentId != doc.id ||
+          _checkedIds.isNotEmpty ||
+          _selectionCleared) {
         setState(() {
+          _selectionCleared = false;
           _selectedDocumentId = doc.id;
           _selectionAnchorId = doc.id;
           _checkedIds.clear();
@@ -1275,14 +1296,22 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
     await widget.controller.startBatch(createdName);
     if (!mounted) return;
-    setState(() => _selectedDocumentId = null);
+    setState(() {
+      _selectionCleared = false;
+      _checkedIds.clear();
+      _selectedDocumentId = null;
+    });
   }
 
   Future<void> _switchBatch(String batchId) async {
     if (widget.controller.activeBatch?.id == batchId) return;
     await widget.controller.reopenHistoryBatch(batchId);
     if (!mounted) return;
-    setState(() => _selectedDocumentId = null);
+    setState(() {
+      _selectionCleared = false;
+      _checkedIds.clear();
+      _selectedDocumentId = null;
+    });
   }
 
   Future<void> _exportBatchPdfDirectly(Batch batch) async {
