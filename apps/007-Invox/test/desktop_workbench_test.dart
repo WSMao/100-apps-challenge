@@ -2414,6 +2414,76 @@ void main() {
         expect(currentInvoiceNo(), 'VO-44444444');
       },
     );
+
+    testWidgets(
+      'auto-saves field edits immediately on Enter or focus blur while keeping Escape revert intact',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // 1. Edit note on pending doc-1 and press Enter -> saved immediately without marking verified
+        await tester.tap(find.byKey(const Key('desktop-field-note')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-field-note')),
+          '按 Enter 自動儲存',
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        var doc1 = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 'doc-1',
+        );
+        expect(doc1.note, '按 Enter 自動儲存');
+        expect(doc1.verified, isFalse);
+
+        // 2. Edit total on doc-1 and click away to doc-2 -> saved immediately on blur
+        await tester.tap(find.byKey(const Key('desktop-field-total')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-field-total')),
+          '999',
+        );
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-doc-2')));
+        await tester.pumpAndSettle();
+
+        doc1 = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 'doc-1',
+        );
+        expect(doc1.total, '999');
+        expect(doc1.verified, isFalse);
+
+        // 3. Edit note on doc-2 and press Escape -> reverts and does NOT save cancelled text
+        await tester.tap(find.byKey(const Key('desktop-field-note')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('desktop-field-note')),
+          '這段要取消',
+        );
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+
+        final doc2 = controller.activeBatch!.documents.firstWhere(
+          (d) => d.id == 'doc-2',
+        );
+        expect(doc2.note, isNot('這段要取消'));
+      },
+    );
   });
 }
 

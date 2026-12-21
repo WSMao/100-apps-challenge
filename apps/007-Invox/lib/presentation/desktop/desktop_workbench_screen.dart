@@ -418,6 +418,14 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     return proceed == true;
   }
 
+  Future<void> _autoSaveDraftDocument(InvoiceDocument updated) async {
+    if (_isConfirming) return;
+    await widget.controller.saveInvoiceDocument(
+      updated,
+      syncToSheets: updated.verified,
+    );
+  }
+
   Future<void> _confirmAndSaveDocument(InvoiceDocument updated) async {
     if (_isConfirming) return;
     _isConfirming = true;
@@ -1341,6 +1349,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   widget.controller.taxReverseEnabled,
                               dateFormat: widget.controller.dateFormat,
                               onConfirm: _confirmAndSaveDocument,
+                              onAutoSave: _autoSaveDraftDocument,
                               onNavigate: _navigateByDelta,
                               onFinishEditing: () =>
                                   _keyboardFocusNode.requestFocus(),

@@ -31,6 +31,7 @@ class DesktopReviewForm extends StatefulWidget {
     required this.onConfirm,
     required this.onNavigate,
     this.onFinishEditing,
+    this.onAutoSave,
   });
 
   final InvoiceDocument? document;
@@ -42,6 +43,7 @@ class DesktopReviewForm extends StatefulWidget {
   final ValueChanged<InvoiceDocument> onConfirm;
   final ValueChanged<int> onNavigate;
   final VoidCallback? onFinishEditing;
+  final ValueChanged<InvoiceDocument>? onAutoSave;
 
   @override
   State<DesktopReviewForm> createState() => DesktopReviewFormState();
@@ -65,6 +67,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   final Map<String, String> _lastSyncedValues = {};
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
+  bool _suppressNextBlurSave = false;
   bool _dateWheelOpen = false;
   DateTime? _lastValidWheelDate;
   String _lastTotalForTaxCalc = '';
@@ -72,7 +75,18 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   @override
   void initState() {
     super.initState();
+    _dateWheelFocusNode.addListener(_onDateWheelFocusChanged);
     _syncControllersFromDocument(force: true);
+  }
+
+  void _onDateWheelFocusChanged() {
+    if (!mounted || _dateWheelFocusNode.hasFocus) return;
+    if (_suppressNextBlurSave || _isSyncingControllers) return;
+    final dateNodeFocused =
+        _focusNodes[StandardFieldKeys.date]?.hasFocus ?? false;
+    if (!dateNodeFocused) {
+      _commitDraftIfChanged();
+    }
   }
 
   @override
@@ -84,6 +98,15 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         widget.schema.enabledFields.map((f) => f.key).join(',');
     final dateFormatChanged = oldWidget.dateFormat != widget.dateFormat;
     if (docChanged || schemaChanged) {
+      if (docChanged &&
+          oldWidget.document != null &&
+          !_isSyncingControllers &&
+          widget.onAutoSave != null) {
+        final pendingDraft = _buildDocumentFromBase(oldWidget.document!);
+        if (_hasDocumentFieldChanges(oldWidget.document!, pendingDraft)) {
+          Future.microtask(() => widget.onAutoSave?.call(pendingDraft));
+        }
+      }
       _dateWheelOpen = false;
       _lastValidWheelDate = null;
       _syncControllersFromDocument(force: true);
@@ -123,18 +146,72 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     _focusNodes.clear();
     _editStartValues.clear();
     _datePickerBtnFocusNode.dispose();
+    _dateWheelFocusNode.removeListener(_onDateWheelFocusChanged);
     _dateWheelFocusNode.dispose();
     _lastSyncedValues.clear();
     super.dispose();
   }
 
-  void _finishFieldEditing(String fieldKey) {
-    if (fieldKey == StandardFieldKeys.date && _dateWheelOpen) {
-      setState(() => _dateWheelOpen = false);
-      _dateWheelFocusNode.unfocus();
+  bool _hasDocumentFieldChanges(
+    InvoiceDocument original,
+    InvoiceDocument updated,
+  ) {
+    final origDate = original.date.trim().isEmpty
+        ? ''
+        : widget.dateFormat.formatString(original.date);
+    if (updated.date != origDate && updated.date != original.date.trim()) {
+      return true;
     }
-    _focusNodes[fieldKey]?.unfocus();
-    widget.onFinishEditing?.call();
+    if (updated.invoiceNo != original.invoiceNo.trim() ||
+        updated.sellerTaxId != original.sellerTaxId.trim() ||
+        updated.buyerTaxId != original.buyerTaxId.trim() ||
+        updated.sellerName != original.sellerName.trim() ||
+        updated.subtotal != original.subtotal.trim() ||
+        updated.tax != original.tax.trim() ||
+        updated.total != original.total.trim() ||
+        updated.invoiceType != original.invoiceType.trim() ||
+        updated.itemSummary != original.itemSummary.trim() ||
+        updated.note != original.note.trim()) {
+      return true;
+    }
+    for (final field in widget.schema.enabledFields) {
+      if (!field.isCustom) continue;
+      final a = (original.customFields[field.key] ?? '').trim();
+      final b = (updated.customFields[field.key] ?? '').trim();
+      if (a != b) return true;
+    }
+    return false;
+  }
+
+  void _commitDraftIfChanged({InvoiceDocument? overrideOriginal}) {
+    if (_isSyncingControllers || widget.onAutoSave == null) return;
+    final original = overrideOriginal ?? widget.document;
+    if (original == null) return;
+    final updated = _buildDocumentFromBase(original);
+    if (!_hasDocumentFieldChanges(original, updated)) return;
+    final values = updated.toFieldValueMap(dateFormat: widget.dateFormat);
+    for (final entry in values.entries) {
+      _lastSyncedValues[entry.key] = entry.value;
+    }
+    widget.onAutoSave!(updated);
+  }
+
+  void _finishFieldEditing(String fieldKey, {bool commit = true}) {
+    if (commit) {
+      _commitDraftIfChanged();
+    } else {
+      _suppressNextBlurSave = true;
+    }
+    try {
+      if (fieldKey == StandardFieldKeys.date && _dateWheelOpen) {
+        setState(() => _dateWheelOpen = false);
+        _dateWheelFocusNode.unfocus();
+      }
+      _focusNodes[fieldKey]?.unfocus();
+      widget.onFinishEditing?.call();
+    } finally {
+      _suppressNextBlurSave = false;
+    }
   }
 
   void _openDateWheelAndFocus() {
@@ -165,7 +242,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         selection: TextSelection.collapsed(offset: previous.length),
       );
     }
-    _finishFieldEditing(StandardFieldKeys.date);
+    _finishFieldEditing(StandardFieldKeys.date, commit: false);
   }
 
   KeyEventResult _handleFieldKeyEvent(String fieldKey, KeyEvent event) {
@@ -187,7 +264,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
           selection: TextSelection.collapsed(offset: previous.length),
         );
       }
-      _finishFieldEditing(fieldKey);
+      _finishFieldEditing(fieldKey, commit: false);
       return KeyEventResult.handled;
     }
 
@@ -208,7 +285,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       if (isComposing) {
         return KeyEventResult.ignored;
       }
-      _finishFieldEditing(fieldKey);
+      _finishFieldEditing(fieldKey, commit: false);
       return KeyEventResult.handled;
     }
 
@@ -277,6 +354,11 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
           node.addListener(() {
             if (node.hasFocus) {
               _editStartValues[field.key] = _controllers[field.key]?.text ?? '';
+            } else if (!_isSyncingControllers && !_suppressNextBlurSave) {
+              if (field.key == StandardFieldKeys.date && _dateWheelOpen) {
+                return;
+              }
+              _commitDraftIfChanged();
             }
           });
           return node;
@@ -367,7 +449,10 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   InvoiceDocument? buildCurrentDocument() {
     final doc = widget.document;
     if (doc == null) return null;
+    return _buildDocumentFromBase(doc);
+  }
 
+  InvoiceDocument _buildDocumentFromBase(InvoiceDocument doc) {
     String readField(String key, String fallback) {
       final c = _controllers[key];
       return c != null ? c.text.trim() : fallback;
@@ -463,6 +548,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       text: nextValue,
       selection: TextSelection.collapsed(offset: nextValue.length),
     );
+    _commitDraftIfChanged();
     final node = _focusNodes[fieldKey];
     final ctx = node?.context;
     if (ctx != null && ctx.mounted) {
