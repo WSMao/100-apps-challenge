@@ -207,17 +207,25 @@ class ByokAiInvoiceFixer implements AiInvoiceFixer {
       for (final f in enabled) '- "${f.key}": ${f.label}',
     ].join('\n');
 
+    final dateFormat = dateFormatProvider();
+    final isRocFormat =
+        dateFormat == InvoiceDateFormat.rocSlash ||
+        dateFormat == InvoiceDateFormat.rocDash;
+    final dateRule = isRocFormat
+        ? '- date：請依民國年格式「${dateFormat.patternLabel}」輸出（範例：${dateFormat.example}；若發票為西元年請換算為民國年，例如 2026 年為 115 年）'
+        : '- date：請依西元年格式「${dateFormat.patternLabel}」輸出（範例：${dateFormat.example}；若發票為民國年請換算為西元年，例如民國 115 年為 2026 年）';
+
     final buffer = StringBuffer()
       ..writeln('你是專業的台灣統一發票與收據辨識助手。')
       ..writeln('請從提供的發票資料中擷取以下欄位，並只回傳一個合法的 JSON 物件（不要加上 markdown 程式碼區塊或額外說明）：')
       ..writeln(fieldLines)
       ..writeln('')
       ..writeln('格式規範：')
-      ..writeln('- date：優先輸出西元 YYYY-MM-DD（若發票為民國年如 115/11/28，請換算成 2026-11-28）')
+      ..writeln(dateRule)
       ..writeln('- invoiceNo：台灣發票號碼格式 AA-12345678（兩碼大寫英文 + 連字號 + 8 碼數字）')
       ..writeln('- sellerTaxId / buyerTaxId：8 碼數字統編（保留開頭的 0）')
       ..writeln('- subtotal / tax / total：純數字字串，不含貨幣符號或逗號')
-      ..writeln('- 無法辨識的欄位請回傳空字串 ""');
+      ..writeln('- 無法辨識的欄位請回傳空字串 ""，請勿猜測');
 
     if (ocrText != null && ocrText.isNotEmpty) {
       buffer

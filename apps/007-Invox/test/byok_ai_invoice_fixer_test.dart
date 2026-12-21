@@ -72,6 +72,9 @@ void main() {
       expect(requests.length, 1);
       expect(requests.single.$1.toString(), contains('gemini-2.5-flash:generateContent'));
       expect(requests.single.$1.queryParameters['key'], 'AIza-test-key');
+      final promptPayload = jsonEncode(requests.single.$3);
+      expect(promptPayload, contains('請依民國年格式「民國 YYY-MM-DD」輸出'));
+      expect(promptPayload, contains('無法辨識的欄位請回傳空字串 \\"\\"，請勿猜測'));
       expect(fixed.date, '115-11-28');
       expect(fixed.invoiceNo, 'GH-09381399');
       expect(fixed.sellerTaxId, '05076416');
