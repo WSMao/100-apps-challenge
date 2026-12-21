@@ -45,6 +45,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   bool _sidebarOpen = true;
   bool _isConfirming = false;
   String? _selectedDocumentId;
+  final Set<String> _checkedIds = <String>{};
   String _lastPushedBatchName = '';
 
   @override
@@ -144,8 +145,66 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     return ordered.first;
   }
 
-  void _selectDocument(String id) {
-    setState(() => _selectedDocumentId = id);
+  void _selectDocument(String id, {List<InvoiceDocument>? sectionDocs}) {
+    final isMetaOrCtrl =
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isControlPressed;
+    final isShift = HardwareKeyboard.instance.isShiftPressed;
+
+    setState(() {
+      if (isShift && sectionDocs != null && _selectedDocumentId != null) {
+        final startIdx = sectionDocs.indexWhere(
+          (d) => d.id == _selectedDocumentId,
+        );
+        final endIdx = sectionDocs.indexWhere((d) => d.id == id);
+        if (startIdx >= 0 && endIdx >= 0) {
+          final low = startIdx < endIdx ? startIdx : endIdx;
+          final high = startIdx < endIdx ? endIdx : startIdx;
+          for (var i = low; i <= high; i++) {
+            _checkedIds.add(sectionDocs[i].id);
+          }
+          _selectedDocumentId = id;
+          return;
+        }
+      }
+
+      if (isMetaOrCtrl) {
+        if (_checkedIds.isEmpty && _selectedDocumentId != null) {
+          _checkedIds.add(_selectedDocumentId!);
+        }
+        if (!_checkedIds.remove(id)) {
+          _checkedIds.add(id);
+        }
+        _selectedDocumentId = id;
+        return;
+      }
+
+      _checkedIds.clear();
+      _selectedDocumentId = id;
+    });
+  }
+
+  void _toggleDocumentChecked(String id) {
+    setState(() {
+      if (!_checkedIds.remove(id)) {
+        _checkedIds.add(id);
+        _selectedDocumentId = id;
+      }
+    });
+  }
+
+  void _toggleSelectAllInSection(List<InvoiceDocument> sectionDocs) {
+    if (sectionDocs.isEmpty) return;
+    final sectionIds = sectionDocs.map((d) => d.id).toSet();
+    final allSelected = sectionIds.every(_checkedIds.contains);
+    setState(() {
+      if (allSelected) {
+        _checkedIds.removeAll(sectionIds);
+      } else {
+        _checkedIds.addAll(sectionIds);
+        _selectedDocumentId ??= sectionDocs.first.id;
+      }
+    });
   }
 
   void _navigateByDelta(int delta) {
@@ -741,11 +800,65 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     );
   }
 
-  Future<void> _moveSelectedToPending(InvoiceDocument doc) async {
-    if (!doc.verified) return;
-    await widget.controller.setDocumentVerified(doc.id, false);
-    if (!mounted) return;
-    setState(() => _selectedDocumentId = doc.id);
+  Future<void> _moveDocsToPending(List<InvoiceDocument> docs) async {
+    if (docs.isEmpty || _isConfirming) return;
+    _isConfirming = true;
+    try {
+      for (final doc in docs) {
+        if (doc.verified) {
+          await widget.controller.setDocumentVerified(doc.id, false);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        for (final doc in docs) {
+          _checkedIds.remove(doc.id);
+        }
+        _selectedDocumentId = docs.first.id;
+      });
+    } finally {
+      _isConfirming = false;
+    }
+  }
+
+  Future<void> _moveDocsToVerified(
+    List<InvoiceDocument> docs,
+    InvoiceDocument? selectedDoc,
+  ) async {
+    if (docs.isEmpty || _isConfirming) return;
+    // Single pending doc matching active form -> submit form so edits are preserved.
+    if (docs.length == 1 &&
+        selectedDoc != null &&
+        docs.single.id == selectedDoc.id) {
+      setState(() => _checkedIds.remove(selectedDoc.id));
+      _reviewFormKey.currentState?.submitCurrentDocument();
+      return;
+    }
+
+    _isConfirming = true;
+    try {
+      for (final doc in docs) {
+        if (!doc.verified) {
+          await widget.controller.setDocumentVerified(doc.id, true);
+        }
+      }
+      if (!mounted) return;
+      setState(() {
+        for (final doc in docs) {
+          _checkedIds.remove(doc.id);
+        }
+        final remainingPending = widget.controller.activeBatch?.documents
+            .where((d) => !d.verified)
+            .toList();
+        if (remainingPending != null && remainingPending.isNotEmpty) {
+          _selectedDocumentId = remainingPending.first.id;
+        } else {
+          _selectedDocumentId = docs.last.id;
+        }
+      });
+    } finally {
+      _isConfirming = false;
+    }
   }
 
   Widget _buildSidebar({
@@ -755,8 +868,35 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     required InvoiceDocument? selectedDoc,
   }) {
     final selectedId = selectedDoc?.id;
-    final canMoveUp = selectedDoc != null && selectedDoc.verified;
-    final canMoveDown = selectedDoc != null && !selectedDoc.verified;
+    final checkedPending = pendingDocs
+        .where((d) => _checkedIds.contains(d.id))
+        .toList();
+    final checkedVerified = verifiedDocs
+        .where((d) => _checkedIds.contains(d.id))
+        .toList();
+    final hasAnyChecked =
+        checkedPending.isNotEmpty || checkedVerified.isNotEmpty;
+
+    final targetMoveUp = hasAnyChecked
+        ? checkedVerified
+        : (selectedDoc != null && selectedDoc.verified
+              ? [selectedDoc]
+              : const <InvoiceDocument>[]);
+    final targetMoveDown = hasAnyChecked
+        ? checkedPending
+        : (selectedDoc != null && !selectedDoc.verified
+              ? [selectedDoc]
+              : const <InvoiceDocument>[]);
+
+    final canMoveUp = targetMoveUp.isNotEmpty;
+    final canMoveDown = targetMoveDown.isNotEmpty;
+    final allPendingChecked =
+        pendingDocs.isNotEmpty &&
+        pendingDocs.every((d) => _checkedIds.contains(d.id));
+    final allVerifiedChecked =
+        verifiedDocs.isNotEmpty &&
+        verifiedDocs.every((d) => _checkedIds.contains(d.id));
+
     bool isDocDuplicate(InvoiceDocument doc) {
       final norm = DuplicateInvoiceDetector.normalizeInvoiceNo(doc.invoiceNo);
       return norm.isNotEmpty && (invoiceNoCounts[norm] ?? 0) > 1;
@@ -776,6 +916,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             badgeKey: const Key('desktop-pending-count-badge'),
             badgeBackground: const Color(0xFFFEF3C7),
             badgeForeground: const Color(0xFF92400E),
+            selectAllKey: const Key('desktop-select-all-pending-btn'),
+            allSelected: allPendingChecked,
+            onToggleSelectAll: pendingDocs.isEmpty
+                ? null
+                : () => _toggleSelectAllInSection(pendingDocs),
           ),
           Expanded(
             child: pendingDocs.isEmpty
@@ -797,9 +942,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       return _SidebarDocTile(
                         document: doc,
                         selected: doc.id == selectedId,
+                        checked: _checkedIds.contains(doc.id),
                         isDuplicate: isDocDuplicate(doc),
                         showSyncBadge: false,
-                        onTap: () => _selectDocument(doc.id),
+                        onTap: () =>
+                            _selectDocument(doc.id, sectionDocs: pendingDocs),
+                        onToggleCheck: () => _toggleDocumentChecked(doc.id),
                         onDelete: () => _confirmDeleteDocument(doc),
                       );
                     },
@@ -820,7 +968,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                 OutlinedButton(
                   key: const Key('desktop-move-to-pending-btn'),
                   onPressed: canMoveUp
-                      ? () => _moveSelectedToPending(selectedDoc)
+                      ? () => _moveDocsToPending(targetMoveUp)
                       : null,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: InvoxTheme.inkPrimary,
@@ -832,7 +980,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     ),
                     backgroundColor: InvoxTheme.surface,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
+                      horizontal: 12,
                       vertical: 4,
                     ),
                     minimumSize: Size.zero,
@@ -841,17 +989,31 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  child: const Tooltip(
+                  child: Tooltip(
                     message: '移回待確認佇列',
-                    child: Icon(Icons.arrow_upward_rounded, size: 16),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.arrow_upward_rounded, size: 16),
+                        if (targetMoveUp.length > 1) ...[
+                          const SizedBox(width: 3),
+                          Text(
+                            '${targetMoveUp.length}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
                 const SizedBox(width: 10),
                 OutlinedButton(
                   key: const Key('desktop-move-to-verified-btn'),
                   onPressed: canMoveDown
-                      ? () => _reviewFormKey.currentState
-                            ?.submitCurrentDocument()
+                      ? () => _moveDocsToVerified(targetMoveDown, selectedDoc)
                       : null,
                   style: OutlinedButton.styleFrom(
                     foregroundColor: InvoxTheme.inkPrimary,
@@ -863,7 +1025,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     ),
                     backgroundColor: InvoxTheme.surface,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
+                      horizontal: 12,
                       vertical: 4,
                     ),
                     minimumSize: Size.zero,
@@ -872,9 +1034,24 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       borderRadius: BorderRadius.circular(8),
                     ),
                   ),
-                  child: const Tooltip(
+                  child: Tooltip(
                     message: '移至已確認清單',
-                    child: Icon(Icons.arrow_downward_rounded, size: 16),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(Icons.arrow_downward_rounded, size: 16),
+                        if (targetMoveDown.length > 1) ...[
+                          const SizedBox(width: 3),
+                          Text(
+                            '${targetMoveDown.length}',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
                   ),
                 ),
               ],
@@ -887,6 +1064,11 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             badgeKey: const Key('desktop-verified-count-badge'),
             badgeBackground: const Color(0xFFF1F5F9),
             badgeForeground: InvoxTheme.inkSecondary,
+            selectAllKey: const Key('desktop-select-all-verified-btn'),
+            allSelected: allVerifiedChecked,
+            onToggleSelectAll: verifiedDocs.isEmpty
+                ? null
+                : () => _toggleSelectAllInSection(verifiedDocs),
           ),
           Expanded(
             child: verifiedDocs.isEmpty
@@ -908,9 +1090,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       return _SidebarDocTile(
                         document: doc,
                         selected: doc.id == selectedId,
+                        checked: _checkedIds.contains(doc.id),
                         isDuplicate: false,
                         showSyncBadge: true,
-                        onTap: () => _selectDocument(doc.id),
+                        onTap: () =>
+                            _selectDocument(doc.id, sectionDocs: verifiedDocs),
+                        onToggleCheck: () => _toggleDocumentChecked(doc.id),
                         onDelete: () => _confirmDeleteDocument(doc),
                       );
                     },
@@ -929,6 +1114,9 @@ class _SidebarSectionHeader extends StatelessWidget {
     required this.badgeKey,
     required this.badgeBackground,
     required this.badgeForeground,
+    this.selectAllKey,
+    this.allSelected = false,
+    this.onToggleSelectAll,
   });
 
   final String title;
@@ -936,6 +1124,9 @@ class _SidebarSectionHeader extends StatelessWidget {
   final Key badgeKey;
   final Color badgeBackground;
   final Color badgeForeground;
+  final Key? selectAllKey;
+  final bool allSelected;
+  final VoidCallback? onToggleSelectAll;
 
   @override
   Widget build(BuildContext context) {
@@ -945,7 +1136,6 @@ class _SidebarSectionHeader extends StatelessWidget {
         border: Border(bottom: BorderSide(color: Color(0xFFF1F5F9))),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Text(
             title,
@@ -955,6 +1145,26 @@ class _SidebarSectionHeader extends StatelessWidget {
               color: InvoxTheme.inkPrimary,
             ),
           ),
+          const Spacer(),
+          if (onToggleSelectAll != null) ...[
+            InkWell(
+              key: selectAllKey,
+              onTap: onToggleSelectAll,
+              borderRadius: BorderRadius.circular(4),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                child: Text(
+                  allSelected ? '取消' : '全選',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w500,
+                    color: InvoxTheme.inkSecondary,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 6),
+          ],
           Container(
             key: badgeKey,
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
@@ -981,21 +1191,32 @@ class _SidebarDocTile extends StatelessWidget {
   const _SidebarDocTile({
     required this.document,
     required this.selected,
+    required this.checked,
     required this.isDuplicate,
     required this.showSyncBadge,
     required this.onTap,
+    required this.onToggleCheck,
     required this.onDelete,
   });
 
   final InvoiceDocument document;
   final bool selected;
+  final bool checked;
   final bool isDuplicate;
   final bool showSyncBadge;
   final VoidCallback onTap;
+  final VoidCallback onToggleCheck;
   final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
+    final bgColor = selected
+        ? InvoxTheme.inkPrimary
+        : (checked ? const Color(0xFFEFF6FF) : InvoxTheme.surface);
+    final borderColor = selected
+        ? InvoxTheme.inkPrimary
+        : (checked ? const Color(0xFF93C5FD) : InvoxTheme.border);
+
     return InkWell(
       key: Key('desktop-doc-tile-${document.id}'),
       onTap: onTap,
@@ -1003,17 +1224,36 @@ class _SidebarDocTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.all(8),
         decoration: BoxDecoration(
-          color: selected ? InvoxTheme.inkPrimary : InvoxTheme.surface,
+          color: bgColor,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? InvoxTheme.inkPrimary : InvoxTheme.border,
-          ),
+          border: Border.all(color: borderColor),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Row(
               children: [
+                InkWell(
+                  key: Key('desktop-doc-check-${document.id}'),
+                  onTap: onToggleCheck,
+                  borderRadius: BorderRadius.circular(4),
+                  child: Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Icon(
+                      checked
+                          ? Icons.check_box_rounded
+                          : Icons.check_box_outline_blank_rounded,
+                      size: 16,
+                      color: checked
+                          ? (selected
+                                ? const Color(0xFF6EE7B7)
+                                : const Color(0xFF2563EB))
+                          : (selected
+                                ? const Color(0xFF94A3B8)
+                                : InvoxTheme.inkMuted),
+                    ),
+                  ),
+                ),
                 Expanded(
                   child: Text(
                     document.invoiceNo.isNotEmpty

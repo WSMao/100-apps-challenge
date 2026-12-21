@@ -365,5 +365,62 @@ void main() {
       expect(find.byKey(const Key('pairing-qr-code-box')), findsOneWidget);
       expect(find.byKey(const Key('pairing-lan-info-text')), findsNothing);
     });
+
+    testWidgets('supports multi-select in both lists and batch move via ↑ / ↓ controls', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 800);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final controller = await _createSignedInDesktopController(
+        activeBatch: _sampleBatch(),
+      );
+
+      await tester.pumpWidget(
+        InvoxApp(
+          controller: controller,
+          forceDesktop: true,
+          autoStartLanServer: false,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Multi-select both pending docs via checkboxes and move them down together
+      await tester.tap(find.byKey(const Key('desktop-doc-check-doc-1')));
+      await tester.tap(find.byKey(const Key('desktop-doc-check-doc-2')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('desktop-move-to-verified-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.activeBatch!.documents.where((d) => !d.verified),
+        isEmpty,
+      );
+      expect(
+        controller.activeBatch!.documents.where((d) => d.verified).length,
+        3,
+      );
+
+      // Select all verified docs and move all 3 back up to 待確認佇列
+      await tester.tap(
+        find.byKey(const Key('desktop-select-all-verified-btn')),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const Key('desktop-move-to-pending-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        controller.activeBatch!.documents.where((d) => !d.verified).length,
+        3,
+      );
+      expect(
+        controller.activeBatch!.documents.where((d) => d.verified),
+        isEmpty,
+      );
+    });
   });
 }
