@@ -328,6 +328,7 @@ class InvoxAppController extends ChangeNotifier {
       includeHeaderSummary: _preferences.pdfHeaderEnabled,
       dateFormat: _preferences.dateFormat,
       headerFieldKeys: _preferences.orderedEnabledPdfHeaderKeys,
+      schema: _preferences.fieldSchema,
     );
     await _shareService.sharePdf(
       SharePdfRequest(

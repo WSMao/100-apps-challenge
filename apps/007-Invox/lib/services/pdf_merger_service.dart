@@ -11,40 +11,119 @@ import '../domain/models.dart';
 ///
 /// Layout rules:
 /// - 1 [InvoiceDocument] per A4 portrait page, centered and aspect-fit.
-/// - When [includeHeaderSummary] is `true`, renders a single-line header summary
-///   (`date | invoiceNo | sellerTaxId | total`) at the top of each page.
+/// - When [includeHeaderSummary] is `true`, renders each enabled header field
+///   on its own line with its field title (`欄位標題：欄位值`) in the configured
+///   order at the top of each page.
 /// - When [includeHeaderSummary] is `false`, renders only the invoice image.
 class PdfMergerService {
   const PdfMergerService({this.headerFont});
 
   /// Optional embedded CJK/custom font for header text rendering.
-  /// When omitted, falls back to PDF standard Helvetica with ASCII-safe text.
+  /// When omitted, automatically loads a system Unicode/CJK TTF font (e.g.
+  /// macOS `Arial Unicode.ttf`) and falls back to Helvetica if unavailable.
   final pw.Font? headerFont;
 
-  /// Formats the single-line header summary for an [InvoiceDocument] following
-  /// the enabled [headerFieldKeys] order.
+  static pw.Font? _cachedSystemUnicodeFont;
+  static bool _systemFontAttempted = false;
+
+  Future<({pw.Font font, bool supportsUnicode})> _resolveFont() async {
+    if (headerFont != null) {
+      return (font: headerFont!, supportsUnicode: true);
+    }
+    if (!_systemFontAttempted) {
+      _systemFontAttempted = true;
+      _cachedSystemUnicodeFont = await _tryLoadSystemUnicodeFont();
+    }
+    if (_cachedSystemUnicodeFont != null) {
+      return (font: _cachedSystemUnicodeFont!, supportsUnicode: true);
+    }
+    return (font: pw.Font.helvetica(), supportsUnicode: false);
+  }
+
+  static Future<pw.Font?> _tryLoadSystemUnicodeFont() async {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return null;
+    }
+    final candidates = <String>[
+      if (Platform.isMacOS) ...[
+        '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
+        '/Library/Fonts/Arial Unicode.ttf',
+      ],
+      if (Platform.isWindows) ...[
+        r'C:\Windows\Fonts\kaiu.ttf',
+        r'C:\Windows\Fonts\arialuni.ttf',
+      ],
+      if (Platform.isLinux) ...[
+        '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+        '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttf',
+      ],
+    ];
+    for (final path in candidates) {
+      try {
+        final file = File(path);
+        if (!file.existsSync()) continue;
+        final bytes = file.readAsBytesSync();
+        if (bytes.isEmpty) continue;
+        return pw.Font.ttf(ByteData.sublistView(bytes));
+      } catch (_) {
+        // Try next candidate.
+      }
+    }
+    return null;
+  }
+
+  static final Map<String, String> _defaultLabelsByKey = {
+    for (final f in FieldSchema.defaults().fields) f.key: f.label,
+  };
+
+  /// Returns ordered `(label, value)` header rows for [doc] following
+  /// [headerFieldKeys] and resolving field titles from [schema].
+  List<({String label, String value})> formatHeaderEntries(
+    InvoiceDocument doc, {
+    InvoiceDateFormat? dateFormat,
+    List<String>? headerFieldKeys,
+    FieldSchema? schema,
+    bool asciiFallback = false,
+  }) {
+    final keys = headerFieldKeys ?? AppPreferences.defaultPdfHeaderEnabledKeys;
+    if (keys.isEmpty) return const [];
+
+    final labelsByKey = <String, String>{
+      ..._defaultLabelsByKey,
+      if (schema != null)
+        for (final f in schema.fields) f.key: f.label,
+    };
+    final values = doc.toFieldValueMap(dateFormat: dateFormat);
+    final rows = <({String label, String value})>[];
+    for (final key in keys) {
+      final rawLabel = labelsByKey[key] ?? key;
+      final rawVal = (values[key] ?? '').trim();
+      final formattedVal = key == StandardFieldKeys.total
+          ? (rawVal.isEmpty
+                ? '-'
+                : (rawVal.startsWith('NT\$') ? rawVal : 'NT\$ $rawVal'))
+          : (rawVal.isEmpty ? '-' : rawVal);
+      final label = asciiFallback ? _toAsciiSafe(rawLabel) : rawLabel;
+      final value = asciiFallback ? _toAsciiSafe(formattedVal) : formattedVal;
+      rows.add((label: label.isEmpty ? key : label, value: value));
+    }
+    return rows;
+  }
+
+  /// Formats multi-line labeled header summary text (`欄位標題：欄位值` per line).
   String formatHeaderSummary(
     InvoiceDocument doc, {
     InvoiceDateFormat? dateFormat,
     List<String>? headerFieldKeys,
+    FieldSchema? schema,
   }) {
-    final keys = headerFieldKeys ?? AppPreferences.defaultPdfHeaderEnabledKeys;
-    if (keys.isEmpty) return '';
-    final values = doc.toFieldValueMap(dateFormat: dateFormat);
-    final parts = <String>[];
-    for (final key in keys) {
-      final raw = (values[key] ?? '').trim();
-      if (key == StandardFieldKeys.total) {
-        parts.add(raw.startsWith('NT\$') ? raw : 'NT\$ $raw');
-      } else if (key == StandardFieldKeys.sellerTaxId ||
-          key == StandardFieldKeys.buyerTaxId) {
-        parts.add(raw.isEmpty ? '-' : raw);
-      } else {
-        parts.add(raw.isEmpty ? '-' : raw);
-      }
-    }
-    final rawLine = parts.join(' | ');
-    return headerFont != null ? rawLine : _toAsciiSafe(rawLine);
+    final entries = formatHeaderEntries(
+      doc,
+      dateFormat: dateFormat,
+      headerFieldKeys: headerFieldKeys,
+      schema: schema,
+    );
+    return entries.map((e) => '${e.label}：${e.value}').join('\n');
   }
 
   Future<Uint8List> generateBatchPdf({
@@ -52,12 +131,15 @@ class PdfMergerService {
     required bool includeHeaderSummary,
     InvoiceDateFormat? dateFormat,
     List<String>? headerFieldKeys,
+    FieldSchema? schema,
   }) async {
     final pdf = pw.Document(
       title: _toAsciiSafe(batch.name),
       author: 'Invox',
     );
-    final font = headerFont ?? pw.Font.helvetica();
+    final resolvedFont = await _resolveFont();
+    final font = resolvedFont.font;
+    final asciiFallback = !resolvedFont.supportsUnicode;
 
     if (batch.documents.isEmpty) {
       pdf.addPage(
@@ -78,6 +160,15 @@ class PdfMergerService {
     for (final doc in batch.documents) {
       final imageBytes = await _resolveImageBytes(doc);
       final pw.MemoryImage? pdfImage = _tryDecodeImage(imageBytes);
+      final headerEntries = includeHeaderSummary
+          ? formatHeaderEntries(
+              doc,
+              dateFormat: dateFormat,
+              headerFieldKeys: headerFieldKeys,
+              schema: schema,
+              asciiFallback: asciiFallback,
+            )
+          : const <({String label, String value})>[];
 
       pdf.addPage(
         pw.Page(
@@ -87,31 +178,50 @@ class PdfMergerService {
             return pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.stretch,
               children: [
-                if (includeHeaderSummary &&
-                    (headerFieldKeys == null ||
-                        headerFieldKeys.isNotEmpty)) ...[
+                if (headerEntries.isNotEmpty) ...[
                   pw.Container(
-                    padding: const pw.EdgeInsets.only(bottom: 8),
-                    decoration: const pw.BoxDecoration(
-                      border: pw.Border(
-                        bottom: pw.BorderSide(
-                          color: PdfColors.grey300,
-                          width: 0.75,
-                        ),
+                    padding: const pw.EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    decoration: pw.BoxDecoration(
+                      color: PdfColors.grey50,
+                      borderRadius: pw.BorderRadius.circular(6),
+                      border: pw.Border.all(
+                        color: PdfColors.grey300,
+                        width: 0.75,
                       ),
                     ),
-                    child: pw.Text(
-                      formatHeaderSummary(
-                        doc,
-                        dateFormat: dateFormat,
-                        headerFieldKeys: headerFieldKeys,
-                      ),
-                      maxLines: 1,
-                      style: pw.TextStyle(
-                        font: font,
-                        fontSize: 10,
-                        color: PdfColors.grey800,
-                      ),
+                    child: pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.stretch,
+                      children: [
+                        for (var i = 0; i < headerEntries.length; i++) ...[
+                          if (i > 0) pw.SizedBox(height: 3),
+                          pw.Row(
+                            crossAxisAlignment: pw.CrossAxisAlignment.start,
+                            children: [
+                              pw.SizedBox(
+                                width: 76,
+                                child: pw.Text(
+                                  '${headerEntries[i].label}${asciiFallback ? ':' : '：'}',
+                                  style: pw.TextStyle(
+                                    font: font,
+                                    fontSize: 9.5,
+                                    color: PdfColors.grey700,
+                                  ),
+                                ),
+                              ),
+                              pw.Expanded(
+                                child: pw.Text(
+                                  headerEntries[i].value,
+                                  style: pw.TextStyle(
+                                    font: font,
+                                    fontSize: 9.5,
+                                    color: PdfColors.grey900,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ],
+                      ],
                     ),
                   ),
                   pw.SizedBox(height: 12),
