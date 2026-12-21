@@ -1731,19 +1731,53 @@ void main() {
           ['d-late', 'd-mid', 'd-early'],
         );
 
-        await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
+        // Verify control bar left-to-right order: ScanOrder -> Reverse -> Sort -> Filter -> Search
+        final scanOrderX = tester
+            .getTopLeft(find.byKey(const Key('desktop-toggle-scan-order-btn')))
+            .dx;
+        final reverseX = tester
+            .getTopLeft(find.byKey(const Key('desktop-reverse-order-btn')))
+            .dx;
+        final sortX = tester
+            .getTopLeft(find.byKey(const Key('desktop-sidebar-sort-btn')))
+            .dx;
+        final filterX = tester
+            .getTopLeft(find.byKey(const Key('desktop-sidebar-filter-btn')))
+            .dx;
+        final searchX = tester
+            .getTopLeft(find.byKey(const Key('desktop-sidebar-search-btn')))
+            .dx;
+        expect(scanOrderX, lessThan(reverseX));
+        expect(reverseX, lessThan(sortX));
+        expect(sortX, lessThan(filterX));
+        expect(filterX, lessThan(searchX));
+
+        // Search input is hidden until magnifying glass icon is clicked
+        expect(
+          find.byKey(const Key('desktop-sidebar-filter-input')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('desktop-sidebar-search-btn')));
         await tester.pumpAndSettle();
-        expect(find.text('指定欄位'), findsOneWidget);
-        expect(find.text('不限'), findsOneWidget);
-        expect(find.text('快速篩選'), findsOneWidget);
+        expect(
+          find.byKey(const Key('desktop-sidebar-filter-input')),
+          findsOneWidget,
+        );
         await tester.enterText(
           find.byKey(const Key('desktop-sidebar-filter-input')),
           'BB-22222222',
         );
         await tester.pumpAndSettle();
-        expect(find.text('清除篩選'), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
+
+        // Open Filter panel (separate from search input)
+        await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('指定欄位'), findsOneWidget);
+        expect(find.text('不限'), findsOneWidget);
+        expect(find.text('快速篩選'), findsOneWidget);
+        expect(find.text('清除篩選'), findsOneWidget);
 
         await tester.tap(
           find.byKey(const Key('desktop-sidebar-filter-clear-btn')),

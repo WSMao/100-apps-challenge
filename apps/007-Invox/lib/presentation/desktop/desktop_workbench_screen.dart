@@ -59,11 +59,13 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   bool _showScanOrder = false;
   _SidebarExpandState _sidebarExpand = _SidebarExpandState.split;
   bool _filterBarOpen = false;
+  bool _searchBarOpen = false;
   _SidebarFilterMode _filterMode = _SidebarFilterMode.all;
   String? _filterFieldKey;
   bool _filterFieldMustBeEmpty = true;
   _SidebarSortMode _sortMode = _SidebarSortMode.manual;
   final TextEditingController _filterQueryController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode(debugLabel: 'sidebar-search');
   String _filterQuery = '';
   bool _isConfirming = false;
   String? _selectedDocumentId;
@@ -105,6 +107,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       _lanServer.dispose();
     }
     _keyboardFocusNode.dispose();
+    _searchFocusNode.dispose();
     _filterQueryController.dispose();
     super.dispose();
   }
@@ -1516,10 +1519,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       ),
       child: Column(
         children: [
-          // Shared Sidebar Control Bar (Sort & Filter for both Pending & Confirmed)
+          // Shared Sidebar Control Bar (Scan Order, Reverse, Sort, Filter, Search)
           Container(
             key: const Key('desktop-sidebar-control-bar'),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
             decoration: const BoxDecoration(
               color: InvoxTheme.background,
               border: Border(bottom: BorderSide(color: InvoxTheme.border)),
@@ -1527,371 +1530,465 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Wrap(
-                  spacing: 4,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
-                    PopupMenuButton<String>(
-                      key: const Key('desktop-sidebar-sort-btn'),
-                      tooltip: '排序待確認與已確認清單',
-                      offset: const Offset(0, 30),
-                      color: InvoxTheme.surface,
-                      surfaceTintColor: Colors.transparent,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
-                        side: const BorderSide(color: InvoxTheme.border),
-                      ),
-                      onSelected: (value) async {
-                        switch (value) {
-                          case 'date_asc':
-                            await widget.controller
-                                .sortDocumentsByDateInSection(
-                                  verified: false,
-                                  ascending: true,
-                                );
-                            await widget.controller
-                                .sortDocumentsByDateInSection(
-                                  verified: true,
-                                  ascending: true,
-                                );
-                            if (mounted) {
-                              setState(
-                                () => _sortMode = _SidebarSortMode.dateAsc,
-                              );
-                            }
-                          case 'date_desc':
-                            await widget.controller
-                                .sortDocumentsByDateInSection(
-                                  verified: false,
-                                  ascending: false,
-                                );
-                            await widget.controller
-                                .sortDocumentsByDateInSection(
-                                  verified: true,
-                                  ascending: false,
-                                );
-                            if (mounted) {
-                              setState(
-                                () => _sortMode = _SidebarSortMode.dateDesc,
-                              );
-                            }
-                          case 'amount_desc':
-                            await widget.controller
-                                .sortDocumentsByAmountInSection(
-                                  verified: false,
-                                  ascending: false,
-                                );
-                            await widget.controller
-                                .sortDocumentsByAmountInSection(
-                                  verified: true,
-                                  ascending: false,
-                                );
-                            if (mounted) {
-                              setState(
-                                () => _sortMode = _SidebarSortMode.amountDesc,
-                              );
-                            }
-                          case 'amount_asc':
-                            await widget.controller
-                                .sortDocumentsByAmountInSection(
-                                  verified: false,
-                                  ascending: true,
-                                );
-                            await widget.controller
-                                .sortDocumentsByAmountInSection(
-                                  verified: true,
-                                  ascending: true,
-                                );
-                            if (mounted) {
-                              setState(
-                                () => _sortMode = _SidebarSortMode.amountAsc,
-                              );
-                            }
-                          case 'reverse':
-                            await widget.controller.reverseDocumentsInSection(
-                              verified: false,
-                            );
-                            await widget.controller.reverseDocumentsInSection(
-                              verified: true,
-                            );
-                            if (mounted) {
-                              setState(() {
-                                _sortMode = switch (_sortMode) {
-                                  _SidebarSortMode.dateAsc =>
-                                    _SidebarSortMode.dateDesc,
-                                  _SidebarSortMode.dateDesc =>
-                                    _SidebarSortMode.dateAsc,
-                                  _SidebarSortMode.amountDesc =>
-                                    _SidebarSortMode.amountAsc,
-                                  _SidebarSortMode.amountAsc =>
-                                    _SidebarSortMode.amountDesc,
-                                  _SidebarSortMode.manual =>
-                                    _SidebarSortMode.manual,
-                                };
-                              });
-                            }
-                        }
-                      },
-                      itemBuilder: (_) => [
-                        for (final item in const [
-                          (
-                            'date_asc',
-                            'desktop-sort-date-asc',
-                            '依日期（舊 → 新）',
-                            _SidebarSortMode.dateAsc,
-                          ),
-                          (
-                            'date_desc',
-                            'desktop-sort-date-desc',
-                            '依日期（新 → 舊）',
-                            _SidebarSortMode.dateDesc,
-                          ),
-                          (
-                            'amount_desc',
-                            'desktop-sort-amount-desc',
-                            '依金額（高 → 低）',
-                            _SidebarSortMode.amountDesc,
-                          ),
-                          (
-                            'amount_asc',
-                            'desktop-sort-amount-asc',
-                            '依金額（低 → 高）',
-                            _SidebarSortMode.amountAsc,
-                          ),
-                        ])
-                          PopupMenuItem<String>(
-                            key: Key(item.$2),
-                            value: item.$1,
-                            height: 34,
-                            child: Row(
-                              children: [
-                                SizedBox(
-                                  width: 16,
-                                  child: _sortMode == item.$4
-                                      ? const Icon(
-                                          Icons.check_rounded,
-                                          size: 14,
-                                          color: InvoxTheme.emerald,
-                                        )
-                                      : null,
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                          Tooltip(
+                            message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
+                            child: InkWell(
+                              key: const Key('desktop-toggle-scan-order-btn'),
+                              onTap: () => setState(
+                                () => _showScanOrder = !_showScanOrder,
+                              ),
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 4,
                                 ),
-                                const SizedBox(width: 4),
-                                Text(
-                                  item.$3,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    fontWeight: _sortMode == item.$4
-                                        ? FontWeight.w700
-                                        : FontWeight.w500,
+                                decoration: BoxDecoration(
+                                  color: _showScanOrder
+                                      ? InvoxTheme.inkPrimary
+                                      : InvoxTheme.surface,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: _showScanOrder
+                                        ? InvoxTheme.inkPrimary
+                                        : InvoxTheme.border,
                                   ),
                                 ),
-                              ],
+                                child: Icon(
+                                  Icons.format_list_numbered_rounded,
+                                  size: 13,
+                                  color: _showScanOrder
+                                      ? InvoxTheme.surface
+                                      : InvoxTheme.inkSecondary,
+                                ),
+                              ),
                             ),
                           ),
-                        const PopupMenuDivider(height: 8),
-                        const PopupMenuItem<String>(
-                          key: Key('desktop-sort-reverse-all'),
-                          value: 'reverse',
-                          height: 34,
-                          child: Row(
-                            children: [
-                              SizedBox(width: 20),
-                              Text('反轉目前順序', style: TextStyle(fontSize: 12)),
-                            ],
-                          ),
-                        ),
-                      ],
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _sortMode != _SidebarSortMode.manual
-                              ? InvoxTheme.inkPrimary
-                              : InvoxTheme.surface,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: _sortMode != _SidebarSortMode.manual
-                                ? InvoxTheme.inkPrimary
-                                : InvoxTheme.border,
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.sort_rounded,
-                              size: 13,
-                              color: _sortMode != _SidebarSortMode.manual
-                                  ? InvoxTheme.surface
-                                  : InvoxTheme.inkSecondary,
-                            ),
-                            const SizedBox(width: 3),
-                            Text(
-                              switch (_sortMode) {
-                                _SidebarSortMode.dateAsc => 'Sort ↑',
-                                _SidebarSortMode.dateDesc => 'Sort ↓',
-                                _SidebarSortMode.amountDesc => 'Sort \$↓',
-                                _SidebarSortMode.amountAsc => 'Sort \$↑',
-                                _SidebarSortMode.manual => 'Sort',
+                          const SizedBox(width: 4),
+                          Tooltip(
+                            message: '反轉上下順序',
+                            child: InkWell(
+                              key: const Key('desktop-reverse-order-btn'),
+                              onTap: () async {
+                                await widget.controller
+                                    .reverseDocumentsInSection(
+                                      verified: false,
+                                    );
+                                await widget.controller
+                                    .reverseDocumentsInSection(
+                                      verified: true,
+                                    );
+                                if (mounted &&
+                                    _sortMode != _SidebarSortMode.manual) {
+                                  setState(() {
+                                    _sortMode = switch (_sortMode) {
+                                      _SidebarSortMode.dateAsc =>
+                                        _SidebarSortMode.dateDesc,
+                                      _SidebarSortMode.dateDesc =>
+                                        _SidebarSortMode.dateAsc,
+                                      _SidebarSortMode.amountDesc =>
+                                        _SidebarSortMode.amountAsc,
+                                      _SidebarSortMode.amountAsc =>
+                                        _SidebarSortMode.amountDesc,
+                                      _SidebarSortMode.manual =>
+                                        _SidebarSortMode.manual,
+                                    };
+                                  });
+                                }
                               },
-                              key: const Key('desktop-sidebar-sort-label'),
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: _sortMode != _SidebarSortMode.manual
-                                    ? InvoxTheme.surface
-                                    : InvoxTheme.inkPrimary,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 5,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: InvoxTheme.surface,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(color: InvoxTheme.border),
+                                ),
+                                child: const Icon(
+                                  Icons.swap_vert_rounded,
+                                  size: 13,
+                                  color: InvoxTheme.inkSecondary,
+                                ),
                               ),
                             ),
-                            Icon(
-                              Icons.keyboard_arrow_down_rounded,
-                              size: 13,
-                              color: _sortMode != _SidebarSortMode.manual
-                                  ? InvoxTheme.surface
-                                  : InvoxTheme.inkMuted,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    InkWell(
-                      key: const Key('desktop-sidebar-filter-btn'),
-                      onTap: () =>
-                          setState(() => _filterBarOpen = !_filterBarOpen),
-                      borderRadius: BorderRadius.circular(6),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: (_filterBarOpen || hasActiveFilter)
-                              ? InvoxTheme.inkPrimary
-                              : InvoxTheme.surface,
-                          borderRadius: BorderRadius.circular(6),
-                          border: Border.all(
-                            color: (_filterBarOpen || hasActiveFilter)
-                                ? InvoxTheme.inkPrimary
-                                : InvoxTheme.border,
                           ),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.filter_list_rounded,
-                              size: 13,
-                              color: (_filterBarOpen || hasActiveFilter)
-                                  ? InvoxTheme.surface
-                                  : InvoxTheme.inkSecondary,
+                          const SizedBox(width: 4),
+                          PopupMenuButton<String>(
+                            key: const Key('desktop-sidebar-sort-btn'),
+                            tooltip: '排序待確認與已確認清單',
+                            offset: const Offset(0, 30),
+                            color: InvoxTheme.surface,
+                            surfaceTintColor: Colors.transparent,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                              side: const BorderSide(color: InvoxTheme.border),
                             ),
-                            const SizedBox(width: 3),
-                            Text(
-                              'Filter',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: (_filterBarOpen || hasActiveFilter)
-                                    ? InvoxTheme.surface
-                                    : InvoxTheme.inkPrimary,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Tooltip(
-                      message: _showScanOrder ? '隱藏掃描順序' : '顯示掃描順序',
-                      child: InkWell(
-                        key: const Key('desktop-toggle-scan-order-btn'),
-                        onTap: () =>
-                            setState(() => _showScanOrder = !_showScanOrder),
-                        borderRadius: BorderRadius.circular(6),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: _showScanOrder
-                                ? InvoxTheme.inkPrimary
-                                : InvoxTheme.surface,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(
-                              color: _showScanOrder
-                                  ? InvoxTheme.inkPrimary
-                                  : InvoxTheme.border,
-                            ),
-                          ),
-                          child: Icon(
-                            Icons.format_list_numbered_rounded,
-                            size: 13,
-                            color: _showScanOrder
-                                ? InvoxTheme.surface
-                                : InvoxTheme.inkSecondary,
-                          ),
-                        ),
-                      ),
-                    ),
-                    Tooltip(
-                      message: '反轉上下順序',
-                      child: InkWell(
-                        key: const Key('desktop-reverse-order-btn'),
-                        onTap: () async {
-                          await widget.controller.reverseDocumentsInSection(
-                            verified: false,
-                          );
-                          await widget.controller.reverseDocumentsInSection(
-                            verified: true,
-                          );
-                          if (mounted && _sortMode != _SidebarSortMode.manual) {
-                            setState(() {
-                              _sortMode = switch (_sortMode) {
-                                _SidebarSortMode.dateAsc =>
-                                  _SidebarSortMode.dateDesc,
-                                _SidebarSortMode.dateDesc =>
+                            onSelected: (value) async {
+                              switch (value) {
+                                case 'date_asc':
+                                  await widget.controller
+                                      .sortDocumentsByDateInSection(
+                                        verified: false,
+                                        ascending: true,
+                                      );
+                                  await widget.controller
+                                      .sortDocumentsByDateInSection(
+                                        verified: true,
+                                        ascending: true,
+                                      );
+                                  if (mounted) {
+                                    setState(
+                                      () => _sortMode =
+                                          _SidebarSortMode.dateAsc,
+                                    );
+                                  }
+                                case 'date_desc':
+                                  await widget.controller
+                                      .sortDocumentsByDateInSection(
+                                        verified: false,
+                                        ascending: false,
+                                      );
+                                  await widget.controller
+                                      .sortDocumentsByDateInSection(
+                                        verified: true,
+                                        ascending: false,
+                                      );
+                                  if (mounted) {
+                                    setState(
+                                      () => _sortMode =
+                                          _SidebarSortMode.dateDesc,
+                                    );
+                                  }
+                                case 'amount_desc':
+                                  await widget.controller
+                                      .sortDocumentsByAmountInSection(
+                                        verified: false,
+                                        ascending: false,
+                                      );
+                                  await widget.controller
+                                      .sortDocumentsByAmountInSection(
+                                        verified: true,
+                                        ascending: false,
+                                      );
+                                  if (mounted) {
+                                    setState(
+                                      () => _sortMode =
+                                          _SidebarSortMode.amountDesc,
+                                    );
+                                  }
+                                case 'amount_asc':
+                                  await widget.controller
+                                      .sortDocumentsByAmountInSection(
+                                        verified: false,
+                                        ascending: true,
+                                      );
+                                  await widget.controller
+                                      .sortDocumentsByAmountInSection(
+                                        verified: true,
+                                        ascending: true,
+                                      );
+                                  if (mounted) {
+                                    setState(
+                                      () => _sortMode =
+                                          _SidebarSortMode.amountAsc,
+                                    );
+                                  }
+                                case 'reverse':
+                                  await widget.controller
+                                      .reverseDocumentsInSection(
+                                        verified: false,
+                                      );
+                                  await widget.controller
+                                      .reverseDocumentsInSection(
+                                        verified: true,
+                                      );
+                                  if (mounted) {
+                                    setState(() {
+                                      _sortMode = switch (_sortMode) {
+                                        _SidebarSortMode.dateAsc =>
+                                          _SidebarSortMode.dateDesc,
+                                        _SidebarSortMode.dateDesc =>
+                                          _SidebarSortMode.dateAsc,
+                                        _SidebarSortMode.amountDesc =>
+                                          _SidebarSortMode.amountAsc,
+                                        _SidebarSortMode.amountAsc =>
+                                          _SidebarSortMode.amountDesc,
+                                        _SidebarSortMode.manual =>
+                                          _SidebarSortMode.manual,
+                                      };
+                                    });
+                                  }
+                              }
+                            },
+                            itemBuilder: (_) => [
+                              for (final item in const [
+                                (
+                                  'date_asc',
+                                  'desktop-sort-date-asc',
+                                  '依日期（舊 → 新）',
                                   _SidebarSortMode.dateAsc,
-                                _SidebarSortMode.amountDesc =>
-                                  _SidebarSortMode.amountAsc,
-                                _SidebarSortMode.amountAsc =>
+                                ),
+                                (
+                                  'date_desc',
+                                  'desktop-sort-date-desc',
+                                  '依日期（新 → 舊）',
+                                  _SidebarSortMode.dateDesc,
+                                ),
+                                (
+                                  'amount_desc',
+                                  'desktop-sort-amount-desc',
+                                  '依金額（高 → 低）',
                                   _SidebarSortMode.amountDesc,
-                                _SidebarSortMode.manual =>
-                                  _SidebarSortMode.manual,
-                              };
+                                ),
+                                (
+                                  'amount_asc',
+                                  'desktop-sort-amount-asc',
+                                  '依金額（低 → 高）',
+                                  _SidebarSortMode.amountAsc,
+                                ),
+                              ])
+                                PopupMenuItem<String>(
+                                  key: Key(item.$2),
+                                  value: item.$1,
+                                  height: 34,
+                                  child: Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 16,
+                                        child: _sortMode == item.$4
+                                            ? const Icon(
+                                                Icons.check_rounded,
+                                                size: 14,
+                                                color: InvoxTheme.emerald,
+                                              )
+                                            : null,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Text(
+                                        item.$3,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: _sortMode == item.$4
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              const PopupMenuDivider(height: 8),
+                              const PopupMenuItem<String>(
+                                key: Key('desktop-sort-reverse-all'),
+                                value: 'reverse',
+                                height: 34,
+                                child: Row(
+                                  children: [
+                                    SizedBox(width: 20),
+                                    Text(
+                                      '反轉目前順序',
+                                      style: TextStyle(fontSize: 12),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color: _sortMode != _SidebarSortMode.manual
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.surface,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: _sortMode != _SidebarSortMode.manual
+                                      ? InvoxTheme.inkPrimary
+                                      : InvoxTheme.border,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.sort_rounded,
+                                    size: 13,
+                                    color: _sortMode != _SidebarSortMode.manual
+                                        ? InvoxTheme.surface
+                                        : InvoxTheme.inkSecondary,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    switch (_sortMode) {
+                                      _SidebarSortMode.dateAsc => 'Sort ↑',
+                                      _SidebarSortMode.dateDesc => 'Sort ↓',
+                                      _SidebarSortMode.amountDesc => 'Sort \$↓',
+                                      _SidebarSortMode.amountAsc => 'Sort \$↑',
+                                      _SidebarSortMode.manual => 'Sort',
+                                    },
+                                    key: const Key('desktop-sidebar-sort-label'),
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          _sortMode != _SidebarSortMode.manual
+                                          ? InvoxTheme.surface
+                                          : InvoxTheme.inkPrimary,
+                                    ),
+                                  ),
+                                  Icon(
+                                    Icons.keyboard_arrow_down_rounded,
+                                    size: 12,
+                                    color: _sortMode != _SidebarSortMode.manual
+                                        ? InvoxTheme.surface
+                                        : InvoxTheme.inkMuted,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            key: const Key('desktop-sidebar-filter-btn'),
+                            onTap: () => setState(
+                              () => _filterBarOpen = !_filterBarOpen,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 5,
+                                vertical: 4,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    (_filterBarOpen ||
+                                        _filterMode !=
+                                            _SidebarFilterMode.all ||
+                                        _filterFieldKey != null)
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.surface,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color:
+                                      (_filterBarOpen ||
+                                          _filterMode !=
+                                              _SidebarFilterMode.all ||
+                                          _filterFieldKey != null)
+                                      ? InvoxTheme.inkPrimary
+                                      : InvoxTheme.border,
+                                ),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.filter_list_rounded,
+                                    size: 13,
+                                    color:
+                                        (_filterBarOpen ||
+                                            _filterMode !=
+                                                _SidebarFilterMode.all ||
+                                            _filterFieldKey != null)
+                                        ? InvoxTheme.surface
+                                        : InvoxTheme.inkSecondary,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    'Filter',
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color:
+                                          (_filterBarOpen ||
+                                              _filterMode !=
+                                                  _SidebarFilterMode.all ||
+                                              _filterFieldKey != null)
+                                          ? InvoxTheme.surface
+                                          : InvoxTheme.inkPrimary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                    const SizedBox(width: 4),
+                    Tooltip(
+                      message: _searchBarOpen ? '收合搜尋列' : '搜尋發票',
+                      child: InkWell(
+                        key: const Key('desktop-sidebar-search-btn'),
+                        onTap: () {
+                          final nextOpen = !_searchBarOpen;
+                          setState(() => _searchBarOpen = nextOpen);
+                          if (nextOpen) {
+                            WidgetsBinding.instance.addPostFrameCallback((_) {
+                              if (mounted && _searchBarOpen) {
+                                _searchFocusNode.requestFocus();
+                              }
                             });
                           }
                         },
                         borderRadius: BorderRadius.circular(6),
                         child: Container(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
+                            horizontal: 5,
                             vertical: 4,
                           ),
                           decoration: BoxDecoration(
-                            color: InvoxTheme.surface,
+                            color:
+                                (_searchBarOpen ||
+                                    _filterQuery.trim().isNotEmpty)
+                                ? InvoxTheme.inkPrimary
+                                : InvoxTheme.surface,
                             borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: InvoxTheme.border),
+                            border: Border.all(
+                              color:
+                                  (_searchBarOpen ||
+                                      _filterQuery.trim().isNotEmpty)
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.border,
+                            ),
                           ),
-                          child: const Icon(
-                            Icons.swap_vert_rounded,
+                          child: Icon(
+                            Icons.search_rounded,
                             size: 13,
-                            color: InvoxTheme.inkSecondary,
+                            color:
+                                (_searchBarOpen ||
+                                    _filterQuery.trim().isNotEmpty)
+                                ? InvoxTheme.surface
+                                : InvoxTheme.inkSecondary,
                           ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                if (_filterBarOpen) ...[
+                if (_searchBarOpen) ...[
                   const SizedBox(height: 6),
                   TextField(
                     key: const Key('desktop-sidebar-filter-input'),
                     controller: _filterQueryController,
+                    focusNode: _searchFocusNode,
                     onChanged: (v) => setState(() => _filterQuery = v),
                     style: const TextStyle(fontSize: 11),
                     decoration: InputDecoration(
@@ -1912,6 +2009,24 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         minWidth: 28,
                         minHeight: 26,
                       ),
+                      suffixIcon: _filterQuery.isNotEmpty
+                          ? InkWell(
+                              key: const Key('desktop-sidebar-search-clear-btn'),
+                              onTap: () {
+                                _filterQueryController.clear();
+                                setState(() => _filterQuery = '');
+                              },
+                              child: const Icon(
+                                Icons.close_rounded,
+                                size: 14,
+                                color: InvoxTheme.inkMuted,
+                              ),
+                            )
+                          : null,
+                      suffixIconConstraints: const BoxConstraints(
+                        minWidth: 26,
+                        minHeight: 26,
+                      ),
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 8,
                         vertical: 6,
@@ -1926,6 +2041,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   ),
+                ],
+                if (_filterBarOpen) ...[
                   const SizedBox(height: 8),
                   Row(
                     children: [
