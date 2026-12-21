@@ -58,6 +58,10 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     skipTraversal: true,
     canRequestFocus: false,
   );
+  final FocusNode _dateWheelFocusNode = FocusNode(
+    debugLabel: 'desktop-wheel-date-picker',
+    skipTraversal: true,
+  );
   final Map<String, String> _lastSyncedValues = {};
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
@@ -119,6 +123,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     _focusNodes.clear();
     _editStartValues.clear();
     _datePickerBtnFocusNode.dispose();
+    _dateWheelFocusNode.dispose();
     _lastSyncedValues.clear();
     super.dispose();
   }
@@ -126,18 +131,48 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   void _finishFieldEditing(String fieldKey) {
     if (fieldKey == StandardFieldKeys.date && _dateWheelOpen) {
       setState(() => _dateWheelOpen = false);
+      _dateWheelFocusNode.unfocus();
     }
     _focusNodes[fieldKey]?.unfocus();
     widget.onFinishEditing?.call();
+  }
+
+  void _openDateWheelAndFocus() {
+    final dateNode = _focusNodes[StandardFieldKeys.date];
+    if (!(dateNode?.hasFocus ?? false) && !_dateWheelFocusNode.hasFocus) {
+      _editStartValues[StandardFieldKeys.date] =
+          _controllers[StandardFieldKeys.date]?.text ?? '';
+    }
+    if (!_dateWheelOpen) {
+      setState(() => _dateWheelOpen = true);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _dateWheelOpen) {
+        _dateWheelFocusNode.requestFocus();
+      }
+    });
+  }
+
+  void _cancelDateWheelEditing() {
+    final controller = _controllers[StandardFieldKeys.date];
+    final previous =
+        _editStartValues[StandardFieldKeys.date] ??
+        _lastSyncedValues[StandardFieldKeys.date] ??
+        '';
+    if (controller != null) {
+      controller.value = TextEditingValue(
+        text: previous,
+        selection: TextSelection.collapsed(offset: previous.length),
+      );
+    }
+    _finishFieldEditing(StandardFieldKeys.date);
   }
 
   KeyEventResult _handleFieldKeyEvent(String fieldKey, KeyEvent event) {
     if (event is KeyDownEvent &&
         fieldKey == StandardFieldKeys.date &&
         event.logicalKey == LogicalKeyboardKey.arrowDown) {
-      if (!_dateWheelOpen) {
-        setState(() => _dateWheelOpen = true);
-      }
+      _openDateWheelAndFocus();
       return KeyEventResult.handled;
     }
 
@@ -371,7 +406,12 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   }
 
   void _toggleDateWheelPicker() {
-    setState(() => _dateWheelOpen = !_dateWheelOpen);
+    if (_dateWheelOpen) {
+      setState(() => _dateWheelOpen = false);
+      _dateWheelFocusNode.unfocus();
+    } else {
+      _openDateWheelAndFocus();
+    }
   }
 
   void _applyPickedDate(
@@ -740,6 +780,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                                     controller.text,
                                   ),
                                   dateFormat: widget.dateFormat,
+                                  focusNode: _dateWheelFocusNode,
                                   onChanged: (y, m, d) {
                                     _lastValidWheelDate = DateTime(y, m, d);
                                     _applyPickedDate(controller, y, m, d);
@@ -754,7 +795,16 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                                       d.month,
                                       d.day,
                                     );
+                                    _finishFieldEditing(StandardFieldKeys.date);
+                                  },
+                                  onCancel: _cancelDateWheelEditing,
+                                  onTab: (event) {
                                     setState(() => _dateWheelOpen = false);
+                                    _dateWheelFocusNode.unfocus();
+                                    _handleFieldKeyEvent(
+                                      StandardFieldKeys.date,
+                                      event,
+                                    );
                                   },
                                 ),
                               ],
@@ -808,14 +858,20 @@ class _DesktopWheelDatePicker extends StatefulWidget {
   const _DesktopWheelDatePicker({
     required this.initialDate,
     required this.dateFormat,
+    required this.focusNode,
     required this.onChanged,
     required this.onDone,
+    required this.onCancel,
+    this.onTab,
   });
 
   final DateTime initialDate;
   final InvoiceDateFormat dateFormat;
+  final FocusNode focusNode;
   final void Function(int year, int month, int day) onChanged;
   final VoidCallback onDone;
+  final VoidCallback onCancel;
+  final ValueChanged<KeyEvent>? onTab;
 
   @override
   State<_DesktopWheelDatePicker> createState() =>
@@ -833,6 +889,8 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
   late int _selectedYear;
   late int _selectedMonth;
   late int _selectedDay;
+  int _focusedColumn = 0; // 0 = year, 1 = month, 2 = day
+  bool _hasFocus = false;
   bool _isSyncingFromExternal = false;
 
   bool get _isRoc =>
@@ -842,6 +900,8 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
   @override
   void initState() {
     super.initState();
+    _hasFocus = widget.focusNode.hasFocus;
+    widget.focusNode.addListener(_onFocusChanged);
     final minYear = widget.initialDate.year < 2000
         ? widget.initialDate.year
         : 2000;
@@ -866,9 +926,22 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
     );
   }
 
+  void _onFocusChanged() {
+    if (!mounted) return;
+    final next = widget.focusNode.hasFocus;
+    if (next != _hasFocus) {
+      setState(() => _hasFocus = next);
+    }
+  }
+
   @override
   void didUpdateWidget(covariant _DesktopWheelDatePicker oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.focusNode != widget.focusNode) {
+      oldWidget.focusNode.removeListener(_onFocusChanged);
+      widget.focusNode.addListener(_onFocusChanged);
+      _hasFocus = widget.focusNode.hasFocus;
+    }
     final next = widget.initialDate;
     final yearIndex = _years.indexOf(next.year);
     if (yearIndex < 0) return;
@@ -905,10 +978,95 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
 
   @override
   void dispose() {
+    widget.focusNode.removeListener(_onFocusChanged);
     _yearController.dispose();
     _monthController.dispose();
     _dayController.dispose();
     super.dispose();
+  }
+
+  void _stepFocusedColumn(int delta) {
+    if (_focusedColumn == 0) {
+      final currentIndex = _years
+          .indexOf(_selectedYear)
+          .clamp(0, _years.length - 1);
+      final nextIndex = (currentIndex + delta).clamp(0, _years.length - 1);
+      if (nextIndex == currentIndex) return;
+      _isSyncingFromExternal = true;
+      try {
+        if (_yearController.hasClients) {
+          _yearController.jumpToItem(nextIndex);
+        }
+      } finally {
+        _isSyncingFromExternal = false;
+      }
+      _updateSelection(year: _years[nextIndex]);
+    } else if (_focusedColumn == 1) {
+      final nextMonth = (_selectedMonth + delta).clamp(1, 12);
+      if (nextMonth == _selectedMonth) return;
+      _isSyncingFromExternal = true;
+      try {
+        if (_monthController.hasClients) {
+          _monthController.jumpToItem(nextMonth - 1);
+        }
+      } finally {
+        _isSyncingFromExternal = false;
+      }
+      _updateSelection(month: nextMonth);
+    } else {
+      final maxDay = _daysInSelectedMonth;
+      final nextDay = (_selectedDay + delta).clamp(1, maxDay);
+      if (nextDay == _selectedDay) return;
+      _isSyncingFromExternal = true;
+      try {
+        if (_dayController.hasClients) {
+          _dayController.jumpToItem(nextDay - 1);
+        }
+      } finally {
+        _isSyncingFromExternal = false;
+      }
+      _updateSelection(day: nextDay);
+    }
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    final key = event.logicalKey;
+    if (event is KeyDownEvent) {
+      if (key == LogicalKeyboardKey.enter ||
+          key == LogicalKeyboardKey.numpadEnter) {
+        widget.onDone();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.escape) {
+        widget.onCancel();
+        return KeyEventResult.handled;
+      }
+    }
+
+    if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+      return KeyEventResult.ignored;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      setState(() => _focusedColumn = (_focusedColumn + 1).clamp(0, 2));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      setState(() => _focusedColumn = (_focusedColumn - 1).clamp(0, 2));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowUp) {
+      _stepFocusedColumn(-1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowDown) {
+      _stepFocusedColumn(1);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab) {
+      widget.onTab?.call(event);
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
   }
 
   int get _daysInSelectedMonth =>
@@ -939,6 +1097,7 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
   }
 
   Widget _buildWheelColumn({
+    required int columnIndex,
     required Key wheelKey,
     required FixedExtentScrollController controller,
     required int itemCount,
@@ -946,43 +1105,66 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
     required int selectedIndex,
     required ValueChanged<int> onSelectedItemChanged,
   }) {
-    return ListWheelScrollView.useDelegate(
-      key: wheelKey,
-      controller: controller,
-      itemExtent: _itemExtent,
-      physics: const FixedExtentScrollPhysics(),
-      diameterRatio: 1.6,
-      onSelectedItemChanged: onSelectedItemChanged,
-      childDelegate: ListWheelChildBuilderDelegate(
-        childCount: itemCount,
-        builder: (context, index) {
-          final selected = index == selectedIndex;
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              if (controller.hasClients && index != selectedIndex) {
-                controller.animateToItem(
-                  index,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOut,
-                );
-              }
-            },
-            child: Center(
-              child: Text(
-                labelBuilder(index),
-                style: TextStyle(
-                  fontSize: 12,
-                  fontFamily: 'monospace',
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected
-                      ? InvoxTheme.inkPrimary
-                      : InvoxTheme.inkMuted,
+    final isFocused = _hasFocus && _focusedColumn == columnIndex;
+    return Listener(
+      onPointerDown: (_) {
+        if (_focusedColumn != columnIndex) {
+          setState(() => _focusedColumn = columnIndex);
+        }
+      },
+      child: Container(
+        key: Key('desktop-wheel-col-$columnIndex'),
+        margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 2),
+        decoration: BoxDecoration(
+          color: isFocused ? const Color(0x0D0F172A) : Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: isFocused ? InvoxTheme.inkPrimary : Colors.transparent,
+            width: 1.2,
+          ),
+        ),
+        child: ListWheelScrollView.useDelegate(
+          key: wheelKey,
+          controller: controller,
+          itemExtent: _itemExtent,
+          physics: const FixedExtentScrollPhysics(),
+          diameterRatio: 1.6,
+          onSelectedItemChanged: onSelectedItemChanged,
+          childDelegate: ListWheelChildBuilderDelegate(
+            childCount: itemCount,
+            builder: (context, index) {
+              final selected = index == selectedIndex;
+              return GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () {
+                  if (_focusedColumn != columnIndex) {
+                    setState(() => _focusedColumn = columnIndex);
+                  }
+                  if (controller.hasClients && index != selectedIndex) {
+                    controller.animateToItem(
+                      index,
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOut,
+                    );
+                  }
+                },
+                child: Center(
+                  child: Text(
+                    labelBuilder(index),
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontFamily: 'monospace',
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                      color: selected
+                          ? InvoxTheme.inkPrimary
+                          : InvoxTheme.inkMuted,
+                    ),
+                  ),
                 ),
-              ),
-            ),
-          );
-        },
+              );
+            },
+          ),
+        ),
       ),
     );
   }
@@ -991,139 +1173,148 @@ class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
   Widget build(BuildContext context) {
     final dayCount = _daysInSelectedMonth;
 
-    return Container(
-      key: const Key('desktop-wheel-date-picker'),
-      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-      decoration: BoxDecoration(
-        color: InvoxTheme.background,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: InvoxTheme.border),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                _isRoc ? '民國年 / 月 / 日' : '西元年 / 月 / 日',
-                style: const TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: InvoxTheme.inkSecondary,
+    return Focus(
+      focusNode: widget.focusNode,
+      onKeyEvent: _handleKeyEvent,
+      child: Container(
+        key: const Key('desktop-wheel-date-picker'),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+        decoration: BoxDecoration(
+          color: InvoxTheme.background,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(
+            color: _hasFocus ? InvoxTheme.inkPrimary : InvoxTheme.border,
+          ),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text(
+                  _isRoc ? '民國年 / 月 / 日' : '西元年 / 月 / 日',
+                  style: const TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: InvoxTheme.inkSecondary,
+                  ),
                 ),
-              ),
-              InkWell(
-                key: const Key('desktop-wheel-date-done-btn'),
-                onTap: widget.onDone,
-                borderRadius: BorderRadius.circular(6),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: InvoxTheme.surface,
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: InvoxTheme.border),
-                  ),
-                  child: const Text(
-                    '完成',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: InvoxTheme.inkPrimary,
+                InkWell(
+                  key: const Key('desktop-wheel-date-done-btn'),
+                  onTap: widget.onDone,
+                  borderRadius: BorderRadius.circular(6),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 3,
+                    ),
+                    decoration: BoxDecoration(
+                      color: InvoxTheme.surface,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(color: InvoxTheme.border),
+                    ),
+                    child: const Text(
+                      '完成',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: InvoxTheme.inkPrimary,
+                      ),
                     ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          ScrollConfiguration(
-            behavior: ScrollConfiguration.of(context).copyWith(
-              dragDevices: const {
-                PointerDeviceKind.touch,
-                PointerDeviceKind.mouse,
-                PointerDeviceKind.trackpad,
-              },
+              ],
             ),
-            child: Container(
-              height: _itemExtent * 3,
-              decoration: BoxDecoration(
-                color: InvoxTheme.surface,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: InvoxTheme.border),
+            const SizedBox(height: 6),
+            ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: const {
+                  PointerDeviceKind.touch,
+                  PointerDeviceKind.mouse,
+                  PointerDeviceKind.trackpad,
+                },
               ),
-              child: Stack(
-                children: [
-                  Positioned(
-                    left: 4,
-                    right: 4,
-                    top: _itemExtent,
-                    height: _itemExtent,
-                    child: IgnorePointer(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: const Color(0x0D0F172A),
-                          borderRadius: BorderRadius.circular(6),
-                          border: const Border.symmetric(
-                            horizontal: BorderSide(color: Color(0xB3CBD5E1)),
+              child: Container(
+                height: _itemExtent * 3,
+                decoration: BoxDecoration(
+                  color: InvoxTheme.surface,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: InvoxTheme.border),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned(
+                      left: 4,
+                      right: 4,
+                      top: _itemExtent,
+                      height: _itemExtent,
+                      child: IgnorePointer(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: const Color(0x0D0F172A),
+                            borderRadius: BorderRadius.circular(6),
+                            border: const Border.symmetric(
+                              horizontal: BorderSide(color: Color(0xB3CBD5E1)),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
-                  Row(
-                    children: [
-                      Expanded(
-                        child: _buildWheelColumn(
-                          wheelKey: const Key('desktop-wheel-year'),
-                          controller: _yearController,
-                          itemCount: _years.length,
-                          selectedIndex: _years.indexOf(_selectedYear),
-                          labelBuilder: (i) {
-                            final y = _years[i];
-                            return _isRoc ? '民國 ${y - 1911}年' : '$y年';
-                          },
-                          onSelectedItemChanged: (i) =>
-                              _updateSelection(year: _years[i]),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildWheelColumn(
-                          wheelKey: const Key('desktop-wheel-month'),
-                          controller: _monthController,
-                          itemCount: 12,
-                          selectedIndex: _selectedMonth - 1,
-                          labelBuilder: (i) =>
-                              '${(i + 1).toString().padLeft(2, '0')}月',
-                          onSelectedItemChanged: (i) =>
-                              _updateSelection(month: i + 1),
-                        ),
-                      ),
-                      Expanded(
-                        child: _buildWheelColumn(
-                          wheelKey: const Key('desktop-wheel-day'),
-                          controller: _dayController,
-                          itemCount: dayCount,
-                          selectedIndex: (_selectedDay - 1).clamp(
-                            0,
-                            dayCount - 1,
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _buildWheelColumn(
+                            columnIndex: 0,
+                            wheelKey: const Key('desktop-wheel-year'),
+                            controller: _yearController,
+                            itemCount: _years.length,
+                            selectedIndex: _years.indexOf(_selectedYear),
+                            labelBuilder: (i) {
+                              final y = _years[i];
+                              return _isRoc ? '民國 ${y - 1911}年' : '$y年';
+                            },
+                            onSelectedItemChanged: (i) =>
+                                _updateSelection(year: _years[i]),
                           ),
-                          labelBuilder: (i) =>
-                              '${(i + 1).toString().padLeft(2, '0')}日',
-                          onSelectedItemChanged: (i) =>
-                              _updateSelection(day: i + 1),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                        Expanded(
+                          child: _buildWheelColumn(
+                            columnIndex: 1,
+                            wheelKey: const Key('desktop-wheel-month'),
+                            controller: _monthController,
+                            itemCount: 12,
+                            selectedIndex: _selectedMonth - 1,
+                            labelBuilder: (i) =>
+                                '${(i + 1).toString().padLeft(2, '0')}月',
+                            onSelectedItemChanged: (i) =>
+                                _updateSelection(month: i + 1),
+                          ),
+                        ),
+                        Expanded(
+                          child: _buildWheelColumn(
+                            columnIndex: 2,
+                            wheelKey: const Key('desktop-wheel-day'),
+                            controller: _dayController,
+                            itemCount: dayCount,
+                            selectedIndex: (_selectedDay - 1).clamp(
+                              0,
+                              dayCount - 1,
+                            ),
+                            labelBuilder: (i) =>
+                                '${(i + 1).toString().padLeft(2, '0')}日',
+                            onSelectedItemChanged: (i) =>
+                                _updateSelection(day: i + 1),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

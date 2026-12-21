@@ -37,7 +37,14 @@ class DesktopWorkbenchScreen extends StatefulWidget {
 
 enum _SidebarExpandState { split, pendingExpanded, verifiedExpanded }
 
-enum _SidebarFilterMode { all, missingRequired, duplicate, pendingSync }
+enum _SidebarFilterMode {
+  all,
+  missingRequired,
+  duplicate,
+  pendingSync,
+  ocr,
+  qrCode,
+}
 
 enum _SidebarSortMode { manual, dateAsc, dateDesc, amountDesc, amountAsc }
 
@@ -1318,6 +1325,10 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
           return isDocDuplicate(doc);
         case _SidebarFilterMode.pendingSync:
           return doc.verified && !doc.synced;
+        case _SidebarFilterMode.ocr:
+          return doc.recognitionSource.trim().toLowerCase() == 'ocr';
+        case _SidebarFilterMode.qrCode:
+          return doc.recognitionSource.trim().toLowerCase() == 'qr';
       }
     }
 
@@ -1910,6 +1921,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                         (_SidebarFilterMode.missingRequired, '缺必要欄'),
                         (_SidebarFilterMode.duplicate, '重複'),
                         (_SidebarFilterMode.pendingSync, '待同步'),
+                        (_SidebarFilterMode.ocr, 'OCR'),
+                        (_SidebarFilterMode.qrCode, 'QR Code'),
                       ])
                         InkWell(
                           key: Key('desktop-filter-chip-${entry.$1.name}'),

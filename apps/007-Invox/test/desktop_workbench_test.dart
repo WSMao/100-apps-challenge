@@ -676,7 +676,9 @@ void main() {
         '2025-08-14',
       );
 
-      // Pressing ArrowDown inside date field opens the wheel picker; Enter & ESC close it
+      // Pressing ArrowDown inside date field opens the wheel picker focused on Year;
+      // ArrowUp/Down adjusts the active column, ArrowLeft/Right switches Year/Month/Day,
+      // Enter confirms & closes, and Escape reverts & closes.
       await tester.tap(find.byKey(const Key('desktop-field-date')));
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -686,11 +688,69 @@ void main() {
         findsOneWidget,
       );
 
+      // Year column focused by default: ArrowDown increments 2025 -> 2026
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-08-14',
+      );
+
+      // ArrowRight -> Month column: ArrowUp decrements 08 -> 07
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-07-14',
+      );
+
+      // ArrowRight -> Day column: ArrowDown increments 14 -> 15
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-07-15',
+      );
+
+      // ArrowLeft -> back to Month column: ArrowDown increments 07 -> 08
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-08-15',
+      );
+
+      // Enter confirms and closes the wheel picker
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('desktop-wheel-date-picker')), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-08-15',
+      );
 
-      // Reopen via ArrowDown and close via Escape
+      // Reopen via ArrowDown, change year to 2027, then press Escape -> reverts to 2026-08-15 & closes
       await tester.tap(find.byKey(const Key('desktop-field-date')));
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -698,10 +758,26 @@ void main() {
       expect(
         find.byKey(const Key('desktop-wheel-date-picker')),
         findsOneWidget,
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2027-08-15',
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('desktop-wheel-date-picker')), findsNothing);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2026-08-15',
+      );
     });
 
     test('InvoiceDateFormat parses and formats Gregorian and ROC dates', () {
@@ -1551,6 +1627,7 @@ void main() {
               date: '2026-12-25',
               sellerName: '晚',
               total: '300',
+              recognitionSource: 'qr',
               scanOrder: 1,
             ),
             InvoiceDocument(
@@ -1559,6 +1636,7 @@ void main() {
               date: '115/12/05',
               sellerName: '早',
               total: '100',
+              recognitionSource: 'qr',
               scanOrder: 2,
             ),
             InvoiceDocument(
@@ -1568,6 +1646,7 @@ void main() {
               sellerName: '中',
               total: '200',
               note: '餐費',
+              recognitionSource: 'ocr',
               scanOrder: 3,
             ),
           ],
@@ -1685,12 +1764,32 @@ void main() {
         expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
 
+        // Clear field filter before testing source filter chips
+        await tester.tap(
+          find.byKey(const Key('desktop-sidebar-filter-clear-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+
+        // Filter by recognition source: OCR vs QR Code
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-ocr')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsNothing);
+
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-qrCode')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsNothing);
+        expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-late')), findsOneWidget);
+
         // Clear filter
         await tester.tap(
           find.byKey(const Key('desktop-sidebar-filter-clear-btn')),
         );
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('desktop-doc-tile-d-early')), findsOneWidget);
+        expect(find.byKey(const Key('desktop-doc-tile-d-mid')), findsOneWidget);
 
         // Selecting dateAsc marks Sort active; manual reorder breaking date order resets Sort to manual
         await tester.tap(find.byKey(const Key('desktop-sidebar-sort-btn')));
