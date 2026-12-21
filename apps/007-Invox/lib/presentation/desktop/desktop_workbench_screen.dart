@@ -397,20 +397,26 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       }
 
       final wasPending = !updated.verified;
+      final visiblePendingBefore = wasPending
+          ? _visiblePendingDocuments()
+          : const <InvoiceDocument>[];
       final saved = await widget.controller.saveInvoiceDocument(
         updated.copyWith(verified: true),
       );
       if (!mounted || saved == null) return;
 
       if (wasPending) {
-        final remainingPending = widget.controller.activeBatch?.documents
-            .where((d) => !d.verified)
-            .toList();
-        if (remainingPending != null && remainingPending.isNotEmpty) {
-          setState(() => _selectedDocumentId = remainingPending.first.id);
-        } else {
-          setState(() => _selectedDocumentId = saved.id);
-        }
+        final remainingVisiblePending = _visiblePendingDocuments();
+        final nextId = _pickNextPendingDocumentId(
+          pendingBefore: visiblePendingBefore,
+          removedId: updated.id,
+          remainingPending: remainingVisiblePending,
+        );
+        setState(() {
+          _checkedIds.remove(updated.id);
+          _selectedDocumentId = nextId ?? saved.id;
+          _selectionAnchorId = _selectedDocumentId;
+        });
       }
       if (!saved.synced && widget.controller.sheetTarget != null) {
         _showStatusMessage('已儲存本機，等待同步至試算表');
@@ -418,6 +424,93 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     } finally {
       _isConfirming = false;
     }
+  }
+
+  Map<String, int> _computeInvoiceNoCounts(List<InvoiceDocument> docs) {
+    final counts = <String, int>{};
+    for (final doc in docs) {
+      final norm = DuplicateInvoiceDetector.normalizeInvoiceNo(doc.invoiceNo);
+      if (norm.isNotEmpty) {
+        counts[norm] = (counts[norm] ?? 0) + 1;
+      }
+    }
+    return counts;
+  }
+
+  bool get _hasActiveSidebarFilter =>
+      _filterQuery.trim().isNotEmpty ||
+      _filterMode != _SidebarFilterMode.all ||
+      _filterFieldKey != null;
+
+  bool _matchesSidebarFilter(
+    InvoiceDocument doc,
+    Map<String, int> invoiceNoCounts,
+  ) {
+    final query = _filterQuery.trim().toLowerCase();
+    if (query.isNotEmpty) {
+      final haystack =
+          '${doc.invoiceNo} ${doc.sellerName} ${doc.sellerTaxId} ${doc.date} ${doc.total} ${doc.note}'
+              .toLowerCase();
+      if (!haystack.contains(query)) return false;
+    }
+    final schema = widget.controller.fieldSchema;
+    if (_filterFieldKey != null) {
+      final val = (doc.toFieldValueMap()[_filterFieldKey!] ?? '').trim();
+      if (_filterFieldMustBeEmpty && val.isNotEmpty) return false;
+      if (!_filterFieldMustBeEmpty && val.isEmpty) return false;
+    }
+    switch (_filterMode) {
+      case _SidebarFilterMode.all:
+        return true;
+      case _SidebarFilterMode.missingRequired:
+        return schema.missingRequiredFields(doc.toFieldValueMap()).isNotEmpty;
+      case _SidebarFilterMode.duplicate:
+        final norm = DuplicateInvoiceDetector.normalizeInvoiceNo(doc.invoiceNo);
+        return norm.isNotEmpty && (invoiceNoCounts[norm] ?? 0) > 1;
+      case _SidebarFilterMode.pendingSync:
+        return doc.verified && !doc.synced;
+      case _SidebarFilterMode.ocr:
+        return doc.recognitionSource.trim().toLowerCase() == 'ocr';
+      case _SidebarFilterMode.qrCode:
+        return doc.recognitionSource.trim().toLowerCase() == 'qr';
+    }
+  }
+
+  List<InvoiceDocument> _visiblePendingDocuments() {
+    final allDocs = widget.controller.activeBatch?.documents ?? const [];
+    final pendingDocs = allDocs.where((d) => !d.verified).toList();
+    if (!_hasActiveSidebarFilter) return pendingDocs;
+    final counts = _computeInvoiceNoCounts(allDocs);
+    return pendingDocs
+        .where((d) => _matchesSidebarFilter(d, counts))
+        .toList();
+  }
+
+  String? _pickNextPendingDocumentId({
+    required List<InvoiceDocument> pendingBefore,
+    required String removedId,
+    required List<InvoiceDocument> remainingPending,
+  }) {
+    if (remainingPending.isEmpty) return null;
+    final remainingIds = remainingPending.map((d) => d.id).toSet();
+    final currentIndex = pendingBefore.indexWhere((d) => d.id == removedId);
+    if (currentIndex >= 0) {
+      // Prefer the next item after the confirmed one in the visible pending list.
+      for (var i = currentIndex + 1; i < pendingBefore.length; i++) {
+        final candidateId = pendingBefore[i].id;
+        if (remainingIds.contains(candidateId)) {
+          return candidateId;
+        }
+      }
+      // If there is no next item (was last), step up to the closest preceding item.
+      for (var i = currentIndex - 1; i >= 0; i--) {
+        final candidateId = pendingBefore[i].id;
+        if (remainingIds.contains(candidateId)) {
+          return candidateId;
+        }
+      }
+    }
+    return remainingPending.first.id;
   }
 
   Future<void> _showDocumentContextMenu(
@@ -1317,6 +1410,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         if (!proceed || !mounted) return;
       }
 
+      final visiblePendingBefore = _visiblePendingDocuments();
       final movedIds = <String>[];
       for (final doc in docs) {
         if (doc.verified) continue;
@@ -1324,17 +1418,24 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         movedIds.add(doc.id);
       }
       if (!mounted) return;
+      final remainingVisiblePending = _visiblePendingDocuments();
+      final nextId = movedIds.isNotEmpty
+          ? _pickNextPendingDocumentId(
+              pendingBefore: visiblePendingBefore,
+              removedId: movedIds.last,
+              remainingPending: remainingVisiblePending,
+            )
+          : null;
       setState(() {
         for (final id in movedIds) {
           _checkedIds.remove(id);
         }
-        final remainingPending = widget.controller.activeBatch?.documents
-            .where((d) => !d.verified)
-            .toList();
-        if (remainingPending != null && remainingPending.isNotEmpty) {
-          _selectedDocumentId = remainingPending.first.id;
+        if (nextId != null) {
+          _selectedDocumentId = nextId;
+          _selectionAnchorId = nextId;
         } else if (movedIds.isNotEmpty) {
           _selectedDocumentId = movedIds.last;
+          _selectionAnchorId = movedIds.last;
         }
       });
     } finally {
@@ -1389,44 +1490,16 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         !enabledFields.any((f) => f.key == _filterFieldKey)) {
       _filterFieldKey = null;
     }
-    final query = _filterQuery.trim().toLowerCase();
-    bool matchesFilter(InvoiceDocument doc) {
-      if (query.isNotEmpty) {
-        final haystack =
-            '${doc.invoiceNo} ${doc.sellerName} ${doc.sellerTaxId} ${doc.date} ${doc.total} ${doc.note}'
-                .toLowerCase();
-        if (!haystack.contains(query)) return false;
-      }
-      if (_filterFieldKey != null) {
-        final val = (doc.toFieldValueMap()[_filterFieldKey!] ?? '').trim();
-        if (_filterFieldMustBeEmpty && val.isNotEmpty) return false;
-        if (!_filterFieldMustBeEmpty && val.isEmpty) return false;
-      }
-      switch (_filterMode) {
-        case _SidebarFilterMode.all:
-          return true;
-        case _SidebarFilterMode.missingRequired:
-          return schema.missingRequiredFields(doc.toFieldValueMap()).isNotEmpty;
-        case _SidebarFilterMode.duplicate:
-          return isDocDuplicate(doc);
-        case _SidebarFilterMode.pendingSync:
-          return doc.verified && !doc.synced;
-        case _SidebarFilterMode.ocr:
-          return doc.recognitionSource.trim().toLowerCase() == 'ocr';
-        case _SidebarFilterMode.qrCode:
-          return doc.recognitionSource.trim().toLowerCase() == 'qr';
-      }
-    }
-
-    final hasActiveFilter =
-        query.isNotEmpty ||
-        _filterMode != _SidebarFilterMode.all ||
-        _filterFieldKey != null;
+    final hasActiveFilter = _hasActiveSidebarFilter;
     final visiblePendingDocs = hasActiveFilter
-        ? pendingDocs.where(matchesFilter).toList()
+        ? pendingDocs
+              .where((d) => _matchesSidebarFilter(d, invoiceNoCounts))
+              .toList()
         : pendingDocs;
     final visibleVerifiedDocs = hasActiveFilter
-        ? verifiedDocs.where(matchesFilter).toList()
+        ? verifiedDocs
+              .where((d) => _matchesSidebarFilter(d, invoiceNoCounts))
+              .toList()
         : verifiedDocs;
 
     final allDocs = widget.controller.activeBatch?.documents ?? const [];

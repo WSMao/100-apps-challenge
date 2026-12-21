@@ -1975,5 +1975,102 @@ void main() {
         expect(controller.activeBatch!.documents, isEmpty);
       },
     );
+
+    testWidgets(
+      'confirming a pending invoice under filter advances to next visible pending item or previous if last',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final batch = Batch(
+          id: 'b-filter-advance',
+          name: '篩選自動跳轉測試',
+          createdAt: DateTime(2026, 12, 21),
+          documents: const [
+            InvoiceDocument(
+              id: 'qr-0',
+              invoiceNo: 'QR-00000000',
+              date: '2026-12-21',
+              sellerName: 'QR 商店',
+              total: '50',
+              recognitionSource: 'qr',
+              scanOrder: 1,
+            ),
+            InvoiceDocument(
+              id: 'ocr-1',
+              invoiceNo: 'OC-11111111',
+              date: '2026-12-21',
+              sellerName: 'OCR 一',
+              total: '100',
+              recognitionSource: 'ocr',
+              scanOrder: 2,
+            ),
+            InvoiceDocument(
+              id: 'ocr-2',
+              invoiceNo: 'OC-22222222',
+              date: '2026-12-21',
+              sellerName: 'OCR 二',
+              total: '200',
+              recognitionSource: 'ocr',
+              scanOrder: 3,
+            ),
+            InvoiceDocument(
+              id: 'ocr-3',
+              invoiceNo: 'OC-33333333',
+              date: '2026-12-21',
+              sellerName: 'OCR 三',
+              total: '300',
+              recognitionSource: 'ocr',
+              scanOrder: 4,
+            ),
+          ],
+        );
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: batch,
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Enable OCR filter so visible pending list is [ocr-1, ocr-2, ocr-3] (qr-0 is hidden)
+        await tester.tap(find.byKey(const Key('desktop-sidebar-filter-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-filter-chip-ocr')));
+        await tester.pumpAndSettle();
+
+        // Select middle visible item ocr-2 and confirm -> advances to next visible item ocr-3 (NOT qr-0 or ocr-1)
+        await tester.tap(find.byKey(const Key('desktop-doc-tile-ocr-2')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-confirm-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('desktop-field-invoiceNo')))
+              .controller
+              ?.text,
+          'OC-33333333',
+        );
+
+        // Confirm last visible item ocr-3 -> steps up to previous visible item ocr-1
+        await tester.tap(find.byKey(const Key('desktop-confirm-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('desktop-field-invoiceNo')))
+              .controller
+              ?.text,
+          'OC-11111111',
+        );
+      },
+    );
   });
 }
