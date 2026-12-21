@@ -24,6 +24,8 @@ class DesktopInvoiceViewer extends StatefulWidget {
     this.onAssignField,
     this.onRotationChanged,
     this.ocrService,
+    this.isAiFixing = false,
+    this.onRequestAiFix,
   });
 
   final InvoiceDocument? document;
@@ -32,6 +34,8 @@ class DesktopInvoiceViewer extends StatefulWidget {
   final void Function(String fieldKey, String value)? onAssignField;
   final ValueChanged<int>? onRotationChanged;
   final DesktopOcrService? ocrService;
+  final bool isAiFixing;
+  final ValueChanged<AiFixMode>? onRequestAiFix;
 
   @override
   State<DesktopInvoiceViewer> createState() => _DesktopInvoiceViewerState();
@@ -526,6 +530,126 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
                             ),
                           ],
                         ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  PopupMenuButton<AiFixMode>(
+                    key: const Key('desktop-ai-fix-btn'),
+                    enabled:
+                        doc != null &&
+                        !widget.isAiFixing &&
+                        widget.onRequestAiFix != null,
+                    tooltip: '選擇 AI 辨識方式',
+                    offset: const Offset(0, 32),
+                    elevation: 8,
+                    color: InvoxTheme.surface,
+                    surfaceTintColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10),
+                      side: const BorderSide(color: InvoxTheme.border),
+                    ),
+                    onSelected: (mode) => widget.onRequestAiFix?.call(mode),
+                    itemBuilder: (_) => [
+                      for (final mode in AiFixMode.values)
+                        PopupMenuItem<AiFixMode>(
+                          key: Key('desktop-ai-fix-mode-${mode.name}'),
+                          value: mode,
+                          height: 36,
+                          child: Tooltip(
+                            message: mode.hoverHint,
+                            waitDuration: const Duration(milliseconds: 180),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  switch (mode) {
+                                    AiFixMode.ocrText =>
+                                      Icons.text_snippet_outlined,
+                                    AiFixMode.fullImage => Icons.image_outlined,
+                                    AiFixMode.autoTextThenImage =>
+                                      Icons.auto_awesome_outlined,
+                                  },
+                                  size: 15,
+                                  color: InvoxTheme.inkSecondary,
+                                ),
+                                const SizedBox(width: 8),
+                                Text(
+                                  mode.label,
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                    color: InvoxTheme.inkPrimary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 140),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: widget.isAiFixing
+                            ? const Color(0xFF4F46E5)
+                            : InvoxTheme.surface,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(
+                          color: widget.isAiFixing
+                              ? const Color(0xFF4338CA)
+                              : InvoxTheme.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (widget.isAiFixing)
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: Colors.white,
+                              ),
+                            )
+                          else
+                            Icon(
+                              Icons.auto_awesome_rounded,
+                              size: 13,
+                              color: doc == null
+                                  ? InvoxTheme.inkMuted
+                                  : InvoxTheme.inkSecondary,
+                            ),
+                          const SizedBox(width: 4),
+                          Text(
+                            widget.isAiFixing ? 'AI 辨識中…' : 'AI 辨識',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: widget.isAiFixing
+                                  ? FontWeight.w700
+                                  : FontWeight.w600,
+                              color: widget.isAiFixing
+                                  ? Colors.white
+                                  : (doc == null
+                                        ? InvoxTheme.inkMuted
+                                        : InvoxTheme.inkSecondary),
+                            ),
+                          ),
+                          if (!widget.isAiFixing) ...[
+                            const SizedBox(width: 2),
+                            Icon(
+                              Icons.keyboard_arrow_down_rounded,
+                              size: 13,
+                              color: doc == null
+                                  ? InvoxTheme.inkMuted
+                                  : InvoxTheme.inkMuted,
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ),

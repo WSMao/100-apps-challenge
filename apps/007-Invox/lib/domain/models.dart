@@ -202,7 +202,16 @@ class AppPreferences {
   }
 }
 
-enum AiFixMode { ocrText, fullImage }
+enum AiFixMode {
+  ocrText('以 OCR 文字進行辨識', '較節省 tokens'),
+  fullImage('以圖片進行辨識', '較耗費 tokens'),
+  autoTextThenImage('自動先文字後圖片', '先嘗試文字辨識，無法辨識則自動改用圖片');
+
+  const AiFixMode(this.label, this.hoverHint);
+
+  final String label;
+  final String hoverHint;
+}
 
 class OcrOverlayBox {
   const OcrOverlayBox({

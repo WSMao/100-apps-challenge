@@ -748,6 +748,37 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       ),
       items: [
         PopupMenuItem<String>(
+          key: const Key('desktop-doc-context-ai-fix'),
+          value: 'ai_fix',
+          height: 36,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Icon(
+                Icons.auto_awesome_rounded,
+                size: 16,
+                color: InvoxTheme.inkPrimary,
+              ),
+              const SizedBox(width: 8),
+              Text(
+                targets.length > 1 ? 'AI 辨識（${targets.length} 筆）' : 'AI 辨識',
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: InvoxTheme.inkPrimary,
+                ),
+              ),
+              const SizedBox(width: 6),
+              const Icon(
+                Icons.chevron_right_rounded,
+                size: 15,
+                color: InvoxTheme.inkMuted,
+              ),
+            ],
+          ),
+        ),
+        const PopupMenuDivider(height: 6),
+        PopupMenuItem<String>(
           key: const Key('desktop-doc-context-delete'),
           value: 'delete',
           height: 36,
@@ -773,8 +804,89 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         ),
       ],
     );
-    if (selectedAction == 'delete' && mounted) {
+    if (!mounted) return;
+    if (selectedAction == 'ai_fix') {
+      final mode = await showMenu<AiFixMode>(
+        context: context,
+        position: RelativeRect.fromRect(
+          Rect.fromLTWH(globalPosition.dx, globalPosition.dy, 1, 1),
+          Offset.zero & overlaySize,
+        ),
+        elevation: 8,
+        color: InvoxTheme.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: const BorderSide(color: InvoxTheme.border),
+        ),
+        items: [
+          for (final m in AiFixMode.values)
+            PopupMenuItem<AiFixMode>(
+              key: Key('desktop-doc-context-ai-mode-${m.name}'),
+              value: m,
+              height: 36,
+              child: Tooltip(
+                message: m.hoverHint,
+                waitDuration: const Duration(milliseconds: 180),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      switch (m) {
+                        AiFixMode.ocrText => Icons.text_snippet_outlined,
+                        AiFixMode.fullImage => Icons.image_outlined,
+                        AiFixMode.autoTextThenImage =>
+                          Icons.auto_awesome_outlined,
+                      },
+                      size: 15,
+                      color: InvoxTheme.inkSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      m.label,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: InvoxTheme.inkPrimary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
+      );
+      if (mode != null && mounted) {
+        await _triggerAiFixForDocuments(targets, mode);
+      }
+      return;
+    }
+    if (selectedAction == 'delete') {
       await _confirmDeleteDocuments(targets);
+    }
+  }
+
+  Future<void> _triggerAiFixForDocuments(
+    List<InvoiceDocument> docs,
+    AiFixMode mode,
+  ) async {
+    if (docs.isEmpty) return;
+    _showStatusMessage(
+      docs.length > 1
+          ? '開始 AI 辨識（${docs.length} 筆，${mode.label}）…'
+          : '開始 AI 辨識（${mode.label}）…',
+    );
+    var completed = 0;
+    for (final doc in docs) {
+      if (!mounted) return;
+      final res = await widget.controller.requestAsyncAiFix(doc.id, mode: mode);
+      if (res != null) completed++;
+    }
+    if (!mounted) return;
+    if (completed > 0) {
+      _showStatusMessage(
+        docs.length > 1 ? '已完成 $completed 筆 AI 辨識' : '已完成 AI 辨識',
+      );
     }
   }
 
@@ -1137,6 +1249,15 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               dateFormat: widget.controller.dateFormat,
                               enabledFields:
                                   widget.controller.fieldSchema.enabledFields,
+                              isAiFixing:
+                                  selectedDoc != null &&
+                                  widget.controller.isAiFixing(selectedDoc.id),
+                              onRequestAiFix: selectedDoc == null
+                                  ? null
+                                  : (mode) => _triggerAiFixForDocuments(
+                                      [selectedDoc],
+                                      mode,
+                                    ),
                               onAssignField: (fieldKey, value) => _reviewFormKey
                                   .currentState
                                   ?.setFieldValue(fieldKey, value),

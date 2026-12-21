@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
 import 'package:invox/domain/field_schema.dart';
 import 'package:invox/domain/models.dart';
+import 'package:invox/domain/ports.dart';
 import 'package:invox/presentation/invox_app.dart';
 import 'package:invox/services/google_sheets_client.dart';
 import 'package:invox/services/lan_sync_service.dart';
@@ -17,6 +18,7 @@ import 'fakes.dart';
 Future<InvoxAppController> _createSignedInDesktopController({
   Batch? activeBatch,
   List<Batch> historyBatches = const [],
+  AiInvoiceFixer? aiFixer,
 }) async {
   final store = InMemoryLocalBatchStore()..activeBatch = activeBatch;
   for (final b in historyBatches) {
@@ -34,6 +36,7 @@ Future<InvoxAppController> _createSignedInDesktopController({
     batchStore: store,
     shareService: FakeShareService(),
     clock: FixedClock(DateTime(2026, 12, 20)),
+    aiFixer: aiFixer ?? const LocalStubAiInvoiceFixer(),
   );
   await controller.initialize();
   await controller.createSpreadsheet(
@@ -2138,5 +2141,160 @@ void main() {
         );
       },
     );
+
+    testWidgets(
+      'AI 辨識 button next to OCR 辨識 and sidebar right-click menu offer 3 modes with hover tooltips and trigger AI recognition',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final recordedCalls = <(String, AiFixMode)>[];
+        final batch = Batch(
+          id: 'b-ai-fix',
+          name: 'AI 辨識測試',
+          createdAt: DateTime(2026, 12, 21),
+          documents: const [
+            InvoiceDocument(
+              id: 'ai-1',
+              invoiceNo: 'AA-11111111',
+              date: '2026-12-21',
+              sellerName: '商家一',
+              total: '100',
+              recognitionSource: 'ocr',
+              scanOrder: 1,
+            ),
+            InvoiceDocument(
+              id: 'ai-2',
+              invoiceNo: 'BB-22222222',
+              date: '2026-12-21',
+              sellerName: '商家二',
+              total: '200',
+              recognitionSource: 'ocr',
+              scanOrder: 2,
+            ),
+          ],
+        );
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: batch,
+          aiFixer: _RecordingAiFixer((doc, mode) {
+            recordedCalls.add((doc.id, mode));
+            return doc.copyWith(recognitionSource: 'ai');
+          }),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // AI 辨識 button sits to the right of OCR 辨識
+        final ocrRight = tester
+            .getTopRight(find.byKey(const Key('desktop-ocr-toggle-btn')))
+            .dx;
+        final aiLeft = tester
+            .getTopLeft(find.byKey(const Key('desktop-ai-fix-btn')))
+            .dx;
+        expect(aiLeft, greaterThanOrEqualTo(ocrRight));
+
+        // Open toolbar AI 辨識 dropdown -> verify 3 exact labels & hover tooltip hints
+        await tester.tap(find.byKey(const Key('desktop-ai-fix-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('以 OCR 文字進行辨識'), findsOneWidget);
+        expect(find.text('以圖片進行辨識'), findsOneWidget);
+        expect(find.text('自動先文字後圖片'), findsOneWidget);
+        expect(
+          tester
+              .widget<Tooltip>(
+                find.descendant(
+                  of: find.byKey(const Key('desktop-ai-fix-mode-ocrText')),
+                  matching: find.byType(Tooltip),
+                ),
+              )
+              .message,
+          '較節省 tokens',
+        );
+        expect(
+          tester
+              .widget<Tooltip>(
+                find.descendant(
+                  of: find.byKey(const Key('desktop-ai-fix-mode-fullImage')),
+                  matching: find.byType(Tooltip),
+                ),
+              )
+              .message,
+          '較耗費 tokens',
+        );
+        expect(
+          tester
+              .widget<Tooltip>(
+                find.descendant(
+                  of: find.byKey(
+                    const Key('desktop-ai-fix-mode-autoTextThenImage'),
+                  ),
+                  matching: find.byType(Tooltip),
+                ),
+              )
+              .message,
+          '先嘗試文字辨識，無法辨識則自動改用圖片',
+        );
+
+        // Select 自動先文字後圖片 -> triggers AI recognition on selected doc ai-1
+        await tester.tap(
+          find.byKey(const Key('desktop-ai-fix-mode-autoTextThenImage')),
+        );
+        await tester.pumpAndSettle();
+        expect(recordedCalls, [('ai-1', AiFixMode.autoTextThenImage)]);
+        expect(
+          controller.activeBatch!.documents
+              .firstWhere((d) => d.id == 'ai-1')
+              .recognitionSource,
+          'ai',
+        );
+
+        // Multi-select both pending invoices -> right-click shows AI 辨識（2 筆）-> select 以圖片進行辨識
+        await tester.tap(
+          find.byKey(const Key('desktop-select-all-pending-btn')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('desktop-doc-tile-ai-1')),
+          buttons: kSecondaryMouseButton,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('AI 辨識（2 筆）'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('desktop-doc-context-ai-fix')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('desktop-doc-context-ai-mode-fullImage')),
+        );
+        await tester.pumpAndSettle();
+        expect(recordedCalls, [
+          ('ai-1', AiFixMode.autoTextThenImage),
+          ('ai-1', AiFixMode.fullImage),
+          ('ai-2', AiFixMode.fullImage),
+        ]);
+      },
+    );
   });
+}
+
+class _RecordingAiFixer implements AiInvoiceFixer {
+  _RecordingAiFixer(this._handler);
+
+  final InvoiceDocument Function(InvoiceDocument doc, AiFixMode mode) _handler;
+
+  @override
+  Future<InvoiceDocument> fixInvoice(
+    InvoiceDocument document, {
+    required AiFixMode mode,
+  }) async {
+    return _handler(document, mode);
+  }
 }
