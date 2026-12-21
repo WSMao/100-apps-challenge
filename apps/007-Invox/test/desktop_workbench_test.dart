@@ -1562,8 +1562,18 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        // Click sort-by-date button in pending header
-        await tester.tap(find.byKey(const Key('desktop-sort-date-pending-btn')));
+        // Sort by date via shared Sort control bar (no redundant header date-sort icons)
+        expect(
+          find.byKey(const Key('desktop-sort-date-pending-btn')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const Key('desktop-sort-date-verified-btn')),
+          findsNothing,
+        );
+        await tester.tap(find.byKey(const Key('desktop-sidebar-sort-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-sort-date-asc')));
         await tester.pumpAndSettle();
 
         final sorted = controller.activeBatch!.documents;

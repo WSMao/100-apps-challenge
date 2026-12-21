@@ -1917,29 +1917,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             leadingAction: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (pendingDocs.length >= 2) ...[
-                  Tooltip(
-                    message: '依日期先後排序',
-                    child: InkWell(
-                      key: const Key('desktop-sort-date-pending-btn'),
-                      onTap: () => widget.controller
-                          .sortDocumentsByDateInSection(verified: false),
-                      borderRadius: BorderRadius.circular(5),
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: InvoxTheme.border),
-                        ),
-                        child: const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 13,
-                          color: InvoxTheme.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
+                if (pendingDocs.length >= 2)
                   Tooltip(
                     message: '反轉上下順序',
                     child: InkWell(
@@ -1980,7 +1958,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   ),
-                ],
                 const SizedBox(width: 4),
                 Tooltip(
                   message:
@@ -2176,29 +2153,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
             leadingAction: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (verifiedDocs.length >= 2) ...[
-                  Tooltip(
-                    message: '依日期先後排序',
-                    child: InkWell(
-                      key: const Key('desktop-sort-date-verified-btn'),
-                      onTap: () => widget.controller
-                          .sortDocumentsByDateInSection(verified: true),
-                      borderRadius: BorderRadius.circular(5),
-                      child: Container(
-                        padding: const EdgeInsets.all(3),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(5),
-                          border: Border.all(color: InvoxTheme.border),
-                        ),
-                        child: const Icon(
-                          Icons.calendar_today_outlined,
-                          size: 13,
-                          color: InvoxTheme.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
+                if (verifiedDocs.length >= 2)
                   Tooltip(
                     message: '反轉上下順序',
                     child: InkWell(
@@ -2239,7 +2194,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   ),
-                ],
                 const SizedBox(width: 4),
                 Tooltip(
                   message:
