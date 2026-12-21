@@ -622,20 +622,51 @@ void main() {
         '2026-11-05',
       );
 
-      // Clicking calendar icon opens DatePicker and writes selected date back
+      // Clicking calendar icon opens inline mobile-style wheel picker
       await tester.tap(find.byKey(const Key('desktop-date-picker-btn')));
       await tester.pumpAndSettle();
-      expect(find.text('選擇發票日期'), findsOneWidget);
+      expect(
+        find.byKey(const Key('desktop-wheel-date-picker')),
+        findsOneWidget,
+      );
 
-      await tester.tap(find.text('12'));
-      await tester.tap(find.text('確定'));
+      // Drag day wheel up by 1 item (05 -> 06): text field updates immediately in real time
+      await tester.drag(
+        find.byKey(const Key('desktop-wheel-day')),
+        const Offset(0, -50),
+      );
       await tester.pumpAndSettle();
       expect(
         tester
             .widget<TextField>(find.byKey(const Key('desktop-field-date')))
             .controller
             ?.text,
-        '2026-11-12',
+        '2026-11-06',
+      );
+
+      // Typing a new date in the text field syncs the open wheel immediately (2025-08-14)
+      await tester.enterText(
+        find.byKey(const Key('desktop-field-date')),
+        '2025-08-14',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2025年'), findsOneWidget);
+      expect(find.text('08月'), findsOneWidget);
+      expect(find.text('14日'), findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('desktop-wheel-date-done-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const Key('desktop-wheel-date-picker')),
+        findsNothing,
+      );
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+            .controller
+            ?.text,
+        '2025-08-14',
       );
     });
 
@@ -705,11 +736,22 @@ void main() {
           '115/12/19',
         );
 
-        // DatePicker still parses ROC date and writes back in ROC slash format
+        // Wheel date picker parses ROC date, shows ROC year, and writes back in ROC slash format
         await tester.tap(find.byKey(const Key('desktop-date-picker-btn')));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('20'));
-        await tester.tap(find.text('確定'));
+        expect(
+          find.byKey(const Key('desktop-wheel-date-picker')),
+          findsOneWidget,
+        );
+        expect(find.text('民國年 / 月 / 日'), findsOneWidget);
+        expect(find.text('民國 115年'), findsOneWidget);
+
+        await tester.drag(
+          find.byKey(const Key('desktop-wheel-day')),
+          const Offset(0, -50),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('desktop-wheel-date-done-btn')));
         await tester.pumpAndSettle();
 
         expect(

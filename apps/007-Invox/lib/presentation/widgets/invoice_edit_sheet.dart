@@ -593,6 +593,7 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
             year: _wheelYear,
             month: _wheelMonth,
             day: _wheelDay,
+            dateFormat: widget.dateFormat,
             onChanged: (y, m, d) {
               setState(() {
                 _wheelYear = y;
@@ -1338,6 +1339,7 @@ class _WheelDatePickerDrawer extends StatefulWidget {
     required this.year,
     required this.month,
     required this.day,
+    this.dateFormat = InvoiceDateFormat.isoDash,
     required this.onChanged,
     required this.onDone,
   });
@@ -1345,6 +1347,7 @@ class _WheelDatePickerDrawer extends StatefulWidget {
   final int year;
   final int month;
   final int day;
+  final InvoiceDateFormat dateFormat;
   final void Function(int year, int month, int day) onChanged;
   final VoidCallback onDone;
 
@@ -1397,6 +1400,10 @@ class _WheelDatePickerDrawerState extends State<_WheelDatePickerDrawer> {
 
   int get _daysInSelectedMonth =>
       DateTime(_selectedYear, _selectedMonth + 1, 0).day;
+
+  bool get _isRoc =>
+      widget.dateFormat == InvoiceDateFormat.rocSlash ||
+      widget.dateFormat == InvoiceDateFormat.rocDash;
 
   void _updateSelection({int? year, int? month, int? day}) {
     final nextYear = year ?? _selectedYear;
@@ -1474,9 +1481,9 @@ class _WheelDatePickerDrawerState extends State<_WheelDatePickerDrawer> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Text(
-                '滾動選取日期（年 / 月 / 日）',
-                style: TextStyle(
+              Text(
+                _isRoc ? '滾動選取日期（民國年 / 月 / 日）' : '滾動選取日期（西元年 / 月 / 日）',
+                style: const TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w600,
                   color: InvoxTheme.inkSecondary,
@@ -1544,7 +1551,9 @@ class _WheelDatePickerDrawerState extends State<_WheelDatePickerDrawer> {
                         controller: _yearController,
                         itemCount: _years.length,
                         selectedIndex: _years.indexOf(_selectedYear),
-                        labelBuilder: (i) => '${_years[i]}年',
+                        labelBuilder: (i) => _isRoc
+                            ? '民國 ${_years[i] - 1911}年'
+                            : '${_years[i]}年',
                         onSelectedItemChanged: (i) =>
                             _updateSelection(year: _years[i]),
                       ),

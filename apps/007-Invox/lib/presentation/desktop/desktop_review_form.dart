@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -58,6 +60,8 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   final Map<String, String> _lastSyncedValues = {};
   bool _isAutoUpdatingTax = false;
   bool _isSyncingControllers = false;
+  bool _dateWheelOpen = false;
+  DateTime? _lastValidWheelDate;
   String _lastTotalForTaxCalc = '';
 
   @override
@@ -75,6 +79,8 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         widget.schema.enabledFields.map((f) => f.key).join(',');
     final dateFormatChanged = oldWidget.dateFormat != widget.dateFormat;
     if (docChanged || schemaChanged) {
+      _dateWheelOpen = false;
+      _lastValidWheelDate = null;
       _syncControllersFromDocument(force: true);
     } else if (widget.document != null) {
       if (dateFormatChanged) {
@@ -318,23 +324,29 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     );
   }
 
-  DateTime _parseDateOrToday(String raw) {
-    return InvoiceDateFormat.tryParse(raw) ?? DateTime.now();
+  DateTime _resolveWheelDate(String raw) {
+    final parsed = InvoiceDateFormat.tryParse(raw);
+    if (parsed != null) {
+      _lastValidWheelDate = parsed;
+      return parsed;
+    }
+    return _lastValidWheelDate ?? DateTime.now();
   }
 
-  Future<void> _openDatePicker(TextEditingController controller) async {
-    final initial = _parseDateOrToday(controller.text);
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: initial,
-      firstDate: DateTime(2000),
-      lastDate: DateTime(2100),
-      helpText: '選擇發票日期',
-      cancelText: '取消',
-      confirmText: '確定',
-    );
-    if (picked == null || !mounted) return;
-    controller.text = widget.dateFormat.format(picked);
+  void _toggleDateWheelPicker() {
+    setState(() => _dateWheelOpen = !_dateWheelOpen);
+  }
+
+  void _applyPickedDate(
+    TextEditingController controller,
+    int year,
+    int month,
+    int day,
+  ) {
+    final formatted = widget.dateFormat.format(DateTime(year, month, day));
+    if (controller.text != formatted) {
+      controller.text = formatted;
+    }
   }
 
   void submitCurrentDocument() {
@@ -603,12 +615,13 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                                           ),
                                           focusNode: _datePickerBtnFocusNode,
                                           tooltip: '選擇日期',
-                                          onPressed: () =>
-                                              _openDatePicker(controller),
-                                          icon: const Icon(
+                                          onPressed: _toggleDateWheelPicker,
+                                          icon: Icon(
                                             Icons.calendar_today_outlined,
                                             size: 15,
-                                            color: InvoxTheme.inkSecondary,
+                                            color: _dateWheelOpen
+                                                ? InvoxTheme.inkPrimary
+                                                : InvoxTheme.inkSecondary,
                                           ),
                                           padding: EdgeInsets.zero,
                                           constraints: const BoxConstraints(
@@ -641,6 +654,32 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                                   ),
                                 ),
                               ),
+                              if (field.key == StandardFieldKeys.date &&
+                                  _dateWheelOpen) ...[
+                                const SizedBox(height: 8),
+                                _DesktopWheelDatePicker(
+                                  initialDate: _resolveWheelDate(
+                                    controller.text,
+                                  ),
+                                  dateFormat: widget.dateFormat,
+                                  onChanged: (y, m, d) {
+                                    _lastValidWheelDate = DateTime(y, m, d);
+                                    _applyPickedDate(controller, y, m, d);
+                                  },
+                                  onDone: () {
+                                    final d = _resolveWheelDate(
+                                      controller.text,
+                                    );
+                                    _applyPickedDate(
+                                      controller,
+                                      d.year,
+                                      d.month,
+                                      d.day,
+                                    );
+                                    setState(() => _dateWheelOpen = false);
+                                  },
+                                ),
+                              ],
                             ],
                           ),
                         );
@@ -679,6 +718,331 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DesktopWheelDatePicker extends StatefulWidget {
+  const _DesktopWheelDatePicker({
+    required this.initialDate,
+    required this.dateFormat,
+    required this.onChanged,
+    required this.onDone,
+  });
+
+  final DateTime initialDate;
+  final InvoiceDateFormat dateFormat;
+  final void Function(int year, int month, int day) onChanged;
+  final VoidCallback onDone;
+
+  @override
+  State<_DesktopWheelDatePicker> createState() =>
+      _DesktopWheelDatePickerState();
+}
+
+class _DesktopWheelDatePickerState extends State<_DesktopWheelDatePicker> {
+  static const double _itemExtent = 32.0;
+
+  late final List<int> _years;
+  late final FixedExtentScrollController _yearController;
+  late final FixedExtentScrollController _monthController;
+  late final FixedExtentScrollController _dayController;
+
+  late int _selectedYear;
+  late int _selectedMonth;
+  late int _selectedDay;
+  bool _isSyncingFromExternal = false;
+
+  bool get _isRoc =>
+      widget.dateFormat == InvoiceDateFormat.rocSlash ||
+      widget.dateFormat == InvoiceDateFormat.rocDash;
+
+  @override
+  void initState() {
+    super.initState();
+    final minYear = widget.initialDate.year < 2000
+        ? widget.initialDate.year
+        : 2000;
+    final maxYear = widget.initialDate.year > 2100
+        ? widget.initialDate.year
+        : 2100;
+    _years = [for (var y = minYear; y <= maxYear; y++) y];
+
+    _selectedYear = widget.initialDate.year;
+    _selectedMonth = widget.initialDate.month.clamp(1, 12);
+    final maxDay = DateTime(_selectedYear, _selectedMonth + 1, 0).day;
+    _selectedDay = widget.initialDate.day.clamp(1, maxDay);
+
+    _yearController = FixedExtentScrollController(
+      initialItem: _years.indexOf(_selectedYear).clamp(0, _years.length - 1),
+    );
+    _monthController = FixedExtentScrollController(
+      initialItem: _selectedMonth - 1,
+    );
+    _dayController = FixedExtentScrollController(
+      initialItem: _selectedDay - 1,
+    );
+  }
+
+  @override
+  void didUpdateWidget(covariant _DesktopWheelDatePicker oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final next = widget.initialDate;
+    final yearIndex = _years.indexOf(next.year);
+    if (yearIndex < 0) return;
+    final maxDay = DateTime(next.year, next.month + 1, 0).day;
+    final nextMonth = next.month.clamp(1, 12);
+    final nextDay = next.day.clamp(1, maxDay);
+    if (next.year == _selectedYear &&
+        nextMonth == _selectedMonth &&
+        nextDay == _selectedDay) {
+      return;
+    }
+
+    _isSyncingFromExternal = true;
+    try {
+      _selectedYear = next.year;
+      _selectedMonth = nextMonth;
+      _selectedDay = nextDay;
+      if (_yearController.hasClients &&
+          _yearController.selectedItem != yearIndex) {
+        _yearController.jumpToItem(yearIndex);
+      }
+      if (_monthController.hasClients &&
+          _monthController.selectedItem != nextMonth - 1) {
+        _monthController.jumpToItem(nextMonth - 1);
+      }
+      if (_dayController.hasClients &&
+          _dayController.selectedItem != nextDay - 1) {
+        _dayController.jumpToItem(nextDay - 1);
+      }
+    } finally {
+      _isSyncingFromExternal = false;
+    }
+  }
+
+  @override
+  void dispose() {
+    _yearController.dispose();
+    _monthController.dispose();
+    _dayController.dispose();
+    super.dispose();
+  }
+
+  int get _daysInSelectedMonth =>
+      DateTime(_selectedYear, _selectedMonth + 1, 0).day;
+
+  void _updateSelection({int? year, int? month, int? day}) {
+    if (_isSyncingFromExternal) return;
+    final nextYear = year ?? _selectedYear;
+    final nextMonth = month ?? _selectedMonth;
+    final maxDay = DateTime(nextYear, nextMonth + 1, 0).day;
+    final rawDay = day ?? _selectedDay;
+    final nextDay = rawDay.clamp(1, maxDay);
+    final dayClamped = nextDay != rawDay;
+
+    setState(() {
+      _selectedYear = nextYear;
+      _selectedMonth = nextMonth;
+      _selectedDay = nextDay;
+    });
+    if (dayClamped) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _dayController.hasClients) {
+          _dayController.jumpToItem(nextDay - 1);
+        }
+      });
+    }
+    widget.onChanged(nextYear, nextMonth, nextDay);
+  }
+
+  Widget _buildWheelColumn({
+    required Key wheelKey,
+    required FixedExtentScrollController controller,
+    required int itemCount,
+    required String Function(int index) labelBuilder,
+    required int selectedIndex,
+    required ValueChanged<int> onSelectedItemChanged,
+  }) {
+    return ListWheelScrollView.useDelegate(
+      key: wheelKey,
+      controller: controller,
+      itemExtent: _itemExtent,
+      physics: const FixedExtentScrollPhysics(),
+      diameterRatio: 1.6,
+      onSelectedItemChanged: onSelectedItemChanged,
+      childDelegate: ListWheelChildBuilderDelegate(
+        childCount: itemCount,
+        builder: (context, index) {
+          final selected = index == selectedIndex;
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (controller.hasClients && index != selectedIndex) {
+                controller.animateToItem(
+                  index,
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOut,
+                );
+              }
+            },
+            child: Center(
+              child: Text(
+                labelBuilder(index),
+                style: TextStyle(
+                  fontSize: 12,
+                  fontFamily: 'monospace',
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected
+                      ? InvoxTheme.inkPrimary
+                      : InvoxTheme.inkMuted,
+                ),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dayCount = _daysInSelectedMonth;
+
+    return Container(
+      key: const Key('desktop-wheel-date-picker'),
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: InvoxTheme.background,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: InvoxTheme.border),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                _isRoc ? '民國年 / 月 / 日' : '西元年 / 月 / 日',
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w600,
+                  color: InvoxTheme.inkSecondary,
+                ),
+              ),
+              InkWell(
+                key: const Key('desktop-wheel-date-done-btn'),
+                onTap: widget.onDone,
+                borderRadius: BorderRadius.circular(6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: InvoxTheme.surface,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(color: InvoxTheme.border),
+                  ),
+                  child: const Text(
+                    '完成',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: InvoxTheme.inkPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          ScrollConfiguration(
+            behavior: ScrollConfiguration.of(context).copyWith(
+              dragDevices: const {
+                PointerDeviceKind.touch,
+                PointerDeviceKind.mouse,
+                PointerDeviceKind.trackpad,
+              },
+            ),
+            child: Container(
+              height: _itemExtent * 3,
+              decoration: BoxDecoration(
+                color: InvoxTheme.surface,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: InvoxTheme.border),
+              ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: 4,
+                    right: 4,
+                    top: _itemExtent,
+                    height: _itemExtent,
+                    child: IgnorePointer(
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0x0D0F172A),
+                          borderRadius: BorderRadius.circular(6),
+                          border: const Border.symmetric(
+                            horizontal: BorderSide(color: Color(0xB3CBD5E1)),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: _buildWheelColumn(
+                          wheelKey: const Key('desktop-wheel-year'),
+                          controller: _yearController,
+                          itemCount: _years.length,
+                          selectedIndex: _years.indexOf(_selectedYear),
+                          labelBuilder: (i) {
+                            final y = _years[i];
+                            return _isRoc ? '民國 ${y - 1911}年' : '$y年';
+                          },
+                          onSelectedItemChanged: (i) =>
+                              _updateSelection(year: _years[i]),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildWheelColumn(
+                          wheelKey: const Key('desktop-wheel-month'),
+                          controller: _monthController,
+                          itemCount: 12,
+                          selectedIndex: _selectedMonth - 1,
+                          labelBuilder: (i) =>
+                              '${(i + 1).toString().padLeft(2, '0')}月',
+                          onSelectedItemChanged: (i) =>
+                              _updateSelection(month: i + 1),
+                        ),
+                      ),
+                      Expanded(
+                        child: _buildWheelColumn(
+                          wheelKey: const Key('desktop-wheel-day'),
+                          controller: _dayController,
+                          itemCount: dayCount,
+                          selectedIndex: (_selectedDay - 1).clamp(
+                            0,
+                            dayCount - 1,
+                          ),
+                          labelBuilder: (i) =>
+                              '${(i + 1).toString().padLeft(2, '0')}日',
+                          onSelectedItemChanged: (i) =>
+                              _updateSelection(day: i + 1),
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ],
