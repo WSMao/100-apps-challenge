@@ -831,28 +831,6 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                       ),
                     ),
                   ),
-                  if (activeBatch != null) ...[
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 1,
-                      ),
-                      decoration: BoxDecoration(
-                        color: InvoxTheme.surface,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: InvoxTheme.border),
-                      ),
-                      child: Text(
-                        '${activeBatch.documents.length} 張',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: InvoxTheme.inkSecondary,
-                        ),
-                      ),
-                    ),
-                  ],
                   const SizedBox(width: 4),
                   const Icon(
                     Icons.keyboard_arrow_down_rounded,
