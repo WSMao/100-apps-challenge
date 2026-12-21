@@ -2513,6 +2513,64 @@ void main() {
         expect(doc2.note, isNot('這段要取消'));
       },
     );
+
+    testWidgets(
+      'arrow key navigation automatically scrolls the sidebar list to keep the selected invoice visible',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final docs = [
+          for (var i = 1; i <= 16; i++)
+            InvoiceDocument(
+              id: 'scroll-$i',
+              invoiceNo: 'SC-${i.toString().padLeft(8, '0')}',
+              date: '2026-12-22',
+              sellerName: '商家 $i',
+              total: '${i * 100}',
+              scanOrder: i,
+            ),
+        ];
+        final controller = await _createSignedInDesktopController(
+          activeBatch: Batch(
+            id: 'b-scroll',
+            name: '自動捲動測試',
+            createdAt: DateTime(2026, 12, 22),
+            documents: docs,
+          ),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final listFinder = find.byKey(
+          const Key('desktop-pending-reorder-list'),
+        );
+        final listView = tester.widget<ReorderableListView>(listFinder);
+        expect(listView.scrollController, isNotNull);
+        expect(listView.scrollController!.offset, 0.0);
+
+        // Press ArrowDown 10 times to reach scroll-11 (well below initial viewport)
+        for (var i = 0; i < 10; i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+          await tester.pumpAndSettle();
+        }
+
+        expect(listView.scrollController!.offset, greaterThan(0.0));
+        expect(
+          find.byKey(const Key('desktop-doc-tile-scroll-11')),
+          findsOneWidget,
+        );
+      },
+    );
   });
 }
 

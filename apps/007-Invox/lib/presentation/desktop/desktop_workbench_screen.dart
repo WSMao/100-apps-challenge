@@ -108,6 +108,9 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   _SidebarSortMode _sortMode = _SidebarSortMode.manual;
   final TextEditingController _filterQueryController = TextEditingController();
   final FocusNode _searchFocusNode = FocusNode(debugLabel: 'sidebar-search');
+  final ScrollController _pendingListScrollController = ScrollController();
+  final ScrollController _verifiedListScrollController = ScrollController();
+  final Map<String, GlobalKey> _docTileKeys = {};
   String _filterQuery = '';
   bool _isConfirming = false;
   String? _selectedDocumentId;
@@ -150,6 +153,8 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     }
     _keyboardFocusNode.dispose();
     _searchFocusNode.dispose();
+    _pendingListScrollController.dispose();
+    _verifiedListScrollController.dispose();
     _filterQueryController.dispose();
     for (final rule in _filterRules) {
       rule.dispose();
@@ -287,6 +292,54 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     });
   }
 
+  GlobalKey _tileKeyFor(String docId) =>
+      _docTileKeys.putIfAbsent(docId, () => GlobalKey(debugLabel: 'tile-$docId'));
+
+  void _scrollDocumentIntoView(
+    String docId, {
+    required bool isVerified,
+    required int index,
+    required int delta,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final ctx = _docTileKeys[docId]?.currentContext;
+      if (ctx != null && ctx.mounted) {
+        Scrollable.ensureVisible(
+          ctx,
+          alignmentPolicy: delta >= 0
+              ? ScrollPositionAlignmentPolicy.keepVisibleAtEnd
+              : ScrollPositionAlignmentPolicy.keepVisibleAtStart,
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+        );
+        return;
+      }
+      final controller = isVerified
+          ? _verifiedListScrollController
+          : _pendingListScrollController;
+      if (!controller.hasClients) return;
+      const estimatedItemExtent = 62.0;
+      final viewport = controller.position.viewportDimension;
+      final targetTop = index * estimatedItemExtent;
+      final targetBottom = targetTop + estimatedItemExtent;
+      final currentOffset = controller.offset;
+      double? nextOffset;
+      if (targetBottom > currentOffset + viewport) {
+        nextOffset = targetBottom - viewport + 16;
+      } else if (targetTop < currentOffset) {
+        nextOffset = targetTop - 8;
+      }
+      if (nextOffset != null) {
+        controller.animateTo(
+          nextOffset.clamp(0.0, controller.position.maxScrollExtent),
+          duration: const Duration(milliseconds: 120),
+          curve: Curves.easeOut,
+        );
+      }
+    });
+  }
+
   void _navigateByDelta(int delta, {bool extendSelection = false}) {
     final batch = widget.controller.activeBatch;
     final visiblePending = _visiblePendingDocuments();
@@ -360,6 +413,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
         _selectionAnchorId = anchorId;
         _selectedDocumentId = sectionDocs[rawNextIdx].id;
       });
+      _scrollDocumentIntoView(
+        sectionDocs[rawNextIdx].id,
+        isVerified: sectionDocs[rawNextIdx].verified,
+        index: rawNextIdx,
+        delta: delta,
+      );
       return;
     }
 
@@ -369,6 +428,12 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
       _selectionAnchorId = nextId;
       _selectedDocumentId = nextId;
     });
+    _scrollDocumentIntoView(
+      nextId,
+      isVerified: sectionDocs[rawNextIdx].verified,
+      index: rawNextIdx,
+      delta: delta,
+    );
   }
 
   Future<bool> _confirmMissingRequiredFields(List<String> missingLabels) async {
@@ -2957,6 +3022,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     )
                   : ReorderableListView.builder(
                       key: const Key('desktop-pending-reorder-list'),
+                      scrollController: _pendingListScrollController,
                       padding: const EdgeInsets.all(8),
                       buildDefaultDragHandles: false,
                       itemCount: visiblePendingDocs.length,
@@ -2979,26 +3045,29 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   ? 0
                                   : 6,
                             ),
-                            child: _SidebarDocTile(
-                              document: doc,
-                              selected:
-                                  doc.id == selectedId ||
-                                  _checkedIds.contains(doc.id),
-                              scanOrder: _showScanOrder
-                                  ? resolveScanOrder(doc)
-                                  : null,
-                              isDuplicate: isDocDuplicate(doc),
-                              showSyncBadge: false,
-                              onTap: () => _selectDocument(
-                                doc.id,
-                                sectionDocs: visiblePendingDocs,
+                            child: KeyedSubtree(
+                              key: _tileKeyFor(doc.id),
+                              child: _SidebarDocTile(
+                                document: doc,
+                                selected:
+                                    doc.id == selectedId ||
+                                    _checkedIds.contains(doc.id),
+                                scanOrder: _showScanOrder
+                                    ? resolveScanOrder(doc)
+                                    : null,
+                                isDuplicate: isDocDuplicate(doc),
+                                showSyncBadge: false,
+                                onTap: () => _selectDocument(
+                                  doc.id,
+                                  sectionDocs: visiblePendingDocs,
+                                ),
+                                onSecondaryTapDown: (pos) =>
+                                    _showDocumentContextMenu(
+                                      doc,
+                                      pos,
+                                      sectionDocs: visiblePendingDocs,
+                                    ),
                               ),
-                              onSecondaryTapDown: (pos) =>
-                                  _showDocumentContextMenu(
-                                    doc,
-                                    pos,
-                                    sectionDocs: visiblePendingDocs,
-                                  ),
                             ),
                           ),
                         );
@@ -3147,6 +3216,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                     )
                   : ReorderableListView.builder(
                       key: const Key('desktop-verified-reorder-list'),
+                      scrollController: _verifiedListScrollController,
                       padding: const EdgeInsets.all(8),
                       buildDefaultDragHandles: false,
                       itemCount: visibleVerifiedDocs.length,
@@ -3169,26 +3239,29 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                                   ? 0
                                   : 6,
                             ),
-                            child: _SidebarDocTile(
-                              document: doc,
-                              selected:
-                                  doc.id == selectedId ||
-                                  _checkedIds.contains(doc.id),
-                              scanOrder: _showScanOrder
-                                  ? resolveScanOrder(doc)
-                                  : null,
-                              isDuplicate: false,
-                              showSyncBadge: true,
-                              onTap: () => _selectDocument(
-                                doc.id,
-                                sectionDocs: visibleVerifiedDocs,
+                            child: KeyedSubtree(
+                              key: _tileKeyFor(doc.id),
+                              child: _SidebarDocTile(
+                                document: doc,
+                                selected:
+                                    doc.id == selectedId ||
+                                    _checkedIds.contains(doc.id),
+                                scanOrder: _showScanOrder
+                                    ? resolveScanOrder(doc)
+                                    : null,
+                                isDuplicate: false,
+                                showSyncBadge: true,
+                                onTap: () => _selectDocument(
+                                  doc.id,
+                                  sectionDocs: visibleVerifiedDocs,
+                                ),
+                                onSecondaryTapDown: (pos) =>
+                                    _showDocumentContextMenu(
+                                      doc,
+                                      pos,
+                                      sectionDocs: visibleVerifiedDocs,
+                                    ),
                               ),
-                              onSecondaryTapDown: (pos) =>
-                                  _showDocumentContextMenu(
-                                    doc,
-                                    pos,
-                                    sectionDocs: visibleVerifiedDocs,
-                                  ),
                             ),
                           ),
                         );
