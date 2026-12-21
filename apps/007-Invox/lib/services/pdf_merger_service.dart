@@ -21,16 +21,23 @@ class PdfMergerService {
   final pw.Font? headerFont;
 
   /// Formats the single-line header summary for an [InvoiceDocument].
-  String formatHeaderSummary(InvoiceDocument doc) {
+  String formatHeaderSummary(
+    InvoiceDocument doc, {
+    InvoiceDateFormat? dateFormat,
+  }) {
     final taxId = doc.sellerTaxId.isEmpty ? '-' : doc.sellerTaxId;
     final total = doc.total.startsWith('NT\$') ? doc.total : 'NT\$ ${doc.total}';
-    final raw = '${doc.date} | ${doc.invoiceNo} | $taxId | $total';
+    final dateText = dateFormat != null
+        ? dateFormat.formatString(doc.date)
+        : doc.date;
+    final raw = '$dateText | ${doc.invoiceNo} | $taxId | $total';
     return headerFont != null ? raw : _toAsciiSafe(raw);
   }
 
   Future<Uint8List> generateBatchPdf({
     required Batch batch,
     required bool includeHeaderSummary,
+    InvoiceDateFormat? dateFormat,
   }) async {
     final pdf = pw.Document(
       title: _toAsciiSafe(batch.name),
@@ -78,7 +85,7 @@ class PdfMergerService {
                       ),
                     ),
                     child: pw.Text(
-                      formatHeaderSummary(doc),
+                      formatHeaderSummary(doc, dateFormat: dateFormat),
                       maxLines: 1,
                       style: pw.TextStyle(
                         font: font,

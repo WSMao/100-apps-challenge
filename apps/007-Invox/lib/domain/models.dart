@@ -4,6 +4,122 @@ import 'field_schema.dart';
 
 enum MobileTab { work, history, settings }
 
+enum InvoiceDateFormat {
+  isoDash(
+    id: 'yyyy-MM-dd',
+    patternLabel: 'YYYY-MM-DD',
+    example: '2026-12-21',
+  ),
+  isoSlash(
+    id: 'yyyy/MM/dd',
+    patternLabel: 'YYYY/MM/DD',
+    example: '2026/12/21',
+  ),
+  compact(
+    id: 'yyyyMMdd',
+    patternLabel: 'YYYYMMDD',
+    example: '20261221',
+  ),
+  rocSlash(
+    id: 'yyy/MM/dd',
+    patternLabel: '民國 YYY/MM/DD',
+    example: '115/12/21',
+  ),
+  rocDash(
+    id: 'yyy-MM-dd',
+    patternLabel: '民國 YYY-MM-DD',
+    example: '115-12-21',
+  );
+
+  const InvoiceDateFormat({
+    required this.id,
+    required this.patternLabel,
+    required this.example,
+  });
+
+  final String id;
+  final String patternLabel;
+  final String example;
+
+  static InvoiceDateFormat fromId(String? id) {
+    if (id == null) return InvoiceDateFormat.isoDash;
+    for (final value in InvoiceDateFormat.values) {
+      if (value.id == id) return value;
+    }
+    return InvoiceDateFormat.isoDash;
+  }
+
+  String format(DateTime date) {
+    final y4 = date.year.toString().padLeft(4, '0');
+    final m2 = date.month.toString().padLeft(2, '0');
+    final d2 = date.day.toString().padLeft(2, '0');
+    final rocYear = date.year - 1911;
+    switch (this) {
+      case InvoiceDateFormat.isoDash:
+        return '$y4-$m2-$d2';
+      case InvoiceDateFormat.isoSlash:
+        return '$y4/$m2/$d2';
+      case InvoiceDateFormat.compact:
+        return '$y4$m2$d2';
+      case InvoiceDateFormat.rocSlash:
+        if (rocYear <= 0) return '$y4/$m2/$d2';
+        return '${rocYear.toString().padLeft(3, '0')}/$m2/$d2';
+      case InvoiceDateFormat.rocDash:
+        if (rocYear <= 0) return '$y4-$m2-$d2';
+        return '${rocYear.toString().padLeft(3, '0')}-$m2-$d2';
+    }
+  }
+
+  /// Parses Gregorian (`YYYY-MM-DD`, `YYYY/MM/DD`, `YYYY.MM.DD`, `YYYYMMDD`)
+  /// and Taiwan ROC (`YYY/MM/DD`, `YYY-MM-DD`, `YYY.MM.DD`, `YYYMMDD`) dates.
+  static DateTime? tryParse(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+
+    int? year;
+    int? month;
+    int? day;
+
+    final sepMatch = RegExp(
+      r'^(\d{2,4})[-/.](\d{1,2})[-/.](\d{1,2})$',
+    ).firstMatch(trimmed);
+    if (sepMatch != null) {
+      final rawY = int.tryParse(sepMatch.group(1)!);
+      month = int.tryParse(sepMatch.group(2)!);
+      day = int.tryParse(sepMatch.group(3)!);
+      if (rawY != null) {
+        year = rawY < 1911 ? rawY + 1911 : rawY;
+      }
+    } else if (RegExp(r'^\d{8}$').hasMatch(trimmed)) {
+      year = int.tryParse(trimmed.substring(0, 4));
+      month = int.tryParse(trimmed.substring(4, 6));
+      day = int.tryParse(trimmed.substring(6, 8));
+    } else if (RegExp(r'^\d{7}$').hasMatch(trimmed)) {
+      final rocY = int.tryParse(trimmed.substring(0, 3));
+      year = rocY != null ? rocY + 1911 : null;
+      month = int.tryParse(trimmed.substring(3, 5));
+      day = int.tryParse(trimmed.substring(5, 7));
+    }
+
+    if (year == null || month == null || day == null) return null;
+    if (year < 1912 || year > 2199 || month < 1 || month > 12 || day < 1) {
+      return null;
+    }
+    final maxDay = DateTime(year, month + 1, 0).day;
+    if (day > maxDay) return null;
+    return DateTime(year, month, day);
+  }
+
+  /// Reformats any parseable date string into this format; returns [raw]
+  /// trimmed if unparseable or empty.
+  String formatString(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    final parsed = tryParse(trimmed);
+    return parsed != null ? format(parsed) : trimmed;
+  }
+}
+
 class GoogleUser {
   const GoogleUser({
     required this.id,
@@ -58,18 +174,21 @@ class AppPreferences {
     FieldSchema? fieldSchema,
     this.taxReverseEnabled = false,
     this.pdfHeaderEnabled = true,
+    this.dateFormat = InvoiceDateFormat.isoDash,
     this.sheetTarget,
   }) : fieldSchema = fieldSchema ?? FieldSchema.defaults();
 
   final FieldSchema fieldSchema;
   final bool taxReverseEnabled;
   final bool pdfHeaderEnabled;
+  final InvoiceDateFormat dateFormat;
   final SpreadsheetTarget? sheetTarget;
 
   AppPreferences copyWith({
     FieldSchema? fieldSchema,
     bool? taxReverseEnabled,
     bool? pdfHeaderEnabled,
+    InvoiceDateFormat? dateFormat,
     SpreadsheetTarget? sheetTarget,
     bool clearSheetTarget = false,
   }) {
@@ -77,6 +196,7 @@ class AppPreferences {
       fieldSchema: fieldSchema ?? this.fieldSchema,
       taxReverseEnabled: taxReverseEnabled ?? this.taxReverseEnabled,
       pdfHeaderEnabled: pdfHeaderEnabled ?? this.pdfHeaderEnabled,
+      dateFormat: dateFormat ?? this.dateFormat,
       sheetTarget: clearSheetTarget ? null : (sheetTarget ?? this.sheetTarget),
     );
   }
@@ -193,9 +313,11 @@ class InvoiceDocument {
     return int.tryParse(digitsOnly) ?? 0;
   }
 
-  Map<String, String> toFieldValueMap() {
+  Map<String, String> toFieldValueMap({InvoiceDateFormat? dateFormat}) {
     return {
-      StandardFieldKeys.date: date,
+      StandardFieldKeys.date: dateFormat != null
+          ? dateFormat.formatString(date)
+          : date,
       StandardFieldKeys.invoiceNo: invoiceNo,
       StandardFieldKeys.sellerTaxId: sellerTaxId,
       StandardFieldKeys.buyerTaxId: buyerTaxId,

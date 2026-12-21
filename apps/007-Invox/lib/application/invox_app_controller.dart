@@ -87,6 +87,7 @@ class InvoxAppController extends ChangeNotifier {
   FieldSchema get fieldSchema => _preferences.fieldSchema;
   bool get taxReverseEnabled => _preferences.taxReverseEnabled;
   bool get pdfHeaderEnabled => _preferences.pdfHeaderEnabled;
+  InvoiceDateFormat get dateFormat => _preferences.dateFormat;
   SpreadsheetTarget? get sheetTarget => _preferences.sheetTarget;
   int get pendingSyncCount => _pendingSyncQueue.pendingCount;
   bool get isSyncing => _pendingSyncQueue.isRetrying;
@@ -318,6 +319,7 @@ class InvoxAppController extends ChangeNotifier {
     final bytes = await _pdfMergerService.generateBatchPdf(
       batch: batch,
       includeHeaderSummary: _preferences.pdfHeaderEnabled,
+      dateFormat: _preferences.dateFormat,
     );
     await _shareService.sharePdf(
       SharePdfRequest(
@@ -349,6 +351,13 @@ class InvoxAppController extends ChangeNotifier {
   Future<void> togglePdfHeader(bool enabled) async {
     if (_preferences.pdfHeaderEnabled == enabled) return;
     _preferences = _preferences.copyWith(pdfHeaderEnabled: enabled);
+    await _settingsStore.savePreferences(_preferences);
+    notifyListeners();
+  }
+
+  Future<void> setDateFormat(InvoiceDateFormat format) async {
+    if (_preferences.dateFormat == format) return;
+    _preferences = _preferences.copyWith(dateFormat: format);
     await _settingsStore.savePreferences(_preferences);
     notifyListeners();
   }
@@ -598,7 +607,7 @@ class InvoxAppController extends ChangeNotifier {
     return InvoiceDocument(
       id: 'inv-${now.microsecondsSinceEpoch}-$_documentSeq',
       invoiceNo: recognized.invoiceNo ?? '',
-      date: recognized.date ?? '',
+      date: _preferences.dateFormat.formatString(recognized.date ?? ''),
       sellerName: recognized.sellerName ?? '',
       sellerTaxId: recognized.sellerTaxId ?? '',
       buyerTaxId: recognized.buyerTaxId ?? '',
@@ -778,11 +787,14 @@ class InvoxAppController extends ChangeNotifier {
     notifyListeners();
 
     if (verified) {
+      final docToSync = updated.copyWith(
+        date: _preferences.dateFormat.formatString(updated.date),
+      );
       final syncedDoc = await _pendingSyncQueue.syncDocument(
         target: _resolveSyncTarget(batch.id),
         schema: _preferences.fieldSchema,
         batchId: batch.id,
-        document: updated,
+        document: docToSync,
       );
       await _mergeSyncResult(syncedDoc, batchId: batch.id);
       notifyListeners();
@@ -864,11 +876,14 @@ class InvoxAppController extends ChangeNotifier {
       return document;
     }
     notifyListeners();
+    final docToSync = document.copyWith(
+      date: _preferences.dateFormat.formatString(document.date),
+    );
     final syncedDoc = await _pendingSyncQueue.syncDocument(
       target: _resolveSyncTarget(batch.id),
       schema: _preferences.fieldSchema,
       batchId: batch.id,
-      document: document,
+      document: docToSync,
     );
     final merged = await _mergeSyncResult(syncedDoc, batchId: batch.id);
     notifyListeners();

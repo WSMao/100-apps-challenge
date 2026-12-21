@@ -32,6 +32,7 @@ class FileLocalSettingsStore implements LocalSettingsStore {
             : FieldSchema.defaults(),
         taxReverseEnabled: (map['taxReverseEnabled'] as bool?) ?? false,
         pdfHeaderEnabled: (map['pdfHeaderEnabled'] as bool?) ?? true,
+        dateFormat: InvoiceDateFormat.fromId(map['dateFormat'] as String?),
         sheetTarget: rawSheet is Map<Object?, Object?>
             ? SpreadsheetTarget.fromJson(rawSheet.cast<String, Object?>())
             : null,
@@ -48,6 +49,7 @@ class FileLocalSettingsStore implements LocalSettingsStore {
       'fieldSchema': preferences.fieldSchema.toJsonList(),
       'taxReverseEnabled': preferences.taxReverseEnabled,
       'pdfHeaderEnabled': preferences.pdfHeaderEnabled,
+      'dateFormat': preferences.dateFormat.id,
       if (preferences.sheetTarget != null)
         'sheetTarget': preferences.sheetTarget!.toJson(),
     };

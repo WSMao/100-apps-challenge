@@ -139,6 +139,7 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
   bool enableFivePercentTaxFallback = false,
   bool readOnly = false,
   DateTime? defaultPickerDate,
+  InvoiceDateFormat dateFormat = InvoiceDateFormat.isoDash,
 }) {
   return showModalBottomSheet<InvoiceDocument>(
     context: context,
@@ -160,6 +161,7 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
             enableFivePercentTaxFallback: enableFivePercentTaxFallback,
             readOnly: readOnly,
             defaultPickerDate: defaultPickerDate,
+            dateFormat: dateFormat,
             onSaved: (updated) => Navigator.of(ctx).pop(updated),
             onCancel: () => Navigator.of(ctx).pop(),
           ),
@@ -182,6 +184,7 @@ class InvoiceEditSheet extends StatefulWidget {
     this.enableFivePercentTaxFallback = false,
     this.readOnly = false,
     this.defaultPickerDate,
+    this.dateFormat = InvoiceDateFormat.isoDash,
     this.onSaved,
     required this.onCancel,
   });
@@ -194,6 +197,7 @@ class InvoiceEditSheet extends StatefulWidget {
   final bool enableFivePercentTaxFallback;
   final bool readOnly;
   final DateTime? defaultPickerDate;
+  final InvoiceDateFormat dateFormat;
   final ValueChanged<InvoiceDocument>? onSaved;
   final VoidCallback onCancel;
 
@@ -228,7 +232,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   void initState() {
     super.initState();
     _orderedEnabledFields = _orderFieldsForCompactForm(widget.schema);
-    final initialValues = widget.document.toFieldValueMap();
+    final initialValues = widget.document.toFieldValueMap(
+      dateFormat: widget.dateFormat,
+    );
 
     _dateValue = initialValues[StandardFieldKeys.date] ?? '';
     _controllers = <String, TextEditingController>{};
@@ -340,30 +346,17 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
   }
 
   DateTime _parseDateOrDefault(String raw) {
-    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(
-      raw.trim(),
-    );
-    if (match != null) {
-      final y = int.tryParse(match.group(1)!);
-      final m = int.tryParse(match.group(2)!);
-      final d = int.tryParse(match.group(3)!);
-      if (y != null && m != null && d != null && m >= 1 && m <= 12) {
-        final maxDay = _daysInMonth(y, m);
-        return DateTime(y, m, d.clamp(1, maxDay));
-      }
-    }
-    return widget.defaultPickerDate ?? DateTime.now();
+    return InvoiceDateFormat.tryParse(raw) ??
+        widget.defaultPickerDate ??
+        DateTime.now();
   }
 
   static int _daysInMonth(int year, int month) {
     return DateTime(year, month + 1, 0).day;
   }
 
-  static String _formatDate(int year, int month, int day) {
-    final y = year.toString().padLeft(4, '0');
-    final m = month.toString().padLeft(2, '0');
-    final d = day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
+  String _formatDate(int year, int month, int day) {
+    return widget.dateFormat.format(DateTime(year, month, day));
   }
 
   /// Orders enabled fields per the compact form layout:

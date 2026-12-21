@@ -307,6 +307,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
               enableFivePercentTaxFallback:
                   widget.controller.taxReverseEnabled,
               defaultPickerDate: _defaultPickerDate,
+              dateFormat: widget.controller.dateFormat,
             );
             if (edited == null || !scannerContext.mounted) return;
 
@@ -360,6 +361,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
       isExistingDocument: true,
       enableFivePercentTaxFallback: widget.controller.taxReverseEnabled,
       defaultPickerDate: _defaultPickerDate,
+      dateFormat: widget.controller.dateFormat,
     );
     if (edited == null || !mounted) return;
 
@@ -1058,6 +1060,7 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                     return _SwipeableInvoiceTile(
                       key: Key('work-swipe-row-${doc.id}'),
                       document: doc,
+                      dateFormat: widget.controller.dateFormat,
                       reviewMode: _reviewMode,
                       aiFixing: widget.controller.isAiFixing(doc.id),
                       isDeleteRevealed:
@@ -1196,6 +1199,7 @@ class _SwipeableInvoiceTile extends StatefulWidget {
   const _SwipeableInvoiceTile({
     super.key,
     required this.document,
+    required this.dateFormat,
     required this.reviewMode,
     required this.aiFixing,
     required this.isDeleteRevealed,
@@ -1207,6 +1211,7 @@ class _SwipeableInvoiceTile extends StatefulWidget {
   });
 
   final InvoiceDocument document;
+  final InvoiceDateFormat dateFormat;
   final bool reviewMode;
   final bool aiFixing;
   final bool isDeleteRevealed;
@@ -1487,7 +1492,7 @@ class _SwipeableInvoiceTileState extends State<_SwipeableInvoiceTile> {
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    '${doc.sellerName.isEmpty ? '待補賣方' : doc.sellerName} · ${doc.date.isEmpty ? '待補日期' : doc.date}',
+                                    '${doc.sellerName.isEmpty ? '待補賣方' : doc.sellerName} · ${doc.date.isEmpty ? '待補日期' : widget.dateFormat.formatString(doc.date)}',
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
                                       fontSize: 11,

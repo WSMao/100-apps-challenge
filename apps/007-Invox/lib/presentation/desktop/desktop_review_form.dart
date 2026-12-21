@@ -24,6 +24,7 @@ class DesktopReviewForm extends StatefulWidget {
     required this.batchDocuments,
     this.invoiceNoCounts,
     required this.taxReverseEnabled,
+    this.dateFormat = InvoiceDateFormat.isoDash,
     required this.onConfirm,
     required this.onNavigate,
   });
@@ -33,6 +34,7 @@ class DesktopReviewForm extends StatefulWidget {
   final List<InvoiceDocument> batchDocuments;
   final Map<String, int>? invoiceNoCounts;
   final bool taxReverseEnabled;
+  final InvoiceDateFormat dateFormat;
   final ValueChanged<InvoiceDocument> onConfirm;
   final ValueChanged<int> onNavigate;
 
@@ -63,9 +65,25 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
     final schemaChanged =
         oldWidget.schema.enabledFields.map((f) => f.key).join(',') !=
         widget.schema.enabledFields.map((f) => f.key).join(',');
+    final dateFormatChanged = oldWidget.dateFormat != widget.dateFormat;
     if (docChanged || schemaChanged) {
       _syncControllersFromDocument(force: true);
     } else if (widget.document != null) {
+      if (dateFormatChanged) {
+        final dateController = _controllers[StandardFieldKeys.date];
+        if (dateController != null && dateController.text.trim().isNotEmpty) {
+          final reformatted = widget.dateFormat.formatString(
+            dateController.text,
+          );
+          _isSyncingControllers = true;
+          try {
+            dateController.text = reformatted;
+            _lastSyncedValues[StandardFieldKeys.date] = reformatted;
+          } finally {
+            _isSyncingControllers = false;
+          }
+        }
+      }
       _syncControllersFromDocument(force: false);
       if (!oldWidget.taxReverseEnabled && widget.taxReverseEnabled) {
         _maybeAutoFillTaxReverse();
@@ -105,7 +123,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
         _lastSyncedValues.remove(key);
       }
 
-      final values = doc.toFieldValueMap();
+      final values = doc.toFieldValueMap(dateFormat: widget.dateFormat);
       for (final field in enabledFields) {
         final raw = values[field.key];
         final nextValue = (raw != null && raw.isNotEmpty)
@@ -223,19 +241,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
   }
 
   DateTime _parseDateOrToday(String raw) {
-    final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$').firstMatch(
-      raw.trim(),
-    );
-    if (match != null) {
-      final y = int.tryParse(match.group(1)!);
-      final m = int.tryParse(match.group(2)!);
-      final d = int.tryParse(match.group(3)!);
-      if (y != null && m != null && d != null && m >= 1 && m <= 12) {
-        final maxDay = DateTime(y, m + 1, 0).day;
-        return DateTime(y, m, d.clamp(1, maxDay));
-      }
-    }
-    return DateTime.now();
+    return InvoiceDateFormat.tryParse(raw) ?? DateTime.now();
   }
 
   Future<void> _openDatePicker(TextEditingController controller) async {
@@ -250,10 +256,7 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
       confirmText: '確定',
     );
     if (picked == null || !mounted) return;
-    final y = picked.year.toString().padLeft(4, '0');
-    final m = picked.month.toString().padLeft(2, '0');
-    final d = picked.day.toString().padLeft(2, '0');
-    controller.text = '$y-$m-$d';
+    controller.text = widget.dateFormat.format(picked);
   }
 
   void submitCurrentDocument() {

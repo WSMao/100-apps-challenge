@@ -378,6 +378,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         isExistingDocument: true,
         enableFivePercentTaxFallback: widget.controller.taxReverseEnabled,
         defaultPickerDate: widget.defaultPickerDate,
+        dateFormat: widget.controller.dateFormat,
       );
       if (edited == null || !mounted) return;
       await widget.controller.saveInvoiceDocument(
@@ -528,7 +529,7 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
           ),
           const SizedBox(height: 4),
           Text(
-            doc.date,
+            widget.controller.dateFormat.formatString(doc.date),
             style: const TextStyle(fontSize: 11, color: Color(0xFF64748B)),
           ),
           const Spacer(),
@@ -727,7 +728,9 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
         ? const Color(0xFFC4B5FD)
         : const Color(0xFF34D399);
     final enabledFields = widget.controller.fieldSchema.enabledFields;
-    final values = doc.toFieldValueMap();
+    final values = doc.toFieldValueMap(
+      dateFormat: widget.controller.dateFormat,
+    );
     final screenHeight = MediaQuery.sizeOf(context).height;
     final maxPanelHeight = math.max(120.0, screenHeight * 0.38);
 

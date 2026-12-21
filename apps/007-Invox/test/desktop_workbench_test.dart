@@ -637,5 +637,88 @@ void main() {
         '2026-11-12',
       );
     });
+
+    test('InvoiceDateFormat parses and formats Gregorian and ROC dates', () {
+      final dt = DateTime(2026, 4, 15);
+      expect(InvoiceDateFormat.isoDash.format(dt), '2026-04-15');
+      expect(InvoiceDateFormat.isoSlash.format(dt), '2026/04/15');
+      expect(InvoiceDateFormat.compact.format(dt), '20260415');
+      expect(InvoiceDateFormat.rocSlash.format(dt), '115/04/15');
+      expect(InvoiceDateFormat.rocDash.format(dt), '115-04-15');
+
+      expect(InvoiceDateFormat.tryParse('2026-04-15'), dt);
+      expect(InvoiceDateFormat.tryParse('2026/4/15'), dt);
+      expect(InvoiceDateFormat.tryParse('20260415'), dt);
+      expect(InvoiceDateFormat.tryParse('115/04/15'), dt);
+      expect(InvoiceDateFormat.tryParse('115-04-15'), dt);
+      expect(InvoiceDateFormat.tryParse('1150415'), dt);
+      expect(InvoiceDateFormat.tryParse('not-a-date'), isNull);
+
+      expect(InvoiceDateFormat.rocSlash.formatString('2026-04-15'), '115/04/15');
+      expect(InvoiceDateFormat.isoSlash.formatString('115/04/15'), '2026/04/15');
+      expect(InvoiceDateFormat.isoDash.formatString(''), '');
+    });
+
+    testWidgets(
+      'Settings date format selector updates form display and date picker output',
+      (tester) async {
+        tester.view.physicalSize = const Size(1280, 800);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+
+        final controller = await _createSignedInDesktopController(
+          activeBatch: _sampleBatch(),
+        );
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open settings dialog and switch date format to ROC slash (YYY/MM/DD)
+        await tester.tap(find.byKey(const Key('desktop-settings-btn')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const Key('settings-date-format-dropdown')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('民國 YYY/MM/DD (115/12/21)').last);
+        await tester.pumpAndSettle();
+
+        expect(controller.dateFormat, InvoiceDateFormat.rocSlash);
+
+        // Close settings dialog
+        await tester.tap(find.byKey(const Key('desktop-settings-close-btn')));
+        await tester.pumpAndSettle();
+
+        // Form date field reformatted immediately to ROC slash
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+              .controller
+              ?.text,
+          '115/12/19',
+        );
+
+        // DatePicker still parses ROC date and writes back in ROC slash format
+        await tester.tap(find.byKey(const Key('desktop-date-picker-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('20'));
+        await tester.tap(find.text('確定'));
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<TextField>(find.byKey(const Key('desktop-field-date')))
+              .controller
+              ?.text,
+          '115/12/20',
+        );
+      },
+    );
   });
 }

@@ -599,6 +599,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                             flex: 40,
                             child: DesktopInvoiceViewer(
                               document: selectedDoc,
+                              dateFormat: widget.controller.dateFormat,
                               onRotationChanged: selectedDoc == null
                                   ? null
                                   : (turns) => widget.controller
@@ -618,6 +619,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
                               invoiceNoCounts: invoiceNoCounts,
                               taxReverseEnabled:
                                   widget.controller.taxReverseEnabled,
+                              dateFormat: widget.controller.dateFormat,
                               onConfirm: _confirmAndSaveDocument,
                               onNavigate: _navigateByDelta,
                             ),

@@ -11,10 +11,12 @@ class DesktopInvoiceViewer extends StatefulWidget {
   const DesktopInvoiceViewer({
     super.key,
     required this.document,
+    this.dateFormat = InvoiceDateFormat.isoDash,
     this.onRotationChanged,
   });
 
   final InvoiceDocument? document;
+  final InvoiceDateFormat dateFormat;
   final ValueChanged<int>? onRotationChanged;
 
   @override
@@ -216,7 +218,10 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
         child: Image.memory(
           doc.imageBytes!,
           fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _InvoicePaperFallback(document: doc),
+          errorBuilder: (_, _, _) => _InvoicePaperFallback(
+            document: doc,
+            dateFormat: widget.dateFormat,
+          ),
         ),
       );
     }
@@ -226,11 +231,17 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
         child: Image.file(
           File(doc.imagePath!),
           fit: BoxFit.contain,
-          errorBuilder: (_, _, _) => _InvoicePaperFallback(document: doc),
+          errorBuilder: (_, _, _) => _InvoicePaperFallback(
+            document: doc,
+            dateFormat: widget.dateFormat,
+          ),
         ),
       );
     }
-    return _InvoicePaperFallback(document: doc);
+    return _InvoicePaperFallback(
+      document: doc,
+      dateFormat: widget.dateFormat,
+    );
   }
 }
 
@@ -330,9 +341,13 @@ class _ToolbarIconButton extends StatelessWidget {
 }
 
 class _InvoicePaperFallback extends StatelessWidget {
-  const _InvoicePaperFallback({required this.document});
+  const _InvoicePaperFallback({
+    required this.document,
+    required this.dateFormat,
+  });
 
   final InvoiceDocument document;
+  final InvoiceDateFormat dateFormat;
 
   @override
   Widget build(BuildContext context) {
@@ -378,7 +393,10 @@ class _InvoicePaperFallback extends StatelessWidget {
           const SizedBox(height: 12),
           const Divider(height: 1, color: InvoxTheme.border),
           const SizedBox(height: 12),
-          _PaperRow(label: '日期', value: document.date),
+          _PaperRow(
+            label: '日期',
+            value: dateFormat.formatString(document.date),
+          ),
           _PaperRow(label: '賣方統編', value: document.sellerTaxId),
           if (document.subtotal.isNotEmpty)
             _PaperRow(label: '未稅金額', value: 'NT\$ ${document.subtotal}'),

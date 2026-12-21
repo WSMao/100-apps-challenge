@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/invox_app_controller.dart';
+import '../../domain/models.dart';
 import '../theme/invox_theme.dart';
 
 class SettingsTabScreen extends StatelessWidget {
@@ -173,10 +174,90 @@ class SettingsTabScreen extends StatelessWidget {
                       onChanged: (val) =>
                           controller.togglePdfHeader(val ?? true),
                     ),
+                    const Divider(height: 20, color: InvoxTheme.border),
+                    _DateFormatPreferenceRow(
+                      value: controller.dateFormat,
+                      onChanged: (fmt) => controller.setDateFormat(fmt),
+                    ),
                   ],
                 ),
               ),
             ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _DateFormatPreferenceRow extends StatelessWidget {
+  const _DateFormatPreferenceRow({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final InvoiceDateFormat value;
+  final ValueChanged<InvoiceDateFormat> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '日期格式',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: InvoxTheme.inkPrimary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                '範例：${value.example}',
+                style: const TextStyle(
+                  fontSize: 11,
+                  color: InvoxTheme.inkSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          decoration: BoxDecoration(
+            color: InvoxTheme.background,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: InvoxTheme.border),
+          ),
+          child: DropdownButtonHideUnderline(
+            child: DropdownButton<InvoiceDateFormat>(
+              key: const Key('settings-date-format-dropdown'),
+              value: value,
+              isDense: true,
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: InvoxTheme.inkPrimary,
+              ),
+              items: [
+                for (final fmt in InvoiceDateFormat.values)
+                  DropdownMenuItem<InvoiceDateFormat>(
+                    value: fmt,
+                    child: Text('${fmt.patternLabel} (${fmt.example})'),
+                  ),
+              ],
+              onChanged: (next) {
+                if (next != null) {
+                  onChanged(next);
+                }
+              },
+            ),
           ),
         ),
       ],

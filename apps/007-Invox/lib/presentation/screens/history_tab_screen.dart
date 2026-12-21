@@ -239,6 +239,7 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
       document: doc,
       schema: widget.controller.fieldSchema,
       readOnly: true,
+      dateFormat: widget.controller.dateFormat,
     );
   }
 
@@ -600,7 +601,7 @@ class _HistoryTabScreenState extends State<HistoryTabScreen> {
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
-                                      '${doc.sellerName.isEmpty ? '待補賣方' : doc.sellerName} · ${doc.date.isEmpty ? '待補日期' : doc.date}',
+                                      '${doc.sellerName.isEmpty ? '待補賣方' : doc.sellerName} · ${doc.date.isEmpty ? '待補日期' : widget.controller.dateFormat.formatString(doc.date)}',
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
                                         fontSize: 11,
