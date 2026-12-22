@@ -3,9 +3,11 @@
  */
 import { removeTiles, TILE_KINDS, waitingTiles, type SeatView, type Tile } from '../engine'
 import { shanten } from '../ai/shanten'
+import { advise, type Advice } from './advice'
+import { discardRisks, type OpponentRisk } from './risk'
 import { reachableProspects, scorer, waitProspect, type Prospect } from './prospects'
 
-export type { Prospect }
+export type { Advice, OpponentRisk, Prospect }
 
 export interface Draw {
   tile: Tile
@@ -26,10 +28,14 @@ export interface DiscardOption {
   probability: number
   /** 可能做到的台型，以放槍胡計：不含自摸、莊家台與連莊台。 */
   prospects: Prospect[]
+  /** 打這張放槍給各家的風險（推估值），依下家、對家、上家；不用打牌時是空的。 */
+  risks: OpponentRisk[]
 }
 
 export interface HandAnalysis {
   options: DiscardOption[]
+  /** 綜合建議（推估值）；不用打牌時是 null。 */
+  advice: Advice | null
 }
 
 /** 這個座位看得到的所有牌：自己的手牌、四家的牌河與副露、正要加槓的牌。 */
@@ -51,6 +57,8 @@ export function analyzeHand(view: SeatView): HandAnalysis {
 
   const score = scorer(view)
 
+  const risksOf = discardRisks(view, remaining)
+
   const discards = view.legalActions.flatMap((action) => (action.type === 'discard' ? [action.tile] : []))
   // 手上是 3n+1 張（還沒摸牌）時沒有牌可打，直接分析目前手牌。
   const waiting = view.hand.length % 3 === 1 && !view.result
@@ -67,7 +75,7 @@ export function analyzeHand(view: SeatView): HandAnalysis {
       current === 0
         ? useful.flatMap((tile) => waitProspect(score, rest, tile))
         : reachableProspects(view, score, rest, TILE_KINDS.map(remaining))
-    return { discard, shanten: current, draws, remaining: total, probability: total / unseen, prospects }
+    return { discard, shanten: current, draws, remaining: total, probability: total / unseen, prospects, risks: discard === null ? [] : risksOf(discard) }
   })
-  return { options }
+  return { options, advice: advise(view, options) }
 }

@@ -1,6 +1,8 @@
 import { useState } from 'react'
-import type { DiscardOption, Prospect } from '../analysis/analyze'
+import { byEfficiency, LEVEL_NAMES, type Advice, type Stance } from '../analysis/advice'
+import type { DiscardOption, OpponentRisk, Prospect } from '../analysis/analyze'
 import type { SeatView, Tile } from '../engine'
+import { positionOf } from './seatLabels'
 import { TileFace } from './TileFace'
 import { tileName } from './tileName'
 import { useAnalysis } from './useAnalysis'
@@ -33,34 +35,90 @@ function Hints({ view, close }: { view: SeatView; close: () => void }) {
           ✕
         </button>
       </header>
-      {view.result ? <p>這局結束了。</p> : <Options view={view} />}
-      <footer>只看你看得到的牌。機率是下一張摸到進張的機率；台數以放槍胡計，不含自摸、莊家台與連莊台。</footer>
+      {view.result ? <p>這局結束了。</p> : <Analysis view={view} />}
+      <footer>
+        只看你看得到的牌。機率是下一張摸到進張的機率；台數以放槍胡計，不含自摸、莊家台與連莊台。放槍只有「安全」是確定的。
+      </footer>
     </aside>
   )
 }
 
-function Options({ view }: { view: SeatView }) {
+function Analysis({ view }: { view: SeatView }) {
   const analysis = useAnalysis(view)
   if (!analysis) return <p role="status">計算中…</p>
-  if (analysis.options.length === 0) return <p>現在沒有要打的牌。</p>
+  const { options, advice } = analysis
+  if (options.length === 0) return <p>現在沒有要打的牌。</p>
   return (
-    <ul className="options">
-      {[...analysis.options].sort(better).map((option) => (
-        <Option key={option.discard ?? 'now'} option={option} />
-      ))}
-    </ul>
+    <div className="analysis">
+      {advice && <Recommendation advice={advice} />}
+      <ul className="options">
+        {[...options].sort(byEfficiency).map((option) => (
+          <Option
+            key={option.discard ?? 'now'}
+            option={option}
+            viewer={view.seat}
+            recommended={option.discard !== null && option.discard === advice?.discard}
+          />
+        ))}
+      </ul>
+    </div>
   )
 }
 
-/** 離聽牌近的在前，一樣近比進張多寡，再比台數。 */
-function better(a: DiscardOption, b: DiscardOption) {
-  const tai = (option: DiscardOption) => Math.max(0, ...option.prospects.map((prospect) => prospect.tai))
-  return a.shanten - b.shanten || b.remaining - a.remaining || tai(b) - tai(a)
+const STANCES: Record<Stance, string> = { attack: '進攻', balance: '攻守兼顧', defend: '防守' }
+
+function Recommendation({ advice: { discard, stance, reasons } }: { advice: Advice }) {
+  // 矮畫面（手機橫向）先收起理由，把地方留給打法清單。
+  const [open] = useState(() => window.innerHeight > 500)
+  return (
+    <section className={`advice ${stance}`} aria-label="綜合建議">
+      <h3>
+        建議打 <SmallTile tile={discard} />
+        <span className="stance">{STANCES[stance]}</span>
+      </h3>
+      <details open={open}>
+        <summary>取捨原因</summary>
+        <ul>
+          {reasons.map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      </details>
+    </section>
+  )
+}
+
+/** 打這張對各家的風險；點開看理由。 */
+function Risks({ risks, viewer }: { risks: OpponentRisk[]; viewer: SeatView['seat'] }) {
+  const label = (risk: OpponentRisk) => positionOf(risk.seat, viewer).label
+  // 打法一多理由很長：點開才畫。
+  const [open, setOpen] = useState(false)
+  return (
+    <details className="risks" role="group" aria-label="放槍風險" onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary>
+        <span className="risks-title">放槍</span>
+        {risks.map((risk) => (
+          <span key={risk.seat} className={`risk ${risk.level}`}>
+            {label(risk)} {LEVEL_NAMES[risk.level]}
+          </span>
+        ))}
+        <span className="why">理由</span>
+      </summary>
+      {open && <dl>
+        {risks.map((risk) => (
+          <div key={risk.seat}>
+            <dt>{label(risk)}</dt>
+            <dd>{risk.reasons.join('；')}</dd>
+          </div>
+        ))}
+      </dl>}
+    </details>
+  )
 }
 
 /** 一種打法。 */
-function Option({ option }: { option: DiscardOption }) {
-  const { discard, shanten, draws, remaining, probability, prospects } = option
+function Option({ option, viewer, recommended }: { option: DiscardOption; viewer: SeatView['seat']; recommended: boolean }) {
+  const { discard, shanten, draws, remaining, probability, prospects, risks } = option
   const title = discard ? `打 ${tileName(discard)}` : '目前手牌'
   return (
     <li className="option" aria-label={title}>
@@ -71,11 +129,13 @@ function Option({ option }: { option: DiscardOption }) {
           </>
         )}
         {!discard && title}
+        {recommended && <span className="recommended">建議</span>}
         <span className="shanten">{shanten === 0 ? '聽牌' : `還差 ${shanten} 張聽牌`}</span>
       </h3>
       <p>
         進張 {remaining} 張・{Math.round(probability * 1000) / 10}%
       </p>
+      {risks.length > 0 && <Risks risks={risks} viewer={viewer} />}
       <ul className="draws" aria-label="進張">
         {draws.map((draw) => (
           <li key={draw.tile} className={draw.remaining === 0 ? 'gone' : undefined}>

@@ -27,6 +27,16 @@ export interface PlayerState {
   passedWin: boolean
 }
 
+/** 一次打牌的公開紀錄：在場的人都看得到的先後順序（被叫走的也留著）。 */
+export interface DiscardRecord {
+  seat: Seat
+  tile: Tile
+  /** 打牌前摸過牌；false 表示是吃、碰之後直接打。 */
+  drew: boolean
+  /** 打這張的同時宣告聽牌。 */
+  declared: boolean
+}
+
 export type ClaimType = 'hu' | 'kong' | 'pung' | 'chow'
 
 /** 叫來的牌：claimed 是哪一張，from 是打出它的座位。 */
@@ -117,6 +127,8 @@ export interface GameState {
   /** 輪到的人按過，這次摸牌不再提示胡與槓。 */
   kongDeclined: boolean
   lastDiscard: { seat: Seat; tile: Tile } | null
+  /** 這局依序打出的牌。 */
+  discardLog: readonly DiscardRecord[]
   /** 非 null 時在等別家回應，下家尚未摸牌。 */
   claim: Claim | null
   /** 非 null 表示這局已結束。 */

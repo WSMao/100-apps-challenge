@@ -3,7 +3,7 @@ import { legalActions } from './legal'
 import { isMatchOver } from './match'
 import type { RuleSettings } from './rules'
 import { SEATS, type Seat } from './seats'
-import type { CalledMeld, GameState, HandResult } from './state'
+import type { CalledMeld, DiscardRecord, GameState, HandResult } from './state'
 import { seatWind, sortTiles, type Flower, type Tile, type Wind } from './tiles'
 
 /** 別家的暗槓只看得出有一組，tiles 為 null。 */
@@ -39,6 +39,8 @@ export interface SeatView {
   /** 自己剛摸到的牌（包含在 hand 中）；不是自己摸的一律為 null。 */
   drawn: Tile | null
   lastDiscard: { seat: Seat; tile: Tile } | null
+  /** 這局依序打出的牌，四家都看得到。 */
+  discardLog: DiscardRecord[]
   /** 有人正在加槓、等別家決定要不要搶胡時的那張牌。 */
   robbing: { seat: Seat; tile: Tile } | null
   /** 自己是否在過水中。 */
@@ -64,6 +66,7 @@ export function viewFor(state: GameState, seat: Seat): SeatView {
     wallRemaining: state.wall.length,
     drawn: state.turn === seat ? state.drawn : null,
     lastDiscard: state.lastDiscard && { ...state.lastDiscard },
+    discardLog: [...state.discardLog],
     robbing: state.claim?.robbing ? { seat: state.claim.from, tile: state.claim.tile } : null,
     passedWin: state.players[seat]!.passedWin,
     players: SEATS.map((other) => ({
