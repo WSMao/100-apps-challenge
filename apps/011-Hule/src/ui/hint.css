@@ -23,7 +23,7 @@
 .hints > p { margin: 0; padding: 12px; flex: 1; }
 .hints footer { padding: 4px 12px; border-top: 1px solid #ddd5bd; font-size: 11px; color: #52665f; }
 .hints ul { margin: 0; padding: 0; list-style: none; }
-.hints .options { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.hints .analysis { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
 .option {
   padding: 8px 12px; border-bottom: 1px solid #ece5d0;
   /* 捲出面板外的打法先不排版。 */
@@ -39,3 +39,25 @@
 .prospects li { display: flex; align-items: baseline; gap: 6px; margin-top: 3px; font-size: 13px; }
 .prospects li > :first-child, .prospects strong { flex: none; white-space: nowrap; }
 .prospects .items { color: #52665f; }
+
+.advice { padding: 4px 12px; border-bottom: 2px solid #b77b0d; background: #fbf2d8; }
+.advice h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; }
+.advice .small-tile { display: inline-block; width: 24px; height: 32px; box-shadow: 0 1px 0 #b9ab85, 0 0 0 1px #d8cfb4; }
+.advice .stance { padding: 0 8px; border-radius: 999px; background: #1f5c4a; color: #fff; font-size: 12px; }
+.advice.defend .stance { background: #8c2f23; }
+.advice summary { min-height: 24px; line-height: 24px; font-size: 12px; color: #1f5c4a; cursor: pointer; }
+.hints .advice ul { font-size: 13px; line-height: 1.5; }
+.option .recommended { padding: 0 6px; border-radius: 4px; background: #b77b0d; color: #fff; font-size: 12px; }
+.risks { margin: 4px 0; font-size: 12px; }
+.risks summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 28px; cursor: pointer; list-style: none; }
+.risks summary::-webkit-details-marker { display: none; }
+.risks .risk { padding: 1px 6px; border-radius: 999px; font-weight: 700; white-space: nowrap; }
+.risk.safe { background: #cfe9d6; color: #14492f; }
+.risk.low { background: #ece8d8; color: #3d4a45; }
+.risk.mid { background: #ffe3a3; color: #5c3d00; }
+.risk.high { background: #f6c6bd; color: #7a1f12; }
+.risks .why { margin-left: auto; color: #1f5c4a; text-decoration: underline; }
+.risks dl { margin: 4px 0 0; }
+.risks dl div { display: flex; gap: 6px; margin-top: 2px; }
+.risks dt { flex: none; font-weight: 700; }
+.risks dd { margin: 0; color: #52665f; }

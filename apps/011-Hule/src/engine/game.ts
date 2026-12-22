@@ -106,6 +106,7 @@ function deal(setup: HandSetup, tiles: readonly Tile[], rng: number): GameState 
       afterFlower: false,
       kongDeclined: false,
       lastDiscard: null,
+      discardLog: [],
       claim: null,
       result: null,
   }
@@ -168,7 +169,10 @@ function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
 function discard(state: GameState, seat: Seat, tile: Tile): GameState {
   // 能自摸卻打牌，等於放棄。
   const gaveUp = canSelfDraw(state)
-  const index = state.players[seat]!.hand.indexOf(tile)
+  const { hand, ready, readyAt, discards } = state.players[seat]!
+  const index = hand.indexOf(tile)
+  const declared = ready && readyAt?.discards === discards
+  const record = { seat, tile, drew: state.drawn !== null, declared }
   const discarded: GameState = {
     ...updatePlayer(state, seat, (player) => ({
       ...player,
@@ -181,6 +185,7 @@ function discard(state: GameState, seat: Seat, tile: Tile): GameState {
     afterKong: false,
     afterFlower: false,
     lastDiscard: { seat, tile },
+    discardLog: [...state.discardLog, record],
   }
   const claim = openClaim(discarded, seat, tile)
   return claim ? { ...discarded, claim } : passDiscard(discarded)
