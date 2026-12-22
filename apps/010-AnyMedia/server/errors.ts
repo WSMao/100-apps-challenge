@@ -13,6 +13,8 @@ const failures: Record<ErrorCode, { status: number; message: string }> = {
   extraction_failed: { status: 422, message: '解析影片失敗。請檢查網路，或更新 yt-dlp 後再試一次。' },
   download_failed: { status: 422, message: '下載失敗。請檢查網路、磁碟空間，或更新 yt-dlp 與 ffmpeg 後再試一次。' },
   output_unwritable: { status: 500, message: '無法寫入輸出資料夾，請檢查資料夾是否存在、權限與磁碟空間。' },
+  invalid_segment: { status: 400, message: '片段時間不正確，請重新設定起點與終點。' },
+  clip_failed: { status: 422, message: '裁切影片失敗。請確認 ffmpeg 可執行且磁碟空間足夠（brew install ffmpeg）。' },
 };
 
 /** A failure the person using the app is told about. */

@@ -1,4 +1,5 @@
 /** Shapes exchanged between the local service and the interface. */
+import type { Segment } from './clip.ts';
 
 export interface Quality {
   /** Frame height in pixels, e.g. 1080. */
@@ -37,6 +38,8 @@ export interface Download {
   title: string | null;
   /** The quality asked for. Null means the highest available. */
   height: number | null;
+  /** The parts asked for. Empty means the whole video. */
+  segments: Segment[];
   status: DownloadStatus;
   /** 0–100. */
   progress: number;
@@ -61,7 +64,9 @@ export type ErrorCode =
   | 'invalid_quality'
   | 'extraction_failed'
   | 'download_failed'
-  | 'output_unwritable';
+  | 'output_unwritable'
+  | 'invalid_segment'
+  | 'clip_failed';
 
 export interface ErrorResponse {
   error: { code: ErrorCode; message: string };

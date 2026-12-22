@@ -8,6 +8,6 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   test: {
     environment: 'node',
-    include: ['tests/service/**/*.test.ts'],
+    include: ['tests/unit/**/*.test.ts', 'tests/service/**/*.test.ts'],
   },
 });

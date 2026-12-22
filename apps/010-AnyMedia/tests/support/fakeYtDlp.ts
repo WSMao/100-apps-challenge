@@ -19,6 +19,8 @@ export interface DownloadScenario {
   progress?: [string, number, number][];
   /** Files left in the folder given by `--paths`, by name. */
   files?: Record<string, string>;
+  /** Real files copied into that folder: name → source path. */
+  copies?: Record<string, string>;
   /** Symbolic links left in that folder: name → target. */
   links?: Record<string, string>;
   /** Stop after the progress reports until `release()` is called. */
@@ -43,7 +45,7 @@ const path = require('node:path');
 const dir = __dirname;
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
 const scenario = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
-function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {}, hold, stderr = '', exitCode = 0 }) {
+function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {}, copies = {}, hold, stderr = '', exitCode = 0 }) {
   const args = process.argv.slice(2);
   const folder = args[args.indexOf('--paths') + 1];
   process.stdout.write('anymedia-formats ' + formatIds.join('+') + '\\n');
@@ -51,6 +53,7 @@ function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {
   const finish = () => {
     if (hold && !fs.existsSync(path.join(dir, 'release'))) return setTimeout(finish, 10);
     for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), content);
+    for (const [name, source] of Object.entries(copies)) fs.copyFileSync(source, path.join(folder, name));
     for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(folder, name));
     process.stderr.write(stderr);
     process.exitCode = exitCode;

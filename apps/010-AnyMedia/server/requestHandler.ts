@@ -46,8 +46,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (req.method === 'GET' && req.url?.startsWith(relayPrefix)) return relay.serve(req, res);
       if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
       if (req.method === 'POST' && req.url === '/api/downloads') {
-        const body = (await readJson(req)) as { url?: unknown; height?: unknown } | null;
-        sendJson(res, 202, { download: downloads.start(body?.url, body?.height) });
+        const body = (await readJson(req)) as { url?: unknown; height?: unknown; segments?: unknown } | null;
+        sendJson(res, 202, { download: downloads.start(body?.url, body?.height, body?.segments) });
         return;
       }
       const id = req.method === 'GET' && req.url?.match(/^\/api\/downloads\/([^/?]+)$/)?.[1];

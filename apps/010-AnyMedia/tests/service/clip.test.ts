@@ -1,0 +1,232 @@
+import { chmod, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { startService, type RunningService } from '../../server/service.ts';
+import type { Download } from '../../shared/api.ts';
+import { makeClip, probe } from '../support/clips.ts';
+import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+
+let ytDlp: FakeYtDlp;
+let service: RunningService;
+let clips: string;
+let source: string;
+let outputDir: string;
+
+beforeAll(async () => {
+  ytDlp = await createFakeYtDlp();
+  clips = await mkdtemp(path.join(tmpdir(), 'anymedia-clips-'));
+  // Only one keyframe, at 0: a cut that did not re-encode would miss the asked point.
+  source = await makeClip(path.join(clips, 'source.mp4'));
+});
+afterAll(async () => {
+  await ytDlp.remove();
+  await rm(clips, { recursive: true, force: true });
+});
+beforeEach(async () => {
+  outputDir = await mkdtemp(path.join(tmpdir(), 'anymedia-cut-'));
+  service = await startService({ ytDlpPath: ytDlp.path, outputDir });
+});
+afterEach(async () => {
+  await service.close();
+  await rm(outputDir, { recursive: true, force: true });
+});
+
+const siteHas = (file: string, duration: number | undefined = 10) =>
+  ytDlp.respond({ stdout: JSON.stringify({ title: 'Clip', duration }), download: { copies: { 'Clip.mp4': file } } });
+
+const post = (body: object) =>
+  fetch(`${service.url}/api/downloads`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ url: 'https://videos.test/watch', ...body }),
+  });
+
+async function download(body: object): Promise<Download> {
+  const response = await post(body);
+  expect(response.status).toBe(202);
+  const { id } = ((await response.json()) as { download: Download }).download;
+  return vi.waitFor(async () => {
+    const now = ((await (await fetch(`${service.url}/api/downloads/${id}`)).json()) as { download: Download }).download;
+    expect(now.status).not.toBe('downloading');
+    return now;
+  }, 15_000);
+}
+
+describe('downloading one segment', () => {
+  it('saves only the part between the two times, cut where asked', async () => {
+    await siteHas(source);
+
+    const done = await download({ segments: [{ start: 2.4, end: 5.6 }] });
+
+    expect(done).toMatchObject({ status: 'completed', progress: 100, segments: [{ start: 2.4, end: 5.6 }] });
+    expect(done.filePath).toBe(path.join(outputDir, 'Clip.mp4'));
+    expect(await readdir(outputDir)).toEqual(['Clip.mp4']);
+    const { duration, streams } = await probe(done.filePath!);
+    expect(duration).toBeCloseTo(3.2, 1);
+    // 3.2 seconds at 25 frames a second.
+    expect(streams.find((s) => s.codec_type === 'video')!.nb_read_frames).toBe('80');
+  });
+});
+
+const downloadRuns = async () => (await ytDlp.calls()).filter((call) => !call.includes('--dump-single-json')).length;
+
+describe('a segment that cannot be cut', () => {
+  it.each([
+    ['ends before it starts', [{ start: 5, end: 2 }]],
+    ['has no length', [{ start: 5, end: 5 }]],
+    ['starts before the video', [{ start: -1, end: 5 }]],
+    ['has text for a time', [{ start: '1', end: '5' }]],
+    ['is missing', [null]],
+    ['is not in a list', { start: 1, end: 5 }],
+  ])('is refused at once when it %s', async (_what, segments) => {
+    const before = (await ytDlp.calls()).length;
+
+    const response = await post({ segments });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_segment' } });
+    expect(await ytDlp.calls()).toHaveLength(before);
+  });
+
+  it('fails without downloading when it ends after the video does', async () => {
+    await siteHas(source);
+    const before = await downloadRuns();
+
+    const done = await download({ segments: [{ start: 2, end: 11 }] });
+
+    expect(done).toMatchObject({ status: 'failed', error: { code: 'invalid_segment' } });
+    expect(done.error!.message).toContain('超出影片長度');
+    expect(await downloadRuns()).toBe(before);
+  });
+
+  it.each([
+    ['starts after the end', { start: 12, end: 15 }],
+    ['ends well after the end', { start: 2, end: 15 }],
+  ])('is caught from the file itself when the site gives no length and it %s', async (_what, segment) => {
+    await siteHas(source, undefined);
+
+    const done = await download({ segments: [segment] });
+
+    expect(done).toMatchObject({ status: 'failed', error: { code: 'invalid_segment' } });
+    expect(done.error!.message).toContain('超出影片長度');
+    expect(await readdir(outputDir)).toEqual([]);
+  });
+
+  it('is cut to the real end when the site rounded the length up', async () => {
+    await siteHas(source, 11);
+
+    const done = await download({ segments: [{ start: 8, end: 10.5 }] });
+
+    expect(done.status).toBe('completed');
+    expect((await probe(done.filePath!)).duration).toBeCloseTo(2, 1);
+  });
+});
+
+describe('the saved clip plays in QuickTime and keeps its quality', () => {
+  const cut = async (name: string, options: Parameters<typeof makeClip>[1]) => {
+    await siteHas(await makeClip(path.join(clips, name), { seconds: 3, ...options }));
+    const done = await download({ segments: [{ start: 1, end: 2 }] });
+    expect(done.status).toBe('completed');
+    const { streams } = await probe(done.filePath!);
+    return {
+      video: streams.find((s) => s.codec_type === 'video')!,
+      audio: streams.find((s) => s.codec_type === 'audio'),
+    };
+  };
+
+  it('is H.264 and AAC at the source size', async () => {
+    const { video, audio } = await cut('plain.mp4', { size: '1280x720' });
+
+    expect(video).toMatchObject({ codec_name: 'h264', pix_fmt: 'yuv420p', width: 1280, height: 720 });
+    expect(audio).toMatchObject({ codec_name: 'aac' });
+  });
+
+  it('re-encodes a codec QuickTime cannot play', async () => {
+    const { video } = await cut('vp9.mp4', { video: ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv444p'] });
+
+    expect(video).toMatchObject({ codec_name: 'h264', pix_fmt: 'yuv420p' });
+  });
+
+  it('keeps 10-bit colour, as HEVC tagged for Apple players', async () => {
+    const { video } = await cut('deep.mp4', { video: ['-c:v', 'libx265', '-pix_fmt', 'yuv420p10le'] });
+
+    expect(video).toMatchObject({ codec_name: 'hevc', codec_tag_string: 'hvc1', pix_fmt: 'yuv420p10le' });
+  });
+
+  it('handles an odd frame size without scaling the picture', async () => {
+    const { video } = await cut('odd.mp4', { size: '161x121', video: ['-c:v', 'libx264', '-pix_fmt', 'yuv444p'] });
+
+    expect(video).toMatchObject({ width: 162, height: 122 });
+  });
+
+  it('works for a video without sound', async () => {
+    const { video, audio } = await cut('silent.mp4', { audio: false });
+
+    expect(video.codec_name).toBe('h264');
+    expect(audio).toBeUndefined();
+  });
+});
+
+/** An ffmpeg that reports being a quarter of the way through a cut, then never finishes. */
+async function stuckFfmpeg(): Promise<string> {
+  const file = path.join(clips, 'stuck-ffmpeg');
+  await writeFile(
+    file,
+    `#!${process.execPath}
+const fs = require('node:fs');
+const args = process.argv.slice(2);
+if (!args.includes('-progress')) process.exit(1);
+fs.writeFileSync(args.at(-1), 'half');
+process.stdout.write('out_time_us=1000000\\nprogress=continue\\n');
+setInterval(() => {}, 1000);
+`,
+  );
+  await chmod(file, 0o755);
+  return file;
+}
+
+describe('while ffmpeg is cutting', () => {
+  async function startStuck() {
+    await service.close();
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: await stuckFfmpeg() });
+    await ytDlp.respond({
+      stdout: JSON.stringify({ title: 'Clip', duration: 10 }),
+      download: { progress: [['18', 1000, 1000]], copies: { 'Clip.mp4': source } },
+    });
+    const { id } = ((await (await post({ segments: [{ start: 1, end: 5 }] })).json()) as { download: Download }).download;
+    const read = async () =>
+      ((await (await fetch(`${service.url}/api/downloads/${id}`)).json()) as { download: Download }).download;
+    return read;
+  }
+
+  it('counts the download as the first half and the cut as the second', async () => {
+    const read = await startStuck();
+
+    // A quarter of the 4-second segment is done.
+    await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'downloading', progress: 62 }), 4000);
+  });
+
+  it('can be shut down, leaving nothing behind', async () => {
+    const read = await startStuck();
+    await vi.waitFor(async () => expect((await read()).progress).toBeGreaterThan(50), 4000);
+
+    await service.close();
+
+    expect(await readdir(outputDir)).toEqual([]);
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir });
+  });
+});
+
+describe('when ffmpeg cannot cut', () => {
+  it('says so and leaves nothing behind', async () => {
+    await service.close();
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: '/nonexistent/ffmpeg' });
+    await siteHas(source);
+
+    const done = await download({ segments: [{ start: 1, end: 2 }] });
+
+    expect(done).toMatchObject({ status: 'failed', filePath: null, error: { code: 'clip_failed' } });
+    expect(await readdir(outputDir)).toEqual([]);
+  });
+});

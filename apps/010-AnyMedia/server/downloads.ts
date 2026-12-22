@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Download } from '../shared/api.ts';
+import { segmentProblem, type Segment } from '../shared/clip.ts';
+import { cutSegment } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import { inspectVideo, webAddress } from './videoInfo.ts';
 import { downloadVideo, type YtDlpSettings } from './ytDlp.ts';
@@ -22,12 +24,18 @@ async function place(file: string, target: string): Promise<void> {
   }
 }
 
-/** Moves the finished file out of its staging folder into the output folder. */
-async function publish(staging: string, outputDir: string): Promise<string> {
+/** The name of the video yt-dlp left in the staging folder. */
+async function downloadedFile(staging: string): Promise<string> {
   // A real file only: a link could point anywhere on the computer.
   const entries = await readdir(staging, { withFileTypes: true });
   const name = entries.find((entry) => entry.isFile() && entry.name.endsWith('.mp4'))?.name;
   if (!name) throw new ServiceError('download_failed');
+  return name;
+}
+
+/** Moves the finished file out of its staging folder into the output folder. */
+async function publish(staging: string, outputDir: string): Promise<string> {
+  const name = await downloadedFile(staging);
   const ext = '.mp4';
   // A title that starts with a dot would make a file Finder does not show.
   const stem = name.slice(0, -ext.length).replace(/^\.+/, '') || 'video';
@@ -48,6 +56,19 @@ function chosenHeight(input: unknown): number | null {
   return input as number;
 }
 
+/** Empty when the whole video is wanted. */
+function chosenSegments(input: unknown): Segment[] {
+  if (input === undefined || input === null) return [];
+  // A list so that several can follow; only one is cut for now.
+  if (!Array.isArray(input) || input.length > 1) throw new ServiceError('invalid_segment');
+  return input.map((item: { start?: unknown; end?: unknown } | null) => {
+    const segment = { start: item?.start as number, end: item?.end as number };
+    const problem = segmentProblem(segment, null);
+    if (problem) throw new ServiceError('invalid_segment', problem);
+    return segment;
+  });
+}
+
 /** Anything that is not yt-dlp's doing is the file system refusing us. */
 function unexpected(error: unknown): ServiceError {
   console.error(error);
@@ -62,22 +83,44 @@ export function createDownloads(settings: DownloadSettings) {
 
   async function run(job: Download, signal: AbortSignal): Promise<void> {
     // Also refuses playlists, live streams and DRM before anything is fetched.
-    job.title = (await inspectVideo(settings, job.url, signal)).title ?? '';
+    const { title = '', duration = null } = await inspectVideo(settings, job.url, signal);
+    job.title = title;
     signal.throwIfAborted();
+    for (const segment of job.segments) {
+      const problem = segmentProblem(segment, duration);
+      if (problem) throw new ServiceError('invalid_segment', problem);
+    }
     await mkdir(outputDir, { recursive: true });
     // yt-dlp only ever writes here, so it cannot touch a file the user already has.
     const staging = await mkdtemp(path.join(outputDir, '.anymedia-'));
     try {
+      const [segment] = job.segments;
+      // 100 means saved, so the work itself stops at 99.
+      const reach = (fraction: number) => (job.progress = Math.max(job.progress, Math.min(Math.floor(fraction * 100), 99)));
+      // With a cut to follow, the download is the first half.
+      const share = segment ? 0.5 : 1;
       await downloadVideo(settings, {
         url: job.url,
         height: job.height,
         folder: staging,
         ffmpegPath: settings.ffmpegPath,
         signal,
-        // 100 means saved, so the download itself stops at 99.
-        onProgress: (fraction) => (job.progress = Math.max(job.progress, Math.min(Math.floor(fraction * 100), 99))),
+        onProgress: (fraction) => reach(fraction * share),
       });
-      job.filePath = await publish(staging, outputDir);
+      let finished = staging;
+      if (segment) {
+        const name = await downloadedFile(staging);
+        finished = path.join(staging, 'cut');
+        await mkdir(finished);
+        await cutSegment(settings.ffmpegPath, {
+          input: path.join(staging, name),
+          output: path.join(finished, name),
+          segment,
+          signal,
+          onProgress: (fraction) => reach(share + fraction * (1 - share)),
+        });
+      }
+      job.filePath = await publish(finished, outputDir);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }
@@ -86,12 +129,13 @@ export function createDownloads(settings: DownloadSettings) {
   }
 
   return {
-    start(input: unknown, height: unknown): Download {
+    start(input: unknown, height: unknown, segments?: unknown): Download {
       const job: Download = {
         id: randomUUID(),
         url: webAddress(input),
         title: null,
         height: chosenHeight(height),
+        segments: chosenSegments(segments),
         status: 'downloading',
         progress: 0,
         filePath: null,
