@@ -127,7 +127,7 @@ function deal(setup: HandSetup, tiles: readonly Tile[], rng: number): GameState 
     (state, _, i) => replaceFlowers(state, SEATS[(setup.dealer + i) % 4]!),
     dealtState,
   )
-  return drawTile(flowered, setup.dealer)
+  return drawTile(flowered, setup.dealer, false, true)
 }
 
 /** 八仙過海：有人集滿八張花就直接胡，算自摸。 */
@@ -154,7 +154,7 @@ function replaceFlowers(state: GameState, seat: Seat): GameState {
 }
 
 /** 摸一張給 seat 並輪到他：平常由牌牆頭摸，槓後由牌尾補；花牌一律由牌尾補。 */
-function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
+function drawTile(state: GameState, seat: Seat, afterKong = false, dealing = false): GameState {
   const wall = [...state.wall]
   let tile = afterKong ? wall.pop()! : wall.shift()!
   const flowers: Flower[] = []
@@ -173,7 +173,8 @@ function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
     turn: seat,
     drawn: tile,
     afterKong,
-    afterFlower: flowers.length > 0,
+    // 配牌時的補花是發牌的一部分，不算槓上開花。
+    afterFlower: !dealing && flowers.length > 0,
     kongDeclined: false,
   })
 }

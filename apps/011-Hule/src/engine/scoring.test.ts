@@ -190,6 +190,12 @@ describe('牌型', () => {
     expect(tai({ tiles: 's2 s2', melds, winningTile: 's2' })).toEqual({ 全求: 2 })
   })
 
+  it('自摸不算全求（全求是吃放槍的牌），改計獨聽', () => {
+    const melds = meldsOf('m1 m2 m3', 'm5 m5 m5', 'p2 p3 p4', 's7 s7 s7', 'p7 p8 p9')
+
+    expect(tai({ tiles: 's2 s2', melds, winningTile: 's2', selfDraw: true })).toEqual({ 自摸: 1, 獨聽: 1 })
+  })
+
   it('有暗槓就不是全求', () => {
     const melds = [
       ...meldsOf('m1 m2 m3', 'm5 m5 m5', 'p2 p3 p4', 's7 s7 s7'),

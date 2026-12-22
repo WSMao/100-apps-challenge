@@ -120,8 +120,10 @@ describe('台數結算用到的牌局情況', () => {
   })
 
   it('摸到花補牌後自摸算槓上開花', () => {
-    const wall = stackWall({ dealer: 0, hands: [WAITS_N, ...JUNK], draws: ['h1'], replacements: ['N'] })
-    const won = perform(createGame({ seed: 1, setup: { dealer: 0, wall } }), 0, 'hu')
+    // 莊家打出第 17 張後，座位 1 摸到花，補進北風。
+    const wall = stackWall({ dealer: 0, hands: [JUNK[0], WAITS_N, JUNK[1], JUNK[2]], draws: ['p9', 'h1'], replacements: ['N'] })
+    const drawn = passAll(discard(createGame({ seed: 1, setup: { dealer: 0, wall } }), 'p9'))
+    const won = perform(drawn, 1, 'hu')
 
     expect(names(won)).toContain('槓上開花')
   })

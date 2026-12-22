@@ -44,3 +44,29 @@ describe('補花', () => {
     expect(viewFor(after, 1).hand).toHaveLength(17)
   })
 })
+
+describe('天胡與補花', () => {
+  /** 莊家起手 16 張聽北風。 */
+  const WAITS = hand('m1 m2 m3 p1 p2 p3 s1 s2 s3 E E E Z Z Z N')
+  const others = [
+    hand('m4 m4 m7 p4 p4 p7 s4 s4 s7 S S W W F P m9'),
+    hand('m5 m5 m8 p5 p5 p8 s5 s5 s8 S S W W F P p9'),
+    hand('m6 m6 m9 p6 p6 p9 s6 s6 s9 m2 m5 m8 p2 p5 F P'),
+  ]
+
+  it('莊家配牌的第 17 張是花、補進胡牌：只算天胡，不加槓上開花', () => {
+    const game = createGame({
+      seed: 1,
+      setup: {
+        dealer: 0,
+        wall: stackWall({ dealer: 0, hands: [WAITS, ...others], draws: ['h1'], replacements: ['N'] }),
+      },
+    })
+    const hu = viewFor(game, 0).legalActions.find((a) => a.type === 'hu')!
+    const result = viewFor(applyAction(game, hu), 0).result!
+    const names = result.type === 'win' ? result.winners[0]!.score.items.map((item) => item.name) : []
+
+    expect(names).toContain('天胡')
+    expect(names).not.toContain('槓上開花')
+  })
+})

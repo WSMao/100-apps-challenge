@@ -159,7 +159,8 @@ function shapeItems(
   // 字牌只能組刻子，順子加數牌將就保證沒有字。
   const plain = sets.every((set) => set.type === 'chow') && pair.length === 2
   if (plain && flowers.length === 0 && !singleWait && !selfDraw) items.push(item('平胡', 2))
-  const allCalled = hand.length === 2 && melds.every((meld) => meld.kind !== 'concealed')
+  // 全求是吃別人打出的牌；自摸不算。
+  const allCalled = !selfDraw && hand.length === 2 && melds.every((meld) => meld.kind !== 'concealed')
   if (allCalled) items.push(item('全求', 2))
   // 天胡起手就成牌，沒有「聽哪張」可言。
   else if (singleWait && !(untouched && selfDraw && seatWind === 'E')) items.push(item('獨聽', 1))

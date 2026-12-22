@@ -41,7 +41,9 @@ describe('八仙過海', () => {
 
     expect(winner).toHaveProperty('winners.0.hand.length', 17)
     const names = winner?.type === 'win' ? winner.winners[0]!.score.items.map((item) => item.name) : []
-    expect(names).toEqual(expect.arrayContaining(['八仙過海', '門清自摸', '三元牌（中）', '槓上開花']))
+    expect(names).toEqual(expect.arrayContaining(['八仙過海', '門清自摸', '三元牌（中）', '天胡']))
+    // 這些補花都在配牌時，不算槓上開花。
+    expect(names).not.toContain('槓上開花')
   })
 
   it('打牌後下家摸齊八張花，由下家胡', () => {
