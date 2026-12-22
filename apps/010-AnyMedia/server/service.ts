@@ -1,5 +1,6 @@
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { defaultOutputDir } from './config.ts';
 import { createRequestHandler } from './requestHandler.ts';
 
 export interface ServiceOptions {
@@ -7,6 +8,7 @@ export interface ServiceOptions {
   ytDlpPath?: string;
   lookupTimeoutMs?: number;
   staticDir?: string;
+  outputDir?: string;
 }
 
 export interface RunningService {
@@ -16,22 +18,24 @@ export interface RunningService {
 }
 
 export async function startService(options: ServiceOptions = {}): Promise<RunningService> {
-  const server = createServer(
-    createRequestHandler({
-      ytDlpPath: options.ytDlpPath ?? 'yt-dlp',
-      lookupTimeoutMs: options.lookupTimeoutMs,
-      staticDir: options.staticDir,
-    }),
-  );
+  const handle = createRequestHandler({
+    ytDlpPath: options.ytDlpPath ?? 'yt-dlp',
+    lookupTimeoutMs: options.lookupTimeoutMs,
+    staticDir: options.staticDir,
+    outputDir: options.outputDir ?? defaultOutputDir,
+  });
+  const server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
   return {
     address,
     url: `http://127.0.0.1:${address.port}`,
-    close: () =>
-      new Promise((resolve, reject) => {
+    close: async () => {
+      await new Promise<void>((resolve, reject) => {
         server.closeAllConnections();
         server.close((error) => (error ? reject(error) : resolve()));
-      }),
+      });
+      await handle.stop();
+    },
   };
 }

@@ -8,8 +8,11 @@ const failures: Record<ErrorCode, { status: number; message: string }> = {
   drm_protected: { status: 422, message: '這支影片受 DRM 保護，無法下載。' },
   tool_missing: { status: 503, message: '找不到 yt-dlp。請在終端機執行 brew install yt-dlp 安裝後再試一次。' },
   timeout: { status: 504, message: '解析影片逾時，請檢查網路後再試一次。' },
+  invalid_quality: { status: 400, message: '畫質選項不正確，請重新選擇。' },
   forbidden: { status: 403, message: '拒絕來自其他來源的請求。' },
   extraction_failed: { status: 422, message: '解析影片失敗。請檢查網路，或更新 yt-dlp 後再試一次。' },
+  download_failed: { status: 422, message: '下載失敗。請檢查網路、磁碟空間，或更新 yt-dlp 與 ffmpeg 後再試一次。' },
+  output_unwritable: { status: 500, message: '無法寫入輸出資料夾，請檢查資料夾是否存在、權限與磁碟空間。' },
 };
 
 /** A failure the person using the app is told about. */

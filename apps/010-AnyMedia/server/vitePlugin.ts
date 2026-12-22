@@ -7,8 +7,9 @@ export function localServicePlugin(): Plugin {
   return {
     name: 'anymedia-local-service',
     configureServer(server) {
-      const { ytDlpPath } = loadConfig();
-      const handle = createRequestHandler({ ytDlpPath });
+      const { ytDlpPath, outputDir } = loadConfig();
+      const handle = createRequestHandler({ ytDlpPath, outputDir });
+      server.httpServer?.once('close', () => void handle.stop());
       server.middlewares.use((req, res, next) => (req.url?.startsWith('/api/') ? void handle(req, res) : next()));
     },
   };

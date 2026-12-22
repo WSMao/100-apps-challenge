@@ -7,7 +7,7 @@ function qualitiesOf(formats: NonNullable<YtDlpDump['formats']>): Quality[] {
   return [...new Set(heights)].sort((a, b) => b - a).map((height) => ({ height }));
 }
 
-function webAddress(input: unknown): string {
+export function webAddress(input: unknown): string {
   const url = typeof input === 'string' ? URL.parse(input.trim()) : null;
   if (url?.protocol !== 'http:' && url?.protocol !== 'https:') throw new ServiceError('invalid_url');
   return url.href;
@@ -24,9 +24,13 @@ function assertDownloadable(dump: YtDlpDump): void {
   }
 }
 
-export async function lookUpVideo(settings: YtDlpSettings, input: unknown): Promise<VideoInfo> {
+export async function lookUpVideo(
+  settings: YtDlpSettings,
+  input: unknown,
+  signal?: AbortSignal,
+): Promise<VideoInfo> {
   const url = webAddress(input);
-  const dump = await dumpVideo(settings, url);
+  const dump = await dumpVideo(settings, url, signal);
   assertDownloadable(dump);
   return {
     url,

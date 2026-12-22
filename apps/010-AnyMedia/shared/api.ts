@@ -18,6 +18,28 @@ export interface VideoInfoResponse {
   video: VideoInfo;
 }
 
+export type DownloadStatus = 'downloading' | 'completed' | 'failed';
+
+/** One download job, as the service reports it. */
+export interface Download {
+  id: string;
+  url: string;
+  /** Null until the service has looked the video up. */
+  title: string | null;
+  /** The quality asked for. Null means the highest available. */
+  height: number | null;
+  status: DownloadStatus;
+  /** 0–100. */
+  progress: number;
+  /** Where the finished file was saved. Null until then. */
+  filePath: string | null;
+  error: ErrorResponse['error'] | null;
+}
+
+export interface DownloadResponse {
+  download: Download;
+}
+
 export type ErrorCode =
   | 'invalid_url'
   | 'unsupported_url'
@@ -27,7 +49,10 @@ export type ErrorCode =
   | 'tool_missing'
   | 'timeout'
   | 'forbidden'
-  | 'extraction_failed';
+  | 'invalid_quality'
+  | 'extraction_failed'
+  | 'download_failed'
+  | 'output_unwritable';
 
 export interface ErrorResponse {
   error: { code: ErrorCode; message: string };

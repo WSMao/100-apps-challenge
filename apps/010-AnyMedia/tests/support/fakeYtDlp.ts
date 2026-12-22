@@ -8,6 +8,23 @@ export interface Scenario {
   stderr?: string;
   exitCode?: number;
   delayMs?: number;
+  /** When set, a run without `--dump-single-json` plays this download instead. */
+  download?: DownloadScenario;
+}
+
+export interface DownloadScenario {
+  /** The format ids announced before downloading, e.g. ['137', '140']. */
+  formatIds?: string[];
+  /** Progress reports: [format id, downloaded bytes, total bytes]. */
+  progress?: [string, number, number][];
+  /** Files left in the folder given by `--paths`, by name. */
+  files?: Record<string, string>;
+  /** Symbolic links left in that folder: name → target. */
+  links?: Record<string, string>;
+  /** Stop after the progress reports until `release()` is called. */
+  hold?: boolean;
+  stderr?: string;
+  exitCode?: number;
 }
 
 export interface FakeYtDlp {
@@ -15,6 +32,8 @@ export interface FakeYtDlp {
   respond(scenario: Scenario): Promise<void>;
   /** The argument vector of every run so far. */
   calls(): Promise<string[][]>;
+  /** Lets a held download finish. */
+  release(): Promise<void>;
   remove(): Promise<void>;
 }
 
@@ -24,7 +43,22 @@ const path = require('node:path');
 const dir = __dirname;
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
 const scenario = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
+function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {}, hold, stderr = '', exitCode = 0 }) {
+  const args = process.argv.slice(2);
+  const folder = args[args.indexOf('--paths') + 1];
+  process.stdout.write('anymedia-formats ' + formatIds.join('+') + '\\n');
+  for (const line of progress) process.stdout.write('anymedia-progress ' + line.join(' ') + ' NA\\n');
+  const finish = () => {
+    if (hold && !fs.existsSync(path.join(dir, 'release'))) return setTimeout(finish, 10);
+    for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), content);
+    for (const [name, target] of Object.entries(links)) fs.symlinkSync(target, path.join(folder, name));
+    process.stderr.write(stderr);
+    process.exitCode = exitCode;
+  };
+  finish();
+}
 setTimeout(() => {
+  if (scenario.download && !process.argv.includes('--dump-single-json')) return playDownload(scenario.download);
   process.stderr.write(scenario.stderr ?? '');
   process.stdout.write(scenario.stdout ?? '');
   process.exitCode = scenario.exitCode ?? 0;
@@ -36,11 +70,15 @@ export async function createFakeYtDlp(): Promise<FakeYtDlp> {
   const executable = path.join(dir, 'yt-dlp');
   await writeFile(executable, script);
   await chmod(executable, 0o755);
-  const respond = (scenario: Scenario) => writeFile(path.join(dir, 'scenario.json'), JSON.stringify(scenario));
+  const respond = async (scenario: Scenario) => {
+    await rm(path.join(dir, 'release'), { force: true });
+    await writeFile(path.join(dir, 'scenario.json'), JSON.stringify(scenario));
+  };
   await respond({});
   return {
     path: executable,
     respond,
+    release: () => writeFile(path.join(dir, 'release'), ''),
     async calls() {
       const log = await readFile(path.join(dir, 'calls.jsonl'), 'utf8').catch(() => '');
       return log.split('\n').filter(Boolean).map((line) => JSON.parse(line) as string[]);
