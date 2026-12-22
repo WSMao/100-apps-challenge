@@ -7,7 +7,7 @@ import { Table } from '../ui/Table'
  * 網址參數 ?seed= 重現牌局、?delay= 調整電腦出牌停頓（毫秒）、?multiWin=0 關閉一炮多響、
  * ?base= 底、?perTai= 每台、?flowers=own 只算正花與圈風門風。
  */
-function readOptions() {
+export function readOptions() {
   const params = new URLSearchParams(window.location.search)
   const number = (key: string) => (params.has(key) ? Number(params.get(key)) : NaN)
   const seed = number('seed')

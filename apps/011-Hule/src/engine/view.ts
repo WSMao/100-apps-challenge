@@ -1,5 +1,6 @@
 import type { Action } from './actions'
 import { legalActions } from './legal'
+import type { RuleSettings } from './rules'
 import { SEATS, type Seat } from './seats'
 import type { CalledMeld, GameState, HandResult } from './state'
 import { seatWind, sortTiles, type Flower, type Tile, type Wind } from './tiles'
@@ -26,6 +27,8 @@ export interface PublicPlayer {
 /** 某座位看得到的狀態。不得放入他人手牌、牌牆內容或亂數狀態。 */
 export interface SeatView {
   seat: Seat
+  /** 這桌的規則，開房時公開。 */
+  rules: RuleSettings
   hand: Tile[]
   dealer: Seat
   dealerStreak: number
@@ -49,6 +52,7 @@ export interface SeatView {
 export function viewFor(state: GameState, seat: Seat): SeatView {
   return {
     seat,
+    rules: state.rules,
     hand: sortTiles(state.players[seat]!.hand),
     dealer: state.dealer,
     dealerStreak: state.dealerStreak,
