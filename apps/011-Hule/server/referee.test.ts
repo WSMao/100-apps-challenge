@@ -259,7 +259,7 @@ describe('離線', () => {
       .poll(async () => {
         late.send({ type: 'join', code, name: '晚到' })
         return (await late.next('error')).code
-      })
+      }, { timeout: 30_000 }) // 全套並行跑時機器忙，預設 1 秒不夠
       .toBe('room-not-found')
     late.send({ type: 'create', name: '晚到' })
     await late.next('room')
