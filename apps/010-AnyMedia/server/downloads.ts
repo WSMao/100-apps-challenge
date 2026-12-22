@@ -3,11 +3,12 @@ import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/
 import path from 'node:path';
 import type { Download } from '../shared/api.ts';
 import { ServiceError } from './errors.ts';
+import type { Store } from './store.ts';
 import { inspectVideo, webAddress } from './videoInfo.ts';
 import { downloadVideo, type YtDlpSettings } from './ytDlp.ts';
 
 export interface DownloadSettings extends YtDlpSettings {
-  outputDir: string;
+  store: Store;
   ffmpegPath: string;
 }
 
@@ -56,7 +57,6 @@ function unexpected(error: unknown): ServiceError {
 
 export function createDownloads(settings: DownloadSettings) {
   const jobs = new Map<string, Download>();
-  const outputDir = path.resolve(settings.outputDir);
 
   const running = new Map<Promise<void>, AbortController>();
 
@@ -64,6 +64,7 @@ export function createDownloads(settings: DownloadSettings) {
     // Also refuses playlists, live streams and DRM before anything is fetched.
     job.title = (await inspectVideo(settings, job.url, signal)).title ?? '';
     signal.throwIfAborted();
+    const outputDir = path.resolve((await settings.store.settings()).outputDir);
     await mkdir(outputDir, { recursive: true });
     // yt-dlp only ever writes here, so it cannot touch a file the user already has.
     const staging = await mkdtemp(path.join(outputDir, '.anymedia-'));
@@ -78,6 +79,8 @@ export function createDownloads(settings: DownloadSettings) {
         onProgress: (fraction) => (job.progress = Math.max(job.progress, Math.min(Math.floor(fraction * 100), 99))),
       });
       job.filePath = await publish(staging, outputDir);
+      // The file is saved either way, so a history that cannot be written does not fail the job.
+      await settings.store.record({ title: job.title, url: job.url, filePath: job.filePath }).catch(console.error);
     } finally {
       await rm(staging, { recursive: true, force: true });
     }

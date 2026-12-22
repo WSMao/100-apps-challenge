@@ -1,0 +1,72 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { expect, test } from '@playwright/test';
+import { startService, type RunningService } from '../../server/service.ts';
+import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+
+let ytDlp: FakeYtDlp;
+let service: RunningService;
+let workDir: string;
+
+const start = () =>
+  startService({
+    ytDlpPath: ytDlp.path,
+    outputDir: path.join(workDir, 'videos'),
+    dataDir: path.join(workDir, 'data'),
+    staticDir: path.resolve('dist'),
+  });
+
+test.beforeAll(async () => {
+  ytDlp = await createFakeYtDlp();
+  await ytDlp.respond({
+    stdout: JSON.stringify({ title: 'Big Buck Bunny', formats: [] }),
+    download: { files: { 'Big Buck Bunny.mp4': 'x' } },
+  });
+  workDir = await mkdtemp(path.join(tmpdir(), 'anymedia-e2e-history-'));
+  service = await start();
+});
+test.afterAll(async () => {
+  await service.close();
+  await ytDlp.remove();
+  await rm(workDir, { recursive: true, force: true });
+});
+
+test('choose the folder, download, and find both again after a restart', async ({ page }) => {
+  const consoleErrors: string[] = [];
+  page.on('console', (message) => message.type() === 'error' && consoleErrors.push(message.text()));
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
+  const chosen = path.join(workDir, 'chosen');
+  const url = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+  const folder = page.getByLabel('輸出資料夾');
+  const history = page.getByRole('region', { name: '下載紀錄' });
+
+  await page.goto(service.url);
+  await expect(folder).toHaveValue(path.join(workDir, 'videos'));
+  await folder.fill(chosen);
+  await page.getByRole('button', { name: '儲存資料夾' }).click();
+  await expect(page.getByText('資料夾已更新')).toBeVisible();
+
+  // Open before downloading: the new file shows up by itself.
+  await history.getByText('下載紀錄').click();
+  await expect(history).toContainText('還沒有下載紀錄');
+  await page.getByLabel('影片網址').fill(url);
+  await page.getByRole('button', { name: '讀取影片' }).click();
+  await page.getByRole('button', { name: '下載影片' }).click();
+  await expect(history).toContainText(path.join(chosen, 'Big Buck Bunny.mp4'));
+
+  await service.close();
+  service = await start();
+  await page.goto(service.url);
+
+  await expect(folder).toHaveValue(chosen);
+  await history.getByText('下載紀錄').click();
+  await expect(history).toContainText('Big Buck Bunny');
+  await expect(history).toContainText(path.join(chosen, 'Big Buck Bunny.mp4'));
+  await expect(history.getByRole('link', { name: url })).toHaveAttribute('href', url);
+  expect(consoleErrors).toEqual([]);
+
+  await folder.fill('relative/folder');
+  await page.getByRole('button', { name: '儲存資料夾' }).click();
+  await expect(page.getByRole('alert')).toContainText('無法使用這個資料夾');
+});

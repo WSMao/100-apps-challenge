@@ -13,6 +13,8 @@ const failures: Record<ErrorCode, { status: number; message: string }> = {
   extraction_failed: { status: 422, message: '解析影片失敗。請檢查網路，或更新 yt-dlp 後再試一次。' },
   download_failed: { status: 422, message: '下載失敗。請檢查網路、磁碟空間，或更新 yt-dlp 與 ffmpeg 後再試一次。' },
   output_unwritable: { status: 500, message: '無法寫入輸出資料夾，請檢查資料夾是否存在、權限與磁碟空間。' },
+  invalid_output_dir: { status: 400, message: '無法使用這個資料夾。請輸入完整路徑（例如 ~/Downloads/AnyMedia），並確認可以寫入。' },
+  storage_failed: { status: 500, message: '無法讀寫下載紀錄或設定檔，請檢查資料夾權限與磁碟空間。' },
 };
 
 /** A failure the person using the app is told about. */
