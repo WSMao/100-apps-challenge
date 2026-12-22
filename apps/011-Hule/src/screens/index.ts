@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react'
 import { PlayScreen } from './PlayScreen'
+import { TutorialScreen } from './TutorialScreen'
 
 export interface ScreenEntry {
   /** 網址雜湊，例如 `#/play` */
@@ -12,4 +13,5 @@ export interface ScreenEntry {
 /** 首頁選單；新功能在這裡加一筆即可。 */
 export const SCREENS: ScreenEntry[] = [
   { id: 'play', title: '單機對戰', description: '跟三家電腦打一場', component: PlayScreen },
+  { id: 'tutorial', title: '闖關教學', description: '邊玩邊學台灣麻將規則', component: TutorialScreen },
 ]
