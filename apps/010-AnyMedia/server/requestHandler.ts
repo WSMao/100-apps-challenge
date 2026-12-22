@@ -1,9 +1,12 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import path from 'node:path';
 import { createDownloads } from './downloads.ts';
 import { ServiceError } from './errors.ts';
 import { isOwnRequest } from './localOnly.ts';
 import { createMediaRelay, relayPrefix } from './mediaRelay.ts';
+import { usableFolder } from './outputFolder.ts';
 import { serveStatic } from './staticFiles.ts';
+import { createStore } from './store.ts';
 import { checkTools } from './tools.ts';
 import { lookUpVideo } from './videoInfo.ts';
 import type { YtDlpSettings } from './ytDlp.ts';
@@ -13,6 +16,8 @@ export interface RequestHandlerOptions {
   ffmpegPath?: string;
   lookupTimeoutMs?: number;
   outputDir: string;
+  /** Where history and settings are kept. Without it they last only as long as the service. */
+  dataDir?: string;
   /** Which addresses the preview relay may connect to. Public ones only, unless a test says otherwise. */
   relayAllowsAddress?: (address: string) => boolean;
   /** The built interface. Absent when something else (Vite) serves it. */
@@ -34,10 +39,11 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 export function createRequestHandler(options: RequestHandlerOptions) {
-  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, staticDir } = options;
+  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, dataDir, staticDir } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
-  const downloads = createDownloads({ ...ytDlp, ffmpegPath, outputDir });
+  const store = createStore(dataDir, { outputDir: path.resolve(outputDir) });
+  const downloads = createDownloads({ ...ytDlp, ffmpegPath, store });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       // A JSON content type forces other origins to send a preflight, which is never granted.
@@ -49,6 +55,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
         const body = (await readJson(req)) as { url?: unknown; height?: unknown; segments?: unknown } | null;
         sendJson(res, 202, { download: downloads.start(body?.url, body?.height, body?.segments) });
         return;
+      }
+      if (req.method === 'GET' && req.url === '/api/history') return sendJson(res, 200, { history: await store.history() });
+      if (req.url === '/api/settings') {
+        if (req.method === 'GET') return sendJson(res, 200, { settings: await store.settings() });
+        if (req.method === 'POST') {
+          const body = (await readJson(req)) as { outputDir?: unknown } | null;
+          return sendJson(res, 200, { settings: await store.saveSettings({ outputDir: await usableFolder(body?.outputDir) }) });
+        }
       }
       const id = req.method === 'GET' && req.url?.match(/^\/api\/downloads\/([^/?]+)$/)?.[1];
       if (id) {

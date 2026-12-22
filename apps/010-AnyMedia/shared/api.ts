@@ -52,6 +52,32 @@ export interface DownloadResponse {
   download: Download;
 }
 
+/** What the person can change, as answered by `GET /api/settings`. */
+export interface Settings {
+  /** Where finished files are saved. */
+  outputDir: string;
+}
+
+export interface SettingsResponse {
+  settings: Settings;
+}
+
+/** One saved file, as remembered across restarts. */
+export interface HistoryEntry {
+  id: string;
+  title: string;
+  /** Where it was downloaded from. */
+  url: string;
+  filePath: string;
+  /** ISO 8601. */
+  savedAt: string;
+}
+
+export interface HistoryResponse {
+  /** Newest first. */
+  history: HistoryEntry[];
+}
+
 export type ErrorCode =
   | 'invalid_url'
   | 'unsupported_url'
@@ -66,7 +92,9 @@ export type ErrorCode =
   | 'download_failed'
   | 'output_unwritable'
   | 'invalid_segment'
-  | 'clip_failed';
+  | 'clip_failed'
+  | 'invalid_output_dir'
+  | 'storage_failed';
 
 export interface ErrorResponse {
   error: { code: ErrorCode; message: string };

@@ -71,6 +71,7 @@ describe('where downloads are saved', () => {
   it('is ANYMEDIA_OUTPUT_DIR under the development server too', async () => {
     process.env.ANYMEDIA_YTDLP_PATH = ytDlp.path;
     process.env.ANYMEDIA_OUTPUT_DIR = path.join(home, 'dev');
+    process.env.ANYMEDIA_DATA_DIR = path.join(home, 'data');
     const vite = await createServer({
       root: appDir,
       configFile: path.join(appDir, 'vite.config.ts'),
@@ -85,8 +86,42 @@ describe('where downloads are saved', () => {
     } finally {
       delete process.env.ANYMEDIA_YTDLP_PATH;
       delete process.env.ANYMEDIA_OUTPUT_DIR;
+      delete process.env.ANYMEDIA_DATA_DIR;
       await vite.close();
     }
+  });
+});
+
+describe('where history and settings are kept', () => {
+  async function stopApp() {
+    const exited = new Promise((resolve) => child!.on('exit', resolve));
+    child!.kill('SIGTERM');
+    await exited;
+  }
+
+  it.each<[string, string, string]>([
+    ['Library/Application Support/AnyMedia by default', '', 'Library/Application Support/AnyMedia'],
+    ['ANYMEDIA_DATA_DIR, with ~ as the home folder', '~/kept', 'kept'],
+  ])('is %s, and still there after a restart', async (_what, configured, expected) => {
+    const env = { ANYMEDIA_DATA_DIR: configured, ANYMEDIA_OUTPUT_DIR: '' };
+    let base = await startApp(env);
+    const chosen = path.join(home, 'chosen');
+    await fetch(`${base}/api/settings`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ outputDir: chosen }),
+    });
+    await download(base);
+    await stopApp();
+
+    // A folder chosen in the app wins over the one in the environment.
+    base = await startApp({ ...env, ANYMEDIA_OUTPUT_DIR: path.join(home, 'from-env') });
+
+    expect(await (await fetch(`${base}/api/settings`)).json()).toEqual({ settings: { outputDir: chosen } });
+    expect(await (await fetch(`${base}/api/history`)).json()).toMatchObject({
+      history: [{ filePath: path.join(chosen, 'a.mp4') }],
+    });
+    expect((await readdir(path.join(home, expected))).sort()).toEqual(['history.json', 'settings.json']);
   });
 });
 

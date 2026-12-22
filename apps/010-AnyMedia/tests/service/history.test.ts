@@ -1,0 +1,128 @@
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { startService, type RunningService } from '../../server/service.ts';
+import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { download, getJson, postJson } from '../support/serviceClient.ts';
+
+let ytDlp: FakeYtDlp;
+let service: RunningService;
+let workDir: string;
+let outputDir: string;
+let dataDir: string;
+
+const start = () => startService({ ytDlpPath: ytDlp.path, outputDir, dataDir });
+const restart = async () => {
+  await service.close();
+  service = await start();
+};
+
+beforeAll(async () => {
+  ytDlp = await createFakeYtDlp();
+});
+afterAll(() => ytDlp.remove());
+beforeEach(async () => {
+  workDir = await mkdtemp(path.join(tmpdir(), 'anymedia-history-'));
+  outputDir = path.join(workDir, 'videos');
+  dataDir = path.join(workDir, 'data');
+  service = await start();
+});
+afterEach(async () => {
+  await service.close();
+  await rm(workDir, { recursive: true, force: true });
+});
+
+const siteHas = (title: string) =>
+  ytDlp.respond({ stdout: JSON.stringify({ title }), download: { files: { [`${title}.mp4`]: 'x' } } });
+
+const history = async () => (await getJson(service, '/api/history')).body;
+
+describe('the download history', () => {
+  it('is empty before anything is downloaded', async () => {
+    expect(await history()).toEqual({ history: [] });
+  });
+
+  it('lists each saved file with where it came from, newest first', async () => {
+    await siteHas('First');
+    await download(service, 'https://www.youtube.com/watch?v=1');
+    await siteHas('Second');
+    await download(service, 'https://www.youtube.com/watch?v=2');
+
+    expect(await history()).toEqual({
+      history: [
+        {
+          id: expect.any(String),
+          title: 'Second',
+          url: 'https://www.youtube.com/watch?v=2',
+          filePath: path.join(outputDir, 'Second.mp4'),
+          savedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T.*Z$/),
+        },
+        expect.objectContaining({ title: 'First', url: 'https://www.youtube.com/watch?v=1' }),
+      ],
+    });
+  });
+});
+
+describe('keeping the history', () => {
+  it('survives a restart and keeps growing', async () => {
+    await siteHas('First');
+    await download(service);
+    const before = await history();
+
+    await restart();
+
+    expect(await history()).toEqual(before);
+    await siteHas('Second');
+    await download(service);
+    expect(await history()).toMatchObject({ history: [{ title: 'Second' }, { title: 'First' }] });
+  });
+
+  it('loses nothing when downloads finish together', async () => {
+    await siteHas('Song');
+
+    await Promise.all(Array.from({ length: 6 }, () => download(service)));
+
+    const { history: entries } = (await history()) as { history: { filePath: string }[] };
+    expect(entries).toHaveLength(6);
+    expect(new Set(entries.map((entry) => entry.filePath)).size).toBe(6);
+  });
+
+  it('records nothing for a download that failed', async () => {
+    await ytDlp.respond({ stdout: JSON.stringify({ title: 'x' }), download: { exitCode: 1 } });
+
+    expect(await download(service)).toMatchObject({ status: 'failed' });
+    expect(await history()).toEqual({ history: [] });
+  });
+});
+
+describe('when the files cannot be used', () => {
+  it.each(['{ not json', '{"unexpected": true}', 'null'])('starts afresh from %j and keeps the damaged file', async (damaged) => {
+    await mkdir(dataDir, { recursive: true });
+    await writeFile(path.join(dataDir, 'history.json'), damaged);
+    await writeFile(path.join(dataDir, 'settings.json'), damaged);
+    await siteHas('New');
+
+    expect(await getJson(service, '/api/settings')).toEqual({ status: 200, body: { settings: { outputDir } } });
+    expect(await download(service)).toMatchObject({ status: 'completed' });
+
+    expect(await history()).toMatchObject({ history: [{ title: 'New' }] });
+    const kept = (await readdir(dataDir)).find((name) => name.startsWith('history.json.damaged-'))!;
+    expect(await readFile(path.join(dataDir, kept), 'utf8')).toBe(damaged);
+  });
+
+  it('still completes a download whose history cannot be written', async () => {
+    await writeFile(dataDir, 'a file where the folder should be');
+    await siteHas('Song');
+
+    expect(await download(service)).toMatchObject({ status: 'completed', filePath: path.join(outputDir, 'Song.mp4') });
+  });
+
+  it('says so, and keeps running, when a setting cannot be saved', async () => {
+    await writeFile(dataDir, 'a file where the folder should be');
+
+    const response = await postJson(service, '/api/settings', { outputDir: path.join(workDir, 'other') });
+
+    expect(response).toMatchObject({ status: 500, body: { error: { code: 'storage_failed' } } });
+  });
+});
