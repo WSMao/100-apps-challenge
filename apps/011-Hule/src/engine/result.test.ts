@@ -32,7 +32,7 @@ describe('胡牌結果', () => {
     for (const tile of hand('p7 p7 p7')) state = passAll(discard(state, tile))
     const result = win(perform(state, 0, 'hu'))
 
-    expect(result.winners[0]).toMatchObject({ readyAt: { discards: 0, called: false }, discards: 1 })
+    expect(result.winners[0]).toMatchObject({ readyAt: { discards: 0, tableDiscards: 0, called: false }, discards: 1 })
     expect(result.totalDiscards).toBe(4)
   })
 

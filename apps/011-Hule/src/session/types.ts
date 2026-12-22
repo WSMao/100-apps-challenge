@@ -4,4 +4,6 @@ import type { Action, SeatView } from '../engine'
 export interface TableSession {
   view: SeatView
   act: (action: Action) => void
+  /** 自己這次決定還剩幾秒；不限時或不用決定時為 null 或省略。 */
+  secondsLeft?: number | null
 }

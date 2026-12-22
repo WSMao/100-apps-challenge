@@ -1,9 +1,11 @@
 /** 規則引擎公開介面。介面、電腦對手與伺服器只從這裡匯入。 */
 export * from './actions'
 export * from './game'
+export { dealerStays, isMatchOver, standings, type Standing } from './match'
 export * from './seats'
 export * from './tiles'
 export * from './view'
+export { timeoutAction } from './timeout'
 export { FULL_WALL, HAND_SIZE, stackWall, DEAD_WALL_SIZE, type StackedDeal } from './wall'
 export * from './rules'
 export type { CalledMeld, GameState, HandResult, ReadyAt, WinContext, Winner, WinningSeat } from './state'

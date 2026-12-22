@@ -249,12 +249,12 @@ describe('暗刻', () => {
 })
 
 describe('聽牌宣告與胡牌時機', () => {
-  const first = { discards: 0, called: false }
+  const first = { discards: 0, tableDiscards: 0, called: false }
   const at = (extra: Partial<ScoringHand>) => tai({ winningTile: 'p4', ...extra })
 
   it('宣告聽牌 1 台', () => {
-    expect(at({ readyAt: { discards: 3, called: false } })).toMatchObject({ 宣告聽牌: 1 })
-    expect(at({ readyAt: { discards: 0, called: true } })).toMatchObject({ 宣告聽牌: 1 })
+    expect(at({ readyAt: { discards: 3, tableDiscards: 12, called: false } })).toMatchObject({ 宣告聽牌: 1 })
+    expect(at({ readyAt: { discards: 0, tableDiscards: 0, called: true } })).toMatchObject({ 宣告聽牌: 1 })
   })
 
   it('天聽 8 台（莊家）、地聽 4 台（閒家），不再加計宣告聽牌', () => {

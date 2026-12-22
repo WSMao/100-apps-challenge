@@ -125,8 +125,8 @@ export function scorer(view: SeatView): Scorer {
         roundWind: view.roundWind,
         flowers: me.flowers,
         flowerRule: view.rules.flowerRule,
-        // 只要知道有宣告；天聽、地聽的時機看不出來，一律當一般聽牌。
-        readyAt: me.ready ? { discards: 1, called: true } : null,
+        // 只要知道有宣告；天聽、地聽的時機這裡看不出來，一律當一般聽牌。
+        readyAt: me.ready ? { discards: 1, tableDiscards: 8, called: true } : null,
       })
       scored.set(key, score)
     }

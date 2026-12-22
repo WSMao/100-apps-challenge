@@ -10,9 +10,9 @@ afterEach(() => {
 })
 
 /** 開一局練習並讓電腦打到輪到玩家。 */
-async function openPractice() {
+async function openPractice(query = '') {
   vi.useFakeTimers()
-  window.history.replaceState(null, '', '/?seed=72&delay=10#/practice')
+  window.history.replaceState(null, '', `/?seed=72&delay=10${query}#/practice`)
   render(<App />)
   await act(() => vi.advanceTimersByTimeAsync(5000))
 }
@@ -55,4 +55,15 @@ it('按提示列出每種打法的向聽、進張、剩餘張數、機率與台�
 
   fireEvent.click(panel.getByRole('button', { name: '關閉提示' }))
   expect(screen.queryByRole('complementary', { name: '提示' })).toBeNull()
+})
+
+it('沿用牌局設定：只算正花時，提示的台型照著算', async () => {
+  await openPractice('&flowers=own&think=15')
+
+  fireEvent.click(screen.getByRole('button', { name: '提示' }))
+
+  const panel = screen.getByRole('complementary', { name: '提示' })
+  expect(panel.textContent).toContain('正花')
+  expect(panel.textContent).not.toContain('花牌')
+  expect(screen.queryByRole('timer')).toBeNull()
 })

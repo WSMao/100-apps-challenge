@@ -11,6 +11,7 @@ afterEach(() => {
 it('首頁列出功能選單，點「單機對戰」進牌桌', async () => {
   render(<App />)
   fireEvent.click(screen.getByRole('link', { name: /單機對戰/ }))
+  fireEvent.click(await screen.findByRole('button', { name: '開始對戰' }))
   expect(await screen.findByText(/剩 \d+ 張/)).toBeTruthy()
 })
 
