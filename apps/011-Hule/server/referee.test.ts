@@ -422,6 +422,8 @@ describe('斷線重連', () => {
     seats.host.close()
     await seats.guest.next('view', (m) => m.names[0] === '阿明（代打）')
     seats.guest.close()
+    // 等伺服器也看到兩人都斷線，才是「全員斷線後回來」。
+    await new Promise((resolve) => setTimeout(resolve, 100))
 
     const back = await client()
     back.send({ type: 'resume', code: seats.code, token: seats.hostToken })

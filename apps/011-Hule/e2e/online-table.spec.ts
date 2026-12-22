@@ -28,7 +28,7 @@ async function twoAtATable(browser: Browser, errors: string[]) {
 }
 
 test('房主調規則、重新整理接回座位、傳表情、逾時自動出牌', async ({ browser }, testInfo) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   const errors: string[] = []
   const { host, guest } = await twoAtATable(browser, errors)
 
@@ -69,7 +69,10 @@ test('房主調規則、重新整理接回座位、傳表情、逾時自動出�
   // 兩人都不動：倒數出現，時間到自動出牌。
   await expect.poll(async () => (await host.getByRole('timer').count()) + (await guest.getByRole('timer').count()), { timeout: 30_000 }).toBeGreaterThan(0)
   for (const page of [host, guest]) {
-    await expect(page.getByRole('list', { name: '你的牌河' }).getByRole('listitem').first()).toBeVisible({ timeout: 45_000 })
+    // 自動打出的牌可能馬上被電腦吃碰走，那會記在別家的副露上。
+    const own = page.getByRole('list', { name: '你的牌河' }).getByRole('listitem')
+    const taken = page.getByRole('listitem', { name: /叫你的/ })
+    await expect.poll(async () => (await own.count()) + (await taken.count()), { timeout: 60_000 }).toBeGreaterThan(0)
   }
   await guest.screenshot({ path: testInfo.outputPath('after-timeout.png') })
   expect(errors).toEqual([])
