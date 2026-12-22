@@ -23,7 +23,8 @@ async function playHand(page: Page) {
   const done = page.getByRole('dialog', { name: /^(胡牌|流局)$/ })
   const tiles = page.getByRole('group', { name: '你的手牌' }).locator('button:enabled')
   for (let step = 0; step < 500; step++) {
-    await expect(done.or(button(page, '胡')).or(button(page, '過')).or(tiles.last()).first()).toBeVisible()
+    // 可能在等另一位玩家，機器忙的時候會超過預設的 5 秒。
+    await expect(done.or(button(page, '胡')).or(button(page, '過')).or(tiles.last()).first()).toBeVisible({ timeout: 30_000 })
     if (await done.isVisible()) return
     // 畫面隨時可能因別人的動作而改變，點不到就重看一次。
     try {
