@@ -1,6 +1,7 @@
 import type { Action } from './actions'
 import { chowChoices, pendingOptions } from './claims'
 import { isWinningHand, kongKeepsWaits, readyDiscards } from './hand'
+import { isFirstTurnReady } from './scoring'
 import type { Seat } from './seats'
 import type { GameState } from './state'
 import { removeTiles, sortTiles, type Tile } from './tiles'
@@ -18,13 +19,15 @@ export function legalActions(state: GameState, seat: Seat): Action[] {
         ? chowChoices(state.players[seat]!.hand, tile).map((using) => ({ type, seat, tile, using }))
         : [{ type, seat, tile }],
     )
-    return [...calls, { type: 'pass', seat, tile }]
+    // 天聽、地聽不得過水：能胡時沒有「過」。
+    return mustWin(state, seat) && options.includes('hu') ? calls : [...calls, { type: 'pass', seat, tile }]
   }
   if (seat !== state.turn) return []
 
   const { hand, melds, ready } = state.players[seat]!
   const actions: Action[] = []
   const selfDraw = canSelfDraw(state)
+  if (selfDraw && mustWin(state, seat)) return [{ type: 'hu', seat, tile: state.drawn! }]
   const kongs = kongChoices(state).map((tile) => ({ type: 'kong' as const, seat, tile }))
   if (selfDraw) actions.push({ type: 'hu', seat, tile: state.drawn! })
   actions.push(...kongs)
@@ -36,6 +39,8 @@ export function legalActions(state: GameState, seat: Seat): Action[] {
   }
   return actions
 }
+
+const mustWin = (state: GameState, seat: Seat) => isFirstTurnReady(state.players[seat]!.readyAt)
 
 /** 輪到的座位可以暗槓或加槓的牌：只限摸牌後；宣告聽牌後只能槓剛摸到且不改變聽牌的牌。 */
 function kongChoices(state: GameState): Tile[] {

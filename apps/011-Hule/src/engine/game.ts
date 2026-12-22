@@ -6,7 +6,7 @@ import { DEFAULT_RULES, type RuleSettings } from './rules'
 import { nextSeat, SEATS, type Seat } from './seats'
 import { settle } from './settlement'
 import type { CalledMeld, ClaimType, GameState, HandResult, PlayerState, WinningSeat } from './state'
-import { isFlower, removeTiles, sortTiles, type Flower, type Tile } from './tiles'
+import { FLOWERS, isFlower, removeTiles, sortTiles, type Flower, type Tile } from './tiles'
 import { DEAD_WALL_SIZE, FULL_WALL, HAND_SIZE } from './wall'
 
 export interface NewGameOptions {
@@ -127,6 +127,13 @@ function deal(setup: HandSetup, tiles: readonly Tile[], rng: number): GameState 
   return drawTile(flowered, setup.dealer)
 }
 
+/** 八仙過海：有人集滿八張花就直接胡，算自摸。 */
+function claimEightFlowers(state: GameState): GameState {
+  const seat = SEATS.find((s) => state.players[s]!.flowers.length === FLOWERS.length)
+  if (seat === undefined) return state
+  return win(state, null, state.drawn!, [winnerOf(state, seat, state.players[seat]!.hand)])
+}
+
 /** 亮出 seat 手上的花牌，逐張由牌尾補牌；補到花再補。 */
 function replaceFlowers(state: GameState, seat: Seat): GameState {
   const hand = state.players[seat]!.hand
@@ -152,7 +159,7 @@ function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
     flowers.push(tile)
     tile = wall.pop()!
   }
-  return {
+  return claimEightFlowers({
     ...updatePlayer(state, seat, (player) => ({
       ...player,
       hand: [...player.hand, tile],
@@ -165,7 +172,7 @@ function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
     afterKong,
     afterFlower: flowers.length > 0,
     kongDeclined: false,
-  }
+  })
 }
 
 function discard(state: GameState, seat: Seat, tile: Tile): GameState {

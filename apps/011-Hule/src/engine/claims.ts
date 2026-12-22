@@ -3,6 +3,7 @@
  * 胡 > 碰、槓 > 吃；新增種類時加進 ClaimType、CLAIM_PRIORITY 與 claimOptions。
  */
 import { isWinningHand, kongKeepsWaits } from './hand'
+import { isFirstTurnReady } from './scoring'
 import { canDrawReplacement } from './wall'
 import { nextSeat, SEATS, type Seat } from './seats'
 import type { Claim, ClaimType, GameState } from './state'
@@ -15,6 +16,8 @@ function claimOptions(state: GameState, from: Seat, seat: Seat, tile: Tile): Cla
   const player = state.players[seat]!
   const options: ClaimType[] = []
   if (!player.passedWin && isWinningHand([...player.hand, tile])) options.push('hu')
+  // 天聽、地聽不得過水，能胡時只給胡。
+  if (options.length > 0 && isFirstTurnReady(player.readyAt)) return options
   const copies = player.hand.filter((other) => other === tile).length
   // 宣告聽牌後手牌鎖定：不能吃碰，只能槓不改變聽牌的牌。
   if (!player.ready && copies >= 2) options.push('pung')
