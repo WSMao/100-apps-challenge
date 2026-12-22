@@ -16,3 +16,18 @@ Error: Cannot find module '../src/scene' imported from tests/scene.test.ts
  Test Files  1 passed (1)
       Tests  47 passed (47)
 ```
+
+### RED `tests/core.test.ts`（exit 1）
+
+```
+ FAIL  tests/core.test.ts [ tests/core.test.ts ]
+Error: Cannot find module '../src/core/section' imported from tests/core.test.ts
+ Test Files  1 failed (1)
+```
+
+### GREEN `tests/core.test.ts`（exit 0）
+
+```
+ Test Files  1 passed (1)
+      Tests  22 passed (22)
+```
