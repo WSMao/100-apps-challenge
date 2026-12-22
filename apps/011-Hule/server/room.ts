@@ -1,5 +1,5 @@
 /** 房間與座位。裁判是唯一持有牌局的一方；送出去的一律是 viewFor 的結果。 */
-import { randomInt } from 'node:crypto'
+import { randomBytes, randomInt } from 'node:crypto'
 import { chooseAction } from '../src/ai'
 import {
   applyAction,
@@ -20,13 +20,21 @@ import { CODE_LENGTH, type ErrorCode, type ServerMessage } from '../src/session/
 import { DEFAULT_SETTINGS, type TableSettings } from '../src/session/settings'
 import { randomSeed } from './shuffle'
 
-export type Send = (message: ServerMessage) => void
+/** 一條連線。replaced：座位被同一人從別處接回，這條該斷了。 */
+export interface Client {
+  send: (message: ServerMessage) => void
+  replaced: () => void
+}
 
-/** send 為 null 的座位由電腦打：開打時補的空位，或中途離線的真人。 */
 interface Occupant {
   name: string
-  send: Send | null
   computer: boolean
+  /** null：電腦補的空位，或目前離線的真人。 */
+  client: Client | null
+  /** 接回座位的憑證；電腦與主動離開的人沒有。 */
+  token: string | null
+  /** 剛離線、還替他留著（開打前的座位、房主身分）。 */
+  hold?: NodeJS.Timeout
 }
 
 interface Clock {
@@ -42,6 +50,10 @@ export interface Membership {
 
 export interface RoomOptions {
   delayMs: number
+  /** 離線多久內保留開打前的座位與房主身分。 */
+  holdMs: number
+  /** 沒有任何真人連線的房間保留多久。 */
+  graceMs: number
   newGame: (rules: RuleSettings) => GameState
 }
 
@@ -74,19 +86,70 @@ export class Room {
   constructor(
     readonly code: string,
     private readonly options: RoomOptions,
+    /** 座位保留到期等非連線事件造成的變動。 */
+    private readonly onExpired: () => void,
   ) {}
 
-  get empty() {
-    return this.seats.every((occupant) => !occupant?.send)
+  /** 沒有任何真人連線。 */
+  get idle() {
+    return this.seats.every((occupant) => !occupant?.client)
   }
 
-  sit(name: string, send: Send): Membership | ErrorCode {
+  /** 沒有人回得來了。 */
+  get abandoned() {
+    return this.seats.every((occupant) => !occupant?.token)
+  }
+
+  /** client 是否仍是這個座位現在的連線。 */
+  holds(seat: Seat, client: Client) {
+    return this.seats[seat]?.client === client
+  }
+
+  sit(name: string, client: Client): Membership | ErrorCode {
     if (this.game) return 'already-started'
     const seat = SEATS.find((s) => !this.seats[s])
     if (seat === undefined) return 'room-full'
-    this.seats[seat] = { name, send, computer: false }
+    const token = randomBytes(18).toString('base64url')
+    this.seats[seat] = { name, computer: false, client, token }
+    this.electHost()
+    client.send({ type: 'seated', code: this.code, token })
     this.broadcast()
     return { room: this, seat }
+  }
+
+  /** 用憑證接回座位。onlyIfAway：座位還連著就不搶。 */
+  resume(token: string, client: Client, onlyIfAway = false): Membership | null {
+    const seat = SEATS.find((s) => this.seats[s]?.token === token)
+    if (seat === undefined) return null
+    const occupant = this.seats[seat]!
+    if (occupant.client) {
+      if (onlyIfAway) return null
+      occupant.client.replaced()
+    }
+    clearTimeout(occupant.hold)
+    occupant.hold = undefined
+    occupant.client = client
+    this.electHost()
+    client.send({ type: 'seated', code: this.code, token })
+    this.changed()
+    return { room: this, seat }
+  }
+
+  /** 連線斷了：座位留給本人，牌局中由電腦代打。 */
+  disconnect(seat: Seat) {
+    const occupant = this.seats[seat]!
+    occupant.client = null
+    occupant.hold = setTimeout(() => guarded(() => this.expire(seat)), this.options.holdMs)
+    this.withdraw()
+  }
+
+  /** 主動離開：不再保留。 */
+  leave(seat: Seat) {
+    const occupant = this.seats[seat]!
+    occupant.client = null
+    occupant.token = null
+    this.vacate(seat)
+    this.withdraw()
   }
 
   configure(seat: Seat, settings: TableSettings): ErrorCode | null {
@@ -101,16 +164,12 @@ export class Room {
   start(seat: Seat): ErrorCode | null {
     if (seat !== this.host) return 'not-host'
     if (this.game && !(this.game.result && isMatchOver(this.game))) return 'already-started'
-    for (const s of SEATS) this.seats[s] ??= { name: '電腦', send: null, computer: true }
+    for (const s of SEATS) this.seats[s] ??= { name: '電腦', computer: true, client: null, token: null }
     this.ready.clear()
-    this.game = this.newGame()
+    const { thinkSeconds: _, ...rules } = this.settings
+    this.game = this.options.newGame(rules)
     this.changed()
     return null
-  }
-
-  private newGame() {
-    const { thinkSeconds: _, ...rules } = this.settings
-    return this.options.newGame(rules)
   }
 
   act(seat: Seat, action: Action): ErrorCode | null {
@@ -119,7 +178,7 @@ export class Room {
     if (action.type === 'next-hand') {
       if (!game.result || isMatchOver(game)) return this.reject(seat)
       this.ready.add(seat)
-      this.stopNextHandClock ??= startCountdown(this.settings.thinkSeconds, { onExpire: () => this.nextHand() })
+      this.stopNextHandClock ??= startCountdown(this.settings.thinkSeconds, { onExpire: () => this.stopWaiting() })
       this.advanceWhenReady()
     } else {
       if (action.seat !== seat) return this.reject(seat)
@@ -134,12 +193,37 @@ export class Room {
     return null
   }
 
-  leave(seat: Seat) {
-    const occupant = this.seats[seat]!
-    occupant.send = null
+  /** 收掉房間前停掉所有計時器。 */
+  close() {
+    this.stopTimers()
+    for (const occupant of this.seats) clearTimeout(occupant?.hold)
+  }
+
+  private expire(seat: Seat) {
+    this.seats[seat]!.hold = undefined
+    if (!this.game) this.vacate(seat)
+    else this.electHost()
+    this.broadcast()
+    this.onExpired()
+  }
+
+  /** 開打前讓出座位；打到一半的座位留著給電腦。 */
+  private vacate(seat: Seat) {
+    clearTimeout(this.seats[seat]!.hold)
     if (!this.game) this.seats[seat] = null
-    if (this.host === seat) this.host = SEATS.find((s) => this.seats[s]?.send) ?? 0
-    if (this.empty) return this.stopTimers()
+    this.electHost()
+  }
+
+  /** 房主離開或保留到期才換人。 */
+  private electHost() {
+    const current = this.seats[this.host]
+    if (current?.client || current?.hold) return
+    this.host = SEATS.find((s) => this.seats[s]?.client) ?? this.host
+  }
+
+  /** 有人離線後的收尾。沒有真人在線時整桌暫停。 */
+  private withdraw() {
+    if (this.idle) return this.stopTimers()
     this.advanceWhenReady()
     this.changed()
   }
@@ -153,12 +237,12 @@ export class Room {
   private advanceWhenReady() {
     const { game } = this
     if (!game?.result || isMatchOver(game)) return
-    if (SEATS.some((s) => this.seats[s]?.send && !this.ready.has(s))) return
+    if (SEATS.some((s) => this.seats[s]?.client && !this.ready.has(s))) return
     this.advance(game)
   }
 
   /** 等太久：不再等還沒按下一局的人。 */
-  private nextHand() {
+  private stopWaiting() {
     guarded(() => {
       const { game } = this
       if (!game?.result || isMatchOver(game)) return
@@ -190,29 +274,30 @@ export class Room {
 
   /** 真人的思考時間：決定沒變就繼續倒數（斷線重連也不會重算），到了由引擎代打。 */
   private arm() {
-    const { game, settings } = this
+    const { game } = this
+    const seconds = this.settings.thinkSeconds
     for (const seat of SEATS) {
-      const decision = game && settings.thinkSeconds > 0 ? decisionKey(viewFor(game, seat)) : null
+      const decision = game && seconds > 0 ? decisionKey(viewFor(game, seat)) : null
       const clock = this.clocks.get(seat)
-      if (clock?.decision === decision) continue
+      if (clock && clock.decision === decision) continue
       clock?.stop()
       this.clocks.delete(seat)
       if (decision === null || this.seats[seat]!.computer) continue
-      const stop = startCountdown(settings.thinkSeconds, {
+      const stop = startCountdown(seconds, {
         onExpire: () => guarded(() => this.act(seat, timeoutAction(viewFor(this.game!, seat))!)),
       })
-      this.clocks.set(seat, { decision, stop, deadline: Date.now() + settings.thinkSeconds * 1000 })
+      this.clocks.set(seat, { decision, stop, deadline: Date.now() + seconds * 1000 })
     }
   }
 
-  /** 電腦座位的決定，以及宣告聽牌後的自動打牌，一次排一步。 */
+  /** 電腦與離線座位的決定，以及宣告聽牌後的自動打牌，一次排一步。 */
   private schedule() {
     clearTimeout(this.timer)
     const { game } = this
     if (!game || game.result) return
     for (const seat of SEATS) {
       const view = viewFor(game, seat)
-      const action = this.seats[seat]!.send ? forcedAction(view) : chooseAction(view)
+      const action = this.seats[seat]!.client ? forcedAction(view) : chooseAction(view)
       if (!action) continue
       this.timer = setTimeout(() => guarded(() => this.act(seat, action)), this.options.delayMs)
       return
@@ -224,42 +309,87 @@ export class Room {
   }
 
   private tell(seat: Seat) {
-    const send = this.seats[seat]?.send
-    if (!send) return
-    const { code, host, game } = this
+    const client = this.seats[seat]?.client
+    if (!client) return
+    const { code, host, game, settings } = this
     if (!game) {
-      return send({ type: 'room', code, seat, host, seats: this.seats.map((occupant) => occupant?.name ?? null), settings: this.settings })
+      const seats = this.seats.map((o) => (o ? (o.client ? o.name : `${o.name}（暫時離線）`) : null))
+      return client.send({ type: 'room', code, seat, host, seats, settings })
     }
-    const names = this.seats.map((o) => (o!.send || o!.computer ? o!.name : `${o!.name}（代打）`))
+    const names = this.seats.map((o) => (o!.client || o!.computer ? o!.name : `${o!.name}（代打）`))
     const clock = this.clocks.get(seat)
     const secondsLeft = clock ? Math.max(0, Math.ceil((clock.deadline - Date.now()) / 1000)) : null
-    send({ type: 'view', view: viewFor(game, seat), names, host, waiting: this.ready.has(seat), secondsLeft })
+    client.send({ type: 'view', view: viewFor(game, seat), names, host, waiting: this.ready.has(seat), secondsLeft })
   }
 }
 
 export class Lobby {
   private readonly rooms = new Map<string, Room>()
+  /** 等著逾期收掉的房間。 */
+  private readonly expiries = new Map<Room, NodeJS.Timeout>()
 
   constructor(
     private readonly maxRooms: number,
     private readonly options: RoomOptions,
   ) {}
 
-  create(name: string, send: Send): Membership | ErrorCode {
+  create(name: string, client: Client): Membership | ErrorCode {
     if (this.rooms.size >= this.maxRooms) return 'server-full'
     let code = newCode()
     while (this.rooms.has(code)) code = newCode()
-    const room = new Room(code, this.options)
+    const room: Room = new Room(code, this.options, () => this.sweep(room))
     this.rooms.set(code, room)
-    return room.sit(name, send)
+    return room.sit(name, client)
   }
 
-  join(code: string, name: string, send: Send): Membership | ErrorCode {
-    return this.rooms.get(code)?.sit(name, send) ?? 'room-not-found'
+  join(code: string, name: string, client: Client, token?: string): Membership | ErrorCode {
+    const room = this.rooms.get(code)
+    if (!room) return 'room-not-found'
+    const result = (token && room.resume(token, client, true)) || room.sit(name, client)
+    this.sweep(room)
+    return result
   }
 
-  leave({ room, seat }: Membership) {
+  resume(code: string, token: string, client: Client): Membership | ErrorCode {
+    const room = this.rooms.get(code)
+    const result = room?.resume(token, client)
+    if (!result) return 'seat-lost'
+    this.sweep(room!)
+    return result
+  }
+
+  disconnect({ room, seat }: Membership, client: Client) {
+    if (!room.holds(seat, client)) return
+    room.disconnect(seat)
+    this.sweep(room)
+  }
+
+  leave({ room, seat }: Membership, client: Client) {
+    if (!room.holds(seat, client)) return
     room.leave(seat)
-    if (room.empty) this.rooms.delete(room.code)
+    this.sweep(room)
+  }
+
+  close() {
+    for (const room of this.rooms.values()) this.remove(room)
+  }
+
+  /** 沒人回得來就立刻收掉；只是暫時沒人則留一陣子。 */
+  private sweep(room: Room) {
+    clearTimeout(this.expiries.get(room))
+    this.expiries.delete(room)
+    if (!room.idle) return
+    if (room.abandoned) return this.remove(room)
+    this.expiries.set(
+      room,
+      setTimeout(() => this.remove(room), this.options.graceMs),
+    )
+  }
+
+  private remove(room: Room) {
+    clearTimeout(this.expiries.get(room))
+    this.expiries.delete(room)
+    room.close()
+    this.rooms.delete(room.code)
   }
 }

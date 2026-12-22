@@ -301,10 +301,142 @@ describe('思考時間', () => {
   })
 })
 
+/** 開一桌兩人，回傳各自用來接回座位的憑證。 */
+async function seated(options: Partial<RefereeOptions> = {}) {
+  await start(options)
+  const host = await client()
+  host.send({ type: 'create', name: '阿明' })
+  const { code, token: hostToken } = await host.next('seated')
+  const guest = await client()
+  guest.send({ type: 'join', code, name: '小美' })
+  const { token: guestToken } = await guest.next('seated')
+  await guest.next('room')
+  return { host, guest, code, hostToken, guestToken }
+}
+
+async function playing(options: Partial<RefereeOptions> = {}, thinkSeconds = 0) {
+  const seats = await seated({ newGame: slowDealer, ...options })
+  seats.host.send({ type: 'settings', settings: { ...DEFAULT_SETTINGS, thinkSeconds } })
+  seats.host.send({ type: 'start' })
+  await seats.host.next('view')
+  await seats.guest.next('view')
+  return seats
+}
+
+const closeCode = (player: TestClient) => new Promise<number>((resolve) => player.socket.once('close', resolve))
+
+describe('斷線重連', () => {
+  it('每個座位拿到自己的憑證', async () => {
+    const { hostToken, guestToken } = await seated()
+    expect(hostToken.length).toBeGreaterThanOrEqual(20)
+    expect(guestToken).not.toBe(hostToken)
+  })
+
+  it('打到一半斷線由電腦代打，用憑證接回原座位繼續打', async () => {
+    // 電腦慢一點動手，回來時還沒被代打。
+    const { host, guest, code, hostToken } = await playing({ delayMs: 500 })
+    host.close()
+    expect((await guest.next('view')).names[0]).toBe('阿明（代打）')
+
+    const back = await client()
+    back.send({ type: 'resume', code, token: hostToken })
+    const resumed = await back.next('view')
+    expect(resumed).toMatchObject({ host: 0, names: ['阿明', '小美', '電腦', '電腦'], view: { seat: 0, drawn: 'm5' } })
+
+    back.send({ type: 'action', action: { type: 'discard', seat: 0, tile: 'm5' } })
+    await guest.next('view', (m) => m.view.players[0]!.river.length === 1)
+  })
+
+  it('同一個座位從別處接回時，舊連線被切掉', async () => {
+    const { host, code, hostToken } = await playing()
+    const closed = closeCode(host)
+    const back = await client()
+    back.send({ type: 'resume', code, token: hostToken })
+    expect((await back.next('view')).view.seat).toBe(0)
+    expect(await closed).toBe(4000)
+  })
+
+  it('憑證不對接不回來，一直亂猜會被切掉', async () => {
+    const { code } = await playing()
+    const thief = await client()
+    const closed = closeCode(thief)
+    thief.send({ type: 'resume', code, token: 'x'.repeat(22) })
+    expect((await thief.next('error')).code).toBe('seat-lost')
+    for (let i = 0; i < 9; i++) thief.send({ type: 'resume', code, token: 'y'.repeat(22) })
+    expect(await closed).toBe(1008)
+  })
+
+  it('沒存到分頁憑證、改用房號入座時，帶著憑證也能回原座位', async () => {
+    const { guest, code, guestToken, host } = await playing()
+    guest.close()
+    await host.next('view', (m) => m.names[1] === '小美（代打）')
+
+    const back = await client()
+    back.send({ type: 'join', code, name: '小美', token: guestToken })
+    expect((await back.next('view')).view.seat).toBe(1)
+  })
+
+  it('重新連線不會讓倒數重來', async () => {
+    const { host, code, hostToken } = await playing({ delayMs: 5000 }, 3)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    host.close()
+    const back = await client()
+    back.send({ type: 'resume', code, token: hostToken })
+    expect((await back.next('view')).secondsLeft).toBeLessThan(3)
+  })
+
+  it('開打前重新整理：座位與房主身分保留', async () => {
+    const { host, guest, code, hostToken } = await seated()
+    host.close()
+    expect(await guest.next('room')).toMatchObject({ host: 0, seats: ['阿明（暫時離線）', '小美', null, null] })
+
+    const back = await client()
+    back.send({ type: 'resume', code, token: hostToken })
+    expect(await back.next('room')).toMatchObject({ seat: 0, host: 0, seats: ['阿明', '小美', null, null] })
+  })
+
+  it('開打前離線太久就讓出座位，房主換人', async () => {
+    const { host, guest, code, hostToken } = await seated({ holdMs: 30 })
+    host.close()
+    expect(await guest.next('room', (m) => m.seats[0] === null)).toMatchObject({ host: 1 })
+
+    const back = await client()
+    back.send({ type: 'resume', code, token: hostToken })
+    expect((await back.next('error')).code).toBe('seat-lost')
+  })
+
+  it('主動離開就不再保留座位', async () => {
+    const { host, guest, code, hostToken } = await playing()
+    host.send({ type: 'leave' })
+    await guest.next('view', (m) => m.names[0] === '阿明（代打）' && m.host === 1)
+
+    host.send({ type: 'resume', code, token: hostToken })
+    expect((await host.next('error')).code).toBe('seat-lost')
+  })
+
+  it('真人全斷線時房間保留一陣子，牌局暫停；逾期才收掉', async () => {
+    const { host, guest, code, hostToken } = await playing({ graceMs: 300, delayMs: 20 }, 1)
+    host.close()
+    guest.close()
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
+    const back = await client()
+    back.send({ type: 'resume', code, token: hostToken })
+    const resumed = await back.next('view')
+    expect(resumed.view.players.map((p) => p.river.length)).toEqual([0, 0, 0, 0])
+
+    back.close()
+    await new Promise((resolve) => setTimeout(resolve, 450))
+    const late = await client()
+    late.send({ type: 'resume', code, token: hostToken })
+    expect((await late.next('error')).code).toBe('seat-lost')
+  })
+})
+
 describe('離線', () => {
   it('開打前離開就讓出座位；房主離開換人當房主', async () => {
     const { host, guest, code } = await table()
-    host.close()
+    host.send({ type: 'leave' })
     expect(await guest.next('room')).toMatchObject({ host: 1, seats: [null, '小美', null, null] })
 
     const other = await client()
@@ -323,8 +455,8 @@ describe('離線', () => {
 
   it('真人全走光就收掉房間', async () => {
     const { host, guest, code } = await table({ maxRooms: 1 })
-    host.close()
-    guest.close()
+    host.send({ type: 'leave' })
+    guest.send({ type: 'leave' })
     const late = await client()
     await expect
       .poll(async () => {
