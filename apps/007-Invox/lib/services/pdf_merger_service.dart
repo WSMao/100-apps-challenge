@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:pdf/pdf.dart';
@@ -223,10 +224,10 @@ class PdfMergerService {
                   pw.SizedBox(height: 12),
                 ],
                 pw.Expanded(
-                  child: pw.Center(
-                    child: pdfImage != null
-                        ? pw.Image(pdfImage, fit: pw.BoxFit.contain)
-                        : pw.Container(
+                  child: pdfImage != null
+                      ? _buildOrientedImage(pdfImage, doc.rotationQuarterTurns)
+                      : pw.Center(
+                          child: pw.Container(
                             width: 320,
                             height: 460,
                             alignment: pw.Alignment.center,
@@ -246,7 +247,7 @@ class PdfMergerService {
                               ),
                             ),
                           ),
-                  ),
+                        ),
                 ),
               ],
             );
@@ -256,6 +257,39 @@ class PdfMergerService {
     }
 
     return pdf.save();
+  }
+
+  pw.Widget _buildOrientedImage(pw.MemoryImage pdfImage, int quarterTurns) {
+    final turns = ((quarterTurns % 4) + 4) % 4;
+    if (turns == 0) {
+      return pw.Center(child: pw.Image(pdfImage, fit: pw.BoxFit.contain));
+    }
+    // PDF coordinates have +Y pointing upward, so clockwise rotation matching
+    // Flutter's RotatedBox(quarterTurns: turns) uses a negative angle.
+    final angle = turns == 1
+        ? -math.pi / 2
+        : turns == 2
+        ? math.pi
+        : math.pi / 2;
+    return pw.LayoutBuilder(
+      builder: (context, constraints) {
+        final maxW = constraints?.maxWidth ?? PdfPageFormat.a4.availableWidth;
+        final maxH = constraints?.maxHeight ?? PdfPageFormat.a4.availableHeight;
+        final childConstraints = turns.isOdd
+            ? pw.BoxConstraints(maxWidth: maxH, maxHeight: maxW)
+            : pw.BoxConstraints(maxWidth: maxW, maxHeight: maxH);
+        return pw.Center(
+          child: pw.Transform.rotateBox(
+            angle: angle,
+            unconstrained: true,
+            child: pw.ConstrainedBox(
+              constraints: childConstraints,
+              child: pw.Image(pdfImage, fit: pw.BoxFit.contain),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   pw.MemoryImage? _tryDecodeImage(Uint8List? bytes) {

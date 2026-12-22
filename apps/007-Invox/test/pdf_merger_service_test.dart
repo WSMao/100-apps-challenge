@@ -19,13 +19,10 @@ final Uint8List _samplePngBytes = Uint8List.fromList([
   0xAE, 0x42, 0x60, 0x82,
 ]);
 
-/// Extracts visible text rendered via PDF `[(...)]TJ` operators from
-/// FlateDecode-decompressed page content streams.
-String _extractPdfTextContent(Uint8List pdfBytes) {
+/// Extracts raw decompressed PDF page content streams in order.
+List<String> _extractPdfStreams(Uint8List pdfBytes) {
   final raw = latin1.decode(pdfBytes);
-  final tokens = <String>[];
-  final tjPattern = RegExp(r'\[\(([^)]*)\)\]TJ');
-
+  final streams = <String>[];
   int searchStart = 0;
   while (true) {
     final streamIdx = raw.indexOf('stream\n', searchStart);
@@ -38,12 +35,22 @@ String _extractPdfTextContent(Uint8List pdfBytes) {
     final slice = pdfBytes.sublist(dataStart, endIdx);
     try {
       final inflated = zlib.decode(slice);
-      final text = latin1.decode(inflated, allowInvalid: true);
-      for (final m in tjPattern.allMatches(text)) {
-        tokens.add(m.group(1)!);
-      }
+      streams.add(latin1.decode(inflated, allowInvalid: true));
     } catch (_) {
       // Non-zlib stream (e.g. raw image data) — skip
+    }
+  }
+  return streams;
+}
+
+/// Extracts visible text rendered via PDF `[(...)]TJ` operators from
+/// FlateDecode-decompressed page content streams.
+String _extractPdfTextContent(Uint8List pdfBytes) {
+  final tokens = <String>[];
+  final tjPattern = RegExp(r'\[\(([^)]*)\)\]TJ');
+  for (final text in _extractPdfStreams(pdfBytes)) {
+    for (final m in tjPattern.allMatches(text)) {
+      tokens.add(m.group(1)!);
     }
   }
   return tokens.join(' ');
@@ -178,6 +185,64 @@ void main() {
         );
         expect(latin1.decode(emptyBytes.sublist(0, 5)), '%PDF-');
         expect(_countPdfPages(emptyBytes), 1);
+      },
+    );
+
+    test(
+      'applies saved rotationQuarterTurns (90°/180°/270° clockwise) to exported PDF pages',
+      () async {
+        final service = PdfMergerService();
+        final rotatedBatch = Batch(
+          id: 'batch-rotated',
+          name: 'Rotated Batch',
+          createdAt: DateTime(2026, 12, 22),
+          documents: [
+            for (var turns = 0; turns < 4; turns++)
+              InvoiceDocument(
+                id: 'doc-rot-$turns',
+                invoiceNo: 'RT-0000000$turns',
+                date: '2026-12-22',
+                sellerName: '測試商店',
+                total: '100',
+                imageBytes: _samplePngBytes,
+                rotationQuarterTurns: turns,
+              ),
+          ],
+        );
+
+        final bytes = await service.generateBatchPdf(
+          batch: rotatedBatch,
+          includeHeaderSummary: false,
+        );
+
+        expect(latin1.decode(bytes.sublist(0, 5)), '%PDF-');
+        expect(_countPdfPages(bytes), 4);
+
+        final streams = _extractPdfStreams(bytes);
+        // Filter to page drawing streams (contain `/x` image Do operator)
+        final pageStreams = streams.where((s) => s.contains(' Do')).toList();
+        expect(pageStreams.length, 4);
+
+        // 0°: no rotation cm (0 -1 1 0 / -1 0 0 -1 / 0 1 -1 0)
+        expect(
+          pageStreams[0],
+          isNot(matches(RegExp(r'0 -1 1 0|-1 0 0 -1|0 1 -1 0'))),
+        );
+        // 90° clockwise (-pi/2 in PDF coords): cos=0, sin=-1 -> `0 -1 1 0 ... cm`
+        expect(
+          pageStreams[1],
+          matches(RegExp(r'-?0 -1 1 -?0 [0-9.\-]+ [0-9.\-]+ cm')),
+        );
+        // 180°: cos=-1, sin=0 -> `-1 0 0 -1 ... cm`
+        expect(
+          pageStreams[2],
+          matches(RegExp(r'-1 -?0 -?0 -1 [0-9.\-]+ [0-9.\-]+ cm')),
+        );
+        // 270° clockwise (+pi/2 in PDF coords): cos=0, sin=1 -> `0 1 -1 0 ... cm`
+        expect(
+          pageStreams[3],
+          matches(RegExp(r'-?0 1 -1 -?0 [0-9.\-]+ [0-9.\-]+ cm')),
+        );
       },
     );
   });
