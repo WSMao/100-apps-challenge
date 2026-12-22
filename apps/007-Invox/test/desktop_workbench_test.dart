@@ -1618,6 +1618,10 @@ void main() {
 
         expect(controller.sheetTarget?.spreadsheetTitle, '2026_公司報帳');
         expect(controller.sheetTarget?.sheetTabName, '01月補報');
+        // Dialog stays open so user can verify updated linked card
+        expect(find.byKey(const Key('google-sheets-manager-dialog')), findsOneWidget);
+        expect(find.text('檔名：2026_公司報帳'), findsOneWidget);
+        expect(find.text('工作表：01月補報'), findsOneWidget);
       },
     );
 

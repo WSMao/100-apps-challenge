@@ -281,7 +281,7 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
       await widget.controller.selectSpreadsheetTarget(target);
     }
     if (!mounted) return;
-    Navigator.of(context).pop();
+    widget.onStatusMessage('已切換至：${target.spreadsheetTitle} / ${target.sheetTabName}');
   }
 
   Future<void> _retryPending() async {
