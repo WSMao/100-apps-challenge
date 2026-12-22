@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algorithm logo 比較</title>
+<link rel="stylesheet" href="../src/styles.css">
+<style>
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .panel { margin: 0; }
+  .panel p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+  .sizes { display: flex; align-items: center; justify-content: center; gap: 20px; }
+</style>
+</head>
+<body>
+<header><strong>挑一個 logo（大、頁首、分頁三種大小）</strong>
+  <button type="button" onclick="const d=document.documentElement.dataset; d.theme=d.theme==='dark'?'light':'dark'">深色／淺色</button>
+</header>
+<main><div class="cards">
+<section class="panel"><h3>1. 節點 A（目前這個）</h3><p>三個步驟節點連成字母 A</p><div class="sizes"><img src="logo-1.svg" width="120" height="120" alt=""><img src="logo-1.svg" width="32" height="32" alt=""><img src="logo-1.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>2. 圓潤小寫 a</h3><p>跟你選的圓潤字樣同一套筆法</p><div class="sizes"><img src="logo-2.svg" width="120" height="120" alt=""><img src="logo-2.svg" width="32" height="32" alt=""><img src="logo-2.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>3. 分支樹</h3><p>一個問題分成兩條路，演算法的判斷</p><div class="sizes"><img src="logo-3.svg" width="120" height="120" alt=""><img src="logo-3.svg" width="32" height="32" alt=""><img src="logo-3.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>4. 循環箭頭</h3><p>重複執行的迴圈，也像播放中的步驟</p><div class="sizes"><img src="logo-4.svg" width="120" height="120" alt=""><img src="logo-4.svg" width="32" height="32" alt=""><img src="logo-4.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>5. 階梯</h3><p>一步一步往上理解</p><div class="sizes"><img src="logo-5.svg" width="120" height="120" alt=""><img src="logo-5.svg" width="32" height="32" alt=""><img src="logo-5.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>6. 路徑</h3><p>從起點走到終點的解題路線</p><div class="sizes"><img src="logo-6.svg" width="120" height="120" alt=""><img src="logo-6.svg" width="32" height="32" alt=""><img src="logo-6.svg" width="16" height="16" alt=""></div></section>
+</div></main>
+</body>
+</html>

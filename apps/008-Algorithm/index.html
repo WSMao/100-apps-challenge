@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Algorithm｜看得懂的技術概念</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <link rel="stylesheet" href="src/styles.css">
+  <script>
+    // 在畫面出現前套用主題，避免閃爍
+    document.documentElement.dataset.theme =
+      localStorage.getItem('lab-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  </script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="#/" aria-label="Algorithm 首頁"><svg class="wordmark" viewBox="0 0 322 118" aria-hidden="true">
+        <defs>
+          <linearGradient id="ink" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="310" y2="0">
+            <stop offset="0" stop-color="#6366f1"/>
+            <stop offset="1" stop-color="#a855f7"/>
+          </linearGradient>
+        </defs>
+        <g transform="translate(8 0)">
+          <path class="ink" d="M42 60 A15 15 0 1 0 12 60 A15 15 0 1 0 42 60 V45 V75 H50 Q58 75 58 67 V15 V67 Q58 75 66 75 H89 A15 15 0 1 1 89 45 A15 15 0 1 1 89 75 A15 15 0 0 0 104 60 V45 V90 A14 14 0 0 1 77 96 A14 14 0 0 0 104 90 V75 H130 A15 15 0 1 1 130 45 A15 15 0 1 1 130 75 H155 V45 V58 Q155 45 170 45 Q155 45 155 58 V75 H184 V45 V75 H202 V22 V45 H193 H213 H202 V67 Q202 75 210 75 H222 V15 V58 Q222 45 236 45 Q250 45 250 58 V75 H262 V45 V58 Q262 45 273 45 Q284 45 284 58 V75 V58 Q284 45 295 45 Q306 45 306 58 V75"/>
+          <path class="ink" d="M184 32 v1"/>
+          <path class="trail" pathLength="100" d="M42 60 A15 15 0 1 0 12 60 A15 15 0 1 0 42 60 V45 V75 H50 Q58 75 58 67 V15 V67 Q58 75 66 75 H89 A15 15 0 1 1 89 45 A15 15 0 1 1 89 75 A15 15 0 0 0 104 60 V45 V90 A14 14 0 0 1 77 96 A14 14 0 0 0 104 90 V75 H130 A15 15 0 1 1 130 45 A15 15 0 1 1 130 75 H155 V45 V58 Q155 45 170 45 Q155 45 155 58 V75 H184 V45 V75 H202 V22 V45 H193 H213 H202 V67 Q202 75 210 75 H222 V15 V58 Q222 45 236 45 Q250 45 250 58 V75 H262 V45 V58 Q262 45 273 45 Q284 45 284 58 V75 V58 Q284 45 295 45 Q306 45 306 58 V75"/>
+          <path class="spark" pathLength="100" d="M42 60 A15 15 0 1 0 12 60 A15 15 0 1 0 42 60 V45 V75 H50 Q58 75 58 67 V15 V67 Q58 75 66 75 H89 A15 15 0 1 1 89 45 A15 15 0 1 1 89 75 A15 15 0 0 0 104 60 V45 V90 A14 14 0 0 1 77 96 A14 14 0 0 0 104 90 V75 H130 A15 15 0 1 1 130 45 A15 15 0 1 1 130 75 H155 V45 V58 Q155 45 170 45 Q155 45 155 58 V75 H184 V45 V75 H202 V22 V45 H193 H213 H202 V67 Q202 75 210 75 H222 V15 V58 Q222 45 236 45 Q250 45 250 58 V75 H262 V45 V58 Q262 45 273 45 Q284 45 284 58 V75 V58 Q284 45 295 45 Q306 45 306 58 V75"/>
+        </g>
+      </svg>
+    </a>
+    <div class="search"><input id="search" type="search" placeholder="搜尋主題、內文、標籤" aria-label="搜尋主題、內文、標籤"></div>
+    <button id="theme" type="button" aria-label="切換深色／淺色"></button>
+  </header>
+  <main id="app"></main>
+  <script src="src/core.js"></script>
+  <script src="src/icons.js"></script>
+  <script src="src/topics-meta.js"></script>
+  <script src="src/topics/http.js"></script>
+  <script src="src/topics/rsa.js"></script>
+  <script src="src/topics/api-key.js"></script>
+  <script src="src/topics/oauth.js"></script>
+  <script src="src/editor.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

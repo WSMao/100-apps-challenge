@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Algorithm logo 比較</title>
+<link rel="stylesheet" href="../src/styles.css">
+<style>
+  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 16px; }
+  .panel { margin: 0; }
+  .panel p { margin: 0 0 12px; color: var(--muted); font-size: .9rem; }
+  .sizes { display: flex; align-items: center; justify-content: center; gap: 20px; }
+</style>
+<style>.cards{grid-template-columns:repeat(auto-fill,minmax(320px,1fr))!important}</style></head>
+<body>
+<header><strong>挑一個 logo（大、頁首、分頁三種大小）</strong>
+  <button type="button" onclick="const d=document.documentElement.dataset; d.theme=d.theme==='dark'?'light':'dark'">深色／淺色</button>
+</header>
+<main><div class="cards">
+<section class="panel"><h3>K. 星光散射</h3><p>星光穿過薄霧，一圈圈向外暈開</p><div class="sizes"><img src="logo-sky-scatter.svg" width="220" height="220" alt=""><img src="logo-sky-scatter.svg" width="32" height="32" alt=""><img src="logo-sky-scatter.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>L. 放射星塵</h3><p>星點從中心往四周飛散</p><div class="sizes"><img src="logo-sky-burst.svg" width="220" height="220" alt=""><img src="logo-sky-burst.svg" width="32" height="32" alt=""><img src="logo-sky-burst.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>H. 銀河</h3><p>斜斜一道銀河，雲氣和暗帶</p><div class="sizes"><img src="logo-sky-milkyway.svg" width="220" height="220" alt=""><img src="logo-sky-milkyway.svg" width="32" height="32" alt=""><img src="logo-sky-milkyway.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>I. 星雲</h3><p>紫、粉、藍的柔光，最夢幻</p><div class="sizes"><img src="logo-sky-nebula.svg" width="220" height="220" alt=""><img src="logo-sky-nebula.svg" width="32" height="32" alt=""><img src="logo-sky-nebula.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>J. 流星夜</h3><p>暮色、遠山和一顆流星</p><div class="sizes"><img src="logo-sky-night.svg" width="220" height="220" alt=""><img src="logo-sky-night.svg" width="32" height="32" alt=""><img src="logo-sky-night.svg" width="16" height="16" alt=""></div></section>
+<section class="panel"><h3>1. 節點 A（保留）</h3><p>目前網站上這個</p><div class="sizes"><img src="logo-1.svg" width="220" height="220" alt=""><img src="logo-1.svg" width="32" height="32" alt=""><img src="logo-1.svg" width="16" height="16" alt=""></div></section>
+</div></main>
+</body>
+</html>
