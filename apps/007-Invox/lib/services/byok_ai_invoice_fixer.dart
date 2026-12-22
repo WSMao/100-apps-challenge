@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import '../domain/field_schema.dart';
+import '../domain/invoice_field_formatters.dart';
 import '../domain/models.dart';
 import '../domain/ports.dart';
 import 'desktop_ocr_service.dart';
@@ -222,10 +223,15 @@ class ByokAiInvoiceFixer implements AiInvoiceFixer {
       ..writeln('')
       ..writeln('格式規範：')
       ..writeln(dateRule)
-      ..writeln('- invoiceNo：台灣發票號碼格式 AA-12345678（兩碼大寫英文 + 連字號 + 8 碼數字）')
-      ..writeln('- sellerTaxId / buyerTaxId：8 碼數字統編（保留開頭的 0）')
-      ..writeln('- subtotal / tax / total：純數字字串，不含貨幣符號或逗號')
-      ..writeln('- 無法辨識的欄位請回傳空字串 ""，請勿猜測');
+      ..writeln('- invoiceNo：台灣發票號碼格式 AA-12345678（2 碼大寫英文 + 連字號「-」+ 8 碼數字；無論原始文字有無「-」，請一律自動補上「-」）')
+      ..writeln('- sellerTaxId / buyerTaxId：8 碼純數字統編（不含英文或符號，保留開頭的 0）')
+      ..writeln('- subtotal / tax / total：純整數數字字串，不含貨幣符號、千分位逗號「,」或 .00 小數')
+      ..writeln('- 無法辨識的欄位請回傳空字串 ""，請勿猜測')
+      ..writeln('')
+      ..writeln('台灣發票辨識規則與結構參考：')
+      ..writeln('1. 日期：若前方出現「中華民國」或「民國」，後方高機率為民國年/月/日；無標示時民國年通常為 100~199 年、西元年為 2000~2099 年。請忽略期別標題（如「115年03-04月」）與列印／有效期限。')
+      ..writeln('2. 買方統編 vs 賣方統編：一張發票可能同時有買方與賣方兩組 8 碼統編，請綜合全文與前後「買 / 賣 / 買受人 / 營業人 / 統一發票專用章」字樣判讀。三聯式發票的開頭（上方）通常為買方資料，末端（下方／發票章）才是賣方資料。')
+      ..writeln('3. 三聯式發票金額結構：中間區塊為各品項（數量 × 單價 = 品項金額），請勿誤判為總額；底部會依序出現「銷售額合計（未稅金額 subtotal）」、「營業稅（稅額 tax）」、「總計（總額 total）」，最後的「總計」以及「總計新臺幣」的中文大寫數字（如 壹萬零伍佰元整）皆代表最終總額，請互相交叉核對並確認 subtotal + tax = total。');
 
     if (ocrText != null && ocrText.isNotEmpty) {
       buffer
@@ -528,15 +534,48 @@ class ByokAiInvoiceFixer implements AiInvoiceFixer {
       }
     }
 
+    final rawInvoiceNo = pick(StandardFieldKeys.invoiceNo, document.invoiceNo);
+    final rawSellerTaxId = pick(
+      StandardFieldKeys.sellerTaxId,
+      document.sellerTaxId,
+    );
+    final rawBuyerTaxId = pick(
+      StandardFieldKeys.buyerTaxId,
+      document.buyerTaxId,
+    );
+    final rawSubtotal = pick(
+      StandardFieldKeys.subtotal,
+      document.subtotal,
+      numeric: true,
+    );
+    final rawTax = pick(StandardFieldKeys.tax, document.tax, numeric: true);
+    final rawTotal = pick(
+      StandardFieldKeys.total,
+      document.total,
+      numeric: true,
+    );
+
     return document.copyWith(
       date: formattedDate,
-      invoiceNo: pick(StandardFieldKeys.invoiceNo, document.invoiceNo),
-      sellerTaxId: pick(StandardFieldKeys.sellerTaxId, document.sellerTaxId),
-      buyerTaxId: pick(StandardFieldKeys.buyerTaxId, document.buyerTaxId),
+      invoiceNo: rawInvoiceNo.isNotEmpty
+          ? InvoiceFieldNormalizer.normalizeInvoiceNo(rawInvoiceNo)
+          : rawInvoiceNo,
+      sellerTaxId: rawSellerTaxId.isNotEmpty
+          ? InvoiceFieldNormalizer.normalizeTaxId(rawSellerTaxId)
+          : rawSellerTaxId,
+      buyerTaxId: rawBuyerTaxId.isNotEmpty
+          ? InvoiceFieldNormalizer.normalizeTaxId(rawBuyerTaxId)
+          : rawBuyerTaxId,
       sellerName: pick(StandardFieldKeys.sellerName, document.sellerName),
-      subtotal: pick(StandardFieldKeys.subtotal, document.subtotal, numeric: true),
-      tax: pick(StandardFieldKeys.tax, document.tax, numeric: true),
-      total: pick(StandardFieldKeys.total, document.total, numeric: true),
+      subtotal: rawSubtotal.isNotEmpty
+          ? InvoiceFieldNormalizer.normalizeAmount(rawSubtotal)
+          : rawSubtotal,
+      tax: rawTax.isNotEmpty
+          ? InvoiceFieldNormalizer.normalizeAmount(rawTax)
+          : rawTax,
+      total: rawTotal.isNotEmpty
+          ? InvoiceFieldNormalizer.normalizeAmount(rawTotal)
+          : rawTotal,
       invoiceType: pick(StandardFieldKeys.invoiceType, document.invoiceType),
       itemSummary: pick(StandardFieldKeys.itemSummary, document.itemSummary),
       note: pick(StandardFieldKeys.note, document.note),

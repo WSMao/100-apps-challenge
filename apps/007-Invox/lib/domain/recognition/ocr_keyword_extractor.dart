@@ -841,6 +841,8 @@ class OcrKeywordExtractor {
       lines,
       _totalKeywords,
       excludeKeywords: const ['未稅', '銷售額', '小計'],
+      preferBottomMost: true,
+      minYHint: tax?.box.centerY ?? preTax?.box.centerY,
     );
 
     // Chinese formal uppercase amount reference (三聯式發票中文大寫總計)
@@ -927,13 +929,28 @@ class OcrKeywordExtractor {
     List<_LogicalLine> lines,
     List<String> keywords, {
     List<String> excludeKeywords = const [],
+    bool preferBottomMost = false,
+    double? minYHint,
   }) {
     _ScoredCandidate<int>? best;
 
     void consider(int value, NormalizedBoundingBox box, int score) {
       if (value < 0) return;
-      if (best == null || score > best!.score) {
-        best = _ScoredCandidate(value, box, score);
+      var adjustedScore = score;
+      if (preferBottomMost) {
+        // On triplicate invoices, line-item subtotals appear in the middle,
+        // while the true grand total sits at the bottom after 銷售額合計 & 營業稅.
+        adjustedScore += (box.centerY * 20).round();
+        if (minYHint != null && box.centerY >= minYHint - 0.01) {
+          adjustedScore += 18;
+        }
+      }
+      if (best == null ||
+          adjustedScore > best!.score ||
+          (preferBottomMost &&
+              adjustedScore == best!.score &&
+              box.centerY > best!.box.centerY)) {
+        best = _ScoredCandidate(value, box, adjustedScore);
       }
     }
 
