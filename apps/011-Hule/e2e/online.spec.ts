@@ -99,6 +99,8 @@ test('打錯房號有提示；直拿手機也能入座', async ({ browser }, tes
   const errors: string[] = []
   const page = await open(browser, errors, [])
   await page.setViewportSize({ width: 390, height: 844 })
+  // 開桌的人帶著上次存下的規則。
+  await page.addInitScript(() => localStorage.setItem('hule.settings', JSON.stringify({ base: 500 })))
   await page.goto('/#/online')
 
   await page.getByRole('textbox', { name: '暱稱' }).fill('阿呆')
@@ -110,6 +112,7 @@ test('打錯房號有提示；直拿手機也能入座', async ({ browser }, tes
   await page.screenshot({ path: testInfo.outputPath('join-portrait.png') })
   await button(page, '開新桌').click()
   await expect(page.getByRole('list', { name: '座位' })).toBeVisible()
+  await expect(page.getByLabel('牌桌規則')).toContainText('底 500')
   expect(await noHorizontalOverflow(page)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('lobby-portrait.png') })
   expect(errors).toEqual([])

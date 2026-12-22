@@ -133,6 +133,8 @@ export class Room {
     occupant.client = client
     this.electHost()
     client.send({ type: 'seated', code: this.code, token })
+    // 暫停期間該開的下一局，回來時補開。
+    if (this.ready.size > 0) this.advanceWhenReady()
     this.changed()
     return { room: this, seat }
   }
@@ -180,7 +182,6 @@ export class Room {
     if (action.type === 'next-hand') {
       if (!game.result || isMatchOver(game)) return this.reject(seat)
       this.ready.add(seat)
-      this.stopNextHandClock ??= startCountdown(this.settings.thinkSeconds, { onExpire: () => this.stopWaiting() })
       this.advanceWhenReady()
     } else {
       if (action.seat !== seat) return this.reject(seat)
@@ -268,6 +269,9 @@ export class Room {
   }
 
   private changed() {
+    if (this.ready.size > 0) {
+      this.stopNextHandClock ??= startCountdown(this.settings.thinkSeconds, { onExpire: () => this.stopWaiting() })
+    }
     this.arm()
     this.broadcast()
     this.schedule()

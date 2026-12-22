@@ -40,6 +40,8 @@ export function useRemoteSession() {
   const socketRef = useRef<WebSocket | null>(null)
   /** 目前入座中的座位；斷線時靠它接回。 */
   const seatRef = useRef<{ code: string; token: string } | null>(null)
+  /** 剛要求開新桌：入座後帶上自己上次的規則設定。 */
+  const creating = useRef(false)
   const attempts = useRef(0)
   const retryTimer = useRef<number | undefined>(undefined)
   const emoteTimers = useRef(new Map<Seat, number>())
@@ -75,8 +77,8 @@ export function useRemoteSession() {
             saveSeat(seatRef.current)
             attempts.current = 0
             setError(null)
-            // 開桌的人帶著自己上次的規則設定。
-            if (first.type === 'create') socket.send(JSON.stringify({ type: 'settings', settings: loadSettings() }))
+            if (creating.current) socket.send(JSON.stringify({ type: 'settings', settings: loadSettings() }))
+            creating.current = false
             break
           case 'room':
             setResuming(false)
@@ -141,6 +143,7 @@ export function useRemoteSession() {
 
   const send = useCallback(
     (message: ClientMessage) => {
+      if (message.type === 'create' || message.type === 'join') creating.current = message.type === 'create'
       const current = socketRef.current
       if (current?.readyState === WebSocket.OPEN) {
         setError(null)

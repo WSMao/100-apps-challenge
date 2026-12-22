@@ -414,6 +414,39 @@ describe('斷線重連', () => {
     expect((await host.next('error')).code).toBe('seat-lost')
   })
 
+  it('結算畫面全員斷線後，已按下一局的人回來不會卡住', async () => {
+    const seats = await playing({ newGame: rigged })
+    seats.host.send({ type: 'action', action: { type: 'hu', seat: 0, tile: 'N' } })
+    seats.host.send({ type: 'action', action: { type: 'next-hand' } })
+    await seats.host.next('view', (m) => m.waiting)
+    seats.host.close()
+    await seats.guest.next('view', (m) => m.names[0] === '阿明（代打）')
+    seats.guest.close()
+
+    const back = await client()
+    back.send({ type: 'resume', code: seats.code, token: seats.hostToken })
+    expect((await back.next('view')).view.result).toBeNull()
+  })
+
+  it('回來後其他人仍沒按下一局，思考時間重新起算', async () => {
+    const seats = await playing({ newGame: rigged }, 1)
+    seats.host.send({ type: 'action', action: { type: 'hu', seat: 0, tile: 'N' } })
+    seats.host.send({ type: 'action', action: { type: 'next-hand' } })
+    await seats.host.next('view', (m) => m.waiting)
+    seats.host.close()
+    await seats.guest.next('view', (m) => m.names[0] === '阿明（代打）')
+    seats.guest.close()
+
+    // 先回來的是沒按的人，再回來的是按過的人：兩人都在線，一人未按。
+    const guest = await client()
+    guest.send({ type: 'resume', code: seats.code, token: seats.guestToken })
+    await guest.next('view')
+    const host = await client()
+    host.send({ type: 'resume', code: seats.code, token: seats.hostToken })
+
+    expect((await host.next('view', (m) => m.view.result === null)).view.result).toBeNull()
+  })
+
   it('真人全斷線時房間保留一陣子，牌局暫停；逾期才收掉', async () => {
     const { host, guest, code, hostToken } = await playing({ graceMs: 300, delayMs: 20 }, 1)
     host.close()
