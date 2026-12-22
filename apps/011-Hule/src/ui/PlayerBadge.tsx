@@ -1,0 +1,12 @@
+import type { PublicPlayer } from '../engine'
+import { WIND_NAMES } from './tileName'
+
+export function PlayerBadge(props: { player: PublicPlayer; label: string; dealer: boolean; active: boolean }) {
+  return (
+    <div className={`badge${props.active ? ' active' : ''}`}>
+      <span className="wind">{WIND_NAMES[props.player.wind]}</span>
+      <span>{props.label}</span>
+      {props.dealer && <span className="dealer">莊</span>}
+    </div>
+  )
+}
