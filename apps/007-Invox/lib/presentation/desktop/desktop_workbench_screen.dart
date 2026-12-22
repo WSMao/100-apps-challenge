@@ -4057,7 +4057,73 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                         ],
                                       ),
                                     ),
-                                    if (!isActive)
+                                    const SizedBox(width: 8),
+                                    ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 210,
+                                      ),
+                                      child: batch.sheetTarget != null
+                                          ? Tooltip(
+                                              message:
+                                                  '試算表：${batch.sheetTarget!.spreadsheetTitle}\n工作表：${batch.sheetTarget!.sheetTabName}',
+                                              child: Container(
+                                                key: Key(
+                                                  'batch-manager-sheet-${batch.id}',
+                                                ),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                      vertical: 4,
+                                                    ),
+                                                decoration: BoxDecoration(
+                                                  color:
+                                                      InvoxTheme.emeraldSurface,
+                                                  borderRadius:
+                                                      BorderRadius.circular(6),
+                                                  border: Border.all(
+                                                    color: InvoxTheme
+                                                        .emeraldBorder,
+                                                  ),
+                                                ),
+                                                child: Row(
+                                                  mainAxisSize:
+                                                      MainAxisSize.min,
+                                                  children: [
+                                                    const Icon(
+                                                      Icons.table_chart_outlined,
+                                                      size: 12,
+                                                      color: InvoxTheme.emerald,
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    Flexible(
+                                                      child: Text(
+                                                        '${batch.sheetTarget!.spreadsheetTitle} / ${batch.sheetTarget!.sheetTabName}',
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontSize: 11,
+                                                          color: InvoxTheme
+                                                              .inkPrimary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ),
+                                            )
+                                          : Text(
+                                              '未連結試算表',
+                                              key: Key(
+                                                'batch-manager-sheet-${batch.id}',
+                                              ),
+                                              style: const TextStyle(
+                                                fontSize: 11,
+                                                color: InvoxTheme.inkMuted,
+                                              ),
+                                            ),
+                                    ),
+                                    if (!isActive) ...[
+                                      const SizedBox(width: 8),
                                       OutlinedButton(
                                         key: Key(
                                           'batch-manager-open-${batch.id}',
@@ -4096,6 +4162,7 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                           style: TextStyle(fontSize: 11),
                                         ),
                                       ),
+                                    ],
                                   ],
                                 ),
                               ),
