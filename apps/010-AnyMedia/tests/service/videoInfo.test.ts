@@ -49,6 +49,7 @@ describe('looking up a video', () => {
         thumbnailUrl: 'https://i.ytimg.com/vi/aqz-KE-bpKQ/maxresdefault.jpg',
         durationSeconds: 635,
         qualities: [{ height: 1080 }, { height: 720 }, { height: 360 }],
+        preview: { youtubeId: null, relayPath: null },
       },
     });
   });

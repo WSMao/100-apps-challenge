@@ -1,5 +1,7 @@
 import type { Quality, VideoInfo } from '../shared/api.ts';
 import { ServiceError } from './errors.ts';
+import type { MediaRelay } from './mediaRelay.ts';
+import { previewOf } from './preview.ts';
 import { dumpVideo, type YtDlpDump, type YtDlpSettings } from './ytDlp.ts';
 
 function qualitiesOf(formats: NonNullable<YtDlpDump['formats']>): Quality[] {
@@ -24,7 +26,7 @@ function assertDownloadable(dump: YtDlpDump): void {
   }
 }
 
-export async function lookUpVideo(settings: YtDlpSettings, input: unknown): Promise<VideoInfo> {
+export async function lookUpVideo(settings: YtDlpSettings, relay: MediaRelay, input: unknown): Promise<VideoInfo> {
   const url = webAddress(input);
   const dump = await dumpVideo(settings, url);
   assertDownloadable(dump);
@@ -34,5 +36,6 @@ export async function lookUpVideo(settings: YtDlpSettings, input: unknown): Prom
     thumbnailUrl: dump.thumbnail ?? null,
     durationSeconds: dump.duration ?? null,
     qualities: qualitiesOf(dump.formats ?? []),
+    preview: previewOf(dump, relay),
   };
 }

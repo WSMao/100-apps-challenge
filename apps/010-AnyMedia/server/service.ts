@@ -7,6 +7,7 @@ export interface ServiceOptions {
   ytDlpPath?: string;
   lookupTimeoutMs?: number;
   staticDir?: string;
+  relayAllowsAddress?: (address: string) => boolean;
 }
 
 export interface RunningService {
@@ -21,6 +22,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Runnin
       ytDlpPath: options.ytDlpPath ?? 'yt-dlp',
       lookupTimeoutMs: options.lookupTimeoutMs,
       staticDir: options.staticDir,
+      relayAllowsAddress: options.relayAllowsAddress,
     }),
   );
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));
