@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Download, OutputMode } from '../shared/api.ts';
@@ -173,10 +174,13 @@ export function createDownloads(settings: DownloadSettings) {
       }
       // Past this point the files are the user's: a cancel that comes later changes nothing.
       signal.throwIfAborted();
-      for (const file of finished) {
+      for (const [index, file] of finished.entries()) {
+        // A retry keeps what an earlier try saved, unless it has been removed since.
+        const earlier = job.filePaths[index];
+        if (earlier && existsSync(earlier)) continue;
         const saved = await publish(file, outputDir);
-        job.filePaths.push(saved);
-        job.filePath ??= saved;
+        job.filePaths[index] = saved;
+        job.filePath = job.filePaths[0]!;
         // The file is saved either way, so a history that cannot be written does not fail the job.
         await settings.store.record({ title: job.title, url: job.url, filePath: saved }).catch(console.error);
       }
@@ -232,11 +236,11 @@ export function createDownloads(settings: DownloadSettings) {
     },
     get: (id: string) => jobs.get(id),
     list: () => [...jobs.values()],
-    /** Puts a failed job at the end of the queue, as if new. Any other job is left as it is. */
+    /** Puts a failed job at the end of the queue, keeping what it saved. Any other job is left as it is. */
     retry(id: string): Download | undefined {
       const job = jobs.get(id);
       if (job?.status === 'failed') {
-        Object.assign(job, { status: 'queued', progress: 0, error: null, filePath: null, filePaths: [] });
+        Object.assign(job, { status: 'queued', progress: 0, error: null });
         waiting.push(job);
         next();
       }
