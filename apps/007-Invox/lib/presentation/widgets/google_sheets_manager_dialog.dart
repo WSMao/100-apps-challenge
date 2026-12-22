@@ -56,13 +56,23 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
   final TextEditingController _tabNameController = TextEditingController(
     text: _defaultTabName,
   );
-  final TextEditingController _newExistingTabController =
-      TextEditingController();
+  final TextEditingController _renameSheetController = TextEditingController();
+  final TextEditingController _renameTabController = TextEditingController();
 
   List<SpreadsheetTarget> _availableSheets = const [];
-  List<String> _tabsForPickedSheet = const [];
-  SpreadsheetTarget? _pickedSheet;
+  final Map<String, List<String>> _tabsBySheetId = <String, List<String>>{};
+  String? _expandedSheetId;
+  bool _loadingTabs = false;
   bool _loadingSheets = false;
+  bool _manageExistingMode = false;
+  final Set<String> _selectedManageSheetIds = <String>{};
+  final Map<String, GlobalKey> _sheetItemKeys = <String, GlobalKey>{};
+  bool? _dragSelectTarget;
+  int? _dragStartIndex;
+  Set<String> _dragInitialSelection = <String>{};
+  String? _renamingSheetId;
+  String? _renamingTabSheetId;
+  String? _renamingTabName;
   bool _showCreateForm = false;
   bool _showExistingPicker = false;
   bool _busy = false;
@@ -102,7 +112,8 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
   void dispose() {
     _titleController.dispose();
     _tabNameController.dispose();
-    _newExistingTabController.dispose();
+    _renameSheetController.dispose();
+    _renameTabController.dispose();
     super.dispose();
   }
 
@@ -186,8 +197,7 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     final next = !_showExistingPicker;
     setState(() {
       _showExistingPicker = next;
-      _pickedSheet = null;
-      _tabsForPickedSheet = const [];
+      _expandedSheetId = null;
       _error = null;
     });
     if (next) {
@@ -195,31 +205,43 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     }
   }
 
-  Future<void> _inspectTabs(SpreadsheetTarget sheet) async {
+  Future<void> _toggleExpandSheet(SpreadsheetTarget sheet) async {
+    if (_expandedSheetId == sheet.spreadsheetId) {
+      setState(() {
+        _expandedSheetId = null;
+        _renamingTabSheetId = null;
+        _renamingTabName = null;
+      });
+      return;
+    }
     setState(() {
-      _pickedSheet = sheet;
-      _tabsForPickedSheet = const [];
-      _busy = true;
+      _expandedSheetId = sheet.spreadsheetId;
+      _loadingTabs = true;
+      _renamingTabSheetId = null;
+      _renamingTabName = null;
       _error = null;
     });
     try {
       final tabs = await widget.controller.listSheetTabs(sheet.spreadsheetId);
       if (!mounted) return;
-      _newExistingTabController.clear();
-      setState(() => _tabsForPickedSheet = tabs);
+      setState(() {
+        _tabsBySheetId[sheet.spreadsheetId] = tabs;
+      });
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _formatSyncError(error, '無法讀取工作表分頁'));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => _loadingTabs = false);
     }
   }
 
-  Future<void> _createAndSelectTabOnPickedSheet() async {
-    final sheet = _pickedSheet;
-    if (sheet == null) return;
-    final rawTab = _newExistingTabController.text.trim();
-    final tabName = rawTab.isEmpty ? _defaultTabName : rawTab;
+  Future<void> _showAddTabDialog(SpreadsheetTarget sheet) async {
+    final createdName = await showDialog<String>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => const _AddWorksheetTabDialog(),
+    );
+    if (createdName == null || createdName.isEmpty || !mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -227,10 +249,19 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     try {
       final createdTab = await widget.controller.addSheetTab(
         spreadsheetId: sheet.spreadsheetId,
-        tabName: tabName,
+        tabName: createdName,
       );
       if (!mounted) return;
-      await _selectTab(sheet, createdTab);
+      setState(() {
+        final existing = List<String>.of(
+          _tabsBySheetId[sheet.spreadsheetId] ?? const [],
+        );
+        if (!existing.contains(createdTab)) {
+          existing.add(createdTab);
+        }
+        _tabsBySheetId[sheet.spreadsheetId] = existing;
+      });
+      widget.onStatusMessage('已新增工作表：$createdTab');
     } catch (error) {
       if (!mounted) return;
       setState(() => _error = _formatSyncError(error, '新增工作表失敗，請檢查工作表名稱是否重複'));
@@ -275,6 +306,485 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  Future<void> _confirmDisconnectSpreadsheet() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text(
+          '確定要斷開試算表連結？',
+          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        content: const Text(
+          '斷開後此批次將不再自動同步至該 Google Sheets，既有試算表內的資料不會被刪除。',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel-disconnect-sheet-btn'),
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('confirm-disconnect-sheet-btn'),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: InvoxTheme.surface,
+            ),
+            child: const Text('斷開連結'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      if (_isHistoryBatchMode) {
+        await widget.controller.unlinkHistoryBatchSpreadsheet(
+          widget.historyBatchId!,
+        );
+      } else {
+        await widget.controller.disconnectSpreadsheetTarget();
+      }
+    } catch (e) {
+      if (mounted) setState(() => _error = '斷開連結失敗：$e');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _exitManageMode() {
+    _manageExistingMode = false;
+    _selectedManageSheetIds.clear();
+    _dragSelectTarget = null;
+    _dragStartIndex = null;
+    _dragInitialSelection = <String>{};
+    _renamingSheetId = null;
+    _renamingTabSheetId = null;
+    _renamingTabName = null;
+  }
+
+  void _beginCheckboxDragSelect(int index) {
+    if (index < 0 || index >= _availableSheets.length) return;
+    final id = _availableSheets[index].spreadsheetId;
+    final targetChecked = !_selectedManageSheetIds.contains(id);
+    setState(() {
+      _dragStartIndex = index;
+      _dragSelectTarget = targetChecked;
+      _dragInitialSelection = Set<String>.of(_selectedManageSheetIds);
+      if (targetChecked) {
+        _selectedManageSheetIds.add(id);
+      } else {
+        _selectedManageSheetIds.remove(id);
+      }
+    });
+  }
+
+  void _updateCheckboxDragSelect(double globalDy) {
+    final startIdx = _dragStartIndex;
+    final targetChecked = _dragSelectTarget;
+    if (startIdx == null || targetChecked == null) return;
+    int? hoveredIndex;
+    for (var i = 0; i < _availableSheets.length; i++) {
+      final key = _sheetItemKeys[_availableSheets[i].spreadsheetId];
+      final ctx = key?.currentContext;
+      final renderObj = ctx?.findRenderObject();
+      if (renderObj is RenderBox && renderObj.hasSize) {
+        final top = renderObj.localToGlobal(Offset.zero).dy;
+        final bottom = top + renderObj.size.height;
+        if (globalDy >= top && globalDy <= bottom) {
+          hoveredIndex = i;
+          break;
+        }
+      }
+    }
+    if (hoveredIndex == null) return;
+    final low = startIdx < hoveredIndex ? startIdx : hoveredIndex;
+    final high = startIdx > hoveredIndex ? startIdx : hoveredIndex;
+    final next = Set<String>.of(_dragInitialSelection);
+    for (var i = low; i <= high; i++) {
+      final id = _availableSheets[i].spreadsheetId;
+      if (targetChecked) {
+        next.add(id);
+      } else {
+        next.remove(id);
+      }
+    }
+    if (next.length != _selectedManageSheetIds.length ||
+        !next.containsAll(_selectedManageSheetIds)) {
+      setState(() {
+        _selectedManageSheetIds
+          ..clear()
+          ..addAll(next);
+      });
+    }
+  }
+
+  void _endCheckboxDragSelect() {
+    _dragStartIndex = null;
+    _dragSelectTarget = null;
+    _dragInitialSelection = <String>{};
+  }
+
+  Future<void> _confirmRemoveSelectedSheets() async {
+    final ids = _selectedManageSheetIds.toList();
+    if (ids.isEmpty) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          '移除已選取的試算表（${ids.length} 份）',
+          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+        ),
+        content: const Text(
+          '請選擇要僅在程式中移除（保留 Google 雲端檔案），或連同 Google Sheets 檔案一起移至垃圾桶。',
+          style: TextStyle(fontSize: 13),
+        ),
+        actions: [
+          TextButton(
+            key: const Key('cancel-remove-sheets-btn'),
+            onPressed: () => Navigator.of(dialogContext).pop('cancel'),
+            child: const Text('取消'),
+          ),
+          OutlinedButton(
+            key: const Key('remove-sheets-app-only-btn'),
+            onPressed: () => Navigator.of(dialogContext).pop('app_only'),
+            child: const Text('僅在程式中移除'),
+          ),
+          FilledButton(
+            key: const Key('remove-sheets-with-drive-btn'),
+            onPressed: () => Navigator.of(dialogContext).pop('with_drive'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFDC2626),
+              foregroundColor: InvoxTheme.surface,
+            ),
+            child: const Text('連同 Google Sheets 一起移除'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || choice == 'cancel' || !mounted) return;
+    final alsoTrash = choice == 'with_drive';
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.removeSpreadsheetsFromApp(
+        ids,
+        alsoTrashInGoogleDrive: alsoTrash,
+      );
+      if (!mounted) return;
+      setState(() {
+        _availableSheets = _availableSheets
+            .where((s) => !ids.contains(s.spreadsheetId))
+            .toList();
+        _selectedManageSheetIds.removeAll(ids);
+        if (_expandedSheetId != null && ids.contains(_expandedSheetId)) {
+          _expandedSheetId = null;
+        }
+        for (final id in ids) {
+          _tabsBySheetId.remove(id);
+        }
+      });
+      widget.onStatusMessage(
+        alsoTrash
+            ? '已移除 ${ids.length} 份試算表並移至 Google 雲端硬碟垃圾桶'
+            : '已從程式中移除 ${ids.length} 份試算表',
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = _formatSyncError(e, '移除試算表失敗'));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _startRenameSpreadsheet(SpreadsheetTarget sheet) {
+    setState(() {
+      _renamingSheetId = sheet.spreadsheetId;
+      _renameSheetController.text = sheet.spreadsheetTitle;
+      _renameSheetController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: sheet.spreadsheetTitle.length,
+      );
+    });
+  }
+
+  Future<void> _commitRenameSpreadsheet(SpreadsheetTarget sheet) async {
+    final trimmed = _renameSheetController.text.trim();
+    if (trimmed.isEmpty || trimmed == sheet.spreadsheetTitle) {
+      setState(() => _renamingSheetId = null);
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final renamed = await widget.controller.renameSpreadsheet(
+        spreadsheetId: sheet.spreadsheetId,
+        newTitle: trimmed,
+      );
+      if (!mounted) return;
+      setState(() {
+        _availableSheets = [
+          for (final s in _availableSheets)
+            if (s.spreadsheetId == sheet.spreadsheetId)
+              s.copyWith(spreadsheetTitle: renamed)
+            else
+              s,
+        ];
+        _renamingSheetId = null;
+      });
+      widget.onStatusMessage('已更新試算表檔名：$renamed');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = _formatSyncError(e, '修改試算表檔名失敗'));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _startRenameTab(String spreadsheetId, String tab) {
+    setState(() {
+      _renamingTabSheetId = spreadsheetId;
+      _renamingTabName = tab;
+      _renameTabController.text = tab;
+      _renameTabController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: tab.length,
+      );
+    });
+  }
+
+  Future<void> _commitRenameTab(
+    SpreadsheetTarget sheet,
+    String oldTabName,
+  ) async {
+    final trimmed = _renameTabController.text.trim();
+    if (trimmed.isEmpty || trimmed == oldTabName) {
+      setState(() {
+        _renamingTabSheetId = null;
+        _renamingTabName = null;
+      });
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      final renamed = await widget.controller.renameSheetTab(
+        spreadsheetId: sheet.spreadsheetId,
+        oldTabName: oldTabName,
+        newTabName: trimmed,
+      );
+      if (!mounted) return;
+      setState(() {
+        final existing = _tabsBySheetId[sheet.spreadsheetId] ?? const [];
+        _tabsBySheetId[sheet.spreadsheetId] = [
+          for (final t in existing) t == oldTabName ? renamed : t,
+        ];
+        _renamingTabSheetId = null;
+        _renamingTabName = null;
+      });
+      widget.onStatusMessage('已更新工作表名稱：$renamed');
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = _formatSyncError(e, '修改工作表名稱失敗'));
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Widget _buildExpandedTabsSection(
+    SpreadsheetTarget sheet,
+    SpreadsheetTarget? target,
+  ) {
+    final tabs = _tabsBySheetId[sheet.spreadsheetId] ?? const <String>[];
+    return Container(
+      margin: const EdgeInsets.only(top: 4, left: 14),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      decoration: BoxDecoration(
+        color: InvoxTheme.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: InvoxTheme.border),
+      ),
+      child: _loadingTabs && !_tabsBySheetId.containsKey(sheet.spreadsheetId)
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(8),
+                child: SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+              ),
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                InkWell(
+                  key: Key('add-tab-btn-${sheet.spreadsheetId}'),
+                  onTap: _busy ? null : () => _showAddTabDialog(sheet),
+                  borderRadius: BorderRadius.circular(6),
+                  child: const Padding(
+                    padding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.add,
+                          size: 14,
+                          color: InvoxTheme.inkSecondary,
+                        ),
+                        SizedBox(width: 4),
+                        Text(
+                          '新增工作表',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w600,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+                if (tabs.isNotEmpty)
+                  const Divider(height: 6, color: InvoxTheme.border),
+                for (final tab in tabs)
+                  if (_manageExistingMode &&
+                      _renamingTabSheetId == sheet.spreadsheetId &&
+                      _renamingTabName == tab)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 2),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: TextField(
+                              key: Key('rename-tab-input-$tab'),
+                              controller: _renameTabController,
+                              autofocus: true,
+                              style: const TextStyle(
+                                fontSize: 11,
+                                color: InvoxTheme.inkPrimary,
+                              ),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                filled: true,
+                                fillColor: InvoxTheme.background,
+                                contentPadding: EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 5,
+                                ),
+                                border: OutlineInputBorder(),
+                              ),
+                              onSubmitted: (_) => _commitRenameTab(sheet, tab),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          InkWell(
+                            key: const Key('confirm-rename-tab-btn'),
+                            onTap: _busy
+                                ? null
+                                : () => _commitRenameTab(sheet, tab),
+                            child: const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.check,
+                                size: 15,
+                                color: InvoxTheme.emerald,
+                              ),
+                            ),
+                          ),
+                          InkWell(
+                            key: const Key('cancel-rename-tab-btn'),
+                            onTap: () => setState(() {
+                              _renamingTabSheetId = null;
+                              _renamingTabName = null;
+                            }),
+                            child: const Padding(
+                              padding: EdgeInsets.all(2),
+                              child: Icon(
+                                Icons.close,
+                                size: 15,
+                                color: InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    )
+                  else
+                    InkWell(
+                      key: Key('tab-chip-$tab'),
+                      onTap: _busy
+                          ? null
+                          : () {
+                              if (_manageExistingMode) {
+                                _startRenameTab(sheet.spreadsheetId, tab);
+                              } else {
+                                _selectTab(sheet, tab);
+                              }
+                            },
+                      borderRadius: BorderRadius.circular(6),
+                      child: Container(
+                        margin: const EdgeInsets.symmetric(vertical: 2),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color:
+                              target?.spreadsheetId == sheet.spreadsheetId &&
+                                  target?.sheetTabName == tab
+                              ? InvoxTheme.emeraldSurface
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                tab,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: InvoxTheme.inkPrimary,
+                                ),
+                              ),
+                            ),
+                            if (_manageExistingMode)
+                              const Icon(
+                                Icons.edit_outlined,
+                                size: 12,
+                                color: InvoxTheme.inkSecondary,
+                              )
+                            else if (target?.spreadsheetId ==
+                                    sheet.spreadsheetId &&
+                                target?.sheetTabName == tab)
+                              const Icon(
+                                Icons.check,
+                                size: 13,
+                                color: InvoxTheme.emerald,
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+              ],
+            ),
+    );
   }
 
   @override
@@ -350,7 +860,7 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                               ),
                               SizedBox(width: 4),
                               Text(
-                                '目前連結的試算表',
+                                '已連結',
                                 style: TextStyle(
                                   fontSize: 10,
                                   fontWeight: FontWeight.w700,
@@ -359,35 +869,82 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            target.spreadsheetTitle,
-                            style: const TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w700,
-                              color: InvoxTheme.inkPrimary,
-                            ),
+                          const SizedBox(height: 6),
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.center,
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      '檔名：${target.spreadsheetTitle}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w400,
+                                        color: InvoxTheme.inkPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 3),
+                                    Text(
+                                      '工作表：${target.sheetTabName}',
+                                      style: const TextStyle(
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w400,
+                                        color: InvoxTheme.inkPrimary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              OutlinedButton.icon(
+                                key: const Key('open-target-sheet-btn'),
+                                onPressed: () => _isHistoryBatchMode
+                                    ? widget.controller.openSpreadsheetTarget(
+                                        target,
+                                      )
+                                    : widget.controller.openTargetSpreadsheet(),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: InvoxTheme.sheetsGreen,
+                                  backgroundColor: InvoxTheme.surface,
+                                  side: const BorderSide(
+                                    color: InvoxTheme.emeraldBorder,
+                                    width: 1.2,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 18,
+                                    vertical: 12,
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(9),
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                icon: const Icon(Icons.open_in_new, size: 18),
+                                label: const Text(
+                                  '開啟',
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                            ],
                           ),
-                          const SizedBox(height: 2),
-                          Text(
-                            '工作表：${target.sheetTabName}',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              color: InvoxTheme.emerald,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
+                          const SizedBox(height: 10),
                           OutlinedButton.icon(
-                            key: const Key('open-target-sheet-btn'),
-                            onPressed: () => _isHistoryBatchMode
-                                ? widget.controller.openSpreadsheetTarget(
-                                    target,
-                                  )
-                                : widget.controller.openTargetSpreadsheet(),
+                            key: const Key('disconnect-target-sheet-btn'),
+                            onPressed: _busy
+                                ? null
+                                : _confirmDisconnectSpreadsheet,
                             style: OutlinedButton.styleFrom(
-                              foregroundColor: InvoxTheme.sheetsGreen,
+                              foregroundColor: const Color(0xFFDC2626),
                               side: const BorderSide(
-                                color: InvoxTheme.emeraldBorder,
+                                color: Color(0xFFFCA5A5),
                               ),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 10,
@@ -396,21 +953,35 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                               minimumSize: Size.zero,
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            icon: const Icon(Icons.open_in_new, size: 14),
+                            icon: const Icon(Icons.link_off, size: 14),
                             label: const Text(
-                              '開啟 Google Sheets',
-                              style: TextStyle(fontSize: 11),
+                              '斷開連結',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
                           ),
                         ],
                       ),
                     )
                   else
-                    const Text(
-                      '尚未連結試算表，請新建或挑選既有試算表。',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: InvoxTheme.inkSecondary,
+                    Container(
+                      key: const Key('unlinked-sheet-card'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: InvoxTheme.background,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: InvoxTheme.border),
+                      ),
+                      child: const Text(
+                        '尚未連結試算表',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: InvoxTheme.inkSecondary,
+                        ),
                       ),
                     ),
                   if (pendingCount > 0) ...[
@@ -658,33 +1229,116 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                     ),
                   ],
                   const SizedBox(height: 10),
-                  InkWell(
-                    key: const Key('toggle-existing-sheets-btn'),
-                    onTap: _toggleExistingPicker,
-                    borderRadius: BorderRadius.circular(8),
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          Text(
-                            target != null ? '切換其他既有試算表' : '挑選既有試算表',
-                            style: const TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: InvoxTheme.inkSecondary,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: InkWell(
+                          key: const Key('toggle-existing-sheets-btn'),
+                          onTap: () {
+                            if (_showExistingPicker) {
+                              setState(_exitManageMode);
+                            }
+                            _toggleExistingPicker();
+                          },
+                          borderRadius: BorderRadius.circular(8),
+                          child: const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 4),
+                            child: Text(
+                              '既有試算表',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: InvoxTheme.inkSecondary,
+                              ),
                             ),
                           ),
-                          Icon(
+                        ),
+                      ),
+                      if (_showExistingPicker) ...[
+                        if (_manageExistingMode &&
+                            _selectedManageSheetIds.isNotEmpty) ...[
+                          Tooltip(
+                            message: '移除已選取的試算表',
+                            child: InkWell(
+                              key: const Key('delete-selected-sheets-btn'),
+                              onTap: _busy
+                                  ? null
+                                  : _confirmRemoveSelectedSheets,
+                              borderRadius: BorderRadius.circular(6),
+                              child: const Padding(
+                                padding: EdgeInsets.all(4),
+                                child: Icon(
+                                  Icons.delete_outline,
+                                  size: 16,
+                                  color: Color(0xFFDC2626),
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                        ],
+                        InkWell(
+                          key: const Key('manage-existing-sheets-btn'),
+                          onTap: _busy
+                              ? null
+                              : () => setState(() {
+                                    if (_manageExistingMode) {
+                                      _exitManageMode();
+                                    } else {
+                                      _manageExistingMode = true;
+                                    }
+                                  }),
+                          borderRadius: BorderRadius.circular(6),
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _manageExistingMode
+                                  ? InvoxTheme.inkPrimary
+                                  : Colors.transparent,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(
+                                color: _manageExistingMode
+                                    ? InvoxTheme.inkPrimary
+                                    : InvoxTheme.border,
+                              ),
+                            ),
+                            child: Text(
+                              '管理',
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: _manageExistingMode
+                                    ? InvoxTheme.surface
+                                    : InvoxTheme.inkSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      InkWell(
+                        onTap: () {
+                          if (_showExistingPicker) {
+                            setState(_exitManageMode);
+                          }
+                          _toggleExistingPicker();
+                        },
+                        borderRadius: BorderRadius.circular(6),
+                        child: Padding(
+                          padding: const EdgeInsets.all(2),
+                          child: Icon(
                             _showExistingPicker
                                 ? Icons.expand_less
                                 : Icons.expand_more,
                             size: 16,
                             color: InvoxTheme.inkSecondary,
                           ),
-                        ],
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                   if (_showExistingPicker) ...[
                     const SizedBox(height: 6),
@@ -697,161 +1351,6 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                                   strokeWidth: 2,
                                 ),
                               ),
-                            )
-                          : _pickedSheet != null
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Row(
-                                  children: [
-                                    InkWell(
-                                      key: const Key('back-to-sheets-list-btn'),
-                                      onTap: _busy
-                                          ? null
-                                          : () => setState(() {
-                                              _pickedSheet = null;
-                                              _tabsForPickedSheet = const [];
-                                            }),
-                                      borderRadius: BorderRadius.circular(6),
-                                      child: const Padding(
-                                        padding: EdgeInsets.symmetric(
-                                          horizontal: 4,
-                                          vertical: 2,
-                                        ),
-                                        child: Icon(
-                                          Icons.arrow_back_ios_new_rounded,
-                                          size: 13,
-                                          color: InvoxTheme.inkSecondary,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        '選擇「${_pickedSheet!.spreadsheetTitle}」的工作表：',
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: InvoxTheme.inkPrimary,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 8),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
-                                  children: [
-                                    for (final tab in _tabsForPickedSheet)
-                                      OutlinedButton(
-                                        onPressed: _busy
-                                            ? null
-                                            : () => _selectTab(
-                                                _pickedSheet!,
-                                                tab,
-                                              ),
-                                        style: OutlinedButton.styleFrom(
-                                          backgroundColor:
-                                              target?.spreadsheetId ==
-                                                      _pickedSheet!
-                                                          .spreadsheetId &&
-                                                  target?.sheetTabName == tab
-                                              ? InvoxTheme.emeraldSurface
-                                              : null,
-                                          side: BorderSide(
-                                            color:
-                                                target?.spreadsheetId ==
-                                                        _pickedSheet!
-                                                            .spreadsheetId &&
-                                                    target?.sheetTabName == tab
-                                                ? InvoxTheme.emeraldBorder
-                                                : InvoxTheme.border,
-                                          ),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
-                                            vertical: 6,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        child: Text(
-                                          tab,
-                                          style: const TextStyle(
-                                            fontSize: 11,
-                                            color: InvoxTheme.inkPrimary,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: TextField(
-                                        key: const Key(
-                                          'add-existing-sheet-tab-input',
-                                        ),
-                                        controller: _newExistingTabController,
-                                        enabled: !_busy,
-                                        onSubmitted: (_) => _busy
-                                            ? null
-                                            : _createAndSelectTabOnPickedSheet(),
-                                        style: const TextStyle(fontSize: 12),
-                                        decoration: InputDecoration(
-                                          isDense: true,
-                                          filled: true,
-                                          fillColor: InvoxTheme.background,
-                                          hintText: '或輸入新工作表名稱…',
-                                          contentPadding:
-                                              const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 7,
-                                              ),
-                                          border: OutlineInputBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              8,
-                                            ),
-                                            borderSide: const BorderSide(
-                                              color: InvoxTheme.border,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    OutlinedButton(
-                                      key: const Key(
-                                        'add-existing-sheet-tab-btn',
-                                      ),
-                                      onPressed: _busy
-                                          ? null
-                                          : _createAndSelectTabOnPickedSheet,
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: InvoxTheme.inkPrimary,
-                                        side: const BorderSide(
-                                          color: InvoxTheme.border,
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 7,
-                                        ),
-                                        minimumSize: Size.zero,
-                                        tapTargetSize:
-                                            MaterialTapTargetSize.shrinkWrap,
-                                      ),
-                                      child: const Text(
-                                        '＋ 新增工作表',
-                                        style: TextStyle(fontSize: 11),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ],
                             )
                           : _availableSheets.isEmpty
                           ? const Padding(
@@ -875,59 +1374,271 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                                 final isCurrent =
                                     target?.spreadsheetId ==
                                     sheet.spreadsheetId;
-                                return InkWell(
-                                  onTap: () => _inspectTabs(sheet),
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 10,
-                                      vertical: 8,
+                                final isExpanded =
+                                    _expandedSheetId == sheet.spreadsheetId;
+                                final isChecked = _selectedManageSheetIds
+                                    .contains(sheet.spreadsheetId);
+                                final isRenaming =
+                                    _manageExistingMode &&
+                                    _renamingSheetId == sheet.spreadsheetId;
+                                final itemKey = _sheetItemKeys.putIfAbsent(
+                                  sheet.spreadsheetId,
+                                  () => GlobalKey(
+                                    debugLabel:
+                                        'sheet-item-${sheet.spreadsheetId}',
+                                  ),
+                                );
+                                final rowContent = Container(
+                                  key: itemKey,
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 8,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: isChecked
+                                        ? const Color(0xFFFEF2F2)
+                                        : isCurrent
+                                        ? InvoxTheme.emeraldSurface
+                                        : InvoxTheme.background,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: isChecked
+                                          ? const Color(0xFFFCA5A5)
+                                          : isCurrent
+                                          ? InvoxTheme.emeraldBorder
+                                          : InvoxTheme.border,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: isCurrent
-                                          ? InvoxTheme.emeraldSurface
-                                          : InvoxTheme.background,
-                                      borderRadius: BorderRadius.circular(8),
-                                      border: Border.all(
-                                        color: isCurrent
-                                            ? InvoxTheme.emeraldBorder
-                                            : InvoxTheme.border,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisAlignment:
-                                          MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        Expanded(
-                                          child: Text(
-                                            sheet.spreadsheetTitle,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: const TextStyle(
-                                              fontSize: 12,
-                                              color: InvoxTheme.inkPrimary,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      if (_manageExistingMode) ...[
+                                        Listener(
+                                          key: Key(
+                                            'manage-sheet-checkbox-${sheet.spreadsheetId}',
+                                          ),
+                                          behavior: HitTestBehavior.opaque,
+                                          onPointerDown: (_) =>
+                                              _beginCheckboxDragSelect(index),
+                                          onPointerMove: (event) =>
+                                              _updateCheckboxDragSelect(
+                                                event.position.dy,
+                                              ),
+                                          onPointerUp: (_) =>
+                                              _endCheckboxDragSelect(),
+                                          onPointerCancel: (_) =>
+                                              _endCheckboxDragSelect(),
+                                          child: GestureDetector(
+                                            behavior: HitTestBehavior.opaque,
+                                            onVerticalDragStart: (_) {},
+                                            onVerticalDragUpdate: (_) {},
+                                            child: Padding(
+                                              padding: const EdgeInsets.only(
+                                                right: 8,
+                                              ),
+                                              child: Icon(
+                                                isChecked
+                                                    ? Icons.check_box
+                                                    : Icons
+                                                          .check_box_outline_blank,
+                                                size: 18,
+                                                color: isChecked
+                                                    ? const Color(0xFFDC2626)
+                                                    : InvoxTheme.inkSecondary,
+                                              ),
                                             ),
                                           ),
                                         ),
-                                        if (isCurrent) ...[
-                                          const SizedBox(width: 6),
-                                          const Text(
-                                            '目前連結',
-                                            style: TextStyle(
-                                              fontSize: 10,
-                                              fontWeight: FontWeight.w700,
-                                              color: InvoxTheme.emerald,
+                                      ],
+                                      Expanded(
+                                        child: isRenaming
+                                            ? Row(
+                                                children: [
+                                                  Expanded(
+                                                    child: TextField(
+                                                      key: Key(
+                                                        'rename-sheet-input-${sheet.spreadsheetId}',
+                                                      ),
+                                                      controller:
+                                                          _renameSheetController,
+                                                      autofocus: true,
+                                                      style: const TextStyle(
+                                                        fontSize: 12,
+                                                        color: InvoxTheme
+                                                            .inkPrimary,
+                                                      ),
+                                                      decoration:
+                                                          const InputDecoration(
+                                                            isDense: true,
+                                                            filled: true,
+                                                            fillColor:
+                                                                InvoxTheme
+                                                                    .surface,
+                                                            contentPadding:
+                                                                EdgeInsets.symmetric(
+                                                                  horizontal: 6,
+                                                                  vertical: 4,
+                                                                ),
+                                                            border:
+                                                                OutlineInputBorder(),
+                                                          ),
+                                                      onSubmitted: (_) =>
+                                                          _commitRenameSpreadsheet(
+                                                            sheet,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  InkWell(
+                                                    key: const Key(
+                                                      'confirm-rename-sheet-btn',
+                                                    ),
+                                                    onTap: _busy
+                                                        ? null
+                                                        : () =>
+                                                              _commitRenameSpreadsheet(
+                                                                sheet,
+                                                              ),
+                                                    child: const Padding(
+                                                      padding: EdgeInsets.all(
+                                                        2,
+                                                      ),
+                                                      child: Icon(
+                                                        Icons.check,
+                                                        size: 16,
+                                                        color:
+                                                            InvoxTheme.emerald,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  InkWell(
+                                                    key: const Key(
+                                                      'cancel-rename-sheet-btn',
+                                                    ),
+                                                    onTap: () => setState(
+                                                      () => _renamingSheetId =
+                                                          null,
+                                                    ),
+                                                    child: const Padding(
+                                                      padding: EdgeInsets.all(
+                                                        2,
+                                                      ),
+                                                      child: Icon(
+                                                        Icons.close,
+                                                        size: 16,
+                                                        color: InvoxTheme
+                                                            .inkSecondary,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : _manageExistingMode
+                                            ? InkWell(
+                                                key: Key(
+                                                  'rename-sheet-title-${sheet.spreadsheetId}',
+                                                ),
+                                                onTap: _busy
+                                                    ? null
+                                                    : () =>
+                                                          _startRenameSpreadsheet(
+                                                            sheet,
+                                                          ),
+                                                borderRadius:
+                                                    BorderRadius.circular(4),
+                                                child: Row(
+                                                  children: [
+                                                    Flexible(
+                                                      child: Text(
+                                                        sheet.spreadsheetTitle,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: const TextStyle(
+                                                          fontSize: 12,
+                                                          color: InvoxTheme
+                                                              .inkPrimary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    const Icon(
+                                                      Icons.edit_outlined,
+                                                      size: 12,
+                                                      color: InvoxTheme
+                                                          .inkSecondary,
+                                                    ),
+                                                  ],
+                                                ),
+                                              )
+                                            : Text(
+                                                sheet.spreadsheetTitle,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  fontSize: 12,
+                                                  color: InvoxTheme.inkPrimary,
+                                                ),
+                                              ),
+                                      ),
+                                      if (isCurrent && !isRenaming) ...[
+                                        const SizedBox(width: 6),
+                                        const Text(
+                                          '目前連結',
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w700,
+                                            color: InvoxTheme.emerald,
+                                          ),
+                                        ),
+                                      ],
+                                      const SizedBox(width: 4),
+                                      if (_manageExistingMode)
+                                        InkWell(
+                                          key: Key(
+                                            'enter-sheet-tabs-${sheet.spreadsheetId}',
+                                          ),
+                                          onTap: _busy
+                                              ? null
+                                              : () => _toggleExpandSheet(sheet),
+                                          borderRadius: BorderRadius.circular(
+                                            6,
+                                          ),
+                                          child: Padding(
+                                            padding: const EdgeInsets.all(2),
+                                            child: Icon(
+                                              isExpanded
+                                                  ? Icons.expand_less
+                                                  : Icons.expand_more,
+                                              size: 16,
+                                              color: InvoxTheme.inkSecondary,
                                             ),
                                           ),
-                                        ],
-                                        const SizedBox(width: 4),
-                                        const Icon(
-                                          Icons.chevron_right,
+                                        )
+                                      else
+                                        Icon(
+                                          isExpanded
+                                              ? Icons.expand_less
+                                              : Icons.expand_more,
                                           size: 16,
                                           color: InvoxTheme.inkMuted,
                                         ),
-                                      ],
-                                    ),
+                                    ],
                                   ),
+                                );
+                                return Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (_manageExistingMode)
+                                      rowContent
+                                    else
+                                      InkWell(
+                                        onTap: () => _toggleExpandSheet(sheet),
+                                        borderRadius: BorderRadius.circular(8),
+                                        child: rowContent,
+                                      ),
+                                    if (isExpanded)
+                                      _buildExpandedTabsSection(sheet, target),
+                                  ],
                                 );
                               },
                             ),
@@ -939,6 +1650,67 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
           ),
         );
       },
+    );
+  }
+}
+
+class _AddWorksheetTabDialog extends StatefulWidget {
+  const _AddWorksheetTabDialog();
+
+  @override
+  State<_AddWorksheetTabDialog> createState() => _AddWorksheetTabDialogState();
+}
+
+class _AddWorksheetTabDialogState extends State<_AddWorksheetTabDialog> {
+  final TextEditingController _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final trimmed = _controller.text.trim();
+    if (trimmed.isEmpty) return;
+    Navigator.of(context).pop(trimmed);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text(
+        '新增工作表',
+        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+      ),
+      content: TextField(
+        key: const Key('add-tab-dialog-input'),
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _submit(),
+        style: const TextStyle(fontSize: 13, color: InvoxTheme.inkPrimary),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: '請輸入工作表名稱',
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 10,
+            vertical: 8,
+          ),
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+        ),
+      ),
+      actions: [
+        FilledButton(
+          key: const Key('add-tab-dialog-confirm-btn'),
+          onPressed: _submit,
+          style: FilledButton.styleFrom(
+            backgroundColor: InvoxTheme.inkPrimary,
+            foregroundColor: InvoxTheme.surface,
+          ),
+          child: const Text('確定'),
+        ),
+      ],
     );
   }
 }

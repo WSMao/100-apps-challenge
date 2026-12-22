@@ -66,6 +66,15 @@ class ToggleableSheetsTransport implements GoogleSheetsTransport {
       return _delegate.put(uri, headers: headers, body: body);
     });
   }
+
+  @override
+  Future<SheetsHttpResponse> patch(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  }) {
+    return _guard(() => _delegate.patch(uri, headers: headers, body: body));
+  }
 }
 
 void main() {

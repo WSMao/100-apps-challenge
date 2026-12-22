@@ -259,10 +259,12 @@ class AppPreferences {
     this.aiConfig = const AiProviderConfig(),
     List<String>? pdfHeaderFieldOrder,
     List<String>? pdfHeaderEnabledKeys,
+    List<String>? hiddenSpreadsheetIds,
   }) : fieldSchema = fieldSchema ?? FieldSchema.defaults(),
        pdfHeaderFieldOrder = pdfHeaderFieldOrder ?? const [],
        pdfHeaderEnabledKeys =
-           pdfHeaderEnabledKeys ?? defaultPdfHeaderEnabledKeys;
+           pdfHeaderEnabledKeys ?? defaultPdfHeaderEnabledKeys,
+       hiddenSpreadsheetIds = hiddenSpreadsheetIds ?? const [];
 
   static const List<String> defaultPdfHeaderEnabledKeys = [
     StandardFieldKeys.date,
@@ -279,6 +281,7 @@ class AppPreferences {
   final AiProviderConfig aiConfig;
   final List<String> pdfHeaderFieldOrder;
   final List<String> pdfHeaderEnabledKeys;
+  final List<String> hiddenSpreadsheetIds;
 
   /// All fields from [fieldSchema] ordered according to [pdfHeaderFieldOrder],
   /// with any newly added custom fields appended at the end.
@@ -319,6 +322,7 @@ class AppPreferences {
     AiProviderConfig? aiConfig,
     List<String>? pdfHeaderFieldOrder,
     List<String>? pdfHeaderEnabledKeys,
+    List<String>? hiddenSpreadsheetIds,
   }) {
     return AppPreferences(
       fieldSchema: fieldSchema ?? this.fieldSchema,
@@ -329,6 +333,7 @@ class AppPreferences {
       aiConfig: aiConfig ?? this.aiConfig,
       pdfHeaderFieldOrder: pdfHeaderFieldOrder ?? this.pdfHeaderFieldOrder,
       pdfHeaderEnabledKeys: pdfHeaderEnabledKeys ?? this.pdfHeaderEnabledKeys,
+      hiddenSpreadsheetIds: hiddenSpreadsheetIds ?? this.hiddenSpreadsheetIds,
     );
   }
 }

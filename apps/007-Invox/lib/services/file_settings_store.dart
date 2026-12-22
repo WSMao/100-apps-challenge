@@ -29,6 +29,7 @@ class FileLocalSettingsStore implements LocalSettingsStore {
       final rawAi = map['aiConfig'];
       final rawPdfOrder = map['pdfHeaderFieldOrder'];
       final rawPdfEnabled = map['pdfHeaderEnabledKeys'];
+      final rawHiddenSheets = map['hiddenSpreadsheetIds'];
       return AppPreferences(
         fieldSchema: rawFields is List<Object?>
             ? FieldSchema.fromJsonList(rawFields)
@@ -47,6 +48,9 @@ class FileLocalSettingsStore implements LocalSettingsStore {
             : null,
         pdfHeaderEnabledKeys: rawPdfEnabled is List<Object?>
             ? [for (final e in rawPdfEnabled) if (e is String) e]
+            : null,
+        hiddenSpreadsheetIds: rawHiddenSheets is List<Object?>
+            ? [for (final e in rawHiddenSheets) if (e is String) e]
             : null,
       );
     } catch (_) {
@@ -67,6 +71,7 @@ class FileLocalSettingsStore implements LocalSettingsStore {
       'aiConfig': preferences.aiConfig.toJson(),
       'pdfHeaderFieldOrder': preferences.pdfHeaderFieldOrder,
       'pdfHeaderEnabledKeys': preferences.pdfHeaderEnabledKeys,
+      'hiddenSpreadsheetIds': preferences.hiddenSpreadsheetIds,
     };
     await _prefsFile.writeAsString(jsonEncode(payload));
     if (!Platform.isWindows) {

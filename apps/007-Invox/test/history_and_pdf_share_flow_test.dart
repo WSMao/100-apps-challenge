@@ -350,7 +350,7 @@ void main() {
         await tester.tap(find.byKey(const Key('history-link-sheet-hist-sheet')));
         await tester.pumpAndSettle();
 
-        expect(find.text('2026 報帳總表'), findsOneWidget);
+        expect(find.text('檔名：2026 報帳總表'), findsOneWidget);
         expect(find.text('工作表：12月發票'), findsOneWidget);
 
         await tester.tap(find.byKey(const Key('open-target-sheet-btn')));

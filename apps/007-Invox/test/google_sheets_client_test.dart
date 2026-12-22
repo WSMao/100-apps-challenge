@@ -66,6 +66,17 @@ class StubGoogleSheetsTransport implements GoogleSheetsTransport {
       RecordedHttpCall(method: 'PUT', uri: uri, headers: headers, body: body),
     );
   }
+
+  @override
+  Future<SheetsHttpResponse> patch(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  }) {
+    return _dispatch(
+      RecordedHttpCall(method: 'PATCH', uri: uri, headers: headers, body: body),
+    );
+  }
 }
 
 void main() {

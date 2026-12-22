@@ -466,8 +466,148 @@ class InvoxAppController extends ChangeNotifier {
     return created;
   }
 
-  Future<List<SpreadsheetTarget>> listAccessibleSpreadsheets() {
-    return _sheetsService.listAccessibleSpreadsheets();
+  Future<List<SpreadsheetTarget>> listAccessibleSpreadsheets() async {
+    final all = await _sheetsService.listAccessibleSpreadsheets();
+    final hidden = _preferences.hiddenSpreadsheetIds.toSet();
+    if (hidden.isEmpty) return all;
+    return all.where((s) => !hidden.contains(s.spreadsheetId)).toList();
+  }
+
+  Future<void> removeSpreadsheetsFromApp(
+    Iterable<String> spreadsheetIds, {
+    bool alsoTrashInGoogleDrive = false,
+  }) async {
+    final ids = spreadsheetIds.where((id) => id.isNotEmpty).toSet();
+    if (ids.isEmpty) return;
+
+    if (alsoTrashInGoogleDrive) {
+      for (final id in ids) {
+        await _sheetsService.trashSpreadsheet(id);
+      }
+    }
+
+    final nextHidden = <String>{
+      ..._preferences.hiddenSpreadsheetIds,
+      ...ids,
+    }.toList();
+    final clearPrefTarget =
+        _preferences.sheetTarget != null &&
+        ids.contains(_preferences.sheetTarget!.spreadsheetId);
+    _preferences = _preferences.copyWith(
+      hiddenSpreadsheetIds: nextHidden,
+      clearSheetTarget: clearPrefTarget,
+    );
+    await _settingsStore.savePreferences(_preferences);
+
+    final active = _activeBatch;
+    if (active != null &&
+        active.sheetTarget != null &&
+        ids.contains(active.sheetTarget!.spreadsheetId)) {
+      _activeBatch = active.copyWith(clearSheetTarget: true);
+      await _batchStore.saveActiveBatch(_activeBatch);
+    }
+
+    var historyChanged = false;
+    for (final batch in _historyBatches) {
+      if (batch.sheetTarget != null &&
+          ids.contains(batch.sheetTarget!.spreadsheetId)) {
+        await _batchStore.saveHistoryBatch(
+          batch.copyWith(clearSheetTarget: true),
+        );
+        historyChanged = true;
+      }
+    }
+    if (historyChanged) {
+      _historyBatches = await _batchStore.loadHistoryBatches();
+    }
+    notifyListeners();
+  }
+
+  Future<String> renameSpreadsheet({
+    required String spreadsheetId,
+    required String newTitle,
+  }) async {
+    final renamed = await _sheetsService.renameSpreadsheet(
+      spreadsheetId: spreadsheetId,
+      newTitle: newTitle,
+    );
+    if (_preferences.sheetTarget?.spreadsheetId == spreadsheetId) {
+      _preferences = _preferences.copyWith(
+        sheetTarget: _preferences.sheetTarget!.copyWith(
+          spreadsheetTitle: renamed,
+        ),
+      );
+      await _settingsStore.savePreferences(_preferences);
+    }
+    final active = _activeBatch;
+    if (active != null &&
+        active.sheetTarget?.spreadsheetId == spreadsheetId) {
+      _activeBatch = active.copyWith(
+        sheetTarget: active.sheetTarget!.copyWith(spreadsheetTitle: renamed),
+      );
+      await _batchStore.saveActiveBatch(_activeBatch);
+    }
+    var historyChanged = false;
+    for (final batch in _historyBatches) {
+      if (batch.sheetTarget?.spreadsheetId == spreadsheetId) {
+        await _batchStore.saveHistoryBatch(
+          batch.copyWith(
+            sheetTarget: batch.sheetTarget!.copyWith(spreadsheetTitle: renamed),
+          ),
+        );
+        historyChanged = true;
+      }
+    }
+    if (historyChanged) {
+      _historyBatches = await _batchStore.loadHistoryBatches();
+    }
+    notifyListeners();
+    return renamed;
+  }
+
+  Future<String> renameSheetTab({
+    required String spreadsheetId,
+    required String oldTabName,
+    required String newTabName,
+  }) async {
+    final renamed = await _sheetsService.renameSheetTab(
+      spreadsheetId: spreadsheetId,
+      oldTabName: oldTabName,
+      newTabName: newTabName,
+    );
+    if (_preferences.sheetTarget?.spreadsheetId == spreadsheetId &&
+        _preferences.sheetTarget?.sheetTabName == oldTabName) {
+      _preferences = _preferences.copyWith(
+        sheetTarget: _preferences.sheetTarget!.copyWith(sheetTabName: renamed),
+      );
+      await _settingsStore.savePreferences(_preferences);
+    }
+    final active = _activeBatch;
+    if (active != null &&
+        active.sheetTarget?.spreadsheetId == spreadsheetId &&
+        active.sheetTarget?.sheetTabName == oldTabName) {
+      _activeBatch = active.copyWith(
+        sheetTarget: active.sheetTarget!.copyWith(sheetTabName: renamed),
+      );
+      await _batchStore.saveActiveBatch(_activeBatch);
+    }
+    var historyChanged = false;
+    for (final batch in _historyBatches) {
+      if (batch.sheetTarget?.spreadsheetId == spreadsheetId &&
+          batch.sheetTarget?.sheetTabName == oldTabName) {
+        await _batchStore.saveHistoryBatch(
+          batch.copyWith(
+            sheetTarget: batch.sheetTarget!.copyWith(sheetTabName: renamed),
+          ),
+        );
+        historyChanged = true;
+      }
+    }
+    if (historyChanged) {
+      _historyBatches = await _batchStore.loadHistoryBatches();
+    }
+    notifyListeners();
+    return renamed;
   }
 
   Future<List<String>> listSheetTabs(String spreadsheetId) {
@@ -497,6 +637,31 @@ class InvoxAppController extends ChangeNotifier {
     if (pendingSyncCount > 0) {
       unawaited(retryPendingSync().then<void>((_) {}, onError: (_) {}));
     }
+  }
+
+  Future<void> disconnectSpreadsheetTarget() async {
+    _preferences = _preferences.copyWith(clearSheetTarget: true);
+    await _settingsStore.savePreferences(_preferences);
+    final active = _activeBatch;
+    if (active != null) {
+      final updatedActive = active.copyWith(clearSheetTarget: true);
+      _activeBatch = updatedActive;
+      await _batchStore.saveActiveBatch(updatedActive);
+    }
+    notifyListeners();
+  }
+
+  Future<void> unlinkHistoryBatchSpreadsheet(String batchId) async {
+    final idx = _historyBatches.indexWhere((b) => b.id == batchId);
+    if (idx < 0) return;
+    final updated = _historyBatches[idx].copyWith(clearSheetTarget: true);
+    await _batchStore.saveHistoryBatch(updated);
+    _historyBatches = await _batchStore.loadHistoryBatches();
+    if (_activeBatch?.id == batchId) {
+      _activeBatch = _activeBatch!.copyWith(clearSheetTarget: true);
+      await _batchStore.saveActiveBatch(_activeBatch);
+    }
+    notifyListeners();
   }
 
   Future<bool> openTargetSpreadsheet() async {

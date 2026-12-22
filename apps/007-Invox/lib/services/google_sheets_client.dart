@@ -50,6 +50,11 @@ abstract interface class GoogleSheetsTransport {
     Map<String, String>? headers,
     Map<String, dynamic>? body,
   });
+  Future<SheetsHttpResponse> patch(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  });
 }
 
 /// Google Sheets API v4 + Drive API v3 (`drive.file` scope) client.
@@ -638,6 +643,100 @@ class GoogleSheetsService {
     return safeName;
   }
 
+  /// Moves [spreadsheetId] to the Google Drive trash (`drive.file` scope).
+  Future<void> trashSpreadsheet(String spreadsheetId) async {
+    final headers = await _authHeaders();
+    final uri = Uri.parse(
+      '$_driveFilesUrl/${Uri.encodeComponent(spreadsheetId)}',
+    );
+    await _execute(
+      () => _transport.patch(
+        uri,
+        headers: headers,
+        body: const {'trashed': true},
+      ),
+    );
+  }
+
+  /// Renames a Google Spreadsheet's document title via Sheets API `batchUpdate`.
+  Future<String> renameSpreadsheet({
+    required String spreadsheetId,
+    required String newTitle,
+  }) async {
+    final trimmed = newTitle.trim();
+    if (trimmed.isEmpty) {
+      throw const GoogleSheetsException(
+        kind: SheetsErrorKind.badRequest,
+        message: '試算表檔名不可為空',
+      );
+    }
+    final headers = await _authHeaders();
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(spreadsheetId)}:batchUpdate',
+    );
+    await _execute(
+      () => _transport.post(
+        uri,
+        headers: headers,
+        body: {
+          'requests': [
+            {
+              'updateSpreadsheetProperties': {
+                'properties': {'title': trimmed},
+                'fields': 'title',
+              },
+            },
+          ],
+        },
+      ),
+    );
+    return trimmed;
+  }
+
+  /// Renames an existing worksheet tab inside [spreadsheetId].
+  Future<String> renameSheetTab({
+    required String spreadsheetId,
+    required String oldTabName,
+    required String newTabName,
+  }) async {
+    final trimmed = newTabName.trim();
+    if (trimmed.isEmpty) {
+      throw const GoogleSheetsException(
+        kind: SheetsErrorKind.badRequest,
+        message: '工作表名稱不可為空',
+      );
+    }
+    if (trimmed == oldTabName) return trimmed;
+    final sheetId = await _findSheetId(spreadsheetId, oldTabName);
+    if (sheetId == null) {
+      throw GoogleSheetsException(
+        kind: SheetsErrorKind.notFound,
+        message: '找不到工作表「$oldTabName」',
+      );
+    }
+    final headers = await _authHeaders();
+    final uri = Uri.parse(
+      '$_sheetsBaseUrl/${Uri.encodeComponent(spreadsheetId)}:batchUpdate',
+    );
+    await _execute(
+      () => _transport.post(
+        uri,
+        headers: headers,
+        body: {
+          'requests': [
+            {
+              'updateSheetProperties': {
+                'properties': {'sheetId': sheetId, 'title': trimmed},
+                'fields': 'title',
+              },
+            },
+          ],
+        },
+      ),
+    );
+    return trimmed;
+  }
+
   /// Physically deletes the 1-based [rowIndex] from [target] using
   /// `batchUpdate` (`deleteDimension`), shifting rows below it up by 1.
   Future<void> deleteDocumentRow({
@@ -896,6 +995,40 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
             }
           }
         }
+        final updateSpreadsheetProps =
+            req['updateSpreadsheetProperties'] as Map<String, dynamic>?;
+        if (updateSpreadsheetProps != null) {
+          final props =
+              updateSpreadsheetProps['properties'] as Map<String, dynamic>?;
+          final newTitle = props?['title']?.toString();
+          if (newTitle != null &&
+              newTitle.isNotEmpty &&
+              _titles.containsKey(spreadsheetId)) {
+            _titles[spreadsheetId] = newTitle;
+          }
+        }
+        final updateSheetProps =
+            req['updateSheetProperties'] as Map<String, dynamic>?;
+        if (updateSheetProps != null) {
+          final props = updateSheetProps['properties'] as Map<String, dynamic>?;
+          final sheetId = (props?['sheetId'] as num?)?.toInt() ?? -1;
+          final newTabName = props?['title']?.toString();
+          final tabNames = tabs.keys.toList();
+          if (newTabName != null &&
+              newTabName.isNotEmpty &&
+              sheetId >= 0 &&
+              sheetId < tabNames.length) {
+            final oldName = tabNames[sheetId];
+            if (oldName != newTabName) {
+              final rebuilt = <String, List<List<String>>>{};
+              for (final entry in tabs.entries) {
+                rebuilt[entry.key == oldName ? newTabName : entry.key] =
+                    entry.value;
+              }
+              _sheets[spreadsheetId] = rebuilt;
+            }
+          }
+        }
       }
       return const SheetsHttpResponse(statusCode: 200, body: {'replies': []});
     }
@@ -967,5 +1100,29 @@ class LocalDemoGoogleSheetsTransport implements GoogleSheetsTransport {
       }
     }
     return SheetsHttpResponse(statusCode: 200, body: {'updatedRange': range});
+  }
+
+  @override
+  Future<SheetsHttpResponse> patch(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  }) async {
+    final segments = uri.pathSegments;
+    final filesIdx = segments.indexOf('files');
+    if (filesIdx >= 0 && filesIdx + 1 < segments.length) {
+      final fileId = segments[filesIdx + 1];
+      if (body?['trashed'] == true) {
+        _titles.remove(fileId);
+        _sheets.remove(fileId);
+      }
+      return SheetsHttpResponse(statusCode: 200, body: {'id': fileId});
+    }
+    return const SheetsHttpResponse(
+      statusCode: 400,
+      body: {
+        'error': {'message': 'Unsupported PATCH endpoint'},
+      },
+    );
   }
 }

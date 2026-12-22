@@ -37,6 +37,15 @@ class HttpGoogleSheetsTransport implements GoogleSheetsTransport {
     return _send('PUT', uri, headers: headers, body: body);
   }
 
+  @override
+  Future<SheetsHttpResponse> patch(
+    Uri uri, {
+    Map<String, String>? headers,
+    Map<String, dynamic>? body,
+  }) {
+    return _send('PATCH', uri, headers: headers, body: body);
+  }
+
   Future<SheetsHttpResponse> _send(
     String method,
     Uri uri, {

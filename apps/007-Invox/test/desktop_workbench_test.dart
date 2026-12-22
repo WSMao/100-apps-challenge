@@ -1603,11 +1603,17 @@ void main() {
         expect(find.text('12月'), findsOneWidget);
         expect(find.text('11月'), findsOneWidget);
 
+        await tester.tap(find.byKey(const Key('add-tab-btn-demo-sheet-1')));
+        await tester.pumpAndSettle();
         await tester.enterText(
-          find.byKey(const Key('add-existing-sheet-tab-input')),
+          find.byKey(const Key('add-tab-dialog-input')),
           '01月補報',
         );
-        await tester.tap(find.byKey(const Key('add-existing-sheet-tab-btn')));
+        await tester.tap(find.byKey(const Key('add-tab-dialog-confirm-btn')));
+        await tester.pumpAndSettle();
+
+        expect(find.text('01月補報'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('tab-chip-01月補報')));
         await tester.pumpAndSettle();
 
         expect(controller.sheetTarget?.spreadsheetTitle, '2026_公司報帳');
@@ -2628,6 +2634,178 @@ void main() {
         await tester.pumpAndSettle();
         expect(isTileSelected('doc-1'), isFalse);
         expect(isTileSelected('doc-2'), isFalse);
+      },
+    );
+
+    testWidgets(
+      'Google Sheets dialog supports disconnect confirmation, manage mode drag-select removal, and inline rename for sheets and tabs',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(1440, 900));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+
+        final transport = LocalDemoGoogleSheetsTransport();
+        final sheetsService = GoogleSheetsService(
+          transport: transport,
+          accessTokenProvider: () async => 'demo-token',
+        );
+        final sheet2 = await sheetsService.createSpreadsheet(
+          title: '2026_差旅報帳',
+          tabName: '發票紀錄',
+        );
+        final sheet3 = await sheetsService.createSpreadsheet(
+          title: '2026_專案採購',
+          tabName: '發票紀錄',
+        );
+
+        final store = InMemoryLocalBatchStore()
+          ..activeBatch = _sampleBatch().copyWith(
+            sheetTarget: const SpreadsheetTarget(
+              spreadsheetId: 'demo-sheet-1',
+              spreadsheetTitle: '2026_公司報帳',
+              sheetTabName: '12月',
+            ),
+          );
+        final controller = InvoxAppController(
+          authClient: FakeGoogleAuthClient(
+            initialUser: const GoogleUser(
+              id: 'u1',
+              email: 'alice@example.com',
+              displayName: 'Alice',
+            ),
+          ),
+          batchStore: store,
+          sheetsService: sheetsService,
+          shareService: FakeShareService(),
+          clock: FixedClock(DateTime(2026, 12, 22)),
+        );
+        await controller.initialize();
+
+        await tester.pumpWidget(
+          InvoxApp(
+            controller: controller,
+            forceDesktop: true,
+            autoStartLanServer: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Open Google Sheets dialog from top bar
+        await tester.tap(find.byKey(const Key('desktop-sheets-btn')));
+        await tester.pumpAndSettle();
+
+        // 1. Linked card shows 已連結, 檔名：... & 工作表：..., green 開啟 button, red 斷開連結 button
+        expect(find.text('已連結'), findsOneWidget);
+        expect(find.text('檔名：2026_公司報帳'), findsOneWidget);
+        expect(find.text('工作表：12月'), findsOneWidget);
+        expect(find.byKey(const Key('open-target-sheet-btn')), findsOneWidget);
+        expect(find.text('開啟'), findsOneWidget);
+        expect(
+          find.byKey(const Key('disconnect-target-sheet-btn')),
+          findsOneWidget,
+        );
+        expect(find.text('既有試算表'), findsOneWidget);
+
+        // 2. Expand 既有試算表 and enter 管理 mode
+        await tester.tap(find.byKey(const Key('toggle-existing-sheets-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('manage-existing-sheets-btn')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('manage-existing-sheets-btn')));
+        await tester.pumpAndSettle();
+
+        // 3. Inline rename spreadsheet title in manage mode
+        await tester.tap(
+          find.byKey(const Key('rename-sheet-title-demo-sheet-1')),
+        );
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('rename-sheet-input-demo-sheet-1')),
+          '2026_年度報帳',
+        );
+        await tester.tap(find.byKey(const Key('confirm-rename-sheet-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('檔名：2026_年度報帳'), findsOneWidget);
+        expect(controller.sheetTarget?.spreadsheetTitle, '2026_年度報帳');
+
+        // 4. Expand tabs downward in-place via right toggle and inline rename worksheet tab
+        await tester.tap(find.byKey(const Key('enter-sheet-tabs-demo-sheet-1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('add-tab-btn-demo-sheet-1')), findsOneWidget);
+        // Other spreadsheets remain visible while expanded
+        expect(find.text('2026_差旅報帳'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('tab-chip-12月')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('rename-tab-input-12月')),
+          '12月發票',
+        );
+        await tester.tap(find.byKey(const Key('confirm-rename-tab-btn')));
+        await tester.pumpAndSettle();
+        expect(find.text('工作表：12月發票'), findsOneWidget);
+        expect(controller.sheetTarget?.sheetTabName, '12月發票');
+
+        // Collapse expanded sheet
+        await tester.tap(find.byKey(const Key('enter-sheet-tabs-demo-sheet-1')));
+        await tester.pumpAndSettle();
+
+        // 5. Drag-select checkboxes for sheet2 and sheet3 -> red trash icon appears
+        final box2Center = tester.getCenter(
+          find.byKey(Key('manage-sheet-checkbox-${sheet2.spreadsheetId}')),
+        );
+        final box3Center = tester.getCenter(
+          find.byKey(Key('manage-sheet-checkbox-${sheet3.spreadsheetId}')),
+        );
+        final gesture = await tester.startGesture(box2Center);
+        await tester.pump();
+        await gesture.moveTo(box3Center);
+        await tester.pump();
+        await gesture.up();
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const Key('delete-selected-sheets-btn')),
+          findsOneWidget,
+        );
+
+        // Tap red trash icon -> shows 3 options; choose 僅在程式中移除
+        await tester.tap(find.byKey(const Key('delete-selected-sheets-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('cancel-remove-sheets-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('remove-sheets-app-only-btn')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const Key('remove-sheets-with-drive-btn')),
+          findsOneWidget,
+        );
+        await tester.tap(find.byKey(const Key('remove-sheets-app-only-btn')));
+        await tester.pumpAndSettle();
+
+        // Both removed from list, still exist in Drive transport
+        expect(find.text('2026_差旅報帳'), findsNothing);
+        expect(find.text('2026_專案採購'), findsNothing);
+        final remainingInDrive = await sheetsService
+            .listAccessibleSpreadsheets();
+        expect(
+          remainingInDrive.map((s) => s.spreadsheetId),
+          containsAll([sheet2.spreadsheetId, sheet3.spreadsheetId]),
+        );
+
+        // 6. Disconnect linked spreadsheet -> confirmation dialog -> unlinked card
+        await tester.tap(find.byKey(const Key('disconnect-target-sheet-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('confirm-disconnect-sheet-btn')));
+        await tester.pumpAndSettle();
+        expect(controller.sheetTarget, isNull);
+        expect(find.byKey(const Key('unlinked-sheet-card')), findsOneWidget);
+        expect(find.text('尚未連結試算表'), findsOneWidget);
       },
     );
   });
