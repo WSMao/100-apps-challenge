@@ -1,11 +1,13 @@
 import { useState } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
-import type { Segment } from '../shared/clip.ts';
+import type { CutMode, Segment } from '../shared/clip.ts';
+import { CutModeField } from './CutModeField.tsx';
 import { enqueue } from './downloadQueue.ts';
 
 /** `segments` is null while the clip times cannot be downloaded. */
 export function DownloadPanel({ video, segments }: { video: VideoInfo; segments: Segment[] | null }) {
   const [height, setHeight] = useState('');
+  const [cutMode, setCutMode] = useState<CutMode>('precise');
   const [starting, setStarting] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -14,7 +16,7 @@ export function DownloadPanel({ video, segments }: { video: VideoInfo; segments:
     setStarting(true);
     setProblem(null);
     try {
-      await enqueue(video.url, height === '' ? null : Number(height), segments);
+      await enqueue(video.url, height === '' ? null : Number(height), segments, cutMode);
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -23,6 +25,7 @@ export function DownloadPanel({ video, segments }: { video: VideoInfo; segments:
 
   return (
     <div className="space-y-3 border-t border-slate-700 pt-3">
+      {segments?.length !== 0 && <CutModeField mode={cutMode} onChange={setCutMode} />}
       <div className="flex gap-2">
         <select
           aria-label="下載畫質"

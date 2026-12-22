@@ -17,6 +17,9 @@ function DownloadItem({ download }: { download: Download }) {
               片段 {formatTime(start)}–{formatTime(end)}
             </span>
           ))}
+          {download.cutMode === 'fast' && download.segments.length > 0 && (
+            <span className="ml-2 text-sm text-slate-400">快速模式</span>
+          )}
         </p>
         {(status === 'queued' || status === 'downloading') && (
           <button type="button" onClick={() => void cancel(id)} className={button}>

@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startService, type RunningService } from '../../server/service.ts';
 import type { Download } from '../../shared/api.ts';
-import { makeClip, probe } from '../support/clips.ts';
+import { makeClip, probe, videoPacketHashes } from '../support/clips.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 
 let ytDlp: FakeYtDlp;
@@ -271,5 +271,79 @@ describe('a clip in the queue and the history', () => {
     expect(done.segments).toEqual([{ start: 2, end: 4 }]);
     expect((await probe(done.filePath!)).duration).toBeCloseTo(2, 1);
     expect((await read('/api/history')).history).toMatchObject([{ title: 'Clip', filePath: done.filePath }]);
+  });
+});
+
+describe('fast mode', () => {
+  /** 20 seconds with a keyframe every 4: at 0, 4, 8, 12 and 16. */
+  let keyed: string;
+  beforeAll(async () => {
+    keyed = await makeClip(path.join(clips, 'keyed.mp4'), {
+      seconds: 20,
+      video: ['-c:v', 'libx264', '-g', '100', '-keyint_min', '100', '-sc_threshold', '0', '-pix_fmt', 'yuv420p'],
+    });
+  });
+
+  const fast = async (start: number, end: number, file = keyed) => {
+    await siteHas(file, 20);
+    const done = await download({ segments: [{ start, end }], cutMode: 'fast' });
+    expect(done).toMatchObject({ status: 'completed', cutMode: 'fast' });
+    return done.filePath!;
+  };
+
+  it('copies the encoded frames of the source instead of re-encoding them', async () => {
+    const source = new Set(await videoPacketHashes(keyed));
+
+    const copied = await videoPacketHashes(await fast(8, 11));
+
+    expect(copied.length).toBeGreaterThanOrEqual(75);
+    expect(copied.filter((hash) => !source.has(hash))).toEqual([]);
+  });
+
+  // With -c copy a video can only begin on a keyframe, so the start falls back to the one before.
+  it.each([
+    ['just before the next keyframe: almost 4 seconds early', 7.5, 11, 7],
+    ['between two keyframes', 6, 11, 7],
+    ['on a keyframe: where asked', 8, 11, 3],
+    ['just after a keyframe: almost where asked', 4.2, 7, 3],
+  ])('starts at the keyframe before the asked start, %s', async (_where, start, end, seconds) => {
+    const { duration, streams } = await probe(await fast(start, end));
+
+    expect(duration).toBeGreaterThan(seconds - 0.05);
+    // The end can run over by a few frames that others depend on.
+    expect(duration).toBeLessThan(seconds + 0.25);
+    const frames = Number(streams.find((s) => s.codec_type === 'video')!.nb_read_frames);
+    expect(frames).toBeGreaterThanOrEqual(seconds * 25);
+    expect(frames).toBeLessThanOrEqual(seconds * 25 + 5);
+  });
+
+  it('keeps the codec of the source, whatever it is', async () => {
+    const vp9 = await makeClip(path.join(clips, 'fast-vp9.mp4'), { seconds: 3, video: ['-c:v', 'libvpx-vp9', '-pix_fmt', 'yuv420p'] });
+
+    const { streams } = await probe(await fast(0, 2, vp9));
+
+    expect(streams.map((s) => s.codec_name)).toEqual(['vp9', 'aac']);
+  });
+});
+
+describe('the cut mode', () => {
+  it('is precise unless fast is asked for', async () => {
+    await siteHas(source);
+
+    const done = await download({ segments: [{ start: 2, end: 3 }] });
+
+    expect(done.cutMode).toBe('precise');
+    // The source has one keyframe, at 0: only a re-encode can give just the asked second.
+    expect((await probe(done.filePath!)).duration).toBeCloseTo(1, 1);
+  });
+
+  it('is refused at once when it is neither', async () => {
+    const before = (await ytDlp.calls()).length;
+
+    const response = await post({ segments: [{ start: 1, end: 2 }], cutMode: 'quick' });
+
+    expect(response.status).toBe(400);
+    expect(await response.json()).toMatchObject({ error: { code: 'invalid_cut_mode' } });
+    expect(await ytDlp.calls()).toHaveLength(before);
   });
 });

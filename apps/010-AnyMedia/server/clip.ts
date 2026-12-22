@@ -1,7 +1,7 @@
 import { writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import type { Segment } from '../shared/clip.ts';
+import type { CutMode, Segment } from '../shared/clip.ts';
 import { runProcess, type RunOptions } from './childProcess.ts';
 import { ServiceError } from './errors.ts';
 
@@ -40,28 +40,36 @@ function videoArgs(description: string): string[] {
   return [...codec, '-preset', 'medium', '-crf', '18', '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2'];
 }
 
+// A copy can only begin on a keyframe. Without make_zero the lead-in would be hidden by an edit
+// list, which players treat differently; with it the file plainly starts at that keyframe.
+const copyArgs = ['-c', 'copy', '-avoid_negative_ts', 'make_zero'];
+
 export interface Cut {
   input: string;
   output: string;
   segment: Segment;
+  mode: CutMode;
   /** Aborting kills ffmpeg. */
   signal: AbortSignal;
   /** How much of the segment has been written, 0–1. */
   onProgress: (fraction: number) => void;
 }
 
-/** Writes one segment of `input` as its own MP4, starting and ending at exactly the asked times. */
-export async function cutSegment(ffmpegPath: string, { input, output, segment, signal, onProgress }: Cut): Promise<void> {
+/**
+ * Writes one segment of `input` as its own MP4. Precise mode starts and ends at exactly the asked
+ * times; fast mode keeps the encoded streams, so it can be off by some seconds.
+ */
+export async function cutSegment(ffmpegPath: string, { input, output, segment, mode, signal, onProgress }: Cut): Promise<void> {
   // ffmpeg exits with an error when given nothing to write, but has described the file by then.
   const { stderr: description } = await runFfmpeg(ffmpegPath, ['-hide_banner', '-i', input], { signal });
   assertInside(segment, description);
   const args = [
     ...['-nostdin', '-v', 'error', '-progress', 'pipe:1'],
-    // Before -i: ffmpeg skips to the keyframe, then decodes and drops frames up to the asked one.
+    // Before -i: ffmpeg skips to the keyframe, then (when re-encoding) decodes and drops frames up to the asked one.
     ...['-ss', String(segment.start), '-i', input, '-t', String(segment.end - segment.start)],
     ...['-map', '0:v:0', '-map', '0:a:0?'],
-    ...videoArgs(description),
-    ...['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', output],
+    ...(mode === 'fast' ? copyArgs : [...videoArgs(description), '-c:a', 'aac', '-b:a', '256k']),
+    ...['-movflags', '+faststart', output],
   ];
   const length = segment.end - segment.start;
   const readStdout: RunOptions['readStdout'] = (stdout) =>

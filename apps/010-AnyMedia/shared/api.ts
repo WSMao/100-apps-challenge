@@ -1,5 +1,5 @@
 /** Shapes exchanged between the local service and the interface. */
-import type { Segment } from './clip.ts';
+import type { CutMode, Segment } from './clip.ts';
 
 export interface Quality {
   /** Frame height in pixels, e.g. 1080. */
@@ -44,6 +44,8 @@ export interface Download {
   /** The parts asked for. Empty means the whole video. */
   segments: Segment[];
   output: OutputMode;
+  /** How the parts are cut. Of no effect on a whole video. */
+  cutMode: CutMode;
   status: DownloadStatus;
   /** 0–100. */
   progress: number;
@@ -105,6 +107,7 @@ export type ErrorCode =
   | 'invalid_segment'
   | 'invalid_output'
   | 'clip_failed'
+  | 'invalid_cut_mode'
   | 'invalid_output_dir'
   | 'storage_failed';
 

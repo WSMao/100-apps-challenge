@@ -54,3 +54,12 @@ export async function colourAt(file: string, seconds: number): Promise<string> {
   const rgb = [...stdout];
   return ['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))]!;
 }
+
+/** A digest of every encoded video frame stored in a file: copied frames keep theirs, re-encoded ones do not. */
+export async function videoPacketHashes(file: string): Promise<string[]> {
+  const { stdout } = await run('ffprobe', [
+    ...['-v', 'error', '-select_streams', 'v:0', '-show_packets', '-show_data_hash', 'md5'],
+    ...['-show_entries', 'packet=data_hash', '-of', 'csv=p=0', file],
+  ]);
+  return stdout.match(/MD5:\w+/g) ?? [];
+}

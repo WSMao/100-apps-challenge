@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Download, OutputMode } from '../shared/api.ts';
-import { segmentProblem, type Segment } from '../shared/clip.ts';
+import { segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { cutSegment, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
@@ -80,6 +80,12 @@ function chosenOutput(input: unknown): OutputMode {
   return input;
 }
 
+function chosenCutMode(input: unknown): CutMode {
+  if (input === undefined || input === null) return 'precise';
+  if (input !== 'precise' && input !== 'fast') throw new ServiceError('invalid_cut_mode');
+  return input;
+}
+
 /** Anything that is not yt-dlp's doing is the file system refusing us. */
 function unexpected(error: unknown): ServiceError {
   console.error(error);
@@ -95,7 +101,7 @@ export function createDownloads(settings: DownloadSettings) {
 
   /** Cuts the wanted segments of `input`, in the order given, and joins them unless each is wanted by itself. */
   async function clip(
-    { segments, output }: Download,
+    { segments, output, cutMode }: Download,
     { file: input, name }: Finished,
     signal: AbortSignal,
     onProgress: (fraction: number) => void,
@@ -113,6 +119,7 @@ export function createDownloads(settings: DownloadSettings) {
         input,
         output: part,
         segment,
+        mode: cutMode,
         signal,
         onProgress: (fraction) => onProgress((done + fraction * length) / total),
       });
@@ -199,7 +206,7 @@ export function createDownloads(settings: DownloadSettings) {
   }
 
   return {
-    start(input: unknown, height: unknown, segments?: unknown, output?: unknown): Download {
+    start(input: unknown, height: unknown, segments?: unknown, output?: unknown, cutMode?: unknown): Download {
       const job: Download = {
         id: randomUUID(),
         url: webAddress(input),
@@ -207,6 +214,7 @@ export function createDownloads(settings: DownloadSettings) {
         height: chosenHeight(height),
         segments: chosenSegments(segments),
         output: chosenOutput(output),
+        cutMode: chosenCutMode(cutMode),
         status: 'queued',
         progress: 0,
         filePath: null,
