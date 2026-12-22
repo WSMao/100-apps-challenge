@@ -1,0 +1,7 @@
+node_modules/
+dist/
+fixtures/samples/external/
+test-results/
+playwright-report/
+.env
+*.local
