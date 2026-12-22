@@ -6,6 +6,7 @@ import { createRequestHandler } from './requestHandler.ts';
 export interface ServiceOptions {
   port?: number;
   ytDlpPath?: string;
+  ffmpegPath?: string;
   lookupTimeoutMs?: number;
   staticDir?: string;
   outputDir?: string;
@@ -20,6 +21,7 @@ export interface RunningService {
 export async function startService(options: ServiceOptions = {}): Promise<RunningService> {
   const handle = createRequestHandler({
     ytDlpPath: options.ytDlpPath ?? 'yt-dlp',
+    ffmpegPath: options.ffmpegPath,
     lookupTimeoutMs: options.lookupTimeoutMs,
     staticDir: options.staticDir,
     outputDir: options.outputDir ?? defaultOutputDir,

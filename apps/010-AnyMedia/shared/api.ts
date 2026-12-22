@@ -57,3 +57,9 @@ export type ErrorCode =
 export interface ErrorResponse {
   error: { code: ErrorCode; message: string };
 }
+
+/** Whether the external tools can be run, as answered by `GET /api/tools`. */
+export interface ToolsStatus {
+  ytDlp: { installed: boolean; version: string | null };
+  ffmpeg: { installed: boolean };
+}

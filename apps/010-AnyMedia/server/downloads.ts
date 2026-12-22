@@ -8,6 +8,7 @@ import { downloadVideo, type YtDlpSettings } from './ytDlp.ts';
 
 export interface DownloadSettings extends YtDlpSettings {
   outputDir: string;
+  ffmpegPath: string;
 }
 
 /** Puts `file` at `target`, failing with EEXIST rather than replacing what is there. */
@@ -71,6 +72,7 @@ export function createDownloads(settings: DownloadSettings) {
         url: job.url,
         height: job.height,
         folder: staging,
+        ffmpegPath: settings.ffmpegPath,
         signal,
         // 100 means saved, so the download itself stops at 99.
         onProgress: (fraction) => (job.progress = Math.max(job.progress, Math.min(Math.floor(fraction * 100), 99))),

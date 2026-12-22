@@ -120,6 +120,26 @@ describe('choosing the quality', () => {
   });
 });
 
+describe('which ffmpeg does the merging', () => {
+  it('leaves yt-dlp to find it on PATH by default', async () => {
+    await siteHas({ files: { 'a.mp4': 'x' } });
+
+    await finished((await start()).id);
+
+    expect((await ytDlp.calls()).at(-1)).not.toContain('--ffmpeg-location');
+  });
+
+  it('is the configured one when ANYMEDIA_FFMPEG_PATH names it', async () => {
+    await service.close();
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: '/opt/homebrew/bin/ffmpeg' });
+    await siteHas({ files: { 'a.mp4': 'x' } });
+
+    await finished((await start()).id);
+
+    expect(await downloadOption('--ffmpeg-location')).toBe('/opt/homebrew/bin/ffmpeg');
+  });
+});
+
 describe('showing progress', () => {
   const progressReaches = (id: string, percent: number) =>
     vi.waitFor(async () => expect(await read(id)).toMatchObject({ status: 'downloading', progress: percent }), 4000);

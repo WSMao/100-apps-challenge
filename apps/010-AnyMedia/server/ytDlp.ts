@@ -95,11 +95,14 @@ export interface DownloadRequest {
   onProgress: (fraction: number) => void;
   /** Aborting kills yt-dlp. */
   signal: AbortSignal;
+  /** `ffmpeg` means "whichever is on PATH", which yt-dlp finds by itself. */
+  ffmpegPath: string;
 }
 
-export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { url, height, folder, onProgress, signal }: DownloadRequest): Promise<void> {
+export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { url, height, folder, onProgress, signal, ffmpegPath }: DownloadRequest): Promise<void> {
   const limit = height === null ? '' : `[height<=${height}]`;
-  const args = [...downloadArgs, '--format', `bv*${limit}+ba/b${limit}`, '--paths', folder, '--', url];
+  const ffmpeg = ffmpegPath === 'ffmpeg' ? [] : ['--ffmpeg-location', ffmpegPath];
+  const args = [...downloadArgs, ...ffmpeg, '--format', `bv*${limit}+ba/b${limit}`, '--paths', folder, '--', url];
   const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
   createInterface({ input: child.stdout }).on('line', progressReader(onProgress));
   let stderr = '';
