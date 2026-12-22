@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { isFlower, type Tile } from '../engine'
-import { FLOWER_NAMES, NUMERALS } from './tileName'
+import { FLOWER_NAMES, NUMERALS } from '../labels/tileName'
 
 const GREEN = '#1d7a4f'
 const RED = '#b3261e'

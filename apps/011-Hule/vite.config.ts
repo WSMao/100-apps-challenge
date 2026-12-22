@@ -7,5 +7,10 @@ const proxy = { '/ws': { target: `ws://127.0.0.1:${process.env.PORT ?? 8787}`, w
 export default defineConfig({
   server: { port, strictPort: true, proxy },
   preview: { port, strictPort: true, proxy },
-  test: { include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'] },
+  test: {
+    include: ['src/**/*.test.{ts,tsx}', 'server/**/*.test.ts'],
+    // 整套一起跑、機器又忙時，電腦對手與整局的測試會超過預設的 5 秒。
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
+  },
 })

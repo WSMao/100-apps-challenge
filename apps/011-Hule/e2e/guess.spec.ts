@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { generatePuzzle } from '../src/guess/puzzle'
-import { tileName } from '../src/ui/tileName'
+import { tileName } from '../src/labels/tileName'
 
 function collectErrors(page: Page) {
   const errors: string[] = []

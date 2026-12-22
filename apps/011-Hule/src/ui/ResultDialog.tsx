@@ -3,9 +3,9 @@ import { DEAD_WALL_SIZE, dealerStays, isWinningHand, type Action, type SeatView,
 import { Flowers } from './Flowers'
 import { MatchSummary } from './MatchSummary'
 import { Melds } from './Melds'
-import { positionOf } from './seatLabels'
+import { positionOf } from '../labels/seatLabels'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 const signed = (delta: number) => (delta > 0 ? `+${delta}` : `${delta}`)
 

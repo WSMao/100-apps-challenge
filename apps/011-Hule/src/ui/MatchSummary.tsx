@@ -1,5 +1,5 @@
 import { standings, type SeatView } from '../engine'
-import { positionOf } from './seatLabels'
+import { positionOf } from '../labels/seatLabels'
 import './match.css'
 
 /** 一將打完的名次與總分。 */

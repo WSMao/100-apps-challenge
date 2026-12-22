@@ -1,6 +1,6 @@
 import type { Tile } from '../engine'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 interface RiverProps {
   label: string

@@ -1,6 +1,6 @@
 import { decomposeHand, sortTiles, type Meld, type Tile } from '../engine'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 interface Group {
   kind: '順子' | '刻子' | '將眼'

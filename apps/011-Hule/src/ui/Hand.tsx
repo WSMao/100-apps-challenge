@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Action, SeatView, Tile } from '../engine'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 interface HandProps {
   view: SeatView

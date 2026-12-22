@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { SEATS, type Seat } from '../engine'
 import { EMOTES, type EmoteId } from '../session/emotes'
 import { EmoteFace, isFace } from './EmoteFace'
-import { positionOf } from './seatLabels'
+import { positionOf } from '../labels/seatLabels'
 import './emotes.css'
 
 const IDS = Object.keys(EMOTES) as EmoteId[]

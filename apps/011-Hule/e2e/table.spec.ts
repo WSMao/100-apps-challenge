@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { chooseAction } from '../src/ai'
 import type { SeatView } from '../src/engine'
-import { positionOf } from '../src/ui/seatLabels'
+import { positionOf } from '../src/labels/seatLabels'
 import { play, type Pick } from './play'
 
 function collectErrors(page: Page) {

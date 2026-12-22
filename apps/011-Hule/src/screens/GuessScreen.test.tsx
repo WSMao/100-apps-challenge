@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from 'vitest'
 import { App } from '../App'
 import { TILE_KINDS, type Tile } from '../engine'
 import { generatePuzzle } from '../guess/puzzle'
-import { tileName } from '../ui/tileName'
+import { tileName } from '../labels/tileName'
 
 beforeEach(() => window.history.replaceState(null, '', '/?seed=2#/guess'))
 afterEach(() => {

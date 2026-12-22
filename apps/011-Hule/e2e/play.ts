@@ -2,7 +2,7 @@
 import { expect, type Page } from '@playwright/test'
 import { chooseAction, type Level } from '../src/ai'
 import { applyAction, createGame, forcedAction, SEATS, sortTiles, viewFor, type Action, type RuleSettings, type SeatView } from '../src/engine'
-import { tileName } from '../src/ui/tileName'
+import { tileName } from '../src/labels/tileName'
 
 const CALLS = { hu: '胡', kong: '槓', pung: '碰', chow: '吃', pass: '過' } as const
 

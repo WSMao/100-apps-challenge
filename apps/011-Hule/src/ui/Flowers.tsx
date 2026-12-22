@@ -1,6 +1,6 @@
 import type { Flower } from '../engine'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 export function Flowers({ label, flowers }: { label: string; flowers: readonly Flower[] }) {
   if (flowers.length === 0) return null

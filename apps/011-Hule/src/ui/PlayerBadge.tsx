@@ -1,5 +1,5 @@
 import type { PublicPlayer } from '../engine'
-import { WIND_NAMES } from './tileName'
+import { WIND_NAMES } from '../labels/tileName'
 
 export function PlayerBadge(props: { player: PublicPlayer; label: string; name?: string; dealer: boolean; active: boolean }) {
   return (

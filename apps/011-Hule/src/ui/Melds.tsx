@@ -1,7 +1,7 @@
 import type { PublicMeld, Seat } from '../engine'
-import { positionOf } from './seatLabels'
+import { positionOf } from '../labels/seatLabels'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 interface MeldsProps {
   label: string

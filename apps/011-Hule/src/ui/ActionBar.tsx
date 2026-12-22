@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { sortTiles, type Action, type SeatView } from '../engine'
 import { TileFace } from './TileFace'
-import { tileName } from './tileName'
+import { tileName } from '../labels/tileName'
 
 interface ActionBarProps {
   view: SeatView

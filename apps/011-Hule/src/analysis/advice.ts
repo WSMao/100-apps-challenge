@@ -3,8 +3,8 @@
  * 依自己離聽牌多遠、別家有多像聽牌決定攻守，再挑一張並說明放棄了什麼。
  */
 import type { SeatView, Tile } from '../engine'
-import { POSITIONS } from '../ui/seatLabels'
-import { tileName } from '../ui/tileName'
+import { POSITIONS } from '../labels/seatLabels'
+import { tileName } from '../labels/tileName'
 import type { DiscardOption } from './analyze'
 import { threatOf, type RiskLevel } from './risk'
 

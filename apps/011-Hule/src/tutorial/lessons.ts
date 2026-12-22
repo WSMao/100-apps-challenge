@@ -1,6 +1,6 @@
 /** 闖關教學的關卡內容。固定題目與固定牌局，判定與台數都交給規則引擎。 */
 import { scoreHand, waitingTiles, removeTiles, type Action, type ScoringHand, type Tile } from '../engine'
-import { tileName } from '../ui/tileName'
+import { tileName } from '../labels/tileName'
 import type { TutorialDeal } from './deal'
 
 export interface Option {

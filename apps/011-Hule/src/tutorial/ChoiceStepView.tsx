@@ -1,6 +1,6 @@
 import type { Tile } from '../engine'
 import { TileFace } from '../ui/TileFace'
-import { tileName } from '../ui/tileName'
+import { tileName } from '../labels/tileName'
 import type { ChoiceStep } from './lessons'
 
 interface Props {
