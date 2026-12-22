@@ -7,7 +7,7 @@
 
 ## 階段
 - [x] Phase 1 調研與規格
-- [ ] Phase 2 `.scene`
+- [x] Phase 2 `.scene`：22/22 樣本解析成功、零警告
 - [ ] Phase 3 編輯器
 - [ ] Phase 4 測試與截圖自檢
 - [ ] Phase 5 驗收報告

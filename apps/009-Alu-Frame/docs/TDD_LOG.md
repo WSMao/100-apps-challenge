@@ -1,0 +1,18 @@
+# TDD 紀錄
+
+以模組為切片：先寫該模組的行為測試跑到 Red，再實作到 Green。由 `scripts/tdd.sh` 直接擷取 vitest 輸出。
+
+### RED `tests/scene.test.ts`（exit 1）
+
+```
+ FAIL  tests/scene.test.ts [ tests/scene.test.ts ]
+Error: Cannot find module '../src/scene' imported from tests/scene.test.ts
+ Test Files  1 failed (1)
+```
+
+### GREEN `tests/scene.test.ts`（exit 0）
+
+```
+ Test Files  1 passed (1)
+      Tests  47 passed (47)
+```
