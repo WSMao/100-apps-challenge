@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { chooseAction } from '../src/ai'
 import type { SeatView } from '../src/engine'
+import { positionOf } from '../src/ui/seatLabels'
 import { play, type Pick } from './play'
 
 function collectErrors(page: Page) {
@@ -90,10 +91,47 @@ test('宣告聽牌後自動打牌，能胡時按胡，結果列出胡牌手牌',
   )
   await expect(page.getByRole('region', { name: '你' }).getByText('聽', { exact: true })).toBeVisible()
   for (const tile of await page.locator('.tile').all()) await expect(tile).toBeInViewport({ ratio: 1 })
+  await expectSettlement(page, view)
   await page.screenshot({ path: testInfo.outputPath('win.png') })
 
   await dialog.getByRole('button', { name: /^下一局/ }).click()
   await expect(dialog).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+/** 結果框的台數與四家增減要和引擎算的一致。 */
+async function expectSettlement(page: Page, view: SeatView) {
+  const { result } = view
+  if (result?.type !== 'win') throw new Error('沒有胡牌')
+  const dialog = page.getByRole('dialog', { name: '胡牌' })
+  for (const winner of result.winners) {
+    const label = positionOf(winner.seat, 0).label
+    const items = dialog.getByRole('list', { name: `${label}的台數` }).getByRole('listitem')
+    await expect(items).toHaveText(winner.score.items.map((item) => `${item.name}${item.tai} 台`))
+  }
+  const rows = dialog.getByRole('table', { name: '分數增減' }).locator('tbody tr')
+  await expect(rows).toHaveCount(4)
+  for (const [seat, delta] of result.deltas.entries()) {
+    const signed = delta > 0 ? `+${delta}` : `${delta}`
+    await expect(rows.nth(seat).getByRole('cell')).toHaveText([signed, `${delta}`])
+  }
+}
+
+test('網址可調整底、每台與花牌算法，結果照著算', async ({ page }, testInfo) => {
+  const errors = collectErrors(page)
+  await page.goto('/?seed=11&delay=50&base=50&perTai=10&flowers=own')
+
+  const view = await play(page, 11, toWin, undefined, { base: 50, perTai: 10, flowerRule: 'own' })
+
+  await expectSettlement(page, view)
+  await expectAllInViewport(page)
+  await expect(page.getByRole('button', { name: /^下一局/ })).toBeInViewport({ ratio: 1 })
+  await page.screenshot({ path: testInfo.outputPath('custom-rules.png') })
+  await page.getByRole('button', { name: /^下一局/ }).click()
+  // 分數帶到下一局。
+  const { result } = view
+  const mine = result?.type === 'win' ? result.deltas[0]! : NaN
+  await expect(page.getByRole('region', { name: '你' }).getByRole('img', { name: `分數 ${mine}` })).toBeVisible()
   expect(errors).toEqual([])
 })
 

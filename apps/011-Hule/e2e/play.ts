@@ -1,7 +1,7 @@
 /** 用同一套引擎在測試端推演牌局，決定玩家下一步，再透過真實介面點出來。 */
 import { expect, type Page } from '@playwright/test'
 import { chooseAction } from '../src/ai'
-import { applyAction, createGame, forcedAction, SEATS, sortTiles, viewFor, type Action, type SeatView } from '../src/engine'
+import { applyAction, createGame, forcedAction, SEATS, sortTiles, viewFor, type Action, type RuleSettings, type SeatView } from '../src/engine'
 import { tileName } from '../src/ui/tileName'
 
 const CALLS = { hu: '胡', kong: '槓', pung: '碰', chow: '吃', pass: '過' } as const
@@ -9,7 +9,13 @@ const CALLS = { hu: '胡', kong: '槓', pung: '碰', chow: '吃', pass: '過' } 
 export type Pick = (view: SeatView) => Action | null
 
 /** 依 pick 操作座位 0，直到 until 成立或這局結束。 */
-export async function play(page: Page, seed: number, pick: Pick, until: (action: Action) => boolean = () => false) {
+export async function play(
+  page: Page,
+  seed: number,
+  pick: Pick,
+  until: (action: Action) => boolean = () => false,
+  rules?: Partial<RuleSettings>,
+) {
   const hand = page.getByRole('group', { name: '你的手牌' })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
   const clickTwice = async (name: string) => {
@@ -19,7 +25,7 @@ export async function play(page: Page, seed: number, pick: Pick, until: (action:
     await tile.click()
   }
 
-  let game = createGame({ seed })
+  let game = createGame({ seed, rules })
   for (let i = 0; i < 300 && !viewFor(game, 0).result; i++) {
     let action: Action | null = null
     let forced = false
