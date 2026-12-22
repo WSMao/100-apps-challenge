@@ -848,57 +848,87 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                         borderRadius: BorderRadius.circular(10),
                         border: Border.all(color: InvoxTheme.emeraldBorder),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          const Row(
-                            children: [
-                              Icon(
-                                Icons.check_circle,
-                                size: 14,
-                                color: InvoxTheme.emerald,
-                              ),
-                              SizedBox(width: 4),
-                              Text(
-                                '已連結',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  color: InvoxTheme.emerald,
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.center,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      '檔名：${target.spreadsheetTitle}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w400,
-                                        color: InvoxTheme.inkPrimary,
+                      child: IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Row(
+                                    children: [
+                                      Icon(
+                                        Icons.check_circle,
+                                        size: 14,
+                                        color: InvoxTheme.emerald,
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        '已連結',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w700,
+                                          color: InvoxTheme.emerald,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    '檔名：${target.spreadsheetTitle}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w400,
+                                      color: InvoxTheme.inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    '工作表：${target.sheetTabName}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w400,
+                                      color: InvoxTheme.inkPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 10),
+                                  OutlinedButton.icon(
+                                    key: const Key(
+                                      'disconnect-target-sheet-btn',
+                                    ),
+                                    onPressed: _busy
+                                        ? null
+                                        : _confirmDisconnectSpreadsheet,
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFFDC2626),
+                                      side: const BorderSide(
+                                        color: Color(0xFFFCA5A5),
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 6,
+                                      ),
+                                      minimumSize: Size.zero,
+                                      tapTargetSize:
+                                          MaterialTapTargetSize.shrinkWrap,
+                                    ),
+                                    icon: const Icon(Icons.link_off, size: 14),
+                                    label: const Text(
+                                      '斷開連結',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      '工作表：${target.sheetTabName}',
-                                      style: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w400,
-                                        color: InvoxTheme.inkPrimary,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                  ),
+                                ],
                               ),
-                              const SizedBox(width: 10),
-                              OutlinedButton.icon(
+                            ),
+                            const SizedBox(width: 12),
+                            SizedBox(
+                              width: 92,
+                              child: OutlinedButton(
                                 key: const Key('open-target-sheet-btn'),
                                 onPressed: () => _isHistoryBatchMode
                                     ? widget.controller.openSpreadsheetTarget(
@@ -913,56 +943,34 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                                     width: 1.2,
                                   ),
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 18,
-                                    vertical: 12,
+                                    horizontal: 8,
+                                    vertical: 10,
                                   ),
                                   shape: RoundedRectangleBorder(
-                                    borderRadius: BorderRadius.circular(9),
+                                    borderRadius: BorderRadius.circular(10),
                                   ),
                                   minimumSize: Size.zero,
                                   tapTargetSize:
                                       MaterialTapTargetSize.shrinkWrap,
                                 ),
-                                icon: const Icon(Icons.open_in_new, size: 18),
-                                label: const Text(
-                                  '開啟',
-                                  style: TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                                child: const Column(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.open_in_new, size: 22),
+                                    SizedBox(height: 6),
+                                    Text(
+                                      '開啟',
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ],
                                 ),
                               ),
-                              const SizedBox(width: 8),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          OutlinedButton.icon(
-                            key: const Key('disconnect-target-sheet-btn'),
-                            onPressed: _busy
-                                ? null
-                                : _confirmDisconnectSpreadsheet,
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: const Color(0xFFDC2626),
-                              side: const BorderSide(
-                                color: Color(0xFFFCA5A5),
-                              ),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 6,
-                              ),
-                              minimumSize: Size.zero,
-                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
-                            icon: const Icon(Icons.link_off, size: 14),
-                            label: const Text(
-                              '斷開連結',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     )
                   else
