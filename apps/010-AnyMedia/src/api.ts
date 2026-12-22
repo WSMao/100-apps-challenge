@@ -5,13 +5,13 @@ import type {
   ErrorResponse,
   HistoryItem,
   HistoryResponse,
-  OutputMode,
+  NewDownload,
   Settings,
   SettingsResponse,
+  ToolsStatus,
   VideoInfo,
   VideoInfoResponse,
 } from '../shared/api.ts';
-import type { CutMode, Segment } from '../shared/clip.ts';
 
 /** Calls the local service. Rejects with the reason to show the user. */
 async function call<T extends object>(path: string, body?: object): Promise<T> {
@@ -33,14 +33,8 @@ export async function fetchVideoInfo(url: string): Promise<VideoInfo> {
   return (await call<VideoInfoResponse>('/api/video-info', { url })).video;
 }
 
-export async function startDownload(
-  url: string,
-  height: number | null,
-  segments: Segment[],
-  cutMode: CutMode,
-  output: OutputMode,
-): Promise<Download> {
-  return (await call<DownloadResponse>('/api/downloads', { url, height, segments, cutMode, output })).download;
+export async function startDownload(request: NewDownload): Promise<Download> {
+  return (await call<DownloadResponse>('/api/downloads', request)).download;
 }
 
 export async function fetchDownloads(): Promise<Download[]> {
@@ -65,4 +59,8 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
 
 export async function fetchHistory(): Promise<HistoryItem[]> {
   return (await call<HistoryResponse>('/api/history')).history;
+}
+
+export function fetchTools(): Promise<ToolsStatus> {
+  return call<ToolsStatus>('/api/tools');
 }

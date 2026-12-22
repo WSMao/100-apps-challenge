@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
 import { fetchVideoInfo } from './api.ts';
 import { DownloadQueue } from './DownloadQueue.tsx';
+import { ErrorAlert } from './ErrorAlert.tsx';
 import { HistoryPanel } from './HistoryPanel.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
 import { ToolStatus } from './ToolStatus.tsx';
@@ -49,11 +50,7 @@ export function App() {
         </button>
       </form>
       {lookup.state === 'loading' && <p role="status">讀取中…</p>}
-      {lookup.state === 'failed' && (
-        <p role="alert" className="rounded-lg border border-red-800 bg-red-950 p-3">
-          {lookup.reason}
-        </p>
-      )}
+      {lookup.state === 'failed' && <ErrorAlert>{lookup.reason}</ErrorAlert>}
       {lookup.state === 'found' && <VideoCard video={lookup.video} />}
       <DownloadQueue />
       <SettingsPanel />

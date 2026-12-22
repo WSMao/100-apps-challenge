@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ToolsStatus } from '../shared/api.ts';
+import { fetchTools } from './api.ts';
 
 function Missing({ tool }: { tool: 'yt-dlp' | 'ffmpeg' }) {
   return (
@@ -15,9 +16,7 @@ export function ToolStatus() {
 
   useEffect(() => {
     // Nothing is shown when the service cannot be asked; looking up a video reports that.
-    fetch('/api/tools')
-      .then(async (response) => (response.ok ? setTools((await response.json()) as ToolsStatus) : undefined))
-      .catch(() => {});
+    fetchTools().then(setTools, () => {});
   }, []);
 
   if (!tools) return null;

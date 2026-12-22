@@ -1,5 +1,6 @@
 import type { Download } from '../shared/api.ts';
 import { cancel, retry, useDownloadQueue } from './downloadQueue.ts';
+import { ErrorAlert } from './ErrorAlert.tsx';
 import { formatTime } from './formatDuration.ts';
 
 const button = 'shrink-0 rounded-lg border border-slate-600 px-3 py-1 text-sm';
@@ -50,11 +51,7 @@ function DownloadItem({ download }: { download: Download }) {
           </p>
         ))}
       {status === 'cancelled' && <p className="text-sm text-slate-400">已取消</p>}
-      {download.error && (
-        <p role="alert" className="rounded-lg border border-red-800 bg-red-950 p-3">
-          {download.error.message}
-        </p>
-      )}
+      {download.error && <ErrorAlert>{download.error.message}</ErrorAlert>}
     </li>
   );
 }
@@ -65,11 +62,7 @@ export function DownloadQueue() {
   return (
     <section aria-label="下載佇列" className="space-y-2">
       <h2 className="text-lg font-semibold">下載佇列</h2>
-      {problem && (
-        <p role="alert" className="rounded-lg border border-red-800 bg-red-950 p-3">
-          {problem}
-        </p>
-      )}
+      {problem && <ErrorAlert>{problem}</ErrorAlert>}
       <ul className="space-y-2">
         {downloads.map((download) => (
           <DownloadItem key={download.id} download={download} />

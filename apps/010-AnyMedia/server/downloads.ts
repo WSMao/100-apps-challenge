@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
-import type { Download, OutputMode } from '../shared/api.ts';
+import type { Download, NewDownload, OutputMode } from '../shared/api.ts';
 import { segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { cutSegment, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
@@ -214,15 +214,16 @@ export function createDownloads(settings: DownloadSettings) {
   }
 
   return {
-    start(input: unknown, height: unknown, segments?: unknown, output?: unknown, cutMode?: unknown): Download {
+    /** The request is as it came from outside, so every part of it is checked. */
+    start(request: Partial<Record<keyof NewDownload, unknown>>): Download {
       const job: Download = {
         id: randomUUID(),
-        url: webAddress(input),
+        url: webAddress(request.url),
         title: null,
-        height: chosenHeight(height),
-        segments: chosenSegments(segments),
-        output: chosenOutput(output),
-        cutMode: chosenCutMode(cutMode),
+        height: chosenHeight(request.height),
+        segments: chosenSegments(request.segments),
+        output: chosenOutput(request.output),
+        cutMode: chosenCutMode(request.cutMode),
         status: 'queued',
         progress: 0,
         filePath: null,

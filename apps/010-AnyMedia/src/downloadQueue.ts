@@ -1,6 +1,5 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { Download, OutputMode } from '../shared/api.ts';
-import type { CutMode, Segment } from '../shared/clip.ts';
+import type { Download, NewDownload } from '../shared/api.ts';
 import { cancelDownload, fetchDownloads, retryDownload, startDownload } from './api.ts';
 
 // The queue lives in the service; this keeps the page's copy of it, whichever video is shown.
@@ -38,14 +37,8 @@ async function refresh(): Promise<void> {
 }
 
 /** Adds a download to the queue. Rejects with the reason when the service will not take it. */
-export async function enqueue(
-  url: string,
-  height: number | null,
-  segments: Segment[],
-  cutMode: CutMode,
-  output: OutputMode,
-): Promise<void> {
-  await startDownload(url, height, segments, cutMode, output);
+export async function enqueue(request: NewDownload): Promise<void> {
+  await startDownload(request);
   await refresh();
 }
 

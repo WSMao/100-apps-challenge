@@ -59,10 +59,8 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
       if (req.method === 'GET' && req.url === '/api/downloads') return sendJson(res, 200, { downloads: downloads.list() });
       if (req.method === 'POST' && req.url === '/api/downloads') {
-        const body = (await readJson(req)) as
-          | { url?: unknown; height?: unknown; segments?: unknown; output?: unknown; cutMode?: unknown }
-          | null;
-        sendJson(res, 202, { download: downloads.start(body?.url, body?.height, body?.segments, body?.output, body?.cutMode) });
+        const body = (await readJson(req)) as Parameters<typeof downloads.start>[0] | null;
+        sendJson(res, 202, { download: downloads.start(body ?? {}) });
         return;
       }
       const cancelId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/cancel$/)?.[1];

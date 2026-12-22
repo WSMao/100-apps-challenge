@@ -56,6 +56,15 @@ export interface Download {
   error: ErrorResponse['error'] | null;
 }
 
+/** The body of `POST /api/downloads`: what to download and how. */
+export interface NewDownload {
+  url: string;
+  height: Download['height'];
+  segments: Download['segments'];
+  output: OutputMode;
+  cutMode: CutMode;
+}
+
 export interface DownloadResponse {
   download: Download;
 }

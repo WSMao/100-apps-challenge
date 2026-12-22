@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { fetchSettings, saveSettings } from './api.ts';
+import { ErrorAlert } from './ErrorAlert.tsx';
 
 export function SettingsPanel() {
   const [folder, setFolder] = useState('');
@@ -49,11 +50,7 @@ export function SettingsPanel() {
         </span>
       </label>
       {saved && <p className="text-sm">資料夾已更新</p>}
-      {problem && (
-        <p role="alert" className="rounded-lg border border-red-800 bg-red-950 p-3">
-          {problem}
-        </p>
-      )}
+      {problem && <ErrorAlert>{problem}</ErrorAlert>}
     </form>
   );
 }
