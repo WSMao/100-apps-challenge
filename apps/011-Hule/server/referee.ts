@@ -2,7 +2,16 @@
 import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { CLOSE_REPLACED, type ClientMessage, type ErrorCode, type ServerMessage } from '../src/session/protocol'
-import { clientAddress, originAllowed, startHeartbeat } from './gate'
+import {
+  clientAddress,
+  failureLimiter,
+  messageBudget,
+  originAllowed,
+  startHeartbeat,
+  type FailureLimit,
+  type FailureLimiter,
+  type MessageRate,
+} from './gate'
 import { parseClientMessage } from './parse'
 import { Lobby, type Client, type Membership, type RoomOptions } from './room'
 import { newGame as shuffledGame, shuffledWall } from './shuffle'
@@ -25,6 +34,12 @@ export interface RefereeOptions {
   maxConnectionsPerIp?: number
   /** 同一個位址開出、還存在的房間上限。 */
   maxRoomsPerIp?: number
+  /** 每條連線的訊息速率（含 ping）。 */
+  messageRate?: MessageRate
+  /** 送不出去、堆在伺服器的資料超過這麼多位元組就切斷。 */
+  maxBufferedBytes?: number
+  /** 同一個位址在一段時間內可以猜錯幾次房號。 */
+  failedJoins?: FailureLimit
   /** 本機與同網址之外，還允許哪些網頁來源連線。 */
   allowedOrigins?: readonly string[]
   /** 伺服器在反向代理後面時，用 X-Forwarded-For 辨認來源位址。 */
@@ -50,6 +65,8 @@ export async function startReferee(options: RefereeOptions): Promise<Referee> {
   const { holdMs = 30_000, graceMs = 5 * 60_000 } = options
   const { heartbeatMs = 30_000, maxConnectionsPerIp = 20, maxRoomsPerIp = 5 } = options
   const { allowedOrigins = [], trustProxy = false, shuffleWall = shuffledWall } = options
+  const { messageRate = { burst: 60, perSecond: 20 }, maxBufferedBytes = 1024 * 1024 } = options
+  const guesses = failureLimiter(options.failedJoins ?? { max: 30, windowMs: 10 * 60_000 })
   const lobby = new Lobby({ total: maxRooms, perOwner: maxRoomsPerIp }, { delayMs, holdMs, graceMs, newGame, shuffleWall })
   const server = new WebSocketServer({
     port,
@@ -71,7 +88,7 @@ export async function startReferee(options: RefereeOptions): Promise<Referee> {
       if (left > 0) connections.set(address, left)
       else connections.delete(address)
     })
-    serve(socket, lobby, address)
+    serve(socket, lobby, address, { guesses, messageRate, maxBufferedBytes })
   })
   const stopHeartbeat = startHeartbeat(server, heartbeatMs)
   await new Promise<void>((resolve, reject) => server.once('listening', resolve).once('error', reject))
@@ -82,20 +99,43 @@ export async function startReferee(options: RefereeOptions): Promise<Referee> {
       new Promise<void>((resolve) => {
         stopHeartbeat()
         lobby.close()
+        guesses.close()
         server.clients.forEach((socket) => socket.terminate())
         server.close(() => resolve())
       }),
   }
 }
 
-function serve(socket: WebSocket, lobby: Lobby, address: string) {
-  const send = (message: ServerMessage) => socket.send(JSON.stringify(message))
+interface Guards {
+  guesses: FailureLimiter
+  messageRate: MessageRate
+  maxBufferedBytes: number
+}
+
+function serve(socket: WebSocket, lobby: Lobby, address: string, guards: Guards) {
+  const send = (message: ServerMessage) => {
+    // 對方不收就不再往記憶體裡堆。
+    if (socket.bufferedAmount > guards.maxBufferedBytes) return socket.terminate()
+    socket.send(JSON.stringify(message))
+  }
+  const affordable = messageBudget(guards.messageRate)
+  /** 超過速率就切斷；切斷中還陸續收到的一律不理。 */
+  const admit = () => {
+    if (socket.readyState !== socket.OPEN) return false
+    if (affordable()) return true
+    socket.close(1008)
+    return false
+  }
   const client: Client = { send, replaced: () => socket.close(CLOSE_REPLACED) }
   let membership: Membership | null = null
   let failedJoins = 0
 
   const enter = (message: Extract<ClientMessage, { type: 'create' | 'join' | 'resume' }>) => {
     if (membership) return send({ type: 'error', code: 'already-seated' })
+    // 擋住的位址連猜對的房號也不放行，否則限制形同虛設。
+    if (message.type === 'join' && guards.guesses.blocked(address)) {
+      return send({ type: 'error', code: 'too-many-attempts' })
+    }
     const result: Membership | ErrorCode =
       message.type === 'create'
         ? lobby.create(message.name, client, address)
@@ -107,6 +147,7 @@ function serve(socket: WebSocket, lobby: Lobby, address: string) {
       return
     }
     send({ type: 'error', code: result })
+    if (message.type === 'join' && result === 'room-not-found') guards.guesses.fail(address)
     const guessed = result === 'room-not-found' || result === 'seat-lost'
     if (guessed && ++failedJoins >= MAX_FAILED_JOINS) socket.close(1008)
   }
@@ -134,7 +175,9 @@ function serve(socket: WebSocket, lobby: Lobby, address: string) {
 
   // 超過大小上限等協定錯誤：ws 會自行斷線，這裡只是不讓它變成未捕捉的例外。
   socket.on('error', () => {})
+  socket.on('ping', admit)
   socket.on('message', (data) => {
+    if (!admit()) return
     const message = parseClientMessage(String(data))
     if (!message) return send({ type: 'error', code: 'bad-message' })
     try {

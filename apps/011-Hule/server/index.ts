@@ -16,5 +16,8 @@ const referee = await startReferee({
   trustProxy: process.env.HULE_TRUST_PROXY === '1',
   maxConnectionsPerIp: number('HULE_CONNECTIONS_PER_IP'),
   maxRoomsPerIp: number('HULE_ROOMS_PER_IP'),
+  failedJoins: number('HULE_FAILED_JOINS_PER_IP')
+    ? { max: number('HULE_FAILED_JOINS_PER_IP')!, windowMs: 10 * 60_000 }
+    : undefined,
 })
 console.log(`裁判伺服器已啟動，連接埠 ${referee.port}`)

@@ -36,6 +36,7 @@ export type ErrorCode =
   | 'illegal-action'
   | 'server-full'
   | 'too-many-rooms'
+  | 'too-many-attempts'
   | 'seat-lost'
 
 export type ServerMessage =

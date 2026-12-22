@@ -1,8 +1,8 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { SEATS } from '../engine'
-import { CODE_LENGTH, NAME_LIMIT } from '../session/protocol'
+import { CODE_LENGTH, NAME_LIMIT, type ErrorCode } from '../session/protocol'
 import type { TableSettings } from '../session/settings'
-import { useRemoteSession, type RoomInfo } from '../session/useRemoteSession'
+import { useRemoteSession, type ConnectionProblem, type RoomInfo } from '../session/useRemoteSession'
 import { Emotes } from '../ui/Emotes'
 import { RulesSummary } from '../ui/RulesSummary'
 import { SettingsForm } from '../ui/SettingsForm'
@@ -10,7 +10,7 @@ import { Table } from '../ui/Table'
 import '../ui/match.css'
 import '../ui/online.css'
 
-const ERRORS: Record<string, string> = {
+const ERRORS: Partial<Record<ErrorCode | ConnectionProblem, string>> = {
   'room-not-found': '找不到這個房號',
   'room-full': '這桌已經坐滿了',
   'already-started': '這桌已經開打了',
@@ -18,6 +18,7 @@ const ERRORS: Record<string, string> = {
   'bad-message': '暱稱或房號的格式不對',
   'too-many-rooms': '你開的桌太多了，請先離開舊的那桌',
   'seat-lost': '原本的座位已經不在了',
+  'too-many-attempts': '房號打錯太多次了，請過幾分鐘再試',
   unreachable: '連不上伺服器，請稍後再試',
 }
 
