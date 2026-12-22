@@ -55,7 +55,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       // A JSON content type forces other origins to send a preflight, which is never granted.
       const isJson = req.headers['content-type']?.startsWith('application/json');
       if (!isOwnRequest(req) || (req.method === 'POST' && !isJson)) throw new ServiceError('forbidden');
-      if (req.method === 'GET' && req.url?.startsWith(relayPrefix)) return relay.serve(req, res);
+      if (req.method === 'GET' && req.url?.startsWith(relayPrefix)) return await relay.serve(req, res);
       if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
       if (req.method === 'GET' && req.url === '/api/downloads') return sendJson(res, 200, { downloads: downloads.list() });
       if (req.method === 'POST' && req.url === '/api/downloads') {
@@ -90,8 +90,14 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       const body = (await readJson(req)) as { url?: unknown } | null;
       sendJson(res, 200, { video: await lookUpVideo(ytDlp, relay, body?.url) });
     } catch (error) {
-      if (!(error instanceof ServiceError)) throw error;
-      sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+      if (error instanceof ServiceError) {
+        sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+        return;
+      }
+      // Nothing one request does may end the service: it would orphan the tools of every job.
+      console.error(error);
+      if (res.headersSent) res.destroy();
+      else res.writeHead(500).end();
     }
   };
   return Object.assign(handle, { stop: downloads.stop });
