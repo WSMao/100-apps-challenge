@@ -4,8 +4,20 @@ import './match.css'
 
 const THINK_CHOICES = [5, 10, 15, 30, 60, 0]
 
-/** 開局前的規則與思考時間。 */
-export function SettingsForm({ initial, onStart }: { initial: TableSettings; onStart: (settings: TableSettings) => void }) {
+/** 開局前的規則與思考時間。給了 onCancel 代表嵌在別的畫面裡，左下角改成返回而不是回首頁。 */
+export function SettingsForm({
+  initial,
+  onStart,
+  title = '開局設定',
+  submitLabel = '開始對戰',
+  onCancel,
+}: {
+  initial: TableSettings
+  onStart: (settings: TableSettings) => void
+  title?: string
+  submitLabel?: string
+  onCancel?: () => void
+}) {
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
@@ -27,7 +39,7 @@ export function SettingsForm({ initial, onStart }: { initial: TableSettings; onS
 
   return (
     <main className="setup">
-      <h1>開局設定</h1>
+      <h1>{title}</h1>
       <form onSubmit={submit}>
         <label>
           底
@@ -67,9 +79,15 @@ export function SettingsForm({ initial, onStart }: { initial: TableSettings; onS
           一炮多響
           <input name="multiWin" type="checkbox" defaultChecked={initial.multiWin} />
         </label>
-        <button type="submit">開始對戰</button>
+        <button type="submit">{submitLabel}</button>
       </form>
-      <a href="#/">回首頁</a>
+      {onCancel ? (
+        <button type="button" className="setup-cancel" onClick={onCancel}>
+          返回
+        </button>
+      ) : (
+        <a href="#/">回首頁</a>
+      )}
     </main>
   )
 }
