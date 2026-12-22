@@ -954,6 +954,9 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.controller.isPairedWithDesktop) {
+      return _buildPreSession(context);
+    }
     final activeBatch = widget.controller.activeBatch;
     if (activeBatch == null) {
       return _buildPreSession(context);
@@ -1260,6 +1263,13 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
 
   Widget _buildPreSession(BuildContext context) {
     final paired = widget.controller.isPairedWithDesktop;
+    final activeBatch = widget.controller.activeBatch;
+    final pairedBatchName = widget.controller.pairedDesktopBatchName.trim();
+    final batchLabel = activeBatch != null
+        ? activeBatch.name
+        : (paired && pairedBatchName.isNotEmpty ? pairedBatchName : '尚未建立批次');
+    final hasBatchLabel =
+        activeBatch != null || (paired && pairedBatchName.isNotEmpty);
     return Column(
       children: [
         Container(
@@ -1285,28 +1295,32 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: InvoxTheme.border),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Icon(
                           Icons.circle,
                           size: 8,
-                          color: InvoxTheme.inkMuted,
+                          color: hasBatchLabel
+                              ? InvoxTheme.emerald
+                              : InvoxTheme.inkMuted,
                         ),
-                        SizedBox(width: 6),
+                        const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            '尚未建立批次',
+                            batchLabel,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w700,
-                              color: InvoxTheme.inkSecondary,
+                              color: hasBatchLabel
+                                  ? InvoxTheme.inkPrimary
+                                  : InvoxTheme.inkSecondary,
                             ),
                           ),
                         ),
-                        SizedBox(width: 4),
-                        Icon(
+                        const SizedBox(width: 4),
+                        const Icon(
                           Icons.keyboard_arrow_down,
                           size: 16,
                           color: InvoxTheme.inkMuted,

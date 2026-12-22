@@ -1,8 +1,11 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:invox/application/invox_app_controller.dart';
 import 'package:invox/domain/models.dart';
 import 'package:invox/presentation/invox_app.dart';
+import 'package:invox/services/lan_sync_service.dart';
 
 import 'fakes.dart';
 
@@ -213,6 +216,45 @@ void main() {
 
         expect(store.activeBatch, isNull);
         expect(find.text('尚未建立批次'), findsOneWidget);
+      },
+    );
+
+    testWidgets(
+      'when paired with desktop, hides segmented tabs and control bar and shows scan-and-send mode even with active batch',
+      (tester) async {
+        final server = LanPairingServer(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+        );
+        final store = InMemoryLocalBatchStore();
+        final controller = createSignedInController(store: store);
+        await tester.runAsync(() async {
+          final info = await server.start();
+          await controller.initialize();
+          await controller.startBatch('共用批次');
+          await controller.pairWithDesktop(info);
+        });
+
+        await tester.pumpWidget(InvoxApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const Key('paired-status-bar')), findsOneWidget);
+        expect(find.byKey(const Key('paired-scan-send-btn')), findsOneWidget);
+        expect(find.text('極簡掃描傳送模式'), findsOneWidget);
+        expect(find.text('共用批次'), findsOneWidget);
+
+        // Segmented tabs and mobile control bar must not appear while paired
+        expect(find.byKey(const Key('mobile-tab-all')), findsNothing);
+        expect(find.byKey(const Key('mobile-tab-pending')), findsNothing);
+        expect(find.byKey(const Key('mobile-tab-verified')), findsNothing);
+        expect(find.byKey(const Key('mobile-scan-order-btn')), findsNothing);
+        expect(find.byKey(const Key('mobile-sort-btn')), findsNothing);
+        expect(find.byKey(const Key('mobile-filter-btn')), findsNothing);
+
+        await tester.runAsync(() async {
+          await controller.disconnectDesktop();
+          await server.stop();
+        });
       },
     );
   });
