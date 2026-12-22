@@ -1,0 +1,64 @@
+name: 010-Koban iOS
+
+on:
+  push:
+    paths:
+      - "apps/010-Koban/**"
+      - "!apps/010-Koban/assets/**"
+      - "!apps/010-Koban/**.md"
+      - ".github/workflows/koban-ios.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write # 只用來把模擬器截圖存回觸發的分支
+
+concurrency:
+  group: koban-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/010-Koban
+    steps:
+      - uses: actions/checkout@v4
+      - name: LedgerCore 單元測試
+        run: swift test --package-path LedgerCore
+      - name: 啟動模擬器
+        run: |
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          xcrun simctl bootstatus "$UDID" -b
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+      - name: 建置與 UI 測試
+        run: |
+          set -o pipefail
+          xcodebuild test -project Koban.xcodeproj -scheme Koban -destination "id=$UDID" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee xcodebuild.log | tail -n 60 || {
+              grep -E "error:|failed" xcodebuild.log | sort -u | head -n 10 | while IFS= read -r line; do echo "::error::$line"; done
+              exit 1
+            }
+      - name: 模擬器截圖
+        run: |
+          mkdir -p assets/screenshots
+          xcrun simctl install "$UDID" build/Build/Products/Debug-iphonesimulator/Koban.app
+          xcrun simctl status_bar "$UDID" override --time 9:41
+          for theme in dark light; do
+            xcrun simctl ui "$UDID" appearance "$theme"
+            for screen in home entry accounts projects reports settings; do
+              xcrun simctl launch --terminate-running-process "$UDID" com.wsmao.koban -sampleData -screen "$screen"
+              sleep 5
+              xcrun simctl io "$UDID" screenshot "assets/screenshots/$screen-$theme.png"
+              sips -Z 1400 "assets/screenshots/$screen-$theme.png" >/dev/null
+            done
+          done
+      - name: 儲存截圖
+        run: |
+          git add assets/screenshots
+          git diff --cached --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "docs(010): update simulator screenshots [skip ci]"
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"

@@ -1,0 +1,116 @@
+import XCTest
+@testable import LedgerCore
+
+final class LedgerTests: XCTestCase {
+    private var calendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Taipei")!
+        return c
+    }()
+
+    private func day(_ y: Int, _ m: Int, _ d: Int) -> Date {
+        calendar.date(from: DateComponents(year: y, month: m, day: d, hour: 12))!
+    }
+
+    private let cash = Account(name: "現金", kind: .cash, initialBalance: 1000)
+    private let bank = Account(name: "銀行", kind: .bank, initialBalance: 5000)
+    private let card = Account(name: "信用卡", kind: .creditCard, statementDay: 5, dueDay: 20)
+
+    func testBalancesFollowExpenseIncomeAndTransfer() {
+        let book = Ledger(accounts: [cash, bank], records: [
+            Record(kind: .expense, amount: 120, date: day(2026, 12, 1), accountID: cash.id),
+            Record(kind: .income, amount: 300, date: day(2026, 12, 2), accountID: cash.id),
+            Record(kind: .transfer, amount: 1000, date: day(2026, 12, 3), accountID: bank.id, toAccountID: cash.id),
+        ])
+        XCTAssertEqual(book.balance(of: cash.id), 2180)
+        XCTAssertEqual(book.balance(of: bank.id), 4000)
+        XCTAssertEqual(book.netWorth, 6180)
+    }
+
+    func testMonthTotalsExcludeTransfersAndOtherMonths() {
+        let book = Ledger(accounts: [cash, bank], records: [
+            Record(kind: .expense, amount: 100, date: day(2026, 12, 1), accountID: cash.id),
+            Record(kind: .income, amount: 900, date: day(2026, 12, 31), accountID: bank.id),
+            Record(kind: .transfer, amount: 50, date: day(2026, 12, 5), accountID: bank.id, toAccountID: cash.id),
+            Record(kind: .expense, amount: 999, date: day(2026, 11, 30), accountID: cash.id),
+        ])
+        let totals = book.totals(inMonthOf: day(2026, 12, 15), calendar: calendar)
+        XCTAssertEqual(totals.expense, 100)
+        XCTAssertEqual(totals.income, 900)
+        XCTAssertEqual(totals.net, 800)
+    }
+
+    func testBreakdownRanksCategoriesBySpending() {
+        let food = UUID(), transport = UUID()
+        let book = Ledger(records: [
+            Record(kind: .expense, amount: 30, date: day(2026, 12, 1), accountID: cash.id, categoryID: transport),
+            Record(kind: .expense, amount: 50, date: day(2026, 12, 2), accountID: cash.id, categoryID: food),
+            Record(kind: .expense, amount: 20, date: day(2026, 12, 3), accountID: cash.id, categoryID: food),
+        ])
+        let slices = book.breakdown(.expense, inMonthOf: day(2026, 12, 1), calendar: calendar)
+        XCTAssertEqual(slices.map(\.categoryID), [food, transport])
+        XCTAssertEqual(slices.map(\.total), [70, 30])
+        XCTAssertEqual(slices.map(\.share), [0.7, 0.3])
+    }
+
+    func testCardCycleRunsFromDayAfterStatementToNextStatement() {
+        let cycle = card.billingCycle(containing: day(2026, 12, 22), calendar: calendar)!
+        XCTAssertEqual(cycle.start, calendar.startOfDay(for: day(2026, 12, 6)))
+        XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: cycle.statementDate),
+                       DateComponents(year: 2027, month: 1, day: 5))
+        XCTAssertEqual(calendar.dateComponents([.year, .month, .day], from: cycle.dueDate),
+                       DateComponents(year: 2027, month: 1, day: 20))
+    }
+
+    func testStatementDay31FallsOnLastDayOfShortMonth() {
+        let endOfMonth = Account(name: "卡", kind: .creditCard, statementDay: 31, dueDay: 15)
+        let cycle = endOfMonth.billingCycle(containing: day(2027, 2, 10), calendar: calendar)!
+        XCTAssertEqual(calendar.component(.day, from: cycle.start), 1)
+        XCTAssertEqual(calendar.component(.day, from: cycle.statementDate), 28)
+        XCTAssertEqual(calendar.component(.month, from: cycle.dueDate), 3)
+    }
+
+    func testCycleSpendingCountsOnlyThatCardInsideTheCycle() {
+        let book = Ledger(accounts: [card, cash], records: [
+            Record(kind: .expense, amount: 200, date: day(2026, 12, 6), accountID: card.id),
+            Record(kind: .expense, amount: 70, date: day(2026, 12, 5), accountID: card.id),
+            Record(kind: .expense, amount: 40, date: day(2026, 12, 8), accountID: cash.id),
+        ])
+        let cycle = card.billingCycle(containing: day(2026, 12, 22), calendar: calendar)!
+        XCTAssertEqual(book.spending(on: card.id, in: cycle, calendar: calendar), 200)
+    }
+
+    func testDeletingAnAccountInUseIsRefused() {
+        var book = Ledger(accounts: [cash, bank], records: [
+            Record(kind: .transfer, amount: 1, date: day(2026, 12, 1), accountID: bank.id, toAccountID: cash.id),
+        ])
+        XCTAssertFalse(book.removeAccount(cash.id))
+        book.records = []
+        XCTAssertTrue(book.removeAccount(cash.id))
+        XCTAssertEqual(book.accounts, [bank])
+    }
+
+    func testSavingAnExistingRecordReplacesIt() {
+        var record = Record(kind: .expense, amount: 10, date: day(2026, 12, 1), accountID: cash.id)
+        var book = Ledger(accounts: [cash])
+        book.save(record)
+        record.amount = 25
+        book.save(record)
+        XCTAssertEqual(book.records.map(\.amount), [25])
+    }
+
+    func testLedgerSurvivesEncodingRoundTrip() throws {
+        let store = LedgerStore(url: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))
+        XCTAssertNil(try store.load())
+        var book = Ledger.starter()
+        book.save(Record(kind: .expense, amount: Decimal(string: "12.5")!, date: day(2026, 12, 1), accountID: book.accounts[0].id))
+        try store.save(book)
+        XCTAssertEqual(try store.load(), book)
+    }
+
+    func testCorruptFileThrowsInsteadOfLookingEmpty() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data("not json".utf8).write(to: url)
+        XCTAssertThrowsError(try LedgerStore(url: url).load())
+    }
+}

@@ -1,0 +1,102 @@
+import Foundation
+
+public enum RecordKind: String, Codable, CaseIterable, Sendable {
+    case expense, income, transfer
+}
+
+public struct Record: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var kind: RecordKind
+    public var amount: Decimal
+    public var date: Date
+    public var accountID: UUID
+    public var toAccountID: UUID?
+    public var categoryID: UUID?
+    public var subcategory: String?
+    public var projectID: UUID?
+    public var name = ""
+    public var merchant = ""
+    public var note = ""
+
+    public init(kind: RecordKind, amount: Decimal, date: Date, accountID: UUID, toAccountID: UUID? = nil, categoryID: UUID? = nil) {
+        self.kind = kind
+        self.amount = amount
+        self.date = date
+        self.accountID = accountID
+        self.toAccountID = toAccountID
+        self.categoryID = categoryID
+    }
+}
+
+public enum AccountKind: String, Codable, CaseIterable, Sendable {
+    case cash, bank, eWallet, creditCard
+
+    public var title: String {
+        switch self {
+        case .cash: "現金"
+        case .bank: "銀行"
+        case .eWallet: "電子支付"
+        case .creditCard: "信用卡"
+        }
+    }
+}
+
+public struct Account: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var name: String
+    public var kind: AccountKind
+    public var initialBalance: Decimal
+    /// 信用卡結帳日與繳款日（每月幾號）。
+    public var statementDay: Int?
+    public var dueDay: Int?
+
+    public init(name: String, kind: AccountKind, initialBalance: Decimal = 0, statementDay: Int? = nil, dueDay: Int? = nil) {
+        self.name = name
+        self.kind = kind
+        self.initialBalance = initialBalance
+        self.statementDay = statementDay
+        self.dueDay = dueDay
+    }
+}
+
+public struct Category: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var kind: RecordKind
+    public var name: String
+    /// SF Symbol 名稱。
+    public var symbol: String
+    /// 0xRRGGBB。
+    public var color: Int
+    public var subcategories: [String]
+
+    public init(kind: RecordKind, name: String, symbol: String, color: Int, subcategories: [String] = []) {
+        self.kind = kind
+        self.name = name
+        self.symbol = symbol
+        self.color = color
+        self.subcategories = subcategories
+    }
+}
+
+public struct Project: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var name: String
+    public var monthlyBudget: Decimal?
+
+    public init(name: String, monthlyBudget: Decimal? = nil) {
+        self.name = name
+        self.monthlyBudget = monthlyBudget
+    }
+}
+
+/// 快速記帳範本。
+public struct Template: Codable, Identifiable, Hashable, Sendable {
+    public var id = UUID()
+    public var title: String
+    public var record: Record
+
+    public init(title: String, record: Record) {
+        self.title = title
+        self.record = record
+    }
+}

@@ -1,0 +1,7 @@
+build/
+xcuserdata/
+*.xcuserstate
+.build/
+.env
+*.local
+xcodebuild.log

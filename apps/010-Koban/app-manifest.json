@@ -1,0 +1,11 @@
+{
+  "id": "010",
+  "name": "Koban",
+  "description": "以快速輸入為核心的本機個人記帳 App：行事曆首頁、計算鍵盤記帳、多帳戶與信用卡帳期、專案預算與分類報表。",
+  "tags": ["SwiftUI", "iOS", "Swift Charts", "記帳"],
+  "platform": "iOS",
+  "status": "in-progress",
+  "demoUrl": "",
+  "docUrl": "README.md",
+  "coverImage": "assets/screenshots/home-dark.png"
+}

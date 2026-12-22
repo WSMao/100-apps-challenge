@@ -1,0 +1,112 @@
+import Foundation
+
+public struct Totals: Equatable, Sendable {
+    public var expense: Decimal = 0
+    public var income: Decimal = 0
+    public var net: Decimal { income - expense }
+}
+
+public struct CategorySlice: Equatable, Sendable {
+    public let categoryID: UUID?
+    public let total: Decimal
+    public let share: Double
+}
+
+public struct Ledger: Codable, Equatable, Sendable {
+    public var accounts: [Account]
+    public var categories: [Category]
+    public var projects: [Project]
+    public var templates: [Template]
+    public var records: [Record]
+
+    public init(accounts: [Account] = [], categories: [Category] = [], projects: [Project] = [], templates: [Template] = [], records: [Record] = []) {
+        self.accounts = accounts
+        self.categories = categories
+        self.projects = projects
+        self.templates = templates
+        self.records = records
+    }
+
+    public func balance(of accountID: UUID) -> Decimal {
+        var balance = accounts.first { $0.id == accountID }?.initialBalance ?? 0
+        for record in records {
+            if record.accountID == accountID {
+                balance += record.kind == .income ? record.amount : -record.amount
+            }
+            if record.kind == .transfer && record.toAccountID == accountID {
+                balance += record.amount
+            }
+        }
+        return balance
+    }
+
+    public var netWorth: Decimal {
+        accounts.reduce(0) { $0 + balance(of: $1.id) }
+    }
+
+    public func records(onDayOf date: Date, calendar: Calendar = .current) -> [Record] {
+        records.filter { calendar.isDate($0.date, inSameDayAs: date) }.sorted { $0.date > $1.date }
+    }
+
+    public func records(inMonthOf date: Date, calendar: Calendar = .current) -> [Record] {
+        records.filter { calendar.isDate($0.date, equalTo: date, toGranularity: .month) }
+    }
+
+    public static func totals(of records: [Record]) -> Totals {
+        records.reduce(into: Totals()) { totals, record in
+            switch record.kind {
+            case .expense: totals.expense += record.amount
+            case .income: totals.income += record.amount
+            case .transfer: break
+            }
+        }
+    }
+
+    public func totals(inMonthOf date: Date, calendar: Calendar = .current) -> Totals {
+        Self.totals(of: records(inMonthOf: date, calendar: calendar))
+    }
+
+    public func breakdown(_ kind: RecordKind, inMonthOf date: Date, calendar: Calendar = .current) -> [CategorySlice] {
+        let matching = records(inMonthOf: date, calendar: calendar).filter { $0.kind == kind }
+        let sum = matching.reduce(Decimal(0)) { $0 + $1.amount }
+        guard sum != 0 else { return [] }
+        return Dictionary(grouping: matching, by: \.categoryID)
+            .map { id, group in
+                let total = group.reduce(Decimal(0)) { $0 + $1.amount }
+                return CategorySlice(categoryID: id, total: total, share: NSDecimalNumber(decimal: total / sum).doubleValue)
+            }
+            .sorted { ($0.total, $1.categoryID?.uuidString ?? "") > ($1.total, $0.categoryID?.uuidString ?? "") }
+    }
+
+    public func spending(on accountID: UUID, in cycle: BillingCycle, calendar: Calendar = .current) -> Decimal {
+        let end = calendar.date(byAdding: .day, value: 1, to: cycle.statementDate)!
+        return records
+            .filter { $0.kind == .expense && $0.accountID == accountID && $0.date >= cycle.start && $0.date < end }
+            .reduce(0) { $0 + $1.amount }
+    }
+
+    public func spending(inProject projectID: UUID, monthOf date: Date, calendar: Calendar = .current) -> Decimal {
+        Self.totals(of: records(inMonthOf: date, calendar: calendar).filter { $0.projectID == projectID }).expense
+    }
+
+    public mutating func save(_ record: Record) {
+        if let index = records.firstIndex(where: { $0.id == record.id }) {
+            records[index] = record
+        } else {
+            records.append(record)
+        }
+    }
+
+    public mutating func removeRecord(_ id: UUID) {
+        records.removeAll { $0.id == id }
+    }
+
+    /// 仍有紀錄使用的帳戶不可刪除。
+    @discardableResult
+    public mutating func removeAccount(_ id: UUID) -> Bool {
+        guard !records.contains(where: { $0.accountID == id || $0.toAccountID == id }) else { return false }
+        accounts.removeAll { $0.id == id }
+        templates.removeAll { $0.record.accountID == id || $0.record.toAccountID == id }
+        return true
+    }
+}
