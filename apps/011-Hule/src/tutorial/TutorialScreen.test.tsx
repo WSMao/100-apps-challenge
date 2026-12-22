@@ -117,3 +117,13 @@ it.each(Object.keys(SOLUTIONS))('「%s」可以從頭玩到過關', async (title
   passLevel(title)
   expect(screen.getByRole('heading', { name: '過關！' })).toBeTruthy()
 })
+
+it('關卡裡也能回首頁（先確認）', async () => {
+  await open()
+  click(/認牌/)
+
+  click('回首頁')
+  click('離開')
+
+  expect(await screen.findByRole('link', { name: /闖關教學/ })).toBeTruthy()
+})
