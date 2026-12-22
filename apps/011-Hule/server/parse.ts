@@ -1,5 +1,6 @@
 /** 客戶端送來的一切都不可信：只放行形狀完全符合的訊息，並重建物件丟掉多餘欄位。 */
 import { SEATS, TILE_KINDS, type Action, type Seat, type Tile } from '../src/engine'
+import { toSettings } from '../src/session/settings'
 import { CODE_LENGTH, NAME_LIMIT, type ClientMessage } from '../src/session/protocol'
 
 type Fields = Record<string, unknown>
@@ -51,6 +52,9 @@ function toMessage(value: unknown): ClientMessage | null {
         ? { type: 'join', code: code.toUpperCase(), name }
         : null
     }
+    case 'settings':
+      // 超出範圍的欄位由 toSettings 退回預設。
+      return isObject(value.settings) ? { type: 'settings', settings: toSettings(value.settings) } : null
     case 'start':
       return { type: 'start' }
     case 'action': {

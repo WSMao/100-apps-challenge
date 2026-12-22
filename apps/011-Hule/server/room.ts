@@ -3,18 +3,21 @@ import { randomInt } from 'node:crypto'
 import { chooseAction } from '../src/ai'
 import {
   applyAction,
-  DEFAULT_RULES,
   forcedAction,
   IllegalActionError,
   isMatchOver,
   SEATS,
+  timeoutAction,
   viewFor,
   type Action,
   type GameState,
   type RuleSettings,
   type Seat,
 } from '../src/engine'
+import { startCountdown } from '../src/session/countdown'
+import { decisionKey } from '../src/session/decision'
 import { CODE_LENGTH, type ErrorCode, type ServerMessage } from '../src/session/protocol'
+import { DEFAULT_SETTINGS, type TableSettings } from '../src/session/settings'
 import { randomSeed } from './shuffle'
 
 export type Send = (message: ServerMessage) => void
@@ -24,6 +27,12 @@ interface Occupant {
   name: string
   send: Send | null
   computer: boolean
+}
+
+interface Clock {
+  decision: string
+  deadline: number
+  stop: () => void
 }
 
 export interface Membership {
@@ -40,14 +49,27 @@ export interface RoomOptions {
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 const newCode = () => Array.from({ length: CODE_LENGTH }, () => CODE_ALPHABET[randomInt(CODE_ALPHABET.length)]).join('')
 
+/** 計時器裡沒有人接例外；一桌出問題不能拖垮整台伺服器。 */
+function guarded(run: () => void) {
+  try {
+    run()
+  } catch (error) {
+    console.error(error)
+  }
+}
+
 export class Room {
   private readonly seats: (Occupant | null)[] = [null, null, null, null]
-  private readonly rules: RuleSettings = DEFAULT_RULES
+  private settings: TableSettings = DEFAULT_SETTINGS
   private host: Seat = 0
   private game: GameState | null = null
   /** 這局結束後已按下一局的座位。 */
   private readonly ready = new Set<Seat>()
   private timer: NodeJS.Timeout | undefined
+  /** 各真人座位正在倒數的決定。 */
+  private readonly clocks = new Map<Seat, Clock>()
+  /** 有人按了下一局後，等其他人的期限。 */
+  private stopNextHandClock: (() => void) | undefined
 
   constructor(
     readonly code: string,
@@ -67,15 +89,28 @@ export class Room {
     return { room: this, seat }
   }
 
+  configure(seat: Seat, settings: TableSettings): ErrorCode | null {
+    if (seat !== this.host) return 'not-host'
+    if (this.game) return 'already-started'
+    this.settings = settings
+    this.broadcast()
+    return null
+  }
+
   /** 開打（或一將打完後再開一將），空位由電腦補上。 */
   start(seat: Seat): ErrorCode | null {
     if (seat !== this.host) return 'not-host'
     if (this.game && !(this.game.result && isMatchOver(this.game))) return 'already-started'
     for (const s of SEATS) this.seats[s] ??= { name: '電腦', send: null, computer: true }
     this.ready.clear()
-    this.game = this.options.newGame(this.rules)
+    this.game = this.newGame()
     this.changed()
     return null
+  }
+
+  private newGame() {
+    const { thinkSeconds: _, ...rules } = this.settings
+    return this.options.newGame(rules)
   }
 
   act(seat: Seat, action: Action): ErrorCode | null {
@@ -84,6 +119,7 @@ export class Room {
     if (action.type === 'next-hand') {
       if (!game.result || isMatchOver(game)) return this.reject(seat)
       this.ready.add(seat)
+      this.stopNextHandClock ??= startCountdown(this.settings.thinkSeconds, { onExpire: () => this.nextHand() })
       this.advanceWhenReady()
     } else {
       if (action.seat !== seat) return this.reject(seat)
@@ -103,7 +139,7 @@ export class Room {
     occupant.send = null
     if (!this.game) this.seats[seat] = null
     if (this.host === seat) this.host = SEATS.find((s) => this.seats[s]?.send) ?? 0
-    if (this.empty) return clearTimeout(this.timer)
+    if (this.empty) return this.stopTimers()
     this.advanceWhenReady()
     this.changed()
   }
@@ -118,13 +154,55 @@ export class Room {
     const { game } = this
     if (!game?.result || isMatchOver(game)) return
     if (SEATS.some((s) => this.seats[s]?.send && !this.ready.has(s))) return
+    this.advance(game)
+  }
+
+  /** 等太久：不再等還沒按下一局的人。 */
+  private nextHand() {
+    guarded(() => {
+      const { game } = this
+      if (!game?.result || isMatchOver(game)) return
+      this.advance(game)
+      this.changed()
+    })
+  }
+
+  private advance(game: GameState) {
+    this.stopNextHandClock?.()
+    this.stopNextHandClock = undefined
     this.ready.clear()
     this.game = applyAction({ ...game, rng: randomSeed() }, { type: 'next-hand' })
   }
 
   private changed() {
+    this.arm()
     this.broadcast()
     this.schedule()
+  }
+
+  private stopTimers() {
+    clearTimeout(this.timer)
+    this.stopNextHandClock?.()
+    this.stopNextHandClock = undefined
+    for (const clock of this.clocks.values()) clock.stop()
+    this.clocks.clear()
+  }
+
+  /** 真人的思考時間：決定沒變就繼續倒數（斷線重連也不會重算），到了由引擎代打。 */
+  private arm() {
+    const { game, settings } = this
+    for (const seat of SEATS) {
+      const decision = game && settings.thinkSeconds > 0 ? decisionKey(viewFor(game, seat)) : null
+      const clock = this.clocks.get(seat)
+      if (clock?.decision === decision) continue
+      clock?.stop()
+      this.clocks.delete(seat)
+      if (decision === null || this.seats[seat]!.computer) continue
+      const stop = startCountdown(settings.thinkSeconds, {
+        onExpire: () => guarded(() => this.act(seat, timeoutAction(viewFor(this.game!, seat))!)),
+      })
+      this.clocks.set(seat, { decision, stop, deadline: Date.now() + settings.thinkSeconds * 1000 })
+    }
   }
 
   /** 電腦座位的決定，以及宣告聽牌後的自動打牌，一次排一步。 */
@@ -136,14 +214,7 @@ export class Room {
       const view = viewFor(game, seat)
       const action = this.seats[seat]!.send ? forcedAction(view) : chooseAction(view)
       if (!action) continue
-      this.timer = setTimeout(() => {
-        // 計時器裡沒有人接例外；一桌出問題不能拖垮整台伺服器。
-        try {
-          this.act(seat, action)
-        } catch (error) {
-          console.error(error)
-        }
-      }, this.options.delayMs)
+      this.timer = setTimeout(() => guarded(() => this.act(seat, action)), this.options.delayMs)
       return
     }
   }
@@ -157,10 +228,12 @@ export class Room {
     if (!send) return
     const { code, host, game } = this
     if (!game) {
-      return send({ type: 'room', code, seat, host, seats: this.seats.map((occupant) => occupant?.name ?? null) })
+      return send({ type: 'room', code, seat, host, seats: this.seats.map((occupant) => occupant?.name ?? null), settings: this.settings })
     }
     const names = this.seats.map((o) => (o!.send || o!.computer ? o!.name : `${o!.name}（代打）`))
-    send({ type: 'view', view: viewFor(game, seat), names, host, waiting: this.ready.has(seat) })
+    const clock = this.clocks.get(seat)
+    const secondsLeft = clock ? Math.max(0, Math.ceil((clock.deadline - Date.now()) / 1000)) : null
+    send({ type: 'view', view: viewFor(game, seat), names, host, waiting: this.ready.has(seat), secondsLeft })
   }
 }
 

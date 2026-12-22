@@ -70,7 +70,12 @@ function serve(socket: WebSocket, lobby: Lobby) {
     if (!membership) return send({ type: 'error', code: 'not-seated' })
     const { room, seat } = membership
     try {
-      const error = message.type === 'start' ? room.start(seat) : room.act(seat, message.action)
+      const error =
+        message.type === 'start'
+          ? room.start(seat)
+          : message.type === 'settings'
+            ? room.configure(seat, message.settings)
+            : room.act(seat, message.action)
       if (error) send({ type: 'error', code: error })
     } catch (error) {
       // 一桌出問題不能拖垮整台伺服器。

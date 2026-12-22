@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { chooseAction } from '../src/ai'
 import { createGame, stackWall, viewFor, type Action } from '../src/engine'
 import { fixedGame, hand, JUNK, WAITS_N } from '../src/engine/fixtures'
+import { DEFAULT_SETTINGS } from '../src/session/settings'
 import { startReferee, type Referee, type RefereeOptions } from './referee'
 import { connect, type TestClient } from './testClient'
 
@@ -227,6 +228,76 @@ describe('牌局', () => {
     }
     await start()
     expect(hands.size).toBe(3)
+  })
+})
+
+describe('房主設定規則', () => {
+  const custom = { ...DEFAULT_SETTINGS, base: 300, perTai: 50, rounds: 1, thinkSeconds: 30, multiWin: false }
+
+  it('房主改的規則全桌看得到，開打後照這套規則', async () => {
+    const { host, guest } = await table()
+    host.send({ type: 'settings', settings: custom })
+    expect((await guest.next('room', (m) => m.settings.base === 300)).settings).toEqual(custom)
+
+    host.send({ type: 'start' })
+    const { view } = await guest.next('view')
+    expect(view.rules).toMatchObject({ base: 300, perTai: 50, rounds: 1, multiWin: false })
+  })
+
+  it('不是房主不能改；超出範圍的值退回預設', async () => {
+    const { host, guest } = await table()
+    guest.send({ type: 'settings', settings: custom })
+    expect((await guest.next('error')).code).toBe('not-host')
+
+    host.sendRaw(JSON.stringify({ type: 'settings', settings: { base: -5, rounds: 99, thinkSeconds: 30 } }))
+    expect((await host.next('room', (m) => m.settings.thinkSeconds === 30)).settings).toEqual({
+      ...DEFAULT_SETTINGS,
+      thinkSeconds: 30,
+    })
+  })
+})
+
+/** 開打前由房主把思考時間設成 thinkSeconds。 */
+async function timed(thinkSeconds: number, newGame: RefereeOptions['newGame']) {
+  const seats = await table({ newGame })
+  seats.host.send({ type: 'settings', settings: { ...DEFAULT_SETTINGS, thinkSeconds } })
+  seats.host.send({ type: 'start' })
+  return { ...seats, first: [await seats.host.next('view'), await seats.guest.next('view')] as const }
+}
+
+/** 座位 0 做莊、摸到一張沒用的 m5。 */
+const slowDealer = () => createGame({ seed: 1, setup: rigSetup })
+
+describe('思考時間', () => {
+  it('輪到的人看得到剩幾秒，時間到自動打出摸到的牌', async () => {
+    const { guest, first } = await timed(1, slowDealer)
+    expect(first.map((m) => m.secondsLeft)).toEqual([1, null])
+
+    const after = await guest.next('view', (m) => m.view.players[0]!.river.length > 0)
+    expect(after.view.players[0]!.river).toEqual(['m5'])
+  })
+
+  it('時間到時能胡就胡', async () => {
+    const { guest } = await timed(1, rigged)
+    const after = await guest.next('view', (m) => m.view.result !== null)
+    expect(after.view.result).toMatchObject({ type: 'win', winners: [{ seat: 0 }] })
+  })
+
+  it('不限時就一直等', async () => {
+    const { guest, first } = await timed(0, slowDealer)
+    expect(first.map((m) => m.secondsLeft)).toEqual([null, null])
+    await new Promise((resolve) => setTimeout(resolve, 1200))
+    guest.send({ type: 'action', action: { type: 'next-hand' } })
+    expect((await guest.next('view')).view.players[0]!.river).toEqual([])
+  })
+
+  it('胡牌後有人按了下一局，沒回應的人超過思考時間就一起開', async () => {
+    const { host, guest, first } = await timed(1, rigged)
+    host.send({ type: 'action', action: first[0].view.legalActions.find((a) => a.type === 'hu')! })
+    await guest.next('view', (m) => m.view.result !== null)
+    guest.send({ type: 'action', action: { type: 'next-hand' } })
+
+    expect((await host.next('view', (m) => m.view.result === null)).view.result).toBeNull()
   })
 })
 
