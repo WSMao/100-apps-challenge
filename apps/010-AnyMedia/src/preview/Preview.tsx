@@ -1,4 +1,4 @@
-import { useImperativeHandle, useRef, useState, type Ref } from 'react';
+import { useImperativeHandle, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { VideoInfo } from '../../shared/api.ts';
 import { formatDuration } from '../formatDuration.ts';
 import type { PlayerHandle } from './player.ts';
@@ -12,10 +12,12 @@ interface PreviewProps {
   ref?: Ref<PlayerHandle>;
   /** Called as the video plays or is sought. */
   onTimeChange?(seconds: number): void;
+  /** Extra controls, shown only while there is something playing to use them on. */
+  children?: ReactNode;
 }
 
 /** Plays a looked-up video: YouTube's own player where allowed, else the relayed file. */
-export function Preview({ video, ref, onTimeChange }: PreviewProps) {
+export function Preview({ video, ref, onTimeChange, children }: PreviewProps) {
   const { youtubeId, relayPath } = video.preview;
   const [embedFailed, setEmbedFailed] = useState(false);
   const [fileFailed, setFileFailed] = useState(false);
@@ -68,6 +70,7 @@ export function Preview({ video, ref, onTimeChange }: PreviewProps) {
         </button>
         <span className="ml-auto tabular-nums text-slate-300">目前時間 {formatDuration(Math.floor(time))}</span>
       </div>
+      {children}
     </>
   );
 }

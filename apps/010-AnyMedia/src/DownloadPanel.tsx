@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
 import type { Download, VideoInfo } from '../shared/api.ts';
+import type { Segment } from '../shared/clip.ts';
 import { fetchDownload, startDownload } from './api.ts';
 
-export function DownloadPanel({ video }: { video: VideoInfo }) {
+/** `segments` is null while the clip times cannot be downloaded. */
+export function DownloadPanel({ video, segments }: { video: VideoInfo; segments: Segment[] | null }) {
   const [height, setHeight] = useState('');
   const [starting, setStarting] = useState(false);
   const [download, setDownload] = useState<Download | null>(null);
@@ -24,11 +26,12 @@ export function DownloadPanel({ video }: { video: VideoInfo }) {
   }, [download, running]);
 
   async function begin() {
+    if (!segments) return;
     setStarting(true);
     setDownload(null);
     setProblem(null);
     try {
-      setDownload(await startDownload(video.url, height === '' ? null : Number(height)));
+      setDownload(await startDownload(video.url, height === '' ? null : Number(height), segments));
     } catch (error) {
       setProblem((error as Error).message);
     }
@@ -56,10 +59,10 @@ export function DownloadPanel({ video }: { video: VideoInfo }) {
         <button
           type="button"
           onClick={begin}
-          disabled={starting || running}
+          disabled={starting || running || !segments}
           className="rounded-lg bg-sky-600 px-4 py-2 font-medium disabled:opacity-50"
         >
-          下載影片
+          {segments?.length === 0 ? '下載影片' : '下載片段'}
         </button>
       </div>
       {running && (

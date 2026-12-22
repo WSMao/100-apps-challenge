@@ -17,7 +17,7 @@
 
 ## 使用者指南 (User Guide)
 
-> 開發中。目前可貼網址看影片資訊、站內預覽（播放、定位、目前時間），並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；剪輯尚未實作。
+> 開發中。目前可貼網址看影片資訊、站內預覽（播放、定位、目前時間），並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；也可在預覽時按「設為起點／終點」或手動輸入時間（如 `1:05`、`1:02:03.5`），只存下那一段（目前一次一段）。片段會重新編碼以準確切在指定時間，輸出 QuickTime 可播的 MP4（H.264；超過 8 位元的來源為 HEVC）；仍需先下載整支影片，裁切會花一些時間。
 
 1. 貼上影片網址並預覽。
 2. 在時間軸標記一段或多段，或手動輸入時間。
@@ -90,11 +90,12 @@ pnpm typecheck
 
 | 位置 | 內容 |
 | :--- | :--- |
-| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載工作，`ytDlp.ts` 負責以 `yt-dlp` 解析與下載影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
+| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載工作，`clip.ts` 以 `ffmpeg` 裁切片段，`ytDlp.ts` 負責以 `yt-dlp` 解析與下載影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
 | `server/mediaRelay.ts` | 網站不給內嵌時轉送影片檔。只轉送解析時取得的單一 MP4 / WebM 檔（不處理 HLS / DASH），只連公開網路位址 |
 | `src/preview/` | 預覽播放器；其他元件透過 `PlayerHandle` 取得目前時間與定位 |
 | `shared/api.ts` | 介面與服務共用的資料型別 |
+| `shared/clip.ts` | 片段模型：時間解析與驗證（純邏輯） |
 | `src/` | React 介面 |
-| `tests/` | `service/` 由 HTTP API 測試；`e2e/` 為瀏覽器流程 |
+| `tests/` | `unit/` 測片段模型；`service/` 由 HTTP API 測試（裁切用真實 `ffmpeg`）；`e2e/` 為瀏覽器流程 |
 
 產品規格見 [docs/PRD.md](./docs/PRD.md)。

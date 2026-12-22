@@ -1,12 +1,34 @@
+import { useRef, useState } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
+import { typedSegments } from '../shared/clip.ts';
+import { ClipFields, emptyDraft } from './ClipFields.tsx';
 import { DownloadPanel } from './DownloadPanel.tsx';
-import { formatDuration } from './formatDuration.ts';
+import { formatDuration, formatTime } from './formatDuration.ts';
+import type { PlayerHandle } from './preview/player.ts';
 import { Preview } from './preview/Preview.tsx';
 
 export function VideoCard({ video }: { video: VideoInfo }) {
+  const player = useRef<PlayerHandle>(null);
+  const [draft, setDraft] = useState(emptyDraft);
+  const typed = typedSegments(draft.start, draft.end, video.durationSeconds);
+
+  function mark(edge: 'start' | 'end') {
+    const time = formatTime(player.current?.currentTime() ?? 0);
+    setDraft((draft) => ({ ...draft, [edge]: time }));
+  }
+
   return (
     <article className="overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
-      <Preview video={video} />
+      <Preview video={video} ref={player}>
+        <div className="flex gap-2 px-4 pt-2 text-sm">
+          <button type="button" onClick={() => mark('start')} className="rounded-md bg-slate-800 px-2 py-1">
+            設為起點
+          </button>
+          <button type="button" onClick={() => mark('end')} className="rounded-md bg-slate-800 px-2 py-1">
+            設為終點
+          </button>
+        </div>
+      </Preview>
       <div className="space-y-3 p-4">
         <h2 className="text-lg font-semibold">{video.title}</h2>
         <p className="text-sm text-slate-400">
@@ -26,7 +48,8 @@ export function VideoCard({ video }: { video: VideoInfo }) {
             </ul>
           )}
         </div>
-        <DownloadPanel video={video} />
+        <ClipFields draft={draft} onChange={setDraft} typed={typed} />
+        <DownloadPanel video={video} segments={typed.segments ?? null} />
       </div>
     </article>
   );
