@@ -49,23 +49,48 @@ yt-dlp / ffmpeg
 
 ### 本機開發與建置 (Getting Started)
 
-需要 Node.js 22.18 以上、pnpm，以及 `yt-dlp`（macOS：`brew install yt-dlp`）。
+#### 安裝（macOS）
+
+需要 [Homebrew](https://brew.sh)、Node.js 22.18 以上、pnpm，以及 `yt-dlp` 與 `ffmpeg`。
 
 ```bash
+brew install node pnpm yt-dlp ffmpeg
+git clone https://github.com/WSMao/100-apps-challenge.git
+cd 100-apps-challenge/apps/010-AnyMedia
 pnpm install
+```
+
+#### 啟動
+
+```bash
+pnpm build && pnpm start    # 建置後開啟 http://127.0.0.1:4910
+```
+
+缺少 `yt-dlp` 或 `ffmpeg` 時，頁面下方會顯示安裝指令。
+
+#### 更新 yt-dlp
+
+網站改版可能讓讀取失敗，此時請更新 `yt-dlp`，不需要改動 AnyMedia。目前版本顯示在頁面下方。
+
+```bash
+brew upgrade yt-dlp         # 若不是用 Homebrew 安裝，請改用當初安裝方式的更新指令
+```
+
+#### 開發
+
+```bash
 pnpm dev                    # 開發模式：http://127.0.0.1:5173（介面與本機服務同一個行程）
-pnpm build && pnpm start    # 建置後執行：http://127.0.0.1:4910
 pnpm test                   # Vitest（本機服務 API）與 Playwright（瀏覽器流程）
 pnpm typecheck
 ```
 
-連接埠與 `yt-dlp` 路徑可在 `.env` 調整（見 [.env.example](./.env.example)）。測試以假的 `yt-dlp` 取代外部工具，不會連到任何網站；YouTube 與 XVideos 需手動驗收。
+連接埠與 `yt-dlp`、`ffmpeg` 路徑可在 `.env` 調整（見 [.env.example](./.env.example)）。測試以假的執行檔取代外部工具，不會連到任何網站；YouTube 與 XVideos 需手動驗收。
 
 ### 程式結構
 
 | 位置 | 內容 |
 | :--- | :--- |
-| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`ytDlp.ts` 是唯一呼叫 `yt-dlp` 的地方，`localOnly.ts` 判斷請求來源 |
+| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`ytDlp.ts` 負責以 `yt-dlp` 解析影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
 | `shared/api.ts` | 介面與服務共用的資料型別 |
 | `src/` | React 介面 |
 | `tests/` | `service/` 由 HTTP API 測試；`e2e/` 為瀏覽器流程 |

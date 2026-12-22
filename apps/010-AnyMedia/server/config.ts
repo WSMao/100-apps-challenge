@@ -10,6 +10,7 @@ export function loadConfig() {
   return {
     port: Number(process.env.ANYMEDIA_PORT || 4910),
     ytDlpPath: process.env.ANYMEDIA_YTDLP_PATH || 'yt-dlp',
+    ffmpegPath: process.env.ANYMEDIA_FFMPEG_PATH || 'ffmpeg',
     staticDir: process.env.ANYMEDIA_STATIC_DIR || path.join(appDir, 'dist'),
   };
 }

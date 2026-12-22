@@ -2,11 +2,13 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { ServiceError } from './errors.ts';
 import { isOwnRequest } from './localOnly.ts';
 import { serveStatic } from './staticFiles.ts';
+import { checkTools } from './tools.ts';
 import { lookUpVideo } from './videoInfo.ts';
 import type { YtDlpSettings } from './ytDlp.ts';
 
 export interface RequestHandlerOptions {
   ytDlpPath: string;
+  ffmpegPath?: string;
   lookupTimeoutMs?: number;
   /** The built interface. Absent when something else (Vite) serves it. */
   staticDir?: string;
@@ -26,13 +28,14 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-export function createRequestHandler({ ytDlpPath, lookupTimeoutMs = 60_000, staticDir }: RequestHandlerOptions) {
+export function createRequestHandler({ ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, staticDir }: RequestHandlerOptions) {
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       // A JSON content type forces other origins to send a preflight, which is never granted.
       const isJson = req.headers['content-type']?.startsWith('application/json');
       if (!isOwnRequest(req) || (req.method === 'POST' && !isJson)) throw new ServiceError('forbidden');
+      if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
       if (req.method !== 'POST' || req.url !== '/api/video-info') {
         if (req.method === 'GET' && staticDir) await serveStatic(staticDir, req.url ?? '/', res);
         else res.writeHead(404).end();
