@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { passAll } from './fixtures'
 import {
   applyAction,
   createGame,
@@ -18,7 +19,7 @@ const flowerCount = (game: GameState) =>
 /** 目前輪到的座位打出理牌後的第一張。 */
 function discardFirst(game: GameState): GameState {
   const seat = viewFor(game, 0).turn
-  return applyAction(game, { type: 'discard', seat, tile: viewFor(game, seat).hand[0]! })
+  return passAll(applyAction(game, { type: 'discard', seat, tile: viewFor(game, seat).hand[0]! }))
 }
 
 describe('開局', () => {

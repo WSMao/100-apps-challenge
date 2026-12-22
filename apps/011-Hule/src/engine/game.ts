@@ -1,11 +1,11 @@
 import { IllegalActionError, type Action } from './actions'
-import { openClaim, settleClaim } from './claims'
+import { openClaim, openRobClaim, settleClaim } from './claims'
 import { canSelfDraw, legalActions } from './legal'
 import { nextRandom, shuffle } from './rng'
 import { DEFAULT_RULES, type RuleSettings } from './rules'
 import { nextSeat, SEATS, type Seat } from './seats'
-import type { ClaimType, GameState, HandResult, PlayerState, Winner } from './state'
-import { isFlower, sortTiles, type Flower, type Tile } from './tiles'
+import type { CalledMeld, ClaimType, GameState, HandResult, PlayerState, Winner } from './state'
+import { isFlower, removeTiles, sortTiles, type Flower, type Tile } from './tiles'
 import { DEAD_WALL_SIZE, FULL_WALL, HAND_SIZE } from './wall'
 
 export interface NewGameOptions {
@@ -34,18 +34,31 @@ export function applyAction(state: GameState, action: Action): GameState {
       return discard(state, action.seat, action.tile)
     case 'declare-ready':
       return discard(
-        updatePlayer(state, action.seat, (p) => ({ ...p, ready: true })),
+        updatePlayer(state, action.seat, (p) => ({
+          ...p,
+          ready: true,
+          readyAt: { discards: p.discards, called: anyCalled(state) },
+        })),
         action.seat,
         action.tile,
       )
     case 'hu':
       return state.claim
         ? respond(state, action.seat, 'hu')
-        : win(state, null, action.tile, [{ seat: action.seat, hand: sortTiles(state.players[action.seat]!.hand) }])
+        : win(state, null, action.tile, [winnerOf(state, action.seat, state.players[action.seat]!.hand)])
     case 'pass': {
-      const passed = updatePlayer(state, action.seat, (p) => ({ ...p, passedWin: true }))
-      return passed.claim ? respond(passed, action.seat, 'pass') : passed
+      if (!state.claim) {
+        const passed = canSelfDraw(state) ? markPassedWin(state, action.seat) : state
+        return { ...passed, kongDeclined: true }
+      }
+      return respond(state, action.seat, 'pass')
     }
+    case 'kong':
+      return state.claim ? respond(state, action.seat, 'kong') : ownKong(state, action.seat, action.tile)
+    case 'pung':
+      return respond(state, action.seat, 'pung')
+    case 'chow':
+      return respond({ ...state, claim: { ...state.claim!, chowUsing: action.using } }, action.seat, 'chow')
     case 'next-hand':
       return nextHand(state)
   }
@@ -54,7 +67,11 @@ export function applyAction(state: GameState, action: Action): GameState {
 function isLegal(state: GameState, action: Action): boolean {
   if (action.type === 'next-hand') return state.result !== null
   return legalActions(state, action.seat).some(
-    (legal) => legal.type === action.type && 'tile' in legal && legal.tile === action.tile,
+    (legal) =>
+      legal.type === action.type &&
+      'tile' in legal &&
+      legal.tile === action.tile &&
+      (legal.type !== 'chow' || legal.using.join() === (action as typeof legal).using.join()),
   )
 }
 
@@ -90,9 +107,11 @@ function deal(setup: HandSetup, tiles: readonly Tile[], rng: number): GameState 
       ...setup,
       rng,
       wall,
-      players: hands.map((hand) => ({ hand, river: [], flowers: [], ready: false, passedWin: false })),
+      players: hands.map((hand) => ({ hand, river: [], melds: [], flowers: [], ready: false, readyAt: null, discards: 0, passedWin: false })),
       turn: setup.dealer,
       drawn: null,
+      afterKong: false,
+      kongDeclined: false,
       lastDiscard: null,
       claim: null,
       result: null,
@@ -121,9 +140,10 @@ function replaceFlowers(state: GameState, seat: Seat): GameState {
   return replaceFlowers({ ...next, wall }, seat)
 }
 
-/** 由牌牆頭摸一張給 seat 並輪到他。 */
-function drawTile(state: GameState, seat: Seat): GameState {
-  let [tile, ...wall] = state.wall as [Tile, ...Tile[]]
+/** 摸一張給 seat 並輪到他：平常由牌牆頭摸，槓後由牌尾補；花牌一律由牌尾補。 */
+function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
+  const wall = [...state.wall]
+  let tile = afterKong ? wall.pop()! : wall.shift()!
   const flowers: Flower[] = []
   while (isFlower(tile)) {
     flowers.push(tile)
@@ -139,6 +159,8 @@ function drawTile(state: GameState, seat: Seat): GameState {
     wall,
     turn: seat,
     drawn: tile,
+    afterKong,
+    kongDeclined: false,
   }
 }
 
@@ -152,8 +174,10 @@ function discard(state: GameState, seat: Seat, tile: Tile): GameState {
       passedWin: player.passedWin || gaveUp,
       hand: sortTiles(player.hand.filter((_, i) => i !== index)),
       river: [...player.river, tile],
+      discards: player.discards + 1,
     })),
     drawn: null,
+    afterKong: false,
     lastDiscard: { seat, tile },
   }
   const claim = openClaim(discarded, seat, tile)
@@ -170,24 +194,132 @@ function passDiscard(state: GameState): GameState {
 
 function respond(state: GameState, seat: Seat, response: ClaimType | 'pass'): GameState {
   const claim = { ...state.claim!, responses: { ...state.claim!.responses, [seat]: response } }
+  // 能胡卻不喊胡，就進入過水。
+  if (response !== 'hu' && claim.options[seat]!.includes('hu')) state = markPassedWin(state, seat)
   const settled = settleClaim(claim)
   if (settled === null) return { ...state, claim }
   const closed = { ...state, claim: null }
-  if (settled === 'all-passed') return passDiscard(closed)
+  if (settled === 'all-passed') {
+    return claim.robbing ? addKong(closed, claim.from, claim.tile) : passDiscard(closed)
+  }
   switch (settled.type) {
     case 'hu': {
       const seats = state.rules.multiWin ? settled.seats : settled.seats.slice(0, 1)
-      const winners = seats.map((winner) => ({
-        seat: winner,
-        hand: sortTiles([...state.players[winner]!.hand, claim.tile]),
-      }))
-      return win(closed, claim.from, claim.tile, winners)
+      const winners = seats.map((winner) =>
+        winnerOf(state, winner, [...state.players[winner]!.hand, claim.tile]),
+      )
+      // 搶槓時那張牌還在加槓者手上，胡走後不在他手裡。
+      const robbed = claim.robbing
+        ? updatePlayer(closed, claim.from, (p) => ({ ...p, hand: removeTiles(p.hand, [claim.tile]) }))
+        : closed
+      return win(robbed, claim.from, claim.tile, winners, claim.robbing)
+    }
+    case 'pung': {
+      const taker = settled.seats[0]!
+      return meld(closed, taker, [claim.tile, claim.tile], {
+        type: 'pung',
+        tiles: [claim.tile, claim.tile, claim.tile],
+        claimed: claim.tile,
+        from: claim.from,
+      })
+    }
+    case 'kong': {
+      const taker = settled.seats[0]!
+      const called = meld(closed, taker, [claim.tile, claim.tile, claim.tile], {
+        type: 'kong',
+        kind: 'exposed',
+        tiles: [claim.tile, claim.tile, claim.tile, claim.tile],
+        claimed: claim.tile,
+        from: claim.from,
+      })
+      return drawTile(called, taker, true)
+    }
+    case 'chow': {
+      const used = claim.chowUsing!
+      return meld(closed, settled.seats[0]!, used, {
+        type: 'chow',
+        tiles: sortTiles([...used, claim.tile]),
+        claimed: claim.tile,
+        from: claim.from,
+      })
     }
   }
 }
 
-function win(state: GameState, from: Seat | null, tile: Tile, winners: Winner[]): GameState {
-  return { ...state, drawn: null, result: { type: 'win', from, tile, winners } }
+/** 暗槓直接完成；加槓先讓別家有機會搶胡。 */
+function ownKong(state: GameState, seat: Seat, tile: Tile): GameState {
+  const { melds } = state.players[seat]!
+  if (melds.some((m) => m.type === 'pung' && m.claimed === tile)) {
+    const claim = openRobClaim(state, seat, tile)
+    const next = { ...state, drawn: null, lastDiscard: null }
+    return claim ? { ...next, claim } : addKong(next, seat, tile)
+  }
+  const tiles = [tile, tile, tile, tile]
+  const konged = updatePlayer(state, seat, (p) => ({
+    ...p,
+    hand: sortTiles(removeTiles(p.hand, tiles)),
+    melds: [...p.melds, { type: 'kong', kind: 'concealed', tiles }],
+  }))
+  return drawTile({ ...konged, lastDiscard: null }, seat, true)
+}
+
+/** 完成加槓：手上那張併入原本的碰，由牌尾補牌。 */
+function addKong(state: GameState, seat: Seat, tile: Tile): GameState {
+  const konged = updatePlayer(state, seat, (p) => ({
+    ...p,
+    hand: sortTiles(removeTiles(p.hand, [tile])),
+    melds: p.melds.map((m) =>
+      m.type === 'pung' && m.claimed === tile
+        ? { ...m, type: 'kong', kind: 'added', tiles: [tile, tile, tile, tile] }
+        : m,
+    ),
+  }))
+  return drawTile(konged, seat, true)
+}
+
+/** 叫走別家打出的牌：亮出副露，輪到叫牌的人打牌。 */
+function meld(state: GameState, seat: Seat, used: readonly Tile[], called: Exclude<CalledMeld, { kind: 'concealed' }>): GameState {
+  const taken = updatePlayer(state, called.from, (p) => ({ ...p, river: p.river.slice(0, -1) }))
+  return {
+    ...updatePlayer(taken, seat, (p) => ({
+      ...p,
+      hand: removeTiles(p.hand, used),
+      melds: [...p.melds, called],
+    })),
+    turn: seat,
+    drawn: null,
+    lastDiscard: null,
+  }
+}
+
+function markPassedWin(state: GameState, seat: Seat): GameState {
+  return updatePlayer(state, seat, (p) => ({ ...p, passedWin: true }))
+}
+
+function anyCalled(state: GameState): boolean {
+  return state.players.some((player) => player.melds.length > 0)
+}
+
+function winnerOf(state: GameState, seat: Seat, hand: readonly Tile[]): Winner {
+  const { melds, discards, readyAt } = state.players[seat]!
+  return { seat, hand: sortTiles(hand), melds: [...melds], discards, readyAt }
+}
+
+function win(
+  state: GameState,
+  from: Seat | null,
+  tile: Tile,
+  winners: Winner[],
+  robbingKong = false,
+): GameState {
+  const context = {
+    totalDiscards: state.players.reduce((sum, player) => sum + player.discards, 0),
+    called: anyCalled(state),
+    afterKong: state.afterKong,
+    lastTile: state.wall.length <= DEAD_WALL_SIZE,
+    robbingKong,
+  }
+  return { ...state, drawn: null, result: { type: 'win', from, tile, winners, ...context } }
 }
 
 function updatePlayer(

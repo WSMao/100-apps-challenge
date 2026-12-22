@@ -26,3 +26,10 @@ export const TILE_KINDS: readonly Tile[] = [
 export function sortTiles(tiles: readonly Tile[]): Tile[] {
   return [...tiles].sort((a, b) => TILE_KINDS.indexOf(a) - TILE_KINDS.indexOf(b))
 }
+
+/** 從 tiles 各拿掉一張 taken。 */
+export function removeTiles(tiles: readonly Tile[], taken: readonly Tile[]): Tile[] {
+  const rest = [...tiles]
+  for (const tile of taken) rest.splice(rest.indexOf(tile), 1)
+  return rest
+}

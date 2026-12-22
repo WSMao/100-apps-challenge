@@ -1,6 +1,7 @@
 /** 測試用的固定牌型。 */
+import type { Action } from './actions'
 import { applyAction, createGame, type NewGameOptions } from './game'
-import type { Seat } from './seats'
+import { SEATS, type Seat } from './seats'
 import type { GameState } from './state'
 import type { Tile } from './tiles'
 import { viewFor } from './view'
@@ -33,8 +34,24 @@ export function discard(game: GameState, tile: Tile): GameState {
   return applyAction(game, { type: 'discard', seat: viewFor(game, 0).turn, tile })
 }
 
-export function respond(game: GameState, seat: Seat, type: 'hu' | 'pass'): GameState {
-  const action = viewFor(game, seat).legalActions.find((a) => a.type === type)
-  if (!action) throw new Error(`座位 ${seat} 現在不能 ${type}`)
+/** 依座位目前的合法動作執行一個；吃有多種組法時用 using 指定手上的兩張。 */
+export function perform(game: GameState, seat: Seat, type: Action['type'], detail?: string): GameState {
+  const action = viewFor(game, seat).legalActions.find(
+    (a) => a.type === type && (!detail || ('using' in a ? a.using.join(' ') === detail : 'tile' in a && a.tile === detail)),
+  )
+  if (!action) throw new Error(`座位 ${seat} 現在不能 ${type} ${detail ?? ''}`)
   return applyAction(game, action)
+}
+
+export const respond = perform
+
+/** 有回應窗口時，能動作的座位全部按過。 */
+export function passAll(game: GameState): GameState {
+  return SEATS.reduce<GameState>(
+    (state, seat) =>
+      viewFor(state, seat).legalActions.some((a) => a.type === 'pass') && viewFor(state, seat).turn !== seat
+        ? perform(state, seat, 'pass')
+        : state,
+    game,
+  )
 }

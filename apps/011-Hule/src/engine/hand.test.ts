@@ -62,3 +62,12 @@ describe('聽牌', () => {
     expect(waitingTiles(hand('m1 m1 m1 m1'))).toEqual([])
   })
 })
+
+describe('副露後的聽牌', () => {
+  it('副露已用掉四張的牌不算聽', () => {
+    const concealed = 'm5'.split(' ') as Tile[]
+
+    expect(waitingTiles(concealed)).toEqual(['m5'])
+    expect(waitingTiles(concealed, ['m5', 'm5', 'm5', 'm5'])).toEqual([])
+  })
+})

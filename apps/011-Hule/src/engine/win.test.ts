@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { discard, fixedGame, hand, JUNK, respond, ALSO_WAITS_N, WAITS_N } from './fixtures'
+import { discard, fixedGame, hand, JUNK, passAll, respond, ALSO_WAITS_N, WAITS_N } from './fixtures'
 import { applyAction, viewFor, type GameState, type Seat } from './index'
 
 const actions = (game: GameState, seat: Seat) =>
@@ -23,7 +23,20 @@ describe('自摸', () => {
       type: 'win',
       from: null,
       tile: 'N',
-      winners: [{ seat: 0, hand: hand('m1 m2 m3 p1 p2 p3 s1 s2 s3 E E E N N Z Z Z') }],
+      winners: [
+        {
+          seat: 0,
+          hand: hand('m1 m2 m3 p1 p2 p3 s1 s2 s3 E E E N N Z Z Z'),
+          melds: [],
+          discards: 0,
+          readyAt: null,
+        },
+      ],
+      totalDiscards: 0,
+      called: false,
+      afterKong: false,
+      lastTile: false,
+      robbingKong: false,
     })
     expect(actions(won, 3)).toEqual(['next-hand'])
 
@@ -160,7 +173,7 @@ describe('宣告聽牌', () => {
 
   it('宣告後只能打剛摸到的牌', () => {
     let state = declare(game())
-    for (const tile of hand('p7 p7 p7')) state = discard(state, tile)
+    for (const tile of hand('p7 p7 p7')) state = passAll(discard(state, tile))
 
     expect(viewFor(state, 0).legalActions).toEqual([{ type: 'discard', seat: 0, tile: 'm4' }])
   })

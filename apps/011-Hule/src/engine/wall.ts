@@ -39,3 +39,8 @@ export function stackWall({ dealer, hands, draws = [], replacements = [] }: Stac
   const tail = [...plain.slice(cut), ...[...replacements].reverse()]
   return [...front, ...plain.slice(0, cut), ...rest.filter(isFlower), ...tail]
 }
+
+/** 槓要由牌尾補牌；只剩保留的牌時不能槓。 */
+export function canDrawReplacement(state: { wall: readonly Tile[] }): boolean {
+  return state.wall.length > DEAD_WALL_SIZE
+}

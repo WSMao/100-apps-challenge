@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyAction, createGame, stackWall, viewFor, type GameState, type Seat, type Tile } from '../engine'
-import { discard, fixedGame, JUNK, respond, WAITS_N } from '../engine/fixtures'
+import { discard, fixedGame, JUNK, passAll, respond, WAITS_N } from '../engine/fixtures'
 import { Table } from './Table'
 
 afterEach(cleanup)
@@ -82,7 +82,7 @@ describe('牌桌', () => {
     let state = game()
     for (let i = 0; i < 200 && !viewFor(state, 0).result; i++) {
       const seat = viewFor(state, 0).turn
-      state = applyAction(state, { type: 'discard', seat, tile: viewFor(state, seat).hand[0]! })
+      state = passAll(applyAction(state, { type: 'discard', seat, tile: viewFor(state, seat).hand[0]! }))
     }
     const act = vi.fn()
     render(<Table view={viewFor(state, 0)} act={act} />)

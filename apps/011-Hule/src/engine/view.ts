@@ -1,8 +1,13 @@
 import type { Action } from './actions'
 import { legalActions } from './legal'
 import { SEATS, type Seat } from './seats'
-import type { GameState, HandResult } from './state'
+import type { CalledMeld, GameState, HandResult } from './state'
 import { sortTiles, WINDS, type Flower, type Tile, type Wind } from './tiles'
+
+/** 別家的暗槓只看得出有一組，tiles 為 null。 */
+export type PublicMeld =
+  | Exclude<CalledMeld, { kind: 'concealed' }>
+  | { type: 'kong'; kind: 'concealed'; tiles: Tile[] | null }
 
 /** 四家都看得到的資訊。 */
 export interface PublicPlayer {
@@ -11,6 +16,7 @@ export interface PublicPlayer {
   wind: Wind
   handCount: number
   river: Tile[]
+  melds: PublicMeld[]
   flowers: Flower[]
   ready: boolean
 }
@@ -27,6 +33,8 @@ export interface SeatView {
   /** 自己剛摸到的牌（包含在 hand 中）；不是自己摸的一律為 null。 */
   drawn: Tile | null
   lastDiscard: { seat: Seat; tile: Tile } | null
+  /** 有人正在加槓、等別家決定要不要搶胡時的那張牌。 */
+  robbing: { seat: Seat; tile: Tile } | null
   /** 自己是否在過水中。 */
   passedWin: boolean
   /** 依座位編號排列。 */
@@ -47,12 +55,16 @@ export function viewFor(state: GameState, seat: Seat): SeatView {
     wallRemaining: state.wall.length,
     drawn: state.turn === seat ? state.drawn : null,
     lastDiscard: state.lastDiscard && { ...state.lastDiscard },
+    robbing: state.claim?.robbing ? { seat: state.claim.from, tile: state.claim.tile } : null,
     passedWin: state.players[seat]!.passedWin,
     players: SEATS.map((other) => ({
       seat: other,
       wind: WINDS[(other - state.dealer + 4) % 4]!,
       handCount: state.players[other]!.hand.length,
       river: [...state.players[other]!.river],
+      melds: state.players[other]!.melds.map((meld) =>
+        other !== seat && meld.type === 'kong' && meld.kind === 'concealed' ? { ...meld, tiles: null } : meld,
+      ),
       flowers: [...state.players[other]!.flowers],
       ready: state.players[other]!.ready,
     })),

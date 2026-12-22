@@ -34,16 +34,27 @@ export function isWinningHand(tiles: readonly Tile[]): boolean {
   return decomposeHand(tiles).length > 0
 }
 
-/** 聽牌：tiles（3n+1 張）再進哪些牌可以胡。依理牌順序。 */
-export function waitingTiles(tiles: readonly Tile[]): Tile[] {
+/** 聽牌：tiles（3n+1 張）再進哪些牌可以胡。依理牌順序。melded 是自己副露的牌，四張用完的不算。 */
+export function waitingTiles(tiles: readonly Tile[], melded: readonly Tile[] = []): Tile[] {
+  const held = [...tiles, ...melded]
   return TILE_KINDS.filter(
-    (kind) => tiles.filter((tile) => tile === kind).length < 4 && isWinningHand([...tiles, kind]),
+    (kind) => held.filter((tile) => tile === kind).length < 4 && isWinningHand([...tiles, kind]),
   )
 }
 
 /** 打掉後會聽牌的牌（tiles 為 3n+2 張）。 */
-export function readyDiscards(tiles: readonly Tile[]): Tile[] {
-  return [...new Set(sortTiles(tiles))].filter((tile) => waitingTiles(without(tiles, [tile])!).length > 0)
+export function readyDiscards(tiles: readonly Tile[], melded: readonly Tile[] = []): Tile[] {
+  return [...new Set(sortTiles(tiles))].filter((tile) => waitingTiles(without(tiles, [tile])!, melded).length > 0)
+}
+
+/** 聽牌中的 tiles（不含剛摸到的牌）把 kind 槓掉後，聽的牌是否完全不變。 */
+export function kongKeepsWaits(tiles: readonly Tile[], melded: readonly Tile[], kind: Tile): boolean {
+  const before = waitingTiles(tiles, melded)
+  const after = waitingTiles(
+    tiles.filter((tile) => tile !== kind),
+    [...melded.filter((tile) => tile !== kind), kind, kind, kind, kind],
+  )
+  return before.join() === after.join()
 }
 
 /** 從 tiles 各拿掉一張 taken；不夠拿時回傳 null。 */
