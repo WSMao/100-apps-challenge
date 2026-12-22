@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { startService, type RunningService } from '../../server/service.ts';
 import type { Download } from '../../shared/api.ts';
 import { createFakeYtDlp, type DownloadScenario, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { downloadOf, post as postTo, readDownload, startDownload } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -31,16 +32,9 @@ const siteHas = (download: DownloadScenario) => ytDlp.respond({ stdout: JSON.str
 
 const address = (name: string) => `https://videos.test/${name}`;
 
-const post = (route: string, body: object = {}) =>
-  fetch(`${service.url}${route}`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-
-const downloadOf = async (response: Response) => ((await response.json()) as { download: Download }).download;
-const start = async (name: string) => downloadOf(await post('/api/downloads', { url: address(name) }));
-const read = async (id: string) => downloadOf(await fetch(`${service.url}/api/downloads/${id}`));
+const post = (route: string, body: object = {}) => postTo(service, route, body);
+const start = (name: string) => startDownload(service, { url: address(name) });
+const read = (id: string) => readDownload(service, id);
 
 const becomes = (id: string, status: Download['status']) =>
   vi.waitFor(async () => {

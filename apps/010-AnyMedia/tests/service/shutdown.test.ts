@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { startDownload } from '../support/serviceClient.ts';
 
 // A job runs in its own process group, so the terminal's Ctrl+C or hang-up no longer reaches it
 // by itself: the service has to pass it on.
@@ -59,11 +60,7 @@ describe.each(Object.entries(commands))('interrupting %s', (_name, args) => {
         });
         child.on('exit', () => reject(new Error(`exited early: ${output}`)));
       });
-      await fetch(`${base}/api/downloads`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: 'https://videos.test/one' }),
-      });
+      await startDownload({ url: base }, { url: 'https://videos.test/one' });
       await vi.waitFor(async () => expect(await sizeOf(beats)).toBeGreaterThan(0), 4000);
 
       child.kill(signal);

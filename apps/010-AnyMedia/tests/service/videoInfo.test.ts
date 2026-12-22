@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { post } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -14,12 +15,7 @@ beforeEach(async () => {
 });
 afterEach(() => service.close());
 
-const lookUp = (url: unknown) =>
-  fetch(`${service.url}/api/video-info`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url }),
-  });
+const lookUp = (url: unknown) => post(service, '/api/video-info', { url });
 
 const youtubeDump = {
   title: 'Big Buck Bunny',

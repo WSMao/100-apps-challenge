@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startService, type RunningService } from '../../server/service.ts';
-import type { Download } from '../../shared/api.ts';
 import { createFakeYtDlp, type DownloadScenario, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { post as postTo, readDownload, startDownload, whenEnded } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -31,30 +31,10 @@ const video = { title: 'Big Buck Bunny', duration: 635, formats: [{ vcodec: 'avc
 const siteHas = (download: DownloadScenario, dump: object = video) =>
   ytDlp.respond({ stdout: JSON.stringify(dump), download });
 
-const post = (body: object) =>
-  fetch(`${service.url}/api/downloads`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(body),
-  });
-
-async function start(body: object = {}): Promise<Download> {
-  const response = await post({ url: 'https://www.youtube.com/watch?v=x', ...body });
-  expect(response.status).toBe(202);
-  return ((await response.json()) as { download: Download }).download;
-}
-
-async function read(id: string): Promise<Download> {
-  const response = await fetch(`${service.url}/api/downloads/${id}`);
-  return ((await response.json()) as { download: Download }).download;
-}
-
-const finished = (id: string) =>
-  vi.waitFor(async () => {
-    const download = await read(id);
-    expect(['queued', 'downloading']).not.toContain(download.status);
-    return download;
-  }, 4000);
+const post = (body: object) => postTo(service, '/api/downloads', body);
+const start = (body: object = {}) => startDownload(service, body);
+const read = (id: string) => readDownload(service, id);
+const finished = (id: string) => whenEnded(service, id);
 
 describe('downloading a whole video', () => {
   it('saves it as an MP4 named after the video in the output folder', async () => {

@@ -6,7 +6,7 @@ import { startService, type RunningService } from '../../server/service.ts';
 import type { Download } from '../../shared/api.ts';
 import { betweenKeyframeHashes, colourAt, makeClip, makeColourClip, probe, videoPacketHashes } from '../support/clips.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
-import { getJson, postJson } from '../support/serviceClient.ts';
+import { download as downloadFrom, getJson, postJson } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -36,16 +36,7 @@ afterEach(async () => {
 
 const post = (body: object) => postJson(service, '/api/downloads', { url: 'https://videos.test/watch', ...body });
 
-async function download(body: object): Promise<Download> {
-  const started = await post(body);
-  expect(started.status).toBe(202);
-  const { id } = (started.body as { download: Download }).download;
-  return vi.waitFor(async () => {
-    const { download } = (await getJson(service, `/api/downloads/${id}`)).body as { download: Download };
-    expect(['queued', 'downloading']).not.toContain(download.status);
-    return download;
-  }, 20_000);
-}
+const download = (body: object) => downloadFrom(service, { url: 'https://videos.test/watch', ...body }, 20_000);
 
 const frames = async (file: string) => (await probe(file)).streams.find((s) => s.codec_type === 'video')!.nb_read_frames;
 

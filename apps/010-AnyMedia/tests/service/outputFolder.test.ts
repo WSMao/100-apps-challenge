@@ -6,6 +6,7 @@ import { createServer } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Download } from '../../shared/api.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { download as downloadFrom, post, startDownload } from '../support/serviceClient.ts';
 
 const appDir = path.resolve(import.meta.dirname, '../..');
 
@@ -44,18 +45,9 @@ async function startApp(env: Record<string, string>): Promise<string> {
 }
 
 async function download(base: string): Promise<Download> {
-  const response = await fetch(`${base}/api/downloads`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', origin: base },
-    body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=x' }),
-  });
-  const { download: started } = (await response.json()) as { download: Download };
-  return vi.waitFor(async () => {
-    const read = await fetch(`${base}/api/downloads/${started.id}`);
-    const { download } = (await read.json()) as { download: Download };
-    expect(download.status).toBe('completed');
-    return download;
-  }, 4000);
+  const done = await downloadFrom({ url: base });
+  expect(done.status).toBe('completed');
+  return done;
 }
 
 describe('where downloads are saved', () => {
@@ -106,11 +98,7 @@ describe('where history and settings are kept', () => {
     const env = { ANYMEDIA_DATA_DIR: configured, ANYMEDIA_OUTPUT_DIR: '' };
     let base = await startApp(env);
     const chosen = path.join(home, 'chosen');
-    await fetch(`${base}/api/settings`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ outputDir: chosen }),
-    });
+    await post({ url: base }, '/api/settings', { outputDir: chosen });
     await download(base);
     await stopApp();
 
@@ -133,11 +121,7 @@ describe('stopping the app', () => {
       download: { progress: [['18', 1, 10]], hold: true },
     });
     const base = await startApp({ ANYMEDIA_OUTPUT_DIR: output });
-    await fetch(`${base}/api/downloads`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=x' }),
-    });
+    await startDownload({ url: base });
     await vi.waitFor(async () => expect(await readdir(output)).toHaveLength(1), 4000);
 
     const exited = new Promise((resolve) => child!.on('exit', resolve));

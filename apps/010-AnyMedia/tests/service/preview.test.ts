@@ -3,6 +3,7 @@ import type { VideoInfoResponse } from '../../shared/api.ts';
 import { startService, type RunningService } from '../../server/service.ts';
 import { createFakeMediaSite, type FakeMediaSite } from '../support/fakeMediaSite.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { post } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -24,11 +25,7 @@ afterEach(async () => {
 
 async function previewOf(dump: object) {
   await ytDlp.respond({ stdout: JSON.stringify({ title: 'x', ...dump }) });
-  const response = await fetch(`${service.url}/api/video-info`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url: 'https://videos.test/watch' }),
-  });
+  const response = await post(service, '/api/video-info', { url: 'https://videos.test/watch' });
   return ((await response.json()) as VideoInfoResponse).video.preview;
 }
 

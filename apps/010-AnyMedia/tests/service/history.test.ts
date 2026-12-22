@@ -45,9 +45,9 @@ describe('the download history', () => {
 
   it('lists each saved file with where it came from, newest first', async () => {
     await siteHas('First');
-    await download(service, 'https://www.youtube.com/watch?v=1');
+    await download(service, { url: 'https://www.youtube.com/watch?v=1' });
     await siteHas('Second');
-    await download(service, 'https://www.youtube.com/watch?v=2');
+    await download(service, { url: 'https://www.youtube.com/watch?v=2' });
 
     expect(await history()).toEqual({
       history: [

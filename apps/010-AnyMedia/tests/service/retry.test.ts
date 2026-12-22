@@ -6,7 +6,7 @@ import { startService, type RunningService } from '../../server/service.ts';
 import type { Download } from '../../shared/api.ts';
 import { makeClip } from '../support/clips.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
-import { getJson, postJson } from '../support/serviceClient.ts';
+import { getJson, postJson, whenEnded } from '../support/serviceClient.ts';
 
 // The file system is the outside world here: a disk that refuses one file, once.
 const disk = vi.hoisted(() => ({ refuses: null as string | null }));
@@ -41,13 +41,6 @@ afterEach(async () => {
   await rm(workDir, { recursive: true, force: true });
 });
 
-const ended = (id: string) =>
-  vi.waitFor(async () => {
-    const { download } = (await getJson(service, `/api/downloads/${id}`)).body as { download: Download };
-    expect(['queued', 'downloading']).not.toContain(download.status);
-    return download;
-  }, 20_000);
-
 describe('retrying after only some parts were saved', () => {
   it('saves the missing parts and does not save the others a second time', async () => {
     const out = path.join(workDir, 'out');
@@ -58,14 +51,14 @@ describe('retrying after only some parts were saved', () => {
       output: 'separate',
     });
     const { id } = (body as { download: Download }).download;
-    expect(await ended(id)).toMatchObject({ status: 'failed', error: { code: 'output_unwritable' } });
+    expect(await whenEnded(service, id, 20_000)).toMatchObject({ status: 'failed', error: { code: 'output_unwritable' } });
     expect(await readdir(out)).toEqual(['Clip - 1.mp4']);
 
     disk.refuses = null;
     await postJson(service, `/api/downloads/${id}/retry`, {});
 
     const files = [path.join(out, 'Clip - 1.mp4'), path.join(out, 'Clip - 2.mp4')];
-    expect(await ended(id)).toMatchObject({ status: 'completed', filePath: files[0], filePaths: files });
+    expect(await whenEnded(service, id, 20_000)).toMatchObject({ status: 'completed', filePath: files[0], filePaths: files });
     expect((await readdir(out)).sort()).toEqual(['Clip - 1.mp4', 'Clip - 2.mp4']);
     const { history } = (await getJson(service, '/api/history')).body as { history: { filePath: string }[] };
     expect(history.map((item) => item.filePath).sort()).toEqual(files);

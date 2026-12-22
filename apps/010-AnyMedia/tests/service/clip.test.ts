@@ -6,6 +6,7 @@ import { startService, type RunningService } from '../../server/service.ts';
 import type { Download } from '../../shared/api.ts';
 import { makeClip, probe, videoPacketHashes } from '../support/clips.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+import { download as downloadFrom, downloadOf, getJson, post as postTo, readDownload } from '../support/serviceClient.ts';
 
 let ytDlp: FakeYtDlp;
 let service: RunningService;
@@ -35,23 +36,8 @@ afterEach(async () => {
 const siteHas = (file: string, duration: number | undefined = 10) =>
   ytDlp.respond({ stdout: JSON.stringify({ title: 'Clip', duration }), download: { copies: { 'Clip.mp4': file } } });
 
-const post = (body: object) =>
-  fetch(`${service.url}/api/downloads`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ url: 'https://videos.test/watch', ...body }),
-  });
-
-async function download(body: object): Promise<Download> {
-  const response = await post(body);
-  expect(response.status).toBe(202);
-  const { id } = ((await response.json()) as { download: Download }).download;
-  return vi.waitFor(async () => {
-    const now = ((await (await fetch(`${service.url}/api/downloads/${id}`)).json()) as { download: Download }).download;
-    expect(['queued', 'downloading']).not.toContain(now.status);
-    return now;
-  }, 15_000);
-}
+const post = (body: object) => postTo(service, '/api/downloads', { url: 'https://videos.test/watch', ...body });
+const download = (body: object) => downloadFrom(service, { url: 'https://videos.test/watch', ...body }, 15_000);
 
 describe('downloading one segment', () => {
   it('saves only the part between the two times, cut where asked', async () => {
@@ -195,9 +181,8 @@ describe('while ffmpeg is cutting', () => {
       stdout: JSON.stringify({ title: 'Clip', duration: 10 }),
       download: { progress: [['18', 1000, 1000]], copies: { 'Clip.mp4': source } },
     });
-    const { id } = ((await (await post({ segments: [{ start: 1, end: 5 }] })).json()) as { download: Download }).download;
-    const read = async () =>
-      ((await (await fetch(`${service.url}/api/downloads/${id}`)).json()) as { download: Download }).download;
+    const { id } = await downloadOf(await post({ segments: [{ start: 1, end: 5 }] }));
+    const read = () => readDownload(service, id);
     return read;
   }
 
@@ -212,13 +197,9 @@ describe('while ffmpeg is cutting', () => {
     const read = await startStuck();
     await vi.waitFor(async () => expect((await read()).progress).toBe(62), 4000);
 
-    const response = await fetch(`${service.url}/api/downloads/${(await read()).id}/cancel`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
+    const response = await postTo(service, `/api/downloads/${(await read()).id}/cancel`);
 
-    expect(((await response.json()) as { download: Download }).download.status).toBe('cancelled');
+    expect((await downloadOf(response)).status).toBe('cancelled');
     expect(await readdir(outputDir)).toEqual([]);
   });
 
@@ -251,7 +232,7 @@ describe('when ffmpeg cannot cut', () => {
 });
 
 describe('a clip in the queue and the history', () => {
-  const read = async (path: string) => (await (await fetch(`${service.url}${path}`)).json()) as any;
+  const read = async (path: string) => (await getJson(service, path)).body as any;
 
   it('cuts the same segment when a failed one is retried', async () => {
     await ytDlp.respond({
@@ -262,11 +243,7 @@ describe('a clip in the queue and the history', () => {
     expect(failed.status).toBe('failed');
     await siteHas(source);
 
-    await fetch(`${service.url}/api/downloads/${failed.id}/retry`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: '{}',
-    });
+    await postTo(service, `/api/downloads/${failed.id}/retry`);
 
     const done = await vi.waitFor(async () => {
       const { download } = await read(`/api/downloads/${failed.id}`);
