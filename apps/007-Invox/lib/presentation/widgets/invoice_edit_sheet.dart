@@ -140,6 +140,12 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
   bool readOnly = false,
   DateTime? defaultPickerDate,
   InvoiceDateFormat dateFormat = InvoiceDateFormat.isoDash,
+  bool showNavigationActions = false,
+  bool hasPrevious = false,
+  bool hasNext = false,
+  Future<void> Function(InvoiceDocument updated)? onPrevious,
+  Future<void> Function(InvoiceDocument updated)? onConfirmAndNext,
+  Future<void> Function(InvoiceDocument updated)? onNext,
 }) {
   return showModalBottomSheet<InvoiceDocument>(
     context: context,
@@ -162,6 +168,27 @@ Future<InvoiceDocument?> showInvoiceEditSheet(
             readOnly: readOnly,
             defaultPickerDate: defaultPickerDate,
             dateFormat: dateFormat,
+            showNavigationActions: showNavigationActions,
+            hasPrevious: hasPrevious,
+            hasNext: hasNext,
+            onPrevious: onPrevious == null
+                ? null
+                : (updated) async {
+                    Navigator.of(ctx).pop();
+                    await onPrevious(updated);
+                  },
+            onConfirmAndNext: onConfirmAndNext == null
+                ? null
+                : (updated) async {
+                    Navigator.of(ctx).pop();
+                    await onConfirmAndNext(updated);
+                  },
+            onNext: onNext == null
+                ? null
+                : (updated) async {
+                    Navigator.of(ctx).pop();
+                    await onNext(updated);
+                  },
             onSaved: (updated) => Navigator.of(ctx).pop(updated),
             onCancel: () => Navigator.of(ctx).pop(),
           ),
@@ -185,6 +212,12 @@ class InvoiceEditSheet extends StatefulWidget {
     this.readOnly = false,
     this.defaultPickerDate,
     this.dateFormat = InvoiceDateFormat.isoDash,
+    this.showNavigationActions = false,
+    this.hasPrevious = false,
+    this.hasNext = false,
+    this.onPrevious,
+    this.onConfirmAndNext,
+    this.onNext,
     this.onSaved,
     required this.onCancel,
   });
@@ -198,6 +231,12 @@ class InvoiceEditSheet extends StatefulWidget {
   final bool readOnly;
   final DateTime? defaultPickerDate;
   final InvoiceDateFormat dateFormat;
+  final bool showNavigationActions;
+  final bool hasPrevious;
+  final bool hasNext;
+  final Future<void> Function(InvoiceDocument updated)? onPrevious;
+  final Future<void> Function(InvoiceDocument updated)? onConfirmAndNext;
+  final Future<void> Function(InvoiceDocument updated)? onNext;
   final ValueChanged<InvoiceDocument>? onSaved;
   final VoidCallback onCancel;
 
@@ -498,6 +537,59 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
       note: readStandard(StandardFieldKeys.note, widget.document.note),
       customFields: updatedCustom,
     );
+  }
+
+  Future<void> _handleNavigationAction(
+    Future<void> Function(InvoiceDocument updated)? callback, {
+    bool confirmVerify = false,
+  }) async {
+    if (callback == null) return;
+    var updated = _buildUpdatedDocument();
+    if (confirmVerify) {
+      final fieldValues = updated.toFieldValueMap();
+      final missingLabels = <String>[
+        for (final field in _orderedEnabledFields)
+          if (field.required && (fieldValues[field.key] ?? '').trim().isEmpty)
+            field.label,
+      ];
+      if (missingLabels.isNotEmpty) {
+        final proceed = await showDialog<bool>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            backgroundColor: InvoxTheme.surface,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+            ),
+            title: const Text(
+              '尚有必要欄位未填寫',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+            ),
+            content: Text(
+              '缺少：${missingLabels.join('、')}。\n確定仍要核可此發票嗎？',
+              style: const TextStyle(fontSize: 13),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text('取消'),
+              ),
+              FilledButton(
+                key: const Key('edit-missing-req-confirm-btn'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                style: FilledButton.styleFrom(
+                  backgroundColor: InvoxTheme.inkPrimary,
+                  foregroundColor: InvoxTheme.surface,
+                ),
+                child: const Text('仍要確認'),
+              ),
+            ],
+          ),
+        );
+        if (proceed != true || !mounted) return;
+      }
+      updated = updated.copyWith(verified: true);
+    }
+    await callback(updated);
   }
 
   Future<void> _handleSave() async {
@@ -1305,6 +1397,85 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                           fontWeight: FontWeight.w600,
                         ),
                       ),
+                    )
+                  else if (widget.showNavigationActions)
+                    Row(
+                      children: [
+                        OutlinedButton(
+                          key: const Key('edit-prev-doc-btn'),
+                          onPressed: widget.hasPrevious
+                              ? () => _handleNavigationAction(widget.onPrevious)
+                              : null,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: InvoxTheme.inkPrimary,
+                            side: const BorderSide(color: InvoxTheme.border),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            '‹ 上一張',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: FilledButton(
+                            key: const Key('edit-confirm-next-btn'),
+                            onPressed: () => _handleNavigationAction(
+                              widget.onConfirmAndNext,
+                              confirmVerify: true,
+                            ),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: InvoxTheme.inkPrimary,
+                              foregroundColor: InvoxTheme.surface,
+                              padding: const EdgeInsets.symmetric(vertical: 12),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: const Text(
+                              '確認並下一張 ✓',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        OutlinedButton(
+                          key: const Key('edit-next-doc-btn'),
+                          onPressed: widget.hasNext
+                              ? () => _handleNavigationAction(widget.onNext)
+                              : null,
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: InvoxTheme.inkPrimary,
+                            side: const BorderSide(color: InvoxTheme.border),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 12,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                          child: const Text(
+                            '下一張 ›',
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ],
                     )
                   else
                     FilledButton(

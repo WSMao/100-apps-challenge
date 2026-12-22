@@ -119,5 +119,99 @@ void main() {
         expect(find.text('12月差旅報帳'), findsOneWidget);
       },
     );
+
+    testWidgets(
+      'mobile batch manager supports creating new batch, ending active batch to 尚未建立批次, and edit sheet 3-button navigation',
+      (tester) async {
+        final store = InMemoryLocalBatchStore();
+        final controller = createSignedInController(store: store);
+        await controller.initialize();
+
+        await tester.pumpWidget(InvoxApp(controller: controller));
+        await tester.pumpAndSettle();
+
+        // Top-left shows 尚未建立批次 before any batch is active
+        expect(find.text('尚未建立批次'), findsOneWidget);
+
+        // Open Batch Manager sheet -> tap ＋ 建立新批次 next to close X
+        await tester.tap(find.byKey(const Key('mobile-batch-switcher-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const Key('mobile-batch-manager-sheet')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const Key('mobile-batch-create-btn')), findsOneWidget);
+        await tester.tap(find.byKey(const Key('mobile-batch-create-btn')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('mobile-create-batch-input')),
+          '手機新批次',
+        );
+        await tester.tap(
+          find.byKey(const Key('mobile-create-batch-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+
+        expect(store.activeBatch?.name, '手機新批次');
+
+        // Seed 2 invoices and verify segmented tabs & 3-button edit footer
+        await controller.saveInvoiceDocument(
+          const InvoiceDocument(
+            id: 'm1',
+            invoiceNo: 'AA-11111111',
+            date: '2026-12-20',
+            sellerName: '商店A',
+            total: '100',
+            recognitionSource: 'qr',
+            verified: false,
+          ),
+        );
+        await controller.saveInvoiceDocument(
+          const InvoiceDocument(
+            id: 'm2',
+            invoiceNo: 'BB-22222222',
+            date: '2026-12-21',
+            sellerName: '商店B',
+            total: '200',
+            recognitionSource: 'ocr',
+            verified: false,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        // Tap first invoice (m2 is newest -> index 0) -> 3-button footer (上一張 / 確認並下一張 / 下一張)
+        await tester.tap(find.byKey(const Key('work-doc-card-m2')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('edit-prev-doc-btn')), findsOneWidget);
+        expect(find.byKey(const Key('edit-confirm-next-btn')), findsOneWidget);
+        expect(find.byKey(const Key('edit-next-doc-btn')), findsOneWidget);
+
+        // Tap 確認並下一張 -> verifies m2 and advances to m1 (2/2)
+        await tester.tap(find.byKey(const Key('edit-confirm-next-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          controller.activeBatch!.documents
+              .firstWhere((d) => d.id == 'm2')
+              .verified,
+          isTrue,
+        );
+        expect(find.textContaining('2/2'), findsOneWidget);
+
+        // Dismiss sheet via cancel button
+        await tester.tap(find.byKey(const Key('edit-form-cancel-btn')));
+        await tester.pumpAndSettle();
+
+        // Open Batch Manager and end active batch -> returns to 尚未建立批次
+        await tester.tap(find.byKey(const Key('mobile-batch-switcher-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile-batch-end-btn')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('mobile-batch-close-btn')));
+        await tester.pumpAndSettle();
+
+        expect(store.activeBatch, isNull);
+        expect(find.text('尚未建立批次'), findsOneWidget);
+      },
+    );
   });
 }

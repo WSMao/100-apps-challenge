@@ -280,7 +280,7 @@ void main() {
         await tester.tap(find.byKey(Key('work-doc-card-${syncedDoc.id}')));
         await tester.pumpAndSettle();
 
-        expect(find.text('編輯發票資料'), findsOneWidget);
+        expect(find.textContaining('編輯發票資料'), findsOneWidget);
         await tester.enterText(
           find.byKey(const Key('edit-field-total')),
           '1500',
@@ -294,7 +294,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const Key('edit-keyboard-done-bottom-btn')));
         await tester.pumpAndSettle();
-        await tester.tap(find.byKey(const Key('edit-form-save-btn')));
+        await tester.tap(find.byKey(const Key('edit-confirm-next-btn')));
         await tester.pumpAndSettle();
 
         final updatedDoc = controller.activeBatch!.documents.single;
