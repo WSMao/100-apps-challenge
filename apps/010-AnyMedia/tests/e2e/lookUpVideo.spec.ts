@@ -1,0 +1,61 @@
+import path from 'node:path';
+import { expect, test, type ConsoleMessage } from '@playwright/test';
+import { startService, type RunningService } from '../../server/service.ts';
+import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
+
+let ytDlp: FakeYtDlp;
+let service: RunningService;
+
+test.beforeAll(async () => {
+  ytDlp = await createFakeYtDlp();
+  service = await startService({ ytDlpPath: ytDlp.path, staticDir: path.resolve('dist') });
+});
+test.afterAll(async () => {
+  await service.close();
+  await ytDlp.remove();
+});
+
+const onePixel = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+  'base64',
+);
+
+test('paste an address, see the video; a refused one shows why', async ({ page }) => {
+  const consoleErrors: string[] = [];
+  const onConsole = (message: ConsoleMessage) => {
+    if (message.type() === 'error') consoleErrors.push(message.text());
+  };
+  page.on('console', onConsole);
+  page.on('pageerror', (error) => consoleErrors.push(error.message));
+  await page.route('https://thumbnails.test/**', (route) => route.fulfill({ contentType: 'image/png', body: onePixel }));
+  await ytDlp.respond({
+    stdout: JSON.stringify({
+      title: 'Big Buck Bunny',
+      thumbnail: 'https://thumbnails.test/bunny.png',
+      duration: 3725,
+      formats: [
+        { vcodec: 'avc1', height: 1080 },
+        { vcodec: 'avc1', height: 720 },
+      ],
+    }),
+  });
+
+  await page.goto(service.url);
+  await page.getByLabel('影片網址').fill('https://www.youtube.com/watch?v=aqz-KE-bpKQ');
+  await page.getByRole('button', { name: '讀取影片' }).click();
+
+  await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Big Buck Bunny' })).toHaveJSProperty('naturalWidth', 1);
+  await expect(page.getByText('1:02:05')).toBeVisible();
+  await expect(page.getByRole('listitem')).toHaveText(['1080p', '720p']);
+  expect(consoleErrors).toEqual([]);
+
+  await ytDlp.respond({ stderr: 'ERROR: [youtube] x: This video is DRM protected', exitCode: 1 });
+  await page.getByLabel('影片網址').fill('https://www.youtube.com/watch?v=locked');
+  // Chromium logs any non-2xx response itself; only that expected line is tolerated from here on.
+  await page.getByRole('button', { name: '讀取影片' }).click();
+
+  await expect(page.getByRole('alert')).toHaveText('這支影片受 DRM 保護，無法下載。');
+  await expect(page.getByRole('heading', { name: 'Big Buck Bunny' })).toBeHidden();
+  expect(consoleErrors.filter((line) => !line.includes('status of 422'))).toEqual([]);
+});

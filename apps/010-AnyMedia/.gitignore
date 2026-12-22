@@ -1,0 +1,7 @@
+# Vite / TypeScript / Playwright output
+dist/
+node_modules/
+test-results/
+playwright-report/
+*.local
+.env

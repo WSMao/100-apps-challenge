@@ -1,0 +1,48 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import { ServiceError } from './errors.ts';
+import { isOwnRequest } from './localOnly.ts';
+import { serveStatic } from './staticFiles.ts';
+import { lookUpVideo } from './videoInfo.ts';
+import type { YtDlpSettings } from './ytDlp.ts';
+
+export interface RequestHandlerOptions {
+  ytDlpPath: string;
+  lookupTimeoutMs?: number;
+  /** The built interface. Absent when something else (Vite) serves it. */
+  staticDir?: string;
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  try {
+    return JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  } catch {
+    return null;
+  }
+}
+
+export function createRequestHandler({ ytDlpPath, lookupTimeoutMs = 60_000, staticDir }: RequestHandlerOptions) {
+  const ytDlp = { ytDlpPath, lookupTimeoutMs };
+  return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    try {
+      // A JSON content type forces other origins to send a preflight, which is never granted.
+      const isJson = req.headers['content-type']?.startsWith('application/json');
+      if (!isOwnRequest(req) || (req.method === 'POST' && !isJson)) throw new ServiceError('forbidden');
+      if (req.method !== 'POST' || req.url !== '/api/video-info') {
+        if (req.method === 'GET' && staticDir) await serveStatic(staticDir, req.url ?? '/', res);
+        else res.writeHead(404).end();
+        return;
+      }
+      const body = (await readJson(req)) as { url?: unknown } | null;
+      sendJson(res, 200, { video: await lookUpVideo(ytDlp, body?.url) });
+    } catch (error) {
+      if (!(error instanceof ServiceError)) throw error;
+      sendJson(res, error.status, { error: { code: error.code, message: error.message } });
+    }
+  };
+}
