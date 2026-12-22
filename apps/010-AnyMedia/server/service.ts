@@ -10,6 +10,7 @@ export interface ServiceOptions {
   lookupTimeoutMs?: number;
   staticDir?: string;
   outputDir?: string;
+  relayAllowsAddress?: (address: string) => boolean;
 }
 
 export interface RunningService {
@@ -24,6 +25,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Runnin
     ffmpegPath: options.ffmpegPath,
     lookupTimeoutMs: options.lookupTimeoutMs,
     staticDir: options.staticDir,
+    relayAllowsAddress: options.relayAllowsAddress,
     outputDir: options.outputDir ?? defaultOutputDir,
   });
   const server = createServer(handle);

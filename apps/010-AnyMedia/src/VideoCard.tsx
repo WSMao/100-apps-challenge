@@ -1,13 +1,12 @@
 import type { VideoInfo } from '../shared/api.ts';
 import { DownloadPanel } from './DownloadPanel.tsx';
 import { formatDuration } from './formatDuration.ts';
+import { Preview } from './preview/Preview.tsx';
 
 export function VideoCard({ video }: { video: VideoInfo }) {
   return (
     <article className="overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
-      {video.thumbnailUrl && (
-        <img src={video.thumbnailUrl} alt={video.title} referrerPolicy="no-referrer" className="w-full object-cover" />
-      )}
+      <Preview video={video} />
       <div className="space-y-3 p-4">
         <h2 className="text-lg font-semibold">{video.title}</h2>
         <p className="text-sm text-slate-400">

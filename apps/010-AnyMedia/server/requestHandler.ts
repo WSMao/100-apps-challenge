@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createDownloads } from './downloads.ts';
 import { ServiceError } from './errors.ts';
 import { isOwnRequest } from './localOnly.ts';
+import { createMediaRelay, relayPrefix } from './mediaRelay.ts';
 import { serveStatic } from './staticFiles.ts';
 import { checkTools } from './tools.ts';
 import { lookUpVideo } from './videoInfo.ts';
@@ -12,6 +13,8 @@ export interface RequestHandlerOptions {
   ffmpegPath?: string;
   lookupTimeoutMs?: number;
   outputDir: string;
+  /** Which addresses the preview relay may connect to. Public ones only, unless a test says otherwise. */
+  relayAllowsAddress?: (address: string) => boolean;
   /** The built interface. Absent when something else (Vite) serves it. */
   staticDir?: string;
 }
@@ -30,20 +33,17 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-export function createRequestHandler({
-  ytDlpPath,
-  ffmpegPath = 'ffmpeg',
-  lookupTimeoutMs = 60_000,
-  outputDir,
-  staticDir,
-}: RequestHandlerOptions) {
+export function createRequestHandler(options: RequestHandlerOptions) {
+  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, outputDir, staticDir } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
+  const relay = createMediaRelay(relayAllowsAddress);
   const downloads = createDownloads({ ...ytDlp, ffmpegPath, outputDir });
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
       // A JSON content type forces other origins to send a preflight, which is never granted.
       const isJson = req.headers['content-type']?.startsWith('application/json');
       if (!isOwnRequest(req) || (req.method === 'POST' && !isJson)) throw new ServiceError('forbidden');
+      if (req.method === 'GET' && req.url?.startsWith(relayPrefix)) return relay.serve(req, res);
       if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
       if (req.method === 'POST' && req.url === '/api/downloads') {
         const body = (await readJson(req)) as { url?: unknown; height?: unknown } | null;
@@ -63,7 +63,7 @@ export function createRequestHandler({
         return;
       }
       const body = (await readJson(req)) as { url?: unknown } | null;
-      sendJson(res, 200, { video: await lookUpVideo(ytDlp, body?.url) });
+      sendJson(res, 200, { video: await lookUpVideo(ytDlp, relay, body?.url) });
     } catch (error) {
       if (!(error instanceof ServiceError)) throw error;
       sendJson(res, error.status, { error: { code: error.code, message: error.message } });

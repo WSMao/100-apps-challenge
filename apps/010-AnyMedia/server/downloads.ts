@@ -3,7 +3,7 @@ import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/
 import path from 'node:path';
 import type { Download } from '../shared/api.ts';
 import { ServiceError } from './errors.ts';
-import { lookUpVideo, webAddress } from './videoInfo.ts';
+import { inspectVideo, webAddress } from './videoInfo.ts';
 import { downloadVideo, type YtDlpSettings } from './ytDlp.ts';
 
 export interface DownloadSettings extends YtDlpSettings {
@@ -62,7 +62,7 @@ export function createDownloads(settings: DownloadSettings) {
 
   async function run(job: Download, signal: AbortSignal): Promise<void> {
     // Also refuses playlists, live streams and DRM before anything is fetched.
-    job.title = (await lookUpVideo(settings, job.url, signal)).title;
+    job.title = (await inspectVideo(settings, job.url, signal)).title ?? '';
     signal.throwIfAborted();
     await mkdir(outputDir, { recursive: true });
     // yt-dlp only ever writes here, so it cannot touch a file the user already has.

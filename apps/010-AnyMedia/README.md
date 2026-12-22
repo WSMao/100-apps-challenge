@@ -17,7 +17,7 @@
 
 ## 使用者指南 (User Guide)
 
-> 開發中。目前可貼網址看影片資訊，並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；預覽與剪輯尚未實作。
+> 開發中。目前可貼網址看影片資訊、站內預覽（播放、定位、目前時間），並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；剪輯尚未實作。
 
 1. 貼上影片網址並預覽。
 2. 在時間軸標記一段或多段，或手動輸入時間。
@@ -84,13 +84,15 @@ pnpm test                   # Vitest（本機服務 API）與 Playwright（瀏�
 pnpm typecheck
 ```
 
-連接埠、輸出資料夾與 `yt-dlp`、`ffmpeg` 路徑可在 `.env` 調整（見 [.env.example](./.env.example)）。測試以假的執行檔取代外部工具，不會連到任何網站；YouTube 與 XVideos 需手動驗收。
+連接埠、輸出資料夾與 `yt-dlp`、`ffmpeg` 路徑可在 `.env` 調整（見 [.env.example](./.env.example)）。測試以假的執行檔取代外部工具（瀏覽器測試另用 `ffmpeg` 產生測試影片），不會連到任何網站；YouTube 與 XVideos 需手動驗收。
 
 ### 程式結構
 
 | 位置 | 內容 |
 | :--- | :--- |
 | `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載工作，`ytDlp.ts` 負責以 `yt-dlp` 解析與下載影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
+| `server/mediaRelay.ts` | 網站不給內嵌時轉送影片檔。只轉送解析時取得的單一 MP4 / WebM 檔（不處理 HLS / DASH），只連公開網路位址 |
+| `src/preview/` | 預覽播放器；其他元件透過 `PlayerHandle` 取得目前時間與定位 |
 | `shared/api.ts` | 介面與服務共用的資料型別 |
 | `src/` | React 介面 |
 | `tests/` | `service/` 由 HTTP API 測試；`e2e/` 為瀏覽器流程 |

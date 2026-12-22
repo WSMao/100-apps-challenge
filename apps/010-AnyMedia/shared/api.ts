@@ -5,6 +5,14 @@ export interface Quality {
   height: number;
 }
 
+/** How the interface can play a video. Both null when it cannot. */
+export interface Preview {
+  /** Set when YouTube allows its embedded player for this video. */
+  youtubeId: string | null;
+  /** Where on the local service a `<video>` can play the file itself. */
+  relayPath: string | null;
+}
+
 export interface VideoInfo {
   url: string;
   title: string;
@@ -12,6 +20,7 @@ export interface VideoInfo {
   durationSeconds: number | null;
   /** Highest first. Empty when the site does not say how tall its formats are. */
   qualities: Quality[];
+  preview: Preview;
 }
 
 export interface VideoInfoResponse {

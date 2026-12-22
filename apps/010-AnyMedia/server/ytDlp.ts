@@ -9,11 +9,14 @@ const run = promisify(execFile);
 /** The part of `yt-dlp --dump-single-json` output the service reads. */
 export interface YtDlpDump {
   _type?: string;
+  extractor_key?: string;
+  id?: string;
+  playable_in_embed?: boolean;
   is_live?: boolean;
   title?: string;
   thumbnail?: string;
   duration?: number;
-  formats?: { vcodec?: string; height?: number | null; has_drm?: boolean | string }[];
+  formats?: { url?: string; protocol?: string; ext?: string; acodec?: string; vcodec?: string; height?: number | null; has_drm?: boolean | string; http_headers?: Record<string, string> }[];
 }
 
 // yt-dlp only reports why it failed as text. Order matters: an "Unsupported URL" line repeats

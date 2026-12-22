@@ -1,5 +1,7 @@
 import type { Quality, VideoInfo } from '../shared/api.ts';
 import { ServiceError } from './errors.ts';
+import type { MediaRelay } from './mediaRelay.ts';
+import { previewOf } from './preview.ts';
 import { dumpVideo, type YtDlpDump, type YtDlpSettings } from './ytDlp.ts';
 
 function qualitiesOf(formats: NonNullable<YtDlpDump['formats']>): Quality[] {
@@ -24,19 +26,22 @@ function assertDownloadable(dump: YtDlpDump): void {
   }
 }
 
-export async function lookUpVideo(
-  settings: YtDlpSettings,
-  input: unknown,
-  signal?: AbortSignal,
-): Promise<VideoInfo> {
-  const url = webAddress(input);
+/** What yt-dlp says about a video, refusing what AnyMedia does not download. */
+export async function inspectVideo(settings: YtDlpSettings, url: string, signal?: AbortSignal): Promise<YtDlpDump> {
   const dump = await dumpVideo(settings, url, signal);
   assertDownloadable(dump);
+  return dump;
+}
+
+export async function lookUpVideo(settings: YtDlpSettings, relay: MediaRelay, input: unknown): Promise<VideoInfo> {
+  const url = webAddress(input);
+  const dump = await inspectVideo(settings, url);
   return {
     url,
     title: dump.title ?? '',
     thumbnailUrl: dump.thumbnail ?? null,
     durationSeconds: dump.duration ?? null,
     qualities: qualitiesOf(dump.formats ?? []),
+    preview: previewOf(dump, relay),
   };
 }
