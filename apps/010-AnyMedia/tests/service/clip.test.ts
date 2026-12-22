@@ -176,6 +176,7 @@ async function stuckFfmpeg(): Promise<string> {
     `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
+if (args[0] === '-version') process.exit(0);
 if (!args.includes('-progress')) process.exit(1);
 fs.writeFileSync(args.at(-1), 'half');
 process.stdout.write('out_time_us=1000000\\nprogress=continue\\n');
@@ -235,7 +236,11 @@ describe('while ffmpeg is cutting', () => {
 describe('when ffmpeg cannot cut', () => {
   it('says so and leaves nothing behind', async () => {
     await service.close();
-    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: '/nonexistent/ffmpeg' });
+    // Runs well enough to say its version, then fails at everything else.
+    const broken = path.join(clips, 'broken-ffmpeg');
+    await writeFile(broken, `#!${process.execPath}\nprocess.exit(process.argv[2] === '-version' ? 0 : 1);\n`);
+    await chmod(broken, 0o755);
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: broken });
     await siteHas(source);
 
     const done = await download({ segments: [{ start: 1, end: 2 }] });

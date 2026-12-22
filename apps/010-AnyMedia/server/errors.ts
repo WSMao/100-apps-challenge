@@ -7,6 +7,7 @@ const failures: Record<ErrorCode, { status: number; message: string }> = {
   unavailable: { status: 422, message: '無法取得這支影片，可能已刪除、不公開或在你的地區無法觀看。' },
   drm_protected: { status: 422, message: '這支影片受 DRM 保護，無法下載。' },
   tool_missing: { status: 503, message: '找不到 yt-dlp。請在終端機執行 brew install yt-dlp 安裝後再試一次。' },
+  ffmpeg_missing: { status: 503, message: '找不到 ffmpeg。請在終端機執行 brew install ffmpeg 安裝後再試一次。' },
   timeout: { status: 504, message: '解析影片逾時，請檢查網路後再試一次。' },
   invalid_quality: { status: 400, message: '畫質選項不正確，請重新選擇。' },
   forbidden: { status: 403, message: '拒絕來自其他來源的請求。' },

@@ -152,6 +152,7 @@ async function ffmpegStuckOnSecondCut(): Promise<string> {
     `#!${process.execPath}
 const fs = require('node:fs');
 const args = process.argv.slice(2);
+if (args[0] === '-version') process.exit(0);
 if (!args.includes('-progress')) process.exit(1);
 fs.writeFileSync(args.at(-1), 'part');
 if (!args.at(-1).endsWith('1.mp4')) {

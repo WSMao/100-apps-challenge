@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -131,12 +131,30 @@ describe('which ffmpeg does the merging', () => {
 
   it('is the configured one when ANYMEDIA_FFMPEG_PATH names it', async () => {
     await service.close();
-    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: '/opt/homebrew/bin/ffmpeg' });
+    const configured = path.join(workDir, 'my-ffmpeg');
+    await writeFile(configured, `#!${process.execPath}\n`);
+    await chmod(configured, 0o755);
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: configured });
     await siteHas({ files: { 'a.mp4': 'x' } });
 
     await finished((await start()).id);
 
-    expect(await downloadOption('--ffmpeg-location')).toBe('/opt/homebrew/bin/ffmpeg');
+    expect(await downloadOption('--ffmpeg-location')).toBe(configured);
+  });
+});
+
+describe('without a working ffmpeg', () => {
+  // yt-dlp then leaves picture and sound apart and still says it succeeded.
+  it('fails with how to install it, saving nothing', async () => {
+    await service.close();
+    service = await startService({ ytDlpPath: ytDlp.path, outputDir, ffmpegPath: '/nonexistent/ffmpeg' });
+    await siteHas({ formatIds: ['137', '140'], files: { 'a.f137.mp4': 'picture only', 'a.f140.m4a': 'sound only' } });
+
+    const download = await finished((await start()).id);
+
+    expect(download).toMatchObject({ status: 'failed', filePath: null, error: { code: 'ffmpeg_missing' } });
+    expect(download.error!.message).toContain('brew install ffmpeg');
+    expect(await readdir(outputDir).catch(() => [])).toEqual([]);
   });
 });
 

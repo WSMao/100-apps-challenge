@@ -98,6 +98,7 @@ export type ErrorCode =
   | 'unavailable'
   | 'drm_protected'
   | 'tool_missing'
+  | 'ffmpeg_missing'
   | 'timeout'
   | 'forbidden'
   | 'invalid_quality'

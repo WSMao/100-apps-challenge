@@ -6,6 +6,7 @@ import { segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { cutSegment, joinClips } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
+import { canRunFfmpeg } from './tools.ts';
 import { inspectVideo, webAddress } from './videoInfo.ts';
 import { downloadVideo, type YtDlpSettings } from './ytDlp.ts';
 
@@ -145,6 +146,9 @@ export function createDownloads(settings: DownloadSettings) {
       const problem = segmentProblem(segment, duration);
       if (problem) throw new ServiceError('invalid_segment', problem);
     }
+    // Without it yt-dlp still exits 0, leaving picture and sound in separate files.
+    if (!(await canRunFfmpeg(settings.ffmpegPath))) throw new ServiceError('ffmpeg_missing');
+    signal.throwIfAborted();
     const outputDir = path.resolve((await settings.store.settings()).outputDir);
     await mkdir(outputDir, { recursive: true });
     // yt-dlp only ever writes here, so it cannot touch a file the user already has.

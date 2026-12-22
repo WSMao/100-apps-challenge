@@ -13,13 +13,15 @@ async function versionOutput(executable: string, args: string[]): Promise<string
   }
 }
 
+export const canRunFfmpeg = async (ffmpegPath: string) => (await versionOutput(ffmpegPath, ['-version'])) !== null;
+
 export async function checkTools(ytDlpPath: string, ffmpegPath: string): Promise<ToolsStatus> {
   const [ytDlp, ffmpeg] = await Promise.all([
     versionOutput(ytDlpPath, ['--ignore-config', '--version']),
-    versionOutput(ffmpegPath, ['-version']),
+    canRunFfmpeg(ffmpegPath),
   ]);
   return {
     ytDlp: { installed: ytDlp !== null, version: ytDlp?.trim() || null },
-    ffmpeg: { installed: ffmpeg !== null },
+    ffmpeg: { installed: ffmpeg },
   };
 }
