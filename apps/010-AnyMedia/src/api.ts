@@ -3,7 +3,7 @@ import type {
   DownloadListResponse,
   DownloadResponse,
   ErrorResponse,
-  HistoryEntry,
+  HistoryItem,
   HistoryResponse,
   OutputMode,
   Settings,
@@ -63,6 +63,6 @@ export async function saveSettings(settings: Settings): Promise<Settings> {
   return (await call<SettingsResponse>('/api/settings', settings)).settings;
 }
 
-export async function fetchHistory(): Promise<HistoryEntry[]> {
+export async function fetchHistory(): Promise<HistoryItem[]> {
   return (await call<HistoryResponse>('/api/history')).history;
 }

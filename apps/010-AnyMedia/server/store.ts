@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { HistoryEntry, Settings } from '../shared/api.ts';
+import type { HistoryItem, Settings } from '../shared/api.ts';
 import { ServiceError } from './errors.ts';
 
 function storageFailed(error: unknown): ServiceError {
@@ -10,7 +10,7 @@ function storageFailed(error: unknown): ServiceError {
 }
 
 /** One JSON file in the data folder, or a value held in memory when there is no folder. */
-function document<T>(dataDir: string | undefined, name: string, fallback: T, isValid: (value: unknown) => boolean) {
+function jsonFile<T>(dataDir: string | undefined, name: string, fallback: T, isValid: (value: unknown) => boolean) {
   let held = fallback;
   let lastChange: Promise<unknown> = Promise.resolve();
 
@@ -70,17 +70,17 @@ const hasText = (value: unknown, ...keys: string[]) =>
 const isSettings = (value: unknown) => hasText(value, 'outputDir') && path.isAbsolute((value as Settings).outputDir);
 
 const isHistory = (value: unknown) =>
-  Array.isArray(value) && value.every((entry) => hasText(entry, 'id', 'title', 'url', 'filePath', 'savedAt'));
+  Array.isArray(value) && value.every((item) => hasText(item, 'id', 'title', 'url', 'filePath', 'savedAt'));
 
 /** What the app remembers: the settings the person chose and what was downloaded. */
 export function createStore(dataDir: string | undefined, defaults: Settings) {
-  const settings = document<Settings>(dataDir, 'settings.json', defaults, isSettings);
-  const history = document<HistoryEntry[]>(dataDir, 'history.json', [], isHistory);
+  const settings = jsonFile<Settings>(dataDir, 'settings.json', defaults, isSettings);
+  const history = jsonFile<HistoryItem[]>(dataDir, 'history.json', [], isHistory);
   return {
     history: history.read,
-    async record(saved: Pick<HistoryEntry, 'title' | 'url' | 'filePath'>): Promise<void> {
-      const entry = { id: randomUUID(), ...saved, savedAt: new Date().toISOString() };
-      await history.update((entries) => [entry, ...entries]);
+    async addItem(saved: Pick<HistoryItem, 'title' | 'url' | 'filePath'>): Promise<void> {
+      const item = { id: randomUUID(), ...saved, savedAt: new Date().toISOString() };
+      await history.update((items) => [item, ...items]);
     },
     settings: settings.read,
     saveSettings: (next: Settings) => settings.update(() => next),

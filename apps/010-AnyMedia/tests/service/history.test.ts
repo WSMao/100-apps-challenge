@@ -83,9 +83,9 @@ describe('keeping the history', () => {
 
     await Promise.all(Array.from({ length: 6 }, () => download(service)));
 
-    const { history: entries } = (await history()) as { history: { filePath: string }[] };
-    expect(entries).toHaveLength(6);
-    expect(new Set(entries.map((entry) => entry.filePath)).size).toBe(6);
+    const { history: items } = (await history()) as { history: { filePath: string }[] };
+    expect(items).toHaveLength(6);
+    expect(new Set(items.map((item) => item.filePath)).size).toBe(6);
   });
 
   it('records nothing for a download that failed', async () => {

@@ -100,7 +100,7 @@ describe('one file per segment', () => {
     expect((await probe(second)).duration).toBeCloseTo(1.4, 1);
     expect([await colourAt(first, 0.5), await colourAt(second, 0.5)]).toEqual(['blue', 'red']);
     const { history } = (await getJson(service, '/api/history')).body as { history: { filePath: string }[] };
-    expect(history.map((entry) => entry.filePath).sort()).toEqual([first, second]);
+    expect(history.map((item) => item.filePath).sort()).toEqual([first, second]);
   });
 
   it('never overwrites a file already there', async () => {

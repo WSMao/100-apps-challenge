@@ -17,7 +17,7 @@ export interface DownloadSettings extends YtDlpSettings {
 }
 
 /** Puts `file` at `target`, failing with EEXIST rather than replacing what is there. */
-async function place(file: string, target: string): Promise<void> {
+async function linkOrCopy(file: string, target: string): Promise<void> {
   try {
     await link(file, target);
   } catch (error) {
@@ -30,8 +30,8 @@ async function place(file: string, target: string): Promise<void> {
 /** The name of the video yt-dlp left in the staging folder. */
 async function downloadedFile(staging: string): Promise<string> {
   // A real file only: a link could point anywhere on the computer.
-  const entries = await readdir(staging, { withFileTypes: true });
-  const name = entries.find((entry) => entry.isFile() && entry.name.endsWith('.mp4'))?.name;
+  const found = await readdir(staging, { withFileTypes: true });
+  const name = found.find((file) => file.isFile() && file.name.endsWith('.mp4'))?.name;
   if (!name) throw new ServiceError('download_failed');
   return name;
 }
@@ -50,7 +50,7 @@ async function publish({ file, name }: Finished, outputDir: string): Promise<str
   for (let copy = 1; ; copy++) {
     const target = path.join(outputDir, copy === 1 ? `${stem}${ext}` : `${stem} (${copy})${ext}`);
     try {
-      await place(file, target);
+      await linkOrCopy(file, target);
       return target;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
@@ -182,7 +182,7 @@ export function createDownloads(settings: DownloadSettings) {
         job.filePaths[index] = saved;
         job.filePath = job.filePaths[0]!;
         // The file is saved either way, so a history that cannot be written does not fail the job.
-        await settings.store.record({ title: job.title, url: job.url, filePath: saved }).catch(console.error);
+        await settings.store.addItem({ title: job.title, url: job.url, filePath: saved }).catch(console.error);
       }
     } finally {
       await rm(staging, { recursive: true, force: true });
@@ -255,9 +255,9 @@ export function createDownloads(settings: DownloadSettings) {
         return job;
       }
       const job = jobs.get(id);
-      const place = job ? waiting.indexOf(job) : -1;
-      if (job && place >= 0) {
-        waiting.splice(place, 1);
+      const position = job ? waiting.indexOf(job) : -1;
+      if (job && position >= 0) {
+        waiting.splice(position, 1);
         job.status = 'cancelled';
       }
       return job;

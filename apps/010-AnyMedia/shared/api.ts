@@ -76,7 +76,7 @@ export interface SettingsResponse {
 }
 
 /** One saved file, as remembered across restarts. */
-export interface HistoryEntry {
+export interface HistoryItem {
   id: string;
   title: string;
   /** Where it was downloaded from. */
@@ -88,7 +88,7 @@ export interface HistoryEntry {
 
 export interface HistoryResponse {
   /** Newest first. */
-  history: HistoryEntry[];
+  history: HistoryItem[];
 }
 
 export type ErrorCode =
