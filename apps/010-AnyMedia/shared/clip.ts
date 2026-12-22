@@ -18,6 +18,9 @@ export interface Segment {
   end: number;
 }
 
+/** Precise re-encodes to cut at the asked times; fast copies the stream, so the cut lands on keyframes. */
+export type CutMode = 'precise' | 'fast';
+
 /** Why a segment cannot be cut from a video of this length (null: unknown), or null when it can. */
 export function segmentProblem({ start, end }: Segment, durationSeconds: number | null): string | null {
   if (!Number.isFinite(start) || !Number.isFinite(end)) return '請輸入起點與終點。';

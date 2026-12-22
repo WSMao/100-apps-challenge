@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, copyFile, link, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { Download } from '../shared/api.ts';
-import { segmentProblem, type Segment } from '../shared/clip.ts';
+import { segmentProblem, type CutMode, type Segment } from '../shared/clip.ts';
 import { cutSegment } from './clip.ts';
 import { ServiceError } from './errors.ts';
 import type { Store } from './store.ts';
@@ -70,6 +70,12 @@ function chosenSegments(input: unknown): Segment[] {
   });
 }
 
+function chosenCutMode(input: unknown): CutMode {
+  if (input === undefined || input === null) return 'precise';
+  if (input !== 'precise' && input !== 'fast') throw new ServiceError('invalid_cut_mode');
+  return input;
+}
+
 /** Anything that is not yt-dlp's doing is the file system refusing us. */
 function unexpected(error: unknown): ServiceError {
   console.error(error);
@@ -119,6 +125,7 @@ export function createDownloads(settings: DownloadSettings) {
           input: path.join(staging, name),
           output: path.join(finished, name),
           segment,
+          mode: job.cutMode,
           signal,
           onProgress: (fraction) => reach(share + fraction * (1 - share)),
         });
@@ -158,13 +165,14 @@ export function createDownloads(settings: DownloadSettings) {
   }
 
   return {
-    start(input: unknown, height: unknown, segments?: unknown): Download {
+    start(input: unknown, height: unknown, segments?: unknown, cutMode?: unknown): Download {
       const job: Download = {
         id: randomUUID(),
         url: webAddress(input),
         title: null,
         height: chosenHeight(height),
         segments: chosenSegments(segments),
+        cutMode: chosenCutMode(cutMode),
         status: 'queued',
         progress: 0,
         filePath: null,

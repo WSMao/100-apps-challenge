@@ -30,3 +30,12 @@ export async function probe(file: string): Promise<Probed> {
   const { streams, format } = JSON.parse(stdout);
   return { streams, duration: Number(format.duration) };
 }
+
+/** A digest of every encoded video frame stored in a file: copied frames keep theirs, re-encoded ones do not. */
+export async function videoPacketHashes(file: string): Promise<string[]> {
+  const { stdout } = await run('ffprobe', [
+    ...['-v', 'error', '-select_streams', 'v:0', '-show_packets', '-show_data_hash', 'md5'],
+    ...['-show_entries', 'packet=data_hash', '-of', 'csv=p=0', file],
+  ]);
+  return stdout.match(/MD5:\w+/g) ?? [];
+}

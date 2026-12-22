@@ -113,3 +113,20 @@ test('a video with no preview: type the times by hand', async ({ page }) => {
   expect((await probe(await savedFile(page, 'Typed'))).duration).toBeCloseTo(2, 1);
   expect(errors).toEqual([]);
 });
+
+test('fast mode: chosen in place of the precise default, with its drift explained', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, 'Quick', []);
+  await page.getByLabel('起點時間').fill('0:05');
+  await page.getByLabel('終點時間').fill('0:07');
+  await expect(page.getByRole('radio', { name: '精準' })).toBeChecked();
+
+  await page.getByRole('radio', { name: '快速' }).check();
+  await expect(page.getByText('起訖點可能偏移數秒')).toBeVisible();
+  await page.getByRole('button', { name: '下載片段' }).click();
+
+  // The source's only keyframe before 0:05 is at 0, so the copy runs from there to 0:07.
+  expect((await probe(await savedFile(page, 'Quick'))).duration).toBeCloseTo(7, 0);
+  await expect(page.getByRole('listitem').filter({ hasText: 'Quick' }).getByText('快速模式')).toBeVisible();
+  expect(errors).toEqual([]);
+});

@@ -10,7 +10,7 @@ import type {
   VideoInfo,
   VideoInfoResponse,
 } from '../shared/api.ts';
-import type { Segment } from '../shared/clip.ts';
+import type { CutMode, Segment } from '../shared/clip.ts';
 
 /** Calls the local service. Rejects with the reason to show the user. */
 async function call<T extends object>(path: string, body?: object): Promise<T> {
@@ -32,8 +32,8 @@ export async function fetchVideoInfo(url: string): Promise<VideoInfo> {
   return (await call<VideoInfoResponse>('/api/video-info', { url })).video;
 }
 
-export async function startDownload(url: string, height: number | null, segments: Segment[]): Promise<Download> {
-  return (await call<DownloadResponse>('/api/downloads', { url, height, segments })).download;
+export async function startDownload(url: string, height: number | null, segments: Segment[], cutMode: CutMode): Promise<Download> {
+  return (await call<DownloadResponse>('/api/downloads', { url, height, segments, cutMode })).download;
 }
 
 export async function fetchDownloads(): Promise<Download[]> {
