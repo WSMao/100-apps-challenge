@@ -21,7 +21,7 @@ export function LeaveButton({ onLeave }: { onLeave?: () => void }) {
         <div className="leave-overlay">
           <div className="leave-dialog" role="alertdialog" aria-modal="true" aria-label="離開牌局？">
             <h2>離開牌局？</h2>
-            <p>這一場的進度不會保留。</p>
+            <p>這一將的進度不會保留。</p>
             <button type="button" autoFocus onClick={() => setAsking(false)}>
               繼續打
             </button>

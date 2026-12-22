@@ -16,7 +16,7 @@ export interface ScreenEntry {
 
 /** 首頁選單；新功能在這裡加一筆即可。 */
 export const SCREENS: ScreenEntry[] = [
-  { id: 'play', title: '單機對戰', description: '跟三家電腦打一場', component: PlayScreen },
+  { id: 'play', title: '單機對戰', description: '跟三家電腦打一將', component: PlayScreen },
   { id: 'online', title: '朋友開桌', description: '用房號或連結邀朋友對戰', component: OnlineScreen },
   { id: 'practice', title: '練習模式', description: '不限時，隨時看提示', component: PracticeScreen },
   { id: 'guess', title: '猜聽牌', description: '看牌猜聽哪幾張', component: GuessScreen },
