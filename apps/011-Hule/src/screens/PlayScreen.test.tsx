@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stackWall, viewFor, applyAction, createGame, type GameState } from '../engine'
 import { discard, hand, JUNK, perform, WAITS_N } from '../engine/fixtures'
+import { loadSettings } from '../session/settings'
 import { Table } from '../ui/Table'
 import { PlayScreen } from './PlayScreen'
 
@@ -54,6 +55,16 @@ describe('開局設定', () => {
       'own',
     ])
     expect(field('一炮多響').checked).toBe(false)
+  })
+
+  it('網址蓋過的值只用在這一局，不存進設定；自己改的照存', async () => {
+    window.history.replaceState(null, '', '/?base=999&multiWin=0&think=0')
+    render(<PlayScreen />)
+    expect(field('底').value).toBe('999')
+    await userEvent.selectOptions(select('思考時間'), '30')
+    await start()
+
+    expect(loadSettings()).toMatchObject({ base: 100, multiWin: true, thinkSeconds: 30 })
   })
 
   it('網址帶 seed 時直接開打', () => {

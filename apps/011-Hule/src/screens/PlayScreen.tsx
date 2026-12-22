@@ -7,6 +7,23 @@ import { LevelPicker, useLevel } from '../ui/LevelPicker'
 import { SettingsForm } from '../ui/SettingsForm'
 import { Table } from '../ui/Table'
 
+/** 網址參數與它蓋掉的設定欄位。 */
+const URL_SETTINGS = [
+  ['base', 'base'],
+  ['perTai', 'perTai'],
+  ['rounds', 'rounds'],
+  ['think', 'thinkSeconds'],
+  ['multiWin', 'multiWin'],
+  ['flowers', 'flowerRule'],
+] as const
+
+/** 要存下的設定：網址蓋過、玩家又沒改的欄位，保留原本存的值。 */
+function toStore(chosen: TableSettings, { settings, overridden }: ReturnType<typeof readOptions>): TableSettings {
+  const stored = loadSettings()
+  const kept = overridden.filter((key) => chosen[key] === settings[key]).map((key) => [key, stored[key]])
+  return { ...chosen, ...Object.fromEntries(kept) }
+}
+
 /**
  * 網址參數 ?seed= 重現牌局（略過設定畫面）、?delay= 調整電腦出牌停頓（毫秒）。
  * ?level=easy|normal|hard 電腦難度。其餘參數蓋過存下的設定：?multiWin=0 關閉一炮多響、?base= 底、?perTai= 每台、
@@ -19,6 +36,7 @@ export function readOptions() {
   const delay = number('delay')
   const stored = loadSettings()
   const override = (key: string, fallback: number) => (params.has(key) ? number(key) : fallback)
+  const overridden = URL_SETTINGS.filter(([param]) => params.has(param)).map(([, key]) => key)
   const fromUrl = toSettings({
     base: override('base', stored.base),
     perTai: override('perTai', stored.perTai),
@@ -31,6 +49,7 @@ export function readOptions() {
     seed: Number.isFinite(seed) ? seed : null,
     delayMs: delay >= 0 ? delay : 600,
     settings: fromUrl,
+    overridden,
   }
 }
 
@@ -41,7 +60,7 @@ export function PlayScreen() {
   const [match, setMatch] = useState(() => (options.seed === null ? null : { seed: options.seed }))
 
   const start = (chosen: TableSettings) => {
-    saveSettings(chosen)
+    saveSettings(toStore(chosen, options))
     setSettings(chosen)
     setMatch({ seed: randomSeed() })
   }
