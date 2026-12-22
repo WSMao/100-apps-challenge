@@ -29,8 +29,12 @@ export function DownloadPanel({ video, segments }: { video: VideoInfo; segments:
     <div className="space-y-3 border-t border-slate-700 pt-3">
       {segments && segments.length > 1 && <OutputField output={output} onChange={setOutput} />}
       {segments?.length !== 0 && <CutModeField mode={cutMode} onChange={setCutMode} />}
+      <p id="quality-note" className="text-sm text-slate-400">
+        較高畫質（通常高於 1080p）可能是 VP9 / AV1 編碼，QuickTime 可能無法播放。
+      </p>
       <div className="flex gap-2">
         <select
+          aria-describedby="quality-note"
           aria-label="下載畫質"
           value={height}
           onChange={(event) => setHeight(event.target.value)}
