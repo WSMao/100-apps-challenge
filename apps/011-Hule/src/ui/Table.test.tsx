@@ -412,4 +412,18 @@ describe('台數結算', () => {
     expect(within(screen.getByRole('region', { name: '你' })).getByLabelText('分數 -200')).toBeTruthy()
     expect(within(screen.getByRole('region', { name: '下家' })).getByLabelText('分數 200')).toBeTruthy()
   })
+
+  it('八仙過海的結果寫明八仙過海，手牌不成牌型也不標胡的牌', () => {
+    const flowered = hand('h1 h2 h3 h4 h5 h6 h7 m1 m4 m7 p1 p4 p7 s1 s4 s7')
+    const wall = stackWall({
+      dealer: 0,
+      hands: [flowered, WAITS_N, JUNK[1], JUNK[2]],
+      draws: ['h8'],
+      replacements: hand('m2 m3 m3 m5 m6 m6 m8 E'),
+    })
+    render(<Table view={viewFor(createGame({ seed: 1, setup: { dealer: 0, wall } }), 0)} act={vi.fn()} />)
+
+    expect(screen.getByText('你八仙過海')).toBeTruthy()
+    expect(screen.queryByRole('listitem', { name: /（胡的牌）/ })).toBeNull()
+  })
 })
