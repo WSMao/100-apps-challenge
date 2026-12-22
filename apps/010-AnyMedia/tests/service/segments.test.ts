@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startService, type RunningService } from '../../server/service.ts';
 import type { Download } from '../../shared/api.ts';
-import { colourAt, makeClip, makeColourClip, probe } from '../support/clips.ts';
+import { betweenKeyframeHashes, colourAt, makeClip, makeColourClip, probe, videoPacketHashes } from '../support/clips.ts';
 import { createFakeYtDlp, type FakeYtDlp } from '../support/fakeYtDlp.ts';
 import { getJson, postJson } from '../support/serviceClient.ts';
 
@@ -180,5 +180,70 @@ describe('while cutting the second of two segments', () => {
 
     expect(cancelled.body).toMatchObject({ download: { status: 'cancelled', filePaths: [] } });
     expect(await readdir(outputDir)).toEqual([]);
+  });
+});
+
+describe('several segments in fast mode', () => {
+  let keyed: string;
+  // A keyframe every second, so a copy can start at whole seconds.
+  beforeAll(async () => {
+    keyed = await makeColourClip(path.join(clips, 'keyed.mp4'), [['red', 3], ['lime', 3], ['blue', 4]], { keyframes: 25 });
+  });
+  beforeEach(() =>
+    ytDlp.respond({ stdout: JSON.stringify({ title: 'Clip', duration: 10 }), download: { copies: { 'Clip.mp4': keyed } } }),
+  );
+
+  const segments = [{ start: 7, end: 9 }, { start: 1, end: 2 }];
+
+  /** How many of the file's video frames were not copied from the source. */
+  async function reencoded(file: string): Promise<number> {
+    const original = new Set(await videoPacketHashes(keyed));
+    return (await videoPacketHashes(file)).filter((hash) => !original.has(hash)).length;
+  }
+
+  it('joins the copied parts into one file, in order, without re-encoding', async () => {
+    const done = await download({ segments, cutMode: 'fast' });
+
+    expect(done).toMatchObject({ status: 'completed', cutMode: 'fast', output: 'merged' });
+    expect(done.filePaths).toEqual([path.join(outputDir, 'Clip.mp4')]);
+    expect((await probe(done.filePath!)).duration).toBeCloseTo(3, 0);
+    expect([await colourAt(done.filePath!, 0.5), await colourAt(done.filePath!, 2.5)]).toEqual(['blue', 'red']);
+    const original = new Set(await betweenKeyframeHashes(keyed));
+    const joined = await betweenKeyframeHashes(done.filePath!);
+    // Three seconds, less the keyframes.
+    expect(joined.length).toBeGreaterThan(60);
+    expect(joined.filter((hash) => !original.has(hash))).toEqual([]);
+  });
+
+  it('saves each copied part as its own file', async () => {
+    const done = await download({ segments, cutMode: 'fast', output: 'separate' });
+
+    expect(done.filePaths).toEqual([path.join(outputDir, 'Clip - 1.mp4'), path.join(outputDir, 'Clip - 2.mp4')]);
+    const [first, second] = done.filePaths as [string, string];
+    expect((await probe(first)).duration).toBeCloseTo(2, 0);
+    expect((await probe(second)).duration).toBeCloseTo(1, 0);
+    expect([await colourAt(first, 0.5), await colourAt(second, 0.5)]).toEqual(['blue', 'red']);
+    expect([await reencoded(first), await reencoded(second)]).toEqual([0, 0]);
+  });
+
+  it('keeps the mode, the output and the segments when a failed one is retried', async () => {
+    await ytDlp.respond({
+      stdout: JSON.stringify({ title: 'Clip', duration: 10 }),
+      download: { stderr: 'ERROR: unable to write data\n', exitCode: 1 },
+    });
+    const failed = await download({ segments, cutMode: 'fast', output: 'separate' });
+    expect(failed.status).toBe('failed');
+    await ytDlp.respond({ stdout: JSON.stringify({ title: 'Clip', duration: 10 }), download: { copies: { 'Clip.mp4': keyed } } });
+
+    await postJson(service, `/api/downloads/${failed.id}/retry`, {});
+
+    const done = await vi.waitFor(async () => {
+      const { download } = (await getJson(service, `/api/downloads/${failed.id}`)).body as { download: Download };
+      expect(download.status).toBe('completed');
+      return download;
+    }, 20_000);
+    expect(done).toMatchObject({ segments, cutMode: 'fast', output: 'separate' });
+    expect(done.filePaths).toHaveLength(2);
+    expect(await reencoded(done.filePaths[0]!)).toBe(0);
   });
 });

@@ -32,14 +32,19 @@ export async function probe(file: string): Promise<Probed> {
 }
 
 /** A clip whose picture is one plain colour after another, so a cut shows where it came from. */
-export async function makeColourClip(file: string, parts: [colour: string, seconds: number][]): Promise<string> {
+export async function makeColourClip(
+  file: string,
+  parts: [colour: string, seconds: number][],
+  // Frames between keyframes.
+  { keyframes = 250 } = {},
+): Promise<string> {
   const total = parts.reduce((sum, [, seconds]) => sum + seconds, 0);
   await run('ffmpeg', [
     ...['-v', 'error'],
     ...parts.flatMap(([colour, seconds]) => ['-f', 'lavfi', '-i', `color=${colour}:duration=${seconds}:size=160x120:rate=25`]),
     ...['-f', 'lavfi', '-i', `sine=duration=${total}`],
     ...['-filter_complex', `${parts.map((_, i) => `[${i}:v]`).join('')}concat=n=${parts.length}[v]`],
-    ...['-map', '[v]', '-map', `${parts.length}:a`, '-c:v', 'libx264', '-g', '250', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file],
+    ...['-map', '[v]', '-map', `${parts.length}:a`, '-c:v', 'libx264', '-g', String(keyframes), '-pix_fmt', 'yuv420p', '-c:a', 'aac', file],
   ]);
   return file;
 }
@@ -62,4 +67,13 @@ export async function videoPacketHashes(file: string): Promise<string[]> {
     ...['-show_entries', 'packet=data_hash', '-of', 'csv=p=0', file],
   ]);
   return stdout.match(/MD5:\w+/g) ?? [];
+}
+
+/** The digests of the frames between keyframes. Joining files may rewrite a keyframe's header, never these. */
+export async function betweenKeyframeHashes(file: string): Promise<string[]> {
+  const { stdout } = await run('ffprobe', [
+    ...['-v', 'error', '-select_streams', 'v:0', '-show_packets', '-show_data_hash', 'md5'],
+    ...['-show_entries', 'packet=flags,data_hash', '-of', 'csv=p=0', file],
+  ]);
+  return stdout.split('\n').filter((line) => line.startsWith('_')).map((line) => line.match(/MD5:\w+/)![0]);
 }

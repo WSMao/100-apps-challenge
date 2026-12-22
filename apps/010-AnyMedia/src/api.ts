@@ -5,6 +5,7 @@ import type {
   ErrorResponse,
   HistoryEntry,
   HistoryResponse,
+  OutputMode,
   Settings,
   SettingsResponse,
   VideoInfo,
@@ -32,8 +33,14 @@ export async function fetchVideoInfo(url: string): Promise<VideoInfo> {
   return (await call<VideoInfoResponse>('/api/video-info', { url })).video;
 }
 
-export async function startDownload(url: string, height: number | null, segments: Segment[], cutMode: CutMode): Promise<Download> {
-  return (await call<DownloadResponse>('/api/downloads', { url, height, segments, cutMode })).download;
+export async function startDownload(
+  url: string,
+  height: number | null,
+  segments: Segment[],
+  cutMode: CutMode,
+  output: OutputMode,
+): Promise<Download> {
+  return (await call<DownloadResponse>('/api/downloads', { url, height, segments, cutMode, output })).download;
 }
 
 export async function fetchDownloads(): Promise<Download[]> {

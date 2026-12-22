@@ -12,11 +12,15 @@ function DownloadItem({ download }: { download: Download }) {
         <p className="min-w-0 flex-1 break-all">
           {download.title ?? download.url}
           <span className="ml-2 text-sm text-slate-400">{download.height === null ? '最高畫質' : `${download.height}p`}</span>
-          {download.segments.map(({ start, end }) => (
-            <span key={`${start}-${end}`} className="ml-2 text-sm text-slate-400 tabular-nums">
+          {download.segments.map(({ start, end }, index) => (
+            // The same times can be listed twice, so only the place in the list tells them apart.
+            <span key={index} className="ml-2 text-sm text-slate-400 tabular-nums">
               片段 {formatTime(start)}–{formatTime(end)}
             </span>
           ))}
+          {download.segments.length > 1 && (
+            <span className="ml-2 text-sm text-slate-400">{download.output === 'separate' ? '每段一檔' : '合併成一檔'}</span>
+          )}
           {download.cutMode === 'fast' && download.segments.length > 0 && (
             <span className="ml-2 text-sm text-slate-400">快速模式</span>
           )}
@@ -39,7 +43,12 @@ function DownloadItem({ download }: { download: Download }) {
           <p className="text-sm text-slate-400">下載中 {progress}%</p>
         </div>
       )}
-      {status === 'completed' && <p className="text-sm break-all">已儲存：{download.filePath}</p>}
+      {status === 'completed' &&
+        download.filePaths.map((filePath) => (
+          <p key={filePath} className="text-sm break-all">
+            已儲存：{filePath}
+          </p>
+        ))}
       {status === 'cancelled' && <p className="text-sm text-slate-400">已取消</p>}
       {download.error && (
         <p role="alert" className="rounded-lg border border-red-800 bg-red-950 p-3">

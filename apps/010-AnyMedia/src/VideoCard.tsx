@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
-import { typedSegments } from '../shared/clip.ts';
+import { typedSegmentList } from '../shared/clip.ts';
 import { ClipFields, emptyDraft } from './ClipFields.tsx';
 import { DownloadPanel } from './DownloadPanel.tsx';
 import { formatDuration, formatTime } from './formatDuration.ts';
@@ -9,12 +9,16 @@ import { Preview } from './preview/Preview.tsx';
 
 export function VideoCard({ video }: { video: VideoInfo }) {
   const player = useRef<PlayerHandle>(null);
-  const [draft, setDraft] = useState(emptyDraft);
-  const typed = typedSegments(draft.start, draft.end, video.durationSeconds);
+  const [drafts, setDrafts] = useState(() => [emptyDraft(1)]);
+  const [activeId, setActiveId] = useState(1);
+  const typed = typedSegmentList(drafts, video.durationSeconds);
 
   function mark(edge: 'start' | 'end') {
     const time = formatTime(player.current?.currentTime() ?? 0);
-    setDraft((draft) => ({ ...draft, [edge]: time }));
+    setDrafts((drafts) => {
+      const target = drafts.find((draft) => draft.id === activeId) ?? drafts.at(-1)!;
+      return drafts.map((draft) => (draft === target ? { ...draft, [edge]: time } : draft));
+    });
   }
 
   return (
@@ -48,7 +52,7 @@ export function VideoCard({ video }: { video: VideoInfo }) {
             </ul>
           )}
         </div>
-        <ClipFields draft={draft} onChange={setDraft} typed={typed} />
+        <ClipFields drafts={drafts} onChange={setDrafts} activeId={activeId} onActivate={setActiveId} typed={typed} />
         <DownloadPanel video={video} segments={typed.segments ?? null} />
       </div>
     </article>
