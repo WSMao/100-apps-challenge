@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { chooseAction } from '../src/ai'
+import type { SeatView } from '../src/engine'
 import { play, type Pick } from './play'
 
 function collectErrors(page: Page) {
@@ -13,13 +14,24 @@ function collectErrors(page: Page) {
 
 test('用點兩下打牌，一路打到流局並由莊家連莊', async ({ page }, testInfo) => {
   const errors = collectErrors(page)
-  await page.goto('/?seed=1&delay=0')
+  await page.goto('/?seed=72&delay=0')
 
   const hand = page.getByRole('group', { name: '你的手牌' })
   const lastTile = hand.getByRole('button').last()
   const dialog = page.getByRole('dialog', { name: '流局' })
 
+  const pass = page.getByRole('button', { name: '過', exact: true })
+  /** 這個玩家從不叫牌：有人打出能叫的牌就按過。 */
+  const myTurn = async () => {
+    for (;;) {
+      await expect(dialog.or(hand.locator('button:enabled').last()).or(pass).first()).toBeVisible()
+      if ((await dialog.isVisible()) || (await hand.locator('button:enabled').count()) > 0) return
+      await pass.click()
+    }
+  }
+
   // 第一下只選取。
+  await myTurn()
   await expect(lastTile).toBeEnabled()
   const count = await hand.getByRole('button').count()
   await lastTile.click()
@@ -30,7 +42,7 @@ test('用點兩下打牌，一路打到流局並由莊家連莊', async ({ page 
 
   let shot = false
   for (let turn = 0; turn < 40; turn++) {
-    await expect(dialog.or(hand.locator('button:enabled').last())).toBeVisible()
+    await myTurn()
     if (await dialog.isVisible()) break
     await lastTile.click()
     await lastTile.click()
@@ -66,14 +78,16 @@ const toWin: Pick = (view) =>
 
 test('宣告聽牌後自動打牌，能胡時按胡，結果列出胡牌手牌', async ({ page }, testInfo) => {
   const errors = collectErrors(page)
-  await page.goto('/?seed=12&delay=50')
+  await page.goto('/?seed=11&delay=50')
 
-  const view = await play(page, 12, toWin)
+  const view = await play(page, 11, toWin)
 
   expect(view.result).toMatchObject({ type: 'win' })
   const dialog = page.getByRole('dialog', { name: '胡牌' })
   await expect(dialog).toBeVisible()
-  await expect(dialog.getByRole('list', { name: '你的胡牌手牌' }).getByRole('listitem')).toHaveCount(17)
+  await expect(dialog.getByRole('list', { name: '你的胡牌手牌' }).getByRole('listitem')).toHaveCount(
+    view.result?.type === 'win' ? view.result.winners[0]!.hand.length : 0,
+  )
   await expect(page.getByRole('region', { name: '你' }).getByText('聽', { exact: true })).toBeVisible()
   for (const tile of await page.locator('.tile').all()) await expect(tile).toBeInViewport({ ratio: 1 })
   await page.screenshot({ path: testInfo.outputPath('win.png') })
@@ -85,10 +99,10 @@ test('宣告聽牌後自動打牌，能胡時按胡，結果列出胡牌手牌',
 
 test('能胡時出現胡與過，按過後提示過水', async ({ page }, testInfo) => {
   const errors = collectErrors(page)
-  await page.goto('/?seed=37&delay=300')
+  await page.goto('/?seed=19&delay=300')
 
   // 打到輪到玩家決定胡或過為止。
-  await play(page, 37, (view) => (view.legalActions.some((a) => a.type === 'hu') ? null : chooseAction(view)))
+  await play(page, 19, (view) => (view.legalActions.some((a) => a.type === 'hu') ? null : chooseAction(view)))
   await expect(page.getByRole('button', { name: '胡', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: '過', exact: true })).toBeVisible()
   await expect(page.locator('.river-tile.last')).toHaveCount(1)
@@ -97,6 +111,72 @@ test('能胡時出現胡與過，按過後提示過水', async ({ page }, testIn
   await page.getByRole('button', { name: '過', exact: true }).click()
   await expect(page.getByText(/過水中/)).toBeVisible()
   await page.screenshot({ path: testInfo.outputPath('passed.png') })
+  expect(errors).toEqual([])
+})
+
+/** 一路照電腦的打法，直到玩家可以做指定的叫牌。 */
+const until = (wanted: (view: SeatView) => boolean): Pick => (view) => (wanted(view) ? null : chooseAction(view))
+const offered = (view: SeatView, type: 'chow' | 'kong') => view.legalActions.filter((a) => a.type === type).length
+
+async function expectAllInViewport(page: Page) {
+  const overflow = await page.evaluate(() => ({
+    x: document.documentElement.scrollWidth - window.innerWidth,
+    y: document.documentElement.scrollHeight - window.innerHeight,
+  }))
+  expect(overflow).toEqual({ x: 0, y: 0 })
+  for (const tile of await page.locator('.tile, .face-down').all()) await expect(tile).toBeInViewport({ ratio: 1 })
+}
+
+test('吃有多種組法時挑一種，副露亮出來', async ({ page }, testInfo) => {
+  const errors = collectErrors(page)
+  await page.goto('/?seed=5&delay=100')
+  await play(page, 5, until((view) => offered(view, 'chow') > 1))
+
+  await page.getByRole('button', { name: '吃', exact: true }).click()
+  const choices = page.getByRole('button', { name: /^吃 / })
+  expect(await choices.count()).toBeGreaterThan(1)
+  await expect(page.getByRole('button', { name: '過', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('chow-choices.png') })
+  await choices.first().click()
+
+  const melds = page.getByRole('list', { name: '你的副露' })
+  await expect(melds.getByRole('listitem', { name: /^吃：.*（叫上家的/ })).toHaveCount(1)
+  await expect(page.getByRole('group', { name: '你的手牌' }).locator('button:enabled').first()).toBeVisible()
+  await expectAllInViewport(page)
+  await page.screenshot({ path: testInfo.outputPath('chowed.png') })
+  expect(errors).toEqual([])
+})
+
+test('槓牌後亮出四張並補牌', async ({ page }, testInfo) => {
+  const errors = collectErrors(page)
+  await page.goto('/?seed=16&delay=100')
+  await play(page, 16, until((view) => offered(view, 'kong') > 0))
+
+  await expect(page.getByRole('button', { name: '過', exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('kong-offer.png') })
+  await page.getByRole('button', { name: '槓', exact: true }).click()
+
+  const melds = page.getByRole('list', { name: '你的副露' })
+  await expect(melds.getByRole('listitem', { name: /槓：/ })).toHaveCount(1)
+  // 補完牌輪到玩家打。
+  await expect(page.getByRole('group', { name: '你的手牌' }).locator('button.drawn:enabled')).toBeVisible()
+  await expectAllInViewport(page)
+  await page.screenshot({ path: testInfo.outputPath('konged.png') })
+  expect(errors).toEqual([])
+})
+
+test('各家副露很多時仍全部在畫面內', async ({ page }, testInfo) => {
+  const errors = collectErrors(page)
+  await page.goto('/?seed=18&delay=30')
+
+  const view = await play(page, 18, chooseAction)
+
+  expect(Math.max(...view.players.map((p) => p.melds.length))).toBeGreaterThanOrEqual(4)
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expectAllInViewport(page)
+  // 收起結果看牌桌本身。
+  await page.addStyleTag({ content: '.overlay { display: none }' })
+  await page.screenshot({ path: testInfo.outputPath('melds.png') })
   expect(errors).toEqual([])
 })
 

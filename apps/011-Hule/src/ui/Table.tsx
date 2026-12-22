@@ -1,12 +1,14 @@
 import type { Action, SeatView } from '../engine'
 import { Flowers } from './Flowers'
+import { Melds } from './Melds'
 import { MySeat } from './MySeat'
 import { PlayerBadge } from './PlayerBadge'
 import { ResultDialog } from './ResultDialog'
 import { River } from './River'
 import { RotateHint } from './RotateHint'
 import { positionOf } from './seatLabels'
-import { WIND_NAMES } from './tileName'
+import { TileFace } from './TileFace'
+import { tileName, WIND_NAMES } from './tileName'
 import './table.css'
 
 interface TableProps {
@@ -31,6 +33,7 @@ export function Table({ view, act }: TableProps) {
                 active={player.seat === view.turn && !view.result}
               />
               <Flowers label={label} flowers={player.flowers} />
+              {!mine && <Melds label={label} melds={player.melds} viewer={view.seat} />}
               {mine && view.passedWin && !view.result && (
                 <span className="passed">過水中：摸牌前不能胡別人打的牌</span>
               )}
@@ -65,6 +68,14 @@ export function Table({ view, act }: TableProps) {
           <strong>{WIND_NAMES[view.roundWind]}風圈</strong>
           {view.dealerStreak > 0 && <span>連莊 {view.dealerStreak}</span>}
           <span>剩 {view.wallRemaining} 張</span>
+          {view.robbing && (
+            <span className="robbing" role="status">
+              {positionOf(view.robbing.seat, view.seat).label}加槓
+              <span className="tile small-tile" role="img" aria-label={`加槓的牌：${tileName(view.robbing.tile)}`}>
+                <TileFace tile={view.robbing.tile} />
+              </span>
+            </span>
+          )}
         </div>
       </div>
 

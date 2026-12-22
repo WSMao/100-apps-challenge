@@ -1,5 +1,6 @@
 import { DEAD_WALL_SIZE, dealerStays, type Action, type SeatView, type Winner } from '../engine'
 import { Flowers } from './Flowers'
+import { Melds } from './Melds'
 import { positionOf } from './seatLabels'
 import { TileFace } from './TileFace'
 import { tileName } from './tileName'
@@ -20,13 +21,18 @@ export function ResultDialog({ view, act }: { view: SeatView; act: (action: Acti
             <p>
               {result.from === null
                 ? `${label(result.winners[0]!.seat)}自摸`
-                : `${result.winners.map((w) => label(w.seat)).join('、')}胡牌（${label(result.from)}放槍）`}
+                : `${result.winners.map((w) => label(w.seat)).join('、')}${
+                    result.robbingKong
+                      ? `搶槓胡（${label(result.from)}加槓）`
+                      : `胡牌（${label(result.from)}放槍）`
+                  }`}
             </p>
             {result.winners.map((winner) => {
               const winning = winner.hand.indexOf(result.tile)
               return (
                 <div key={winner.seat} className="winner">
                   <span>{label(winner.seat)}</span>
+                  <Melds label={label(winner.seat)} melds={winner.melds} viewer={view.seat} />
                   <ul aria-label={`${label(winner.seat)}的胡牌手牌`}>
                     {winner.hand.map((tile, index) => (
                       <li

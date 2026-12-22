@@ -3,7 +3,7 @@ import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { applyAction, createGame, stackWall, viewFor, type GameState, type Seat, type Tile } from '../engine'
-import { discard, fixedGame, JUNK, passAll, respond, WAITS_N } from '../engine/fixtures'
+import { discard, fixedGame, JUNK, passAll, perform, respond, WAITS_N } from '../engine/fixtures'
 import { Table } from './Table'
 
 afterEach(cleanup)
@@ -188,3 +188,187 @@ describe('胡牌與聽牌', () => {
     expect(dialog.getByRole('button', { name: '下一局（莊家連莊）' })).toBeTruthy()
   })
 })
+
+describe('吃碰槓', () => {
+  const show = (state: GameState, seat: Seat) => {
+    const act = vi.fn()
+    render(<Table view={viewFor(state, seat)} act={act} />)
+    return act
+  }
+  const button = (name: string) => screen.getByRole('button', { name })
+  const PLAIN = [
+    hand('m2 m8 p2 p5 p8 s2 s5 s8 E S W N Z F P m9'),
+    hand('m1 m7 p1 p4 p7 s1 s4 s7 E S W N Z F P m9'),
+    hand('m1 m8 p2 p5 p8 s2 s5 s8 E S W N Z F P m3'),
+  ]
+  const table = (seat1: string, draws: string[], replacements: Tile[] = []) =>
+    createGame({
+      seed: 1,
+      setup: {
+        dealer: 0,
+        wall: stackWall({
+          dealer: 0,
+          hands: [PLAIN[0]!, hand(seat1), PLAIN[1]!, PLAIN[2]!],
+          draws: draws as Tile[],
+          replacements,
+        }),
+      },
+    })
+  /** 座位 0 打出 m5，座位 1（下家）可以叫。 */
+  const offered = (seat1: string) => discard(table(seat1, ['m5']), 'm5')
+  const TRIPLE = 'm5 m5 m5 p3 p6 p9 s3 s6 s9 E S W N Z F P'
+  const SHAPES = 'm3 m4 m6 m7 p1 p4 p7 s1 s4 s7 E S W N Z F'
+
+  it('能叫牌時出現碰、槓與過', async () => {
+    const act = show(offered(TRIPLE), 1)
+
+    await userEvent.click(button('碰'))
+    expect(act).toHaveBeenLastCalledWith({ type: 'pung', seat: 1, tile: 'm5' })
+    await userEvent.click(button('槓'))
+    expect(act).toHaveBeenLastCalledWith({ type: 'kong', seat: 1, tile: 'm5' })
+    expect(button('過')).toBeTruthy()
+  })
+
+  it('吃有多種組法時列出來讓玩家選', async () => {
+    const act = show(offered(SHAPES), 1)
+
+    await userEvent.click(button('吃'))
+    expect(act).not.toHaveBeenCalled()
+    expect(button('吃 三萬四萬五萬')).toBeTruthy()
+    expect(button('吃 五萬六萬七萬')).toBeTruthy()
+    await userEvent.click(button('吃 四萬五萬六萬'))
+
+    expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'chow', seat: 1, tile: 'm5', using: ['m4', 'm6'] })
+  })
+
+  it('吃只有一種組法時按吃就成立', async () => {
+    const act = show(offered('m3 m4 p3 p6 p9 p1 p4 p7 s1 s4 s7 E S W N Z'), 1)
+
+    await userEvent.click(button('吃'))
+
+    expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'chow', seat: 1, tile: 'm5', using: ['m3', 'm4'] })
+  })
+
+  it('四家都看得到副露與來源，叫來的牌離開牌河', () => {
+    const after = perform(offered(SHAPES), 1, 'chow', 'm4 m6')
+    show(after, 2)
+
+    const melds = within(screen.getByRole('list', { name: '上家的副露' }))
+    expect(melds.getByRole('listitem', { name: '吃：四萬、五萬、六萬（叫對家的五萬）' })).toBeTruthy()
+    expect(within(screen.getByRole('list', { name: '對家的牌河' })).queryAllByRole('listitem')).toHaveLength(0)
+  })
+
+  it('別家的暗槓只顯示蓋著的牌，自己的看得到', () => {
+    const game = createGame({
+      seed: 1,
+      setup: {
+        dealer: 0,
+        wall: stackWall({
+          dealer: 0,
+          hands: [hand(TRIPLE), ...PLAIN.map((tiles) => tiles)],
+          draws: ['m5'],
+        }),
+      },
+    })
+    const konged = perform(game, 0, 'kong')
+
+    show(konged, 1)
+    expect(screen.getByRole('listitem', { name: '暗槓（未亮牌）' })).toBeTruthy()
+    cleanup()
+    show(konged, 0)
+    expect(screen.getByRole('listitem', { name: '暗槓：五萬、五萬、五萬、五萬' })).toBeTruthy()
+  })
+
+  it('輪到自己能暗槓時出現槓與過', async () => {
+    const act = show(
+      createGame({
+        seed: 1,
+        setup: { dealer: 0, wall: stackWall({ dealer: 0, hands: [hand(TRIPLE), ...PLAIN], draws: ['m5'] }) },
+      }),
+      0,
+    )
+
+    await userEvent.click(button('槓'))
+    expect(act).toHaveBeenLastCalledWith({ type: 'kong', seat: 0, tile: 'm5' })
+    await userEvent.click(button('過'))
+    expect(act).toHaveBeenLastCalledWith({ type: 'pass', seat: 0, tile: 'm5' })
+  })
+
+  it('能槓的牌不只一種時讓玩家選', async () => {
+    const two = 'm5 m5 m5 p3 p3 p3 p3 s6 s9 E S W N Z F P'
+    const act = show(
+      createGame({
+        seed: 1,
+        setup: { dealer: 0, wall: stackWall({ dealer: 0, hands: [hand(two), ...PLAIN], draws: ['m5'] }) },
+      }),
+      0,
+    )
+
+    await userEvent.click(button('槓'))
+    await userEvent.click(button('槓 三筒'))
+
+    expect(act).toHaveBeenCalledExactlyOnceWith({ type: 'kong', seat: 0, tile: 'p3' })
+  })
+
+  /** 座位 1 碰 m5、之後摸到第四張並加槓，座位 2 嵌張聽 m5。 */
+  const adding = () => {
+    const pair = 'm5 m5 p3 p6 p9 s3 s6 s9 E S W N Z F P m1'
+    const waiting = hand('m4 m6 p3 p3 p3 s3 s3 s3 s6 s6 s6 p6 p6 p6 p9 p9')
+    let state = createGame({
+      seed: 1,
+      setup: {
+        dealer: 0,
+        wall: stackWall({
+          dealer: 0,
+          hands: [PLAIN[0]!, hand(pair), waiting, PLAIN[2]!],
+          draws: ['m5', 'p7', 'p7', 'p7', 'm5'],
+        }),
+      },
+    })
+    state = perform(perform(discard(state, 'm5'), 2, 'pass'), 1, 'pung')
+    state = passAll(discard(state, 'm1'))
+    for (const tile of hand('p7 p7 p7')) state = passAll(discard(state, tile))
+    return perform(state, 1, 'kong')
+  }
+
+  it('加槓時提示誰在加槓哪張，能搶的人有胡與過', () => {
+    show(adding(), 2)
+
+    expect(screen.getByRole('status').textContent).toContain('上家加槓')
+    expect(screen.getByRole('img', { name: '加槓的牌：五萬' })).toBeTruthy()
+    expect(button('胡')).toBeTruthy()
+    expect(button('過')).toBeTruthy()
+  })
+
+  it('搶槓胡的結果寫明搶槓', () => {
+    show(perform(adding(), 2, 'hu'), 0)
+    const dialog = within(screen.getByRole('dialog', { name: '胡牌' }))
+
+    expect(dialog.getByText('對家搶槓胡（下家加槓）')).toBeTruthy()
+  })
+
+  it('胡牌者的副露列在結果裡', () => {
+    let state = createGame({
+      seed: 1,
+      setup: {
+        dealer: 0,
+        wall: stackWall({
+          dealer: 0,
+          hands: [hand('E E E m1 m2 m3 p1 p2 p3 s1 s2 s3 Z Z Z N'), ...PLAIN.map(noHonorClash)],
+          draws: ['E'],
+          replacements: ['N'],
+        }),
+      },
+    })
+    state = perform(perform(state, 0, 'kong'), 0, 'hu')
+    show(state, 1)
+    const dialog = within(screen.getByRole('dialog', { name: '胡牌' }))
+
+    expect(dialog.getByRole('listitem', { name: '暗槓：東風、東風、東風、東風' })).toBeTruthy()
+  })
+})
+
+function noHonorClash(tiles: Tile[]): Tile[] {
+  const spare: Partial<Record<Tile, Tile>> = { E: 'p9', Z: 's9', N: 'm4' }
+  return tiles.map((tile) => spare[tile] ?? tile)
+}
