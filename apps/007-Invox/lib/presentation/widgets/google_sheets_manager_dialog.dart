@@ -855,14 +855,14 @@ class _GoogleSheetsManagerDialogState extends State<GoogleSheetsManagerDialog> {
                             children: [
                               Icon(
                                 Icons.check_circle,
-                                size: 13,
+                                size: 16,
                                 color: InvoxTheme.emerald,
                               ),
                               SizedBox(width: 4),
                               Text(
                                 '已連結',
                                 style: TextStyle(
-                                  fontSize: 10,
+                                  fontSize: 14,
                                   fontWeight: FontWeight.w700,
                                   color: InvoxTheme.emerald,
                                 ),
