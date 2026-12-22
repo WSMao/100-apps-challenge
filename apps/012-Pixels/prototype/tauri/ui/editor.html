@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8">
+<style>body{font:13px system-ui;margin:12px}canvas{max-width:100%;border:1px solid #888}pre{white-space:pre-wrap}</style>
+<pre id="info">Press Cmd/Ctrl+Shift+2 to capture.</pre><canvas id="c" width="0" height="0"></canvas>
+<script>
+const { invoke } = window.__TAURI__.core, { listen } = window.__TAURI__.event;
+const info = document.getElementById('info'), c = document.getElementById('c');
+listen('result', async ({ payload: p }) => {
+  const buf = await invoke('crop_pixels');
+  c.width = p.width; c.height = p.height;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf), p.width, p.height), 0, 0);
+  c.style.width = p.width / devicePixelRatio + 'px';
+  info.textContent = `capture: ${p.capture_ms} ms\nhotkey -> overlay visible: ${p.reveal_ms} ms\nselection: ${p.selection}\nmonitor: ${p.monitor}`;
+});
+listen('failed', ({ payload }) => { info.textContent = 'capture failed: ' + payload; });
+</script>

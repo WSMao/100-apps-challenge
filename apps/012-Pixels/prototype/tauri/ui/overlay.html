@@ -1,0 +1,33 @@
+<!doctype html><meta charset="utf-8">
+<style>html,body{margin:0;overflow:hidden;cursor:crosshair}canvas{position:fixed;inset:0;width:100vw;height:100vh}
+#sel{position:fixed;border:1px solid #fff;box-shadow:0 0 0 9999px #0006;display:none}</style>
+<canvas id="c"></canvas><div id="sel"></div>
+<script>
+const { invoke } = window.__TAURI__.core;
+const c = document.getElementById('c'), sel = document.getElementById('sel');
+let start = null;
+window.__TAURI__.event.listen('captured', async ({ payload }) => {
+  const buf = await invoke('full_pixels');
+  c.width = payload.width; c.height = payload.height;
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf), c.width, c.height), 0, 0);
+  sel.style.display = 'none'; start = null;
+  await invoke('reveal');
+});
+const rect = (a, b) => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
+const pt = e => ({ x: e.clientX, y: e.clientY });
+onmousedown = e => { start = pt(e); };
+onmousemove = e => {
+  if (!start) return;
+  const r = rect(start, pt(e));
+  Object.assign(sel.style, { display: 'block', left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px' });
+};
+onmouseup = e => {
+  if (!start) return;
+  const r = rect(start, pt(e)); start = null;
+  const kx = c.width / innerWidth, ky = c.height / innerHeight;
+  if (r.w < 2 || r.h < 2) return invoke('cancel');
+  invoke('finish', { x: Math.round(r.x * kx), y: Math.round(r.y * ky), w: Math.round(r.w * kx), h: Math.round(r.h * ky),
+    window: `${innerWidth}x${innerHeight} css, dpr ${devicePixelRatio}` });
+};
+onkeydown = e => { if (e.key === 'Escape') invoke('cancel'); };
+</script>
