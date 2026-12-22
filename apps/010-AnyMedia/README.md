@@ -17,7 +17,7 @@
 
 ## 使用者指南 (User Guide)
 
-> 開發中。目前可做到第 1 步的「貼網址看影片資訊」（標題、縮圖、長度、可用畫質）；預覽、剪輯與下載尚未實作。
+> 開發中。目前可貼網址看影片資訊，並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；預覽與剪輯尚未實作。
 
 1. 貼上影片網址並預覽。
 2. 在時間軸標記一段或多段，或手動輸入時間。
@@ -49,7 +49,7 @@ yt-dlp / ffmpeg
 
 ### 本機開發與建置 (Getting Started)
 
-需要 Node.js 22.18 以上、pnpm，以及 `yt-dlp`（macOS：`brew install yt-dlp`）。
+需要 Node.js 22.18 以上、pnpm，以及 `yt-dlp` 和 `ffmpeg`（macOS：`brew install yt-dlp ffmpeg`）。
 
 ```bash
 pnpm install
@@ -59,13 +59,13 @@ pnpm test                   # Vitest（本機服務 API）與 Playwright（瀏�
 pnpm typecheck
 ```
 
-連接埠與 `yt-dlp` 路徑可在 `.env` 調整（見 [.env.example](./.env.example)）。測試以假的 `yt-dlp` 取代外部工具，不會連到任何網站；YouTube 與 XVideos 需手動驗收。
+連接埠、輸出資料夾與 `yt-dlp` 路徑可在 `.env` 調整（見 [.env.example](./.env.example)）。測試以假的 `yt-dlp` 取代外部工具，不會連到任何網站；YouTube 與 XVideos 需手動驗收。
 
 ### 程式結構
 
 | 位置 | 內容 |
 | :--- | :--- |
-| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`ytDlp.ts` 是唯一呼叫 `yt-dlp` 的地方，`localOnly.ts` 判斷請求來源 |
+| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載工作，`ytDlp.ts` 是唯一呼叫 `yt-dlp` 的地方，`localOnly.ts` 判斷請求來源 |
 | `shared/api.ts` | 介面與服務共用的資料型別 |
 | `src/` | React 介面 |
 | `tests/` | `service/` 由 HTTP API 測試；`e2e/` 為瀏覽器流程 |

@@ -1,4 +1,5 @@
 import type { VideoInfo } from '../shared/api.ts';
+import { DownloadPanel } from './DownloadPanel.tsx';
 import { formatDuration } from './formatDuration.ts';
 
 export function VideoCard({ video }: { video: VideoInfo }) {
@@ -26,6 +27,7 @@ export function VideoCard({ video }: { video: VideoInfo }) {
             </ul>
           )}
         </div>
+        <DownloadPanel video={video} />
       </div>
     </article>
   );

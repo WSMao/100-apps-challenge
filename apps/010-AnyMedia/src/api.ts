@@ -1,18 +1,29 @@
-import type { ErrorResponse, VideoInfo, VideoInfoResponse } from '../shared/api.ts';
+import type { Download, DownloadResponse, ErrorResponse, VideoInfo, VideoInfoResponse } from '../shared/api.ts';
 
-/** Asks the local service about a video. Rejects with the reason to show the user. */
-export async function fetchVideoInfo(url: string): Promise<VideoInfo> {
+/** Calls the local service. Rejects with the reason to show the user. */
+async function call<T extends object>(path: string, body?: object): Promise<T> {
   let response: Response;
   try {
-    response = await fetch('/api/video-info', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ url }),
-    });
+    response = await fetch(
+      path,
+      body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) },
+    );
   } catch {
     throw new Error('連不到本機服務，請確認 AnyMedia 仍在執行。');
   }
-  const body = (await response.json().catch(() => null)) as VideoInfoResponse | ErrorResponse | null;
-  if (body && 'video' in body) return body.video;
-  throw new Error(body?.error.message ?? '本機服務發生錯誤。');
+  const answer = (await response.json().catch(() => null)) as T | ErrorResponse | null;
+  if (answer && response.ok) return answer as T;
+  throw new Error((answer as ErrorResponse | null)?.error.message ?? '本機服務發生錯誤。');
+}
+
+export async function fetchVideoInfo(url: string): Promise<VideoInfo> {
+  return (await call<VideoInfoResponse>('/api/video-info', { url })).video;
+}
+
+export async function startDownload(url: string, height: number | null): Promise<Download> {
+  return (await call<DownloadResponse>('/api/downloads', { url, height })).download;
+}
+
+export async function fetchDownload(id: string): Promise<Download> {
+  return (await call<DownloadResponse>(`/api/downloads/${id}`)).download;
 }
