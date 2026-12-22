@@ -52,7 +52,7 @@ async function read(id: string): Promise<Download> {
 const finished = (id: string) =>
   vi.waitFor(async () => {
     const download = await read(id);
-    expect(download.status).not.toBe('downloading');
+    expect(['queued', 'downloading']).not.toContain(download.status);
     return download;
   }, 4000);
 

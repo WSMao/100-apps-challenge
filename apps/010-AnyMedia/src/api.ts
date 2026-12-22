@@ -1,5 +1,6 @@
 import type {
   Download,
+  DownloadListResponse,
   DownloadResponse,
   ErrorResponse,
   HistoryEntry,
@@ -35,8 +36,16 @@ export async function startDownload(url: string, height: number | null, segments
   return (await call<DownloadResponse>('/api/downloads', { url, height, segments })).download;
 }
 
-export async function fetchDownload(id: string): Promise<Download> {
-  return (await call<DownloadResponse>(`/api/downloads/${id}`)).download;
+export async function fetchDownloads(): Promise<Download[]> {
+  return (await call<DownloadListResponse>('/api/downloads')).downloads;
+}
+
+export async function cancelDownload(id: string): Promise<Download> {
+  return (await call<DownloadResponse>(`/api/downloads/${id}/cancel`, {})).download;
+}
+
+export async function retryDownload(id: string): Promise<Download> {
+  return (await call<DownloadResponse>(`/api/downloads/${id}/retry`, {})).download;
 }
 
 export async function fetchSettings(): Promise<Settings> {

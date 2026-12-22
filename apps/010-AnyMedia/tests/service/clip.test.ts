@@ -48,7 +48,7 @@ async function download(body: object): Promise<Download> {
   const { id } = ((await response.json()) as { download: Download }).download;
   return vi.waitFor(async () => {
     const now = ((await (await fetch(`${service.url}/api/downloads/${id}`)).json()) as { download: Download }).download;
-    expect(now.status).not.toBe('downloading');
+    expect(['queued', 'downloading']).not.toContain(now.status);
     return now;
   }, 15_000);
 }
@@ -207,6 +207,20 @@ describe('while ffmpeg is cutting', () => {
     await vi.waitFor(async () => expect(await read()).toMatchObject({ status: 'downloading', progress: 62 }), 4000);
   });
 
+  it('can be cancelled, leaving nothing behind', async () => {
+    const read = await startStuck();
+    await vi.waitFor(async () => expect((await read()).progress).toBe(62), 4000);
+
+    const response = await fetch(`${service.url}/api/downloads/${(await read()).id}/cancel`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+
+    expect(((await response.json()) as { download: Download }).download.status).toBe('cancelled');
+    expect(await readdir(outputDir)).toEqual([]);
+  });
+
   it('can be shut down, leaving nothing behind', async () => {
     const read = await startStuck();
     await vi.waitFor(async () => expect((await read()).progress).toBeGreaterThan(50), 4000);
@@ -228,5 +242,34 @@ describe('when ffmpeg cannot cut', () => {
 
     expect(done).toMatchObject({ status: 'failed', filePath: null, error: { code: 'clip_failed' } });
     expect(await readdir(outputDir)).toEqual([]);
+  });
+});
+
+describe('a clip in the queue and the history', () => {
+  const read = async (path: string) => (await (await fetch(`${service.url}${path}`)).json()) as any;
+
+  it('cuts the same segment when a failed one is retried', async () => {
+    await ytDlp.respond({
+      stdout: JSON.stringify({ title: 'Clip', duration: 10 }),
+      download: { stderr: 'ERROR: unable to write data\n', exitCode: 1 },
+    });
+    const failed = await download({ segments: [{ start: 2, end: 4 }] });
+    expect(failed.status).toBe('failed');
+    await siteHas(source);
+
+    await fetch(`${service.url}/api/downloads/${failed.id}/retry`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: '{}',
+    });
+
+    const done = await vi.waitFor(async () => {
+      const { download } = await read(`/api/downloads/${failed.id}`);
+      expect(download.status).toBe('completed');
+      return download as Download;
+    }, 15_000);
+    expect(done.segments).toEqual([{ start: 2, end: 4 }]);
+    expect((await probe(done.filePath!)).duration).toBeCloseTo(2, 1);
+    expect((await read('/api/history')).history).toMatchObject([{ title: 'Clip', filePath: done.filePath }]);
   });
 });

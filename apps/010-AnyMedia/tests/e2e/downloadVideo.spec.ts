@@ -49,11 +49,11 @@ test('pick a quality, watch the progress, get the file; a failed one shows why',
 
   await expect(page.getByRole('progressbar', { name: '下載進度' })).toHaveJSProperty('value', 40);
   await expect(page.getByText('下載中 40%')).toBeVisible();
-  await expect(button).toBeDisabled();
+  // Another one can be queued while this one runs.
+  await expect(button).toBeEnabled();
 
   await ytDlp.release();
   await expect(page.getByText(`已儲存：${path.join(outputDir, 'Big Buck Bunny.mp4')}`)).toBeVisible();
-  await expect(button).toBeEnabled();
   expect(await readdir(outputDir)).toEqual(['Big Buck Bunny.mp4']);
   expect((await ytDlp.calls()).at(-1)).toContain('bv*[height<=720]+ba/b[height<=720]');
 
@@ -64,6 +64,6 @@ test('pick a quality, watch the progress, get the file; a failed one shows why',
   await button.click();
 
   await expect(page.getByRole('alert')).toContainText('下載失敗');
-  await expect(page.getByText('已儲存')).toBeHidden();
+  await expect(page.getByText('已儲存')).toHaveCount(1);
   expect(consoleErrors).toEqual([]);
 });

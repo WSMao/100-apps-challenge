@@ -27,6 +27,8 @@ export interface DownloadScenario {
   hold?: boolean;
   stderr?: string;
   exitCode?: number;
+  /** Start a child process, as yt-dlp does with ffmpeg, that keeps appending to this file. */
+  helperWrites?: string;
 }
 
 export interface FakeYtDlp {
@@ -45,12 +47,19 @@ const path = require('node:path');
 const dir = __dirname;
 fs.appendFileSync(path.join(dir, 'calls.jsonl'), JSON.stringify(process.argv.slice(2)) + '\\n');
 const scenario = JSON.parse(fs.readFileSync(path.join(dir, 'scenario.json'), 'utf8'));
-function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {}, copies = {}, hold, stderr = '', exitCode = 0 }) {
+function playDownload({ formatIds = ['18'], progress = [], files = {}, links = {}, copies = {}, hold, stderr = '', exitCode = 0, helperWrites }) {
+  if (helperWrites) {
+    // Gives up after a few seconds so a test that fails leaves no process behind.
+    const beat = "const fs = require('node:fs'); setInterval(() => fs.appendFileSync(process.argv[1], '.'), 10); setTimeout(() => process.exit(), 8000)";
+    require('node:child_process').spawn(process.execPath, ['-e', beat, helperWrites], { stdio: 'ignore' });
+  }
   const args = process.argv.slice(2);
   const folder = args[args.indexOf('--paths') + 1];
   process.stdout.write('anymedia-formats ' + formatIds.join('+') + '\\n');
   for (const line of progress) process.stdout.write('anymedia-progress ' + line.join(' ') + ' NA\\n');
   const finish = () => {
+    // A test that removed the fake is over, so a run still held then gives up.
+    if (!fs.existsSync(dir)) process.exit(1);
     if (hold && !fs.existsSync(path.join(dir, 'release'))) return setTimeout(finish, 10);
     for (const [name, content] of Object.entries(files)) fs.writeFileSync(path.join(folder, name), content);
     for (const [name, source] of Object.entries(copies)) fs.copyFileSync(source, path.join(folder, name));

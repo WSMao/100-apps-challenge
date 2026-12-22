@@ -1,10 +1,7 @@
-import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { promisify } from 'node:util';
 import type { ErrorCode } from '../shared/api.ts';
+import { runProcess } from './childProcess.ts';
 import { ServiceError } from './errors.ts';
-
-const run = promisify(execFile);
 
 /** The part of `yt-dlp --dump-single-json` output the service reads. */
 export interface YtDlpDump {
@@ -29,9 +26,8 @@ const reasons: [RegExp, ErrorCode][] = [
 ];
 
 function failureFrom(error: unknown, otherwise: ErrorCode = 'extraction_failed'): ServiceError {
-  const { code, killed, stderr = '' } = error as { code?: string; killed?: boolean; stderr?: string };
+  const { code, stderr = '' } = error as { code?: string; stderr?: string };
   if (code === 'ENOENT') return new ServiceError('tool_missing');
-  if (killed) return new ServiceError('timeout');
   const errorLines = stderr.split('\n').filter((line) => line.startsWith('ERROR')).join('\n');
   const reason = reasons.find(([pattern]) => pattern.test(errorLines));
   return new ServiceError(reason?.[1] ?? otherwise);
@@ -46,21 +42,26 @@ export interface YtDlpSettings {
 // --flat-playlist: a list page is recognised at once instead of resolving every entry.
 const lookupArgs = ['--dump-single-json', '--no-playlist', '--flat-playlist', '--no-warnings', '--ignore-config'];
 
+const maxDumpLength = 64 * 1024 * 1024;
+
 export async function dumpVideo(
   { ytDlpPath, lookupTimeoutMs }: YtDlpSettings,
   url: string,
   signal?: AbortSignal,
 ): Promise<YtDlpDump> {
+  const deadline = AbortSignal.timeout(lookupTimeoutMs);
+  let stdout = '';
   try {
-    const { stdout } = await run(ytDlpPath, [...lookupArgs, '--', url], {
-      maxBuffer: 64 * 1024 * 1024,
-      timeout: lookupTimeoutMs,
-      killSignal: 'SIGKILL',
-      signal,
+    const { code, stderr } = await runProcess(ytDlpPath, [...lookupArgs, '--', url], {
+      signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+      // Past the limit the rest is dropped, and what is left no longer parses.
+      readStdout: (stream) =>
+        void stream.setEncoding('utf8').on('data', (chunk) => stdout.length <= maxDumpLength && (stdout += chunk)),
     });
+    if (code !== 0) throw { stderr };
     return JSON.parse(stdout) as YtDlpDump;
   } catch (error) {
-    throw failureFrom(error);
+    throw deadline.aborted ? new ServiceError('timeout') : failureFrom(error);
   }
 }
 
@@ -96,7 +97,7 @@ export interface DownloadRequest {
   height: number | null;
   folder: string;
   onProgress: (fraction: number) => void;
-  /** Aborting kills yt-dlp. */
+  /** Aborting kills yt-dlp and whatever it started. */
   signal: AbortSignal;
   /** `ffmpeg` means "whichever is on PATH", which yt-dlp finds by itself. */
   ffmpegPath: string;
@@ -106,14 +107,11 @@ export async function downloadVideo({ ytDlpPath }: YtDlpSettings, { url, height,
   const limit = height === null ? '' : `[height<=${height}]`;
   const ffmpeg = ffmpegPath === 'ffmpeg' ? [] : ['--ffmpeg-location', ffmpegPath];
   const args = [...downloadArgs, ...ffmpeg, '--format', `bv*${limit}+ba/b${limit}`, '--paths', folder, '--', url];
-  const child = spawn(ytDlpPath, args, { stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
-  createInterface({ input: child.stdout }).on('line', progressReader(onProgress));
-  let stderr = '';
-  // Only the end matters: that is where the reason is.
-  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr = (stderr + chunk).slice(-64 * 1024)));
-  await new Promise<void>((resolve, reject) => {
-    // An abort also raises 'error', but 'close' follows once the process is really gone.
-    child.on('error', (error) => signal.aborted || reject(failureFrom(error, 'download_failed')));
-    child.on('close', (code) => (code === 0 ? resolve() : reject(failureFrom({ stderr }, 'download_failed'))));
+  const { code, stderr } = await runProcess(ytDlpPath, args, {
+    signal,
+    readStdout: (stdout) => void createInterface({ input: stdout }).on('line', progressReader(onProgress)),
+  }).catch((error: unknown) => {
+    throw signal.aborted ? error : failureFrom(error, 'download_failed');
   });
+  if (code !== 0) throw failureFrom({ stderr }, 'download_failed');
 }

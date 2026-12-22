@@ -47,10 +47,11 @@ function consoleErrorsOf(page: Page): string[] {
   return errors;
 }
 
-async function lookUp(page: Page, formats: object[]) {
+// The queue lists every job since the service started, so each test has its own title.
+async function lookUp(page: Page, title: string, formats: object[]) {
   await ytDlp.respond({
-    stdout: JSON.stringify({ title: 'Clip', duration: 30, formats }),
-    download: { copies: { 'Clip.mp4': source } },
+    stdout: JSON.stringify({ title, duration: 30, formats }),
+    download: { copies: { [`${title}.mp4`]: source } },
   });
   await page.goto(service.url);
   await page.getByLabel('影片網址').fill('https://videos.test/watch');
@@ -58,15 +59,16 @@ async function lookUp(page: Page, formats: object[]) {
 }
 
 /** The path the page says it saved to. */
-async function savedFile(page: Page): Promise<string> {
-  const saved = page.getByText('已儲存：');
+async function savedFile(page: Page, title: string): Promise<string> {
+  const item = page.getByRole('region', { name: '下載佇列' }).getByRole('listitem').filter({ hasText: title });
+  const saved = item.getByText('已儲存：');
   await expect(saved).toBeVisible({ timeout: 15_000 });
   return (await saved.innerText()).replace('已儲存：', '');
 }
 
 test('mark the start and end while watching, then download only that part', async ({ page }) => {
   const errors = consoleErrorsOf(page);
-  await lookUp(page, [{ url: previewUrl, protocol: 'http', ext: 'webm' }]);
+  await lookUp(page, 'Marked', [{ url: previewUrl, protocol: 'http', ext: 'webm' }]);
   const video = page.getByLabel('影片預覽');
   await expect.poll(() => video.evaluate((element: HTMLVideoElement) => Math.round(element.duration))).toBe(30);
   const seek = async (seconds: number) => {
@@ -89,13 +91,14 @@ test('mark the start and end while watching, then download only that part', asyn
   await expect(page.getByRole('alert')).toHaveCount(0);
   await button.click();
 
-  expect((await probe(await savedFile(page))).duration).toBeCloseTo(3.5, 1);
+  expect((await probe(await savedFile(page, 'Marked'))).duration).toBeCloseTo(3.5, 1);
+  await expect(page.getByText('片段 0:12–0:15.5')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
 test('a video with no preview: type the times by hand', async ({ page }) => {
   const errors = consoleErrorsOf(page);
-  await lookUp(page, []);
+  await lookUp(page, 'Typed', []);
   await expect(page.getByText('這支影片無法在工具內預覽。')).toBeVisible();
   await expect(page.getByRole('button', { name: '設為起點' })).toHaveCount(0);
 
@@ -107,6 +110,6 @@ test('a video with no preview: type the times by hand', async ({ page }) => {
   await page.getByLabel('終點時間').fill('0:27');
   await page.getByRole('button', { name: '下載片段' }).click();
 
-  expect((await probe(await savedFile(page))).duration).toBeCloseTo(2, 1);
+  expect((await probe(await savedFile(page, 'Typed'))).duration).toBeCloseTo(2, 1);
   expect(errors).toEqual([]);
 });

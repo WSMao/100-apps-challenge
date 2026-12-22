@@ -28,7 +28,7 @@ export interface VideoInfoResponse {
   video: VideoInfo;
 }
 
-export type DownloadStatus = 'downloading' | 'completed' | 'failed';
+export type DownloadStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled';
 
 /** One download job, as the service reports it. */
 export interface Download {
@@ -50,6 +50,11 @@ export interface Download {
 
 export interface DownloadResponse {
   download: Download;
+}
+
+/** `GET /api/downloads`: every job since the service started, oldest first. */
+export interface DownloadListResponse {
+  downloads: Download[];
 }
 
 /** What the person can change, as answered by `GET /api/settings`. */

@@ -79,7 +79,9 @@ function unexpected(error: unknown): ServiceError {
 export function createDownloads(settings: DownloadSettings) {
   const jobs = new Map<string, Download>();
 
-  const running = new Map<Promise<void>, AbortController>();
+  // One job at a time; the others wait here in the order they were asked for.
+  const waiting: Download[] = [];
+  let active: { job: Download; abort: AbortController; done: Promise<void> } | null = null;
 
   async function run(job: Download, signal: AbortSignal): Promise<void> {
     // Also refuses playlists, live streams and DRM before anything is fetched.
@@ -121,6 +123,8 @@ export function createDownloads(settings: DownloadSettings) {
           onProgress: (fraction) => reach(share + fraction * (1 - share)),
         });
       }
+      // Past this point the file is the user's: a cancel that comes later changes nothing.
+      signal.throwIfAborted();
       job.filePath = await publish(finished, outputDir);
       // The file is saved either way, so a history that cannot be written does not fail the job.
       await settings.store.record({ title: job.title, url: job.url, filePath: job.filePath }).catch(console.error);
@@ -131,6 +135,28 @@ export function createDownloads(settings: DownloadSettings) {
     job.status = 'completed';
   }
 
+  function next(): void {
+    const job = active ? undefined : waiting.shift();
+    if (!job) return;
+    job.status = 'downloading';
+    const abort = new AbortController();
+    const done = run(job, abort.signal)
+      .catch((error: unknown) => {
+        if (abort.signal.aborted) {
+          job.status = 'cancelled';
+          return;
+        }
+        const failure = error instanceof ServiceError ? error : unexpected(error);
+        job.status = 'failed';
+        job.error = { code: failure.code, message: failure.message };
+      })
+      .finally(() => {
+        active = null;
+        next();
+      });
+    active = { job, abort, done };
+  }
+
   return {
     start(input: unknown, height: unknown, segments?: unknown): Download {
       const job: Download = {
@@ -139,30 +165,49 @@ export function createDownloads(settings: DownloadSettings) {
         title: null,
         height: chosenHeight(height),
         segments: chosenSegments(segments),
-        status: 'downloading',
+        status: 'queued',
         progress: 0,
         filePath: null,
         error: null,
       };
       jobs.set(job.id, job);
-      const abort = new AbortController();
-      const task: Promise<void> = run(job, abort.signal)
-        .catch((error: unknown) => {
-          // Only closing the service aborts, and then nobody is left to tell.
-          if (abort.signal.aborted) return;
-          const failure = error instanceof ServiceError ? error : unexpected(error);
-          job.status = 'failed';
-          job.error = { code: failure.code, message: failure.message };
-        })
-        .finally(() => running.delete(task));
-      running.set(task, abort);
+      waiting.push(job);
+      next();
       return job;
     },
     get: (id: string) => jobs.get(id),
-    /** Aborts every running download and waits until their partial files are gone. */
+    list: () => [...jobs.values()],
+    /** Puts a failed job at the end of the queue, as if new. Any other job is left as it is. */
+    retry(id: string): Download | undefined {
+      const job = jobs.get(id);
+      if (job?.status === 'failed') {
+        Object.assign(job, { status: 'queued', progress: 0, error: null });
+        waiting.push(job);
+        next();
+      }
+      return job;
+    },
+    /** Returns once the job is no longer running. A job that is already over is left as it is. */
+    async cancel(id: string): Promise<Download | undefined> {
+      if (active?.job.id === id) {
+        const { job, abort, done } = active;
+        abort.abort();
+        await done;
+        return job;
+      }
+      const job = jobs.get(id);
+      const place = job ? waiting.indexOf(job) : -1;
+      if (job && place >= 0) {
+        waiting.splice(place, 1);
+        job.status = 'cancelled';
+      }
+      return job;
+    },
+    /** Aborts the running download, forgets the waiting ones and waits until partial files are gone. */
     async stop(): Promise<void> {
-      for (const abort of running.values()) abort.abort();
-      await Promise.all(running.keys());
+      waiting.length = 0;
+      active?.abort.abort();
+      await active?.done;
     },
   };
 }

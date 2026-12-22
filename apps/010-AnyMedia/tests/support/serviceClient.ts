@@ -23,7 +23,7 @@ export async function download(service: RunningService, url = 'https://www.youtu
   return vi.waitFor(async () => {
     const { body } = await getJson(service, `/api/downloads/${id}`);
     const { download } = body as { download: Download };
-    expect(download.status).not.toBe('downloading');
+    expect(['queued', 'downloading']).not.toContain(download.status);
     return download;
   }, 4000);
 }

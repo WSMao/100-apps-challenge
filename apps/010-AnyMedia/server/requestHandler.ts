@@ -1,4 +1,5 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Download } from '../shared/api.ts';
 import path from 'node:path';
 import { createDownloads } from './downloads.ts';
 import { ServiceError } from './errors.ts';
@@ -28,6 +29,11 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' }).end(JSON.stringify(body));
 }
 
+function sendDownload(res: ServerResponse, download: Download | undefined): void {
+  if (download) sendJson(res, 200, { download });
+  else res.writeHead(404).end();
+}
+
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(chunk as Buffer);
@@ -51,11 +57,16 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       if (!isOwnRequest(req) || (req.method === 'POST' && !isJson)) throw new ServiceError('forbidden');
       if (req.method === 'GET' && req.url?.startsWith(relayPrefix)) return relay.serve(req, res);
       if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
+      if (req.method === 'GET' && req.url === '/api/downloads') return sendJson(res, 200, { downloads: downloads.list() });
       if (req.method === 'POST' && req.url === '/api/downloads') {
         const body = (await readJson(req)) as { url?: unknown; height?: unknown; segments?: unknown } | null;
         sendJson(res, 202, { download: downloads.start(body?.url, body?.height, body?.segments) });
         return;
       }
+      const cancelId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/cancel$/)?.[1];
+      if (cancelId) return sendDownload(res, await downloads.cancel(cancelId));
+      const retryId = req.method === 'POST' && req.url?.match(/^\/api\/downloads\/([^/?]+)\/retry$/)?.[1];
+      if (retryId) return sendDownload(res, downloads.retry(retryId));
       if (req.method === 'GET' && req.url === '/api/history') return sendJson(res, 200, { history: await store.history() });
       if (req.url === '/api/settings') {
         if (req.method === 'GET') return sendJson(res, 200, { settings: await store.settings() });
@@ -66,9 +77,7 @@ export function createRequestHandler(options: RequestHandlerOptions) {
       }
       const id = req.method === 'GET' && req.url?.match(/^\/api\/downloads\/([^/?]+)$/)?.[1];
       if (id) {
-        const download = downloads.get(id);
-        if (download) sendJson(res, 200, { download });
-        else res.writeHead(404).end();
+        sendDownload(res, downloads.get(id));
         return;
       }
       if (req.method !== 'POST' || req.url !== '/api/video-info') {

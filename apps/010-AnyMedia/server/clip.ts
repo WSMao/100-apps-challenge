@@ -1,18 +1,18 @@
-import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { promisify } from 'node:util';
 import type { Segment } from '../shared/clip.ts';
+import { runProcess, type RunOptions } from './childProcess.ts';
 import { ServiceError } from './errors.ts';
 
-const run = promisify(execFile);
+function clipFailed(reason: unknown): ServiceError {
+  console.error(reason);
+  return new ServiceError('clip_failed');
+}
 
-/** What ffmpeg prints about a file. It exits with an error when given nothing to write. */
-async function describeFile(ffmpegPath: string, file: string, signal: AbortSignal): Promise<string> {
-  try {
-    return (await run(ffmpegPath, ['-hide_banner', '-i', file], { signal, killSignal: 'SIGKILL' })).stderr;
-  } catch (error) {
-    return (error as { stderr?: string }).stderr ?? '';
-  }
+/** Runs ffmpeg for a job, so that cancelling the job ends it. */
+function runFfmpeg(ffmpegPath: string, args: string[], options: RunOptions & { signal: AbortSignal }) {
+  return runProcess(ffmpegPath, args, options).catch((error: unknown) => {
+    throw options.signal.aborted ? error : clipFailed(error);
+  });
 }
 
 /** The site's length can be missing or rounded, so the file has the last word. */
@@ -50,9 +50,9 @@ export interface Cut {
 
 /** Writes one segment of `input` as its own MP4, starting and ending at exactly the asked times. */
 export async function cutSegment(ffmpegPath: string, { input, output, segment, signal, onProgress }: Cut): Promise<void> {
-  const description = await describeFile(ffmpegPath, input, signal);
+  // ffmpeg exits with an error when given nothing to write, but has described the file by then.
+  const { stderr: description } = await runFfmpeg(ffmpegPath, ['-hide_banner', '-i', input], { signal });
   assertInside(segment, description);
-  signal.throwIfAborted();
   const args = [
     ...['-nostdin', '-v', 'error', '-progress', 'pipe:1'],
     // Before -i: ffmpeg skips to the keyframe, then decodes and drops frames up to the asked one.
@@ -61,21 +61,12 @@ export async function cutSegment(ffmpegPath: string, { input, output, segment, s
     ...videoArgs(description),
     ...['-c:a', 'aac', '-b:a', '256k', '-movflags', '+faststart', output],
   ];
-  const child = spawn(ffmpegPath, args, { stdio: ['ignore', 'pipe', 'pipe'], signal, killSignal: 'SIGKILL' });
   const length = segment.end - segment.start;
-  createInterface({ input: child.stdout }).on('line', (line) => {
-    const written = line.match(/^out_time_us=(\d+)/);
-    if (written) onProgress(Math.min(Number(written[1]) / 1e6 / length, 1));
-  });
-  let stderr = '';
-  child.stderr.setEncoding('utf8').on('data', (chunk) => (stderr = (stderr + chunk).slice(-64 * 1024)));
-  await new Promise<void>((resolve, reject) => {
-    const fail = (reason: unknown) => {
-      console.error(reason);
-      reject(new ServiceError('clip_failed'));
-    };
-    // An abort also raises 'error', but 'close' follows once the process is really gone.
-    child.on('error', (error) => signal.aborted || fail(error));
-    child.on('close', (code) => (code === 0 ? resolve() : fail(stderr)));
-  });
+  const readStdout: RunOptions['readStdout'] = (stdout) =>
+    void createInterface({ input: stdout }).on('line', (line) => {
+      const written = line.match(/^out_time_us=(\d+)/);
+      if (written) onProgress(Math.min(Number(written[1]) / 1e6 / length, 1));
+    });
+  const { code, stderr } = await runFfmpeg(ffmpegPath, args, { signal, readStdout });
+  if (code !== 0) throw clipFailed(stderr);
 }
