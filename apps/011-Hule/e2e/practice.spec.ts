@@ -45,12 +45,13 @@ test('練習模式開著提示打牌：面板不擋手牌，內容跟著局面�
   expect(errors).toEqual([])
 })
 
-test('首頁進練習模式，手機慢速處理器上提示也不卡住畫面', async ({ page }, testInfo) => {
+test('手機慢速處理器上提示也不卡住畫面', async ({ page }, testInfo) => {
   const errors = collectErrors(page)
-  await page.goto('/')
-  await page.getByRole('link', { name: /練習模式/ }).click()
+  // 固定牌局，停在輪到玩家時才量：量到的只有提示本身。
+  await page.goto('/?seed=72&delay=0')
+  await page.evaluate(() => (window.location.hash = '#/practice'))
   const hand = page.getByRole('group', { name: '你的手牌' })
-  await expect(hand.getByRole('button').first()).toBeVisible()
+  await expect(hand.locator('button.drawn:enabled')).toBeVisible()
 
   const cdp = await page.context().newCDPSession(page)
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 6 })

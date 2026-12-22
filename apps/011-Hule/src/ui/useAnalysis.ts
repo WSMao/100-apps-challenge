@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { startTransition, useEffect, useState } from 'react'
 import { analyzeHand, type HandAnalysis } from '../analysis/analyze'
 import type { SeatView } from '../engine'
 
@@ -11,7 +11,9 @@ export function useAnalysis(view: SeatView): HandAnalysis | null {
     if (!background) return
     // 局面一變就丟掉還沒算完的。
     const worker = new Worker(new URL('../analysis/worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data }: MessageEvent<HandAnalysis>) => setDone({ view, analysis: data })
+    // 打法一多，要畫的牌很多：用 transition 讓 React 分段畫，不佔住畫面。
+    worker.onmessage = ({ data }: MessageEvent<HandAnalysis>) =>
+      startTransition(() => setDone({ view, analysis: data }))
     worker.postMessage(view)
     return () => worker.terminate()
   }, [view, background])

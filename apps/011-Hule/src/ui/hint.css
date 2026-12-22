@@ -24,7 +24,11 @@
 .hints footer { padding: 4px 12px; border-top: 1px solid #ddd5bd; font-size: 11px; color: #52665f; }
 .hints ul { margin: 0; padding: 0; list-style: none; }
 .hints .options { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
-.option { padding: 8px 12px; border-bottom: 1px solid #ece5d0; }
+.option {
+  padding: 8px 12px; border-bottom: 1px solid #ece5d0;
+  /* 捲出面板外的打法先不排版。 */
+  content-visibility: auto; contain-intrinsic-size: auto 180px;
+}
 .option h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 15px; }
 .option .small-tile { display: inline-block; width: 24px; height: 32px; box-shadow: 0 1px 0 #b9ab85, 0 0 0 1px #d8cfb4; }
 .option .shanten { margin-left: auto; font-size: 13px; color: #1f5c4a; }
