@@ -3,6 +3,7 @@ import { randomBytes, randomInt } from 'node:crypto'
 import { chooseAction } from '../src/ai'
 import {
   applyAction,
+  dealNextHand,
   forcedAction,
   IllegalActionError,
   isMatchOver,
@@ -13,13 +14,13 @@ import {
   type GameState,
   type RuleSettings,
   type Seat,
+  type Tile,
 } from '../src/engine'
 import { startCountdown } from '../src/session/countdown'
 import { decisionKey } from '../src/session/decision'
 import { EMOTE_GAP_MS, type EmoteId } from '../src/session/emotes'
 import { CODE_LENGTH, type ErrorCode, type ServerMessage } from '../src/session/protocol'
 import { DEFAULT_SETTINGS, type TableSettings } from '../src/session/settings'
-import { randomSeed } from './shuffle'
 
 /** 一條連線。replaced：座位被同一人從別處接回，這條該斷了。 */
 export interface Client {
@@ -56,6 +57,8 @@ export interface RoomOptions {
   /** 沒有任何真人連線的房間保留多久。 */
   graceMs: number
   newGame: (rules: RuleSettings) => GameState
+  /** 之後每一局的牌牆。 */
+  shuffleWall: () => readonly Tile[]
 }
 
 /** 不含容易看錯的 0/O、1/I。 */
@@ -265,7 +268,7 @@ export class Room {
     this.stopNextHandClock?.()
     this.stopNextHandClock = undefined
     this.ready.clear()
-    this.game = applyAction({ ...game, rng: randomSeed() }, { type: 'next-hand' })
+    this.game = dealNextHand(game, this.options.shuffleWall())
   }
 
   private changed() {

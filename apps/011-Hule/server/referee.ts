@@ -5,7 +5,7 @@ import { CLOSE_REPLACED, type ClientMessage, type ErrorCode, type ServerMessage 
 import { clientAddress, originAllowed, startHeartbeat } from './gate'
 import { parseClientMessage } from './parse'
 import { Lobby, type Client, type Membership, type RoomOptions } from './room'
-import { newGame as shuffledGame } from './shuffle'
+import { newGame as shuffledGame, shuffledWall } from './shuffle'
 
 export interface RefereeOptions {
   port: number
@@ -31,6 +31,8 @@ export interface RefereeOptions {
   trustProxy?: boolean
   /** 開局的方式；測試用固定牌局。 */
   newGame?: RoomOptions['newGame']
+  /** 之後每一局的牌牆；測試用固定牌序。 */
+  shuffleWall?: RoomOptions['shuffleWall']
 }
 
 /** 正常訊息都很短。 */
@@ -47,8 +49,8 @@ export async function startReferee(options: RefereeOptions): Promise<Referee> {
   const { port, host = '127.0.0.1', maxRooms = 200, delayMs = 600, newGame = shuffledGame } = options
   const { holdMs = 30_000, graceMs = 5 * 60_000 } = options
   const { heartbeatMs = 30_000, maxConnectionsPerIp = 20, maxRoomsPerIp = 5 } = options
-  const { allowedOrigins = [], trustProxy = false } = options
-  const lobby = new Lobby({ total: maxRooms, perOwner: maxRoomsPerIp }, { delayMs, holdMs, graceMs, newGame })
+  const { allowedOrigins = [], trustProxy = false, shuffleWall = shuffledWall } = options
+  const lobby = new Lobby({ total: maxRooms, perOwner: maxRoomsPerIp }, { delayMs, holdMs, graceMs, newGame, shuffleWall })
   const server = new WebSocketServer({
     port,
     host,

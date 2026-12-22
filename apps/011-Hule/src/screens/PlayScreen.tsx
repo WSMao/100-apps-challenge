@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { randomSeed } from '../session/randomSeed'
 import { useLocalSession } from '../session/useLocalSession'
 import type { Level } from '../ai'
 import { loadSettings, saveSettings, toSettings, type TableSettings } from '../session/settings'
@@ -32,8 +33,6 @@ export function readOptions() {
     settings: fromUrl,
   }
 }
-
-const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!
 
 export function PlayScreen() {
   const [options] = useState(readOptions)

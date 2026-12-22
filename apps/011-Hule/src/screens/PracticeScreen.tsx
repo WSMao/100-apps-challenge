@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { randomSeed } from '../session/randomSeed'
 import type { Level } from '../ai'
 import { useLocalSession } from '../session/useLocalSession'
 import type { TableSettings } from '../session/settings'
@@ -6,8 +7,6 @@ import { HintPanel } from '../ui/HintPanel'
 import { LevelPicker, useLevel } from '../ui/LevelPicker'
 import { Table } from '../ui/Table'
 import { readOptions } from './PlayScreen'
-
-const randomSeed = () => crypto.getRandomValues(new Uint32Array(1))[0]!
 
 /**
  * 練習模式：單機對戰加上提示，任何人都沒有思考時間限制。

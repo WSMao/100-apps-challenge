@@ -81,9 +81,21 @@ function isLegal(state: GameState, action: Action): boolean {
   )
 }
 
+/**
+ * 用指定的牌牆開下一局。裁判用這個：牌序由它自己洗，不從牌局的種子推出。
+ */
+export function dealNextHand(state: GameState, wall: readonly Tile[]): GameState {
+  if (!isLegal(state, { type: 'next-hand' })) throw new IllegalActionError({ type: 'next-hand' })
+  return deal(carryOver(state), wall, state.rng)
+}
+
 function nextHand(state: GameState): GameState {
+  return shuffleAndDeal(carryOver(state), state.rng)
+}
+
+function carryOver(state: GameState): HandSetup {
   const { rules, firstDealer, scores } = state
-  return shuffleAndDeal({ rules, firstDealer, scores, ...nextDealership(state) }, state.rng)
+  return { rules, firstDealer, scores, ...nextDealership(state) }
 }
 
 function shuffleAndDeal(setup: HandSetup, rng: number): GameState {
