@@ -171,3 +171,21 @@ export function addPanelBetween(doc: Doc, ids: string[], thickness = 12): { doc:
   const panel: Panel = { id, material: '鋁複合板', thickness, points: [[0, 0], [w, 0], [w, h], [0, h]], position: arr(corner), quaternion: [q.x, q.y, q.z, q.w], color: '#c9b99a' }
   return { id, doc: { ...doc, panels: [...doc.panels, panel] } }
 }
+
+export const FOOT_HEIGHT = 50
+export const CASTER_HEIGHT = 102
+
+/** 腳件或型材低於地面時，整體抬高到剛好落地 */
+export function restOnGround(doc: Doc): Doc {
+  if (!doc.profiles.length) return doc
+  let lowest = unionBox(doc.profiles).min.y
+  for (const a of doc.accessories) {
+    const host = doc.profiles.find((p) => p.id === a.hostId)
+    if (!host || (a.type !== 'foot' && a.type !== 'caster')) continue
+    const axis = axisOf(host)
+    const y = host.position[1] + (a.end === 'end' ? axis.y * host.length : 0)
+    lowest = Math.min(lowest, y - (a.type === 'foot' ? FOOT_HEIGHT : CASTER_HEIGHT))
+  }
+  if (lowest >= -0.001) return doc
+  return move(doc, [...doc.profiles, ...doc.accessories, ...doc.panels].map((i) => i.id), [0, -lowest, 0])
+}
