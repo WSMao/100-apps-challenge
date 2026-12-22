@@ -113,3 +113,72 @@ test('a video with no preview: type the times by hand', async ({ page }) => {
   expect((await probe(await savedFile(page, 'Typed'))).duration).toBeCloseTo(2, 1);
   expect(errors).toEqual([]);
 });
+
+const row = (page: Page, number: number) => page.getByRole('group', { name: `片段 ${number}`, exact: true });
+
+async function typeSegment(page: Page, number: number, start: string, end: string) {
+  await row(page, number).getByLabel('起點時間').fill(start);
+  await row(page, number).getByLabel('終點時間').fill(end);
+}
+
+test('add, edit, reorder and delete segments, then download them merged', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, 'Merged', []);
+  const add = page.getByRole('button', { name: '新增片段' });
+
+  await typeSegment(page, 1, '0:01', '0:02');
+  await add.click();
+  await typeSegment(page, 2, '0:20', '0:19');
+  await expect(page.getByRole('alert')).toHaveText('終點必須晚於起點。');
+  await expect(page.getByRole('button', { name: '下載片段' })).toBeDisabled();
+  await row(page, 2).getByLabel('終點時間').fill('0:23');
+  await add.click();
+  await typeSegment(page, 3, '0:10', '0:12');
+
+  await row(page, 3).getByRole('button', { name: '上移' }).click();
+  await expect(row(page, 2).getByLabel('起點時間')).toHaveValue('0:10');
+  await row(page, 1).getByRole('button', { name: '下移' }).click();
+  await expect(row(page, 1).getByLabel('起點時間')).toHaveValue('0:10');
+  await row(page, 2).getByRole('button', { name: '刪除' }).click();
+  await expect(row(page, 3)).toHaveCount(0);
+  await expect(page.getByRole('radio', { name: '合併成一檔' })).toBeChecked();
+  await page.getByRole('button', { name: '下載片段' }).click();
+
+  // 0:10–0:12 then 0:20–0:23.
+  expect((await probe(await savedFile(page, 'Merged'))).duration).toBeCloseTo(5, 1);
+  await expect(page.getByRole('region', { name: '下載佇列' })).toContainText('片段 0:10–0:12片段 0:20–0:23');
+  expect(errors).toEqual([]);
+});
+
+test('mark several segments while watching and save one file for each', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, 'Separate', [{ url: previewUrl, protocol: 'http', ext: 'webm' }]);
+  const video = page.getByLabel('影片預覽');
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => Math.round(element.duration))).toBe(30);
+  const mark = async (edge: '起點' | '終點', seconds: number) => {
+    await video.evaluate((element: HTMLVideoElement, to) => (element.currentTime = to), seconds);
+    await page.getByRole('button', { name: `設為${edge}` }).click();
+  };
+
+  await mark('起點', 12);
+  await mark('終點', 14);
+  await page.getByRole('button', { name: '新增片段' }).click();
+  await mark('起點', 3);
+  await mark('終點', 6);
+  // Marking goes to the row last worked in.
+  await row(page, 1).getByLabel('起點時間').click();
+  await mark('起點', 13);
+  await expect(row(page, 1).getByLabel('起點時間')).toHaveValue('0:13');
+  await expect(row(page, 2).getByLabel('起點時間')).toHaveValue('0:03');
+
+  await page.getByRole('radio', { name: '每段一檔' }).check();
+  await page.getByRole('button', { name: '下載片段' }).click();
+
+  const item = page.getByRole('region', { name: '下載佇列' }).getByRole('listitem').filter({ hasText: 'Separate' });
+  await expect(item.getByText('已儲存：')).toHaveCount(2, { timeout: 15_000 });
+  const [first, second] = (await item.getByText('已儲存：').allInnerTexts()).map((text) => text.replace('已儲存：', ''));
+  expect((await probe(first!)).duration).toBeCloseTo(1, 1);
+  expect((await probe(second!)).duration).toBeCloseTo(3, 1);
+  await expect(item).toContainText('每段一檔');
+  expect(errors).toEqual([]);
+});

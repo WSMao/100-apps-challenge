@@ -30,6 +30,9 @@ export interface VideoInfoResponse {
 
 export type DownloadStatus = 'queued' | 'downloading' | 'completed' | 'failed' | 'cancelled';
 
+/** Several segments become one file, or one file each. */
+export type OutputMode = 'merged' | 'separate';
+
 /** One download job, as the service reports it. */
 export interface Download {
   id: string;
@@ -40,11 +43,14 @@ export interface Download {
   height: number | null;
   /** The parts asked for. Empty means the whole video. */
   segments: Segment[];
+  output: OutputMode;
   status: DownloadStatus;
   /** 0–100. */
   progress: number;
-  /** Where the finished file was saved. Null until then. */
+  /** Where the finished file was saved, the first one when there are several. Null until then. */
   filePath: string | null;
+  /** Every file saved, in the order of the segments. */
+  filePaths: string[];
   error: ErrorResponse['error'] | null;
 }
 
@@ -97,6 +103,7 @@ export type ErrorCode =
   | 'download_failed'
   | 'output_unwritable'
   | 'invalid_segment'
+  | 'invalid_output'
   | 'clip_failed'
   | 'invalid_output_dir'
   | 'storage_failed';

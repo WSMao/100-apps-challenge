@@ -30,3 +30,27 @@ export async function probe(file: string): Promise<Probed> {
   const { streams, format } = JSON.parse(stdout);
   return { streams, duration: Number(format.duration) };
 }
+
+/** A clip whose picture is one plain colour after another, so a cut shows where it came from. */
+export async function makeColourClip(file: string, parts: [colour: string, seconds: number][]): Promise<string> {
+  const total = parts.reduce((sum, [, seconds]) => sum + seconds, 0);
+  await run('ffmpeg', [
+    ...['-v', 'error'],
+    ...parts.flatMap(([colour, seconds]) => ['-f', 'lavfi', '-i', `color=${colour}:duration=${seconds}:size=160x120:rate=25`]),
+    ...['-f', 'lavfi', '-i', `sine=duration=${total}`],
+    ...['-filter_complex', `${parts.map((_, i) => `[${i}:v]`).join('')}concat=n=${parts.length}[v]`],
+    ...['-map', '[v]', '-map', `${parts.length}:a`, '-c:v', 'libx264', '-g', '250', '-pix_fmt', 'yuv420p', '-c:a', 'aac', file],
+  ]);
+  return file;
+}
+
+/** Which of red, green or blue the picture is at this time. */
+export async function colourAt(file: string, seconds: number): Promise<string> {
+  const { stdout } = await run(
+    'ffmpeg',
+    ['-v', 'error', '-ss', String(seconds), '-i', file, '-frames:v', '1', '-vf', 'scale=1:1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+    { encoding: 'buffer' },
+  );
+  const rgb = [...stdout];
+  return ['red', 'green', 'blue'][rgb.indexOf(Math.max(...rgb))]!;
+}

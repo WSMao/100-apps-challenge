@@ -42,3 +42,16 @@ export function typedSegments(startText: string, endText: string, durationSecond
   const problem = segmentProblem({ start, end }, durationSeconds);
   return problem ? { problem } : { segments: [{ start, end }] };
 }
+
+export type TypedList = { segments: Segment[]; problems?: never } | { problems: (string | undefined)[]; segments?: never };
+
+/**
+ * What the rows of start and end fields ask for, in the order listed. Blank rows ask for nothing.
+ * `problems` lines up with the rows.
+ */
+export function typedSegmentList(rows: { start: string; end: string }[], durationSeconds: number | null): TypedList {
+  const typed = rows.map(({ start, end }) => typedSegments(start, end, durationSeconds));
+  const problems = typed.map((row) => row.problem);
+  if (problems.some(Boolean)) return { problems };
+  return { segments: typed.flatMap((row) => row.segments ?? []) };
+}

@@ -1,3 +1,5 @@
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { createInterface } from 'node:readline';
 import type { Segment } from '../shared/clip.ts';
 import { runProcess, type RunOptions } from './childProcess.ts';
@@ -68,5 +70,23 @@ export async function cutSegment(ffmpegPath: string, { input, output, segment, s
       if (written) onProgress(Math.min(Number(written[1]) / 1e6 / length, 1));
     });
   const { code, stderr } = await runFfmpeg(ffmpegPath, args, { signal, readStdout });
+  if (code !== 0) throw clipFailed(stderr);
+}
+
+export interface Join {
+  /** Files with the same streams, in the order to play them, all in one folder. */
+  parts: string[];
+  output: string;
+  /** Aborting kills ffmpeg. */
+  signal: AbortSignal;
+}
+
+/** Writes the parts one after another into one MP4, copying them as they are. */
+export async function joinClips(ffmpegPath: string, { parts, output, signal }: Join): Promise<void> {
+  // Named relative to the list, so no folder or title has to be quoted.
+  const list = path.join(path.dirname(parts[0]!), 'parts.txt');
+  await writeFile(list, parts.map((part) => `file '${path.basename(part)}'\n`).join(''));
+  const args = ['-nostdin', '-v', 'error', '-f', 'concat', '-i', list, '-c', 'copy', '-movflags', '+faststart', output];
+  const { code, stderr } = await runFfmpeg(ffmpegPath, args, { signal });
   if (code !== 0) throw clipFailed(stderr);
 }

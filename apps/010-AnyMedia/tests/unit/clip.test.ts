@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseTime, segmentProblem, typedSegments } from '../../shared/clip.ts';
+import { parseTime, segmentProblem, typedSegmentList, typedSegments } from '../../shared/clip.ts';
 import { formatTime } from '../../src/formatDuration.ts';
 
 describe('typing a time', () => {
@@ -81,5 +81,29 @@ describe('turning the two typed fields into what to download', () => {
     ['0:05', '0:31', '超出影片長度'],
   ])('says why "%s" to "%s" cannot be downloaded', (start, end, problem) => {
     expect(typedSegments(start, end, 30)).toEqual({ problem: expect.stringContaining(problem) });
+  });
+});
+
+describe('turning a list of typed segments into what to download', () => {
+  const row = (start: string, end: string) => ({ start, end });
+
+  it('keeps them in the order listed, not the order in the video', () => {
+    expect(typedSegmentList([row('0:20', '0:25'), row('0:05', '0:12')], 30)).toEqual({
+      segments: [{ start: 20, end: 25 }, { start: 5, end: 12 }],
+    });
+  });
+
+  it('means the whole video when nothing is typed', () => {
+    expect(typedSegmentList([row('', ''), row(' ', '')], 30)).toEqual({ segments: [] });
+  });
+
+  it('leaves out a row left blank', () => {
+    expect(typedSegmentList([row('0:05', '0:12'), row('', '')], 30)).toEqual({ segments: [{ start: 5, end: 12 }] });
+  });
+
+  it('says which rows cannot be downloaded, and why', () => {
+    expect(typedSegmentList([row('0:05', '0:12'), row('0:12', '0:05'), row('0:05', '')], 30)).toEqual({
+      problems: [undefined, expect.stringContaining('終點必須晚於起點'), expect.stringContaining('請輸入起點與終點')],
+    });
   });
 });
