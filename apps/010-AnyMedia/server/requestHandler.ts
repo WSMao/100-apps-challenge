@@ -3,11 +3,13 @@ import { ServiceError } from './errors.ts';
 import { isOwnRequest } from './localOnly.ts';
 import { createMediaRelay, relayPrefix } from './mediaRelay.ts';
 import { serveStatic } from './staticFiles.ts';
+import { checkTools } from './tools.ts';
 import { lookUpVideo } from './videoInfo.ts';
 import type { YtDlpSettings } from './ytDlp.ts';
 
 export interface RequestHandlerOptions {
   ytDlpPath: string;
+  ffmpegPath?: string;
   lookupTimeoutMs?: number;
   /** Which addresses the preview relay may connect to. Public ones only, unless a test says otherwise. */
   relayAllowsAddress?: (address: string) => boolean;
@@ -29,7 +31,8 @@ async function readJson(req: IncomingMessage): Promise<unknown> {
   }
 }
 
-export function createRequestHandler({ ytDlpPath, lookupTimeoutMs = 60_000, relayAllowsAddress, staticDir }: RequestHandlerOptions) {
+export function createRequestHandler(options: RequestHandlerOptions) {
+  const { ytDlpPath, ffmpegPath = 'ffmpeg', lookupTimeoutMs = 60_000, relayAllowsAddress, staticDir } = options;
   const ytDlp = { ytDlpPath, lookupTimeoutMs };
   const relay = createMediaRelay(relayAllowsAddress);
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -38,6 +41,7 @@ export function createRequestHandler({ ytDlpPath, lookupTimeoutMs = 60_000, rela
       const isJson = req.headers['content-type']?.startsWith('application/json');
       if (!isOwnRequest(req) || (req.method === 'POST' && !isJson)) throw new ServiceError('forbidden');
       if (req.method === 'GET' && req.url?.startsWith(relayPrefix)) return relay.serve(req, res);
+      if (req.method === 'GET' && req.url === '/api/tools') return sendJson(res, 200, await checkTools(ytDlpPath, ffmpegPath));
       if (req.method !== 'POST' || req.url !== '/api/video-info') {
         if (req.method === 'GET' && staticDir) await serveStatic(staticDir, req.url ?? '/', res);
         else res.writeHead(404).end();
