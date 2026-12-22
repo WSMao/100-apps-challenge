@@ -12,9 +12,13 @@ export default defineConfig({
       use: { ...devices['Desktop Chrome'], viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true },
     },
   ],
-  webServer: {
-    command: 'pnpm dev',
-    url: `http://localhost:${port}`,
-    reuseExistingServer: false,
-  },
+  webServer: [
+    {
+      command: 'pnpm referee',
+      port: Number(process.env.PORT ?? 8787),
+      env: { HULE_SERVER_DELAY: '50' },
+      reuseExistingServer: false,
+    },
+    { command: 'pnpm dev', url: `http://localhost:${port}`, reuseExistingServer: false },
+  ],
 })

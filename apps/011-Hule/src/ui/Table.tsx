@@ -19,10 +19,12 @@ interface TableProps {
   secondsLeft?: number | null
   /** 一將打完後再開一將。 */
   onRestart?: () => void
+  /** 依座位編號的暱稱（遠端對戰）。 */
+  names?: readonly string[]
 }
 
 /** 牌桌畫面：只吃座位可見狀態、只送出動作，單機與遠端共用。 */
-export function Table({ view, act, secondsLeft, onRestart }: TableProps) {
+export function Table({ view, act, secondsLeft, onRestart, names }: TableProps) {
   return (
     <main className="table">
       {view.players.map((player) => {
@@ -34,6 +36,7 @@ export function Table({ view, act, secondsLeft, onRestart }: TableProps) {
               <PlayerBadge
                 player={player}
                 label={label}
+                name={mine ? undefined : names?.[player.seat]}
                 dealer={player.seat === view.dealer}
                 active={player.seat === view.turn && !view.result}
               />
