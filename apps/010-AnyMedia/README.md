@@ -17,7 +17,7 @@
 
 ## 使用者指南 (User Guide)
 
-> 開發中。目前可貼網址看影片資訊、站內預覽（播放、定位、目前時間），並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；剪輯尚未實作。
+> 開發中。目前可貼網址看影片資訊、站內預覽（播放、定位、目前時間），並選畫質把整支影片下載成 MP4（預設最高畫質，存到 `~/Downloads/AnyMedia`，同名檔案會加上編號、不覆蓋）；下載數量不限，依序排隊，可取消，失敗時顯示原因並可重試；剪輯尚未實作。
 
 1. 貼上影片網址並預覽。
 2. 在時間軸標記一段或多段，或手動輸入時間。
@@ -90,7 +90,7 @@ pnpm typecheck
 
 | 位置 | 內容 |
 | :--- | :--- |
-| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載工作，`ytDlp.ts` 負責以 `yt-dlp` 解析與下載影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
+| `server/` | 本機服務。`requestHandler.ts` 是 HTTP API，`downloads.ts` 管理下載佇列（取消、重試），`childProcess.ts` 執行工作中的外部工具（取消時連同其子行程結束），`ytDlp.ts` 負責以 `yt-dlp` 解析與下載影片，`tools.ts` 檢查外部工具與版本，`localOnly.ts` 判斷請求來源 |
 | `server/mediaRelay.ts` | 網站不給內嵌時轉送影片檔。只轉送解析時取得的單一 MP4 / WebM 檔（不處理 HLS / DASH），只連公開網路位址 |
 | `src/preview/` | 預覽播放器；其他元件透過 `PlayerHandle` 取得目前時間與定位 |
 | `shared/api.ts` | 介面與服務共用的資料型別 |
