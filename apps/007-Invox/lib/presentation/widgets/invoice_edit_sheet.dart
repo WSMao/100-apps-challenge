@@ -10,6 +10,7 @@ import 'package:flutter/services.dart'
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/field_schema.dart';
+import '../../domain/invoice_field_formatters.dart';
 import '../../domain/models.dart';
 import '../../domain/recognition/duplicate_detector.dart';
 import '../theme/invox_theme.dart';
@@ -503,29 +504,41 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
     }
 
     return widget.document.copyWith(
-      invoiceNo: readStandard(
-        StandardFieldKeys.invoiceNo,
-        widget.document.invoiceNo,
+      invoiceNo: InvoiceFieldNormalizer.normalizeInvoiceNo(
+        readStandard(
+          StandardFieldKeys.invoiceNo,
+          widget.document.invoiceNo,
+        ),
       ),
       date: readStandard(StandardFieldKeys.date, widget.document.date),
       sellerName: readStandard(
         StandardFieldKeys.sellerName,
         widget.document.sellerName,
       ),
-      sellerTaxId: readStandard(
-        StandardFieldKeys.sellerTaxId,
-        widget.document.sellerTaxId,
+      sellerTaxId: InvoiceFieldNormalizer.normalizeTaxId(
+        readStandard(
+          StandardFieldKeys.sellerTaxId,
+          widget.document.sellerTaxId,
+        ),
       ),
-      buyerTaxId: readStandard(
-        StandardFieldKeys.buyerTaxId,
-        widget.document.buyerTaxId,
+      buyerTaxId: InvoiceFieldNormalizer.normalizeTaxId(
+        readStandard(
+          StandardFieldKeys.buyerTaxId,
+          widget.document.buyerTaxId,
+        ),
       ),
-      subtotal: readStandard(
-        StandardFieldKeys.subtotal,
-        widget.document.subtotal,
+      subtotal: InvoiceFieldNormalizer.normalizeAmount(
+        readStandard(
+          StandardFieldKeys.subtotal,
+          widget.document.subtotal,
+        ),
       ),
-      tax: readStandard(StandardFieldKeys.tax, widget.document.tax),
-      total: readStandard(StandardFieldKeys.total, widget.document.total),
+      tax: InvoiceFieldNormalizer.normalizeAmount(
+        readStandard(StandardFieldKeys.tax, widget.document.tax),
+      ),
+      total: InvoiceFieldNormalizer.normalizeAmount(
+        readStandard(StandardFieldKeys.total, widget.document.total),
+      ),
       invoiceType: readStandard(
         StandardFieldKeys.invoiceType,
         widget.document.invoiceType,
@@ -847,6 +860,9 @@ class _InvoiceEditSheetState extends State<InvoiceEditSheet> {
                   readOnly: widget.readOnly,
                   canRequestFocus: !widget.readOnly,
                   showCursor: !widget.readOnly,
+                  inputFormatters: InvoiceFieldFormatters.forFieldKey(
+                    field.key,
+                  ),
                   keyboardType:
                       isNumeric ? TextInputType.number : TextInputType.text,
                   textInputAction: TextInputAction.done,

@@ -173,7 +173,16 @@ class MainFlutterWindow: NSWindow {
         let request = VNRecognizeTextRequest()
         request.recognitionLevel = .accurate
         request.usesLanguageCorrection = true
-        request.recognitionLanguages = ["zh-Hant", "zh-Hans", "en-US"]
+        request.recognitionLanguages = ["zh-Hant", "en-US"]
+        request.customWords = [
+          "統一發票", "電子發票證明聯", "三聯式", "二聯式", "收銀機",
+          "中華民國", "民國", "買受人", "買方", "賣方", "營業人",
+          "統一編號", "統編", "統一發票專用章", "字軌", "發票號碼",
+          "銷售額合計", "應稅銷售額", "未稅金額", "營業稅", "稅額",
+          "總計新臺幣", "總計新台幣", "總計", "合計",
+          "零", "壹", "貳", "參", "肆", "伍", "陸", "柒", "捌", "玖",
+          "拾", "佰", "仟", "萬", "億", "元整",
+        ]
 
         do {
           try handler.perform([request])

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../domain/field_schema.dart';
+import '../../domain/invoice_field_formatters.dart';
 import '../../domain/models.dart';
 import '../../domain/recognition/duplicate_detector.dart';
 import '../theme/invox_theme.dart';
@@ -467,13 +468,25 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
 
     return doc.copyWith(
       date: readField(StandardFieldKeys.date, doc.date),
-      invoiceNo: readField(StandardFieldKeys.invoiceNo, doc.invoiceNo),
-      sellerTaxId: readField(StandardFieldKeys.sellerTaxId, doc.sellerTaxId),
-      buyerTaxId: readField(StandardFieldKeys.buyerTaxId, doc.buyerTaxId),
+      invoiceNo: InvoiceFieldNormalizer.normalizeInvoiceNo(
+        readField(StandardFieldKeys.invoiceNo, doc.invoiceNo),
+      ),
+      sellerTaxId: InvoiceFieldNormalizer.normalizeTaxId(
+        readField(StandardFieldKeys.sellerTaxId, doc.sellerTaxId),
+      ),
+      buyerTaxId: InvoiceFieldNormalizer.normalizeTaxId(
+        readField(StandardFieldKeys.buyerTaxId, doc.buyerTaxId),
+      ),
       sellerName: readField(StandardFieldKeys.sellerName, doc.sellerName),
-      subtotal: readField(StandardFieldKeys.subtotal, doc.subtotal),
-      tax: readField(StandardFieldKeys.tax, doc.tax),
-      total: readField(StandardFieldKeys.total, doc.total),
+      subtotal: InvoiceFieldNormalizer.normalizeAmount(
+        readField(StandardFieldKeys.subtotal, doc.subtotal),
+      ),
+      tax: InvoiceFieldNormalizer.normalizeAmount(
+        readField(StandardFieldKeys.tax, doc.tax),
+      ),
+      total: InvoiceFieldNormalizer.normalizeAmount(
+        readField(StandardFieldKeys.total, doc.total),
+      ),
       invoiceType: readField(StandardFieldKeys.invoiceType, doc.invoiceType),
       itemSummary: readField(StandardFieldKeys.itemSummary, doc.itemSummary),
       note: readField(StandardFieldKeys.note, doc.note),
@@ -794,6 +807,10 @@ class DesktopReviewFormState extends State<DesktopReviewForm> {
                                 key: Key('desktop-field-${field.key}'),
                                 controller: controller,
                                 focusNode: focusNode,
+                                inputFormatters:
+                                    InvoiceFieldFormatters.forFieldKey(
+                                      field.key,
+                                    ),
                                 textInputAction: TextInputAction.done,
                                 onSubmitted: (_) =>
                                     _finishFieldEditing(field.key),
