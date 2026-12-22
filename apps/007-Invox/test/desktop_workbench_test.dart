@@ -1338,9 +1338,22 @@ void main() {
           findsOneWidget,
         );
 
-        // Select both history batches
-        await tester.tap(find.byKey(const Key('batch-manager-check-hist-1')));
-        await tester.tap(find.byKey(const Key('batch-manager-check-hist-2')));
+        // Only 作業中 badge is shown (no 歷史 badge)
+        expect(find.text('作業中'), findsOneWidget);
+        expect(find.text('歷史'), findsNothing);
+
+        // Drag-select checkboxes across both history batches
+        final h1Center = tester.getCenter(
+          find.byKey(const Key('batch-manager-check-hist-1')),
+        );
+        final h2Center = tester.getCenter(
+          find.byKey(const Key('batch-manager-check-hist-2')),
+        );
+        final drag = await tester.startGesture(h1Center);
+        await tester.pump();
+        await drag.moveTo(h2Center);
+        await tester.pump();
+        await drag.up();
         await tester.pumpAndSettle();
         expect(find.text('已選取 2 個批次'), findsOneWidget);
 

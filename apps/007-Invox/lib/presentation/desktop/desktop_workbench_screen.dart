@@ -3669,7 +3669,71 @@ class _BatchManagerDialog extends StatefulWidget {
 
 class _BatchManagerDialogState extends State<_BatchManagerDialog> {
   final Set<String> _selectedIds = <String>{};
+  final Map<String, GlobalKey> _batchItemKeys = <String, GlobalKey>{};
+  bool? _dragSelectTarget;
+  int? _dragStartIndex;
+  Set<String> _dragInitialSelection = <String>{};
   bool _isBusy = false;
+
+  void _beginBatchCheckboxDrag(List<Batch> allBatches, int index) {
+    if (_isBusy || index < 0 || index >= allBatches.length) return;
+    final id = allBatches[index].id;
+    final targetChecked = !_selectedIds.contains(id);
+    setState(() {
+      _dragStartIndex = index;
+      _dragSelectTarget = targetChecked;
+      _dragInitialSelection = Set<String>.of(_selectedIds);
+      if (targetChecked) {
+        _selectedIds.add(id);
+      } else {
+        _selectedIds.remove(id);
+      }
+    });
+  }
+
+  void _updateBatchCheckboxDrag(List<Batch> allBatches, double globalDy) {
+    final startIdx = _dragStartIndex;
+    final targetChecked = _dragSelectTarget;
+    if (startIdx == null || targetChecked == null) return;
+    int? hoveredIndex;
+    for (var i = 0; i < allBatches.length; i++) {
+      final key = _batchItemKeys[allBatches[i].id];
+      final renderObj = key?.currentContext?.findRenderObject();
+      if (renderObj is RenderBox && renderObj.hasSize) {
+        final top = renderObj.localToGlobal(Offset.zero).dy;
+        final bottom = top + renderObj.size.height;
+        if (globalDy >= top && globalDy <= bottom) {
+          hoveredIndex = i;
+          break;
+        }
+      }
+    }
+    if (hoveredIndex == null) return;
+    final low = startIdx < hoveredIndex ? startIdx : hoveredIndex;
+    final high = startIdx > hoveredIndex ? startIdx : hoveredIndex;
+    final next = Set<String>.of(_dragInitialSelection);
+    for (var i = low; i <= high; i++) {
+      final id = allBatches[i].id;
+      if (targetChecked) {
+        next.add(id);
+      } else {
+        next.remove(id);
+      }
+    }
+    if (next.length != _selectedIds.length || !next.containsAll(_selectedIds)) {
+      setState(() {
+        _selectedIds
+          ..clear()
+          ..addAll(next);
+      });
+    }
+  }
+
+  void _endBatchCheckboxDrag() {
+    _dragStartIndex = null;
+    _dragSelectTarget = null;
+    _dragInitialSelection = <String>{};
+  }
 
   List<Batch> _allBatches() {
     final active = widget.controller.activeBatch;
@@ -3955,6 +4019,12 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                             final batch = allBatches[index];
                             final isActive = batch.id == activeId;
                             final isSelected = _selectedIds.contains(batch.id);
+                            final itemKey = _batchItemKeys.putIfAbsent(
+                              batch.id,
+                              () => GlobalKey(
+                                debugLabel: 'batch-manager-row-${batch.id}',
+                              ),
+                            );
                             return InkWell(
                               onTap: _isBusy
                                   ? null
@@ -3969,6 +4039,7 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                     },
                               borderRadius: BorderRadius.circular(10),
                               child: Container(
+                                key: itemKey,
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
                                   vertical: 10,
@@ -3986,25 +4057,42 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                 ),
                                 child: Row(
                                   children: [
-                                    Checkbox(
+                                    Listener(
                                       key: Key(
                                         'batch-manager-check-${batch.id}',
                                       ),
-                                      value: isSelected,
-                                      onChanged: _isBusy
-                                          ? null
-                                          : (val) {
-                                              setState(() {
-                                                if (val == true) {
-                                                  _selectedIds.add(batch.id);
-                                                } else {
-                                                  _selectedIds.remove(batch.id);
-                                                }
-                                              });
-                                            },
-                                      activeColor: InvoxTheme.inkPrimary,
-                                      materialTapTargetSize:
-                                          MaterialTapTargetSize.shrinkWrap,
+                                      behavior: HitTestBehavior.opaque,
+                                      onPointerDown: (_) =>
+                                          _beginBatchCheckboxDrag(
+                                            allBatches,
+                                            index,
+                                          ),
+                                      onPointerMove: (event) =>
+                                          _updateBatchCheckboxDrag(
+                                            allBatches,
+                                            event.position.dy,
+                                          ),
+                                      onPointerUp: (_) =>
+                                          _endBatchCheckboxDrag(),
+                                      onPointerCancel: (_) =>
+                                          _endBatchCheckboxDrag(),
+                                      child: GestureDetector(
+                                        behavior: HitTestBehavior.opaque,
+                                        onVerticalDragStart: (_) {},
+                                        onVerticalDragUpdate: (_) {},
+                                        child: Padding(
+                                          padding: const EdgeInsets.all(4),
+                                          child: Icon(
+                                            isSelected
+                                                ? Icons.check_box
+                                                : Icons.check_box_outline_blank,
+                                            size: 20,
+                                            color: isSelected
+                                                ? InvoxTheme.inkPrimary
+                                                : InvoxTheme.inkSecondary,
+                                          ),
+                                        ),
+                                      ),
                                     ),
                                     const SizedBox(width: 6),
                                     Expanded(
@@ -4027,41 +4115,37 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                                   ),
                                                 ),
                                               ),
-                                              const SizedBox(width: 6),
-                                              Container(
-                                                padding:
-                                                    const EdgeInsets.symmetric(
-                                                      horizontal: 6,
-                                                      vertical: 1,
-                                                    ),
-                                                decoration: BoxDecoration(
-                                                  color: isActive
-                                                      ? InvoxTheme
-                                                            .emeraldSurface
-                                                      : InvoxTheme.background,
-                                                  borderRadius:
-                                                      BorderRadius.circular(
-                                                        999,
+                                              if (isActive) ...[
+                                                const SizedBox(width: 6),
+                                                Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 6,
+                                                        vertical: 1,
                                                       ),
-                                                  border: Border.all(
-                                                    color: isActive
-                                                        ? InvoxTheme
-                                                              .emeraldBorder
-                                                        : InvoxTheme.border,
+                                                  decoration: BoxDecoration(
+                                                    color: InvoxTheme
+                                                        .emeraldSurface,
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: InvoxTheme
+                                                          .emeraldBorder,
+                                                    ),
+                                                  ),
+                                                  child: const Text(
+                                                    '作業中',
+                                                    style: TextStyle(
+                                                      fontSize: 10,
+                                                      fontWeight:
+                                                          FontWeight.w600,
+                                                      color: InvoxTheme.emerald,
+                                                    ),
                                                   ),
                                                 ),
-                                                child: Text(
-                                                  isActive ? '作業中' : '歷史',
-                                                  style: TextStyle(
-                                                    fontSize: 10,
-                                                    fontWeight: FontWeight.w600,
-                                                    color: isActive
-                                                        ? InvoxTheme.emerald
-                                                        : InvoxTheme
-                                                              .inkSecondary,
-                                                  ),
-                                                ),
-                                              ),
+                                              ],
                                             ],
                                           ),
                                           const SizedBox(height: 2),
