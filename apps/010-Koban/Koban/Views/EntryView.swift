@@ -38,6 +38,7 @@ struct EntryView: View {
         VStack(spacing: 0) {
             topBar
             amountBar
+            quickBar
             ScrollView {
                 VStack(spacing: 12) {
                     if draft.kind != .transfer { categoryGrid }
@@ -134,22 +135,34 @@ struct EntryView: View {
         .background(Theme.card, in: .rect(cornerRadius: 16))
     }
 
+    /// 帳戶、日期、專案固定顯示在鍵盤上方，不用捲動就能改。
+    private var quickBar: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chip { accountPicker($draft.accountID) }
+                if draft.kind == .transfer {
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    chip { accountPicker(Binding(get: { draft.toAccountID ?? draft.accountID }, set: { draft.toAccountID = $0 })) }
+                }
+                DatePicker("日期", selection: $draft.date, displayedComponents: .date).labelsHidden()
+                chip {
+                    Picker("專案", selection: $draft.projectID) {
+                        Text("無專案").tag(UUID?.none)
+                        ForEach(model.ledger.projects) { Text($0.name).tag(UUID?.some($0.id)) }
+                    }
+                    .labelsHidden()
+                }
+            }
+            .padding(.horizontal)
+        }
+    }
+
+    private func chip(@ViewBuilder content: () -> some View) -> some View {
+        content().background(Theme.card, in: .capsule)
+    }
+
     private var details: some View {
         VStack(spacing: 0) {
-            row(draft.kind == .transfer ? "轉出帳戶" : "帳戶") { accountPicker($draft.accountID) }
-            if draft.kind == .transfer {
-                row("轉入帳戶") {
-                    accountPicker(Binding(get: { draft.toAccountID ?? draft.accountID }, set: { draft.toAccountID = $0 }))
-                }
-            }
-            row("日期") { DatePicker("日期", selection: $draft.date).labelsHidden() }
-            row("專案") {
-                Picker("專案", selection: $draft.projectID) {
-                    Text("無").tag(UUID?.none)
-                    ForEach(model.ledger.projects) { Text($0.name).tag(UUID?.some($0.id)) }
-                }
-                .labelsHidden()
-            }
             row("名稱") { field("名稱", $draft.name) }
             row("商家") { field("商家", $draft.merchant) }
             row("備註") { field("備註", $draft.note) }

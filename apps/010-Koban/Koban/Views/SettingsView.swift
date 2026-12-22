@@ -13,11 +13,15 @@ struct SettingsView: View {
                         ForEach(Appearance.allCases, id: \.self) { Text($0.title).tag($0) }
                     }
                 }
+                .listRowBackground(Theme.card)
                 Section("管理") {
                     NavigationLink("類別") { CategoriesView() }
                     NavigationLink("記帳範本") { TemplatesView() }
                 }
+                .listRowBackground(Theme.card)
             }
+            .scrollContentBackground(.hidden)
+            .background(Theme.background)
             .navigationTitle("設定")
         }
     }

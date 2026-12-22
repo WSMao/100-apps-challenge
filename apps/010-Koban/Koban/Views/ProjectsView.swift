@@ -11,7 +11,7 @@ struct ProjectsView: View {
     var body: some View {
         NavigationStack {
             List {
-                MonthSwitcher(month: $month).frame(maxWidth: .infinity).listRowBackground(Color.clear)
+                MonthSwitcher(month: $month).frame(maxWidth: .infinity).listRowBackground(Color.clear).listRowSeparator(.hidden)
                 ForEach(model.ledger.projects) { project in
                     NavigationLink {
                         RecordListView(title: project.name) {

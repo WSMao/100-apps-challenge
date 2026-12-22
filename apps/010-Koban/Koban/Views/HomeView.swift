@@ -36,7 +36,7 @@ struct HomeView: View {
             calendar.startOfDay(for: $0.date)
         }.mapValues { Ledger.totals(of: $0).expense }
 
-        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 4) {
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 2) {
             ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, symbol in
                 Text(symbol).font(.caption2).foregroundStyle(.secondary)
             }
@@ -44,7 +44,7 @@ struct HomeView: View {
                 if let day {
                     dayCell(day, spent: spentByDay[day])
                 } else {
-                    Color.clear.frame(height: 40)
+                    Color.clear.frame(height: 34)
                 }
             }
         }
@@ -65,7 +65,7 @@ struct HomeView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
             }
-            .frame(maxWidth: .infinity, minHeight: 40)
+            .frame(maxWidth: .infinity, minHeight: 34)
             .background(selected ? Theme.accent : .clear, in: .rect(cornerRadius: 10))
             .contentShape(Rectangle())
         }
