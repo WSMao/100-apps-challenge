@@ -22,12 +22,14 @@ interface TableProps {
   secondsLeft?: number | null
   /** 一將打完後再開一將。 */
   onRestart?: () => void
+  /** 依座位編號的暱稱（遠端對戰）。 */
+  names?: readonly string[]
   /** 確認離開、回首頁之前呼叫（連線牌桌退房用）。 */
   onLeave?: () => void
 }
 
 /** 牌桌畫面：只吃座位可見狀態、只送出動作，單機與遠端共用。 */
-export function Table({ view, act, secondsLeft, onRestart, onLeave }: TableProps) {
+export function Table({ view, act, secondsLeft, onRestart, onLeave, names }: TableProps) {
   const { muted, toggleMuted } = useTableSound(view)
   useRecordHands(view)
   return (
@@ -41,6 +43,7 @@ export function Table({ view, act, secondsLeft, onRestart, onLeave }: TableProps
               <PlayerBadge
                 player={player}
                 label={label}
+                name={mine ? undefined : names?.[player.seat]}
                 dealer={player.seat === view.dealer}
                 active={player.seat === view.turn && !view.result}
               />
