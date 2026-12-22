@@ -2,7 +2,7 @@ import type { Action } from './actions'
 import { legalActions } from './legal'
 import { SEATS, type Seat } from './seats'
 import type { CalledMeld, GameState, HandResult } from './state'
-import { sortTiles, WINDS, type Flower, type Tile, type Wind } from './tiles'
+import { seatWind, sortTiles, type Flower, type Tile, type Wind } from './tiles'
 
 /** 別家的暗槓只看得出有一組，tiles 為 null。 */
 export type PublicMeld =
@@ -19,6 +19,8 @@ export interface PublicPlayer {
   melds: PublicMeld[]
   flowers: Flower[]
   ready: boolean
+  /** 這桌到目前為止累計的分數。 */
+  score: number
 }
 
 /** 某座位看得到的狀態。不得放入他人手牌、牌牆內容或亂數狀態。 */
@@ -59,7 +61,8 @@ export function viewFor(state: GameState, seat: Seat): SeatView {
     passedWin: state.players[seat]!.passedWin,
     players: SEATS.map((other) => ({
       seat: other,
-      wind: WINDS[(other - state.dealer + 4) % 4]!,
+      wind: seatWind(other, state.dealer),
+      score: state.scores[other]!,
       handCount: state.players[other]!.hand.length,
       river: [...state.players[other]!.river],
       melds: state.players[other]!.melds.map((meld) =>

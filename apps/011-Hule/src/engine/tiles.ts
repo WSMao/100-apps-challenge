@@ -12,6 +12,11 @@ export const FLOWERS = ['h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'h7', 'h8'] as const
 export type Flower = (typeof FLOWERS)[number]
 export type Tile = `${Suit}${Rank}` | Wind | Dragon | Flower
 
+/** 門風：莊家是東，依下家順序南、西、北。 */
+export function seatWind(seat: number, dealer: number): Wind {
+  return WINDS[(seat - dealer + 4) % 4]!
+}
+
 export function isFlower(tile: Tile): tile is Flower {
   return tile[0] === 'h'
 }

@@ -4,7 +4,8 @@ import { canSelfDraw, legalActions } from './legal'
 import { nextRandom, shuffle } from './rng'
 import { DEFAULT_RULES, type RuleSettings } from './rules'
 import { nextSeat, SEATS, type Seat } from './seats'
-import type { CalledMeld, ClaimType, GameState, HandResult, PlayerState, Winner } from './state'
+import { settle } from './settlement'
+import type { CalledMeld, ClaimType, GameState, HandResult, PlayerState, WinningSeat } from './state'
 import { isFlower, removeTiles, sortTiles, type Flower, type Tile } from './tiles'
 import { DEAD_WALL_SIZE, FULL_WALL, HAND_SIZE } from './wall'
 
@@ -17,10 +18,10 @@ export interface NewGameOptions {
 }
 
 /** 每一局開始時沿用的資訊。 */
-type HandSetup = Pick<GameState, 'rules' | 'dealer' | 'dealerStreak' | 'roundWind'>
+type HandSetup = Pick<GameState, 'rules' | 'dealer' | 'dealerStreak' | 'roundWind' | 'scores'>
 
 export function createGame({ seed, rules, setup }: NewGameOptions): GameState {
-  const first = { rules: { ...DEFAULT_RULES, ...rules }, dealerStreak: 0, roundWind: 'E' } as const
+  const first = { rules: { ...DEFAULT_RULES, ...rules }, dealerStreak: 0, roundWind: 'E', scores: [0, 0, 0, 0] } as const
   if (setup) return deal({ ...first, dealer: setup.dealer }, setup.wall, seed)
   const [dealerRoll, rng] = nextRandom(seed)
   return shuffleAndDeal({ ...first, dealer: SEATS[Math.floor(dealerRoll * 4)]! }, rng)
@@ -81,12 +82,13 @@ export function dealerStays(result: HandResult, dealer: Seat): boolean {
 }
 
 function nextHand(state: GameState): GameState {
-  const { rules, dealer, dealerStreak, roundWind, result } = state
+  const { rules, dealer, dealerStreak, roundWind, scores, result } = state
   const stays = dealerStays(result!, dealer)
   return shuffleAndDeal(
     {
       rules,
       roundWind,
+      scores,
       dealer: stays ? dealer : nextSeat(dealer),
       dealerStreak: stays ? dealerStreak + 1 : 0,
     },
@@ -111,6 +113,7 @@ function deal(setup: HandSetup, tiles: readonly Tile[], rng: number): GameState 
       turn: setup.dealer,
       drawn: null,
       afterKong: false,
+      afterFlower: false,
       kongDeclined: false,
       lastDiscard: null,
       claim: null,
@@ -160,6 +163,7 @@ function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
     turn: seat,
     drawn: tile,
     afterKong,
+    afterFlower: flowers.length > 0,
     kongDeclined: false,
   }
 }
@@ -178,6 +182,7 @@ function discard(state: GameState, seat: Seat, tile: Tile): GameState {
     })),
     drawn: null,
     afterKong: false,
+    afterFlower: false,
     lastDiscard: { seat, tile },
   }
   const claim = openClaim(discarded, seat, tile)
@@ -300,7 +305,7 @@ function anyCalled(state: GameState): boolean {
   return state.players.some((player) => player.melds.length > 0)
 }
 
-function winnerOf(state: GameState, seat: Seat, hand: readonly Tile[]): Winner {
+function winnerOf(state: GameState, seat: Seat, hand: readonly Tile[]): WinningSeat {
   const { melds, discards, readyAt } = state.players[seat]!
   return { seat, hand: sortTiles(hand), melds: [...melds], discards, readyAt }
 }
@@ -309,17 +314,24 @@ function win(
   state: GameState,
   from: Seat | null,
   tile: Tile,
-  winners: Winner[],
+  seated: WinningSeat[],
   robbingKong = false,
 ): GameState {
   const context = {
     totalDiscards: state.players.reduce((sum, player) => sum + player.discards, 0),
     called: anyCalled(state),
     afterKong: state.afterKong,
+    afterFlower: state.afterFlower,
     lastTile: state.wall.length <= DEAD_WALL_SIZE,
     robbingKong,
   }
-  return { ...state, drawn: null, result: { type: 'win', from, tile, winners, ...context } }
+  const { winners, deltas } = settle(state, from, tile, seated, context)
+  return {
+    ...state,
+    drawn: null,
+    scores: state.scores.map((score, seat) => score + deltas[seat]!),
+    result: { type: 'win', from, tile, winners, deltas, ...context },
+  }
 }
 
 function updatePlayer(

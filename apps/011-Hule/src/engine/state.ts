@@ -1,4 +1,5 @@
 import type { RuleSettings } from './rules'
+import type { HandScore, ScoreItem } from './scoring'
 import type { Seat } from './seats'
 import type { Flower, Tile, Wind } from './tiles'
 
@@ -50,13 +51,23 @@ export interface Claim {
   robbing: boolean
 }
 
-export interface Winner {
+export interface WinningSeat {
   seat: Seat
   /** 胡牌者未亮出的手牌，含胡的那張。 */
   hand: Tile[]
   melds: CalledMeld[]
   discards: number
   readyAt: ReadyAt | null
+}
+
+/** 胡牌者與他的結算。 */
+export interface Winner extends WinningSeat {
+  /** 牌型台數（不含莊家台）。 */
+  score: HandScore
+  /** 莊家台與連莊台：只加在與莊家之間的付款；與莊家無關時是空的。 */
+  dealerItems: ScoreItem[]
+  /** 每一家付給他多少；tai 是那筆付款實際計的台數。 */
+  payments: { from: Seat; tai: number; amount: number }[]
 }
 
 /** 胡牌當下的牌局情況，台數結算用。 */
@@ -67,6 +78,8 @@ export interface WinContext {
   called: boolean
   /** 胡的是槓後補的牌（槓上開花）。 */
   afterKong: boolean
+  /** 胡的是摸到花之後補的牌（同樣算槓上開花）。 */
+  afterFlower: boolean
   /** 可摸的牌已經摸完：自摸為海底撈月。 */
   lastTile: boolean
   /** 搶槓胡。 */
@@ -75,8 +88,8 @@ export interface WinContext {
 
 export type HandResult =
   | { type: 'draw'; reason: 'wall-exhausted' }
-  /** from 是放槍者；null 表示自摸。 */
-  | ({ type: 'win'; from: Seat | null; tile: Tile; winners: Winner[] } & WinContext)
+  /** from 是放槍者；null 表示自摸。deltas 是四家增減，依座位編號。 */
+  | ({ type: 'win'; from: Seat | null; tile: Tile; winners: Winner[]; deltas: number[] } & WinContext)
 
 /** 裁判手上的完整牌局。只在引擎與伺服器內流動；給玩家、介面、電腦的一律用 viewFor。 */
 export interface GameState {
@@ -93,6 +106,10 @@ export interface GameState {
   drawn: Tile | null
   /** drawn 是槓後由牌尾補的牌（槓上開花用）。 */
   afterKong: boolean
+  /** drawn 是摸到花之後補的牌。 */
+  afterFlower: boolean
+  /** 四家累計分數，依座位編號。 */
+  scores: readonly number[]
   /** 輪到的人按過，這次摸牌不再提示胡與槓。 */
   kongDeclined: boolean
   lastDiscard: { seat: Seat; tile: Tile } | null

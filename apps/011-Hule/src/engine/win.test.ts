@@ -30,11 +30,17 @@ describe('自摸', () => {
           melds: [],
           discards: 0,
           readyAt: null,
+          // 起手第 17 張就胡：門清自摸3 中1 東風1 天胡24，加莊家1。
+          score: expect.objectContaining({ tai: 29 }),
+          dealerItems: [{ name: '莊家', tai: 1 }],
+          payments: [1, 2, 3].map((from) => ({ from, tai: 30, amount: 700 })),
         },
       ],
+      deltas: [2100, -700, -700, -700],
       totalDiscards: 0,
       called: false,
       afterKong: false,
+      afterFlower: false,
       lastTile: false,
       robbingKong: false,
     })
