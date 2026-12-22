@@ -58,8 +58,9 @@ struct ProjectsView: View {
     private func row(_ project: Project) -> some View {
         let spent = model.ledger.spending(inProject: project.id, monthOf: month)
         return VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(project.name).font(.headline)
+            HStack(spacing: 12) {
+                IconCircle(symbol: "folder.fill", color: Theme.accent)
+                Text(project.name)
                 Spacer()
                 Text(spent.money).font(.system(.title3, design: .rounded, weight: .semibold))
             }

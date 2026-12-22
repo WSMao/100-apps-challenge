@@ -18,6 +18,45 @@ struct CategoryIcon: View {
     }
 }
 
+struct IconCircle: View {
+    let symbol: String
+    let color: Color
+    var size: CGFloat = 40
+
+    var body: some View {
+        Circle()
+            .fill(color)
+            .frame(width: size, height: size)
+            .overlay {
+                Image(systemName: symbol)
+                    .font(.system(size: size * 0.42, weight: .medium))
+                    .foregroundStyle(.white)
+            }
+            .accessibilityHidden(true)
+    }
+}
+
+struct Pill: View {
+    let text: String
+    let color: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption2)
+            .lineLimit(1)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .overlay { Capsule().stroke(color.opacity(0.7)) }
+    }
+}
+
+extension Record {
+    func title(category: LedgerCore.Category?) -> String {
+        if !name.isEmpty { return name }
+        if kind == .transfer { return "轉帳" }
+        return subcategory ?? category?.name ?? "未分類"
+    }
+}
+
 struct RecordRow: View {
     @Environment(AppModel.self) private var model
     let record: Record
@@ -26,47 +65,145 @@ struct RecordRow: View {
         let category = model.category(record.categoryID)
         HStack(spacing: 12) {
             CategoryIcon(category: record.kind == .transfer ? nil : category)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title(category)).font(.body.weight(.medium))
-                Text(subtitle).font(.caption).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(record.title(category: category))
+                if !subtitle.isEmpty {
+                    Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
             }
             Spacer()
-            Text(record.amount.money)
-                .font(.system(.title3, design: .rounded, weight: .semibold))
-                .foregroundStyle(Theme.color(for: record.kind))
+            VStack(alignment: .trailing, spacing: 4) {
+                Text(record.amount.money)
+                    .font(.system(.body, design: .rounded, weight: .medium))
+                    .foregroundStyle(Theme.color(for: record.kind))
+                HStack(spacing: 4) {
+                    if let project = model.ledger.projects.first(where: { $0.id == record.projectID }) {
+                        Pill(text: project.name, color: .pink)
+                    }
+                    Pill(text: model.account(record.accountID)?.name ?? "", color: Theme.accent)
+                }
+            }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
     }
 
-    private func title(_ category: LedgerCore.Category?) -> String {
-        if !record.name.isEmpty { return record.name }
-        if record.kind == .transfer { return "轉帳" }
-        return record.subcategory ?? category?.name ?? "未分類"
-    }
-
     private var subtitle: String {
-        var parts = [model.account(record.accountID)?.name ?? ""]
-        if record.kind == .transfer { parts = [parts[0] + " → " + (model.account(record.toAccountID)?.name ?? "")] }
-        if !record.merchant.isEmpty { parts.append(record.merchant) }
-        return parts.joined(separator: " · ")
+        if record.kind == .transfer { return "→ " + (model.account(record.toAccountID)?.name ?? "") }
+        return [record.merchant, record.note].filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
 
-/// 可點按編輯、左滑刪除的紀錄列。
+/// 點一下開明細卡片、左滑刪除的紀錄列。
 struct EditableRecordRow: View {
     @Environment(AppModel.self) private var model
     let record: Record
-    @State private var editing = false
+    @State private var showsDetail = false
 
     var body: some View {
-        Button { editing = true } label: { RecordRow(record: record) }
+        Button { showsDetail = true } label: { RecordRow(record: record) }
             .buttonStyle(.plain)
+            .accessibilityIdentifier("recordRow")
             .swipeActions {
                 Button("刪除", role: .destructive) { model.update { $0.removeRecord(record.id) } }
             }
             .listRowBackground(Theme.card)
-            .sheet(isPresented: $editing) { EntryView(editing: record) }
+            .sheet(isPresented: $showsDetail) { RecordDetailView(recordID: record.id) }
+    }
+}
+
+/// 類別色的明細卡片，上方是刪除、複製、編輯。
+struct RecordDetailView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let recordID: UUID
+    @State private var editing = false
+    @State private var confirmsDelete = false
+
+    var body: some View {
+        if let record = model.ledger.records.first(where: { $0.id == recordID }) {
+            content(record)
+                .fullScreenCover(isPresented: $editing) { EntryView(editing: record) }
+        }
+    }
+
+    private func content(_ record: Record) -> some View {
+        let category = record.kind == .transfer ? nil : model.category(record.categoryID)
+        let color = category.map { Color(hex: $0.color) } ?? Color(hex: 0x8A6A4A)
+        return VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                HStack(spacing: 4) {
+                    tool("xmark", "關閉") { dismiss() }
+                    Spacer()
+                    tool("trash", "刪除紀錄") { confirmsDelete = true }
+                    tool("doc.on.doc", "複製") {
+                        var copy = record
+                        copy.id = UUID()
+                        copy.date = .now
+                        model.update { $0.save(copy) }
+                        dismiss()
+                    }
+                    tool("square.and.pencil", "編輯") { editing = true }
+                }
+                Spacer()
+                Image(systemName: category?.symbol ?? "arrow.left.arrow.right")
+                    .font(.system(size: 52, weight: .light))
+                    .frame(width: 130, height: 130)
+                    .overlay { Circle().stroke(.white, lineWidth: 2) }
+                Text(category?.name ?? "轉帳").font(.title3).padding(.top, 16)
+                Spacer()
+            }
+            .padding(12)
+            .foregroundStyle(.white)
+            .background(LinearGradient(colors: [color.opacity(0.85), color], startPoint: .topLeading, endPoint: .bottomTrailing))
+
+            VStack(spacing: 12) {
+                HStack {
+                    Text(record.title(category: category)).font(.title3)
+                    Spacer()
+                    Text((record.kind == .expense ? "−" : record.kind == .income ? "+" : "") + record.amount.money)
+                        .font(.system(.title2, design: .rounded, weight: .medium))
+                }
+                Divider()
+                LazyVGrid(columns: [GridItem(.flexible(), alignment: .leading), GridItem(.flexible(), alignment: .leading)],
+                          alignment: .leading, spacing: 10) {
+                    info("creditcard", model.account(record.accountID)?.name)
+                    if record.kind == .transfer {
+                        info("arrow.right.circle", model.account(record.toAccountID)?.name)
+                    } else {
+                        info("tag", model.ledger.projects.first { $0.id == record.projectID }?.name)
+                    }
+                    info("storefront", record.merchant)
+                    info("calendar", record.date.slashTitle)
+                    info("clock", record.date.formatted(date: .omitted, time: .shortened))
+                }
+                if !record.note.isEmpty {
+                    Text(record.note).font(.callout).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(20)
+            .background(Theme.card)
+        }
+        .background(Theme.card)
+        .presentationDetents([.large])
+        .alert("刪除這筆紀錄？", isPresented: $confirmsDelete) {
+            Button("刪除", role: .destructive) {
+                dismiss()
+                model.update { $0.removeRecord(record.id) }
+            }
+            Button("取消", role: .cancel) {}
+        }
+    }
+
+    private func tool(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.title3).fontWeight(.light).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(label)
+    }
+
+    private func info(_ symbol: String, _ text: String?) -> some View {
+        Label(text.flatMap { $0.isEmpty ? nil : $0 } ?? "---", systemImage: symbol).font(.subheadline)
     }
 }
 

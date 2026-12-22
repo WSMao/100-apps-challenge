@@ -7,7 +7,7 @@ public struct AmountKeypad: Equatable, Sendable {
     }
 
     public enum Key: Equatable, Sendable {
-        case digit(Int), decimalPoint, operation(Operation), delete, clear, equals
+        case digit(Int), doubleZero, decimalPoint, operation(Operation), delete, clear, equals
     }
 
     private static let maxDigits = 12
@@ -28,6 +28,9 @@ public struct AmountKeypad: Equatable, Sendable {
             guard number.filter(\.isNumber).count < Self.maxDigits else { return }
             if number == "0" { expression.removeLast() }
             expression.append(String(digit))
+        case .doubleZero:
+            press(.digit(0))
+            press(.digit(0))
         case .decimalPoint:
             guard !currentNumber.contains(".") else { return }
             if currentNumber.isEmpty { expression.append("0") }

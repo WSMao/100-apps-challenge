@@ -113,4 +113,28 @@ final class LedgerTests: XCTestCase {
         try Data("not json".utf8).write(to: url)
         XCTAssertThrowsError(try LedgerStore(url: url).load())
     }
+
+    func testRecentAmountsAreNewestFirstWithoutRepeats() {
+        let book = Ledger(records: [
+            Record(kind: .expense, amount: 50, date: day(2026, 12, 1), accountID: cash.id),
+            Record(kind: .expense, amount: 120, date: day(2026, 12, 3), accountID: cash.id),
+            Record(kind: .expense, amount: 50, date: day(2026, 12, 4), accountID: cash.id),
+            Record(kind: .income, amount: 900, date: day(2026, 12, 5), accountID: cash.id),
+        ])
+        XCTAssertEqual(book.recentAmounts(.expense, limit: 5), [50, 120])
+        XCTAssertEqual(book.recentAmounts(.expense, limit: 1), [50])
+    }
+
+    func testTodayAllowanceSpreadsWhatIsLeftOverTheRemainingDays() {
+        let project = Project(name: "生活", monthlyBudget: 3100)
+        func expense(_ amount: Decimal, _ date: Date) -> Record {
+            var record = Record(kind: .expense, amount: amount, date: date, accountID: cash.id)
+            record.projectID = project.id
+            return record
+        }
+        // 12/22 起還有 10 天；之前花掉 2100，每天可用 100，今天已花 30
+        let book = Ledger(projects: [project], records: [expense(2100, day(2026, 12, 10)), expense(30, day(2026, 12, 22))])
+        XCTAssertEqual(book.allowance(for: project, on: day(2026, 12, 22), calendar: calendar), 70)
+        XCTAssertNil(book.allowance(for: Project(name: "旅行"), on: day(2026, 12, 22), calendar: calendar))
+    }
 }

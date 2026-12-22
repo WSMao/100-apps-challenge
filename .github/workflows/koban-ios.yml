@@ -47,7 +47,7 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time 9:41
           for theme in dark light; do
             xcrun simctl ui "$UDID" appearance "$theme"
-            for screen in home entry accounts projects reports settings; do
+            for screen in home calendar entry transfer templates accounts projects reports settings; do
               xcrun simctl launch --terminate-running-process "$UDID" com.wsmao.koban -sampleData -screen "$screen"
               sleep 5
               xcrun simctl io "$UDID" screenshot "assets/screenshots/$screen-$theme.png"

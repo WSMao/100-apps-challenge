@@ -28,6 +28,7 @@ extension Ledger {
             ledger.records.append(record)
         }
 
+
         add(0, "飲食", "早餐", 65, cash, "蛋餅豆漿")
         add(0, "飲食", "午餐", 120, card)
         add(0, "交通", "大眾運輸", 40, cash)
@@ -39,6 +40,7 @@ extension Ledger {
         add(6, "醫療", "門診", 200, cash)
         add(8, "居家", "房租", 12000, bank)
 
+        ledger.records[0].merchant = "早安美芝城"
         let lunch = ledger.records[1]
         ledger.templates = [Template(title: "午餐", record: lunch)]
         return ledger

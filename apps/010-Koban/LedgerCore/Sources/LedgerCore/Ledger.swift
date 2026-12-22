@@ -89,6 +89,29 @@ public struct Ledger: Codable, Equatable, Sendable {
         Self.totals(of: records(inMonthOf: date, calendar: calendar).filter { $0.projectID == projectID }).expense
     }
 
+    /// 最近用過的金額（新到舊、不重複），供鍵盤上方快速帶入。
+    public func recentAmounts(_ kind: RecordKind, limit: Int) -> [Decimal] {
+        var seen = Set<Decimal>()
+        let newest = records.filter { $0.kind == kind }.sorted { $0.date > $1.date }
+        return Array(newest.map(\.amount).filter { seen.insert($0).inserted }.prefix(limit))
+    }
+
+    /// 專案今日剩餘預算：月預算扣掉今天以前的花費，平均分給含今天在內的剩餘天數，再扣今天已花的。
+    public func allowance(for project: Project, on date: Date, calendar: Calendar = .current) -> Decimal? {
+        guard let budget = project.monthlyBudget else { return nil }
+        let today = calendar.startOfDay(for: date)
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: today)!
+        let spent = records(inMonthOf: date, calendar: calendar).filter { $0.projectID == project.id }
+        let before = Self.totals(of: spent.filter { $0.date < today }).expense
+        let todaySpent = Self.totals(of: spent.filter { $0.date >= today && $0.date < tomorrow }).expense
+        let length = calendar.range(of: .day, in: .month, for: date)!.count
+        let daysLeft = length - calendar.component(.day, from: date) + 1
+        var daily = (budget - before) / Decimal(daysLeft)
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &daily, 0, .down)
+        return rounded - todaySpent
+    }
+
     public mutating func save(_ record: Record) {
         if let index = records.firstIndex(where: { $0.id == record.id }) {
             records[index] = record

@@ -5,6 +5,7 @@ struct AccountsView: View {
     @Environment(AppModel.self) private var model
     @State private var adding = false
     @State private var refused = false
+    @State private var collapsed: Set<AccountKind> = []
 
     var body: some View {
         NavigationStack {
@@ -18,8 +19,8 @@ struct AccountsView: View {
                 ForEach(AccountKind.allCases, id: \.self) { kind in
                     let accounts = model.ledger.accounts.filter { $0.kind == kind }
                     if !accounts.isEmpty {
-                        Section(kind.title) {
-                            ForEach(accounts) { account in
+                        Section {
+                            ForEach(collapsed.contains(kind) ? [] : accounts) { account in
                                 NavigationLink {
                                     RecordListView(title: account.name) { $0.accountID == account.id || $0.toAccountID == account.id }
                                 } label: {
@@ -31,6 +32,13 @@ struct AccountsView: View {
                                     }
                                 }
                             }
+                        } header: {
+                            Button {
+                                collapsed.formSymmetricDifference([kind])
+                            } label: {
+                                Label(kind.title, systemImage: collapsed.contains(kind) ? "plus" : "minus")
+                            }
+                            .foregroundStyle(.secondary)
                         }
                         .listRowBackground(Theme.card)
                     }
@@ -48,7 +56,8 @@ struct AccountsView: View {
     }
 
     private func row(_ account: Account) -> some View {
-        HStack {
+        HStack(spacing: 12) {
+            IconCircle(symbol: account.kind.symbol, color: account.kind.color)
             VStack(alignment: .leading, spacing: 2) {
                 Text(account.name)
                 if let cycle = account.billingCycle(containing: .now) {

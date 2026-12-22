@@ -2,11 +2,12 @@ import LedgerCore
 import SwiftUI
 
 enum Theme {
-    static let accent = Color(hex: 0xE0A458)
-    static let expense = Color(hex: 0xE5675B)
-    static let income = Color(hex: 0x3FB68B)
+    static let accent = Color(hex: 0x57B7DF)
+    static let expense = Color(hex: 0xE57F8B)
+    static let income = Color(hex: 0x8FBF6F)
     static let background = Color("Background")
     static let card = Color("Card")
+    static let line = Color.primary.opacity(0.12)
 
     static func color(for kind: RecordKind) -> Color {
         switch kind {
@@ -29,6 +30,10 @@ extension Decimal {
 
 extension Date {
     var monthTitle: String { formatted(.dateTime.year().month(.wide).locale(Locale(identifier: "zh_TW"))) }
+    var slashTitle: String {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: self)
+        return "\(parts.year!)/\(parts.month!)/\(parts.day!)"
+    }
     var dayTitle: String { formatted(.dateTime.month().day().weekday(.wide).locale(Locale(identifier: "zh_TW"))) }
 }
 

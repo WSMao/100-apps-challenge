@@ -41,4 +41,12 @@ final class AmountKeypadTests: XCTestCase {
     func testLeadingZerosAndSecondDecimalPointAreDropped() {
         XCTAssertEqual(type("007.5.1").expression, "7.51")
     }
+    func testDoubleZeroAppendsTwoZerosButNeverLeadsANumber() {
+        var pad = type("5")
+        pad.press(.doubleZero)
+        XCTAssertEqual(pad.value, 500)
+        var empty = AmountKeypad()
+        empty.press(.doubleZero)
+        XCTAssertEqual(empty.expression, "0")
+    }
 }
