@@ -8,6 +8,9 @@ export function PlayerBadge(props: { player: PublicPlayer; label: string; dealer
       <span>{props.label}</span>
       {props.dealer && <span className="dealer">莊</span>}
       {props.player.ready && <span className="ready">聽</span>}
+      <span className="score" role="img" aria-label={`分數 ${props.player.score}`}>
+        {props.player.score}
+      </span>
     </div>
   )
 }

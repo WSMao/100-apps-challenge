@@ -5,7 +5,55 @@ import { positionOf } from './seatLabels'
 import { TileFace } from './TileFace'
 import { tileName } from './tileName'
 
-/** 一局結束的結果；台數與分數之後在胡牌者下方加入。 */
+const signed = (delta: number) => (delta > 0 ? `+${delta}` : `${delta}`)
+
+/** 一位胡牌者的每一項台數；莊家台另列，只算在與莊家之間。 */
+function Tally({ winner, label }: { winner: Winner; label: string }) {
+  return (
+    <div className="tally">
+      <ul aria-label={`${label}的台數`}>
+        {winner.score.items.map((item) => (
+          <li key={item.name}>
+            <span>{item.name}</span>
+            <b>{item.tai} 台</b>
+          </li>
+        ))}
+      </ul>
+      <strong>牌型 {winner.score.tai} 台</strong>
+      {winner.dealerItems.length > 0 && (
+        <span>與莊家之間另加：{winner.dealerItems.map((item) => `${item.name} ${item.tai} 台`).join('、')}</span>
+      )}
+    </div>
+  )
+}
+
+/** 四家這局的增減與累計分數。 */
+function Scores({ view, deltas }: { view: SeatView; deltas: readonly number[] }) {
+  return (
+    <table className="scores" aria-label="分數增減">
+      <thead>
+        <tr>
+          <th />
+          <th scope="col">這局</th>
+          <th scope="col">累計</th>
+        </tr>
+      </thead>
+      <tbody>
+        {view.players.map(({ seat, score }) => (
+          <tr key={seat}>
+            <th scope="row">{positionOf(seat, view.seat).label}</th>
+            <td className={deltas[seat]! > 0 ? 'gain' : deltas[seat]! < 0 ? 'loss' : undefined}>
+              {signed(deltas[seat]!)}
+            </td>
+            <td>{score}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  )
+}
+
+/** 一局結束的結果。 */
 export function ResultDialog({ view, act }: { view: SeatView; act: (action: Action) => void }) {
   const result = view.result!
   const label = (seat: Winner['seat']) => positionOf(seat, view.seat).label
@@ -20,7 +68,9 @@ export function ResultDialog({ view, act }: { view: SeatView; act: (action: Acti
           <>
             <p>
               {result.from === null
-                ? `${label(result.winners[0]!.seat)}自摸`
+                ? `${label(result.winners[0]!.seat)}${
+                    result.winners[0]!.score.items.some((item) => item.name === '八仙過海') ? '八仙過海' : '自摸'
+                  }`
                 : `${result.winners.map((w) => label(w.seat)).join('、')}${
                     result.robbingKong
                       ? `搶槓胡（${label(result.from)}加槓）`
@@ -28,7 +78,8 @@ export function ResultDialog({ view, act }: { view: SeatView; act: (action: Acti
                   }`}
             </p>
             {result.winners.map((winner) => {
-              const winning = winner.hand.indexOf(result.tile)
+              // 八仙過海的手牌可能不含胡的那張（少一張）。
+              const winning = winner.hand.length % 3 === 2 ? winner.hand.indexOf(result.tile) : -1
               return (
                 <div key={winner.seat} className="winner">
                   <span>{label(winner.seat)}</span>
@@ -45,9 +96,11 @@ export function ResultDialog({ view, act }: { view: SeatView; act: (action: Acti
                     ))}
                   </ul>
                   <Flowers label={label(winner.seat)} flowers={view.players[winner.seat]!.flowers} />
+                  <Tally winner={winner} label={label(winner.seat)} />
                 </div>
               )
             })}
+            <Scores view={view} deltas={result.deltas} />
           </>
         )}
         <button type="button" autoFocus onClick={() => act({ type: 'next-hand' })}>

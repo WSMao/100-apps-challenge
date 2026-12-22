@@ -372,3 +372,44 @@ function noHonorClash(tiles: Tile[]): Tile[] {
   const spare: Partial<Record<Tile, Tile>> = { E: 'p9', Z: 's9', N: 'm4' }
   return tiles.map((tile) => spare[tile] ?? tile)
 }
+
+describe('台數結算', () => {
+  const items = (name: string) =>
+    within(screen.getByRole('list', { name }))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent)
+  const scoreRows = () =>
+    within(screen.getByRole('table', { name: '分數增減' }))
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => within(row).getAllByRole('cell').map((cell) => cell.textContent))
+
+  /** 下家聽北風（獨聽、中刻、東風），莊家（自己）第一張打北風放槍。 */
+  const dealtIn = () => perform(discard(fixedGame({ hands: [JUNK[0], WAITS_N, JUNK[1], JUNK[2]], draws: ['N'] }), 'N'), 1, 'hu')
+
+  it('列出每一項台數與合計，莊家台另外標明', () => {
+    render(<Table view={viewFor(dealtIn(), 0)} act={vi.fn()} />)
+
+    expect(items('下家的台數')).toEqual(['門清1 台', '三元牌（中）1 台', '風牌（東）1 台', '獨聽1 台'])
+    expect(screen.getByText('牌型 4 台')).toBeTruthy()
+    expect(screen.getByText('與莊家之間另加：莊家 1 台')).toBeTruthy()
+  })
+
+  it('列出四家這局增減與累計分數', () => {
+    render(<Table view={viewFor(dealtIn(), 0)} act={vi.fn()} />)
+
+    expect(scoreRows()).toEqual([
+      ['-200', '-200'],
+      ['+200', '200'],
+      ['0', '0'],
+      ['0', '0'],
+    ])
+  })
+
+  it('牌桌上各家顯示累計分數', () => {
+    render(<Table view={viewFor(applyAction(dealtIn(), { type: 'next-hand' }), 0)} act={vi.fn()} />)
+
+    expect(within(screen.getByRole('region', { name: '你' })).getByLabelText('分數 -200')).toBeTruthy()
+    expect(within(screen.getByRole('region', { name: '下家' })).getByLabelText('分數 200')).toBeTruthy()
+  })
+})
