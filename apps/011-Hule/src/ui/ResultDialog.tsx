@@ -1,4 +1,4 @@
-import { DEAD_WALL_SIZE, dealerStays, type Action, type SeatView, type Winner } from '../engine'
+import { DEAD_WALL_SIZE, dealerStays, isWinningHand, type Action, type SeatView, type Winner } from '../engine'
 import { Flowers } from './Flowers'
 import { Melds } from './Melds'
 import { positionOf } from './seatLabels'
@@ -78,8 +78,8 @@ export function ResultDialog({ view, act }: { view: SeatView; act: (action: Acti
                   }`}
             </p>
             {result.winners.map((winner) => {
-              // 八仙過海的手牌可能不含胡的那張（少一張）。
-              const winning = winner.hand.length % 3 === 2 ? winner.hand.indexOf(result.tile) : -1
+              // 八仙過海的手牌不一定成牌型，那就沒有「胡的那張」。
+              const winning = isWinningHand(winner.hand) ? winner.hand.indexOf(result.tile) : -1
               return (
                 <div key={winner.seat} className="winner">
                   <span>{label(winner.seat)}</span>
