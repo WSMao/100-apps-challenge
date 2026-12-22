@@ -1,5 +1,6 @@
 import type { Action } from './actions'
 import { legalActions } from './legal'
+import { isMatchOver } from './match'
 import { SEATS, type Seat } from './seats'
 import type { CalledMeld, GameState, HandResult } from './state'
 import { seatWind, sortTiles, type Flower, type Tile, type Wind } from './tiles'
@@ -44,6 +45,8 @@ export interface SeatView {
   /** 這個座位現在可以做的動作。 */
   legalActions: Action[]
   result: HandResult | null
+  /** 這局結束後一將也打完了，不再有下一局。 */
+  matchOver: boolean
 }
 
 export function viewFor(state: GameState, seat: Seat): SeatView {
@@ -73,6 +76,7 @@ export function viewFor(state: GameState, seat: Seat): SeatView {
     })),
     legalActions: legalActions(state, seat),
     result: state.result,
+    matchOver: isMatchOver(state),
   }
 }
 

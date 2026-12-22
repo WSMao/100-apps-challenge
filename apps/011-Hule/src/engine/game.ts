@@ -1,12 +1,13 @@
 import { IllegalActionError, type Action } from './actions'
 import { openClaim, openRobClaim, settleClaim } from './claims'
 import { canSelfDraw, legalActions } from './legal'
+import { isMatchOver, nextDealership } from './match'
 import { nextRandom, shuffle } from './rng'
 import { DEFAULT_RULES, type RuleSettings } from './rules'
 import { nextSeat, SEATS, type Seat } from './seats'
 import { settle } from './settlement'
-import type { CalledMeld, ClaimType, GameState, HandResult, PlayerState, WinningSeat } from './state'
-import { FLOWERS, isFlower, removeTiles, sortTiles, type Flower, type Tile } from './tiles'
+import type { CalledMeld, ClaimType, GameState, PlayerState, WinningSeat } from './state'
+import { FLOWERS, isFlower, removeTiles, sortTiles, type Flower, type Tile, type Wind } from './tiles'
 import { DEAD_WALL_SIZE, FULL_WALL, HAND_SIZE } from './wall'
 
 export interface NewGameOptions {
@@ -14,17 +15,21 @@ export interface NewGameOptions {
   /** 省略的項目用預設值。 */
   rules?: Partial<RuleSettings>
   /** 固定牌局：指定莊家與牌牆順序。省略時依種子決定。 */
-  setup?: { dealer: Seat; wall: readonly Tile[] }
+  setup?: { dealer: Seat; wall: readonly Tile[]; firstDealer?: Seat; roundWind?: Wind }
 }
 
 /** 每一局開始時沿用的資訊。 */
-type HandSetup = Pick<GameState, 'rules' | 'dealer' | 'dealerStreak' | 'roundWind' | 'scores'>
+type HandSetup = Pick<GameState, 'rules' | 'dealer' | 'firstDealer' | 'dealerStreak' | 'roundWind' | 'scores'>
 
 export function createGame({ seed, rules, setup }: NewGameOptions): GameState {
   const first = { rules: { ...DEFAULT_RULES, ...rules }, dealerStreak: 0, roundWind: 'E', scores: [0, 0, 0, 0] } as const
-  if (setup) return deal({ ...first, dealer: setup.dealer }, setup.wall, seed)
+  if (setup) {
+    const { dealer, firstDealer = dealer, roundWind = first.roundWind } = setup
+    return deal({ ...first, dealer, firstDealer, roundWind }, setup.wall, seed)
+  }
   const [dealerRoll, rng] = nextRandom(seed)
-  return shuffleAndDeal({ ...first, dealer: SEATS[Math.floor(dealerRoll * 4)]! }, rng)
+  const dealer = SEATS[Math.floor(dealerRoll * 4)]!
+  return shuffleAndDeal({ ...first, dealer, firstDealer: dealer }, rng)
 }
 
 /** 套用動作並回傳新的牌局；原牌局不變。不合法時丟出 IllegalActionError。 */
@@ -66,7 +71,7 @@ export function applyAction(state: GameState, action: Action): GameState {
 }
 
 function isLegal(state: GameState, action: Action): boolean {
-  if (action.type === 'next-hand') return state.result !== null
+  if (action.type === 'next-hand') return state.result !== null && !isMatchOver(state)
   return legalActions(state, action.seat).some(
     (legal) =>
       legal.type === action.type &&
@@ -76,24 +81,9 @@ function isLegal(state: GameState, action: Action): boolean {
   )
 }
 
-/** 流局或莊家胡牌由莊家連莊，否則換下家做莊。 */
-export function dealerStays(result: HandResult, dealer: Seat): boolean {
-  return result.type === 'draw' || result.winners.some((winner) => winner.seat === dealer)
-}
-
 function nextHand(state: GameState): GameState {
-  const { rules, dealer, dealerStreak, roundWind, scores, result } = state
-  const stays = dealerStays(result!, dealer)
-  return shuffleAndDeal(
-    {
-      rules,
-      roundWind,
-      scores,
-      dealer: stays ? dealer : nextSeat(dealer),
-      dealerStreak: stays ? dealerStreak + 1 : 0,
-    },
-    state.rng,
-  )
+  const { rules, firstDealer, scores } = state
+  return shuffleAndDeal({ rules, firstDealer, scores, ...nextDealership(state) }, state.rng)
 }
 
 function shuffleAndDeal(setup: HandSetup, rng: number): GameState {

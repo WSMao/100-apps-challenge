@@ -100,6 +100,8 @@ export interface GameState {
   wall: readonly Tile[]
   players: readonly PlayerState[]
   dealer: Seat
+  /** 開局的第一位莊家；莊位轉回他時換圈。 */
+  firstDealer: Seat
   /** 連莊次數。 */
   dealerStreak: number
   roundWind: Wind

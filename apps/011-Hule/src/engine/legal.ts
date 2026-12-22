@@ -1,6 +1,7 @@
 import type { Action } from './actions'
 import { chowChoices, pendingOptions } from './claims'
 import { isWinningHand, kongKeepsWaits, readyDiscards } from './hand'
+import { isMatchOver } from './match'
 import { isOpeningReady } from './scoring'
 import type { Seat } from './seats'
 import type { GameState } from './state'
@@ -9,7 +10,7 @@ import { canDrawReplacement } from './wall'
 
 /** seat 現在可以做的所有動作。新增動作種類時在這裡加入產生規則。 */
 export function legalActions(state: GameState, seat: Seat): Action[] {
-  if (state.result) return [{ type: 'next-hand' }]
+  if (state.result) return isMatchOver(state) ? [] : [{ type: 'next-hand' }]
   if (state.claim) {
     const { tile } = state.claim
     const options = pendingOptions(state.claim, seat)

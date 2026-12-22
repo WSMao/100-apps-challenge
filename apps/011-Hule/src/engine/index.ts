@@ -1,6 +1,7 @@
 /** 規則引擎公開介面。介面、電腦對手與伺服器只從這裡匯入。 */
 export * from './actions'
 export * from './game'
+export { dealerStays, isMatchOver, standings, type Standing } from './match'
 export * from './seats'
 export * from './tiles'
 export * from './view'
