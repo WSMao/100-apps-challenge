@@ -1,0 +1,29 @@
+.emote-picker {
+  position: fixed; z-index: 6; bottom: max(4px, env(safe-area-inset-bottom)); left: max(8px, env(safe-area-inset-left));
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+}
+.emote-picker button { font: inherit; cursor: pointer; touch-action: manipulation; }
+.emote-toggle {
+  font-size: 13px; min-height: 32px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid #cfe6da; background: #1f5c4a; color: #fff;
+}
+.emote-panel {
+  display: grid; grid-template-columns: repeat(4, minmax(3rem, auto)); gap: 6px; padding: 8px;
+  border-radius: 12px; background: #fffdf6; box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+}
+.emote-panel button {
+  min-height: 40px; padding: 2px 8px; border: 1px solid #ddd5bd; border-radius: 8px;
+  background: #fff; color: #23303a; font-size: 13px; white-space: nowrap;
+}
+.emote-face { display: inline-block; width: 30px; height: 30px; vertical-align: middle; }
+
+.emote-bubble { position: fixed; z-index: 7; pointer-events: none; }
+.emote-bubble > span {
+  display: inline-block; padding: 5px 12px; border-radius: 14px; white-space: nowrap; font-weight: 700;
+  background: #fffdf6; color: #23303a; box-shadow: 0 4px 12px rgb(0 0 0 / 0.4);
+}
+.emote-bottom { left: 50%; bottom: 30%; transform: translateX(-50%); }
+.emote-top { left: 50%; top: 14%; transform: translateX(-50%); }
+.emote-left { left: 12%; top: 45%; }
+.emote-right { right: 12%; top: 45%; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

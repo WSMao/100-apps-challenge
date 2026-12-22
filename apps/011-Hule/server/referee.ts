@@ -1,8 +1,10 @@
 /** 裁判伺服器的連線層：收客戶端訊息，交給房間。 */
+import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
-import type { ClientMessage, ServerMessage } from '../src/session/protocol'
+import { CLOSE_REPLACED, type ClientMessage, type ErrorCode, type ServerMessage } from '../src/session/protocol'
+import { clientAddress, originAllowed, startHeartbeat } from './gate'
 import { parseClientMessage } from './parse'
-import { Lobby, type Membership, type RoomOptions } from './room'
+import { Lobby, type Client, type Membership, type RoomOptions } from './room'
 import { newGame as shuffledGame } from './shuffle'
 
 export interface RefereeOptions {
@@ -13,6 +15,20 @@ export interface RefereeOptions {
   delayMs?: number
   /** 同時存在的房間上限。 */
   maxRooms?: number
+  /** 離線多久內保留開打前的座位與房主身分。 */
+  holdMs?: number
+  /** 沒有任何真人連線的房間保留多久。 */
+  graceMs?: number
+  /** 多久 ping 一次客戶端。 */
+  heartbeatMs?: number
+  /** 同一個位址同時的連線數上限。 */
+  maxConnectionsPerIp?: number
+  /** 同一個位址開出、還存在的房間上限。 */
+  maxRoomsPerIp?: number
+  /** 本機與同網址之外，還允許哪些網頁來源連線。 */
+  allowedOrigins?: readonly string[]
+  /** 伺服器在反向代理後面時，用 X-Forwarded-For 辨認來源位址。 */
+  trustProxy?: boolean
   /** 開局的方式；測試用固定牌局。 */
   newGame?: RoomOptions['newGame']
 }
@@ -29,36 +45,89 @@ export interface Referee {
 
 export async function startReferee(options: RefereeOptions): Promise<Referee> {
   const { port, host = '127.0.0.1', maxRooms = 200, delayMs = 600, newGame = shuffledGame } = options
-  const lobby = new Lobby(maxRooms, { delayMs, newGame })
-  const server = new WebSocketServer({ port, host, maxPayload: MAX_PAYLOAD })
-  server.on('connection', (socket) => serve(socket, lobby))
+  const { holdMs = 30_000, graceMs = 5 * 60_000 } = options
+  const { heartbeatMs = 30_000, maxConnectionsPerIp = 20, maxRoomsPerIp = 5 } = options
+  const { allowedOrigins = [], trustProxy = false } = options
+  const lobby = new Lobby({ total: maxRooms, perOwner: maxRoomsPerIp }, { delayMs, holdMs, graceMs, newGame })
+  const server = new WebSocketServer({
+    port,
+    host,
+    maxPayload: MAX_PAYLOAD,
+    verifyClient: ({ req }: { req: IncomingMessage }) => originAllowed(req, allowedOrigins),
+  })
+  const connections = new Map<string, number>()
+  server.on('connection', (socket, request) => {
+    const address = clientAddress(request, trustProxy)
+    const open = (connections.get(address) ?? 0) + 1
+    if (open > maxConnectionsPerIp) {
+      socket.on('error', () => {})
+      return socket.close(1013)
+    }
+    connections.set(address, open)
+    socket.on('close', () => {
+      const left = connections.get(address)! - 1
+      if (left > 0) connections.set(address, left)
+      else connections.delete(address)
+    })
+    serve(socket, lobby, address)
+  })
+  const stopHeartbeat = startHeartbeat(server, heartbeatMs)
   await new Promise<void>((resolve, reject) => server.once('listening', resolve).once('error', reject))
 
   return {
     port: (server.address() as { port: number }).port,
     close: () =>
       new Promise<void>((resolve) => {
+        stopHeartbeat()
+        lobby.close()
         server.clients.forEach((socket) => socket.terminate())
         server.close(() => resolve())
       }),
   }
 }
 
-function serve(socket: WebSocket, lobby: Lobby) {
+function serve(socket: WebSocket, lobby: Lobby, address: string) {
   const send = (message: ServerMessage) => socket.send(JSON.stringify(message))
+  const client: Client = { send, replaced: () => socket.close(CLOSE_REPLACED) }
   let membership: Membership | null = null
   let failedJoins = 0
 
-  const enter = (message: Extract<ClientMessage, { type: 'create' | 'join' }>) => {
+  const enter = (message: Extract<ClientMessage, { type: 'create' | 'join' | 'resume' }>) => {
     if (membership) return send({ type: 'error', code: 'already-seated' })
-    const result =
-      message.type === 'create' ? lobby.create(message.name, send) : lobby.join(message.code, message.name, send)
+    const result: Membership | ErrorCode =
+      message.type === 'create'
+        ? lobby.create(message.name, client, address)
+        : message.type === 'join'
+          ? lobby.join(message.code, message.name, client, message.token)
+          : lobby.resume(message.code, message.token, client)
     if (typeof result !== 'string') {
       membership = result
       return
     }
     send({ type: 'error', code: result })
-    if (result === 'room-not-found' && ++failedJoins >= MAX_FAILED_JOINS) socket.close(1008)
+    const guessed = result === 'room-not-found' || result === 'seat-lost'
+    if (guessed && ++failedJoins >= MAX_FAILED_JOINS) socket.close(1008)
+  }
+
+  const handle = (message: ClientMessage) => {
+    if (message.type === 'create' || message.type === 'join' || message.type === 'resume') return enter(message)
+    if (!membership) return send({ type: 'error', code: 'not-seated' })
+    const { room, seat } = membership
+    // 座位已被別的連線接走。
+    if (!room.holds(seat, client)) return
+    if (message.type === 'leave') {
+      lobby.leave(membership, client)
+      membership = null
+      return
+    }
+    if (message.type === 'emote') return room.emote(seat, message.emote)
+    const error =
+      message.type === 'start'
+        ? room.start(seat)
+        : message.type === 'settings'
+          ? room.configure(seat, message.settings)
+          : room.act(seat, message.action)
+    if (error) send({ type: 'error', code: error })
   }
 
   // 超過大小上限等協定錯誤：ws 會自行斷線，這裡只是不讓它變成未捕捉的例外。
@@ -66,19 +135,15 @@ function serve(socket: WebSocket, lobby: Lobby) {
   socket.on('message', (data) => {
     const message = parseClientMessage(String(data))
     if (!message) return send({ type: 'error', code: 'bad-message' })
-    if (message.type === 'create' || message.type === 'join') return enter(message)
-    if (!membership) return send({ type: 'error', code: 'not-seated' })
-    const { room, seat } = membership
     try {
-      const error = message.type === 'start' ? room.start(seat) : room.act(seat, message.action)
-      if (error) send({ type: 'error', code: error })
+      handle(message)
     } catch (error) {
       // 一桌出問題不能拖垮整台伺服器。
       console.error(error)
     }
   })
   socket.on('close', () => {
-    if (membership) lobby.leave(membership)
+    if (membership) lobby.disconnect(membership, client)
     membership = null
   })
 }

@@ -15,6 +15,7 @@ async function open(browser: Browser, errors: string[], frames: string[]) {
 
 const button = (page: Page, name: string | RegExp) =>
   page.getByRole('button', { name, exact: typeof name === 'string' })
+const seats = (page: Page) => page.getByRole('list', { name: '座位' }).getByRole('listitem')
 const noHorizontalOverflow = (page: Page) =>
   page.evaluate(() => [...document.querySelectorAll('main')].every((el) => el.scrollWidth <= el.clientWidth))
 
@@ -63,8 +64,7 @@ test('房主開桌、朋友用邀請連結入座，兩個瀏覽器打完一局',
   await button(guest, '入座').click()
 
   for (const page of [host, guest]) {
-    const seats = page.getByRole('list', { name: '座位' }).getByRole('listitem')
-    await expect(seats).toHaveText([/阿明/, /小美/, /空位/, /空位/])
+    await expect(seats(page)).toHaveText([/阿明/, /小美/, /空位/, /空位/])
   }
   await host.screenshot({ path: testInfo.outputPath('lobby-host.png') })
   await expect(guest.getByText('等房主開打')).toBeVisible()
@@ -99,6 +99,8 @@ test('打錯房號有提示；直拿手機也能入座', async ({ browser }, tes
   const errors: string[] = []
   const page = await open(browser, errors, [])
   await page.setViewportSize({ width: 390, height: 844 })
+  // 開桌的人帶著上次存下的規則。
+  await page.addInitScript(() => localStorage.setItem('hule.settings', JSON.stringify({ base: 500 })))
   await page.goto('/#/online')
 
   await page.getByRole('textbox', { name: '暱稱' }).fill('阿呆')
@@ -110,6 +112,7 @@ test('打錯房號有提示；直拿手機也能入座', async ({ browser }, tes
   await page.screenshot({ path: testInfo.outputPath('join-portrait.png') })
   await button(page, '開新桌').click()
   await expect(page.getByRole('list', { name: '座位' })).toBeVisible()
+  await expect(page.getByLabel('牌桌規則')).toContainText('底 500')
   expect(await noHorizontalOverflow(page)).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('lobby-portrait.png') })
   expect(errors).toEqual([])
@@ -134,7 +137,11 @@ test('連不上或中途斷線都有說明', async ({ browser }) => {
   reachable = true
   await button(page, '開新桌').click()
   await expect(page.getByRole('list', { name: '座位' })).toBeVisible()
+  // 斷線後自動重試，伺服器回得來就接回原座位。
+  reachable = false
   drop()
   await expect(page.getByRole('heading', { name: '連線中斷' })).toBeVisible()
+  reachable = true
+  await expect(seats(page)).toHaveText([/阿明/, /空位/, /空位/, /空位/])
   expect(errors).toEqual([])
 })

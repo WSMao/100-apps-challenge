@@ -13,6 +13,7 @@ import {
   type SeatView,
 } from '../engine'
 import { startCountdown } from './countdown'
+import { decisionKey } from './decision'
 import type { TableSession } from './types'
 
 const PLAYER: Seat = 0
@@ -52,14 +53,11 @@ export function useLocalSession({ seed, delayMs, level, rules, setup, thinkSecon
 /** 輪到玩家決定時倒數，時間到代打。 */
 function useThinkingTime(view: SeatView, seconds: number, act: (action: Action) => void): number | null {
   const [left, setLeft] = useState<{ decision: string; seconds: number } | null>(null)
-  const action = seconds > 0 && !forcedAction(view) ? timeoutAction(view) : null
   // 別家回應時牌局物件會換，但玩家面對的還是同一個決定，不能重算時間。
-  const decision = action
-    ? JSON.stringify([view.legalActions, view.wallRemaining, view.players.map((p) => p.river.length)])
-    : null
+  const decision = seconds > 0 ? decisionKey(view) : null
 
-  const expired = useRef(action)
-  expired.current = action
+  const expired = useRef(timeoutAction(view))
+  expired.current = timeoutAction(view)
 
   useEffect(() => {
     if (decision === null) return

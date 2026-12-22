@@ -27,3 +27,8 @@
   padding: 0.3rem 0.9rem; border-radius: 999px; background: #ffd35a; color: #23303a; font-weight: 700;
 }
 .nickname { max-width: 6.5em; overflow: hidden; text-overflow: ellipsis; }
+
+.online-rules { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3rem; margin: 0.5rem 0; padding: 0; list-style: none; }
+.online .online-rules li { border: 0; padding: 0.1rem 0.6rem; border-radius: 999px; background: #ece5d0; font-size: 0.85rem; }
+.online button.online-secondary { min-height: 2.25rem; margin-bottom: 0.5rem; border: 1px solid #1f5c4a; background: #fff; color: #1f5c4a; }
+.setup button.setup-cancel { width: auto; font: inherit; font-weight: 400; background: none; border: 0; color: inherit; text-decoration: underline; cursor: pointer; min-height: 2.75rem; }

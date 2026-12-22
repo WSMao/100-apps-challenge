@@ -1,9 +1,9 @@
 /** 測試用：真實的 WebSocket 客戶端，依序收訊息。 */
-import { WebSocket } from 'ws'
+import { WebSocket, type ClientOptions } from 'ws'
 import type { ClientMessage, ServerMessage } from '../src/session/protocol'
 
-export async function connect(port: number) {
-  const socket = new WebSocket(`ws://127.0.0.1:${port}`)
+export async function connect(port: number, options?: ClientOptions) {
+  const socket = new WebSocket(`ws://127.0.0.1:${port}`, options)
   const inbox: ServerMessage[] = []
   let wake = () => {}
   socket.on('message', (data) => {
