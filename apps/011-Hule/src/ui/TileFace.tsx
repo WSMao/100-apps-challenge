@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import type { Tile } from '../engine'
-import { NUMERALS } from './tileName'
+import { isFlower, type Tile } from '../engine'
+import { FLOWER_NAMES, NUMERALS } from './tileName'
 
 const GREEN = '#1d7a4f'
 const RED = '#b3261e'
@@ -52,6 +52,7 @@ function bamboos(rank: number): ReactNode {
 }
 
 function face(tile: Tile): ReactNode {
+  if (isFlower(tile)) return glyph(FLOWER_NAMES[tile], 28, 22, Number(tile[1]) <= 4 ? RED : GREEN)
   switch (tile) {
     case 'E':
     case 'S':

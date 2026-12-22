@@ -7,6 +7,7 @@ export function PlayerBadge(props: { player: PublicPlayer; label: string; dealer
       <span className="wind">{WIND_NAMES[props.player.wind]}</span>
       <span>{props.label}</span>
       {props.dealer && <span className="dealer">莊</span>}
+      {props.player.ready && <span className="ready">聽</span>}
     </div>
   )
 }

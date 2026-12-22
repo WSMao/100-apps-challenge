@@ -43,6 +43,24 @@ body {
 .wind { font-weight: 700; color: #ffd35a; }
 .dealer { padding: 0 4px; border-radius: 4px; background: #b3261e; font-weight: 700; }
 
+.head { display: flex; align-items: center; justify-content: center; gap: 6px; }
+.seat-left .head, .seat-right .head { flex-direction: column; gap: 4px; }
+.ready { padding: 0 4px; border-radius: 4px; background: #1f4e8c; font-weight: 700; }
+.passed { font-size: 12px; white-space: nowrap; padding: 2px 8px; border-radius: 6px; background: #ffd35a; color: #23303a; }
+.flowers { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.seat-left .flowers, .seat-right .flowers { display: grid; grid-template-columns: repeat(2, auto); }
+.small-tile { width: var(--river-w); height: calc(var(--river-w) * 1.3); }
+
+.seat-bottom { position: relative; }
+.actions { position: absolute; bottom: 100%; right: max(96px, 8vw); z-index: 2; display: flex; gap: 10px; }
+.actions button {
+  font: inherit; font-weight: 700; min-width: 56px; min-height: 40px; padding: 6px 14px;
+  border: 2px solid #fffdf6; border-radius: 999px; background: #1f5c4a; color: #fff;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 0.4); cursor: pointer; touch-action: manipulation;
+}
+.actions .call-hu { background: #b3261e; }
+.actions .call-pass { background: #4a555c; }
+
 .backs { display: flex; gap: 1px; }
 .seat-left .backs, .seat-right .backs { flex-direction: column; }
 .back {
@@ -92,9 +110,15 @@ body {
 .overlay { position: fixed; inset: 0; z-index: 5; display: grid; place-items: center; background: rgb(0 0 0 / 0.45); }
 .dialog {
   padding: 16px 28px; border-radius: 14px; text-align: center;
+  max-width: calc(100vw - 16px); max-height: calc(100dvh - 8px); overflow: auto;
   background: #fffdf6; color: #23303a; box-shadow: 0 10px 30px rgb(0 0 0 / 0.4);
 }
 .dialog h2 { margin: 0 0 6px; }
+.dialog p { margin: 4px 0 8px; }
+.winner { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-bottom: 8px; }
+.winner ul { display: flex; gap: 1px; margin: 0; padding: 0; list-style: none; }
+.winner .small-tile { width: min(28px, 3.6vw, 6vh); height: calc(min(28px, 3.6vw, 6vh) * 1.3); }
+.winner .winning { background: #ffe9a3; outline: 2px solid #ff8a3d; }
 .dialog button {
   font: inherit; font-weight: 700; padding: 8px 20px; border: 0; border-radius: 8px;
   background: #1f5c4a; color: #fff; cursor: pointer;

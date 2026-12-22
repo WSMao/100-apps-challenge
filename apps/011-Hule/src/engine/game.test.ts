@@ -12,6 +12,9 @@ import {
   type Tile,
 } from './index'
 
+const flowerCount = (game: GameState) =>
+  viewFor(game, 0).players.reduce((sum, p) => sum + p.flowers.length, 0)
+
 /** 目前輪到的座位打出理牌後的第一張。 */
 function discardFirst(game: GameState): GameState {
   const seat = viewFor(game, 0).turn
@@ -19,14 +22,14 @@ function discardFirst(game: GameState): GameState {
 }
 
 describe('開局', () => {
-  it('四家各拿 16 張，莊家先摸一張成 17 張，牌牆剩 71 張', () => {
+  it('四家各拿 16 張，莊家先摸一張成 17 張，扣掉起手與補花的牌', () => {
     const game = createGame({ seed: 1 })
     const dealer = viewFor(game, 0).dealer
 
     for (const seat of SEATS) {
       expect(viewFor(game, seat).hand).toHaveLength(seat === dealer ? 17 : 16)
     }
-    expect(viewFor(game, 0).wallRemaining).toBe(136 - 64 - 1)
+    expect(viewFor(game, 0).wallRemaining).toBe(144 - 64 - 1 - flowerCount(game))
     expect(viewFor(game, 0).turn).toBe(dealer)
   })
 })
@@ -47,7 +50,7 @@ describe('打牌', () => {
     expect(view.hand).toContain(view.drawn)
     expect(viewFor(after, dealer).hand).toHaveLength(16)
     expect(viewFor(after, dealer).drawn).toBeNull()
-    expect(view.wallRemaining).toBe(70)
+    expect(view.wallRemaining).toBe(144 - 64 - 2 - flowerCount(after))
   })
 
   it('相同亂數種子與動作序列得到相同結果，不同種子發出不同的牌', () => {
@@ -138,7 +141,7 @@ describe('流局', () => {
 
     expect(view.result).toEqual({ type: 'draw', reason: 'wall-exhausted' })
     expect(view.wallRemaining).toBe(16)
-    expect(view.players.flatMap((p) => p.river)).toHaveLength(136 - 64 - 16)
+    expect(view.players.flatMap((p) => p.river)).toHaveLength(144 - 64 - 16 - flowerCount(ended))
     expect(view.players.map((p) => p.handCount)).toEqual([16, 16, 16, 16])
     for (const seat of SEATS) {
       expect(viewFor(ended, seat).legalActions).toEqual([{ type: 'next-hand' }])
@@ -156,7 +159,7 @@ describe('流局', () => {
     expect(view.dealerStreak).toBe(1)
     expect(view.roundWind).toBe(before.roundWind)
     expect(view.result).toBeNull()
-    expect(view.wallRemaining).toBe(71)
+    expect(view.wallRemaining).toBe(144 - 64 - 1 - flowerCount(next))
     expect(view.players.flatMap((p) => p.river)).toEqual([])
     expect(view.hand).not.toEqual(viewFor(createGame({ seed: 7 }), 0).hand)
   })

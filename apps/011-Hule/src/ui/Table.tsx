@@ -1,5 +1,6 @@
 import type { Action, SeatView } from '../engine'
-import { Hand } from './Hand'
+import { Flowers } from './Flowers'
+import { MySeat } from './MySeat'
 import { PlayerBadge } from './PlayerBadge'
 import { ResultDialog } from './ResultDialog'
 import { River } from './River'
@@ -22,14 +23,20 @@ export function Table({ view, act }: TableProps) {
         const mine = player.seat === view.seat
         return (
           <section key={player.seat} className={`seat seat-${area}`} aria-label={label}>
-            <PlayerBadge
-              player={player}
-              label={label}
-              dealer={player.seat === view.dealer}
-              active={player.seat === view.turn && !view.result}
-            />
+            <div className="head">
+              <PlayerBadge
+                player={player}
+                label={label}
+                dealer={player.seat === view.dealer}
+                active={player.seat === view.turn && !view.result}
+              />
+              <Flowers label={label} flowers={player.flowers} />
+              {mine && view.passedWin && !view.result && (
+                <span className="passed">過水中：摸牌前不能胡別人打的牌</span>
+              )}
+            </div>
             {mine ? (
-              <Hand key={view.dealerStreak} view={view} act={act} />
+              <MySeat key={view.result ? 'over' : 'playing'} view={view} act={act} />
             ) : (
               <div className="backs" role="img" aria-label={`${label}手牌 ${player.handCount} 張`}>
                 {Array.from({ length: player.handCount }, (_, i) => (
@@ -61,7 +68,7 @@ export function Table({ view, act }: TableProps) {
         </div>
       </div>
 
-      {view.result && <ResultDialog result={view.result} act={act} />}
+      {view.result && <ResultDialog view={view} act={act} />}
       <RotateHint />
     </main>
   )

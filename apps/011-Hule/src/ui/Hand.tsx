@@ -6,10 +6,12 @@ import { tileName } from './tileName'
 interface HandProps {
   view: SeatView
   act: (action: Action) => void
+  /** 點兩下要做的動作。 */
+  playing: 'discard' | 'declare-ready'
 }
 
 /** 自己的手牌：第一次點選取，再點同一張打出。剛摸到的牌分開放在右側。 */
-export function Hand({ view, act }: HandProps) {
+export function Hand({ view, act, playing }: HandProps) {
   const [selected, setSelected] = useState<number | null>(null)
   const tiles = [...view.hand]
   if (view.drawn) {
@@ -18,7 +20,7 @@ export function Hand({ view, act }: HandProps) {
   }
 
   const discardOf = (tile: Tile) =>
-    view.legalActions.find((action) => action.type === 'discard' && action.tile === tile)
+    view.legalActions.find((action) => action.type === playing && action.tile === tile)
 
   const press = (index: number, action: Action) => {
     if (selected !== index) return setSelected(index)

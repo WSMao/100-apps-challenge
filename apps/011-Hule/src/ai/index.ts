@@ -2,6 +2,9 @@ import type { Action, SeatView, Tile } from '../engine'
 
 /** 電腦對手：只看座位可見狀態，回傳一個合法動作；沒有事要做時回傳 null。 */
 export function chooseAction(view: SeatView): Action | null {
+  const hu = view.legalActions.find((action) => action.type === 'hu')
+  if (hu) return hu
+
   let best: Action | null = null
   let bestScore = Infinity
   for (const action of view.legalActions) {

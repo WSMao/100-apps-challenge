@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { applyAction, createGame, stackWall, viewFor, type Tile } from '../engine'
+import { discard, fixedGame, JUNK, WAITS_N } from '../engine/fixtures'
 import { chooseAction } from './index'
 
 const hand = (codes: string) => codes.split(' ') as Tile[]
@@ -35,5 +36,17 @@ describe('電腦對手', () => {
 
     expect(viewFor(game, 0).result).not.toBeNull()
     expect(chooseAction(viewFor(game, 0))).toBeNull()
+  })
+
+  it('能自摸就胡', () => {
+    const game = fixedGame({ hands: [WAITS_N, ...JUNK], draws: ['N'] })
+
+    expect(chooseAction(viewFor(game, 0))).toEqual({ type: 'hu', seat: 0, tile: 'N' })
+  })
+
+  it('別家放槍就胡', () => {
+    const game = discard(fixedGame({ hands: [JUNK[0], WAITS_N, JUNK[1], JUNK[2]], draws: ['N'] }), 'N')
+
+    expect(chooseAction(viewFor(game, 1))).toEqual({ type: 'hu', seat: 1, tile: 'N' })
   })
 })

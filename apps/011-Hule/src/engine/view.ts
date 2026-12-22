@@ -2,7 +2,7 @@ import type { Action } from './actions'
 import { legalActions } from './legal'
 import { SEATS, type Seat } from './seats'
 import type { GameState, HandResult } from './state'
-import { sortTiles, WINDS, type Tile, type Wind } from './tiles'
+import { sortTiles, WINDS, type Flower, type Tile, type Wind } from './tiles'
 
 /** 四家都看得到的資訊。 */
 export interface PublicPlayer {
@@ -11,6 +11,8 @@ export interface PublicPlayer {
   wind: Wind
   handCount: number
   river: Tile[]
+  flowers: Flower[]
+  ready: boolean
 }
 
 /** 某座位看得到的狀態。不得放入他人手牌、牌牆內容或亂數狀態。 */
@@ -25,6 +27,8 @@ export interface SeatView {
   /** 自己剛摸到的牌（包含在 hand 中）；不是自己摸的一律為 null。 */
   drawn: Tile | null
   lastDiscard: { seat: Seat; tile: Tile } | null
+  /** 自己是否在過水中。 */
+  passedWin: boolean
   /** 依座位編號排列。 */
   players: PublicPlayer[]
   /** 這個座位現在可以做的動作。 */
@@ -43,13 +47,23 @@ export function viewFor(state: GameState, seat: Seat): SeatView {
     wallRemaining: state.wall.length,
     drawn: state.turn === seat ? state.drawn : null,
     lastDiscard: state.lastDiscard && { ...state.lastDiscard },
+    passedWin: state.players[seat]!.passedWin,
     players: SEATS.map((other) => ({
       seat: other,
       wind: WINDS[(other - state.dealer + 4) % 4]!,
       handCount: state.players[other]!.hand.length,
       river: [...state.players[other]!.river],
+      flowers: [...state.players[other]!.flowers],
+      ready: state.players[other]!.ready,
     })),
     legalActions: legalActions(state, seat),
     result: state.result,
   }
+}
+
+/** 不需要玩家決定、應自動執行的動作：宣告聽牌後不能胡時打出摸到的牌。 */
+export function forcedAction(view: SeatView): Action | null {
+  const [only, ...others] = view.legalActions
+  const ready = view.players[view.seat]!.ready
+  return ready && others.length === 0 && only?.type === 'discard' ? only : null
 }
