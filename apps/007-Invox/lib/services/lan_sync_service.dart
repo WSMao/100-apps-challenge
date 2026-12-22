@@ -7,6 +7,75 @@ import 'package:flutter/foundation.dart';
 
 import '../domain/models.dart';
 
+/// Lightweight metadata summary of a batch hosted on the paired peer device.
+class PeerBatchSummary {
+  const PeerBatchSummary({
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.documentCount,
+    required this.totalAmount,
+    this.sheetTarget,
+    this.isActiveOnPeer = false,
+    this.deviceName = '',
+  });
+
+  final String id;
+  final String name;
+  final DateTime createdAt;
+  final int documentCount;
+  final int totalAmount;
+  final SpreadsheetTarget? sheetTarget;
+  final bool isActiveOnPeer;
+  final String deviceName;
+
+  factory PeerBatchSummary.fromBatch(
+    Batch batch, {
+    required bool isActiveOnPeer,
+    String deviceName = '',
+  }) {
+    return PeerBatchSummary(
+      id: batch.id,
+      name: batch.name,
+      createdAt: batch.createdAt,
+      documentCount: batch.documents.length,
+      totalAmount: batch.totalAmount,
+      sheetTarget: batch.sheetTarget,
+      isActiveOnPeer: isActiveOnPeer,
+      deviceName: deviceName,
+    );
+  }
+
+  Map<String, Object?> toJson() => {
+    'id': id,
+    'name': name,
+    'createdAt': createdAt.toIso8601String(),
+    'documentCount': documentCount,
+    'totalAmount': totalAmount,
+    if (sheetTarget != null) 'sheetTarget': sheetTarget!.toJson(),
+    'isActiveOnPeer': isActiveOnPeer,
+    'deviceName': deviceName,
+  };
+
+  factory PeerBatchSummary.fromJson(Map<String, Object?> json) {
+    final rawSheet = json['sheetTarget'];
+    return PeerBatchSummary(
+      id: (json['id'] as String?) ?? '',
+      name: (json['name'] as String?) ?? '',
+      createdAt:
+          DateTime.tryParse((json['createdAt'] as String?) ?? '') ??
+          DateTime.fromMillisecondsSinceEpoch(0),
+      documentCount: (json['documentCount'] as num?)?.toInt() ?? 0,
+      totalAmount: (json['totalAmount'] as num?)?.toInt() ?? 0,
+      sheetTarget: rawSheet is Map<Object?, Object?>
+          ? SpreadsheetTarget.fromJson(rawSheet.cast<String, Object?>())
+          : null,
+      isActiveOnPeer: (json['isActiveOnPeer'] as bool?) ?? false,
+      deviceName: (json['deviceName'] as String?) ?? '',
+    );
+  }
+}
+
 /// Pairing metadata encoded into the Desktop pairing QR code.
 class LanPairingInfo {
   const LanPairingInfo({
@@ -86,6 +155,13 @@ class LanPairingServer extends ChangeNotifier {
   /// Called whenever the pairing token is regenerated so callers can persist it.
   ValueChanged<String>? onTokenChanged;
 
+  /// Called when the paired mobile device asks desktop to open and share a batch.
+  FutureOr<void> Function(String batchId)? onPeerRequestOpenBatch;
+
+  /// Called when the paired mobile device pushes an active shared batch update.
+  FutureOr<void> Function(Batch batch, Map<String, String> imagesBase64, bool activate)?
+  onPeerSharedBatchReceived;
+
   final StreamController<InvoiceDocument> _invoiceController =
       StreamController<InvoiceDocument>.broadcast();
 
@@ -98,6 +174,8 @@ class LanPairingServer extends ChangeNotifier {
   String _batchName = '';
   String _hostName = '';
   List<Map<String, Object?>> _documentSummaries = const [];
+  List<PeerBatchSummary> _localCatalog = const [];
+  List<PeerBatchSummary> _peerBatches = const [];
   int _receivedSeq = 0;
   bool _disposed = false;
   Future<void> _ingestQueue = Future<void>.value();
@@ -109,6 +187,7 @@ class LanPairingServer extends ChangeNotifier {
   String get token => _token;
   String get batchName => _batchName;
   String get hostName => _hostName;
+  List<PeerBatchSummary> get peerBatches => List.unmodifiable(_peerBatches);
   Stream<InvoiceDocument> get incomingInvoices => _invoiceController.stream;
 
   static String _generateSixDigitToken() {
@@ -222,9 +301,60 @@ class LanPairingServer extends ChangeNotifier {
     } catch (_) {}
   }
 
+  void updateLocalBatchCatalog(List<PeerBatchSummary> batches) {
+    _localCatalog = List<PeerBatchSummary>.unmodifiable(batches);
+    final ws = _clientSocket;
+    if (ws != null) _sendBatchCatalog(ws);
+  }
+
+  void _sendBatchCatalog(WebSocket ws) {
+    try {
+      ws.add(
+        jsonEncode(<String, Object?>{
+          'type': 'batch_catalog',
+          'deviceName': _hostName.isNotEmpty ? _hostName : 'Mac',
+          'batches': [for (final b in _localCatalog) b.toJson()],
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void sendSharedBatch(
+    Batch batch, {
+    Map<String, String> imagesBase64 = const {},
+    bool activate = true,
+  }) {
+    final ws = _clientSocket;
+    if (ws == null) return;
+    try {
+      ws.add(
+        jsonEncode(<String, Object?>{
+          'type': 'shared_batch',
+          'activate': activate,
+          'batch': batch.toJson(),
+          if (imagesBase64.isNotEmpty) 'images': imagesBase64,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void requestOpenPeerBatch(String batchId) {
+    final ws = _clientSocket;
+    if (ws == null) return;
+    try {
+      ws.add(
+        jsonEncode(<String, Object?>{
+          'type': 'request_open_batch',
+          'batchId': batchId,
+        }),
+      );
+    } catch (_) {}
+  }
+
   Future<void> disconnectClient() async {
     final ws = _clientSocket;
     _clientSocket = null;
+    _peerBatches = const [];
     if (ws != null) {
       try {
         await ws.close(WebSocketStatus.normalClosure, 'disconnected_by_host');
@@ -351,6 +481,53 @@ class LanPairingServer extends ChangeNotifier {
       if (name != null && name.isNotEmpty) {
         _connectedClientName = name;
         _safeNotify();
+      }
+      _sendBatchCatalog(ws);
+      return;
+    }
+    if (type == 'batch_catalog') {
+      final rawBatches = decoded['batches'];
+      final devName =
+          (decoded['deviceName'] as String?)?.trim() ?? _connectedClientName;
+      if (rawBatches is List<Object?>) {
+        _peerBatches = [
+          for (final item in rawBatches)
+            if (item is Map<Object?, Object?>)
+              PeerBatchSummary.fromJson({
+                ...item.cast<String, Object?>(),
+                'deviceName': devName,
+              }),
+        ];
+        _safeNotify();
+      }
+      return;
+    }
+    if (type == 'request_open_batch') {
+      final batchId = (decoded['batchId'] as String?)?.trim() ?? '';
+      if (batchId.isNotEmpty) {
+        unawaited(Future.sync(() => onPeerRequestOpenBatch?.call(batchId)));
+      }
+      return;
+    }
+    if (type == 'shared_batch') {
+      final rawBatch = decoded['batch'];
+      if (rawBatch is Map<Object?, Object?>) {
+        final batch = Batch.fromJson(rawBatch.cast<String, Object?>());
+        final activate = (decoded['activate'] as bool?) ?? true;
+        final rawImages = decoded['images'];
+        final images = <String, String>{};
+        if (rawImages is Map<Object?, Object?>) {
+          for (final entry in rawImages.entries) {
+            if (entry.key is String && entry.value is String) {
+              images[entry.key as String] = entry.value as String;
+            }
+          }
+        }
+        unawaited(
+          Future.sync(
+            () => onPeerSharedBatchReceived?.call(batch, images, activate),
+          ),
+        );
       }
       return;
     }
@@ -544,17 +721,76 @@ class LanPairingClient extends ChangeNotifier {
   bool _disposed = false;
   String _hostName = '';
   String _batchName = '';
+  List<PeerBatchSummary> _localCatalog = const [];
+  List<PeerBatchSummary> _peerBatches = const [];
   LanDisconnectReason? _lastDisconnectReason;
+
+  FutureOr<void> Function(String batchId)? onPeerRequestOpenBatch;
+  FutureOr<void> Function(
+    Batch batch,
+    Map<String, String> imagesBase64,
+    bool activate,
+  )?
+  onPeerSharedBatchReceived;
 
   bool get isConnected => _socket != null && _connectedInfo != null;
   LanPairingInfo? get connectedInfo => _connectedInfo;
   LanPairingInfo? get lastPairing => _lastPairing;
   List<InvoiceDocument> get sentDocuments => List.unmodifiable(_sentDocuments);
   List<InvoiceDocument> get outbox => List.unmodifiable(_outbox.values);
+  List<PeerBatchSummary> get peerBatches => List.unmodifiable(_peerBatches);
   String get hostName => _hostName;
   String get batchName => _batchName;
   LanDisconnectReason? get lastDisconnectReason => _lastDisconnectReason;
   bool get isReconnecting => _reconnectTimer != null;
+
+  void updateLocalBatchCatalog(List<PeerBatchSummary> batches) {
+    _localCatalog = List<PeerBatchSummary>.unmodifiable(batches);
+    final ws = _socket;
+    if (ws != null) {
+      try {
+        ws.add(
+          jsonEncode(<String, Object?>{
+            'type': 'batch_catalog',
+            'deviceName': deviceName,
+            'batches': [for (final b in _localCatalog) b.toJson()],
+          }),
+        );
+      } catch (_) {}
+    }
+  }
+
+  void sendSharedBatch(
+    Batch batch, {
+    Map<String, String> imagesBase64 = const {},
+    bool activate = true,
+  }) {
+    final ws = _socket;
+    if (ws == null) return;
+    try {
+      ws.add(
+        jsonEncode(<String, Object?>{
+          'type': 'shared_batch',
+          'activate': activate,
+          'batch': batch.toJson(),
+          if (imagesBase64.isNotEmpty) 'images': imagesBase64,
+        }),
+      );
+    } catch (_) {}
+  }
+
+  void requestOpenPeerBatch(String batchId) {
+    final ws = _socket;
+    if (ws == null) return;
+    try {
+      ws.add(
+        jsonEncode(<String, Object?>{
+          'type': 'request_open_batch',
+          'batchId': batchId,
+        }),
+      );
+    } catch (_) {}
+  }
 
   /// Emits whenever the connection ends (manual / by host / lost).
   Stream<LanDisconnectReason> get disconnectEvents => _events.stream;
@@ -642,6 +878,9 @@ class LanPairingClient extends ChangeNotifier {
     ws.add(
       jsonEncode(<String, Object>{'type': 'hello', 'deviceName': deviceName}),
     );
+    if (_localCatalog.isNotEmpty) {
+      updateLocalBatchCatalog(_localCatalog);
+    }
 
     ws.listen(
       _handleServerMessage,
@@ -862,6 +1101,45 @@ class LanPairingClient extends ChangeNotifier {
             );
         }
         _safeNotify();
+      } else if (type == 'batch_catalog') {
+        final rawBatches = decoded['batches'];
+        final devName = (decoded['deviceName'] as String?)?.trim() ?? _hostName;
+        if (rawBatches is List<Object?>) {
+          _peerBatches = [
+            for (final item in rawBatches)
+              if (item is Map<Object?, Object?>)
+                PeerBatchSummary.fromJson({
+                  ...item.cast<String, Object?>(),
+                  'deviceName': devName,
+                }),
+          ];
+          _safeNotify();
+        }
+      } else if (type == 'request_open_batch') {
+        final batchId = (decoded['batchId'] as String?)?.trim() ?? '';
+        if (batchId.isNotEmpty) {
+          unawaited(Future.sync(() => onPeerRequestOpenBatch?.call(batchId)));
+        }
+      } else if (type == 'shared_batch') {
+        final rawBatch = decoded['batch'];
+        if (rawBatch is Map<Object?, Object?>) {
+          final batch = Batch.fromJson(rawBatch.cast<String, Object?>());
+          final activate = (decoded['activate'] as bool?) ?? true;
+          final rawImages = decoded['images'];
+          final images = <String, String>{};
+          if (rawImages is Map<Object?, Object?>) {
+            for (final entry in rawImages.entries) {
+              if (entry.key is String && entry.value is String) {
+                images[entry.key as String] = entry.value as String;
+              }
+            }
+          }
+          unawaited(
+            Future.sync(
+              () => onPeerSharedBatchReceived?.call(batch, images, activate),
+            ),
+          );
+        }
       }
     } catch (_) {
       // Ignore malformed messages.
@@ -871,6 +1149,7 @@ class LanPairingClient extends ChangeNotifier {
   void _clearConnection() {
     _socket = null;
     _connectedInfo = null;
+    _peerBatches = const [];
     for (final completer in _pendingAcks.values) {
       if (!completer.isCompleted) {
         completer.complete(false);

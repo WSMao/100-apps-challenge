@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
@@ -142,24 +140,17 @@ class _MainShell extends StatelessWidget {
             ),
             child: NavigationBar(
               height: 60,
-              selectedIndex: tab.index,
+              selectedIndex: tab == MobileTab.settings ? 1 : 0,
               onDestinationSelected: (i) {
-                final next = MobileTab.values[i];
-                if (next == MobileTab.history) {
-                  unawaited(controller.ensureHistoryLoaded());
-                }
-                controller.selectTab(next);
+                controller.selectTab(
+                  i == 0 ? MobileTab.work : MobileTab.settings,
+                );
               },
               destinations: const [
                 NavigationDestination(
                   icon: Icon(Icons.qr_code_scanner_outlined),
                   selectedIcon: Icon(Icons.qr_code_scanner),
                   label: '作業',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.history_outlined),
-                  selectedIcon: Icon(Icons.history),
-                  label: '歷史批次',
                 ),
                 NavigationDestination(
                   icon: Icon(Icons.settings_outlined),

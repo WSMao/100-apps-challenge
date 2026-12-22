@@ -108,13 +108,15 @@ void main() {
         await tester.tap(find.byKey(const Key('confirm-end-session-btn')));
         await tester.pumpAndSettle();
 
-        // Returned to pre-session screen
+        // Returned to pre-session screen with no linked sheetTarget
         expect(find.text('建立本次作業批次'), findsOneWidget);
+        expect(find.text('尚未建立批次'), findsOneWidget);
         expect(store.activeBatch, isNull);
+        expect(controller.sheetTarget, isNull);
         expect(store.history.map((b) => b.name), contains('12月差旅報帳'));
 
-        // History tab shows the ended batch
-        await tester.tap(find.text('歷史批次'));
+        // Top-left Batch Manager shows the ended batch
+        await tester.tap(find.byKey(const Key('mobile-batch-switcher-btn')));
         await tester.pumpAndSettle();
         expect(find.text('12月差旅報帳'), findsOneWidget);
       },

@@ -336,5 +336,82 @@ void lanHardeningTests() {
       expect(client.outbox, isEmpty);
       expect(client.sentDocuments.single.id, 'r1');
     });
+
+    test(
+      'peer batch catalog is exchanged on connect and opening a peer batch shares full records',
+      () async {
+        final server = LanPairingServer(
+          bindAddress: InternetAddress.loopbackIPv4,
+          port: 0,
+          initialToken: '555555',
+        );
+        addTearDown(server.stop);
+
+        final desktopBatch = Batch(
+          id: 'desk-b1',
+          name: '電腦端差旅批次',
+          createdAt: DateTime(2026, 12, 22),
+          documents: [doc('d-100')],
+        );
+        server.updateLocalBatchCatalog([
+          PeerBatchSummary.fromBatch(
+            desktopBatch,
+            isActiveOnPeer: false,
+            deviceName: 'MacBook Pro',
+          ),
+        ]);
+        server.onPeerRequestOpenBatch = (batchId) {
+          if (batchId == desktopBatch.id) {
+            server.sendSharedBatch(desktopBatch, activate: true);
+          }
+        };
+
+        final info = await server.start();
+        final client = LanPairingClient();
+        addTearDown(client.dispose);
+
+        final receivedShared = Completer<Batch>();
+        client.onPeerSharedBatchReceived = (batch, _, _) {
+          if (!receivedShared.isCompleted) {
+            receivedShared.complete(batch);
+          }
+        };
+
+        final mobileBatch = Batch(
+          id: 'mob-b1',
+          name: '手機端門診批次',
+          createdAt: DateTime(2026, 12, 22),
+          documents: [doc('m-200')],
+        );
+        client.updateLocalBatchCatalog([
+          PeerBatchSummary.fromBatch(
+            mobileBatch,
+            isActiveOnPeer: true,
+            deviceName: 'iPhone',
+          ),
+        ]);
+        await client.connect(info, deviceName: 'iPhone');
+
+        for (var i = 0; i < 30; i++) {
+          if (client.peerBatches.isNotEmpty && server.peerBatches.isNotEmpty) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 50));
+        }
+
+        // Both sides see each other's batch catalog without auto-syncing all batches
+        expect(client.peerBatches.map((b) => b.id), contains('desk-b1'));
+        expect(server.peerBatches.map((b) => b.id), contains('mob-b1'));
+
+        // Mobile requests to open Desktop's batch -> receives full shared batch
+        client.requestOpenPeerBatch('desk-b1');
+        final shared = await receivedShared.future.timeout(
+          const Duration(seconds: 3),
+        );
+        expect(shared.id, 'desk-b1');
+        expect(shared.name, '電腦端差旅批次');
+        expect(shared.documents.single.id, 'd-100');
+      },
+    );
   });
 }

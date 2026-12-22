@@ -37,7 +37,7 @@ void main() {
         expect(auth.signInCalls, 1);
         expect(find.byType(NavigationBar), findsOneWidget);
         expect(find.text('作業'), findsWidgets);
-        expect(find.text('歷史批次'), findsOneWidget);
+        expect(find.text('歷史批次'), findsNothing);
         expect(find.text('設定'), findsOneWidget);
       },
     );
@@ -62,10 +62,8 @@ void main() {
         await tester.pumpWidget(InvoxApp(controller: controller));
         await tester.pumpAndSettle();
 
-        // Switch to History tab
-        await tester.tap(find.text('歷史批次'));
-        await tester.pumpAndSettle();
-        expect(find.text('歷史作業批次'), findsOneWidget);
+        // Bottom navigation has only 作業 and 設定 (History is accessed via top-left Batch Manager)
+        expect(find.text('歷史批次'), findsNothing);
 
         // Switch to Settings tab: clean Google account row without pairing item or extra subtitle
         await tester.tap(find.text('設定'));

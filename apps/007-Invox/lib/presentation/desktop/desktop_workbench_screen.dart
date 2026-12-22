@@ -125,6 +125,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     _ownsLanServer = widget.lanPairingServer == null;
     _lanServer = widget.lanPairingServer ?? LanPairingServer();
     _lanServer.onInvoiceReceived = _handleIncomingPairedInvoice;
+    widget.controller.attachLanServer(_lanServer);
     widget.controller.addListener(_syncServerBatchStatus);
     _syncServerBatchStatus();
     if (widget.autoStartLanServer && !_lanServer.isRunning) {
@@ -146,6 +147,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
   @override
   void dispose() {
     widget.controller.removeListener(_syncServerBatchStatus);
+    widget.controller.attachLanServer(null);
     if (_lanServer.onInvoiceReceived == _handleIncomingPairedInvoice) {
       _lanServer.onInvoiceReceived = null;
     }
@@ -4404,6 +4406,133 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                           },
                         ),
                 ),
+                if (widget.controller.hasLanPeerConnected &&
+                    widget.controller.peerBatches.any(
+                      (p) => !allBatches.any((b) => b.id == p.id),
+                    )) ...[
+                  const Divider(height: 1, color: InvoxTheme.border),
+                  Container(
+                    width: double.infinity,
+                    color: InvoxTheme.background,
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '來自 ${widget.controller.lanPeerDeviceName.isEmpty ? '對方裝置' : widget.controller.lanPeerDeviceName} 的批次',
+                          style: const TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                            color: InvoxTheme.inkSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 130),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: widget.controller.peerBatches
+                                .where(
+                                  (p) => !allBatches.any((b) => b.id == p.id),
+                                )
+                                .length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(height: 6),
+                            itemBuilder: (context, idx) {
+                              final peerOnly = widget.controller.peerBatches
+                                  .where(
+                                    (p) => !allBatches.any((b) => b.id == p.id),
+                                  )
+                                  .toList();
+                              final peer = peerOnly[idx];
+                              return Container(
+                                key: Key('desktop-peer-batch-${peer.id}'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: InvoxTheme.surface,
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: InvoxTheme.emeraldBorder,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    const Icon(
+                                      Icons.devices_outlined,
+                                      size: 14,
+                                      color: InvoxTheme.emerald,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            peer.name,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              fontSize: 12,
+                                              fontWeight: FontWeight.w600,
+                                              color: InvoxTheme.inkPrimary,
+                                            ),
+                                          ),
+                                          Text(
+                                            '${peer.documentCount} 張發票 · NT\$ ${peer.totalAmount}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: InvoxTheme.inkSecondary,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    FilledButton(
+                                      key: Key(
+                                        'desktop-open-peer-batch-${peer.id}',
+                                      ),
+                                      onPressed: _isBusy
+                                          ? null
+                                          : () async {
+                                              await widget.controller
+                                                  .openPeerBatch(peer.id);
+                                              if (context.mounted) {
+                                                widget.onShowStatus(
+                                                  '正在同步開啟「${peer.name}」…',
+                                                );
+                                                Navigator.of(context).pop();
+                                              }
+                                            },
+                                      style: FilledButton.styleFrom(
+                                        backgroundColor: InvoxTheme.emerald,
+                                        foregroundColor: Colors.white,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        minimumSize: Size.zero,
+                                        tapTargetSize:
+                                            MaterialTapTargetSize.shrinkWrap,
+                                      ),
+                                      child: const Text(
+                                        '開啟並同步',
+                                        style: TextStyle(fontSize: 11),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 // Footer Action Bar
                 Container(
                   padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),

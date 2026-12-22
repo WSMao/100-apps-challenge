@@ -954,9 +954,6 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
 
   @override
   Widget build(BuildContext context) {
-    if (widget.controller.isPairedWithDesktop) {
-      return _buildPreSession(context);
-    }
     final activeBatch = widget.controller.activeBatch;
     if (activeBatch == null) {
       return _buildPreSession(context);
@@ -1074,12 +1071,12 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
     final paired = widget.controller.isPairedWithDesktop;
     return _TopIconButton(
       key: const Key('work-pair-icon-btn'),
-      tooltip: paired ? '已配對（點擊可中斷）' : '掃碼配對電腦',
+      tooltip: paired ? '已連線電腦（點擊可中斷）' : '連線配對電腦',
       backgroundColor: paired ? InvoxTheme.emeraldSurface : InvoxTheme.surface,
       borderColor: paired ? InvoxTheme.emeraldBorder : InvoxTheme.border,
       onPressed: _handlePairingTap,
       child: Icon(
-        paired ? Icons.devices : Icons.qr_code_scanner_rounded,
+        paired ? Icons.computer : Icons.computer_outlined,
         size: 18,
         color: paired ? InvoxTheme.emerald : InvoxTheme.inkPrimary,
       ),
@@ -1273,76 +1270,66 @@ class _WorkTabScreenState extends State<WorkTabScreen> {
           ),
           child: Row(
             children: [
-              if (!paired)
-                Flexible(
-                  child: InkWell(
-                    key: const Key('mobile-batch-switcher-btn'),
-                    onTap: _openBatchManagerModal,
-                    borderRadius: BorderRadius.circular(10),
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: InvoxTheme.background,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: InvoxTheme.border),
-                      ),
-                      child: const Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.circle,
-                            size: 8,
-                            color: InvoxTheme.inkMuted,
-                          ),
-                          SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              '尚未建立批次',
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 13,
-                                fontWeight: FontWeight.w700,
-                                color: InvoxTheme.inkSecondary,
-                              ),
+              Flexible(
+                child: InkWell(
+                  key: const Key('mobile-batch-switcher-btn'),
+                  onTap: _openBatchManagerModal,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 6,
+                    ),
+                    decoration: BoxDecoration(
+                      color: InvoxTheme.background,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: InvoxTheme.border),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.circle,
+                          size: 8,
+                          color: InvoxTheme.inkMuted,
+                        ),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            '尚未建立批次',
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                              color: InvoxTheme.inkSecondary,
                             ),
                           ),
-                          SizedBox(width: 4),
-                          Icon(
-                            Icons.keyboard_arrow_down,
-                            size: 16,
-                            color: InvoxTheme.inkMuted,
-                          ),
-                        ],
-                      ),
+                        ),
+                        SizedBox(width: 4),
+                        Icon(
+                          Icons.keyboard_arrow_down,
+                          size: 16,
+                          color: InvoxTheme.inkMuted,
+                        ),
+                      ],
                     ),
                   ),
-                )
-              else
-                const Text(
-                  '作業',
-                  style: TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w700,
-                    color: InvoxTheme.inkPrimary,
-                  ),
                 ),
+              ),
               const Spacer(),
               _buildPairingButton(),
               if (!paired) ...[
                 const SizedBox(width: 6),
                 _TopIconButton(
                   key: const Key('work-sheets-icon-btn'),
-                  tooltip: '檢視 Google Sheets',
-                  backgroundColor: InvoxTheme.emeraldSurface,
-                  borderColor: InvoxTheme.emeraldBorder,
-                  onPressed: _openGoogleSheetsModal,
+                  tooltip: '請先建立或開啟批次',
+                  backgroundColor: InvoxTheme.surface,
+                  borderColor: InvoxTheme.border,
+                  onPressed: () => _showStatusSnack('請先建立或開啟批次後再連結試算表'),
                   child: const Icon(
                     Icons.table_chart_outlined,
                     size: 18,
-                    color: InvoxTheme.sheetsGreen,
+                    color: InvoxTheme.inkMuted,
                   ),
                 ),
                 const SizedBox(width: 6),

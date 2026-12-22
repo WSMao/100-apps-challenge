@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -93,8 +95,7 @@ class InvoxAppController extends ChangeNotifier {
       _preferences.orderedEnabledPdfHeaderKeys;
   InvoiceDateFormat get dateFormat => _preferences.dateFormat;
   AiProviderConfig get aiConfig => _preferences.aiConfig;
-  SpreadsheetTarget? get sheetTarget =>
-      _activeBatch != null ? _activeBatch!.sheetTarget : _preferences.sheetTarget;
+  SpreadsheetTarget? get sheetTarget => _activeBatch?.sheetTarget;
   int get pendingSyncCount => _pendingSyncQueue.pendingCount;
   bool get isSyncing => _pendingSyncQueue.isRetrying;
   String? get lastPendingSyncError => _pendingSyncQueue.pendingEntries
@@ -104,7 +105,209 @@ class InvoxAppController extends ChangeNotifier {
       .firstOrNull;
   bool get isOnline => _isOnline;
   bool isAiFixing(String documentId) => _aiFixingIds.contains(documentId);
+  LanPairingServer? _attachedLanServer;
+  String? _sharedBatchId;
+  bool _suppressLanBroadcast = false;
+
   bool get isPairedWithDesktop => _lanPairingClient.isConnected;
+  bool get hasLanPeerConnected =>
+      _lanPairingClient.isConnected ||
+      (_attachedLanServer?.isClientConnected ?? false);
+  String get lanPeerDeviceName {
+    if (_lanPairingClient.isConnected) {
+      return _lanPairingClient.hostName.isNotEmpty
+          ? _lanPairingClient.hostName
+          : '電腦端';
+    }
+    if (_attachedLanServer?.isClientConnected ?? false) {
+      return _attachedLanServer!.connectedClientName;
+    }
+    return '';
+  }
+
+  List<PeerBatchSummary> get peerBatches {
+    if (_lanPairingClient.isConnected) {
+      return _lanPairingClient.peerBatches;
+    }
+    if (_attachedLanServer?.isClientConnected ?? false) {
+      return _attachedLanServer!.peerBatches;
+    }
+    return const [];
+  }
+
+  void attachLanServer(LanPairingServer? server) {
+    if (_attachedLanServer == server) return;
+    _attachedLanServer?.removeListener(_onLanPeerChanged);
+    _attachedLanServer = server;
+    if (server != null) {
+      server.onPeerRequestOpenBatch = _handlePeerRequestOpenBatch;
+      server.onPeerSharedBatchReceived = _handlePeerSharedBatchReceived;
+      server.addListener(_onLanPeerChanged);
+      broadcastLocalBatchCatalog();
+    }
+  }
+
+  void _onLanPeerChanged() {
+    if (hasLanPeerConnected) {
+      broadcastLocalBatchCatalog();
+    }
+    notifyListeners();
+  }
+
+  List<PeerBatchSummary> _buildLocalBatchCatalog() {
+    final active = _activeBatch;
+    return <PeerBatchSummary>[
+      if (active != null)
+        PeerBatchSummary.fromBatch(active, isActiveOnPeer: true),
+      for (final b in _historyBatches)
+        if (b.id != active?.id)
+          PeerBatchSummary.fromBatch(b, isActiveOnPeer: false),
+    ];
+  }
+
+  void broadcastLocalBatchCatalog() {
+    final catalog = _buildLocalBatchCatalog();
+    _lanPairingClient.updateLocalBatchCatalog(catalog);
+    _attachedLanServer?.updateLocalBatchCatalog(catalog);
+  }
+
+  Future<Map<String, String>> _encodeBatchImages(Batch batch) async {
+    final map = <String, String>{};
+    for (final doc in batch.documents) {
+      final path = doc.imagePath;
+      if (path != null && path.isNotEmpty) {
+        try {
+          final file = File(path);
+          if (await file.exists()) {
+            map[doc.id] = base64Encode(await file.readAsBytes());
+          }
+        } catch (_) {}
+      } else if (doc.imageBytes != null && doc.imageBytes!.isNotEmpty) {
+        map[doc.id] = base64Encode(doc.imageBytes!);
+      }
+    }
+    return map;
+  }
+
+  Future<void> shareActiveBatchWithPeer({bool activate = true}) async {
+    if (_suppressLanBroadcast || !hasLanPeerConnected) return;
+    final batch = _activeBatch;
+    if (batch == null) return;
+    _sharedBatchId = batch.id;
+    final images = activate
+        ? await _encodeBatchImages(batch)
+        : const <String, String>{};
+    if (_lanPairingClient.isConnected) {
+      _lanPairingClient.sendSharedBatch(
+        batch,
+        imagesBase64: images,
+        activate: activate,
+      );
+    }
+    if (_attachedLanServer?.isClientConnected ?? false) {
+      _attachedLanServer!.sendSharedBatch(
+        batch,
+        imagesBase64: images,
+        activate: activate,
+      );
+    }
+  }
+
+  Future<void> openPeerBatch(String batchId) async {
+    if (!hasLanPeerConnected) return;
+    _sharedBatchId = batchId;
+    if (_lanPairingClient.isConnected) {
+      _lanPairingClient.requestOpenPeerBatch(batchId);
+    } else if (_attachedLanServer?.isClientConnected ?? false) {
+      _attachedLanServer!.requestOpenPeerBatch(batchId);
+    }
+  }
+
+  Future<void> _handlePeerRequestOpenBatch(String batchId) async {
+    await ensureHistoryLoaded();
+    if (_activeBatch?.id != batchId) {
+      final inHistory = _historyBatches.any((b) => b.id == batchId);
+      if (!inHistory) return;
+      _suppressLanBroadcast = true;
+      try {
+        if (_activeBatch != null) {
+          await endActiveBatch();
+        }
+        await reopenHistoryBatch(batchId);
+      } finally {
+        _suppressLanBroadcast = false;
+      }
+    }
+    await shareActiveBatchWithPeer(activate: true);
+    broadcastLocalBatchCatalog();
+  }
+
+  Future<void> _handlePeerSharedBatchReceived(
+    Batch remoteBatch,
+    Map<String, String> imagesBase64,
+    bool activate,
+  ) async {
+    _suppressLanBroadcast = true;
+    try {
+      await ensureHistoryLoaded();
+      final hydratedDocs = <InvoiceDocument>[];
+      for (final doc in remoteBatch.documents) {
+        final b64 = imagesBase64[doc.id];
+        if (b64 != null && b64.isNotEmpty) {
+          try {
+            final bytes = base64Decode(b64);
+            hydratedDocs.add(doc.copyWith(imageBytes: bytes));
+            continue;
+          } catch (_) {}
+        }
+        InvoiceDocument? existingLocal;
+        for (final localDoc
+            in _activeBatch?.documents ?? const <InvoiceDocument>[]) {
+          if (localDoc.id == doc.id) {
+            existingLocal = localDoc;
+            break;
+          }
+        }
+        hydratedDocs.add(
+          existingLocal != null
+              ? doc.copyWith(
+                  imagePath: existingLocal.imagePath,
+                  imageBytes: existingLocal.imageBytes,
+                )
+              : doc,
+        );
+      }
+
+      final merged = remoteBatch.copyWith(
+        isArchived: false,
+        documents: hydratedDocs,
+      );
+      _sharedBatchId = merged.id;
+
+      if (activate || _activeBatch?.id == merged.id) {
+        if (_activeBatch != null && _activeBatch!.id != merged.id) {
+          final prev = _activeBatch!.copyWith(isArchived: true);
+          await _batchStore.saveHistoryBatch(prev);
+        }
+        _activeBatch = merged;
+        await _batchStore.saveActiveBatch(merged);
+        await _batchStore.saveHistoryBatch(merged.copyWith(isArchived: false));
+        _historyBatches = await _batchStore.loadHistoryBatches();
+        notifyListeners();
+      }
+    } finally {
+      _suppressLanBroadcast = false;
+    }
+  }
+
+  void _syncSharedBatchIfConnected() {
+    if (_suppressLanBroadcast || !hasLanPeerConnected) return;
+    final active = _activeBatch;
+    if (active != null && _sharedBatchId == active.id) {
+      unawaited(shareActiveBatchWithPeer(activate: false));
+    }
+    broadcastLocalBatchCatalog();
+  }
   LanPairingInfo? get pairedDesktopInfo => _lanPairingClient.connectedInfo;
   String get pairedDesktopBatchName => _lanPairingClient.batchName;
   String get pairedDesktopHostName => _lanPairingClient.hostName;
@@ -116,7 +319,13 @@ class InvoxAppController extends ChangeNotifier {
       _lanPairingClient.sentDocuments;
 
   Future<void> pairWithDesktop(LanPairingInfo info) async {
+    _lanPairingClient.onPeerRequestOpenBatch = _handlePeerRequestOpenBatch;
+    _lanPairingClient.onPeerSharedBatchReceived =
+        _handlePeerSharedBatchReceived;
+    await ensureHistoryLoaded();
+    broadcastLocalBatchCatalog();
     await _lanPairingClient.connect(info);
+    broadcastLocalBatchCatalog();
     notifyListeners();
   }
 
@@ -254,6 +463,10 @@ class InvoxAppController extends ChangeNotifier {
     _activeBatch = batch;
     await _batchStore.saveActiveBatch(batch);
     notifyListeners();
+    if (!_suppressLanBroadcast && hasLanPeerConnected) {
+      unawaited(shareActiveBatchWithPeer(activate: true));
+      broadcastLocalBatchCatalog();
+    }
   }
 
   Future<void> renameActiveBatch(String rawName) async {
@@ -282,6 +495,7 @@ class InvoxAppController extends ChangeNotifier {
     }
     if (changed) {
       notifyListeners();
+      _syncSharedBatchIfConnected();
     }
   }
 
@@ -295,6 +509,7 @@ class InvoxAppController extends ChangeNotifier {
     _activeBatch = null;
     await _batchStore.saveActiveBatch(null);
     notifyListeners();
+    broadcastLocalBatchCatalog();
   }
 
   Future<void> reopenHistoryBatch(
@@ -322,6 +537,10 @@ class InvoxAppController extends ChangeNotifier {
     await _batchStore.saveActiveBatch(reopened);
     _activeTab = MobileTab.work;
     notifyListeners();
+    if (!_suppressLanBroadcast && hasLanPeerConnected) {
+      unawaited(shareActiveBatchWithPeer(activate: true));
+      broadcastLocalBatchCatalog();
+    }
   }
 
   Future<void> deleteHistoryBatch(String batchId) async {
@@ -653,6 +872,7 @@ class InvoxAppController extends ChangeNotifier {
       await _batchStore.saveActiveBatch(updatedActive);
     }
     notifyListeners();
+    _syncSharedBatchIfConnected();
     if (pendingSyncCount > 0) {
       unawaited(retryPendingSync().then<void>((_) {}, onError: (_) {}));
     }
@@ -668,6 +888,7 @@ class InvoxAppController extends ChangeNotifier {
       await _batchStore.saveActiveBatch(updatedActive);
     }
     notifyListeners();
+    _syncSharedBatchIfConnected();
   }
 
   Future<void> unlinkHistoryBatchSpreadsheet(String batchId) async {
@@ -1310,6 +1531,7 @@ class InvoxAppController extends ChangeNotifier {
     final latestBatch = _activeBatch ?? batch;
     await _syncDocumentOrdered(latestBatch, updated);
     notifyListeners();
+    _syncSharedBatchIfConnected();
   }
 
   Future<void> deleteDocument(String documentId) async {
@@ -1329,6 +1551,7 @@ class InvoxAppController extends ChangeNotifier {
     await _batchStore.saveActiveBatch(_activeBatch);
     await _pendingSyncQueue.removeEntry(documentId);
     notifyListeners();
+    _syncSharedBatchIfConnected();
   }
 
   /// Triggers non-blocking async AI correction for [documentId].
