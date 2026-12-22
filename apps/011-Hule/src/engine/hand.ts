@@ -30,8 +30,32 @@ export function decomposeHand(tiles: readonly Tile[]): Decomposition[] {
   return [...found.values()]
 }
 
+/** 和 decomposeHand 有沒有結果同義，但只數張數、不列出拆法（每次叫牌判斷都要問很多次）。 */
 export function isWinningHand(tiles: readonly Tile[]): boolean {
-  return decomposeHand(tiles).length > 0
+  if (tiles.length % 3 !== 2) return false
+  const counts = new Array<number>(TILE_KINDS.length).fill(0)
+  for (const tile of tiles) counts[KIND_INDEX.get(tile)!]!++
+  return counts.some((count, pair) => {
+    if (count < 2) return false
+    const rest = [...counts]
+    rest[pair]! -= 2
+    return allMelds(rest)
+  })
+}
+
+const KIND_INDEX = new Map(TILE_KINDS.map((tile, index) => [tile, index]))
+
+/** 張數能否全部分成面子：每種由小到大，湊不成刻子的餘數只能當順子的第一張。會改動 counts。 */
+function allMelds(counts: number[]): boolean {
+  return counts.every((count, index) => {
+    const left = count % 3
+    if (left === 0) return true
+    // 前 27 種是數牌，每 9 種一門；8、9 與字牌不能起順子。
+    if (index >= 27 || index % 9 > 6 || counts[index + 1]! < left || counts[index + 2]! < left) return false
+    counts[index + 1]! -= left
+    counts[index + 2]! -= left
+    return true
+  })
 }
 
 /** 聽牌：tiles（3n+1 張）再進哪些牌可以胡。依理牌順序。melded 是自己副露的牌，四張用完的不算。 */

@@ -1,11 +1,14 @@
 import { TILE_KINDS, type Tile } from '../engine'
 
+const KIND_INDEX = new Map(TILE_KINDS.map((tile, index) => [tile, index]))
+
 /**
  * 向聽數：未亮出的牌距離聽牌還差幾張。0 是聽牌，-1 是已胡。
  * melds 是已副露的組數。3n+2 張時等於打掉最好那張後的結果。
  */
 export function shanten(tiles: readonly Tile[], melds: number): number {
-  const counts = TILE_KINDS.map((kind) => tiles.filter((tile) => tile === kind).length)
+  const counts = new Array<number>(TILE_KINDS.length).fill(0)
+  for (const tile of tiles) counts[KIND_INDEX.get(tile)!]!++
   const need = 5 - melds
   // 四組花色各自拆好再合併：shapes[面子數, 有無將眼] = 最多幾個搭子。
   let total: Shapes = new Map([[0, 0]])
