@@ -4,6 +4,7 @@ public struct Totals: Equatable, Sendable {
     public var expense: Decimal = 0
     public var income: Decimal = 0
     public var net: Decimal { income - expense }
+    public init() {}
 }
 
 public struct CategorySlice: Equatable, Sendable {
