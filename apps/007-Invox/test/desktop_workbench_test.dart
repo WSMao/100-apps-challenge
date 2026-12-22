@@ -1342,6 +1342,40 @@ void main() {
         expect(find.text('作業中'), findsOneWidget);
         expect(find.text('歷史'), findsNothing);
 
+        // Clicking checkbox toggles selection ON and OFF cleanly
+        await tester.tap(find.byKey(const Key('batch-manager-check-hist-1')));
+        await tester.pumpAndSettle();
+        expect(find.text('已選取 1 個批次'), findsOneWidget);
+        await tester.tap(find.byKey(const Key('batch-manager-check-hist-1')));
+        await tester.pumpAndSettle();
+        expect(find.text('已選取 1 個批次'), findsNothing);
+
+        // Clicking batch name enters inline rename without selecting the row
+        await tester.tap(find.byKey(const Key('batch-manager-name-hist-1')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('batch-manager-rename-input-hist-1')),
+          '2026-12-10 差旅（已改名）',
+        );
+        await tester.tap(
+          find.byKey(const Key('batch-manager-rename-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('2026-12-10 差旅（已改名）'), findsOneWidget);
+        expect(find.text('已選取 1 個批次'), findsNothing);
+
+        // Rename back so subsequent tab-name expectation stays clean
+        await tester.tap(find.byKey(const Key('batch-manager-name-hist-1')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const Key('batch-manager-rename-input-hist-1')),
+          '2026-12-10 差旅',
+        );
+        await tester.tap(
+          find.byKey(const Key('batch-manager-rename-confirm-btn')),
+        );
+        await tester.pumpAndSettle();
+
         // Drag-select checkboxes across both history batches
         final h1Center = tester.getCenter(
           find.byKey(const Key('batch-manager-check-hist-1')),

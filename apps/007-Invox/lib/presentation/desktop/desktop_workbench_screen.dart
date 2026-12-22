@@ -3673,7 +3673,45 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
   bool? _dragSelectTarget;
   int? _dragStartIndex;
   Set<String> _dragInitialSelection = <String>{};
+  String? _renamingBatchId;
+  final TextEditingController _renameBatchController = TextEditingController();
   bool _isBusy = false;
+
+  @override
+  void dispose() {
+    _renameBatchController.dispose();
+    super.dispose();
+  }
+
+  void _startRenameBatch(Batch batch) {
+    if (_isBusy) return;
+    setState(() {
+      _renamingBatchId = batch.id;
+      _renameBatchController.text = batch.name;
+      _renameBatchController.selection = TextSelection(
+        baseOffset: 0,
+        extentOffset: batch.name.length,
+      );
+    });
+  }
+
+  Future<void> _commitRenameBatch(Batch batch) async {
+    final trimmed = _renameBatchController.text.trim();
+    if (trimmed.isEmpty || trimmed == batch.name) {
+      setState(() => _renamingBatchId = null);
+      return;
+    }
+    setState(() => _isBusy = true);
+    try {
+      await widget.controller.renameBatch(batch.id, trimmed);
+      if (mounted) {
+        setState(() => _renamingBatchId = null);
+        widget.onShowStatus('已更新批次名稱：$trimmed');
+      }
+    } finally {
+      if (mounted) setState(() => _isBusy = false);
+    }
+  }
 
   void _beginBatchCheckboxDrag(List<Batch> allBatches, int index) {
     if (_isBusy || index < 0 || index >= allBatches.length) return;
@@ -4025,93 +4063,188 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                 debugLabel: 'batch-manager-row-${batch.id}',
                               ),
                             );
-                            return InkWell(
-                              onTap: _isBusy
-                                  ? null
-                                  : () {
-                                      setState(() {
-                                        if (!isSelected) {
-                                          _selectedIds.add(batch.id);
-                                        } else {
-                                          _selectedIds.remove(batch.id);
-                                        }
-                                      });
-                                    },
-                              borderRadius: BorderRadius.circular(10),
-                              child: Container(
-                                key: itemKey,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 10,
-                                ),
-                                decoration: BoxDecoration(
+                            final isRenaming = _renamingBatchId == batch.id;
+                            return Container(
+                              key: itemKey,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 10,
+                              ),
+                              decoration: BoxDecoration(
+                                color: isSelected
+                                    ? const Color(0xFFF8FAFC)
+                                    : InvoxTheme.surface,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
                                   color: isSelected
-                                      ? const Color(0xFFF8FAFC)
-                                      : InvoxTheme.surface,
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? InvoxTheme.inkPrimary
-                                        : InvoxTheme.border,
-                                  ),
+                                      ? InvoxTheme.inkPrimary
+                                      : InvoxTheme.border,
                                 ),
-                                child: Row(
-                                  children: [
-                                    Listener(
-                                      key: Key(
-                                        'batch-manager-check-${batch.id}',
-                                      ),
+                              ),
+                              child: Row(
+                                children: [
+                                  Listener(
+                                    key: Key(
+                                      'batch-manager-check-${batch.id}',
+                                    ),
+                                    behavior: HitTestBehavior.opaque,
+                                    onPointerDown: (_) =>
+                                        _beginBatchCheckboxDrag(
+                                          allBatches,
+                                          index,
+                                        ),
+                                    onPointerMove: (event) =>
+                                        _updateBatchCheckboxDrag(
+                                          allBatches,
+                                          event.position.dy,
+                                        ),
+                                    onPointerUp: (_) =>
+                                        _endBatchCheckboxDrag(),
+                                    onPointerCancel: (_) =>
+                                        _endBatchCheckboxDrag(),
+                                    child: GestureDetector(
                                       behavior: HitTestBehavior.opaque,
-                                      onPointerDown: (_) =>
-                                          _beginBatchCheckboxDrag(
-                                            allBatches,
-                                            index,
-                                          ),
-                                      onPointerMove: (event) =>
-                                          _updateBatchCheckboxDrag(
-                                            allBatches,
-                                            event.position.dy,
-                                          ),
-                                      onPointerUp: (_) =>
-                                          _endBatchCheckboxDrag(),
-                                      onPointerCancel: (_) =>
-                                          _endBatchCheckboxDrag(),
-                                      child: GestureDetector(
-                                        behavior: HitTestBehavior.opaque,
-                                        onVerticalDragStart: (_) {},
-                                        onVerticalDragUpdate: (_) {},
-                                        child: Padding(
-                                          padding: const EdgeInsets.all(4),
-                                          child: Icon(
-                                            isSelected
-                                                ? Icons.check_box
-                                                : Icons.check_box_outline_blank,
-                                            size: 20,
-                                            color: isSelected
-                                                ? InvoxTheme.inkPrimary
-                                                : InvoxTheme.inkSecondary,
-                                          ),
+                                      onVerticalDragStart: (_) {},
+                                      onVerticalDragUpdate: (_) {},
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(4),
+                                        child: Icon(
+                                          isSelected
+                                              ? Icons.check_box
+                                              : Icons.check_box_outline_blank,
+                                          size: 20,
+                                          color: isSelected
+                                              ? InvoxTheme.inkPrimary
+                                              : InvoxTheme.inkSecondary,
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 6),
-                                    Expanded(
-                                      child: Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
-                                          Row(
-                                            children: [
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Row(
+                                          children: [
+                                            if (isRenaming)
+                                              Expanded(
+                                                child: Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: TextField(
+                                                        key: Key(
+                                                          'batch-manager-rename-input-${batch.id}',
+                                                        ),
+                                                        controller:
+                                                            _renameBatchController,
+                                                        autofocus: true,
+                                                        style: const TextStyle(
+                                                          fontSize: 13,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: InvoxTheme
+                                                              .inkPrimary,
+                                                        ),
+                                                        decoration:
+                                                            const InputDecoration(
+                                                              isDense: true,
+                                                              filled: true,
+                                                              fillColor:
+                                                                  InvoxTheme
+                                                                      .background,
+                                                              contentPadding:
+                                                                  EdgeInsets.symmetric(
+                                                                    horizontal:
+                                                                        6,
+                                                                    vertical: 4,
+                                                                  ),
+                                                              border:
+                                                                  OutlineInputBorder(),
+                                                            ),
+                                                        onSubmitted: (_) =>
+                                                            _commitRenameBatch(
+                                                              batch,
+                                                            ),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 4),
+                                                    InkWell(
+                                                      key: const Key(
+                                                        'batch-manager-rename-confirm-btn',
+                                                      ),
+                                                      onTap: _isBusy
+                                                          ? null
+                                                          : () =>
+                                                                _commitRenameBatch(
+                                                                  batch,
+                                                                ),
+                                                      child: const Padding(
+                                                        padding: EdgeInsets.all(
+                                                          2,
+                                                        ),
+                                                        child: Icon(
+                                                          Icons.check,
+                                                          size: 16,
+                                                          color: InvoxTheme
+                                                              .emerald,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    InkWell(
+                                                      key: const Key(
+                                                        'batch-manager-rename-cancel-btn',
+                                                      ),
+                                                      onTap: () => setState(
+                                                        () => _renamingBatchId =
+                                                            null,
+                                                      ),
+                                                      child: const Padding(
+                                                        padding: EdgeInsets.all(
+                                                          2,
+                                                        ),
+                                                        child: Icon(
+                                                          Icons.close,
+                                                          size: 16,
+                                                          color: InvoxTheme
+                                                              .inkSecondary,
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              )
+                                            else
                                               Flexible(
-                                                child: Text(
-                                                  batch.name,
-                                                  overflow:
-                                                      TextOverflow.ellipsis,
-                                                  style: const TextStyle(
-                                                    fontSize: 13,
-                                                    fontWeight: FontWeight.w600,
-                                                    color:
-                                                        InvoxTheme.inkPrimary,
+                                                child: InkWell(
+                                                  key: Key(
+                                                    'batch-manager-name-${batch.id}',
+                                                  ),
+                                                  onTap: _isBusy
+                                                      ? null
+                                                      : () => _startRenameBatch(
+                                                          batch,
+                                                        ),
+                                                  borderRadius:
+                                                      BorderRadius.circular(4),
+                                                  child: Padding(
+                                                    padding:
+                                                        const EdgeInsets.symmetric(
+                                                          vertical: 1,
+                                                        ),
+                                                    child: Text(
+                                                      batch.name,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        fontSize: 13,
+                                                        fontWeight:
+                                                            FontWeight.w600,
+                                                        color: InvoxTheme
+                                                            .inkPrimary,
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
                                               ),
@@ -4259,14 +4392,13 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
                                             ),
                                           ),
                                         ),
-                                        child: const Text(
-                                          '開啟',
-                                          style: TextStyle(fontSize: 11),
-                                        ),
+                                      child: const Text(
+                                        '開啟',
+                                        style: TextStyle(fontSize: 11),
                                       ),
-                                    ],
+                                    ),
                                   ],
-                                ),
+                                ],
                               ),
                             );
                           },

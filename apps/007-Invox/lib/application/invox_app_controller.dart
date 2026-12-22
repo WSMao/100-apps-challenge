@@ -258,12 +258,31 @@ class InvoxAppController extends ChangeNotifier {
 
   Future<void> renameActiveBatch(String rawName) async {
     final batch = _activeBatch;
+    if (batch == null) return;
+    await renameBatch(batch.id, rawName);
+  }
+
+  Future<void> renameBatch(String batchId, String rawName) async {
     final trimmed = rawName.trim();
-    if (batch == null || trimmed.isEmpty || trimmed == batch.name) return;
-    final updated = batch.copyWith(name: trimmed);
-    _activeBatch = updated;
-    await _batchStore.saveActiveBatch(updated);
-    notifyListeners();
+    if (trimmed.isEmpty) return;
+    var changed = false;
+    final active = _activeBatch;
+    if (active != null && active.id == batchId && active.name != trimmed) {
+      _activeBatch = active.copyWith(name: trimmed);
+      await _batchStore.saveActiveBatch(_activeBatch);
+      changed = true;
+    }
+    final histIdx = _historyBatches.indexWhere((b) => b.id == batchId);
+    if (histIdx >= 0 && _historyBatches[histIdx].name != trimmed) {
+      await _batchStore.saveHistoryBatch(
+        _historyBatches[histIdx].copyWith(name: trimmed),
+      );
+      _historyBatches = await _batchStore.loadHistoryBatches();
+      changed = true;
+    }
+    if (changed) {
+      notifyListeners();
+    }
   }
 
   Future<void> endActiveBatch() async {
