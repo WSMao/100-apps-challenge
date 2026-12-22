@@ -16,6 +16,7 @@ import {
 } from '../src/engine'
 import { startCountdown } from '../src/session/countdown'
 import { decisionKey } from '../src/session/decision'
+import { EMOTE_GAP_MS, type EmoteId } from '../src/session/emotes'
 import { CODE_LENGTH, type ErrorCode, type ServerMessage } from '../src/session/protocol'
 import { DEFAULT_SETTINGS, type TableSettings } from '../src/session/settings'
 import { randomSeed } from './shuffle'
@@ -80,6 +81,7 @@ export class Room {
   private timer: NodeJS.Timeout | undefined
   /** 各真人座位正在倒數的決定。 */
   private readonly clocks = new Map<Seat, Clock>()
+  private readonly lastEmote = new Map<Seat, number>()
   /** 有人按了下一局後，等其他人的期限。 */
   private stopNextHandClock: (() => void) | undefined
 
@@ -191,6 +193,13 @@ export class Room {
     }
     this.changed()
     return null
+  }
+
+  emote(seat: Seat, emote: EmoteId) {
+    const now = Date.now()
+    if (now - (this.lastEmote.get(seat) ?? 0) < EMOTE_GAP_MS) return
+    this.lastEmote.set(seat, now)
+    for (const occupant of this.seats) occupant?.client?.send({ type: 'emote', seat, emote })
   }
 
   /** 收掉房間前停掉所有計時器。 */
@@ -327,18 +336,24 @@ export class Lobby {
   private readonly rooms = new Map<string, Room>()
   /** 等著逾期收掉的房間。 */
   private readonly expiries = new Map<Room, NodeJS.Timeout>()
+  /** 每個房間是哪個位址開的。 */
+  private readonly owners = new Map<Room, string>()
 
   constructor(
-    private readonly maxRooms: number,
+    private readonly limits: { total: number; perOwner: number },
     private readonly options: RoomOptions,
   ) {}
 
-  create(name: string, client: Client): Membership | ErrorCode {
-    if (this.rooms.size >= this.maxRooms) return 'server-full'
+  create(name: string, client: Client, owner: string): Membership | ErrorCode {
+    if (this.rooms.size >= this.limits.total) return 'server-full'
+    if ([...this.owners.values()].filter((other) => other === owner).length >= this.limits.perOwner) {
+      return 'too-many-rooms'
+    }
     let code = newCode()
     while (this.rooms.has(code)) code = newCode()
     const room: Room = new Room(code, this.options, () => this.sweep(room))
     this.rooms.set(code, room)
+    this.owners.set(room, owner)
     return room.sit(name, client)
   }
 
@@ -391,5 +406,6 @@ export class Lobby {
     this.expiries.delete(room)
     room.close()
     this.rooms.delete(room.code)
+    this.owners.delete(room)
   }
 }

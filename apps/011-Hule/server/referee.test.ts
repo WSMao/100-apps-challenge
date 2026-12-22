@@ -12,8 +12,8 @@ const clients: TestClient[] = []
 async function start(options: Partial<RefereeOptions> = {}) {
   referee = await startReferee({ port: 0, delayMs: 0, ...options })
 }
-async function client() {
-  const next = await connect(referee.port)
+async function client(options?: Parameters<typeof connect>[1]) {
+  const next = await connect(referee.port, options)
   clients.push(next)
   return next
 }
@@ -430,6 +430,118 @@ describe('斷線重連', () => {
     const late = await client()
     late.send({ type: 'resume', code, token: hostToken })
     expect((await late.next('error')).code).toBe('seat-lost')
+  })
+})
+
+describe('表情與短語', () => {
+  it('送出的短語全桌收得到，帶著是誰送的', async () => {
+    const { host, guest } = await playing()
+    guest.send({ type: 'emote', emote: 'thanks' })
+    for (const player of [host, guest]) expect(await player.next('emote')).toEqual({ type: 'emote', seat: 1, emote: 'thanks' })
+  })
+
+  it('只收清單裡的內容', async () => {
+    const { guest } = await playing()
+    guest.sendRaw('{"type":"emote","emote":"<script>"}')
+    expect((await guest.next('error')).code).toBe('bad-message')
+  })
+
+  it('連發會被丟掉', async () => {
+    const { host, guest } = await playing()
+    guest.send({ type: 'emote', emote: 'thanks' })
+    guest.send({ type: 'emote', emote: 'oops' })
+    host.send({ type: 'emote', emote: 'hurry' })
+    expect((await host.next('emote')).emote).toBe('thanks')
+    expect((await host.next('emote')).emote).toBe('hurry')
+  })
+})
+
+describe('連線健康', () => {
+  it('不回應心跳的死連線被切掉，座位改由電腦代打', async () => {
+    const { host, code } = await seated({ heartbeatMs: 40 })
+    const dead = await client({ autoPong: false })
+    const closed = closeCode(dead)
+    dead.send({ type: 'join', code, name: '斷線' })
+    await dead.next('seated')
+
+    expect(await closed).toBe(1006)
+    await host.next('room', (m) => m.seats[2] === '斷線（暫時離線）')
+  }, 3000)
+
+  it('有回應心跳的連線不受影響', async () => {
+    const { host } = await seated({ heartbeatMs: 30 })
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(host.socket.readyState).toBe(host.socket.OPEN)
+  })
+})
+
+describe('資源上限', () => {
+  it('同一個位址的連線數有上限', async () => {
+    await start({ maxConnectionsPerIp: 2 })
+    const first = await client()
+    await client()
+    const third = await client()
+    expect(await closeCode(third)).toBe(1013)
+
+    first.close()
+    await expect
+      .poll(async () => {
+        const again = await client()
+        again.send({ type: 'create', name: '再來' })
+        return (await Promise.race([again.next('room'), closeCode(again)])) !== 1013
+      })
+      .toBe(true)
+  })
+
+  it('同一個位址開的桌數有上限，別人不受影響', async () => {
+    await start({ maxRoomsPerIp: 1, trustProxy: true })
+    const from = (ip: string) => client({ headers: { 'x-forwarded-for': ip } })
+    const first = await from('10.0.0.1')
+    first.send({ type: 'create', name: '甲' })
+    await first.next('room')
+
+    const second = await from('10.0.0.1')
+    second.send({ type: 'create', name: '甲' })
+    expect((await second.next('error')).code).toBe('too-many-rooms')
+    const other = await from('10.0.0.2')
+    other.send({ type: 'create', name: '乙' })
+    await other.next('room')
+
+    first.send({ type: 'leave' })
+    first.send({ type: 'start' })
+    await first.next('error')
+    second.send({ type: 'create', name: '甲' })
+    await second.next('room')
+  })
+})
+
+describe('來源檢查', () => {
+  const opens = (origin: string) =>
+    client({ origin }).then(
+      () => true,
+      () => false,
+    )
+
+  it('瀏覽器只能從本機、同一網址或設定允許的來源連線', async () => {
+    await start({ allowedOrigins: ['https://hule.example'] })
+    expect(await opens('http://localhost:5173')).toBe(true)
+    expect(await opens('http://127.0.0.1:5173')).toBe(true)
+    expect(await opens(`http://127.0.0.1:${referee.port}`)).toBe(true)
+    expect(await opens('https://hule.example')).toBe(true)
+    expect(await opens('https://evil.example')).toBe(false)
+    expect(await opens('https://hule.example.evil.example')).toBe(false)
+    expect(await opens('null')).toBe(false)
+  })
+
+  it('同一個主機名稱轉進來的頁面可以連（反向代理、區網）', async () => {
+    await start()
+    const viaProxy = (origin: string) =>
+      client({ origin, headers: { host: 'mahjong.lan:5111' } }).then(
+        () => true,
+        () => false,
+      )
+    expect(await viaProxy('http://mahjong.lan:5111')).toBe(true)
+    expect(await viaProxy('http://other.lan:5111')).toBe(false)
   })
 })
 

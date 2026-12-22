@@ -16,7 +16,8 @@ export default defineConfig({
     {
       command: 'pnpm referee',
       port: Number(process.env.PORT ?? 8787),
-      env: { HULE_SERVER_DELAY: '50' },
+      // 所有測試瀏覽器都來自本機同一個位址。
+      env: { HULE_SERVER_DELAY: '50', HULE_ROOMS_PER_IP: '200', HULE_CONNECTIONS_PER_IP: '200' },
       reuseExistingServer: false,
     },
     { command: 'pnpm dev', url: `http://localhost:${port}`, reuseExistingServer: false },

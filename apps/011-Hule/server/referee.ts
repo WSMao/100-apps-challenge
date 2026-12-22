@@ -1,6 +1,8 @@
 /** 裁判伺服器的連線層：收客戶端訊息，交給房間。 */
+import type { IncomingMessage } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { CLOSE_REPLACED, type ClientMessage, type ErrorCode, type ServerMessage } from '../src/session/protocol'
+import { clientAddress, originAllowed, startHeartbeat } from './gate'
 import { parseClientMessage } from './parse'
 import { Lobby, type Client, type Membership, type RoomOptions } from './room'
 import { newGame as shuffledGame } from './shuffle'
@@ -17,6 +19,16 @@ export interface RefereeOptions {
   holdMs?: number
   /** 沒有任何真人連線的房間保留多久。 */
   graceMs?: number
+  /** 多久 ping 一次客戶端。 */
+  heartbeatMs?: number
+  /** 同一個位址同時的連線數上限。 */
+  maxConnectionsPerIp?: number
+  /** 同一個位址開出、還存在的房間上限。 */
+  maxRoomsPerIp?: number
+  /** 本機與同網址之外，還允許哪些網頁來源連線。 */
+  allowedOrigins?: readonly string[]
+  /** 伺服器在反向代理後面時，用 X-Forwarded-For 辨認來源位址。 */
+  trustProxy?: boolean
   /** 開局的方式；測試用固定牌局。 */
   newGame?: RoomOptions['newGame']
 }
@@ -34,15 +46,39 @@ export interface Referee {
 export async function startReferee(options: RefereeOptions): Promise<Referee> {
   const { port, host = '127.0.0.1', maxRooms = 200, delayMs = 600, newGame = shuffledGame } = options
   const { holdMs = 30_000, graceMs = 5 * 60_000 } = options
-  const lobby = new Lobby(maxRooms, { delayMs, holdMs, graceMs, newGame })
-  const server = new WebSocketServer({ port, host, maxPayload: MAX_PAYLOAD })
-  server.on('connection', (socket) => serve(socket, lobby))
+  const { heartbeatMs = 30_000, maxConnectionsPerIp = 20, maxRoomsPerIp = 5 } = options
+  const { allowedOrigins = [], trustProxy = false } = options
+  const lobby = new Lobby({ total: maxRooms, perOwner: maxRoomsPerIp }, { delayMs, holdMs, graceMs, newGame })
+  const server = new WebSocketServer({
+    port,
+    host,
+    maxPayload: MAX_PAYLOAD,
+    verifyClient: ({ req }: { req: IncomingMessage }) => originAllowed(req, allowedOrigins),
+  })
+  const connections = new Map<string, number>()
+  server.on('connection', (socket, request) => {
+    const address = clientAddress(request, trustProxy)
+    const open = (connections.get(address) ?? 0) + 1
+    if (open > maxConnectionsPerIp) {
+      socket.on('error', () => {})
+      return socket.close(1013)
+    }
+    connections.set(address, open)
+    socket.on('close', () => {
+      const left = connections.get(address)! - 1
+      if (left > 0) connections.set(address, left)
+      else connections.delete(address)
+    })
+    serve(socket, lobby, address)
+  })
+  const stopHeartbeat = startHeartbeat(server, heartbeatMs)
   await new Promise<void>((resolve, reject) => server.once('listening', resolve).once('error', reject))
 
   return {
     port: (server.address() as { port: number }).port,
     close: () =>
       new Promise<void>((resolve) => {
+        stopHeartbeat()
         lobby.close()
         server.clients.forEach((socket) => socket.terminate())
         server.close(() => resolve())
@@ -50,7 +86,7 @@ export async function startReferee(options: RefereeOptions): Promise<Referee> {
   }
 }
 
-function serve(socket: WebSocket, lobby: Lobby) {
+function serve(socket: WebSocket, lobby: Lobby, address: string) {
   const send = (message: ServerMessage) => socket.send(JSON.stringify(message))
   const client: Client = { send, replaced: () => socket.close(CLOSE_REPLACED) }
   let membership: Membership | null = null
@@ -60,7 +96,7 @@ function serve(socket: WebSocket, lobby: Lobby) {
     if (membership) return send({ type: 'error', code: 'already-seated' })
     const result: Membership | ErrorCode =
       message.type === 'create'
-        ? lobby.create(message.name, client)
+        ? lobby.create(message.name, client, address)
         : message.type === 'join'
           ? lobby.join(message.code, message.name, client, message.token)
           : lobby.resume(message.code, message.token, client)
@@ -84,6 +120,7 @@ function serve(socket: WebSocket, lobby: Lobby) {
       membership = null
       return
     }
+    if (message.type === 'emote') return room.emote(seat, message.emote)
     const error =
       message.type === 'start'
         ? room.start(seat)

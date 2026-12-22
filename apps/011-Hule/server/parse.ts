@@ -1,5 +1,6 @@
 /** 客戶端送來的一切都不可信：只放行形狀完全符合的訊息，並重建物件丟掉多餘欄位。 */
 import { SEATS, TILE_KINDS, type Action, type Seat, type Tile } from '../src/engine'
+import { isEmote } from '../src/session/emotes'
 import { toSettings } from '../src/session/settings'
 import { CODE_LENGTH, NAME_LIMIT, TOKEN_LIMIT, type ClientMessage } from '../src/session/protocol'
 
@@ -62,6 +63,8 @@ function toMessage(value: unknown): ClientMessage | null {
       const token = toToken(value.token)
       return code !== null && token !== null ? { type: 'resume', code, token } : null
     }
+    case 'emote':
+      return isEmote(value.emote) ? { type: 'emote', emote: value.emote } : null
     case 'leave':
       return { type: 'leave' }
     case 'settings':
