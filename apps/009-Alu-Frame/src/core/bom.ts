@@ -1,8 +1,8 @@
 import { getSpec } from './catalog'
-import { activeConnectors } from './joints'
+import { activeConnectors, endCuts, findJoints, sideLinks } from './joints'
 import type { Doc } from './model'
 
-export interface ProfileLine { spec: string; length: number; qty: number; black: boolean; totalLength: number; weight: number }
+export interface ProfileLine { spec: string; length: number; qty: number; black: boolean; totalLength: number; weight: number; cut: string }
 export interface ItemLine { category: string; name: string; qty: number }
 export interface Bom {
   profiles: ProfileLine[]
@@ -23,10 +23,19 @@ const ACCESSORY: Record<string, [string, string]> = {
 
 export function computeBom(doc: Doc): Bom {
   const lines = new Map<string, ProfileLine>()
+  const joints = findJoints(doc)
+  const cuts = endCuts(doc, joints)
+  const cutNote = (id: string) => {
+    const own = cuts.filter((c) => c.id === id).sort((a, b) => a.end.localeCompare(b.end))
+    if (!own.length) return ''
+    if (own.length === 2 && own[0].angle === own[1].angle) return `兩端斜切 ${own[0].angle}°`
+    return own.map((c) => `${c.end === 'start' ? '起端' : '末端'}斜切 ${c.angle}°`).join('、')
+  }
   for (const p of doc.profiles) {
     const length = Math.round(p.length * 10) / 10
-    const key = `${p.spec}|${length}|${!!p.black}`
-    const line = lines.get(key) ?? { spec: p.spec, length, qty: 0, black: !!p.black, totalLength: 0, weight: 0 }
+    const cut = cutNote(p.id)
+    const key = `${p.spec}|${length}|${!!p.black}|${cut}`
+    const line = lines.get(key) ?? { spec: p.spec, length, qty: 0, black: !!p.black, totalLength: 0, weight: 0, cut }
     line.qty++
     line.totalLength += length
     line.weight += (length / 1000) * getSpec(p.spec).kgPerM
@@ -40,8 +49,9 @@ export function computeBom(doc: Doc): Bom {
     line.qty += qty
     items.set(`${category}|${name}`, line)
   }
-  for (const c of activeConnectors(doc))
+  for (const c of activeConnectors(doc, joints))
     add('連接件', c.kind === 'internal' ? `內置連接件 ${c.code ?? `${c.series} 系列`}` : `角碼 ${c.series} 系列`)
+  for (const c of sideLinks(doc, joints)) add('連接件', `內置連接件 ${c.code ?? `${c.series} 系列`}`)
   for (const a of doc.accessories) {
     const [category, label] = ACCESSORY[a.type]
     const host = doc.profiles.find((p) => p.id === a.hostId)
@@ -79,7 +89,7 @@ export function bomToCsv(bom: Bom): string {
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
   }
   const rows: (string | number)[][] = [['類別', '規格', '長度(mm)', '數量', '備註']]
-  for (const l of bom.profiles) rows.push(['型材', l.spec, l.length, l.qty, l.black ? '黑色' : ''])
+  for (const l of bom.profiles) rows.push(['型材', l.spec, l.length, l.qty, [l.black && '黑色', l.cut && `${l.cut}（長度為中心線）`].filter(Boolean).join('；')])
   for (const i of bom.items) rows.push([i.category, i.name, '', i.qty, ''])
   for (const s of bom.stock) rows.push(['定尺料', s.spec, STOCK_LENGTH, s.bars, '估算'])
   return '﻿' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n'

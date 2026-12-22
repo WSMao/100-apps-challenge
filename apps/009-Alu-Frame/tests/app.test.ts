@@ -5,7 +5,7 @@ import { EXAMPLES } from '../src/examples'
 import { obb, makeProfile } from '../src/core/geometry'
 import { findJoints } from '../src/core/joints'
 import { emptyDoc } from '../src/core/model'
-import { addProfile, addHosted, restOnGround } from '../src/core/edit'
+import { addProfile, addHosted, restOnGround, recenter } from '../src/core/edit'
 import { orbit, zoomAt, fitView, cameraPosition, classifyWheel, VIEWS } from '../src/view/camera'
 
 const add = () => {
@@ -93,4 +93,35 @@ describe('camera', () => {
     expect(classifyWheel({ deltaX: 3, deltaY: 12, deltaMode: 0 })).toBe('trackpad')
     expect(classifyWheel({ deltaX: 0, deltaY: 2.5, deltaMode: 0 })).toBe('trackpad')
   })
+})
+
+describe('recentering an imported design', () => {
+  it('centres it over the origin with its lowest point on the floor', () => {
+    let doc = addProfile(emptyDoc(), makeProfile('4040', [3000, -140, 4500], [3000, 360, 4500])).doc
+    doc = addProfile(doc, makeProfile('4040', [3400, -140, 4500], [3400, 360, 4500])).doc
+    const moved = recenter(doc)
+    expect(moved.profiles.map((p) => p.position)).toEqual([[-200, 0, 0], [200, 0, 0]])
+  })
+})
+
+it('recentering keeps free-standing casters above the floor', () => {
+  let doc = addProfile(emptyDoc(), makeProfile('4040', [0, 50, 0], [0, 800, 0])).doc
+  doc = { ...doc, accessories: [{ id: '9', type: 'caster', code: 'CAST', size: 40, position: [0, 102, 0], quaternion: [1, 0, 0, 0] }] }
+  const moved = recenter(doc)
+  expect(moved.accessories[0].position![1]).toBeCloseTo(102, 1)
+  expect(moved.profiles[0].position[1]).toBeCloseTo(50, 1)
+  const lifted = recenter({ ...doc, accessories: [{ ...doc.accessories[0], position: [0, 60, 0] }] })
+  expect(lifted.accessories[0].position![1]).toBeCloseTo(102, 1)
+})
+
+it('tracks unsaved work, including work restored from autosave', () => {
+  const s = () => useStore.getState()
+  s().load(emptyDoc())
+  expect(s().unsaved).toBe(false)
+  add()
+  expect(s().unsaved).toBe(true)
+  s().set({ unsaved: false })
+  expect(s().unsaved).toBe(false)
+  s().load(s().doc, { restored: true })
+  expect(s().unsaved).toBe(true)
 })

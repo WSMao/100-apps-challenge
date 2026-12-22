@@ -38,7 +38,7 @@ export const setLength = (doc: Doc, id: string, length: number) => {
 }
 
 export function patchProfiles(doc: Doc, ids: string[], patch: Partial<Pick<Profile, 'spec' | 'black' | 'name'>>): Doc {
-  return mapProfiles(doc, ids, (p) => ({ ...p, ...patch, ...(patch.spec && { swapped: undefined }) }))
+  return mapProfiles(doc, ids, (p) => ({ ...p, ...patch }))
 }
 
 export function move(doc: Doc, ids: string[], delta: V3): Doc {
@@ -188,4 +188,18 @@ export function restOnGround(doc: Doc): Doc {
   }
   if (lowest >= -0.001) return doc
   return move(doc, [...doc.profiles, ...doc.accessories, ...doc.panels].map((i) => i.id), [0, -lowest, 0])
+}
+
+/** 匯入的設計常離原點很遠：整體平移到原點上方、最低點貼地（不改相對幾何） */
+export function recenter(doc: Doc): Doc {
+  if (!doc.profiles.length) return doc
+  const box = unionBox(doc.profiles)
+  const c = box.getCenter(new Vector3())
+  let lowest = box.min.y
+  for (const a of doc.accessories) {
+    if (!a.position || !a.quaternion || (a.type !== 'foot' && a.type !== 'caster')) continue
+    const reach = new Vector3(0, a.type === 'foot' ? FOOT_HEIGHT : CASTER_HEIGHT, 0).applyQuaternion(new Quaternion(...a.quaternion))
+    lowest = Math.min(lowest, a.position[1] + reach.y)
+  }
+  return move(doc, [...doc.profiles, ...doc.accessories, ...doc.panels].map((i) => i.id), arr(new Vector3(-c.x, -lowest, -c.z)))
 }

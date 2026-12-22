@@ -92,10 +92,17 @@ export function download(name: string, content: string, type: string) {
 }
 
 const safeName = () => S().doc.name.replace(/[\\/:*?"<>|]/g, '_')
-export const saveProject = () => download(`${safeName()}.aluframe.json`, JSON.stringify(S().doc, null, 2), 'application/json')
+export const saveProject = () => {
+  download(`${safeName()}.aluframe.json`, JSON.stringify(S().doc, null, 2), 'application/json')
+  S().set({ unsaved: false })
+}
 export const exportScene = () => download(`${safeName()}.scene`, writeScene(S().doc), 'application/xml')
 
-export const confirmDiscard = () => !S().past.length || window.confirm('目前的變更會被取代（可先按「存檔」）。繼續嗎？')
+export const confirmDiscard = () => {
+  const { unsaved, doc } = S()
+  const hasWork = doc.profiles.length + doc.accessories.length + doc.panels.length > 0
+  return !unsaved || !hasWork || window.confirm('目前還沒存檔的設計會被取代（可先按「存檔」）。繼續嗎？')
+}
 export const newProject = () => { if (confirmDiscard()) S().load(emptyDoc()) }
 
 export async function openFile(file: File) {
@@ -104,7 +111,7 @@ export async function openFile(file: File) {
     if (/\.scene$/i.test(file.name)) {
       const { doc, report } = parseScene(new Uint8Array(await file.arrayBuffer()))
       if (doc.name === '匯入的 .scene') doc.name = file.name.replace(/\.scene$/i, '')
-      S().load(doc)
+      S().load(edit.recenter(doc))
       S().set({ message: `已匯入 ${file.name}（格式 v${report.version}）：型材 ${doc.profiles.length}、配件 ${doc.accessories.length}、板材 ${doc.panels.length}${report.warnings.length ? `；${report.warnings.length} 項警告` : ''}` })
     } else S().load(parseProject(await file.text()))
   } catch (e) {

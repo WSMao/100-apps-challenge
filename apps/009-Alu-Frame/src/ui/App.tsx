@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Doc } from '../core/model'
 import { EXAMPLES } from '../examples'
 import { useStore, parseProject, type Tool, type WheelMode } from '../store'
 import { Viewport, type Draft, type Menu, type Prompt } from '../view/Viewport'
@@ -15,6 +16,10 @@ const HINTS: Record<Tool, string> = {
   extrude: '點起點，移動滑鼠決定方向與長度，再點一下。可直接輸入長度按 Enter；X/Y/Z 鎖定軸向。',
   brace: '點兩個位置拉出任意角度的斜撐。',
   connect: '點綠色圓點，在右側更換該接點的連接件。',
+}
+
+function autosave(doc: Doc) {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(doc)) } catch { useStore.getState().set({ message: '瀏覽器空間不足，自動暫存失敗；請按「存檔」' }) }
 }
 
 function loadExample(i: number) {
@@ -36,7 +41,7 @@ export function App() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(SAVE_KEY)
-      if (saved) useStore.getState().load(parseProject(saved))
+      if (saved) useStore.getState().load(parseProject(saved), { restored: true })
     } catch { localStorage.removeItem(SAVE_KEY) }
     try {
       viewport.current = new Viewport(host.current!, { prompt: setPrompt, menu: setMenu, draft: (d) => { setDraft(d); if (!d) setTyped('') } })
@@ -46,17 +51,23 @@ export function App() {
   }, [])
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      try { localStorage.setItem(SAVE_KEY, JSON.stringify(doc)) } catch { useStore.getState().set({ message: '瀏覽器空間不足，自動暫存失敗；請按「存檔」' }) }
-    }, 400)
+    const timer = setTimeout(() => autosave(doc), 400)
     return () => clearTimeout(timer)
   }, [doc])
+
+  // 改完立刻關分頁也不能掉資料
+  useEffect(() => {
+    const flush = () => autosave(useStore.getState().doc)
+    window.addEventListener('pagehide', flush)
+    return () => window.removeEventListener('pagehide', flush)
+  }, [])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const s = useStore.getState()
       const target = e.target as HTMLElement
-      if (/^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName)) return
+      // 只讓打字中的欄位吃掉按鍵；核取方塊、按鈕有焦點時快捷鍵照常
+      if (target.matches('textarea, select, input:not([type=checkbox]):not([type=radio])')) return
       const key = e.key.toLowerCase()
       const mod = e.ctrlKey || e.metaKey
       const run = (fn: () => void) => { e.preventDefault(); fn() }

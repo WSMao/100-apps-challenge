@@ -175,7 +175,7 @@ export function BomPanel() {
       <h3>裁切清單</h3>
       <table>
         <thead><tr><th>規格</th><th>長度 mm</th><th>數量</th></tr></thead>
-        <tbody>{bom.profiles.map((l) => <tr key={`${l.spec}-${l.length}-${l.black}`}><td>{l.spec}{l.black ? ' 黑' : ''}</td><td>{l.length}</td><td>{l.qty}</td></tr>)}</tbody>
+        <tbody>{bom.profiles.map((l) => <tr key={`${l.spec}-${l.length}-${l.black}-${l.cut}`}><td>{l.spec}{l.black ? ' 黑' : ''}{l.cut && <small className="cut">{l.cut}</small>}</td><td>{l.length}</td><td>{l.qty}</td></tr>)}</tbody>
       </table>
       {bom.items.length > 0 && (
         <>

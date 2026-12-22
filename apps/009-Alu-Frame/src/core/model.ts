@@ -11,8 +11,6 @@ export interface Profile {
   name?: string
   black?: boolean
   hidden?: boolean
-  /** 匯入時截面寬高與型錄相反，已在局部軸補 90°（回寫 .scene 時要還原） */
-  swapped?: boolean
 }
 
 export type AccessoryType = 'endcap' | 'foot' | 'caster' | 'bracket' | 'plate' | 'tnut' | 'bolt' | 'cornerpiece' | 'other'

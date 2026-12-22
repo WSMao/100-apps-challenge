@@ -84,19 +84,17 @@ export function classifyAccessory(code: string): { type: AccessoryType; size: nu
   return { type, size: hint ? Number(hint[1]) : 40 }
 }
 
-function specFromObject(el: Element): { spec: string; swapped: boolean } {
+/** MayCAD 的 `length` 是局部 X、`width` 是局部 Z（40x80 寫成 width=8 length=4）。 */
+function specFromObject(el: Element): { spec: string; roll: boolean } {
   const name = text(el, 'profile')
-  const x = num(el, 'width') * CM
-  const z = num(el, 'length') * CM
+  const x = num(el, 'length') * CM
+  const z = num(el, 'width') * CM
   const m = /^PROF(\d+)-(\d+?)(20|30|40|45|60|80|90)(L?)$/.exec(name)
   const long = x && z ? Math.max(x, z) : m ? Number(m[3]) : 40
   const short = x && z ? Math.min(x, z) : m ? Number(m[2]) : 40
-  const light = m?.[4] === 'L'
-  const swapped = x > 0 && z > 0 && x < z
-  const squareOrWide = `${short}${long}`
-  const known = getSpec(`${squareOrWide}${light ? 'L' : ''}`)
-  const id = known.x === long && known.z === short ? known.id : `${long}x${short}`
-  return { spec: id, swapped }
+  const known = getSpec(`${short}${long}${m?.[4] === 'L' ? 'L' : ''}`)
+  // 型錄的寬邊在局部 X；原檔寬邊在 Z 時補轉 90°
+  return { spec: known.x === long && known.z === short ? known.id : `${long}x${short}`, roll: x > 0 && x < z }
 }
 
 export function parseScene(bytes: Uint8Array, codecs: SceneCodec[] = []): { doc: Doc; report: ParseReport } {
@@ -135,11 +133,11 @@ export function parseScene(bytes: Uint8Array, codecs: SceneCodec[] = []): { doc:
     }
     const name = text(o, 'name') || undefined
     if (type === 'Profile') {
-      const { spec, swapped } = specFromObject(o)
+      const { spec, roll } = specFromObject(o)
       const q = new Quaternion(...placed.quaternion)
-      if (swapped) q.multiply(ROLL)
+      if (roll) q.multiply(ROLL)
       const length = round(num(o, 'height') * CM)
-      doc.profiles.push({ id, spec, length, position: placed.position, quaternion: [q.x, q.y, q.z, q.w], name, black, ...(swapped && { swapped }) })
+      doc.profiles.push({ id, spec, length, position: placed.position, quaternion: [q.x, q.y, q.z, q.w], name, black })
     } else if (type === 'Panel') {
       const contour = kid(o, 'contour')
       const points = contour ? kids(contour, 'Vector3d').map((v) => { const p = vec(v); return [p[0], p[1]] as [number, number] }) : []
@@ -244,10 +242,11 @@ export function writeScene(doc: Doc): string {
     const el = object(p.id, 'Profile')
     const spec = getSpec(p.spec)
     const q = new Quaternion(...p.quaternion)
-    if (p.swapped) q.multiply(ROLL.clone().invert())
+    const wide = spec.x > spec.z
+    if (wide) q.multiply(ROLL.clone().invert())
     setText(el, 'height', String(p.length / CM))
-    setText(el, 'width', String((p.swapped ? spec.z : spec.x) / CM))
-    setText(el, 'length', String((p.swapped ? spec.x : spec.z) / CM))
+    setText(el, 'width', String((wide ? spec.x : spec.z) / CM))
+    setText(el, 'length', String((wide ? spec.z : spec.x) / CM))
     if (!originals.has(p.id)) setText(el, 'profile', spec.sceneName)
     setText(el, 'black_finish', p.black ? '1' : '0')
     for (const [tag, end] of [['topcoverid', 'end'], ['botcoverid', 'start']]) {

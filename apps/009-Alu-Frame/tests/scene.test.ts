@@ -3,6 +3,11 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { parseScene, writeScene, SceneFormatError } from '../src/scene'
 import { jointKey } from '../src/core/model'
+import { Vector3 } from 'three'
+import { obb } from '../src/core/geometry'
+import { findJoints } from '../src/core/joints'
+import { computeBom } from '../src/core/bom'
+import { move } from '../src/core/edit'
 
 const root = join(__dirname, '../fixtures/samples')
 const walk = (d: string): string[] =>
@@ -80,5 +85,31 @@ describe.each(samples.map((s) => [relative(root, s), s]))('sample %s', (_n, path
     expect(again.accessories.length).toBe(doc.accessories.length)
     expect(again.panels).toEqual(doc.panels)
     expect(Object.keys(again.joints).sort()).toEqual(Object.keys(doc.joints).sort())
+  })
+})
+
+describe('40x80 orientation', () => {
+  const { doc } = load('pr1me-simrig/pr1me_simrig_rotated_pedals.scene')
+  it('butts rails flush against each other instead of overlapping', () => {
+    // 104 是長 1200 的底梁，105 從它的側面接出去
+    const [a, b] = ['104', '105'].map((id) => obb(doc.profiles.find((p) => p.id === id)!).aabb)
+    const overlap = a.clone().intersect(b).getSize(new Vector3())
+    expect(Math.min(overlap.x, overlap.y, overlap.z)).toBeCloseTo(0, 1)
+    expect(a.max.y - a.min.y).toBeCloseTo(80, 1)
+    expect(findJoints(doc).map((j) => j.key)).toContain(jointKey('104', '105'))
+  })
+  it('writes wide profiles back with width=8 length=4 as MayCAD does', () => {
+    const xml = writeScene({ ...doc, scene: undefined })
+    expect(xml).toMatch(/<width>8<\/width><length>4<\/length>/)
+    expect(xml).not.toMatch(/<width>4<\/width><length>8<\/length>/)
+  })
+})
+
+describe('side-by-side connections declared in a .scene', () => {
+  const { doc } = load('pr1me-simrig/pr1me_simrig_rotated_pedals.scene')
+  const count = (d: typeof doc) => computeBom(d).items.filter((i) => i.name.startsWith('內置連接件')).reduce((n, i) => n + i.qty, 0)
+  it('are all counted in the BOM', () => expect(count(doc)).toBe(35))
+  it('stop counting once the two profiles no longer touch', () => {
+    expect(count(move(doc, ['108'], [0, 2000, 0]))).toBeLessThan(35)
   })
 })

@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { getSpec } from './catalog'
-import { arr, inside, obb, profileEnds, vec, type Obb } from './geometry'
+import { arr, axisOf, inside, obb, profileEnds, vec, type Obb } from './geometry'
 import { jointKey, type Doc, type JointChoice, type Profile, type V3 } from './model'
 
 export interface Joint {
@@ -108,7 +108,30 @@ export function activeConnectors(doc: Doc, joints = findJoints(doc)): Connector[
   })
 }
 
+/** 使用者或匯入檔宣告、但不是端面頂接（側面貼合鎖固）的連接：只計數，型材分開就不算 */
+export function sideLinks(doc: Doc, joints = findJoints(doc)): { key: string; series: number; code?: string }[] {
+  const found = new Set(joints.map((j) => j.key))
+  const byId = new Map(doc.profiles.map((p) => [p.id, p]))
+  return Object.entries(doc.joints).flatMap(([key, choice]) => {
+    const [a, b] = key.split('|').map((id) => byId.get(id))
+    if (!choice.internal || found.has(key) || !a || !b || !obb(a).aabb.expandByScalar(TOL).intersectsBox(obb(b).aabb)) return []
+    return [{ key, series: Math.min(seriesOf(a), seriesOf(b)), code: choice.code }]
+  })
+}
+
 export function freeEnds(doc: Doc, joints = findJoints(doc)): { id: string; end: 'start' | 'end' }[] {
   const used = new Set(joints.flatMap((j) => [`${j.butt}:${j.buttEnd}`, `${j.host}:${j.hostEnd}`]))
   return doc.profiles.flatMap((p) => (['start', 'end'] as const).filter((e) => !used.has(`${p.id}:${e}`)).map((end) => ({ id: p.id, end })))
+}
+
+export interface EndCut { id: string; end: 'start' | 'end'; normal: V3; angle: number }
+
+/** 斜著頂上別根型材的端面要切成和對方的面貼平 */
+export function endCuts(doc: Doc, joints = findJoints(doc)): EndCut[] {
+  return joints.flatMap((j) => {
+    const p = doc.profiles.find((q) => q.id === j.butt)!
+    const dot = Math.min(1, Math.abs(axisOf(p).dot(vec(j.normal))))
+    const angle = Math.round((Math.acos(dot) * 1800) / Math.PI) / 10
+    return angle > 0.5 ? [{ id: p.id, end: j.buttEnd, normal: j.normal, angle }] : []
+  })
 }

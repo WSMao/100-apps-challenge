@@ -3,7 +3,7 @@ import * as THREE from 'three'
 import { getSpec } from '../core/catalog'
 import { CASTER_HEIGHT, FOOT_HEIGHT } from '../core/edit'
 import { axisOf, orientation, profileEnds, quat, vec } from '../core/geometry'
-import { activeConnectors, type Connector } from '../core/joints'
+import { activeConnectors, endCuts, findJoints, type Connector, type EndCut } from '../core/joints'
 import type { Accessory, Doc, Panel, Profile } from '../core/model'
 import { sectionShape } from '../core/section'
 
@@ -41,7 +41,9 @@ export function buildScene(doc: Doc, opt: SceneOptions): THREE.Group {
     return material
   }
 
-  for (const p of doc.profiles) if (!p.hidden) root.add(profileMesh(p, highlight(metal(p.black ? BLACK : ALU), p.id), picked.has(p.id)))
+  const joints = findJoints(doc)
+  const cuts = endCuts(doc, joints)
+  for (const p of doc.profiles) if (!p.hidden) root.add(profileMesh(p, highlight(metal(p.black ? BLACK : ALU), p.id), picked.has(p.id), cuts.filter((c) => c.id === p.id)))
   for (const panel of doc.panels) if (!panel.hidden) root.add(panelMesh(panel, highlight(metal(new THREE.Color(panel.color ?? '#c9b99a').getHex(), { metalness: 0.05, roughness: 0.8 }), panel.id)))
   for (const a of doc.accessories) {
     if (a.hidden) continue
@@ -49,7 +51,7 @@ export function buildScene(doc: Doc, opt: SceneOptions): THREE.Group {
     if (mesh) { mesh.userData.id = a.id; root.add(mesh) }
   }
 
-  const connectors = activeConnectors(doc)
+  const connectors = activeConnectors(doc, joints)
   const shown = new Set(doc.profiles.filter((p) => !p.hidden).map((p) => p.id))
   for (const c of connectors) {
     if (!shown.has(c.joint.butt) || !shown.has(c.joint.host)) continue
@@ -58,8 +60,24 @@ export function buildScene(doc: Doc, opt: SceneOptions): THREE.Group {
   return root
 }
 
-export function profileMesh(p: Profile, material: THREE.Material, selected = false): THREE.Object3D {
-  const { body, edges } = profileGeometry(p.spec)
+/** 把端面頂點沿軸向移到切面上（單位長度幾何，故除以長度） */
+function mitre(p: Profile, body: THREE.BufferGeometry, cuts: EndCut[]) {
+  const copy = body.clone()
+  const position = copy.getAttribute('position')
+  const inverse = quat(p.quaternion).invert()
+  for (const cut of cuts) {
+    const n = vec(cut.normal).applyQuaternion(inverse)
+    const at = cut.end === 'end' ? 1 : 0
+    for (let i = 0; i < position.count; i++)
+      if (Math.abs(position.getY(i) - at) < 1e-6) position.setY(i, at - (n.x * position.getX(i) + n.z * position.getZ(i)) / n.y / p.length)
+  }
+  copy.computeVertexNormals()
+  return { body: copy, edges: new THREE.EdgesGeometry(copy, 30) }
+}
+
+export function profileMesh(p: Profile, material: THREE.Material, selected = false, cuts: EndCut[] = []): THREE.Object3D {
+  const base = profileGeometry(p.spec)
+  const { body, edges } = cuts.length ? mitre(p, base.body, cuts) : base
   const mesh = new THREE.Mesh(body, material)
   mesh.add(new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: selected ? 0x0b3d91 : 0x59616b })))
   mesh.position.set(...p.position)
@@ -77,6 +95,12 @@ function bandMesh(doc: Doc, c: Connector): THREE.Object3D {
   const inward = axisOf(butt).multiplyScalar(c.joint.buttEnd === 'start' ? 1 : -1)
   band.position.copy(vec(c.joint.point)).addScaledVector(inward, 3)
   band.quaternion.copy(quat(butt.quaternion))
+  const n = vec(c.joint.normal)
+  if (Math.abs(n.dot(inward)) < 0.999) {
+    // 斜接：色帶跟著切面走
+    band.position.copy(vec(c.joint.point)).addScaledVector(n, 2.6)
+    band.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n)
+  }
   return band
 }
 

@@ -4,7 +4,7 @@ import { sectionShape } from '../src/core/section'
 import { getSpec } from '../src/core/catalog'
 import { emptyDoc, type Doc, type Profile } from '../src/core/model'
 import { makeProfile, profileEnds, obb } from '../src/core/geometry'
-import { findJoints, activeConnectors, bracketSites, freeEnds } from '../src/core/joints'
+import { findJoints, activeConnectors, bracketSites, freeEnds, endCuts } from '../src/core/joints'
 import { computeBom, bomToCsv } from '../src/core/bom'
 import { snapStart, snapEnd, snapMove } from '../src/core/snap'
 import * as edit from '../src/core/edit'
@@ -160,5 +160,23 @@ describe('edit', () => {
     const xs = doc.panels[0].points.map((p) => p[0]), ys = doc.panels[0].points.map((p) => p[1])
     expect([Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)].map(Math.round).sort((a, b) => a - b)).toEqual([440, 600])
     expect(doc.panels[0].position[1]).toBe(120)
+  })
+})
+
+describe('mitred braces', () => {
+  const d = docWith(
+    P('l', '4040', [-200, 0, 0], [-200, 400, 0]), P('r', '4040', [200, 0, 0], [200, 400, 0]),
+    P('x', '4040', [-180, 100, 0], [180, 300, 0]),
+  )
+  it('cuts both ends to the post faces', () => {
+    const cuts = endCuts(d)
+    expect(cuts.map((c) => `${c.id}:${c.end}`).sort()).toEqual(['x:end', 'x:start'])
+    expect(cuts[0].angle).toBeCloseTo(29.1, 1) // atan(200/360)
+    expect(endCuts(docWith(post, beam))).toEqual([])
+  })
+  it('notes the cut angle in the cut list', () => {
+    const line = computeBom(d).profiles.find((l) => l.length > 400)!
+    expect(line.cut).toBe('兩端斜切 29.1°')
+    expect(bomToCsv(computeBom(d))).toContain('兩端斜切 29.1°')
   })
 })
