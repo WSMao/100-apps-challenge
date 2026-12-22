@@ -14,6 +14,7 @@ export function YouTubePlayer({ videoId, ref, onTimeChange, onUnavailable }: Pla
   useImperativeHandle(ref, () => ({
     currentTime: () => player.current?.getCurrentTime() ?? 0,
     seek: (seconds) => player.current?.seekTo(seconds, true),
+    duration: () => player.current?.getDuration() ?? 0,
   }));
 
   useEffect(() => {

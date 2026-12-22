@@ -1,7 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { startService, type RunningService } from '../../server/service.ts';
 import { makeClip, probe } from '../support/clips.ts';
 import { createFakeMediaSite, type FakeMediaSite } from '../support/fakeMediaSite.ts';
@@ -48,9 +48,9 @@ function consoleErrorsOf(page: Page): string[] {
 }
 
 // The queue lists every job since the service started, so each test has its own title.
-async function lookUp(page: Page, title: string, formats: object[]) {
+async function lookUp(page: Page, title: string, formats: object[], duration: number | null = 30) {
   await ytDlp.respond({
-    stdout: JSON.stringify({ title, duration: 30, formats }),
+    stdout: JSON.stringify({ title, ...(duration !== null && { duration }), formats }),
     download: { copies: { [`${title}.mp4`]: source } },
   });
   await page.goto(service.url);
@@ -111,6 +111,7 @@ test('a video with no preview: type the times by hand', async ({ page }) => {
   await page.getByRole('button', { name: '下載片段' }).click();
 
   expect((await probe(await savedFile(page, 'Typed'))).duration).toBeCloseTo(2, 1);
+  await expect(page.getByRole('slider', { name: '時間軸' })).toHaveCount(0);
   expect(errors).toEqual([]);
 });
 
@@ -198,4 +199,57 @@ test('fast mode: chosen in place of the precise default, with its drift explaine
   expect((await probe(await savedFile(page, 'Quick'))).duration).toBeCloseTo(7, 0);
   await expect(page.getByRole('listitem').filter({ hasText: 'Quick' }).getByText('快速模式')).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+/** Where something sits along the timeline, as fractions of its length. */
+async function spanOn(timeline: Locator, part: Locator) {
+  const track = (await timeline.boundingBox())!;
+  const box = (await part.boundingBox())!;
+  return { from: (box.x - track.x) / track.width, to: (box.x + box.width - track.x) / track.width };
+}
+
+test('the timeline shows every segment and the playhead, and clicking it seeks so a start and end can be set', async ({ page }) => {
+  const errors = consoleErrorsOf(page);
+  await lookUp(page, 'Timeline', [{ url: previewUrl, protocol: 'http', ext: 'webm' }]);
+  const video = page.getByLabel('影片預覽');
+  await expect.poll(() => video.evaluate((element: HTMLVideoElement) => Math.round(element.duration))).toBe(30);
+  const timeline = page.getByRole('slider', { name: '時間軸' });
+  const marks = page.getByRole('list', { name: '時間軸上的片段' }).getByRole('listitem');
+  const clickAt = async (fraction: number) => {
+    const { width, height } = (await timeline.boundingBox())!;
+    await timeline.click({ position: { x: width * fraction, y: height / 2 } });
+  };
+  const currentTime = () => video.evaluate((element: HTMLVideoElement) => element.currentTime);
+
+  await clickAt(0.2);
+  await expect.poll(currentTime).toBeCloseTo(6, 0);
+  await expect(timeline).toHaveAttribute('aria-valuenow', '6');
+  expect((await spanOn(timeline, page.getByTestId('playhead'))).from).toBeCloseTo(0.2, 1);
+  await page.getByRole('button', { name: '設為起點' }).click();
+  await clickAt(0.4);
+  await expect.poll(currentTime).toBeCloseTo(12, 0);
+  await page.getByRole('button', { name: '設為終點' }).click();
+  await expect(page.getByLabel('起點時間')).toHaveValue(/^0:0(5\.9|6)/);
+  await expect(page.getByLabel('終點時間')).toHaveValue(/^0:1(1\.9|2)/);
+
+  await page.getByRole('button', { name: '新增片段' }).click();
+  await page.getByLabel('起點時間').nth(1).fill('0:21');
+  await page.getByLabel('終點時間').nth(1).fill('0:27');
+
+  await expect(marks).toHaveCount(2);
+  const first = await spanOn(timeline, marks.nth(0));
+  const second = await spanOn(timeline, marks.nth(1));
+  expect([first.from, first.to]).toEqual([expect.closeTo(0.2, 1), expect.closeTo(0.4, 1)]);
+  expect([second.from, second.to]).toEqual([expect.closeTo(0.7, 1), expect.closeTo(0.9, 1)]);
+  await expect(marks.nth(1)).toHaveAccessibleName('片段 2：0:21–0:27');
+
+  await timeline.press('ArrowRight');
+  await expect.poll(currentTime).toBeCloseTo(13, 0);
+  expect(errors).toEqual([]);
+});
+
+test('the timeline takes the length from the player when the site does not say it', async ({ page }) => {
+  await lookUp(page, 'Unknown', [{ url: previewUrl, protocol: 'http', ext: 'webm' }], null);
+
+  await expect(page.getByRole('slider', { name: '時間軸' })).toHaveAttribute('aria-valuemax', '30');
 });

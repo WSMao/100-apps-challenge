@@ -9,6 +9,8 @@ export function RelayPlayer({ src, ref, onTimeChange, onUnavailable }: PlayerPro
     seek(seconds) {
       if (video.current) video.current.currentTime = seconds;
     },
+    // NaN before the file is read, Infinity for one with no end.
+    duration: () => (Number.isFinite(video.current?.duration) ? video.current!.duration : 0),
   }));
   return (
     <video
@@ -19,6 +21,7 @@ export function RelayPlayer({ src, ref, onTimeChange, onUnavailable }: PlayerPro
       preload="metadata"
       aria-label="影片預覽"
       className="aspect-video w-full bg-black"
+      onLoadedMetadata={(event) => onTimeChange(event.currentTarget.currentTime)}
       onTimeUpdate={(event) => onTimeChange(event.currentTarget.currentTime)}
       onError={onUnavailable}
     />

@@ -26,6 +26,7 @@ export function Preview({ video, ref, onTimeChange, children }: PreviewProps) {
   const handle: PlayerHandle = {
     currentTime: () => player.current?.currentTime() ?? 0,
     seek: (seconds) => player.current?.seek(Math.max(0, seconds)),
+    duration: () => player.current?.duration() ?? 0,
   };
   useImperativeHandle(ref, () => handle);
 

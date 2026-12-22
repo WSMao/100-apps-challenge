@@ -12,6 +12,7 @@ window.YT = {
     frame.textContent = 'YouTube ' + options.videoId;
     element.replaceWith(frame);
     this.getCurrentTime = function () { return state.time; };
+    this.getDuration = function () { return 30; };
     this.seekTo = function (seconds) { state.time = Math.max(0, seconds); };
     this.destroy = function () { state.destroyed = true; frame.remove(); };
     setTimeout(function () { options.events.onReady && options.events.onReady(); }, 0);

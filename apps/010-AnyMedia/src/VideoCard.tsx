@@ -6,12 +6,22 @@ import { DownloadPanel } from './DownloadPanel.tsx';
 import { formatDuration, formatTime } from './formatDuration.ts';
 import type { PlayerHandle } from './preview/player.ts';
 import { Preview } from './preview/Preview.tsx';
+import { Timeline } from './Timeline.tsx';
 
 export function VideoCard({ video }: { video: VideoInfo }) {
   const player = useRef<PlayerHandle>(null);
   const [drafts, setDrafts] = useState(() => [emptyDraft(1)]);
   const [activeId, setActiveId] = useState(1);
   const typed = typedSegmentList(drafts, video.durationSeconds);
+  const [time, setTime] = useState(0);
+  const [playerLength, setPlayerLength] = useState(0);
+  // The site does not always say how long the video is; then the player's word is taken.
+  const length = video.durationSeconds ?? playerLength;
+
+  function follow(seconds: number) {
+    setTime(seconds);
+    setPlayerLength(player.current?.duration() ?? 0);
+  }
 
   function mark(edge: 'start' | 'end') {
     const time = formatTime(player.current?.currentTime() ?? 0);
@@ -23,7 +33,16 @@ export function VideoCard({ video }: { video: VideoInfo }) {
 
   return (
     <article className="overflow-hidden rounded-xl border border-slate-700 bg-slate-900">
-      <Preview video={video} ref={player}>
+      <Preview video={video} ref={player} onTimeChange={follow}>
+        {length > 0 && (
+          <Timeline
+            length={length}
+            currentTime={time}
+            drafts={drafts}
+            activeId={activeId}
+            onSeek={(seconds) => player.current?.seek(seconds)}
+          />
+        )}
         <div className="flex gap-2 px-4 pt-2 text-sm">
           <button type="button" onClick={() => mark('start')} className="rounded-md bg-slate-800 px-2 py-1">
             設為起點

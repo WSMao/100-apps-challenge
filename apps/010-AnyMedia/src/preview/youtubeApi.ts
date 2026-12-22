@@ -1,6 +1,7 @@
 /** The part of YouTube's IFrame Player API the app uses. */
 export interface YouTubePlayerApi {
   getCurrentTime(): number;
+  getDuration(): number;
   seekTo(seconds: number, allowSeekAhead: boolean): void;
   destroy(): void;
 }
