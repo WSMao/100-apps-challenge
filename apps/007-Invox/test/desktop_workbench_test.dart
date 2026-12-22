@@ -1384,10 +1384,10 @@ void main() {
         expect(tab2Rows.length, 2); // header + 1 invoice
         expect(tab2Rows[1], contains('BB-22222222'));
 
-        // 2. Export PDF for selected batches
+        // 2. Export PDF for selected batches -> merged into 1 single PDF
         await tester.tap(find.byKey(const Key('batch-manager-export-pdf-btn')));
         await tester.pumpAndSettle();
-        expect(shareService.requests.length, 2);
+        expect(shareService.requests.length, 1);
 
         // 3. Delete selected history batches
         await tester.tap(find.byKey(const Key('batch-manager-delete-btn')));

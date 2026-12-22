@@ -3742,20 +3742,38 @@ class _BatchManagerDialogState extends State<_BatchManagerDialog> {
 
   Future<void> _handleExportPdf(List<Batch> selectedBatches) async {
     if (selectedBatches.isEmpty) return;
+    final nonEmptyBatches = selectedBatches
+        .where((b) => b.documents.isNotEmpty)
+        .toList();
+    if (nonEmptyBatches.isEmpty) {
+      if (mounted) widget.onShowStatus('選取的批次沒有可匯出的發票');
+      return;
+    }
     setState(() => _isBusy = true);
-    var exported = 0;
     try {
-      for (final batch in selectedBatches) {
-        if (batch.documents.isEmpty) continue;
-        await widget.controller.exportBatchPdf(
-          batch,
-          destination: ShareDestination.files,
+      final Batch exportTarget;
+      if (nonEmptyBatches.length == 1) {
+        exportTarget = nonEmptyBatches.first;
+      } else {
+        final mergedDocs = <InvoiceDocument>[
+          for (final batch in nonEmptyBatches) ...batch.documents,
+        ];
+        exportTarget = Batch(
+          id: 'merged-${DateTime.now().millisecondsSinceEpoch}',
+          name: 'Invox 批次合併 ${widget.controller.defaultBatchName}',
+          createdAt: DateTime.now(),
+          documents: mergedDocs,
         );
-        exported++;
       }
+      await widget.controller.exportBatchPdf(
+        exportTarget,
+        destination: ShareDestination.files,
+      );
       if (mounted) {
         widget.onShowStatus(
-          exported > 0 ? '已匯出 $exported 份 PDF 歸檔' : '選取的批次沒有可匯出的發票',
+          nonEmptyBatches.length == 1
+              ? '已匯出 PDF（共 ${exportTarget.documents.length} 張發票）'
+              : '已將 ${nonEmptyBatches.length} 個批次合併匯出為 1 份 PDF（共 ${exportTarget.documents.length} 張發票）',
         );
       }
     } catch (e) {
