@@ -1,6 +1,6 @@
 /** 用同一套引擎在測試端推演牌局，決定玩家下一步，再透過真實介面點出來。 */
 import { expect, type Page } from '@playwright/test'
-import { chooseAction } from '../src/ai'
+import { chooseAction, type Level } from '../src/ai'
 import { applyAction, createGame, forcedAction, SEATS, sortTiles, viewFor, type Action, type RuleSettings, type SeatView } from '../src/engine'
 import { tileName } from '../src/ui/tileName'
 
@@ -15,6 +15,7 @@ export async function play(
   pick: Pick,
   until: (action: Action) => boolean = () => false,
   rules?: Partial<RuleSettings>,
+  level: Level = 'normal',
 ) {
   const hand = page.getByRole('group', { name: '你的手牌' })
   const button = (name: string) => page.getByRole('button', { name, exact: true })
@@ -31,7 +32,7 @@ export async function play(
     let forced = false
     for (const seat of SEATS) {
       const view = viewFor(game, seat)
-      if (seat !== 0) action = chooseAction(view)
+      if (seat !== 0) action = chooseAction(view, level)
       else {
         const auto = forcedAction(view)
         forced = auto !== null
