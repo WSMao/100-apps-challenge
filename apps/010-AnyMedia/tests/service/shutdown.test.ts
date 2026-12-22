@@ -45,6 +45,7 @@ describe.each(Object.entries(commands))('interrupting %s', (_name, args) => {
         ANYMEDIA_PORT: '0',
         ANYMEDIA_YTDLP_PATH: ytDlp.path,
         ANYMEDIA_OUTPUT_DIR: outputDir,
+        ANYMEDIA_DATA_DIR: path.join(workDir, 'data'),
       },
     });
     const exited = new Promise((resolve) => child.on('exit', resolve));

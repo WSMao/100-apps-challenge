@@ -1,4 +1,15 @@
-import type { Download, DownloadListResponse, DownloadResponse, ErrorResponse, VideoInfo, VideoInfoResponse } from '../shared/api.ts';
+import type {
+  Download,
+  DownloadListResponse,
+  DownloadResponse,
+  ErrorResponse,
+  HistoryEntry,
+  HistoryResponse,
+  Settings,
+  SettingsResponse,
+  VideoInfo,
+  VideoInfoResponse,
+} from '../shared/api.ts';
 
 /** Calls the local service. Rejects with the reason to show the user. */
 async function call<T extends object>(path: string, body?: object): Promise<T> {
@@ -34,4 +45,16 @@ export async function cancelDownload(id: string): Promise<Download> {
 
 export async function retryDownload(id: string): Promise<Download> {
   return (await call<DownloadResponse>(`/api/downloads/${id}/retry`, {})).download;
+}
+
+export async function fetchSettings(): Promise<Settings> {
+  return (await call<SettingsResponse>('/api/settings')).settings;
+}
+
+export async function saveSettings(settings: Settings): Promise<Settings> {
+  return (await call<SettingsResponse>('/api/settings', settings)).settings;
+}
+
+export async function fetchHistory(): Promise<HistoryEntry[]> {
+  return (await call<HistoryResponse>('/api/history')).history;
 }

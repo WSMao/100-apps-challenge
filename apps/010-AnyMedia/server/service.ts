@@ -10,6 +10,8 @@ export interface ServiceOptions {
   lookupTimeoutMs?: number;
   staticDir?: string;
   outputDir?: string;
+  /** Where history and settings are kept. Without it they last only as long as the service. */
+  dataDir?: string;
   relayAllowsAddress?: (address: string) => boolean;
 }
 
@@ -27,6 +29,7 @@ export async function startService(options: ServiceOptions = {}): Promise<Runnin
     staticDir: options.staticDir,
     relayAllowsAddress: options.relayAllowsAddress,
     outputDir: options.outputDir ?? defaultOutputDir,
+    dataDir: options.dataDir,
   });
   const server = createServer(handle);
   await new Promise<void>((resolve) => server.listen(options.port ?? 0, '127.0.0.1', resolve));

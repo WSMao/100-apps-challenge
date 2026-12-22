@@ -2,6 +2,8 @@ import { useState, type FormEvent } from 'react';
 import type { VideoInfo } from '../shared/api.ts';
 import { fetchVideoInfo } from './api.ts';
 import { DownloadQueue } from './DownloadQueue.tsx';
+import { HistoryPanel } from './HistoryPanel.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { ToolStatus } from './ToolStatus.tsx';
 import { VideoCard } from './VideoCard.tsx';
 
@@ -54,6 +56,8 @@ export function App() {
       )}
       {lookup.state === 'found' && <VideoCard video={lookup.video} />}
       <DownloadQueue />
+      <SettingsPanel />
+      <HistoryPanel />
       <ToolStatus />
     </main>
   );

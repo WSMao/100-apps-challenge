@@ -7,8 +7,8 @@ export function localServicePlugin(): Plugin {
   return {
     name: 'anymedia-local-service',
     configureServer(server) {
-      const { ytDlpPath, ffmpegPath, outputDir } = loadConfig();
-      const handle = createRequestHandler({ ytDlpPath, ffmpegPath, outputDir });
+      const { ytDlpPath, ffmpegPath, outputDir, dataDir } = loadConfig();
+      const handle = createRequestHandler({ ytDlpPath, ffmpegPath, outputDir, dataDir });
       // Jobs run in their own process groups, which the terminal's signals do not reach.
       const interrupted = () => void handle.stop().finally(() => process.exit());
       for (const signal of ['SIGINT', 'SIGHUP'] as const) process.once(signal, interrupted);
