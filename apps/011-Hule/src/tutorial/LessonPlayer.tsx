@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { LeaveButton } from '../ui/LeaveButton'
 import { ChoiceStepView } from './ChoiceStepView'
 import type { Lesson } from './lessons'
 import { TableStepView } from './TableStepView'
@@ -75,6 +76,7 @@ export function LessonPlayer({ lesson, number, onPass, onExit, onNext }: Props) 
         <button type="button" onClick={onExit}>
           回關卡列表
         </button>
+        <LeaveButton />
         {step && onNext && (
           <button type="button" onClick={onNext}>
             跳過這關

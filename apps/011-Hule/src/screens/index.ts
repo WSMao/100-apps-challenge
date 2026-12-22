@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react'
 import { GuessScreen } from './GuessScreen'
 import { PlayScreen } from './PlayScreen'
+import { StatsScreen } from './StatsScreen'
 import { TutorialScreen } from './TutorialScreen'
 
 export interface ScreenEntry {
@@ -16,4 +17,5 @@ export const SCREENS: ScreenEntry[] = [
   { id: 'play', title: '單機對戰', description: '跟三家電腦打一場', component: PlayScreen },
   { id: 'guess', title: '猜聽牌', description: '看牌猜聽哪幾張', component: GuessScreen },
   { id: 'tutorial', title: '闖關教學', description: '邊玩邊學台灣麻將規則', component: TutorialScreen },
+  { id: 'stats', title: '戰績', description: '局數、胡牌、放槍與最大台數', component: StatsScreen },
 ]
