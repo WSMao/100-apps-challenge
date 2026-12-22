@@ -289,9 +289,18 @@ class InvoxAppController extends ChangeNotifier {
           final prev = _activeBatch!.copyWith(isArchived: true);
           await _batchStore.saveHistoryBatch(prev);
         }
-        _activeBatch = merged;
-        await _batchStore.saveActiveBatch(merged);
-        await _batchStore.saveHistoryBatch(merged.copyWith(isArchived: false));
+        final store = _batchStore;
+        final Batch persisted;
+        if (store is FileLocalBatchStore) {
+          persisted = await store.persistActiveBatch(merged);
+        } else {
+          await _batchStore.saveActiveBatch(merged);
+          persisted = merged;
+        }
+        _activeBatch = persisted;
+        await _batchStore.saveHistoryBatch(
+          persisted.copyWith(isArchived: false),
+        );
         _historyBatches = await _batchStore.loadHistoryBatches();
         notifyListeners();
       }

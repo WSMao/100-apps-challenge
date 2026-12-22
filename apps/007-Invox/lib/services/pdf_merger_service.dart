@@ -23,19 +23,15 @@ class PdfMergerService {
   /// macOS `Arial Unicode.ttf`) and falls back to Helvetica if unavailable.
   final pw.Font? headerFont;
 
-  static pw.Font? _cachedSystemUnicodeFont;
-  static bool _systemFontAttempted = false;
-
+  /// Loads the system CJK font on demand for a single PDF export rather than
+  /// retaining the ~23 MB TTF + parsed glyph tables statically in RAM forever.
   Future<({pw.Font font, bool supportsUnicode})> _resolveFont() async {
     if (headerFont != null) {
       return (font: headerFont!, supportsUnicode: true);
     }
-    if (!_systemFontAttempted) {
-      _systemFontAttempted = true;
-      _cachedSystemUnicodeFont = await _tryLoadSystemUnicodeFont();
-    }
-    if (_cachedSystemUnicodeFont != null) {
-      return (font: _cachedSystemUnicodeFont!, supportsUnicode: true);
+    final loaded = await _tryLoadSystemUnicodeFont();
+    if (loaded != null) {
+      return (font: loaded, supportsUnicode: true);
     }
     return (font: pw.Font.helvetica(), supportsUnicode: false);
   }

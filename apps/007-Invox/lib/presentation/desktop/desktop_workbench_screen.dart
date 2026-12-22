@@ -1301,6 +1301,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     setState(() {
       _selectionCleared = false;
       _checkedIds.clear();
+      _docTileKeys.clear();
       _selectedDocumentId = null;
     });
   }
@@ -1312,6 +1313,7 @@ class _DesktopWorkbenchScreenState extends State<DesktopWorkbenchScreen> {
     setState(() {
       _selectionCleared = false;
       _checkedIds.clear();
+      _docTileKeys.clear();
       _selectedDocumentId = null;
     });
   }

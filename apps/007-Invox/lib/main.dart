@@ -40,6 +40,11 @@ Directory _resolveStorageDirectory() {
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Cap decoded bitmap cache to prevent multi-GB RAM growth when browsing
+  // high-resolution scanned receipt photos across batches.
+  PaintingBinding.instance.imageCache
+    ..maximumSize = 30
+    ..maximumSizeBytes = 48 << 20; // 48 MiB
   final isMobile = Platform.isIOS || Platform.isAndroid;
   if (isMobile) {
     await SystemChrome.setPreferredOrientations(const [

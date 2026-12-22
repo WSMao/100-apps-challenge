@@ -67,7 +67,16 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
 
   bool _ocrModeEnabled = false;
   bool _isRunningOcr = false;
+  static const int _maxOcrCacheEntries = 24;
   final Map<String, List<OcrOverlayBox>> _ocrCache = {};
+
+  void _putOcrCache(String key, List<OcrOverlayBox> blocks) {
+    _ocrCache.remove(key);
+    _ocrCache[key] = blocks;
+    while (_ocrCache.length > _maxOcrCacheEntries) {
+      _ocrCache.remove(_ocrCache.keys.first);
+    }
+  }
 
   // Right-mouse drag pan state (active in OCR mode so left-drag selects text)
   Offset? _rightDragStartGlobal;
@@ -185,7 +194,7 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
     if (_quarterTurns == 0 &&
         doc.rawOcrBlocks.isNotEmpty &&
         doc.rawOcrBlocks.any((b) => b.charEdges.isNotEmpty)) {
-      _ocrCache[cacheKey] = _sortReadingOrder(doc.rawOcrBlocks);
+      _putOcrCache(cacheKey, _sortReadingOrder(doc.rawOcrBlocks));
       return;
     }
     if (!doc.hasLocalImage) return;
@@ -198,7 +207,7 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
       );
       if (!mounted) return;
       if (blocks.isNotEmpty) {
-        _ocrCache[cacheKey] = _sortReadingOrder(blocks);
+        _putOcrCache(cacheKey, _sortReadingOrder(blocks));
       }
     } finally {
       if (mounted) {
@@ -882,12 +891,17 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
   }
 
   Widget _buildInvoiceVisual(InvoiceDocument doc) {
-    if (doc.imageBytes != null && doc.imageBytes!.isNotEmpty) {
+    // Prefer on-disk Image.file with a bounded decode width (1600px) so
+    // 12MP–48MP receipt photos decode to ~6–8 MB RGBA instead of 50–100 MB,
+    // while remaining crisp even at 2.5x zoom.
+    if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.memory(
-          doc.imageBytes!,
+        child: Image.file(
+          File(doc.imagePath!),
           fit: BoxFit.contain,
+          cacheWidth: 1600,
+          gaplessPlayback: true,
           errorBuilder: (_, _, _) => _InvoicePaperFallback(
             document: doc,
             dateFormat: widget.dateFormat,
@@ -895,12 +909,14 @@ class _DesktopInvoiceViewerState extends State<DesktopInvoiceViewer> {
         ),
       );
     }
-    if (doc.imagePath != null && doc.imagePath!.isNotEmpty) {
+    if (doc.imageBytes != null && doc.imageBytes!.isNotEmpty) {
       return ClipRRect(
         borderRadius: BorderRadius.circular(10),
-        child: Image.file(
-          File(doc.imagePath!),
+        child: Image.memory(
+          doc.imageBytes!,
           fit: BoxFit.contain,
+          cacheWidth: 1600,
+          gaplessPlayback: true,
           errorBuilder: (_, _, _) => _InvoicePaperFallback(
             document: doc,
             dateFormat: widget.dateFormat,

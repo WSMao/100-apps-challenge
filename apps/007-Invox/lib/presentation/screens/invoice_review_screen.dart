@@ -470,20 +470,22 @@ class _InvoiceReviewScreenState extends State<InvoiceReviewScreen> {
   }
 
   Widget _buildImageContent(InvoiceDocument doc) {
-    final bytes = doc.imageBytes;
-    if (bytes != null && bytes.isNotEmpty) {
-      return Image.memory(
-        bytes,
-        fit: BoxFit.contain,
-        gaplessPlayback: true,
-        errorBuilder: (_, _, _) => _buildFallbackPaperCard(doc),
-      );
-    }
     final path = doc.imagePath;
     if (path != null && path.isNotEmpty) {
       return Image.file(
         File(path),
         fit: BoxFit.contain,
+        cacheWidth: 1400,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _buildFallbackPaperCard(doc),
+      );
+    }
+    final bytes = doc.imageBytes;
+    if (bytes != null && bytes.isNotEmpty) {
+      return Image.memory(
+        bytes,
+        fit: BoxFit.contain,
+        cacheWidth: 1400,
         gaplessPlayback: true,
         errorBuilder: (_, _, _) => _buildFallbackPaperCard(doc),
       );

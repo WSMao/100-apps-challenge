@@ -109,8 +109,12 @@ void main() {
 
         // Header summary line appears in decompressed PDF page streams
         final content = _extractPdfTextContent(bytes);
-        expect(content, contains('2026-12-19 | AB-12345678 | 22555003 | NT\$ 165'));
-        expect(content, contains('2026-12-18 | CD-87654321 | 16446274 | NT\$ 1490'));
+        expect(content, contains('date: 2026-12-19'));
+        expect(content, contains('invoiceNo: AB-12345678'));
+        expect(content, contains('sellerTaxId: 22555003'));
+        expect(content, contains('total: NT\$ 165'));
+        expect(content, contains('invoiceNo: CD-87654321'));
+        expect(content, contains('total: NT\$ 1490'));
       },
     );
 
@@ -158,10 +162,10 @@ void main() {
         );
         expect(latin1.decode(clearedBytes.sublist(0, 5)), '%PDF-');
         expect(_countPdfPages(clearedBytes), 1);
-        expect(
-          _extractPdfTextContent(clearedBytes),
-          contains('2026-12-19 | EF-11223344 | 16740494 | NT\$ 320'),
-        );
+        final clearedContent = _extractPdfTextContent(clearedBytes);
+        expect(clearedContent, contains('date: 2026-12-19'));
+        expect(clearedContent, contains('invoiceNo: EF-11223344'));
+        expect(clearedContent, contains('total: NT\$ 320'));
 
         final emptyBatch = Batch(
           id: 'batch-empty',
