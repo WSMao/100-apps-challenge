@@ -17,6 +17,9 @@ struct RootView: View {
     @State private var selectedDay = Date.now
     @State private var entry: EntryRequest?
     @State private var showsTemplates = false
+    #if DEBUG
+    @State private var debugDetail: Record?
+    #endif
 
     var body: some View {
         @Bindable var model = model
@@ -46,10 +49,12 @@ struct RootView: View {
             case "entry": entry = EntryRequest()
             case "transfer": entry = EntryRequest(kind: .transfer)
             case "templates": showsTemplates = true
+            case "detail": debugDetail = model.ledger.records.first
             case let screen?: tab = AppTab(rawValue: screen) ?? .home
             case nil: break
             }
         }
+        .sheet(item: $debugDetail) { RecordDetailView(recordID: $0.id) }
         #endif
     }
 

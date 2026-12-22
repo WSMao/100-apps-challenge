@@ -21,7 +21,7 @@ struct KeypadView: View {
                                 .buttonStyle(.plain)
                         }
                     }
-                    .padding(8)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
                 }
             }
             Grid(horizontalSpacing: 1, verticalSpacing: 1) {
@@ -69,7 +69,7 @@ struct KeypadView: View {
     private func face(_ content: some View) -> some View {
         content
             .font(.system(.title2, design: .rounded))
-            .frame(maxWidth: .infinity, minHeight: 50)
+            .frame(maxWidth: .infinity, minHeight: 42)
             .background(Theme.background)
             .contentShape(Rectangle())
     }

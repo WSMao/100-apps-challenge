@@ -29,7 +29,7 @@ jobs:
         run: swift test --package-path LedgerCore
       - name: 啟動模擬器
         run: |
-          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          UDID=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | test("^iPhone 1[6-9]( Pro)?$"))] | last | .udid')
           xcrun simctl bootstatus "$UDID" -b
           echo "UDID=$UDID" >> "$GITHUB_ENV"
       - name: 建置與 UI 測試
@@ -47,7 +47,7 @@ jobs:
           xcrun simctl status_bar "$UDID" override --time 9:41
           for theme in dark light; do
             xcrun simctl ui "$UDID" appearance "$theme"
-            for screen in home calendar entry transfer templates accounts projects reports settings; do
+            for screen in home detail calendar entry transfer templates accounts projects reports settings; do
               xcrun simctl launch --terminate-running-process "$UDID" com.wsmao.koban -sampleData -screen "$screen"
               sleep 5
               xcrun simctl io "$UDID" screenshot "assets/screenshots/$screen-$theme.png"

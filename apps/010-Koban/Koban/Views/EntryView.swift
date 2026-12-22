@@ -109,7 +109,7 @@ struct EntryView: View {
     // MARK: - 類別
 
     private var categoryGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 14) {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4), spacing: 8) {
             ForEach(categories) { category in
                 Button {
                     draft.categoryID = category.id
@@ -119,14 +119,14 @@ struct EntryView: View {
                     showsKeypad = true
                 } label: {
                     VStack(spacing: 4) {
-                        CategoryIcon(category: category, size: 48)
+                        CategoryIcon(category: category, size: 42)
                         Text(category.name).font(.caption).foregroundStyle(.secondary)
                     }
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 4)
+        
     }
 
     /// 選好類別後收合成一顆圖示，點一下重新選；右側是子類別。
@@ -218,13 +218,6 @@ struct EntryView: View {
             }
             .buttonStyle(.plain)
 
-            box {
-                TextField("名稱", text: $draft.name).focused($focus, equals: .name)
-                    .multilineTextAlignment(.trailing)
-                Button { saveTemplate() } label: { Image(systemName: "star") }
-                    .accessibilityLabel("存成範本")
-            }
-
             HStack(spacing: 8) {
                 if draft.kind != .transfer {
                     menuBox("帳戶", model.account(draft.accountID)?.name ?? "帳戶", selection: $draft.accountID) {
@@ -236,6 +229,13 @@ struct EntryView: View {
                     ForEach(model.ledger.projects) { Text($0.name).tag(UUID?.some($0.id)) }
                 }
             }
+            box {
+                TextField("名稱", text: $draft.name).focused($focus, equals: .name)
+                    .multilineTextAlignment(.trailing)
+                Button { saveTemplate() } label: { Image(systemName: "star") }
+                    .accessibilityLabel("存成範本")
+            }
+
             box {
                 TextField("商家", text: $draft.merchant).focused($focus, equals: .merchant)
                     .multilineTextAlignment(.center)

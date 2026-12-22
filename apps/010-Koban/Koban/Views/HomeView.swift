@@ -179,8 +179,9 @@ struct FullCalendarView: View {
                 Color.clear.frame(width: 44, height: 44)
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 7), spacing: 4) {
-                ForEach(0..<leading, id: \.self) { _ in Color.clear.frame(height: 68) }
-                ForEach(1...count, id: \.self) { day in
+                // 空白格用負數當 ID，避免和日期的 ID 重複而吃掉 1 號
+                ForEach(Array(-leading..<0), id: \.self) { _ in Color.clear.frame(height: 68) }
+                ForEach(Array(1...count), id: \.self) { day in
                     let totals = byDay[day] ?? Totals()
                     let heat = peak > 0 ? NSDecimalNumber(decimal: totals.expense / peak).doubleValue : 0
                     Button {
