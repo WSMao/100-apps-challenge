@@ -1,7 +1,7 @@
 import type { Action } from './actions'
 import { chowChoices, pendingOptions } from './claims'
 import { isWinningHand, kongKeepsWaits, readyDiscards } from './hand'
-import { isFirstTurnReady } from './scoring'
+import { isOpeningReady } from './scoring'
 import type { Seat } from './seats'
 import type { GameState } from './state'
 import { removeTiles, sortTiles, type Tile } from './tiles'
@@ -40,7 +40,7 @@ export function legalActions(state: GameState, seat: Seat): Action[] {
   return actions
 }
 
-const mustWin = (state: GameState, seat: Seat) => isFirstTurnReady(state.players[seat]!.readyAt)
+const mustWin = (state: GameState, seat: Seat) => isOpeningReady(state.players[seat]!.readyAt)
 
 /** 輪到的座位可以暗槓或加槓的牌：只限摸牌後；宣告聽牌後只能槓剛摸到且不改變聽牌的牌。 */
 function kongChoices(state: GameState): Tile[] {

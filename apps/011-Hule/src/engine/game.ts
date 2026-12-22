@@ -38,7 +38,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         updatePlayer(state, action.seat, (p) => ({
           ...p,
           ready: true,
-          readyAt: { discards: p.discards, called: anyCalled(state) },
+          readyAt: { discards: p.discards, tableDiscards: totalDiscards(state), called: anyCalled(state) },
         })),
         action.seat,
         action.tile,
@@ -308,6 +308,10 @@ function markPassedWin(state: GameState, seat: Seat): GameState {
   return updatePlayer(state, seat, (p) => ({ ...p, passedWin: true }))
 }
 
+function totalDiscards(state: GameState): number {
+  return state.players.reduce((sum, player) => sum + player.discards, 0)
+}
+
 function anyCalled(state: GameState): boolean {
   return state.players.some((player) => player.melds.length > 0)
 }
@@ -325,7 +329,7 @@ function win(
   robbingKong = false,
 ): GameState {
   const context = {
-    totalDiscards: state.players.reduce((sum, player) => sum + player.discards, 0),
+    totalDiscards: totalDiscards(state),
     called: anyCalled(state),
     afterKong: state.afterKong,
     afterFlower: state.afterFlower,

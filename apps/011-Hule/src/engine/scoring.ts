@@ -187,15 +187,18 @@ function concealedTripletItems(
   return found ? [found] : []
 }
 
-/** 第一張就宣告聽牌且之前沒人叫牌：天聽（莊家）或地聽。這種聽牌不得過水。 */
-export function isFirstTurnReady(readyAt: ReadyAt | null | undefined): boolean {
-  return readyAt?.discards === 0 && !readyAt.called
+/** 地聽的期限：宣告那張要是全桌打出的前八張之一。 */
+const OPENING_DISCARDS = 8
+
+/** 全桌前八張內宣告聽牌且之前沒人叫牌：天聽（莊家第一張）或地聽。這種聽牌不得過水。 */
+export function isOpeningReady(readyAt: ReadyAt | null | undefined): boolean {
+  return !!readyAt && readyAt.tableDiscards < OPENING_DISCARDS && !readyAt.called
 }
 
 function readyItems({ readyAt, seatWind }: ScoringHand): ScoreItem[] {
   if (!readyAt) return []
-  if (!isFirstTurnReady(readyAt)) return [item('宣告聽牌', 1)]
-  return [seatWind === 'E' ? item('天聽', 8) : item('地聽', 4)]
+  if (!isOpeningReady(readyAt)) return [item('宣告聽牌', 1)]
+  return [seatWind === 'E' && readyAt.discards === 0 ? item('天聽', 8) : item('地聽', 4)]
 }
 
 /** 天胡、地胡、海底撈月、槓上開花、搶槓胡。 */

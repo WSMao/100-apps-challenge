@@ -6,6 +6,8 @@ import type { Flower, Tile, Wind } from './tiles'
 export interface ReadyAt {
   /** 宣告那張打出之前，自己已經打過幾張。 */
   discards: number
+  /** 宣告那張打出之前，全桌已經打過幾張（地聽用）。 */
+  tableDiscards: number
   /** 當時是否已有人吃、碰、槓（含暗槓）。 */
   called: boolean
 }

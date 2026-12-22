@@ -28,12 +28,11 @@ describe('天聽、地聽不得過水', () => {
     expect(viewFor(perform(game, 1, 'hu'), 0).result).toMatchObject({ winners: [{ seat: 1 }] })
   })
 
-  it('一般宣告聽牌仍可過水', () => {
-    let game = fixedGame({ hands: [WAITS_N, ...JUNK], draws: hand('s2 p7 p7 p7 m9 p8 p8 p8 N') })
-    game = passAll(discard(game, 's2'))
-    for (const tile of hand('p7 p7 p7')) game = passAll(discard(game, tile))
+  it('全桌八張之後宣告聽牌仍可過水', () => {
+    let game = fixedGame({ hands: [WAITS_N, ...JUNK], draws: hand('s2 p7 p7 p7 p8 p8 p8 s8 m9 s8 s8 p9 N') })
+    for (const tile of hand('s2 p7 p7 p7 p8 p8 p8 s8')) game = passAll(discard(game, tile))
     game = passAll(perform(game, 0, 'declare-ready', 'm9'))
-    for (const tile of hand('p8 p8 p8')) game = passAll(discard(game, tile))
+    for (const tile of hand('s8 s8 p9')) game = passAll(discard(game, tile))
 
     expect(actions(game, 0)).toEqual(['hu', 'pass', 'discard'])
   })
