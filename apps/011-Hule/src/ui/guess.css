@@ -1,0 +1,51 @@
+.guess {
+  --guess-w: min(48px, calc((100vw - 40px) / 9));
+  min-height: 100%;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 8px max(8px, env(safe-area-inset-right)) 24px max(8px, env(safe-area-inset-left));
+  text-align: center;
+  user-select: none;
+}
+.guess h1 { margin: 4px 0 8px; font-size: 22px; }
+.guess .tile { width: var(--guess-w); height: calc(var(--guess-w) * 1.33); color: inherit; }
+
+/* 手機直拿時 16 張分兩排；寬螢幕排成一排。 */
+.guess-hand {
+  display: grid; grid-template-columns: repeat(8, var(--guess-w)); justify-content: center;
+  gap: 6px 2px; margin: 0 0 10px; padding: 0; list-style: none;
+}
+@media (min-width: 820px) {
+  .guess-hand { grid-template-columns: repeat(16, var(--guess-w)); }
+}
+.guess-status { min-height: 1.5em; margin: 8px 0; font-weight: 700; color: #ffd35a; }
+
+/* 萬、筒、條各九張一排，字牌一排。 */
+.guess-choices { display: grid; grid-template-columns: repeat(9, var(--guess-w)); justify-content: center; gap: 7px 2px; }
+.guess-choices button { cursor: pointer; touch-action: manipulation; }
+.guess-choices button:disabled { cursor: default; }
+.guess-choices button[aria-pressed='true'] { background: #ffe9a3; outline: 3px solid #ff8a3d; }
+.guess-choices button:focus-visible { outline: 3px solid #7fd0ff; }
+
+.guess header { position: relative; }
+.guess header a { position: absolute; left: 0; top: 4px; color: #cfe6da; font-size: 14px; }
+.guess-levels { display: flex; justify-content: center; gap: 6px; margin-bottom: 12px; }
+.guess-levels button, .guess-actions button {
+  font: inherit; border: 2px solid #cfe6da; background: transparent; color: #fffdf6; cursor: pointer;
+  touch-action: manipulation;
+}
+.guess-levels button { display: grid; flex: 1; max-width: 11rem; padding: 4px 6px; border-radius: 10px; }
+.guess-levels span { font-size: 11px; opacity: 0.85; }
+.guess-levels button[aria-pressed='true'] { background: #fffdf6; color: #14392f; }
+.guess-actions { margin: 16px 0; }
+.guess-actions button { min-height: 44px; padding: 8px 24px; border-radius: 999px; background: #1f5c4a; font-weight: 700; }
+.guess-actions button.give-up { background: #4a555c; }
+
+.guess-answer h2 { font-size: 18px; }
+.wait-diagram { margin: 0 0 12px; padding: 8px 6px; border-radius: 12px; background: rgb(0 0 0 / 0.3); }
+.wait-diagram figcaption { margin-bottom: 6px; font-weight: 700; color: #ffd35a; }
+.wait-groups { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; }
+.wait-group > div { display: flex; gap: 1px; }
+.wait-group small { display: block; margin-top: 4px; font-size: 11px; color: #cfe6da; }
+.guess .wait-diagram .tile { width: min(30px, 7.5vw); height: calc(min(30px, 7.5vw) * 1.33); }
+.guess .wait-diagram .tile.winning { background: #ffe9a3; outline: 3px solid #ff8a3d; }

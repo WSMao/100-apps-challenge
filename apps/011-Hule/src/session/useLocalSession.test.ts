@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hand, JUNK, WAITS_N } from '../engine/fixtures'
+import { ALSO_WAITS_N, hand, JUNK, WAITS_N } from '../engine/fixtures'
 import { stackWall } from '../engine'
 import { useLocalSession, type LocalSessionOptions } from './useLocalSession'
 
@@ -47,7 +47,7 @@ describe('單機牌局', () => {
       )
       act(() => hook.result.current.act(action!))
     }
-    return { view: () => hook.result.current.view, pass, press }
+    return { view: () => hook.result.current.view, secondsLeft: () => hook.result.current.secondsLeft, pass, press }
   }
 
   it('宣告聽牌後摸到的牌自動打出', () => {
@@ -80,4 +80,46 @@ describe('單機牌局', () => {
 
     expect(table.view().result).toMatchObject({ type: 'win', from: 0, winners: [{ seat: 1 }] })
   })
+
+  it('玩家思考時間到就打出摸到的牌', () => {
+    const setup = fixed([WAITS_N, ...JUNK], 'm9 p7 p7 p7 m4')
+    const table = run({ seed: 1, delayMs: 500, setup, thinkSeconds: 5 })
+
+    table.pass(9)
+    expect(table.view().players[0]!.river).toEqual([])
+    expect(table.secondsLeft()).toBe(1)
+
+    table.pass(1)
+    expect(table.view().players[0]!.river).toEqual(['m9'])
+    expect(table.secondsLeft()).toBeNull()
+  })
+
+  it('電腦回應期間不重算玩家的思考時間', () => {
+    // 座位 1 做莊打出北風，玩家與座位 2 都能胡；座位 2 先回應。
+    const hands = [
+      ALSO_WAITS_N,
+      hand('m1 m2 m3 p1 p2 p3 s1 s2 s3 E E E Z Z Z F'),
+      hand('m1 m2 m3 p1 p2 p3 s1 s2 s3 S S S W W W N'),
+      JUNK[2],
+    ]
+    const setup = { dealer: 1, wall: stackWall({ dealer: 1, hands, draws: ['N'] }) } as const
+    const table = run({ seed: 1, delayMs: 3000, setup, thinkSeconds: 5 })
+
+    table.pass(6)
+    expect(table.view().legalActions.map((a) => a.type)).toEqual(['hu', 'pass'])
+    table.pass(9)
+    expect(table.secondsLeft()).toBe(1)
+    table.pass(1)
+    expect(table.view().result).toMatchObject({ type: 'win', winners: [{ seat: 2 }, { seat: 0 }] })
+  })
+
+  it('沒有設思考時間就一直等', () => {
+    const table = run({ seed: 1, delayMs: 500, setup: fixed([WAITS_N, ...JUNK], 'm9') })
+
+    table.pass(200)
+
+    expect(table.view().players[0]!.river).toEqual([])
+    expect(table.secondsLeft()).toBeNull()
+  })
 })
+

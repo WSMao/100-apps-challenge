@@ -6,6 +6,8 @@ import type { Flower, Tile, Wind } from './tiles'
 export interface ReadyAt {
   /** 宣告那張打出之前，自己已經打過幾張。 */
   discards: number
+  /** 宣告那張打出之前，全桌已經打過幾張（地聽用）。 */
+  tableDiscards: number
   /** 當時是否已有人吃、碰、槓（含暗槓）。 */
   called: boolean
 }
@@ -23,6 +25,16 @@ export interface PlayerState {
   discards: number
   /** 過水：放棄胡牌後，到自己下次摸牌前不能胡他人打出的牌。 */
   passedWin: boolean
+}
+
+/** 一次打牌的公開紀錄：在場的人都看得到的先後順序（被叫走的也留著）。 */
+export interface DiscardRecord {
+  seat: Seat
+  tile: Tile
+  /** 打牌前摸過牌；false 表示是吃、碰之後直接打。 */
+  drew: boolean
+  /** 打這張的同時宣告聽牌。 */
+  declared: boolean
 }
 
 export type ClaimType = 'hu' | 'kong' | 'pung' | 'chow'
@@ -98,6 +110,8 @@ export interface GameState {
   wall: readonly Tile[]
   players: readonly PlayerState[]
   dealer: Seat
+  /** 開局的第一位莊家；莊位轉回他時換圈。 */
+  firstDealer: Seat
   /** 連莊次數。 */
   dealerStreak: number
   roundWind: Wind
@@ -113,6 +127,8 @@ export interface GameState {
   /** 輪到的人按過，這次摸牌不再提示胡與槓。 */
   kongDeclined: boolean
   lastDiscard: { seat: Seat; tile: Tile } | null
+  /** 這局依序打出的牌。 */
+  discardLog: readonly DiscardRecord[]
   /** 非 null 時在等別家回應，下家尚未摸牌。 */
   claim: Claim | null
   /** 非 null 表示這局已結束。 */

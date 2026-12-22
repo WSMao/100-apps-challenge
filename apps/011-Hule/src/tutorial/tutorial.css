@@ -1,0 +1,46 @@
+/* 教學畫面直向、橫向都能用：整頁可捲動，手牌放不下就換行。牌面樣式沿用 ui/table.css。 */
+.tutorial {
+  --hand-w: min(42px, calc((100vw - 48px) / 9));
+  --river-w: 28px;
+  max-width: 52rem;
+  margin: 0 auto;
+  padding: 12px 12px 32px;
+  line-height: 1.6;
+}
+.tutorial h1 { margin: 8px 0; font-size: 1.4rem; }
+.tutorial .prompt { font-size: 1.05rem; }
+.tutorial .progress { margin: 0; opacity: 0.75; font-size: 0.85rem; }
+
+.tutorial button:not(.tile):not(.actions button) {
+  font: inherit; min-height: 44px; padding: 8px 18px; border: 0; border-radius: 10px;
+  background: #fffdf6; color: #23303a; cursor: pointer; touch-action: manipulation;
+}
+.tutorial button:disabled:not(.tile) { cursor: default; opacity: 0.7; }
+.lesson-nav { display: flex; justify-content: space-between; gap: 8px; }
+.lesson-nav a { color: inherit; }
+
+.lesson-list { display: grid; gap: 10px; padding: 0; list-style: none; counter-reset: lesson; }
+.lesson-list button { width: 100%; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; text-align: left; }
+.lesson-list button::before { counter-increment: lesson; content: counter(lesson); font-weight: 700; color: #1f5c4a; }
+.lesson-list span { font-size: 0.9rem; color: #52665f; }
+.lesson-list em { margin-left: auto; padding: 0 8px; border-radius: 999px; background: #1f7a4d; color: #fff; font-size: 0.8rem; font-style: normal; }
+
+.options { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin: 16px 0; }
+.options button { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
+.tile-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; margin: 8px 0; }
+.lesson-tile { display: inline-block; width: 32px; height: 43px; }
+
+.lesson-table { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 16px 0; }
+.called { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 700; color: #ffd35a; }
+.lesson-river { grid-template-columns: repeat(8, var(--river-w)); }
+.tutorial .seat-bottom { width: 100%; gap: 10px; }
+.tutorial .actions { position: static; justify-content: center; flex-wrap: wrap; }
+.tutorial .hand-row { flex-direction: column; align-items: center; }
+.tutorial .hand { flex-wrap: wrap; justify-content: center; row-gap: 12px; }
+.tai-items { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tai-items li { padding: 2px 10px; border-radius: 999px; background: #ece5d0; color: #23303a; }
+
+.feedback { padding: 8px 14px; border-radius: 12px; text-align: center; background: #fffdf6; color: #23303a; }
+.feedback.wrong { border-left: 6px solid #b3261e; }
+.feedback.right { border-left: 6px solid #1f7a4d; }
+.tutorial .feedback button:not(.tile) { background: #1f5c4a; color: #fff; margin: 0 4px 4px; }

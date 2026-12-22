@@ -1,4 +1,6 @@
 import type { Action, SeatView } from '../engine'
+import { useTableSound } from '../sound/useTableSound'
+import { useRecordHands } from '../stats/useRecordHands'
 import { Flowers } from './Flowers'
 import { Melds } from './Melds'
 import { MySeat } from './MySeat'
@@ -7,17 +9,29 @@ import { ResultDialog } from './ResultDialog'
 import { River } from './River'
 import { RotateHint } from './RotateHint'
 import { positionOf } from './seatLabels'
+import { TableToolbar } from './TableToolbar'
 import { TileFace } from './TileFace'
 import { tileName, WIND_NAMES } from './tileName'
+import './match.css'
 import './table.css'
 
 interface TableProps {
   view: SeatView
   act: (action: Action) => void
+  /** 自己這次決定剩下的秒數。 */
+  secondsLeft?: number | null
+  /** 一將打完後再開一將。 */
+  onRestart?: () => void
+  /** 依座位編號的暱稱（遠端對戰）。 */
+  names?: readonly string[]
+  /** 確認離開、回首頁之前呼叫（連線牌桌退房用）。 */
+  onLeave?: () => void
 }
 
 /** 牌桌畫面：只吃座位可見狀態、只送出動作，單機與遠端共用。 */
-export function Table({ view, act }: TableProps) {
+export function Table({ view, act, secondsLeft, onRestart, onLeave, names }: TableProps) {
+  const { muted, toggleMuted } = useTableSound(view)
+  useRecordHands(view)
   return (
     <main className="table">
       {view.players.map((player) => {
@@ -29,6 +43,7 @@ export function Table({ view, act }: TableProps) {
               <PlayerBadge
                 player={player}
                 label={label}
+                name={mine ? undefined : names?.[player.seat]}
                 dealer={player.seat === view.dealer}
                 active={player.seat === view.turn && !view.result}
               />
@@ -68,6 +83,11 @@ export function Table({ view, act }: TableProps) {
           <strong>{WIND_NAMES[view.roundWind]}風圈</strong>
           {view.dealerStreak > 0 && <span>連莊 {view.dealerStreak}</span>}
           <span>剩 {view.wallRemaining} 張</span>
+          {secondsLeft != null && (
+            <span className="countdown" role="timer" aria-label="剩下思考時間">
+              {secondsLeft} 秒
+            </span>
+          )}
           {view.robbing && (
             <span className="robbing" role="status">
               {positionOf(view.robbing.seat, view.seat).label}加槓
@@ -79,7 +99,8 @@ export function Table({ view, act }: TableProps) {
         </div>
       </div>
 
-      {view.result && <ResultDialog view={view} act={act} />}
+      {view.result && <ResultDialog view={view} act={act} onRestart={onRestart} />}
+      <TableToolbar muted={muted} onToggleMuted={toggleMuted} onLeave={onLeave} />
       <RotateHint />
     </main>
   )

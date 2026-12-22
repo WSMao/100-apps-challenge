@@ -1,12 +1,13 @@
 import { IllegalActionError, type Action } from './actions'
 import { openClaim, openRobClaim, settleClaim } from './claims'
 import { canSelfDraw, legalActions } from './legal'
+import { isMatchOver, nextDealership } from './match'
 import { nextRandom, shuffle } from './rng'
 import { DEFAULT_RULES, type RuleSettings } from './rules'
 import { nextSeat, SEATS, type Seat } from './seats'
 import { settle } from './settlement'
-import type { CalledMeld, ClaimType, GameState, HandResult, PlayerState, WinningSeat } from './state'
-import { FLOWERS, isFlower, removeTiles, sortTiles, type Flower, type Tile } from './tiles'
+import type { CalledMeld, ClaimType, GameState, PlayerState, WinningSeat } from './state'
+import { FLOWERS, isFlower, removeTiles, sortTiles, type Flower, type Tile, type Wind } from './tiles'
 import { DEAD_WALL_SIZE, FULL_WALL, HAND_SIZE } from './wall'
 
 export interface NewGameOptions {
@@ -14,17 +15,21 @@ export interface NewGameOptions {
   /** 省略的項目用預設值。 */
   rules?: Partial<RuleSettings>
   /** 固定牌局：指定莊家與牌牆順序。省略時依種子決定。 */
-  setup?: { dealer: Seat; wall: readonly Tile[] }
+  setup?: { dealer: Seat; wall: readonly Tile[]; firstDealer?: Seat; roundWind?: Wind }
 }
 
 /** 每一局開始時沿用的資訊。 */
-type HandSetup = Pick<GameState, 'rules' | 'dealer' | 'dealerStreak' | 'roundWind' | 'scores'>
+type HandSetup = Pick<GameState, 'rules' | 'dealer' | 'firstDealer' | 'dealerStreak' | 'roundWind' | 'scores'>
 
 export function createGame({ seed, rules, setup }: NewGameOptions): GameState {
   const first = { rules: { ...DEFAULT_RULES, ...rules }, dealerStreak: 0, roundWind: 'E', scores: [0, 0, 0, 0] } as const
-  if (setup) return deal({ ...first, dealer: setup.dealer }, setup.wall, seed)
+  if (setup) {
+    const { dealer, firstDealer = dealer, roundWind = first.roundWind } = setup
+    return deal({ ...first, dealer, firstDealer, roundWind }, setup.wall, seed)
+  }
   const [dealerRoll, rng] = nextRandom(seed)
-  return shuffleAndDeal({ ...first, dealer: SEATS[Math.floor(dealerRoll * 4)]! }, rng)
+  const dealer = SEATS[Math.floor(dealerRoll * 4)]!
+  return shuffleAndDeal({ ...first, dealer, firstDealer: dealer }, rng)
 }
 
 /** 套用動作並回傳新的牌局；原牌局不變。不合法時丟出 IllegalActionError。 */
@@ -38,7 +43,7 @@ export function applyAction(state: GameState, action: Action): GameState {
         updatePlayer(state, action.seat, (p) => ({
           ...p,
           ready: true,
-          readyAt: { discards: p.discards, called: anyCalled(state) },
+          readyAt: { discards: p.discards, tableDiscards: totalDiscards(state), called: anyCalled(state) },
         })),
         action.seat,
         action.tile,
@@ -66,7 +71,7 @@ export function applyAction(state: GameState, action: Action): GameState {
 }
 
 function isLegal(state: GameState, action: Action): boolean {
-  if (action.type === 'next-hand') return state.result !== null
+  if (action.type === 'next-hand') return state.result !== null && !isMatchOver(state)
   return legalActions(state, action.seat).some(
     (legal) =>
       legal.type === action.type &&
@@ -76,24 +81,9 @@ function isLegal(state: GameState, action: Action): boolean {
   )
 }
 
-/** 流局或莊家胡牌由莊家連莊，否則換下家做莊。 */
-export function dealerStays(result: HandResult, dealer: Seat): boolean {
-  return result.type === 'draw' || result.winners.some((winner) => winner.seat === dealer)
-}
-
 function nextHand(state: GameState): GameState {
-  const { rules, dealer, dealerStreak, roundWind, scores, result } = state
-  const stays = dealerStays(result!, dealer)
-  return shuffleAndDeal(
-    {
-      rules,
-      roundWind,
-      scores,
-      dealer: stays ? dealer : nextSeat(dealer),
-      dealerStreak: stays ? dealerStreak + 1 : 0,
-    },
-    state.rng,
-  )
+  const { rules, firstDealer, scores } = state
+  return shuffleAndDeal({ rules, firstDealer, scores, ...nextDealership(state) }, state.rng)
 }
 
 function shuffleAndDeal(setup: HandSetup, rng: number): GameState {
@@ -116,6 +106,7 @@ function deal(setup: HandSetup, tiles: readonly Tile[], rng: number): GameState 
       afterFlower: false,
       kongDeclined: false,
       lastDiscard: null,
+      discardLog: [],
       claim: null,
       result: null,
   }
@@ -178,7 +169,10 @@ function drawTile(state: GameState, seat: Seat, afterKong = false): GameState {
 function discard(state: GameState, seat: Seat, tile: Tile): GameState {
   // 能自摸卻打牌，等於放棄。
   const gaveUp = canSelfDraw(state)
-  const index = state.players[seat]!.hand.indexOf(tile)
+  const { hand, ready, readyAt, discards } = state.players[seat]!
+  const index = hand.indexOf(tile)
+  const declared = ready && readyAt?.discards === discards
+  const record = { seat, tile, drew: state.drawn !== null, declared }
   const discarded: GameState = {
     ...updatePlayer(state, seat, (player) => ({
       ...player,
@@ -191,6 +185,7 @@ function discard(state: GameState, seat: Seat, tile: Tile): GameState {
     afterKong: false,
     afterFlower: false,
     lastDiscard: { seat, tile },
+    discardLog: [...state.discardLog, record],
   }
   const claim = openClaim(discarded, seat, tile)
   return claim ? { ...discarded, claim } : passDiscard(discarded)
@@ -308,6 +303,10 @@ function markPassedWin(state: GameState, seat: Seat): GameState {
   return updatePlayer(state, seat, (p) => ({ ...p, passedWin: true }))
 }
 
+function totalDiscards(state: GameState): number {
+  return state.players.reduce((sum, player) => sum + player.discards, 0)
+}
+
 function anyCalled(state: GameState): boolean {
   return state.players.some((player) => player.melds.length > 0)
 }
@@ -325,7 +324,7 @@ function win(
   robbingKong = false,
 ): GameState {
   const context = {
-    totalDiscards: state.players.reduce((sum, player) => sum + player.discards, 0),
+    totalDiscards: totalDiscards(state),
     called: anyCalled(state),
     afterKong: state.afterKong,
     afterFlower: state.afterFlower,

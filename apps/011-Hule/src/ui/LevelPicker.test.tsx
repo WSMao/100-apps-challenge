@@ -1,16 +1,18 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, renderHook, screen } from '@testing-library/react'
+import { act, cleanup, render, renderHook, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { stackWall } from '../engine'
 import { hand } from '../engine/fixtures'
 import { PlayScreen } from '../screens/PlayScreen'
+import { PracticeScreen } from '../screens/PracticeScreen'
 import { useLocalSession } from '../session/useLocalSession'
 
 afterEach(() => {
   cleanup()
   vi.useRealTimers()
   window.history.replaceState(null, '', '/')
+  localStorage.clear()
 })
 
 const picker = () => screen.getByRole<HTMLSelectElement>('combobox', { name: '電腦難度' })
@@ -20,7 +22,7 @@ describe('電腦難度', () => {
     render(<PlayScreen />)
 
     expect(picker().value).toBe('normal')
-    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['新手', '一般', '高手'])
+    expect(within(picker()).getAllByRole('option').map((o) => o.textContent)).toEqual(['新手', '一般', '高手'])
     await userEvent.selectOptions(picker(), '高手')
     expect(picker().value).toBe('hard')
   })
@@ -34,6 +36,17 @@ describe('電腦難度', () => {
     window.history.replaceState(null, '', '/?level=expert')
     render(<PlayScreen />)
     expect(picker().value).toBe('normal')
+  })
+
+  it('開局設定畫面選好，開打後沿用，下次打開與練習模式都記得', async () => {
+    render(<PlayScreen />)
+    await userEvent.selectOptions(picker(), '高手')
+    await userEvent.click(screen.getByRole('button', { name: '開始對戰' }))
+    expect(picker().value).toBe('hard')
+
+    cleanup()
+    render(<PracticeScreen />)
+    expect(picker().value).toBe('hard')
   })
 
   it('電腦照選的難度打：新手看到能碰就碰', () => {

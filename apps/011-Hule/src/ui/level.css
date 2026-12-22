@@ -7,3 +7,7 @@
   font: inherit; font-weight: 700; padding: 2px 4px; border: 0; border-radius: 999px;
   background: #fffdf6; color: #23303a; cursor: pointer;
 }
+/* 練習模式左上角已有「提示」列：改放在自己那排的左端、手牌上方（高度算法同提示面板）。 */
+.practice-bar ~ .level-picker {
+  top: auto; bottom: calc(min(52px, calc((100vw - 40px) / 18), 8.5vh) * 1.38 + 20px);
+}

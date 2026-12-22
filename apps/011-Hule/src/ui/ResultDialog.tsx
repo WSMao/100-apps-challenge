@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { DEAD_WALL_SIZE, dealerStays, isWinningHand, type Action, type SeatView, type Winner } from '../engine'
 import { Flowers } from './Flowers'
+import { MatchSummary } from './MatchSummary'
 import { Melds } from './Melds'
 import { positionOf } from './seatLabels'
 import { TileFace } from './TileFace'
@@ -54,7 +56,17 @@ function Scores({ view, deltas }: { view: SeatView; deltas: readonly number[] })
 }
 
 /** 一局結束的結果。 */
-export function ResultDialog({ view, act }: { view: SeatView; act: (action: Action) => void }) {
+export function ResultDialog({
+  view,
+  act,
+  onRestart,
+}: {
+  view: SeatView
+  act: (action: Action) => void
+  onRestart?: () => void
+}) {
+  const [ranking, setRanking] = useState(false)
+  if (ranking) return <MatchSummary view={view} onRestart={onRestart} />
   const result = view.result!
   const label = (seat: Winner['seat']) => positionOf(seat, view.seat).label
   const title = result.type === 'draw' ? '流局' : '胡牌'
@@ -103,9 +115,15 @@ export function ResultDialog({ view, act }: { view: SeatView; act: (action: Acti
             <Scores view={view} deltas={result.deltas} />
           </>
         )}
-        <button type="button" autoFocus onClick={() => act({ type: 'next-hand' })}>
-          下一局{dealerStays(result, view.dealer) ? '（莊家連莊）' : ''}
-        </button>
+        {view.matchOver ? (
+          <button type="button" autoFocus onClick={() => setRanking(true)}>
+            看最後名次
+          </button>
+        ) : (
+          <button type="button" autoFocus onClick={() => act({ type: 'next-hand' })}>
+            下一局{dealerStays(result, view.dealer) ? '（莊家連莊）' : ''}
+          </button>
+        )}
       </div>
     </div>
   )

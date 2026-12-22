@@ -8,6 +8,8 @@ export interface RuleSettings {
   base: number
   /** 每台的分數。 */
   perTai: number
+  /** 一將打幾圈（1 到 4）。 */
+  rounds: number
 }
 
-export const DEFAULT_RULES: RuleSettings = { multiWin: true, flowerRule: 'all', base: 100, perTai: 20 }
+export const DEFAULT_RULES: RuleSettings = { multiWin: true, flowerRule: 'all', base: 100, perTai: 20, rounds: 4 }
