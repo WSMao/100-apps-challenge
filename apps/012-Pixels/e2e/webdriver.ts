@@ -17,7 +17,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 }
 
 export class Session {
-  private constructor(private readonly path: string) {}
+  private readonly path: string;
+
+  private constructor(path: string) {
+    this.path = path;
+  }
 
   static async start(application: string): Promise<Session> {
     const { sessionId } = await call<{ sessionId: string }>('POST', '/session', {

@@ -63,8 +63,13 @@ test('a region selected after the shortcut reaches the editor and can be saved',
     session.run<boolean>("return document.querySelector('.overlay') !== null"),
   );
 
-  await captureRegion();
-  await until('the frozen frame', async () => (await canvasSize('.overlay canvas'))?.[0] === 800);
+  // The editor page registers the shortcuts after loading, so press until one lands.
+  // A press while the overlay is up does nothing.
+  await until('the frozen frame', async () => {
+    if ((await canvasSize('.overlay canvas'))?.[0] === 800) return true;
+    await captureRegion();
+    return false;
+  });
 
   const [viewWidth, viewHeight] = await session.run<[number, number]>(
     'return [window.innerWidth, window.innerHeight]',
