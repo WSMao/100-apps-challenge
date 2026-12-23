@@ -138,3 +138,36 @@ final class LedgerTests: XCTestCase {
         XCTAssertNil(book.allowance(for: Project(name: "旅行"), on: day(2026, 12, 22), calendar: calendar))
     }
 }
+
+final class LedgerStoreFormatTests: XCTestCase {
+    private func file(_ contents: String) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try Data(contents.utf8).write(to: url)
+        return url
+    }
+
+    /// 第 1 版實際存出的內容（沒有版本號）。這段不可改：它守住舊帳本一定讀得回來。
+    private let version1 = """
+    {"accounts":[{"id":"11111111-1111-1111-1111-111111111111","name":"現金","kind":"cash","initialBalance":100}],
+     "categories":[],"projects":[],"templates":[],
+     "records":[{"id":"22222222-2222-2222-2222-222222222222","kind":"expense","amount":30,"date":0,
+                 "accountID":"11111111-1111-1111-1111-111111111111","name":"","merchant":"","note":""}]}
+    """
+
+    func testFileWrittenBeforeVersioningStillLoads() throws {
+        let ledger = try XCTUnwrap(try LedgerStore(url: file(version1)).load())
+        XCTAssertEqual(ledger.balance(of: ledger.accounts[0].id), 70)
+    }
+
+    func testSavedFileRecordsItsFormatVersion() throws {
+        let store = LedgerStore(url: try file(""))
+        try store.save(Ledger())
+        let json = try JSONSerialization.jsonObject(with: Data(contentsOf: store.url)) as? [String: Any]
+        XCTAssertEqual(json?["version"] as? Int, 1)
+    }
+
+    func testFileFromANewerVersionIsRefused() throws {
+        let newer = version1.replacingOccurrences(of: "{\"accounts\"", with: "{\"version\":2,\"accounts\"")
+        XCTAssertThrowsError(try LedgerStore(url: file(newer)).load())
+    }
+}
