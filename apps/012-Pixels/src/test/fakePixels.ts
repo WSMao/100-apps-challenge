@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { CaptureMode, PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import type { Point } from '../overlay/selection';
+import type { Platform } from '../settings/settings';
 
 export function image(width: number, height: number): PixelImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
@@ -24,8 +25,22 @@ export function fakePixels() {
     quitRequested: () => {},
     failed: (_message: string) => {},
     permissionRequired: () => {},
+    openSettings: () => {},
   };
   const api = {
+    platform: 'macos' as Platform,
+    onOpenSettings: vi.fn<PixelsApi['onOpenSettings']>(async (listener) => {
+      listeners.openSettings = listener;
+      return () => {};
+    }),
+    loadSettings: vi.fn<PixelsApi['loadSettings']>(async () => null),
+    saveSettings: vi.fn<PixelsApi['saveSettings']>(async () => {}),
+    applyShortcuts: vi.fn<PixelsApi['applyShortcuts']>(async () => []),
+    systemScreenshotHotkeys: vi.fn<PixelsApi['systemScreenshotHotkeys']>(async () => null),
+    openKeyboardSettings: vi.fn<PixelsApi['openKeyboardSettings']>(async () => {}),
+    pickFolder: vi.fn<PixelsApi['pickFolder']>(async () => null),
+    autostartEnabled: vi.fn<PixelsApi['autostartEnabled']>(async () => false),
+    setAutostart: vi.fn<PixelsApi['setAutostart']>(async () => {}),
     onCaptureFrozen: vi.fn<PixelsApi['onCaptureFrozen']>(async (listener) => {
       frozen.push(listener);
       return () => void frozen.splice(frozen.indexOf(listener), 1);

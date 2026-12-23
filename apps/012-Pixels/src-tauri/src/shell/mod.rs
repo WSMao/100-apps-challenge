@@ -7,5 +7,6 @@ pub mod menu;
 pub mod output;
 pub mod permission;
 pub mod shortcuts;
+pub mod system_hotkeys;
 pub mod tray;
 pub mod windows;

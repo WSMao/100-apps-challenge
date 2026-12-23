@@ -19,6 +19,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     let protractor = MenuItem::with_id(app, "tool-protractor", "量角器", true, None::<&str>)?;
     let crosshair = MenuItem::with_id(app, "tool-crosshair", "十字準星", true, None::<&str>)?;
     let open = MenuItem::with_id(app, "open-editor", "開啟編輯器", true, None::<&str>)?;
+    let settings = MenuItem::with_id(app, "open-settings", "設定…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "結束", true, None::<&str>)?;
 
     // macOS tints a black template image for light and dark; Windows shows it as is,
@@ -41,6 +42,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
                 &protractor,
                 &crosshair,
                 &open,
+                &settings,
                 &quit,
             ],
         )?)
@@ -52,6 +54,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
             "tool-protractor" => capture::start_tool(app, Tool::Protractor),
             "tool-crosshair" => capture::start_tool(app, Tool::Crosshair),
             "open-editor" => windows::show_editor(app),
+            "open-settings" => windows::show_settings(app),
             // Also the app menu's Quit: a menu handler hears every menu.
             "quit" => editor::request_quit(app),
             _ => {}

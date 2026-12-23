@@ -1,7 +1,7 @@
 //! Window lifecycle. Both windows are created hidden at startup (tauri.conf.json), so a
 //! capture only has to move and show them.
 
-use tauri::{AppHandle, Manager, WebviewWindow, Window, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent};
 
 use crate::capture::ScreenInfo;
 
@@ -21,6 +21,12 @@ pub fn show_editor(app: &AppHandle) {
         let _ = editor.show();
         let _ = editor.set_focus();
     }
+}
+
+/// The settings dialog lives in the editor window.
+pub fn show_settings(app: &AppHandle) {
+    show_editor(app);
+    let _ = app.emit_to(EDITOR, "open-settings", ());
 }
 
 /// Closing the editor only hides it, keeping its contents.
