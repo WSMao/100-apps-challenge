@@ -115,6 +115,8 @@ export function parseSettings(file: string | null, platform: Platform): Settings
     style: {
       color: isString(style.color) ? (style.color as string) : defaults.style.color,
       ...merge({ width: defaults.style.width, fontSize: defaults.style.fontSize }, style, isPositive),
+      // Absent from the file until mosaic or blur has been adjusted.
+      ...(isPositive(style.strength) && { strength: style.strength as number }),
     },
     palette: Array.isArray(given.palette) ? given.palette.filter(isColor) : defaults.palette,
   };

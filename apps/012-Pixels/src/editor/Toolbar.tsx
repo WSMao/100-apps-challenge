@@ -1,6 +1,7 @@
 import type { Annotation, Style } from '../annotation/document';
+import { DEFAULT_STRENGTH } from '../annotation/shapes';
 
-export type Tool = 'select' | Annotation['kind'];
+export type Tool = 'select' | 'crop' | Annotation['kind'];
 
 const TOOLS: [Tool, string][] = [
   ['select', '選取'],
@@ -11,6 +12,9 @@ const TOOLS: [Tool, string][] = [
   ['highlighter', '螢光筆'],
   ['text', '文字'],
   ['marker', '編號'],
+  ['mosaic', '馬賽克'],
+  ['blur', '模糊'],
+  ['crop', '裁切'],
 ];
 
 export const COLORS = [
@@ -27,6 +31,9 @@ export const WIDTHS = [2, 4, 6, 12, 24];
 
 /** Font sizes in image pixels, for text and numbered markers. */
 export const FONT_SIZES = [16, 24, 32, 48, 72, 96];
+
+/** Block sizes in image pixels, for mosaic and blur. */
+export const STRENGTHS = [8, DEFAULT_STRENGTH, 32, 64];
 
 interface Props {
   tool: Tool;
@@ -74,6 +81,12 @@ export function Toolbar({ tool, onTool, style, onStyle, onDelete, onUndo, onRedo
         options={FONT_SIZES}
         value={style.fontSize}
         onChange={(fontSize) => onStyle({ fontSize })}
+      />
+      <NumberSelect
+        label="強度"
+        options={STRENGTHS}
+        value={style.strength ?? DEFAULT_STRENGTH}
+        onChange={(strength) => onStyle({ strength })}
       />
       {actions.map(([label, action]) => (
         <button key={label} disabled={!action} onClick={() => action?.()}>

@@ -10,6 +10,7 @@ import {
   apply,
   composite,
   createDocument,
+  frameOf,
   handlesOf,
   markSaved,
   redo,
@@ -25,7 +26,7 @@ import { SettingsDialog } from '../settings/SettingsDialog';
 import { useSettings } from '../settings/useSettings';
 import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
-import { markSelection, viewOf } from './canvasView';
+import { markRegion, markSelection, viewOf } from './canvasView';
 import { OutputBar } from './OutputBar';
 import { Palette } from './Palette';
 import { TextBox } from './TextBox';
@@ -53,6 +54,8 @@ function dragCommand(drag: Drag, to: Point, tool: Tool, style: Style): Command |
           return { type: 'add', annotation: { kind: tool, style, points: [...drag.points, to] } };
         case 'marker':
           return { type: 'add', annotation: { kind: tool, style, at: to } };
+        case 'crop':
+          return { type: 'crop', from: drag.from, to };
         default:
           return { type: 'add', annotation: { kind: tool, style, from: drag.from, to } };
       }
@@ -74,7 +77,7 @@ interface Draft {
 
 /** Whether what was just drawn stays selected: not where the next one may start on top of it. */
 const staysSelected = (kind: Annotation['kind']) =>
-  kind === 'arrow' || kind === 'line' || kind === 'rectangle' || kind === 'text';
+  kind !== 'pen' && kind !== 'highlighter' && kind !== 'marker';
 
 export function Editor({ api }: { api: PixelsApi }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -99,10 +102,14 @@ export function Editor({ api }: { api: PixelsApi }) {
   const [draft, setDraft] = useState<Draft | null>(null);
 
   // While dragging, the edit is shown but not yet part of the history.
-  const shown = current && preview ? apply(current, preview) : current;
+  // A crop is only outlined: applying it would move the picture from under the pointer.
+  const shown = current && preview && preview.type !== 'crop' ? apply(current, preview) : current;
   const added = preview?.type === 'add' && shown !== current ? shown?.annotations.at(-1) : null;
   const shownId = added && staysSelected(added.kind) ? added.id : selectedId;
   const selected = shown?.annotations.find((a) => a.id === shownId);
+  // The image point at the canvas's top left corner.
+  const frame = shown && frameOf(shown);
+  const origin = { x: frame?.left ?? 0, y: frame?.top ?? 0 };
 
   const [needsPermission, setNeedsPermission] = useState(false);
 
@@ -145,8 +152,9 @@ export function Editor({ api }: { api: PixelsApi }) {
     const annotations = shown.annotations.filter((a) => a.id !== draft?.id);
     paint(canvas.current, composite({ ...shown, annotations }));
     if (selected && selected.id !== draft?.id) {
-      markSelection(canvas.current, handlesOf(selected));
+      markSelection(canvas.current, handlesOf(selected), origin);
     }
+    if (preview?.type === 'crop') markRegion(canvas.current, preview.from, preview.to, origin);
   }, [current, preview, selectedId, draft?.id]);
 
   useEffect(() => {
@@ -228,7 +236,7 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   function onDoubleClick(event: ReactMouseEvent<HTMLCanvasElement>) {
     if (!current || draft) return;
-    const view = viewOf(event.currentTarget);
+    const view = viewOf(event.currentTarget, origin);
     const point = view.toImage(event);
     const hit = annotationAt(current, point, REACH / view.scale);
     if (hit?.kind === 'text') openText(view, point, hit);
@@ -238,7 +246,7 @@ export function Editor({ api }: { api: PixelsApi }) {
     // A press outside the text box only commits it, by taking its focus.
     if (event.button !== 0 || !current || draft) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    const { toImage, scale } = viewOf(event.currentTarget);
+    const { toImage, scale } = viewOf(event.currentTarget, origin);
     const point = toImage(event);
     const reach = REACH / scale;
     const handle =
@@ -259,14 +267,14 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (!drag) return;
-    const point = viewOf(event.currentTarget).toImage(event);
+    const point = viewOf(event.currentTarget, origin).toImage(event);
     setPreview(dragCommand(drag, point, tool, style));
     if (drag.kind === 'draw') drag.points.push(point);
   }
 
   function onPointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (!drag || !current) return;
-    const view = viewOf(event.currentTarget);
+    const view = viewOf(event.currentTarget, origin);
     const point = view.toImage(event);
     const command = dragCommand(drag, point, tool, style);
     setDrag(null);
@@ -280,7 +288,11 @@ export function Editor({ api }: { api: PixelsApi }) {
     const next = apply(current, command);
     if (next === current) return;
     setCurrent(next);
-    if (command.type === 'add') {
+    if (command.type === 'crop') {
+      // The handles of what was selected may now be out of sight.
+      setSelectedId(null);
+      setTool('select');
+    } else if (command.type === 'add') {
       const { id, kind } = next.annotations.at(-1)!;
       if (staysSelected(kind)) setSelectedId(id);
       // Selecting an annotation takes its style, so drawing can be what changes it.
