@@ -42,7 +42,9 @@ export function CaptureToolbar({ api, image, settings, style, onSaveFolder, onCl
     run('output.saveFailed', async () => {
       const existing = await api.savedFileNames(folder);
       const name = fileName(filenamePattern, new Date(), existing, format);
-      if ((await api.saveImageAs(image, { folder, name, format })) !== null) onClose();
+      if ((await api.saveImageAs(image, { folder, name, format })) === null) return;
+      await api.captureSaved();
+      onClose();
     });
 
   function choose(next: string | null) {

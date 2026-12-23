@@ -136,6 +136,7 @@ describe('the capture toolbar', () => {
     );
     expect(api.cancelCapture).toHaveBeenCalled();
     expect(toolbar()).toBeNull();
+    expect(api.captureSaved).toHaveBeenCalled();
   });
 
   it('stays when save as is cancelled', async () => {
@@ -145,6 +146,7 @@ describe('the capture toolbar', () => {
     await press('另存新檔');
 
     expect(toolbar()).not.toBeNull();
+    expect(api.captureSaved).not.toHaveBeenCalled();
   });
 
   it('says why saving failed', async () => {

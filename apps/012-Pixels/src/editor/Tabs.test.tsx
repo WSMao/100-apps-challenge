@@ -76,6 +76,17 @@ describe('Editor tabs', () => {
     expect(button('復原').disabled).toBe(false);
   });
 
+  it('marks the tab of a capture saved from its toolbar', async () => {
+    const { listeners } = await open(image(40, 40), image(50, 50));
+
+    await act(async () => listeners.captureSaved());
+
+    await press('關閉 圖片 2');
+    expect([dialog(), tabs().length]).toEqual([null, 1]);
+    await press('關閉 圖片 1');
+    expect(dialog()).not.toBeNull();
+  });
+
   it('asks before closing a tab that was not saved', async () => {
     await open(image(40, 40));
 

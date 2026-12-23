@@ -33,6 +33,7 @@ export function fakePixels() {
     failed: (_message: string) => {},
     permissionRequired: () => {},
     openSettings: () => {},
+    captureSaved: () => {},
     colorPicked: (_color: string) => {},
     saveFolderChosen: (_folder: string | null) => {},
     language: (_locale: Locale) => {},
@@ -69,6 +70,11 @@ export function fakePixels() {
     setSaveFolder: vi.fn<PixelsApi['setSaveFolder']>(async () => {}),
     onSaveFolderChosen: vi.fn<PixelsApi['onSaveFolderChosen']>(async (listener) => {
       listeners.saveFolderChosen = listener;
+      return () => {};
+    }),
+    captureSaved: vi.fn<PixelsApi['captureSaved']>(async () => {}),
+    onCaptureSaved: vi.fn<PixelsApi['onCaptureSaved']>(async (listener) => {
+      listeners.captureSaved = listener;
       return () => {};
     }),
     onToolOpened: vi.fn<PixelsApi['onToolOpened']>(async (listener) => {

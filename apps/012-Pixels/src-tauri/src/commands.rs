@@ -156,6 +156,13 @@ pub fn set_save_folder(app: AppHandle, folder: Option<String>) -> Result<(), Str
         .map_err(text)
 }
 
+/// The capture toolbar saved its capture; the editor marks that tab.
+#[tauri::command]
+pub fn capture_saved(app: AppHandle) -> Result<(), String> {
+    app.emit_to(shell::windows::EDITOR, "capture-saved", ())
+        .map_err(text)
+}
+
 // The output commands are async so that encoding a large image never blocks the UI.
 
 #[tauri::command]

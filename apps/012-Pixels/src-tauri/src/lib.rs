@@ -55,6 +55,7 @@ pub fn run() {
             commands::share_image,
             commands::set_save_folder,
             commands::cancel_capture,
+            commands::capture_saved,
             commands::take_image,
             commands::set_unsaved,
             commands::quit,
