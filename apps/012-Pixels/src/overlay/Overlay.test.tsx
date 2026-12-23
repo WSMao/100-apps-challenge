@@ -12,11 +12,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function frozenOverlay() {
+async function frozenOverlay(cursor = { x: 400, y: 300 }) {
   const { api, listeners } = fakePixels();
   render(<Overlay api={api} />);
   api.frozenFrame.mockResolvedValue(image(800, 600));
-  await act(async () => listeners.frozen());
+  await act(async () => listeners.frozen(cursor));
   return { api, listeners, surface: screen.getByLabelText('截圖選取畫面') };
 }
 
@@ -55,5 +55,67 @@ describe('Overlay', () => {
     fireEvent.keyDown(window, { key: 'Escape' });
 
     expect(api.cancelCapture).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows guides across the screen and the magnifier at the cursor as soon as it freezes', async () => {
+    await frozenOverlay({ x: 200, y: 150 });
+
+    expect(screen.getByTestId('guide-vertical').style.left).toBe('25%');
+    expect(screen.getByTestId('guide-horizontal').style.top).toBe('25%');
+    expect(screen.getByText('200, 150')).toBeDefined();
+  });
+
+  it('follows the pointer, in image pixels', async () => {
+    const { surface } = await frozenOverlay();
+
+    fireEvent.pointerMove(surface, { clientX: 100, clientY: 30 });
+
+    expect(screen.getByText('200, 60')).toBeDefined();
+    expect(screen.getByTestId('guide-vertical').style.left).toBe('25%');
+  });
+
+  it('shows the size of the selection while dragging', async () => {
+    const { surface } = await frozenOverlay();
+
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { clientX: 60, clientY: 50 });
+
+    expect(screen.getByText('100 × 60')).toBeDefined();
+  });
+
+  it('nudges the dragged corner by one image pixel per arrow key, and keeps it on release', async () => {
+    const { api, surface } = await frozenOverlay();
+
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerMove(surface, { clientX: 60, clientY: 50 });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+    fireEvent.keyDown(window, { key: 'ArrowUp' });
+
+    expect(screen.getByText('101 × 58')).toBeDefined();
+    fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 101, height: 58 });
+  });
+
+  it('nudges the cursor before a drag, so the selection can start on any pixel', async () => {
+    const { api, surface } = await frozenOverlay();
+
+    fireEvent.pointerMove(surface, { clientX: 10, clientY: 20 });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowDown' });
+    fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
+    fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
+
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 19, y: 41, width: 100, height: 60 });
+  });
+
+  it('does not bank arrow presses against the edge of the screen', async () => {
+    const { surface } = await frozenOverlay();
+
+    fireEvent.pointerMove(surface, { clientX: 0, clientY: 20 });
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+
+    expect(screen.getByText('1, 40')).toBeDefined();
   });
 });

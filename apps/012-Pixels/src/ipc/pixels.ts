@@ -4,7 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
-import type { PixelRect, Size } from '../overlay/selection';
+import type { PixelRect, Point, Size } from '../overlay/selection';
 
 /** Raw RGBA pixels, four bytes per pixel. */
 export interface PixelImage extends Size {
@@ -14,8 +14,8 @@ export interface PixelImage extends Size {
 export type Unsubscribe = () => void;
 
 export interface PixelsApi {
-  /** Overlay: a screen has just been frozen. */
-  onCaptureFrozen(listener: () => void): Promise<Unsubscribe>;
+  /** Overlay: a screen has just been frozen, with the cursor at this image pixel. */
+  onCaptureFrozen(listener: (cursor: Point) => void): Promise<Unsubscribe>;
   frozenFrame(): Promise<PixelImage | null>;
   /** Overlay: the frozen frame is painted, show the window. */
   revealOverlay(): Promise<void>;

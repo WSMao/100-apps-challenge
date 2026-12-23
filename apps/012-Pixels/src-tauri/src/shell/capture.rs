@@ -25,13 +25,13 @@ fn freeze(app: &AppHandle) -> Result<(), String> {
         return Ok(());
     }
     let point = cursor_on_desktop(app)?;
-    let screen = app
-        .state::<Capture>()
-        .lock()
-        .map_err(|e| e.to_string())?
-        .capture_at(point)?;
+    let (screen, cursor) = {
+        let capture = app.state::<Capture>();
+        let mut capture = capture.lock().map_err(|e| e.to_string())?;
+        (capture.capture_at(point)?, capture.cursor())
+    };
     windows::place_overlay(app, screen)?;
-    app.emit_to(OVERLAY, "capture-frozen", ())
+    app.emit_to(OVERLAY, "capture-frozen", cursor)
         .map_err(|e| e.to_string())
 }
 

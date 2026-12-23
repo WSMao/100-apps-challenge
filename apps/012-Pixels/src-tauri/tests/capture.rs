@@ -1,9 +1,10 @@
 use pixels_lib::capture::{
-    to_wire, CaptureService, PixelRect, RgbaImage, ScreenInfo, ScreenSource,
+    to_wire, CaptureService, PixelPoint, PixelRect, RgbaImage, ScreenInfo, ScreenSource,
 };
 use xcap::image::Rgba;
 
-/// Two screens: a 2x primary and a 1x secondary placed to its left (negative x).
+/// Three screens: a 2x primary, a 1x one to its left (negative x) and a 1.5x one above
+/// it (negative y).
 /// Each pixel encodes its screen id and position so crops can be verified.
 struct FakeScreens;
 
@@ -24,17 +25,25 @@ const LEFT: ScreenInfo = ScreenInfo {
     scale: 1.0,
 };
 
+const ABOVE: ScreenInfo = ScreenInfo {
+    id: 3,
+    x: 0,
+    y: -8,
+    width: 12,
+    height: 8,
+    scale: 1.5,
+};
+
 impl ScreenSource for FakeScreens {
     fn screens(&self) -> Result<Vec<ScreenInfo>, String> {
-        Ok(vec![PRIMARY, LEFT])
+        Ok(vec![PRIMARY, LEFT, ABOVE])
     }
 
     fn capture(&self, screen_id: u32) -> Result<RgbaImage, String> {
-        let screen = if screen_id == PRIMARY.id {
-            PRIMARY
-        } else {
-            LEFT
-        };
+        let screen = [PRIMARY, LEFT, ABOVE]
+            .into_iter()
+            .find(|screen| screen.id == screen_id)
+            .unwrap();
         let (w, h) = (
             (screen.width as f64 * screen.scale) as u32,
             (screen.height as f64 * screen.scale) as u32,
@@ -149,4 +158,43 @@ fn pixels_cross_to_the_web_side_as_little_endian_size_then_raw_rgba() {
         to_wire(&image),
         [2, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
     );
+}
+
+#[test]
+fn crops_are_in_the_pixels_of_each_screen_whatever_its_scale() {
+    let mut service = CaptureService::new(FakeScreens);
+
+    for (point, screen, size) in [((-10, 2), LEFT, (10, 5)), ((5, -1), ABOVE, (18, 12))] {
+        service.capture_at(point).unwrap();
+        assert_eq!(service.frozen().unwrap().dimensions(), size);
+
+        service
+            .finish_selection(PixelRect {
+                x: size.0 as i32 - 3,
+                y: 1,
+                width: 3,
+                height: 2,
+            })
+            .unwrap();
+
+        let result = service.result().unwrap();
+        assert_eq!(result.dimensions(), (3, 2));
+        assert_eq!(
+            result.get_pixel(0, 0),
+            &Rgba([size.0 as u8 - 3, 1, screen.id as u8, 255])
+        );
+    }
+}
+
+#[test]
+fn reports_the_cursor_as_an_image_pixel_of_the_frozen_screen() {
+    let mut service = CaptureService::new(FakeScreens);
+    assert_eq!(service.cursor(), None);
+
+    for (point, expected) in [((-1, 3), (9, 1)), ((3, 2), (6, 4)), ((3, -5), (4, 4))] {
+        service.capture_at(point).unwrap();
+
+        let (x, y) = expected;
+        assert_eq!(service.cursor(), Some(PixelPoint { x, y }));
+    }
 }
