@@ -1,5 +1,6 @@
 import { vi } from 'vitest';
 import type { CaptureMode, PixelImage, PixelsApi, Tool } from '../ipc/pixels';
+import type { Locale } from '../i18n';
 import type { Point } from '../overlay/selection';
 import type { Platform } from '../settings/settings';
 
@@ -18,9 +19,15 @@ export function fakePixels() {
     failed: (_message: string) => {},
     permissionRequired: () => {},
     openSettings: () => {},
+    language: (_locale: Locale) => {},
   };
   const api = {
     platform: 'macos' as Platform,
+    setLanguage: vi.fn<PixelsApi['setLanguage']>(async () => {}),
+    onLanguageChanged: vi.fn<PixelsApi['onLanguageChanged']>(async (listener) => {
+      listeners.language = listener;
+      return () => {};
+    }),
     onOpenSettings: vi.fn<PixelsApi['onOpenSettings']>(async (listener) => {
       listeners.openSettings = listener;
       return () => {};

@@ -4,6 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
+import type { Locale } from '../i18n';
 import type { PixelRect, Point, Size } from '../overlay/selection';
 import type { Action, ImageFormat, Platform, Shortcuts } from '../settings/settings';
 
@@ -35,6 +36,9 @@ export interface ShortcutFailure {
 
 export interface PixelsApi {
   readonly platform: Platform;
+  /** Puts the tray menu in this language and tells every window. */
+  setLanguage(locale: Locale): Promise<void>;
+  onLanguageChanged(listener: (locale: Locale) => void): Promise<Unsubscribe>;
   /** Editor: the settings dialog was asked for from the tray. */
   onOpenSettings(listener: () => void): Promise<Unsubscribe>;
   /** The settings file as it is, or `null` if there is none yet. */
@@ -110,6 +114,8 @@ function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscri
 
 export const tauriPixels: PixelsApi = {
   platform: navigator.userAgent.includes('Mac') ? 'macos' : 'windows',
+  setLanguage: (language) => invoke('set_language', { language }),
+  onLanguageChanged: (listener) => on('language-changed', listener),
   onOpenSettings: (listener) => on('open-settings', listener),
   loadSettings: () => invoke('load_settings'),
   saveSettings: (json) => invoke('save_settings', { json }),

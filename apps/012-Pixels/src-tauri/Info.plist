@@ -4,5 +4,11 @@
 <dict>
   <key>LSUIElement</key>
   <true/>
+  <!-- So that system dialogs, and the web views' languages, follow the system. -->
+  <key>CFBundleLocalizations</key>
+  <array>
+    <string>en</string>
+    <string>zh-Hant</string>
+  </array>
 </dict>
 </plist>

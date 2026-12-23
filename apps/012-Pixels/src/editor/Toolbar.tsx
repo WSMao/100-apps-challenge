@@ -1,26 +1,27 @@
 import type { Annotation, Style } from '../annotation/document';
+import { useT, type Key } from '../i18n';
 
 export type Tool = 'select' | Annotation['kind'];
 
-const TOOLS: [Tool, string][] = [
-  ['select', '選取'],
-  ['arrow', '箭頭'],
-  ['line', '直線'],
-  ['rectangle', '矩形'],
-  ['pen', '畫筆'],
-  ['highlighter', '螢光筆'],
-  ['text', '文字'],
-  ['marker', '編號'],
+const TOOLS: Tool[] = [
+  'select',
+  'arrow',
+  'line',
+  'rectangle',
+  'pen',
+  'highlighter',
+  'text',
+  'marker',
 ];
 
 export const COLORS = [
-  ['紅色', '#e5484d'],
-  ['黃色', '#ffc53d'],
-  ['綠色', '#30a46c'],
-  ['藍色', '#0090ff'],
-  ['黑色', '#000000'],
-  ['白色', '#ffffff'],
-] as const;
+  ['color.red', '#e5484d'],
+  ['color.yellow', '#ffc53d'],
+  ['color.green', '#30a46c'],
+  ['color.blue', '#0090ff'],
+  ['color.black', '#000000'],
+  ['color.white', '#ffffff'],
+] as const satisfies readonly (readonly [Key, string])[];
 
 /** Stroke widths in image pixels. */
 export const WIDTHS = [2, 4, 6, 12, 24];
@@ -40,44 +41,45 @@ interface Props {
 }
 
 export function Toolbar({ tool, onTool, style, onStyle, onDelete, onUndo, onRedo }: Props) {
+  const t = useT();
   const actions = [
-    ['刪除', onDelete],
-    ['復原', onUndo],
-    ['重做', onRedo],
+    ['edit.delete', onDelete],
+    ['edit.undo', onUndo],
+    ['edit.redo', onRedo],
   ] as const;
 
   return (
-    <div className="toolbar" role="toolbar" aria-label="標註工具">
-      {TOOLS.map(([value, label]) => (
+    <div className="toolbar" role="toolbar" aria-label={t('toolbar.annotate')}>
+      {TOOLS.map((value) => (
         <button key={value} aria-pressed={tool === value} onClick={() => onTool(value)}>
-          {label}
+          {t(`tool.${value}`)}
         </button>
       ))}
       {COLORS.map(([name, color]) => (
         <button
           key={color}
           className="swatch"
-          aria-label={name}
+          aria-label={t(name)}
           aria-pressed={style.color === color}
           style={{ background: color }}
           onClick={() => onStyle({ color })}
         />
       ))}
       <NumberSelect
-        label="粗細"
+        label={t('style.width')}
         options={WIDTHS}
         value={style.width}
         onChange={(width) => onStyle({ width })}
       />
       <NumberSelect
-        label="字級"
+        label={t('style.fontSize')}
         options={FONT_SIZES}
         value={style.fontSize}
         onChange={(fontSize) => onStyle({ fontSize })}
       />
-      {actions.map(([label, action]) => (
-        <button key={label} disabled={!action} onClick={() => action?.()}>
-          {label}
+      {actions.map(([key, action]) => (
+        <button key={key} disabled={!action} onClick={() => action?.()}>
+          {t(key)}
         </button>
       ))}
     </div>

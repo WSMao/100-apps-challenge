@@ -20,6 +20,7 @@ import {
   type Point,
   type Style,
 } from '../annotation/document';
+import { useT } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
 import { SettingsDialog } from '../settings/SettingsDialog';
 import { useSettings } from '../settings/useSettings';
@@ -76,6 +77,7 @@ const staysSelected = (kind: Annotation['kind']) =>
   kind === 'arrow' || kind === 'line' || kind === 'rectangle' || kind === 'text';
 
 export function Editor({ api }: { api: PixelsApi }) {
+  const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [current, setCurrent] = useState<AnnotationDocument | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
@@ -285,7 +287,7 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   return (
     <main className="editor">
-      {failure && <p role="alert">截圖失敗：{failure}</p>}
+      {failure && <p role="alert">{t('editor.captureFailed', { reason: failure })}</p>}
       {needsPermission && (
         <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
       )}
@@ -314,7 +316,7 @@ export function Editor({ api }: { api: PixelsApi }) {
           )}
           <canvas
             ref={canvas}
-            aria-label="截圖"
+            aria-label={t('editor.canvas')}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
@@ -336,7 +338,7 @@ export function Editor({ api }: { api: PixelsApi }) {
           )}
         </>
       ) : (
-        !needsPermission && <p>尚無截圖</p>
+        !needsPermission && <p>{t('editor.noCapture')}</p>
       )}
       {showSettings && settings && (
         <SettingsDialog

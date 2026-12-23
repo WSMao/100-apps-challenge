@@ -17,6 +17,7 @@ describe('parseSettings', () => {
       filenamePattern: 'Pixels_{date}_{time}_{n}',
       format: 'png',
       autostart: false,
+      language: 'system',
       style: { color: '#e5484d', width: 6, fontSize: 24 },
     });
     expect(parseSettings(null, 'windows').shortcuts).toMatchObject({
@@ -53,6 +54,7 @@ describe('parseSettings', () => {
   it('replaces values of the wrong type or out of range', () => {
     const file = JSON.stringify({
       format: 'bmp',
+      language: 'fr',
       autostart: 'yes',
       shortcuts: { region: 4 },
       destinationModifiers: { clipboard: 'hyper', toolbar: 'shift' },
@@ -62,6 +64,7 @@ describe('parseSettings', () => {
 
     expect(settings.format).toBe('png');
     expect(settings.autostart).toBe(false);
+    expect(settings.language).toBe('system');
     expect(settings.shortcuts.region).toBe('Super+Shift+Digit4');
     expect(settings.destinationModifiers).toEqual({ clipboard: 'ctrl', toolbar: 'shift' });
   });

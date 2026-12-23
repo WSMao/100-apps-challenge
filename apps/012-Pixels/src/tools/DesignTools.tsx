@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useT } from '../i18n';
 import type { PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import type { Point, Size } from '../overlay/selection';
 import { paint } from '../ui/paint';
@@ -123,6 +124,7 @@ interface Measure {
 }
 
 function Ruler({ viewport, image }: Measure) {
+  const t = useT();
   const { points, grab, surface } = useDraggable(
     () => [
       { x: viewport.width * 0.3, y: viewport.height / 2 },
@@ -138,16 +140,21 @@ function Ruler({ viewport, image }: Measure) {
   const tick = (10 * viewport.width) / image.width;
 
   return (
-    <div className="tool" aria-label="設計小工具" {...surface}>
+    <div className="tool" aria-label={t('design.tools')} {...surface}>
       <svg>
-        <line className="ruler-body" aria-label="像素尺" x1={from.x} y1={from.y} x2={to.x} y2={to.y} onPointerDown={grab(null)} />
+        <line className="ruler-body" aria-label={t('action.ruler')} x1={from.x} y1={from.y} x2={to.x} y2={to.y} onPointerDown={grab(null)} />
         <line className="ruler-ticks" strokeDasharray={`1 ${Math.max(tick - 1, 1)}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} />
         {points.map((point, i) => (
-          <circle key={i} className="handle" aria-label={i === 0 ? '像素尺起點' : '像素尺終點'} cx={point.x} cy={point.y} r={8} onPointerDown={grab(i)} />
+          <circle key={i} className="handle" aria-label={t(i === 0 ? 'ruler.start' : 'ruler.end')} cx={point.x} cy={point.y} r={8} onPointerDown={grab(i)} />
         ))}
       </svg>
       <output className="reading" style={labelPosition(middle, viewport)}>
-        {`${Math.round(span.length)} px（寬 ${Math.round(span.width)}，高 ${Math.round(span.height)}）${degrees.toFixed(1)}°`}
+        {t('ruler.reading', {
+          length: Math.round(span.length),
+          width: Math.round(span.width),
+          height: Math.round(span.height),
+          degrees: degrees.toFixed(1),
+        })}
       </output>
     </div>
   );
@@ -155,16 +162,17 @@ function Ruler({ viewport, image }: Measure) {
 
 // The frame is scaled evenly, so angles are the same in viewport and image pixels.
 function Protractor({ viewport }: { viewport: Size }) {
+  const t = useT();
   const { points, grab, surface } = useDraggable(() => {
     const centre = { x: viewport.width / 2, y: viewport.height / 2 };
     const reach = Math.min(viewport.width, viewport.height) / 4;
     return [centre, { x: centre.x + reach, y: centre.y }, { x: centre.x, y: centre.y - reach }];
   });
   const [vertex, first, second] = points;
-  const names = ['量角器頂點', '量角器第一臂', '量角器第二臂'];
+  const names = [t('protractor.vertex'), t('protractor.first'), t('protractor.second')];
 
   return (
-    <div className="tool" aria-label="設計小工具" {...surface}>
+    <div className="tool" aria-label={t('design.tools')} {...surface}>
       <svg>
         <polyline className="arms" points={[first, vertex, second].map((p) => `${p.x},${p.y}`).join(' ')} />
         {points.map((point, i) => (
@@ -179,14 +187,15 @@ function Protractor({ viewport }: { viewport: Size }) {
 }
 
 function Crosshair({ viewport, image }: Measure) {
+  const t = useT();
   const [cursor, setCursor] = useState<Point | null>(null);
 
   return (
-    <div className="tool crosshair" aria-label="設計小工具" onPointerMove={(event) => setCursor(at(event))}>
+    <div className="tool crosshair" aria-label={t('design.tools')} onPointerMove={(event) => setCursor(at(event))}>
       {cursor && (
         <>
-          <div className="hair vertical" aria-label="垂直準線" style={{ left: cursor.x }} />
-          <div className="hair horizontal" aria-label="水平準線" style={{ top: cursor.y }} />
+          <div className="hair vertical" aria-label={t('crosshair.vertical')} style={{ left: cursor.x }} />
+          <div className="hair horizontal" aria-label={t('crosshair.horizontal')} style={{ top: cursor.y }} />
           <output className="reading" style={labelPosition(cursor, viewport)}>
             {`${Math.floor((cursor.x * image.width) / viewport.width)}, ${Math.floor((cursor.y * image.height) / viewport.height)}`}
           </output>

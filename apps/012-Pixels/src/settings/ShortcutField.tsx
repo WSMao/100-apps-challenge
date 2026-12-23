@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n';
 import type { Platform } from './settings';
 import { fromKey, label } from './shortcuts';
 
@@ -14,6 +15,7 @@ interface Props {
 /** Click, then press the new shortcut; Escape or leaving keeps the old one. */
 export function ShortcutField(props: Props) {
   const { name, platform, shortcut, onChange } = props;
+  const t = useT();
   const [recording, setRecording] = useState(false);
   const latest = useRef(props);
   latest.current = props;
@@ -51,22 +53,26 @@ export function ShortcutField(props: Props) {
       <button
         ref={button}
         type="button"
-        aria-label={`${name}快捷鍵`}
+        aria-label={t('settings.shortcutField', { name })}
         aria-pressed={recording}
         onClick={() => setRecording(!recording)}
       >
-        {recording ? '請按下快捷鍵…' : shortcut ? label(shortcut, platform) : '未設定'}
+        {recording
+          ? t('settings.recording')
+          : shortcut
+            ? label(shortcut, platform)
+            : t('settings.unbound')}
       </button>
       <button
         type="button"
-        aria-label={`清除${name}快捷鍵`}
+        aria-label={t('settings.clearShortcut', { name })}
         disabled={!shortcut}
         onClick={() => {
           setRecording(false);
           onChange(null);
         }}
       >
-        清除
+        {t('settings.clear')}
       </button>
     </>
   );

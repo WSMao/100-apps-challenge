@@ -3,6 +3,7 @@
  * layer's job. Every field may be missing from the file, so older files keep working.
  */
 import type { Style } from '../annotation/document';
+import { LOCALES, type Locale } from '../i18n';
 
 export type Platform = 'macos' | 'windows';
 
@@ -36,6 +37,7 @@ export interface Settings {
   filenamePattern: string;
   format: ImageFormat;
   autostart: boolean;
+  language: Locale | 'system';
   /** What the editor was last drawing with. */
   style: Style;
 }
@@ -56,6 +58,7 @@ export function defaultSettings(platform: Platform): Settings {
     filenamePattern: 'Pixels_{date}_{time}_{n}',
     format: 'png',
     autostart: false,
+    language: 'system',
     style: { color: '#e5484d', width: 6, fontSize: 24 },
   };
 }
@@ -65,6 +68,7 @@ type Check = (value: unknown) => boolean;
 const isString: Check = (v) => typeof v === 'string';
 const isNullableString: Check = (v) => v === null || isString(v);
 const isPositive: Check = (v) => typeof v === 'number' && v > 0;
+const isLanguage: Check = (v) => v === 'system' || (LOCALES as readonly unknown[]).includes(v);
 const isModifier: Check = (v) => (MODIFIERS as readonly unknown[]).includes(v);
 
 const object = (value: unknown): Record<string, unknown> =>
@@ -106,6 +110,7 @@ export function parseSettings(file: string | null, platform: Platform): Settings
     filenamePattern: pick('filenamePattern', (v) => isString(v) && v !== ''),
     format: pick('format', (v) => v === 'png' || v === 'jpg'),
     autostart: pick('autostart', (v) => typeof v === 'boolean'),
+    language: pick('language', isLanguage),
     style: {
       color: isString(style.color) ? (style.color as string) : defaults.style.color,
       ...merge({ width: defaults.style.width, fontSize: defaults.style.fontSize }, style, isPositive),

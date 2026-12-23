@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useT } from '../i18n';
+import { useFollowLanguage } from '../settings/useFollowLanguage';
 import { Magnifier } from '../ui/Magnifier';
 import { paint } from '../ui/paint';
 import type { CaptureMode, PixelImage, PixelsApi } from '../ipc/pixels';
@@ -32,6 +34,8 @@ const percent = (part: number, whole: number) => `${(part / whole) * 100}%`;
  * Space switches between the two.
  */
 export function Overlay({ api }: { api: PixelsApi }) {
+  const t = useT();
+  useFollowLanguage(api);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [frame, setFrame] = useState<PixelImage | null>(null);
   const [aim, setAim] = useState<Aim | null>(null);
@@ -125,7 +129,7 @@ export function Overlay({ api }: { api: PixelsApi }) {
   return (
     <div
       className={mode === 'window' ? 'overlay picking-window' : 'overlay'}
-      aria-label="截圖選取畫面"
+      aria-label={t('overlay.selection')}
       onPointerDown={(event) => {
         if (event.button !== 0 || !frame) return;
         const next = aimAt(event, frame);
