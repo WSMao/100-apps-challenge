@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { createDocument, type AnnotationDocument } from '../annotation/document';
 import type { PixelsApi } from '../ipc/pixels';
 import { paint } from '../ui/paint';
+import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 
 export function Editor({ api }: { api: PixelsApi }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [current, setCurrent] = useState<AnnotationDocument | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+
+  const [needsPermission, setNeedsPermission] = useState(false);
 
   useEffect(() => {
     async function load() {
@@ -14,8 +17,13 @@ export function Editor({ api }: { api: PixelsApi }) {
       if (!image) return;
       setCurrent(createDocument(image));
       setFailure(null);
+      setNeedsPermission(false);
     }
-    const subscriptions = [api.onCaptureCompleted(load), api.onCaptureFailed(setFailure)];
+    const subscriptions = [
+      api.onCaptureCompleted(load),
+      api.onCaptureFailed(setFailure),
+      api.onScreenPermissionRequired(() => setNeedsPermission(true)),
+    ];
     void load();
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop());
@@ -29,7 +37,14 @@ export function Editor({ api }: { api: PixelsApi }) {
   return (
     <main className="editor">
       {failure && <p role="alert">截圖失敗：{failure}</p>}
-      {current ? <canvas ref={canvas} aria-label="截圖" /> : <p>尚無截圖</p>}
+      {needsPermission && (
+        <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
+      )}
+      {current ? (
+        <canvas ref={canvas} aria-label="截圖" />
+      ) : (
+        !needsPermission && <p>尚無截圖</p>
+      )}
     </main>
   );
 }

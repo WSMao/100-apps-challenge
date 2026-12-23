@@ -5,7 +5,7 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
 use super::windows::{self, EDITOR, OVERLAY};
-use crate::Capture;
+use crate::{capture::CaptureError, Capture};
 
 /// A design tool that runs on the overlay; mirrors `Tool` in `src/ipc/pixels.ts`.
 #[derive(Debug, Clone, Copy, Serialize)]
@@ -33,10 +33,18 @@ pub fn completed(app: &AppHandle) -> Result<(), String> {
 /// Freezes the screen under the cursor and tells the overlay what to do with it.
 /// Does nothing while the overlay is up.
 fn freeze<T: Serialize + Clone>(app: &AppHandle, event: &str, payload: T) {
-    if let Err(error) = try_freeze(app, event, payload) {
-        eprintln!("capture failed: {error}");
-        windows::show_editor(app);
-        let _ = app.emit_to(EDITOR, "capture-failed", error);
+    match try_freeze(app, event, payload) {
+        Ok(()) => {}
+        // No overlay: the editor explains how to grant the permission instead.
+        Err(CaptureError::PermissionDenied) => {
+            windows::show_editor(app);
+            let _ = app.emit_to(EDITOR, "screen-permission-required", ());
+        }
+        Err(CaptureError::Failed(error)) => {
+            eprintln!("capture failed: {error}");
+            windows::show_editor(app);
+            let _ = app.emit_to(EDITOR, "capture-failed", error);
+        }
     }
 }
 
@@ -44,7 +52,7 @@ fn try_freeze<T: Serialize + Clone>(
     app: &AppHandle,
     event: &str,
     payload: T,
-) -> Result<(), String> {
+) -> Result<(), CaptureError> {
     if windows::overlay_is_visible(app)? {
         return Ok(());
     }
@@ -56,7 +64,8 @@ fn try_freeze<T: Serialize + Clone>(
         .capture_at(point)?;
     windows::place_overlay(app, screen)?;
     app.emit_to(OVERLAY, event, payload)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// The cursor in the coordinate space of `ScreenInfo`. Tauri reports physical pixels;
