@@ -1,10 +1,14 @@
 //! Commands invoked by the web side. Images go over as binary (`to_wire`); an empty
 //! body means there is no image.
 
-use tauri::{ipc::Response, AppHandle, State};
+use tauri::{
+    ipc::{InvokeBody, Request, Response},
+    AppHandle, Manager, State, WebviewWindow,
+};
 
 use crate::{
     capture::{to_wire, PixelRect, RgbaImage},
+    output::{self, Format},
     shell, Capture,
 };
 
@@ -53,6 +57,68 @@ pub fn captured_image(capture: State<Capture>) -> Result<Response, String> {
 #[tauri::command]
 pub fn open_screen_recording_settings() -> Result<(), String> {
     shell::permission::open_settings()
+}
+
+/// Mirrors `SaveTarget` in `src/ipc/pixels.ts`.
+#[derive(serde::Deserialize)]
+pub struct SaveTarget {
+    folder: Option<String>,
+    name: String,
+    format: Format,
+}
+
+// The output commands are async so that encoding a large image never blocks the UI.
+
+#[tauri::command]
+pub async fn copy_image(app: AppHandle, request: Request<'_>) -> Result<(), String> {
+    let (_, image) = output::split_request(raw(&request)?)?;
+    shell::output::copy(&app, &output::from_wire(image)?)
+}
+
+#[tauri::command]
+pub async fn saved_file_names(
+    app: AppHandle,
+    folder: Option<String>,
+) -> Result<Vec<String>, String> {
+    output::file_names(&shell::output::save_folder(&app, folder)?)
+}
+
+#[tauri::command]
+pub async fn save_image(app: AppHandle, request: Request<'_>) -> Result<String, String> {
+    let (target, image) = save_request(&request)?;
+    let folder = shell::output::save_folder(&app, target.folder)?;
+    let bytes = output::encode(&image, target.format)?;
+    let path = output::write_new(&folder, &target.name, &bytes)?;
+    Ok(path.display().to_string())
+}
+
+#[tauri::command]
+pub async fn save_image_as(
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<Option<String>, String> {
+    let (target, image) = save_request(&request)?;
+    let folder = shell::output::save_folder(window.app_handle(), target.folder)?;
+    let Some(path) = shell::output::ask_path(&window, folder, &target.name, target.format)? else {
+        return Ok(None);
+    };
+    let bytes = output::encode(&image, Format::of(&path).unwrap_or(target.format))?;
+    // The dialog has already asked about replacing an existing file.
+    std::fs::write(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(Some(path.display().to_string()))
+}
+
+fn raw<'a>(request: &'a Request) -> Result<&'a [u8], String> {
+    match request.body() {
+        InvokeBody::Raw(bytes) => Ok(bytes),
+        InvokeBody::Json(_) => Err("expected a binary request".into()),
+    }
+}
+
+fn save_request(request: &Request) -> Result<(SaveTarget, RgbaImage), String> {
+    let (target, image) = output::split_request(raw(request)?)?;
+    let target = serde_json::from_slice(target).map_err(text)?;
+    Ok((target, output::from_wire(image)?))
 }
 
 fn response(image: Option<&RgbaImage>) -> Response {

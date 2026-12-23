@@ -85,6 +85,8 @@ export interface AnnotationDocument extends Content {
   readonly past: readonly Content[];
   /** Redo stack, next step last. */
   readonly future: readonly Content[];
+  /** What was last written to a file; see `isSaved`. */
+  readonly savedContent?: Content;
 }
 
 export function createDocument(base: PixelImage): AnnotationDocument {
@@ -118,6 +120,22 @@ export function redo(document: AnnotationDocument): AnnotationDocument {
     past: [...document.past, contentOf(document)],
     future: document.future.slice(0, -1),
   };
+}
+
+/** Records that `written`, this document or an earlier value of it, is now in a file. */
+export function markSaved(
+  document: AnnotationDocument,
+  written: AnnotationDocument,
+): AnnotationDocument {
+  return { ...document, savedContent: contentOf(written) };
+}
+
+/** Whether the document looks the way it did when it was last written to a file. */
+export function isSaved(document: AnnotationDocument): boolean {
+  const { savedContent } = document;
+  if (!savedContent) return false;
+  const content = contentOf(document);
+  return (Object.keys(content) as (keyof Content)[]).every((k) => content[k] === savedContent[k]);
 }
 
 const contentOf = ({ annotations }: Content): Content => ({ annotations });
