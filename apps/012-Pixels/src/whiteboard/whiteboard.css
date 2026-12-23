@@ -1,0 +1,78 @@
+/* The page is see-through: no `color-scheme` on the root, which would paint it. */
+html,
+body {
+  margin: 0;
+  overflow: hidden;
+  background: transparent;
+  font-family: system-ui, sans-serif;
+}
+
+/* All but invisible, yet enough for the OS not to pass clicks through to what is behind. */
+.whiteboard {
+  position: fixed;
+  inset: 0;
+  background: rgb(0 0 0 / 1%);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.whiteboard canvas {
+  display: block;
+  width: 100vw;
+  height: 100vh;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.whiteboard-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  padding: 8px 12px;
+  border: 1px solid GrayText;
+  border-radius: 10px;
+  color-scheme: light dark;
+  background: Canvas;
+  color: CanvasText;
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.toolbar button[aria-pressed='true'] {
+  outline: 2px solid Highlight;
+}
+
+.toolbar .swatch {
+  width: 22px;
+  height: 22px;
+  border: 1px solid GrayText;
+  border-radius: 50%;
+}
+
+/* Matches the font and line height the text is composited with. */
+.whiteboard .text-box {
+  position: fixed;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed Highlight;
+  background: transparent;
+  overflow: hidden;
+  resize: none;
+  font-family: system-ui, sans-serif;
+  line-height: 1.25;
+}

@@ -17,6 +17,7 @@ pub enum Action {
     Protractor,
     Crosshair,
     ColorPicker,
+    Whiteboard,
 }
 
 pub type Bindings = BTreeMap<Action, Option<String>>;

@@ -70,6 +70,16 @@ export interface PixelsApi {
   cancelCapture(): Promise<void>;
   /** Editor: new images are waiting in the inbox. */
   onImageAdded(listener: () => void): Promise<Unsubscribe>;
+  /** Whiteboard: a new session, to be drawn at this size in image pixels. */
+  onWhiteboardOpened(listener: (size: Size) => void): Promise<Unsubscribe>;
+  /** Whiteboard: the last drawings are cleared, show the window. */
+  revealWhiteboard(): Promise<void>;
+  closeWhiteboard(): Promise<void>;
+  /**
+   * Whiteboard: closes it and opens the screen with `layer`, the drawings on
+   * transparency, over it in the editor. It stays open if this fails.
+   */
+  saveWhiteboard(layer: PixelImage): Promise<void>;
   /** Overlay: close the color picker and hand the color (`#RRGGBB`) to the editor. */
   pickColor(color: string): Promise<void>;
   /** Editor: the color picker picked this color. */
@@ -147,6 +157,10 @@ export const tauriPixels: PixelsApi = {
   finishSelection: (rect) => invoke('finish_selection', { rect }),
   cancelCapture: () => invoke('cancel_capture'),
   onImageAdded: (listener) => on('image-added', listener),
+  onWhiteboardOpened: (listener) => on('whiteboard-opened', listener),
+  revealWhiteboard: () => invoke('reveal_whiteboard'),
+  closeWhiteboard: () => invoke('close_whiteboard'),
+  saveWhiteboard: (layer) => invoke('save_whiteboard', imageBody(layer, null)),
   pickColor: (color) => invoke('pick_color', { color }),
   onColorPicked: (listener) => on('color-picked', listener),
   copyText: (text) => invoke('copy_text', { text }),

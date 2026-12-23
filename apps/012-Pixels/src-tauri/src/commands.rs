@@ -34,7 +34,7 @@ pub fn reveal_overlay(app: AppHandle, capture: State<Capture>) -> Result<(), Str
     if capture.lock().map_err(text)?.frozen().is_none() {
         return Ok(());
     }
-    shell::windows::show_overlay(&app)
+    shell::windows::show(&app, shell::windows::OVERLAY)
 }
 
 #[tauri::command]
@@ -44,14 +44,33 @@ pub fn finish_selection(
     rect: PixelRect,
 ) -> Result<(), String> {
     capture.lock().map_err(text)?.finish_selection(rect)?;
-    shell::windows::hide_overlay(&app)?;
+    shell::windows::hide(&app, shell::windows::OVERLAY)?;
     shell::capture::completed(&app)
 }
 
 #[tauri::command]
 pub fn cancel_capture(app: AppHandle, capture: State<Capture>) -> Result<(), String> {
     capture.lock().map_err(text)?.cancel();
-    shell::windows::hide_overlay(&app)
+    shell::windows::hide(&app, shell::windows::OVERLAY)
+}
+
+/// Called by the whiteboard once it is cleared for a new session.
+#[tauri::command]
+pub fn reveal_whiteboard(app: AppHandle) -> Result<(), String> {
+    shell::windows::show(&app, shell::windows::WHITEBOARD)
+}
+
+#[tauri::command]
+pub fn close_whiteboard(app: AppHandle) -> Result<(), String> {
+    shell::whiteboard::close(&app)
+}
+
+/// The body is as for `copy_image`; the image is the drawings on transparency. Async
+/// because it waits for the screen.
+#[tauri::command]
+pub async fn save_whiteboard(app: AppHandle, request: Request<'_>) -> Result<(), String> {
+    let (_, layer) = output::split_request(raw(&request)?)?;
+    shell::whiteboard::save(&app, &output::from_wire(layer)?)
 }
 
 /// The color picker is done: the editor keeps and shows the color.

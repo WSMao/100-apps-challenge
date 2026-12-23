@@ -11,6 +11,7 @@ export default defineConfig({
       input: {
         editor: resolve(import.meta.dirname, 'index.html'),
         overlay: resolve(import.meta.dirname, 'overlay.html'),
+        whiteboard: resolve(import.meta.dirname, 'whiteboard.html'),
       },
     },
   },

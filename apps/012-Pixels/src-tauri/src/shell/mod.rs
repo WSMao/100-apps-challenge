@@ -9,4 +9,5 @@ pub mod permission;
 pub mod shortcuts;
 pub mod system_hotkeys;
 pub mod tray;
+pub mod whiteboard;
 pub mod windows;

@@ -1,7 +1,7 @@
 import { vi } from 'vitest';
 import type { CaptureMode, PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import type { Locale } from '../i18n';
-import type { Point } from '../overlay/selection';
+import type { Point, Size } from '../overlay/selection';
 import type { Platform } from '../settings/settings';
 
 export function image(width: number, height: number): PixelImage {
@@ -29,6 +29,7 @@ export function fakePixels() {
     openSettings: () => {},
     colorPicked: (_color: string) => {},
     language: (_locale: Locale) => {},
+    whiteboard: (_size: Size) => {},
   };
   const api = {
     platform: 'macos' as Platform,
@@ -62,6 +63,13 @@ export function fakePixels() {
     revealOverlay: vi.fn<PixelsApi['revealOverlay']>(async () => {}),
     finishSelection: vi.fn<PixelsApi['finishSelection']>(async () => {}),
     cancelCapture: vi.fn<PixelsApi['cancelCapture']>(async () => {}),
+    onWhiteboardOpened: vi.fn<PixelsApi['onWhiteboardOpened']>(async (listener) => {
+      listeners.whiteboard = listener;
+      return () => {};
+    }),
+    revealWhiteboard: vi.fn<PixelsApi['revealWhiteboard']>(async () => {}),
+    closeWhiteboard: vi.fn<PixelsApi['closeWhiteboard']>(async () => {}),
+    saveWhiteboard: vi.fn<PixelsApi['saveWhiteboard']>(async () => {}),
     pickColor: vi.fn<PixelsApi['pickColor']>(async () => {}),
     onColorPicked: vi.fn<PixelsApi['onColorPicked']>(async (listener) => {
       listeners.colorPicked = listener;

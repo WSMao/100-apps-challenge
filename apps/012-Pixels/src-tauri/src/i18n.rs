@@ -24,6 +24,7 @@ pub const TRAY_ITEMS: &[(&str, &str)] = &[
     ("tool-protractor", "action.protractor"),
     ("tool-crosshair", "action.crosshair"),
     ("tool-picker", "action.colorPicker"),
+    ("whiteboard", "action.whiteboard"),
     ("open-editor", "tray.openEditor"),
     ("open-settings", "tray.settings"),
     ("quit", "tray.quit"),

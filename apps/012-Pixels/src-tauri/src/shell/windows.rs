@@ -1,4 +1,4 @@
-//! Window lifecycle. Both windows are created hidden at startup (tauri.conf.json), so a
+//! Window lifecycle. All windows are created hidden at startup (tauri.conf.json), so a
 //! capture only has to move and show them.
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent};
@@ -7,6 +7,7 @@ use crate::capture::ScreenInfo;
 
 pub const EDITOR: &str = "editor";
 pub const OVERLAY: &str = "overlay";
+pub const WHITEBOARD: &str = "whiteboard";
 
 /// macOS: no Dock icon or Cmd+Tab entry. Windows needs nothing: hidden windows have no
 /// taskbar entry.
@@ -33,6 +34,10 @@ pub fn show_settings(app: &AppHandle) {
 pub fn handle_event(window: &Window, event: &WindowEvent) {
     if let WindowEvent::CloseRequested { api, .. } = event {
         api.prevent_close();
+        if window.label() == WHITEBOARD {
+            let _ = super::whiteboard::close(window.app_handle());
+            return;
+        }
         let _ = window.hide();
         if window.label() == EDITOR {
             set_in_dock(window.app_handle(), false);
@@ -40,51 +45,58 @@ pub fn handle_event(window: &Window, event: &WindowEvent) {
     }
 }
 
-pub fn overlay_is_visible(app: &AppHandle) -> Result<bool, String> {
-    overlay(app)?.is_visible().map_err(text)
+/// Whether something of ours covers a screen: the capture overlay or the whiteboard.
+pub fn surface_is_up(app: &AppHandle) -> Result<bool, String> {
+    for label in [OVERLAY, WHITEBOARD] {
+        if window(app, label)?.is_visible().map_err(text)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
-pub fn place_overlay(app: &AppHandle, screen: ScreenInfo) -> Result<(), String> {
-    let overlay = overlay(app)?;
+/// Makes a hidden window the size of `screen`.
+pub fn place(app: &AppHandle, label: &str, screen: ScreenInfo) -> Result<(), String> {
+    let window = window(app, label)?;
     #[cfg(target_os = "macos")]
     {
-        overlay
+        window
             .set_position(tauri::LogicalPosition::new(screen.x, screen.y))
             .map_err(text)?;
-        overlay
+        window
             .set_size(tauri::LogicalSize::new(screen.width, screen.height))
             .map_err(text)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        overlay
+        window
             .set_position(tauri::PhysicalPosition::new(screen.x, screen.y))
             .map_err(text)?;
-        overlay
+        window
             .set_size(tauri::PhysicalSize::new(screen.width, screen.height))
             .map_err(text)
     }
 }
 
-pub fn show_overlay(app: &AppHandle) -> Result<(), String> {
-    let overlay = overlay(app)?;
-    overlay.show().map_err(text)?;
+pub fn show(app: &AppHandle, label: &str) -> Result<(), String> {
+    let window = window(app, label)?;
+    window.show().map_err(text)?;
     // Simple fullscreen is what lets the window cover the menu bar and Dock.
     #[cfg(target_os = "macos")]
-    overlay.set_simple_fullscreen(true).map_err(text)?;
-    overlay.set_focus().map_err(text)
+    window.set_simple_fullscreen(true).map_err(text)?;
+    window.set_focus().map_err(text)
 }
 
-pub fn hide_overlay(app: &AppHandle) -> Result<(), String> {
-    let overlay = overlay(app)?;
+pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
+    let window = window(app, label)?;
     #[cfg(target_os = "macos")]
-    overlay.set_simple_fullscreen(false).map_err(text)?;
-    overlay.hide().map_err(text)
+    window.set_simple_fullscreen(false).map_err(text)?;
+    window.hide().map_err(text)
 }
 
-fn overlay(app: &AppHandle) -> Result<WebviewWindow, String> {
-    app.get_webview_window(OVERLAY)
-        .ok_or_else(|| "overlay window is missing".into())
+fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
+    app.get_webview_window(label)
+        .ok_or_else(|| format!("{label} window is missing"))
 }
 
 fn set_in_dock(_app: &AppHandle, _in_dock: bool) {

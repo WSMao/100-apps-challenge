@@ -64,3 +64,14 @@ fn registers_every_bound_shortcut_and_reports_each_one_that_fails() {
     // The duplicate and the unreadable one never reach the system.
     assert_eq!(asked, 4);
 }
+
+#[test]
+fn the_whiteboard_can_be_bound() {
+    let bindings: Bindings = serde_json::from_str(r#"{"whiteboard":"Alt+KeyW"}"#).unwrap();
+    let registered = register_all(&bindings, |_| Ok(()));
+
+    assert_eq!(
+        registered.actions.into_values().collect::<Vec<_>>(),
+        [Action::Whiteboard]
+    );
+}

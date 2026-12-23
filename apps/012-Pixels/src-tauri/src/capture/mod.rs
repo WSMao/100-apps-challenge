@@ -88,6 +88,8 @@ pub struct CaptureService<S> {
     windows: Vec<PixelRect>,
     cursor: Option<PixelPoint>,
     result: Option<RgbaImage>,
+    /// The id of the screen the whiteboard is on.
+    whiteboard: Option<u32>,
 }
 
 impl<S: ScreenSource> CaptureService<S> {
@@ -98,6 +100,7 @@ impl<S: ScreenSource> CaptureService<S> {
             windows: Vec::new(),
             cursor: None,
             result: None,
+            whiteboard: None,
         }
     }
 
@@ -129,6 +132,42 @@ impl<S: ScreenSource> CaptureService<S> {
         let screen = self.screen_at(point)?;
         self.result = Some(self.source.capture(screen.id)?);
         Ok(())
+    }
+
+    /// Puts the whiteboard on the screen containing `point`. Returns that screen and its
+    /// size in physical pixels, the size to draw the whiteboard layer at.
+    pub fn open_whiteboard(
+        &mut self,
+        point: (i32, i32),
+    ) -> Result<(ScreenInfo, (u32, u32)), CaptureError> {
+        let screen = self.screen_at(point)?;
+        // Only a capture tells the pixel size the same way on every OS.
+        let size = self.source.capture(screen.id)?.dimensions();
+        self.whiteboard = Some(screen.id);
+        Ok((screen, size))
+    }
+
+    /// The whiteboard's screen as it looks now, with `layer`, the drawings on
+    /// transparency, over it. The whiteboard window must be out of sight by now.
+    pub fn composite_whiteboard(&self, layer: &RgbaImage) -> Result<RgbaImage, CaptureError> {
+        let id = self.whiteboard.ok_or_else(|| "no whiteboard".to_string())?;
+        if !self.source.has_permission() {
+            return Err(CaptureError::PermissionDenied);
+        }
+        let mut image = self.source.capture(id)?;
+        let (width, height) = image.dimensions();
+        if layer.dimensions() == (width, height) {
+            imageops::overlay(&mut image, layer, 0, 0);
+        } else {
+            let filter = imageops::FilterType::Triangle;
+            let stretched = imageops::resize(layer, width, height, filter);
+            imageops::overlay(&mut image, &stretched, 0, 0);
+        }
+        Ok(image)
+    }
+
+    pub fn close_whiteboard(&mut self) {
+        self.whiteboard = None;
     }
 
     fn screen_at(&self, point: (i32, i32)) -> Result<ScreenInfo, CaptureError> {
