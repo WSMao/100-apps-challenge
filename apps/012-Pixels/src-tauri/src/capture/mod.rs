@@ -34,6 +34,13 @@ pub struct PixelRect {
     pub height: u32,
 }
 
+/// A position in image pixels of the frozen frame.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+pub struct PixelPoint {
+    pub x: u32,
+    pub y: u32,
+}
+
 /// Why a screen could not be frozen.
 #[derive(Debug, PartialEq)]
 pub enum CaptureError {
@@ -62,6 +69,7 @@ pub trait ScreenSource {
 pub struct CaptureService<S> {
     source: S,
     frozen: Option<RgbaImage>,
+    cursor: Option<PixelPoint>,
     result: Option<RgbaImage>,
 }
 
@@ -70,6 +78,7 @@ impl<S: ScreenSource> CaptureService<S> {
         Self {
             source,
             frozen: None,
+            cursor: None,
             result: None,
         }
     }
@@ -85,8 +94,21 @@ impl<S: ScreenSource> CaptureService<S> {
             .into_iter()
             .find(|screen| screen.contains(point))
             .ok_or_else(|| format!("no screen at {point:?}"))?;
-        self.frozen = Some(self.source.capture(screen.id)?);
+        let frame = self.source.capture(screen.id)?;
+        let to_pixel = |offset: i32, points: u32, pixels: u32| {
+            (i64::from(offset) * i64::from(pixels) / i64::from(points)) as u32
+        };
+        self.cursor = Some(PixelPoint {
+            x: to_pixel(point.0 - screen.x, screen.width, frame.width()),
+            y: to_pixel(point.1 - screen.y, screen.height, frame.height()),
+        });
+        self.frozen = Some(frame);
         Ok(screen)
+    }
+
+    /// Where the cursor was on the last frozen frame.
+    pub fn cursor(&self) -> Option<PixelPoint> {
+        self.cursor
     }
 
     /// Crops the frozen frame into the capture result and ends the selection.
