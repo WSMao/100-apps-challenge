@@ -4,6 +4,8 @@
 use xcap::image::imageops;
 pub use xcap::image::RgbaImage;
 
+use crate::i18n::message;
+
 #[cfg(target_os = "macos")]
 mod macos_windows;
 #[cfg(any(test, feature = "e2e"))]
@@ -150,7 +152,9 @@ impl<S: ScreenSource> CaptureService<S> {
     /// The whiteboard's screen as it looks now, with `layer`, the drawings on
     /// transparency, over it. The whiteboard window must be out of sight by now.
     pub fn composite_whiteboard(&self, layer: &RgbaImage) -> Result<RgbaImage, CaptureError> {
-        let id = self.whiteboard.ok_or_else(|| "no whiteboard".to_string())?;
+        let id = self
+            .whiteboard
+            .ok_or_else(|| message("error.noWhiteboard", &[]))?;
         if !self.source.has_permission() {
             return Err(CaptureError::PermissionDenied);
         }
@@ -178,7 +182,7 @@ impl<S: ScreenSource> CaptureService<S> {
             .screens()?
             .into_iter()
             .find(|screen| screen.contains(point))
-            .ok_or_else(|| format!("no screen at {point:?}").into())
+            .ok_or_else(|| message("error.noScreen", &[("point", &format!("{point:?}"))]).into())
     }
 
     /// The frontmost window of the frozen frame containing the image pixel `(x, y)`.
@@ -201,7 +205,7 @@ impl<S: ScreenSource> CaptureService<S> {
         let (left, width) = clamp_span(rect.x, rect.width, frozen.width());
         let (top, height) = clamp_span(rect.y, rect.height, frozen.height());
         if width == 0 || height == 0 {
-            return Err("empty selection".into());
+            return Err(message("error.emptySelection", &[]));
         }
         self.result = Some(imageops::crop_imm(frozen, left, top, width, height).to_image());
         self.frozen = None;

@@ -16,12 +16,19 @@ pub fn add_image(app: &AppHandle, image: RgbaImage) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-/// Quits, unless that would lose an image; then the editor asks first.
+/// Every way of quitting asks this first. `false`: an image would be lost, so the
+/// editor comes up to ask, and quits through the `quit` command if the user agrees.
+pub fn may_quit(app: &AppHandle) -> bool {
+    if !app.state::<Images>().lock().is_ok_and(|i| i.blocks_quit()) {
+        return true;
+    }
+    windows::show_editor(app);
+    let _ = app.emit_to(EDITOR, "quit-requested", ());
+    false
+}
+
 pub fn request_quit(app: &AppHandle) {
-    if app.state::<Images>().lock().is_ok_and(|i| i.has_unsaved()) {
-        windows::show_editor(app);
-        let _ = app.emit_to(EDITOR, "quit-requested", ());
-    } else {
+    if may_quit(app) {
         app.exit(0);
     }
 }

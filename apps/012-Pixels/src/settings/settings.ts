@@ -26,14 +26,14 @@ export type Shortcuts = Record<Action, string | null>;
 export const MODIFIERS = ['ctrl', 'alt', 'shift', 'meta'] as const;
 export type Modifier = (typeof MODIFIERS)[number];
 
-/** Where a capture can go besides the editor window; each is picked by a held key. */
-export type Destination = 'clipboard' | 'toolbar';
+/** What can be asked of a capture besides the editor window, each by a held key. */
+export type DestinationChoice = 'clipboard' | 'toolbar';
 
 export type ImageFormat = 'png' | 'jpg';
 
 export interface Settings {
   shortcuts: Shortcuts;
-  destinationModifiers: Record<Destination, Modifier>;
+  destinationModifiers: Record<DestinationChoice, Modifier>;
   /** `null` is the Pixels folder inside the system pictures folder. */
   saveFolder: string | null;
   filenamePattern: string;

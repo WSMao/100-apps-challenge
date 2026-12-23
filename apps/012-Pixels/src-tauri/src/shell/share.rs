@@ -40,8 +40,7 @@ pub fn share(
 ) -> Result<(), String> {
     let folder = folder(window.app_handle())?;
     // Two shares within a second have the same name.
-    let _ = std::fs::remove_file(folder.join(name));
-    let path = output::write_new(&folder, name, bytes)?;
+    let path = output::write_replacing(&folder, name, bytes)?;
     // The sheet and what it opens would otherwise be under the overlay.
     if window.label() == OVERLAY {
         window.set_always_on_top(false).map_err(|e| e.to_string())?;
@@ -70,7 +69,10 @@ fn show(window: &WebviewWindow, path: &Path, anchor: Anchor) -> Result<(), Strin
     use objc2_app_kit::{NSSharingServicePicker, NSView};
     use objc2_foundation::{NSArray, NSPoint, NSRect, NSRectEdge, NSSize, NSString, NSURL};
 
-    let path = path.to_str().ok_or("unreadable path")?.to_owned();
+    let path = path
+        .to_str()
+        .ok_or_else(|| crate::i18n::internal("unreadable path"))?
+        .to_owned();
     on_main(window, move |window| {
         let view = window.ns_view().map_err(|e| e.to_string())?;
         // SAFETY: the pointer is this live window's content view, used on the main thread.
@@ -149,5 +151,5 @@ fn show(window: &WebviewWindow, path: &Path, _anchor: Anchor) -> Result<(), Stri
 
 #[cfg(not(any(target_os = "macos", windows)))]
 fn show(_: &WebviewWindow, _: &Path, _: Anchor) -> Result<(), String> {
-    Err("sharing is not supported on this system".into())
+    Err(crate::i18n::message("error.shareUnsupported", &[]))
 }

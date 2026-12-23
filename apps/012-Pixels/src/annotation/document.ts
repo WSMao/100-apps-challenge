@@ -3,7 +3,7 @@
  * an immutable value: every edit is a `Command`, and `apply` returns a new document.
  */
 import type { PixelImage } from '../ipc/pixels';
-import { createContext } from './canvas';
+import { createContext, putPixels } from './canvas';
 import { shapeOf, type Handle } from './shapes';
 
 export type { Handle };
@@ -282,9 +282,7 @@ export function composite(document: AnnotationDocument): PixelImage {
   const { base, annotations } = document;
   const { width, height } = base;
   const context = createContext(width, height);
-  const pixels = context.createImageData(width, height);
-  pixels.data.set(base.data);
-  context.putImageData(pixels, 0, 0);
+  putPixels(context, base);
   for (const annotation of annotations) {
     const { color, width: lineWidth } = annotation.style;
     context.save();

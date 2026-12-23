@@ -1,7 +1,7 @@
 import { useState, type CSSProperties } from 'react';
 import { useT, type Key } from '../i18n';
 import type { PixelImage, PixelsApi } from '../ipc/pixels';
-import { fileName } from '../output/fileName';
+import { saveTarget } from '../output/saveTarget';
 import type { Settings } from '../settings/settings';
 
 interface Props {
@@ -20,7 +20,7 @@ export function CaptureToolbar({ api, image, settings, style, onSaveFolder, onCl
   const t = useT();
   const [menu, setMenu] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const { saveFolder: folder, filenamePattern, format } = settings;
+  const { saveFolder: folder } = settings;
 
   async function run(message: Key, action: () => Promise<void>) {
     setFailure(null);
@@ -34,15 +34,15 @@ export function CaptureToolbar({ api, image, settings, style, onSaveFolder, onCl
   const share = (button: Element) =>
     run('share.failed', async () => {
       const { x, y, width, height } = button.getBoundingClientRect();
-      const name = fileName(filenamePattern, new Date(), [], format);
-      await api.shareImage(image, { folder, name, format }, { x, y, width, height });
+      await api.shareImage(image, saveTarget(settings), { x, y, width, height });
     });
 
   const saveAs = () =>
     run('output.saveFailed', async () => {
       const existing = await api.savedFileNames(folder);
-      const name = fileName(filenamePattern, new Date(), existing, format);
-      if ((await api.saveImageAs(image, { folder, name, format })) !== null) onClose();
+      if ((await api.saveImageAs(image, saveTarget(settings, existing))) === null) return;
+      await api.captureSaved();
+      onClose();
     });
 
   function choose(next: string | null) {

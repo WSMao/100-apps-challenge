@@ -10,7 +10,7 @@ use tauri_plugin_dialog::DialogExt;
 
 use crate::{
     capture::{to_wire, PixelRect, RgbaImage},
-    i18n::Language,
+    i18n::{self, internal, Language},
     output::{self, Format},
     settings, shell,
     shortcuts::{Bindings, Failure, Modifier},
@@ -42,7 +42,7 @@ pub fn finish_selection(
     app: AppHandle,
     capture: State<Capture>,
     rect: Option<PixelRect>,
-    destination: shell::capture::Destination,
+    destination: shell::capture::CaptureDestination,
 ) -> Result<(), String> {
     // No rectangle means the whole frame.
     let rect = rect.unwrap_or(PixelRect {
@@ -107,8 +107,10 @@ pub fn set_unsaved(images: State<Images>, unsaved: bool) -> Result<(), String> {
 
 /// The editor calls this once the user has agreed to lose what is unsaved.
 #[tauri::command]
-pub fn quit(app: AppHandle) {
+pub fn quit(app: AppHandle, images: State<Images>) -> Result<(), String> {
+    images.lock().map_err(text)?.confirm_quit();
     app.exit(0);
+    Ok(())
 }
 
 #[tauri::command]
@@ -154,6 +156,13 @@ pub fn set_save_folder(app: AppHandle, folder: Option<String>) -> Result<(), Str
         .map_err(text)
 }
 
+/// The capture toolbar saved its capture; the editor marks that tab.
+#[tauri::command]
+pub fn capture_saved(app: AppHandle) -> Result<(), String> {
+    app.emit_to(shell::windows::EDITOR, "capture-saved", ())
+        .map_err(text)
+}
+
 // The output commands are async so that encoding a large image never blocks the UI.
 
 #[tauri::command]
@@ -186,7 +195,8 @@ pub async fn save_image_as(
 ) -> Result<Option<String>, String> {
     let (target, image) = save_request(&request)?;
     let folder = shell::output::save_folder(window.app_handle(), target.folder)?;
-    let Some(path) = shell::output::ask_path(&window, folder, &target.name, target.format)? else {
+    let name = output::checked_name(&target.name)?;
+    let Some(path) = shell::output::ask_path(&window, folder, name, target.format)? else {
         return Ok(None);
     };
     let bytes = output::encode(&image, Format::of(&path).unwrap_or(target.format))?;
@@ -198,7 +208,7 @@ pub async fn save_image_as(
 fn raw<'a>(request: &'a Request) -> Result<&'a [u8], String> {
     match request.body() {
         InvokeBody::Raw(bytes) => Ok(bytes),
-        InvokeBody::Json(_) => Err("expected a binary request".into()),
+        InvokeBody::Json(_) => Err(internal("expected a binary request")),
     }
 }
 
@@ -211,6 +221,7 @@ fn save_request(request: &Request) -> Result<(SaveTarget, RgbaImage), String> {
 /// The editor, which owns the settings, has switched languages.
 #[tauri::command]
 pub fn set_language(app: AppHandle, language: Language) -> Result<(), String> {
+    i18n::set_current(language);
     shell::tray::set_language(&app, language).map_err(text)?;
     #[cfg(target_os = "macos")]
     shell::menu::set_language(&app, language).map_err(text)?;

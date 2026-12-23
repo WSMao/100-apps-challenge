@@ -1,3 +1,5 @@
+import type { PixelImage } from '../ipc/pixels';
+
 /** Where compositing gets its Canvas 2D from: the webview, or whatever a test injects. */
 export type CanvasFactory = (width: number, height: number) => CanvasRenderingContext2D;
 
@@ -20,4 +22,10 @@ export function useCanvasFactory(next: CanvasFactory): CanvasFactory {
   const previous = factory;
   factory = next;
   return previous;
+}
+
+export function putPixels(context: CanvasRenderingContext2D, image: PixelImage) {
+  const pixels = context.createImageData(image.width, image.height);
+  pixels.data.set(image.data);
+  context.putImageData(pixels, 0, 0);
 }

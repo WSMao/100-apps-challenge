@@ -10,6 +10,7 @@ use super::{
 };
 use crate::{
     capture::{CaptureError, PixelPoint},
+    i18n::message,
     shortcuts::Modifier,
     Capture,
 };
@@ -83,7 +84,7 @@ fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
         .capture_screen(point)?;
     Ok(completed(
         app,
-        Destination {
+        CaptureDestination {
             copy: false,
             show: Show::Editor,
         },
@@ -93,11 +94,12 @@ fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
 /// What happens with a finished capture besides getting an editor tab; mirrors
 /// `CaptureDestination` in `src/overlay/destination.ts`.
 #[derive(Debug, Clone, Copy, Deserialize)]
-pub struct Destination {
+pub struct CaptureDestination {
     pub copy: bool,
     pub show: Show,
 }
 
+/// Mirrors `Show` in `src/overlay/destination.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Show {
@@ -107,7 +109,7 @@ pub enum Show {
 }
 
 /// Sends the finished capture where `destination` says.
-pub fn completed(app: &AppHandle, destination: Destination) -> Result<(), String> {
+pub fn completed(app: &AppHandle, destination: CaptureDestination) -> Result<(), String> {
     match destination.show {
         // The toolbar is drawn on the overlay, which a full screen capture has not shown yet.
         Show::Toolbar => windows::show(app, OVERLAY)?,
@@ -118,7 +120,7 @@ pub fn completed(app: &AppHandle, destination: Destination) -> Result<(), String
         .lock()
         .map_err(|e| e.to_string())?
         .take_result();
-    let image = image.ok_or("no capture to show")?;
+    let image = image.ok_or_else(|| message("error.noCapture", &[]))?;
     // A failing clipboard must not lose the capture.
     let copied = if destination.copy {
         output::copy(app, &image)

@@ -2,7 +2,10 @@ use std::{fs, path::PathBuf};
 
 use pixels_lib::{
     capture::{to_wire, RgbaImage},
-    output::{encode, file_names, from_wire, split_request, write_new, Format},
+    output::{
+        absolute_folder, encode, file_names, from_wire, split_request, write_new, write_replacing,
+        Format,
+    },
 };
 use xcap::image::{load_from_memory, ImageFormat, Rgba};
 
@@ -102,4 +105,51 @@ fn reads_the_format_from_the_extension() {
     assert_eq!(of("a.jpg"), Some(Format::Jpg));
     assert_eq!(of("a.gif"), None);
     assert_eq!(of("a"), None);
+}
+
+#[test]
+fn replacing_never_touches_a_file_outside_the_folder() {
+    let root = folder("replace");
+    let inner = root.join("share");
+    fs::create_dir_all(&inner).unwrap();
+    let victim = root.join("victim.png");
+    fs::write(&victim, b"keep").unwrap();
+    let absolute = victim.display().to_string();
+
+    for name in [
+        "../victim.png",
+        &absolute,
+        "a/../../victim.png",
+        "..\\victim.png",
+        "..",
+        "",
+    ] {
+        assert!(write_replacing(&inner, name, b"x").is_err(), "{name}");
+    }
+
+    assert_eq!(fs::read(&victim).unwrap(), b"keep");
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn only_image_files_are_written_listed_or_replaced() {
+    let folder = folder("kinds");
+
+    for name in ["run.sh", ".zshrc", "shot", "shot.png.exe"] {
+        assert!(write_new(&folder, name, b"x").is_err(), "{name}");
+    }
+
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("secret.txt"), b"x").unwrap();
+    write_replacing(&folder, "a.jpg", b"first").unwrap();
+    write_replacing(&folder, "a.jpg", b"second").unwrap();
+    assert_eq!(fs::read(folder.join("a.jpg")).unwrap(), b"second");
+    assert_eq!(file_names(&folder).unwrap(), ["a.jpg"]);
+    fs::remove_dir_all(folder).unwrap();
+}
+
+#[test]
+fn a_relative_save_folder_is_refused() {
+    assert!(absolute_folder("../elsewhere".into()).is_err());
+    assert!(absolute_folder(std::env::temp_dir().display().to_string()).is_ok());
 }

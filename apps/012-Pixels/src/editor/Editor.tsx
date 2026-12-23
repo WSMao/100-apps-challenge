@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { createDocument, isSaved, markSaved, type Point } from '../annotation/document';
+import {
+  createDocument,
+  isSaved,
+  type AnnotationDocument,
+  type Point,
+} from '../annotation/document';
 import { useT, type Message } from '../i18n';
 import type { PixelImage, PixelsApi } from '../ipc/pixels';
 import { SettingsDialog } from '../settings/SettingsDialog';
@@ -14,6 +19,7 @@ import {
   activeTab,
   closeTab,
   importImages,
+  markTabSaved,
   NO_TABS,
   openBlankTab,
   openTab,
@@ -65,19 +71,32 @@ export function Editor({ api, decode = decodeImage }: Props) {
   const [needsPermission, setNeedsPermission] = useState(false);
   const unsaved = unsavedCount(tabs);
 
+  /** The newest document from the inbox, which the capture toolbar is about. */
+  const captured = useRef<AnnotationDocument | null>(null);
+  /** Loading takes a while: what concerns the loaded image waits for it. */
+  const loading = useRef(Promise.resolve());
+
   useEffect(() => {
     async function load() {
       // Several images may be waiting, and each gets its own tab.
       for (let image = await api.takeImage(); image; image = await api.takeImage()) {
         const document = createDocument(image);
+        captured.current = document;
         setTabs((now) => openTab(now, document));
         setFailure(null);
         setImportFailure(null);
         setNeedsPermission(false);
       }
     }
+    const queueLoad = () => void (loading.current = loading.current.then(load));
+    const markCaptureSaved = () =>
+      void loading.current.then(() => {
+        const written = captured.current;
+        if (written) setTabs((now) => markTabSaved(now, written));
+      });
     const subscriptions = [
-      api.onImageAdded(load),
+      api.onImageAdded(queueLoad),
+      api.onCaptureSaved(markCaptureSaved),
       api.onCaptureFailed(setFailure),
       api.onScreenPermissionRequired(() => setNeedsPermission(true)),
       api.onQuitRequested(() => {
@@ -96,7 +115,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
         setShowPalette(true);
       }),
     ];
-    void load();
+    queueLoad();
     return () => {
       for (const subscription of subscriptions) void subscription.then((stop) => stop());
     };
@@ -206,12 +225,7 @@ export function Editor({ api, decode = decodeImage }: Props) {
               document={current}
               settings={settings}
               // Another tab may be in view by the time the file is written.
-              onSaved={(written) =>
-                setTabs((now) => {
-                  const of = now.tabs.find((t) => t.document?.base === written.base);
-                  return of ? updateTab(now, of.id, (d) => markSaved(d, written)) : now;
-                })
-              }
+              onSaved={(written) => setTabs((now) => markTabSaved(now, written))}
             />
           )}
           <canvas {...canvas} aria-label={t('editor.canvas')} />

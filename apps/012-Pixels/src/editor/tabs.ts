@@ -4,6 +4,7 @@ import {
   createDocument,
   imageLayer,
   isSaved,
+  markSaved,
   type AnnotationDocument,
   type Point,
   type Style,
@@ -89,6 +90,12 @@ export function updateTab(
     t.id === id && t.document ? { ...t, document: change(t.document) } : t,
   );
   return { ...state, tabs };
+}
+
+/** Records that `written`, a value of one tab's document, is now in a file. */
+export function markTabSaved(state: Tabs, written: AnnotationDocument): Tabs {
+  const of = state.tabs.find((t) => t.document?.base === written.base);
+  return of ? updateTab(state, of.id, (d) => markSaved(d, written)) : state;
 }
 
 export function activeTab({ tabs, activeId }: Tabs): Tab | null {

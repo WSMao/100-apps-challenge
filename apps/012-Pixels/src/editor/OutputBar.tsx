@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { composite, isSaved, type AnnotationDocument } from '../annotation/document';
 import { useT, type Key, type Message } from '../i18n';
 import type { PixelsApi } from '../ipc/pixels';
-import { fileName } from '../output/fileName';
+import { saveTarget } from '../output/saveTarget';
 import type { ImageFormat, Settings } from '../settings/settings';
 
 interface Props {
@@ -45,11 +45,9 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
     }
   }
 
-  async function target() {
-    const { saveFolder: folder, filenamePattern } = settings;
-    const existing = await api.savedFileNames(folder);
-    return { folder, name: fileName(filenamePattern, new Date(), existing, format), format };
-  }
+  /** The settings with the format picked for this window. */
+  const chosen = { ...settings, format };
+  const target = async () => saveTarget(chosen, await api.savedFileNames(chosen.saveFolder));
 
   const copy = () =>
     run('output.copyFailed', async () => {
@@ -68,10 +66,8 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
   const share = (button: Element) =>
     run('share.failed', async () => {
       const { x, y, width, height } = button.getBoundingClientRect();
-      const { saveFolder: folder, filenamePattern } = settings;
-      const name = fileName(filenamePattern, new Date(), [], format);
       const anchor = { x, y, width, height };
-      await api.shareImage(composite(document), { folder, name, format }, anchor);
+      await api.shareImage(composite(document), saveTarget(chosen), anchor);
       return null;
     });
 

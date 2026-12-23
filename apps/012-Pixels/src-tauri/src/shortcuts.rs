@@ -6,6 +6,8 @@ use std::collections::{BTreeMap, HashMap};
 use serde::{Deserialize, Serialize};
 use tauri_plugin_global_shortcut::{Modifiers, Shortcut};
 
+use crate::i18n::message;
+
 /// Mirrors `ACTIONS` in `src/settings/settings.ts`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -18,6 +20,23 @@ pub enum Action {
     Crosshair,
     ColorPicker,
     Whiteboard,
+}
+
+impl Action {
+    /// The action of a tray menu item; `None` for the items that are not actions.
+    pub fn from_tray_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "capture-region" => Self::Region,
+            "capture-window" => Self::Window,
+            "capture-screen" => Self::FullScreen,
+            "tool-ruler" => Self::Ruler,
+            "tool-protractor" => Self::Protractor,
+            "tool-crosshair" => Self::Crosshair,
+            "tool-picker" => Self::ColorPicker,
+            "whiteboard" => Self::Whiteboard,
+            _ => return None,
+        })
+    }
 }
 
 pub type Bindings = BTreeMap<Action, Option<String>>;
@@ -94,7 +113,7 @@ pub fn register_all(
             .map_err(|error| error.to_string())
             .and_then(|shortcut| {
                 if registered.actions.contains_key(&shortcut.id()) {
-                    return Err("another action already uses this shortcut".into());
+                    return Err(message("error.shortcutTaken", &[]));
                 }
                 register(shortcut)?;
                 Ok(shortcut)

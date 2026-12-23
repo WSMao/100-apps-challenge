@@ -14,7 +14,7 @@ import type {
   TwoPointAnnotation,
 } from './document';
 import type { PixelImage } from '../ipc/pixels';
-import { createContext } from './canvas';
+import { createContext, putPixels } from './canvas';
 import { segment, triangle, union, type Distance } from './geometry';
 import { redact } from './redaction';
 
@@ -306,9 +306,7 @@ function bitmapOf(image: PixelImage): HTMLCanvasElement {
   let bitmap = bitmaps.get(image);
   if (!bitmap) {
     const context = createContext(image.width, image.height);
-    const pixels = context.createImageData(image.width, image.height);
-    pixels.data.set(image.data);
-    context.putImageData(pixels, 0, 0);
+    putPixels(context, image);
     bitmap = context.canvas;
     bitmaps.set(image, bitmap);
   }

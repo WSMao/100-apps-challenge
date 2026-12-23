@@ -30,3 +30,15 @@ fn quitting_would_lose_images_until_the_editor_says_all_are_saved() {
     inbox.add(RgbaImage::new(1, 1));
     assert!(inbox.has_unsaved());
 }
+
+#[test]
+fn a_quit_is_held_back_until_nothing_is_unsaved_or_it_is_confirmed() {
+    let mut inbox = Inbox::default();
+    assert!(!inbox.blocks_quit());
+
+    inbox.add(RgbaImage::new(1, 1));
+    assert!(inbox.blocks_quit());
+
+    inbox.confirm_quit();
+    assert!(!inbox.blocks_quit(), "the user has agreed to lose it");
+}

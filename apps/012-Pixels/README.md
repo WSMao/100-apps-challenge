@@ -71,7 +71,7 @@
 設定存在 App 設定資料夾的 `settings.json`（macOS 為 `~/Library/Application Support/dev.wsmao.pixels/`，Windows 為 `%APPDATA%\dev.wsmao.pixels\`）。
 
 ### 取色器與調色盤
-從圖示選單選「取色器」（可在設定中綁快捷鍵），游標所在的螢幕會凍結，放大鏡旁顯示游標下的 HEX 色碼。點一下取色，編輯器開啟調色盤；按 `Esc` 不取色直接關閉。
+從圖示選單選「取色器」（可在設定中綁快捷鍵），游標所在的螢幕會凍結，放大鏡旁即時顯示游標下的 HEX、RGB 與 HSL。點一下固定顏色，三種格式各點一下即可複製；按「完成」或 `Esc` 後顏色存入調色盤並開啟編輯器。尚未固定顏色時按 `Esc` 不取色直接關閉。
 
 調色盤裡每個顏色有 HEX、RGB、HSL 三種寫法，按一下即複製，也可刪除。顏色最新的排在最前面，重複取同一色不會多一筆。之後可用編輯器的「調色盤」按鈕叫出。
 
@@ -86,7 +86,7 @@
 
 ### macOS 首次使用
 - 第一次截圖時，若尚未授權，編輯器會顯示引導與「打開系統設定」按鈕。在「系統設定 > 隱私權與安全性 > 螢幕錄製」允許 Pixels，再重新啟動 App。
-- 系統內建的截圖快捷鍵會搶走 Pixels 的快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵… > 截圖」取消勾選使用 `Cmd+Shift+3`、`Cmd+Shift+4` 的項目（含多按 `Ctrl` 的版本）。
+- 系統內建的截圖快捷鍵會搶走 Pixels 的快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵… > 截圖」取消勾選使用 `Cmd+Shift+3`、`Cmd+Shift+4` 的項目（含多按 `Ctrl` 的版本）。引導上的按鈕只能開到「鍵盤快速鍵」頁面：macOS 沒有公開可直接開到「截圖」分類的連結，請在左側清單自行點「截圖」。
 - 更新 App 後若只截得到桌布，在「螢幕錄製」清單移除 Pixels 再重新允許。
 
 ---
@@ -115,7 +115,7 @@ src/                      網頁端
     geometry.ts           點選判定用的距離計算
     redaction.ts          馬賽克與模糊的像素處理
     canvas.ts             合成使用的 Canvas 2D（測試可替換）
-  output/                 檔名產生器 fileName.ts 與輸出預設值 settings.ts
+  output/                 檔名產生器 fileName.ts
   i18n/                   介面字串（zh-TW.json、en.json）與 useT
   ipc/pixels.ts           唯一呼叫 Rust 的模組（測試切入點 3）
   test/fakePixels.ts      元件測試用的假呼叫層
@@ -162,7 +162,7 @@ src-tauri/src/
 1. 在 `src/i18n/zh-TW.json` 與 `src/i18n/en.json` 用同一個鍵各加一行（缺一邊無法通過型別檢查與測試）。
 2. 元件內 `const t = useT();`，再寫 `t('some.key')`；變數用 `{name}` 佔位，以 `t('some.key', { name })` 帶入。
 
-需要先存起來、稍後顯示的訊息，存 `Message`（`['some.key', 參數]`），顯示時 `t(...message)`，切換語言才會跟著換。新增選單列項目：在 `src-tauri/src/i18n.rs` 的 `TRAY_ITEMS` 加一列（id、鍵），並在 `shell/tray.rs` 處理該 id。新增視窗若不讀寫設定，呼叫 `useFollowLanguage(api)` 跟隨語言。元件測試的系統語言預設為 `zh-TW`，可用 `test/language.ts` 的 `systemLanguage('en-US')` 改變。
+Rust 端要顯示給使用者的錯誤訊息用 `i18n::message(鍵, &[("name", 值)])`；macOS 應用程式選單的結構與鍵在 `i18n.rs` 的 `APP_MENU`。需要先存起來、稍後顯示的訊息，存 `Message`（`['some.key', 參數]`），顯示時 `t(...message)`，切換語言才會跟著換。新增選單列項目：在 `src-tauri/src/i18n.rs` 的 `TRAY_ITEMS` 加一列（id、鍵），並在 `shell/tray.rs` 處理該 id。新增視窗若不讀寫設定，呼叫 `useFollowLanguage(api)` 跟隨語言。元件測試的系統語言預設為 `zh-TW`，可用 `test/language.ts` 的 `systemLanguage('en-US')` 改變。
 
 ### 本機開發與建置 (Getting Started)
 
@@ -254,7 +254,7 @@ CI 工作流程草稿在 [docs/ci/windows-e2e.yml](docs/ci/windows-e2e.yml)，�
 - [ ] 十字準星不需按鍵即跟隨游標，靠近螢幕右緣與下緣時座標文字仍看得到
 - [ ] 取色器（選單與快捷鍵）在游標所在的螢幕出現，移動滑鼠時放大鏡與色碼跟隨游標，靠近右緣與下緣時翻到另一側
 - [ ] 取到的色碼與系統「數位色彩計」對同一像素的 sRGB 讀數一致，Retina、廣色域螢幕與混合縮放的多螢幕皆然
-- [ ] 點一下後覆蓋畫面關閉，編輯器開到前景顯示調色盤，新顏色在最前面；不點擊直接按 `Esc` 可關閉取色器
+- [ ] 游標旁即時顯示 HEX、RGB、HSL；點一下固定顏色，三種格式各點一下即複製；按「完成」或 `Esc` 後覆蓋畫面關閉，編輯器開到前景顯示調色盤，新顏色在最前面；不點擊直接按 `Esc` 可關閉取色器
 - [ ] 調色盤的 HEX、RGB、HSL 複製後可貼到其他 App；刪除與重開 App 後的內容正確
 - [ ] 「複製」後貼到其他 App（例如預覽程式、聊天軟體），圖片含標註、顏色正確
 - [ ] 「存檔」在圖片資料夾的 `Pixels` 內產生 PNG 與 JPG，可正常開啟；連按兩次產生兩個不同的檔案
@@ -266,6 +266,7 @@ CI 工作流程草稿在 [docs/ci/windows-e2e.yml](docs/ci/windows-e2e.yml)，�
 - [ ] 關閉未存檔分頁的詢問框在淺色與深色下清楚可讀，`Esc` 可取消
 - [ ] 有未存檔分頁時從選單「結束」（編輯器開著或隱藏皆然）：編輯器跳到前面詢問；取消後 App 照常運作，確認後結束
 - [ ] 全部已存檔或沒有分頁時，選單「結束」直接離開
+- [ ] macOS：有未存檔分頁時，Dock 圖示的「結束」、登出／重新開機、`osascript -e 'tell application id "dev.wsmao.pixels" to quit'` 都會先詢問（登出會被取消，確認結束後需再登出一次）；全部已存檔時直接結束
 - [ ] macOS：編輯器開著時按 `Cmd+Q` 或選應用程式選單「結束 Pixels」，同樣先詢問；「編輯」選單的剪下、複製、貼上仍可用
 - [ ] 馬賽克與模糊蓋住全螢幕 Retina 截圖上的文字：預覽、貼上與存出的檔案一致且無法辨讀（macOS 與 Windows）
 - [ ] 在全螢幕大小的 Retina 截圖上拖曳大範圍馬賽克與模糊仍然順暢
@@ -278,7 +279,7 @@ CI 工作流程草稿在 [docs/ci/windows-e2e.yml](docs/ci/windows-e2e.yml)，�
 - [ ] 系統語言為繁體中文與英文時，啟動後的選單與畫面各為對應語言（macOS 與 Windows）
 - [ ] 在設定切換語言後，選單列（系統匣）選單、編輯器、覆蓋畫面與量測小工具立即改用該語言；重新啟動後維持
 - [ ] 英文介面下工具列、設定對話框與量測讀數沒有截斷或爆版
-- [ ] macOS 編輯器開啟時，App 選單的「結束」隨語言切換，`Cmd+Q` 在有未存檔圖片時仍會詢問
+- [ ] macOS 編輯器開啟時，App 選單、「檔案」「編輯」「顯示方式」「視窗」及其項目全部隨語言切換，`Cmd+Q` 在有未存檔圖片時仍會詢問
 - [ ] macOS 打包後，系統的另存新檔與選擇資料夾對話框使用系統語言
 - [ ] 在空白分頁與沒有分頁時按 `Cmd+V`（`Ctrl+V`），以及用「編輯 > 貼上」，都能貼上從瀏覽器、預覽程式與系統截圖複製的圖片
 - [ ] 在 Finder（檔案總管）複製圖片檔後貼上，可匯入或顯示提示

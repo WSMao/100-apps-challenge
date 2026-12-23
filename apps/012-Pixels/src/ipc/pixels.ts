@@ -105,6 +105,10 @@ export interface PixelsApi {
   /** Editor: the overlay chose a save folder. */
   onSaveFolderChosen(listener: (folder: string | null) => void): Promise<Unsubscribe>;
   cancelCapture(): Promise<void>;
+  /** Overlay: the capture the toolbar is for is now in a file. */
+  captureSaved(): Promise<void>;
+  /** Editor: the newest capture was saved from its toolbar. */
+  onCaptureSaved(listener: () => void): Promise<Unsubscribe>;
   /** Editor: new images are waiting in the inbox. */
   onImageAdded(listener: () => void): Promise<Unsubscribe>;
   /** Whiteboard: a new session, to be drawn at this size in image pixels. */
@@ -203,6 +207,8 @@ export const tauriPixels: PixelsApi = {
   setSaveFolder: (folder) => invoke('set_save_folder', { folder }),
   onSaveFolderChosen: (listener) => on('save-folder-chosen', listener),
   cancelCapture: () => invoke('cancel_capture'),
+  captureSaved: () => invoke('capture_saved'),
+  onCaptureSaved: (listener) => on('capture-saved', listener),
   onImageAdded: (listener) => on('image-added', listener),
   onWhiteboardOpened: (listener) => on('whiteboard-opened', listener),
   revealWhiteboard: () => invoke('reveal_whiteboard'),

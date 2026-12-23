@@ -103,3 +103,20 @@
   height: 12px;
   border: 1px solid #fff;
 }
+
+.formats {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.picker .held {
+  pointer-events: auto;
+  cursor: default;
+}
+
+.picker .held > [role] {
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+  font: 12px/1.6 system-ui, sans-serif;
+}

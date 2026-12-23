@@ -13,6 +13,7 @@ use super::{
 };
 use crate::{
     capture::{CaptureError, RgbaImage},
+    i18n::message,
     Capture,
 };
 
@@ -71,7 +72,7 @@ pub fn save(app: &AppHandle, layer: &RgbaImage) -> Result<(), String> {
             capture
                 .composite_whiteboard(layer)
                 .map_err(|error| match error {
-                    CaptureError::PermissionDenied => "screen recording is not allowed".into(),
+                    CaptureError::PermissionDenied => message("error.permissionDenied", &[]),
                     CaptureError::Failed(message) => message,
                 })
         });

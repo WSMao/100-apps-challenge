@@ -1,7 +1,13 @@
 //! The strings Rust shows, read from the same tables as the web side's (`src/i18n/`).
 //! The web side decides the language and passes it to `set_language`.
 
-use std::{collections::HashMap, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        LazyLock,
+    },
+};
 
 use serde::{Deserialize, Serialize};
 
@@ -47,3 +53,112 @@ pub fn text(language: Language, key: &str) -> &str {
     };
     table.get(key).map_or(key, String::as_str)
 }
+
+/// The text under `key`, with each `{name}` replaced.
+pub fn fill(language: Language, key: &str, args: &[(&str, &str)]) -> String {
+    args.iter()
+        .fold(text(language, key).to_string(), |filled, (name, value)| {
+            filled.replace(&format!("{{{name}}}"), value)
+        })
+}
+
+/// Chinese until the web side has read the settings.
+static ENGLISH: AtomicBool = AtomicBool::new(false);
+
+pub fn set_current(language: Language) {
+    ENGLISH.store(language == Language::En, Ordering::Relaxed);
+}
+
+/// A message for the user, such as an error, in the language of the interface.
+pub fn message(key: &str, args: &[(&str, &str)]) -> String {
+    let language = if ENGLISH.load(Ordering::Relaxed) {
+        Language::En
+    } else {
+        Language::ZhTw
+    };
+    fill(language, key, args)
+}
+
+/// What only a bug can cause.
+pub fn internal(detail: &str) -> String {
+    message("error.internal", &[("detail", detail)])
+}
+
+/// One entry of the macOS app menu. All but `Quit` are the system's own actions.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MenuEntry {
+    Separator,
+    About,
+    Services,
+    Hide,
+    HideOthers,
+    Quit,
+    CloseWindow,
+    Undo,
+    Redo,
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
+    Fullscreen,
+    Minimize,
+    Zoom,
+}
+
+impl MenuEntry {
+    /// The key of its text; a separator has none.
+    pub fn key(self) -> Option<&'static str> {
+        Some(match self {
+            Self::Separator => return None,
+            Self::About => "menu.about",
+            Self::Services => "menu.services",
+            Self::Hide => "menu.hide",
+            Self::HideOthers => "menu.hideOthers",
+            Self::Quit => "menu.quit",
+            Self::CloseWindow => "menu.closeWindow",
+            Self::Undo => "menu.undo",
+            Self::Redo => "menu.redo",
+            Self::Cut => "menu.cut",
+            Self::Copy => "menu.copy",
+            Self::Paste => "menu.paste",
+            Self::SelectAll => "menu.selectAll",
+            Self::Fullscreen => "menu.fullscreen",
+            Self::Minimize => "menu.minimize",
+            Self::Zoom => "menu.zoom",
+        })
+    }
+}
+
+pub struct AppSubmenu {
+    pub title: &'static str,
+    pub items: &'static [MenuEntry],
+}
+
+/// The macOS menu bar from left to right.
+pub const APP_MENU: &[AppSubmenu] = {
+    use MenuEntry::*;
+    &[
+        AppSubmenu {
+            title: "menu.app",
+            items: &[
+                About, Separator, Services, Separator, Hide, HideOthers, Separator, Quit,
+            ],
+        },
+        AppSubmenu {
+            title: "menu.file",
+            items: &[CloseWindow],
+        },
+        AppSubmenu {
+            title: "menu.edit",
+            items: &[Undo, Redo, Separator, Cut, Copy, Paste, SelectAll],
+        },
+        AppSubmenu {
+            title: "menu.view",
+            items: &[Fullscreen],
+        },
+        AppSubmenu {
+            title: "menu.window",
+            items: &[Minimize, Zoom, Separator, CloseWindow],
+        },
+    ]
+};

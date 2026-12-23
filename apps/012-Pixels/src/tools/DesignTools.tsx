@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { useT } from '../i18n';
 import type { PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import { clampToImage, type Point, type Size } from '../overlay/selection';
+import { loupeTransform } from '../ui/loupe';
 import { Magnifier } from '../ui/Magnifier';
 import { paint } from '../ui/paint';
-import { pixelColor } from './color';
+import { colorFormats, pixelColor } from './color';
 import { angleBetween, labelPosition, measureSpan, snapAngle } from './geometry';
 
 interface Opened {
@@ -15,6 +16,11 @@ interface Opened {
 /** The design tools, drawn over a frozen frame on the overlay window. */
 export function DesignTools({ api }: { api: PixelsApi }) {
   const [opened, setOpened] = useState<Opened | null>(null);
+  /** The color the picker is holding; closing it then keeps the color. */
+  const held = useRef<string | null>(null);
+  useEffect(() => {
+    held.current = null;
+  }, [opened]);
 
   useEffect(() => {
     const opening = api.onToolOpened(async (tool) => {
@@ -38,23 +44,33 @@ export function DesignTools({ api }: { api: PixelsApi }) {
       if (event.key !== 'Escape') return;
       event.stopImmediatePropagation();
       setOpened(null);
-      void api.cancelCapture();
+      void (held.current ? api.pickColor(held.current) : api.cancelCapture());
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [api, opened]);
 
   if (!opened) return null;
-  const pick = (color: string) => {
-    setOpened(null);
-    void api.pickColor(color);
+  const picker: PickerActions = {
+    onHold: (color) => {
+      held.current = color;
+    },
+    onDone: (color) => {
+      setOpened(null);
+      void api.pickColor(color);
+    },
   };
-  return <Surface api={api} onPick={pick} {...opened} />;
+  return <Surface api={api} picker={picker} {...opened} />;
 }
 
-type SurfaceProps = Opened & { api: PixelsApi; onPick(color: string): void };
+interface PickerActions {
+  onHold(color: string): void;
+  onDone(color: string): void;
+}
 
-function Surface({ api, tool, frame, onPick }: SurfaceProps) {
+type SurfaceProps = Opened & { api: PixelsApi; picker: PickerActions };
+
+function Surface({ api, tool, frame, picker }: SurfaceProps) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const viewport = useViewport();
 
@@ -70,7 +86,7 @@ function Surface({ api, tool, frame, onPick }: SurfaceProps) {
       {tool === 'ruler' && <Ruler viewport={viewport} image={frame} />}
       {tool === 'protractor' && <Protractor viewport={viewport} />}
       {tool === 'crosshair' && <Crosshair viewport={viewport} image={frame} />}
-      {tool === 'picker' && <Picker viewport={viewport} image={frame} onPick={onPick} />}
+      {tool === 'picker' && <Picker api={api} viewport={viewport} image={frame} {...picker} />}
     </div>
   );
 }
@@ -216,9 +232,15 @@ function Crosshair({ viewport, image }: Measure) {
   );
 }
 
-function Picker({ viewport, image, onPick }: { viewport: Size; image: PixelImage; onPick(color: string): void }) {
+type PickerProps = PickerActions & { api: PixelsApi; viewport: Size; image: PixelImage };
+
+/** A click holds the color under the cursor, ready to be copied in any format. */
+function Picker({ api, viewport, image, onHold, onDone }: PickerProps) {
   const t = useT();
   const [cursor, setCursor] = useState<Point | null>(null);
+  const [held, setHeld] = useState(false);
+  const [copied, setCopied] = useState<string | null>(null);
+  const [failure, setFailure] = useState<string | null>(null);
   // The pixel the point is inside, not the nearest boundary as a selection uses.
   const pixelAt = ({ x, y }: Point) =>
     clampToImage(
@@ -231,32 +253,62 @@ function Picker({ viewport, image, onPick }: { viewport: Size; image: PixelImage
   const pixel = cursor && pixelAt(cursor);
   const color = pixel && pixelColor(image, pixel);
 
+  async function copy(value: string) {
+    setCopied(null);
+    setFailure(null);
+    try {
+      await api.copyText(value);
+      setCopied(value);
+    } catch (reason) {
+      setFailure(t('palette.copyFailed', { reason: String(reason) }));
+    }
+  }
+
   return (
     <div
       className="tool picker"
       aria-label={t('design.tools')}
-      onPointerMove={(event) => setCursor(at(event))}
+      onPointerMove={(event) => {
+        if (!held) setCursor(at(event));
+      }}
       onPointerUp={(event) => {
-        if (event.button === 0) onPick(pixelColor(image, pixelAt(at(event))));
+        if (held || event.button !== 0) return;
+        setCursor(at(event));
+        setHeld(true);
+        onHold(pixelColor(image, pixelAt(at(event))));
       }}
     >
       {cursor && pixel && color && (
         <div
-          className="loupe"
+          className={held ? 'loupe held' : 'loupe'}
           style={{
             left: cursor.x,
             top: cursor.y,
-            // Beside the cursor, on the other side near the right and bottom edges.
-            transform: `translate(${cursor.x > viewport.width * 0.75 ? 'calc(-100% - 16px)' : '16px'}, ${
-              cursor.y > viewport.height * 0.7 ? 'calc(-100% - 16px)' : '16px'
-            })`,
+            transform: loupeTransform(cursor, viewport),
           }}
         >
           <Magnifier image={image} pixel={pixel} />
           <output className="picked">
             <span className="swatch" style={{ background: color }} />
-            {color}
+            <span className="formats">
+              {Object.entries(colorFormats(color)).map(([format, value]) =>
+                held ? (
+                  <button key={format} type="button" aria-label={t('palette.copy', { value })} onClick={() => void copy(value)}>
+                    {value}
+                  </button>
+                ) : (
+                  <span key={format}>{value}</span>
+                ),
+              )}
+            </span>
           </output>
+          {held && (
+            <button type="button" onClick={() => onDone(color)}>
+              {t('picker.done')}
+            </button>
+          )}
+          {copied && <span role="status">{t('palette.copied', { value: copied })}</span>}
+          {failure && <span role="alert">{failure}</span>}
         </div>
       )}
     </div>

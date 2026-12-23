@@ -3,7 +3,7 @@
 
 use tauri::{AppHandle, Emitter, Manager, WebviewWindow, Window, WindowEvent};
 
-use crate::capture::ScreenInfo;
+use crate::{capture::ScreenInfo, i18n::internal};
 
 pub const EDITOR: &str = "editor";
 pub const OVERLAY: &str = "overlay";
@@ -98,7 +98,7 @@ pub fn hide(app: &AppHandle, label: &str) -> Result<(), String> {
 
 fn window(app: &AppHandle, label: &str) -> Result<WebviewWindow, String> {
     app.get_webview_window(label)
-        .ok_or_else(|| format!("{label} window is missing"))
+        .ok_or_else(|| internal(&format!("{label} window is missing")))
 }
 
 fn set_in_dock(_app: &AppHandle, _in_dock: bool) {

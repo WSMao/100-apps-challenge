@@ -8,7 +8,10 @@ use std::{
 
 use image::{codecs::jpeg::JpegEncoder, ImageFormat, RgbImage};
 
-use crate::capture::RgbaImage;
+use crate::{
+    capture::RgbaImage,
+    i18n::{internal, message},
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -32,7 +35,7 @@ const JPG_QUALITY: u8 = 90;
 
 /// Reads the binary form sent over IPC; the inverse of `capture::to_wire`.
 pub fn from_wire(bytes: &[u8]) -> Result<RgbaImage, String> {
-    let malformed = || "malformed image".to_string();
+    let malformed = || internal("malformed image");
     let (width, rest) = bytes.split_first_chunk::<4>().ok_or_else(malformed)?;
     let (height, pixels) = rest.split_first_chunk::<4>().ok_or_else(malformed)?;
     let (width, height) = (u32::from_le_bytes(*width), u32::from_le_bytes(*height));
@@ -46,7 +49,7 @@ pub fn from_wire(bytes: &[u8]) -> Result<RgbaImage, String> {
 pub fn split_request(body: &[u8]) -> Result<(&[u8], &[u8]), String> {
     body.split_first_chunk::<4>()
         .and_then(|(length, rest)| rest.split_at_checked(u32::from_le_bytes(*length) as usize))
-        .ok_or_else(|| "malformed request".to_string())
+        .ok_or_else(|| internal("malformed request"))
 }
 
 pub fn encode(image: &RgbaImage, format: Format) -> Result<Vec<u8>, String> {
@@ -71,30 +74,59 @@ fn on_white(image: &RgbaImage) -> RgbImage {
     })
 }
 
+/// `name` comes from the web side: only a plain image file name may name a file.
+pub fn checked_name(name: &str) -> Result<&str, String> {
+    let plain = !name.contains(['/', '\\']) && Path::new(name).file_name() == Some(name.as_ref());
+    if plain && Format::of(Path::new(name)).is_some() {
+        Ok(name)
+    } else {
+        Err(message("error.notFileName", &[("name", name)]))
+    }
+}
+
+/// A save folder from the web side; a relative one would depend on where the app started.
+pub fn absolute_folder(folder: String) -> Result<PathBuf, String> {
+    let folder = PathBuf::from(folder);
+    if folder.is_absolute() {
+        Ok(folder)
+    } else {
+        Err(message(
+            "error.relativeFolder",
+            &[("folder", &folder.display().to_string())],
+        ))
+    }
+}
+
 /// Writes `name` into `folder`, creating the folder. Never replaces an existing file.
 pub fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
-    if Path::new(name).file_name() != Some(name.as_ref()) {
-        return Err(format!("not a file name: {name}"));
-    }
+    let path = folder.join(checked_name(name)?);
     fs::create_dir_all(folder).map_err(|e| e.to_string())?;
-    let path = folder.join(name);
     fs::File::create_new(&path)
         .and_then(|mut file| file.write_all(bytes))
         .map_err(|e| format!("{}: {e}", path.display()))?;
     Ok(path)
 }
 
-/// The names in `folder`; none when it does not exist yet.
+/// As `write_new`, after removing a file of that name.
+pub fn write_replacing(folder: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
+    let _ = fs::remove_file(folder.join(checked_name(name)?));
+    write_new(folder, name, bytes)
+}
+
+/// The image file names in `folder`; none when it does not exist yet.
 pub fn file_names(folder: &Path) -> Result<Vec<String>, String> {
     let entries = match fs::read_dir(folder) {
         Ok(entries) => entries,
         Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
         Err(error) => return Err(error.to_string()),
     };
-    entries
-        .map(|entry| {
-            let entry = entry.map_err(|e| e.to_string())?;
-            Ok(entry.file_name().to_string_lossy().into_owned())
-        })
-        .collect()
+    let mut names = Vec::new();
+    for entry in entries {
+        let name = entry.map_err(|e| e.to_string())?.file_name();
+        let name = name.to_string_lossy().into_owned();
+        if Format::of(Path::new(&name)).is_some() {
+            names.push(name);
+        }
+    }
+    Ok(names)
 }

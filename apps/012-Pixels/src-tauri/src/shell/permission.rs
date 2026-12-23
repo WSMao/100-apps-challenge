@@ -9,16 +9,7 @@ pub fn open_settings() -> Result<(), String> {
         "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture";
 
     objc2_core_graphics::CGRequestScreenCaptureAccess();
-    std::process::Command::new("open")
-        .arg(PAGE)
-        .status()
-        .map_err(|error| error.to_string())
-        .and_then(|status| {
-            status
-                .success()
-                .then_some(())
-                .ok_or_else(|| format!("could not open System Settings: {status}"))
-        })
+    super::system_settings::open(PAGE)
 }
 
 /// Other systems need no permission, so the guide is never shown there.

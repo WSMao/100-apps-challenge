@@ -1,5 +1,5 @@
 /** Pure logic about global shortcuts, written as `Control+Alt+Shift+Super+<code>`. */
-import type { Action, Destination, Modifier, Platform, Settings } from './settings';
+import type { Action, DestinationChoice, Modifier, Platform, Settings } from './settings';
 
 /** In the order they are written. */
 const MODIFIER_TOKENS: readonly [token: string, modifier: Modifier][] = [
@@ -105,7 +105,7 @@ export function takenBySystem(shortcut: string, hotKeys: string | null): boolean
 export const CAPTURE_ACTIONS = ['region', 'window', 'fullScreen'] as const satisfies Action[];
 
 export interface DestinationWarning {
-  destination: Destination;
+  destination: DestinationChoice;
   action: Action;
   /**
    * `held`: the shortcut already has the modifier, so it does not count. `system`: adding

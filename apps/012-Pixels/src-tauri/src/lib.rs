@@ -41,7 +41,11 @@ pub fn run() {
             shell::share::clear(app.handle());
             shell::tray::create(app.handle())?;
             #[cfg(target_os = "macos")]
-            shell::menu::guard_quit(app.handle())?;
+            // Until the web side has read the settings and calls `set_language`.
+            #[cfg(target_os = "macos")]
+            shell::menu::set_language(app.handle(), i18n::Language::ZhTw)?;
+            #[cfg(target_os = "macos")]
+            shell::terminate::guard(app.handle())?;
             Ok(())
         })
         .on_window_event(shell::windows::handle_event)
@@ -53,6 +57,7 @@ pub fn run() {
             commands::share_image,
             commands::set_save_folder,
             commands::cancel_capture,
+            commands::capture_saved,
             commands::take_image,
             commands::set_unsaved,
             commands::quit,
@@ -78,6 +83,13 @@ pub fn run() {
             #[cfg(feature = "e2e")]
             commands::e2e_start_region_capture,
         ])
-        .run(tauri::generate_context!())
-        .expect("failed to run Pixels");
+        .build(tauri::generate_context!())
+        .expect("failed to run Pixels")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, .. } = event {
+                if !shell::editor::may_quit(app) {
+                    api.prevent_exit();
+                }
+            }
+        });
 }

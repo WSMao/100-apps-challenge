@@ -10,6 +10,8 @@ pub struct Inbox {
     waiting: VecDeque<RgbaImage>,
     /// Whether the editor holds a document that is not in a file.
     unsaved: bool,
+    /// The user has agreed to lose whatever is unsaved.
+    quitting: bool,
 }
 
 impl Inbox {
@@ -30,5 +32,14 @@ impl Inbox {
 
     pub fn has_unsaved(&self) -> bool {
         self.unsaved || !self.waiting.is_empty()
+    }
+
+    pub fn confirm_quit(&mut self) {
+        self.quitting = true;
+    }
+
+    /// Whether a quit, however it was asked for, must first ask the user.
+    pub fn blocks_quit(&self) -> bool {
+        !self.quitting && self.has_unsaved()
     }
 }
