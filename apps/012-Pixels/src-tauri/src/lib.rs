@@ -4,7 +4,9 @@
 
 pub mod capture;
 mod commands;
+pub mod settings;
 mod shell;
+pub mod shortcuts;
 
 use std::sync::Mutex;
 
@@ -15,10 +17,15 @@ type Capture = Mutex<CaptureService<XcapScreens>>;
 pub fn run() {
     tauri::Builder::default()
         .manage(Capture::new(CaptureService::new(XcapScreens)))
+        .manage(shell::shortcuts::Bound::default())
         .plugin(shell::shortcuts::plugin())
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_autostart::init(
+            tauri_plugin_autostart::MacosLauncher::LaunchAgent,
+            None,
+        ))
         .setup(|app| {
             shell::windows::stay_in_tray(app.handle());
-            shell::shortcuts::register(app.handle());
             shell::tray::create(app.handle())?;
             Ok(())
         })
@@ -31,6 +38,14 @@ pub fn run() {
             commands::cancel_capture,
             commands::captured_image,
             commands::open_screen_recording_settings,
+            commands::load_settings,
+            commands::save_settings,
+            commands::apply_shortcuts,
+            commands::system_screenshot_hotkeys,
+            commands::open_keyboard_settings,
+            commands::pick_folder,
+            commands::autostart_enabled,
+            commands::set_autostart,
         ])
         .run(tauri::generate_context!())
         .expect("failed to run Pixels");

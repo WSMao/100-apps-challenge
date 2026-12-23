@@ -14,6 +14,8 @@ import {
   type Style,
 } from '../annotation/document';
 import type { PixelsApi } from '../ipc/pixels';
+import { SettingsDialog } from '../settings/SettingsDialog';
+import { useSettings } from '../settings/useSettings';
 import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markSelection, viewOf } from './canvasView';
@@ -49,6 +51,15 @@ export function Editor({ api }: { api: PixelsApi }) {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const [preview, setPreview] = useState<Command | null>(null);
+  const [showSettings, setShowSettings] = useState(false);
+  const preferences = useSettings(api);
+  const { settings, update } = preferences;
+  const lastStyle = settings?.style;
+
+  // The style last drawn with, once the file is read.
+  useEffect(() => {
+    if (lastStyle) setStyle(lastStyle);
+  }, [lastStyle === undefined]);
 
   // While dragging, the edit is shown but not yet part of the history.
   const shown = current && preview ? apply(current, preview) : current;
@@ -73,6 +84,7 @@ export function Editor({ api }: { api: PixelsApi }) {
       api.onCaptureCompleted(load),
       api.onCaptureFailed(setFailure),
       api.onScreenPermissionRequired(() => setNeedsPermission(true)),
+      api.onOpenSettings(() => setShowSettings(true)),
     ];
     void load();
     return () => {
@@ -89,6 +101,7 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      if (showSettings) return;
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       if (command && key === 'z') step(event.shiftKey ? redo : undo);
@@ -116,6 +129,7 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   function restyle(change: Partial<Style>) {
     setStyle({ ...style, ...change });
+    update({ style: { ...style, ...change } });
     if (current && selectedId !== null) {
       setCurrent(apply(current, { type: 'restyle', id: selectedId, style: change }));
     }
@@ -160,7 +174,11 @@ export function Editor({ api }: { api: PixelsApi }) {
     if (!command) return;
     const next = apply(current, command);
     setCurrent(next);
-    if (command.type === 'add' && next !== current) setSelectedId(next.annotations.at(-1)!.id);
+    if (command.type === 'add' && next !== current) {
+      setSelectedId(next.annotations.at(-1)!.id);
+      // Selecting an annotation takes its style, so drawing can be what changes it.
+      update({ style });
+    }
   }
 
   return (
@@ -194,6 +212,14 @@ export function Editor({ api }: { api: PixelsApi }) {
         </>
       ) : (
         !needsPermission && <p>尚無截圖</p>
+      )}
+      {showSettings && settings && (
+        <SettingsDialog
+          {...preferences}
+          settings={settings}
+          api={api}
+          onClose={() => setShowSettings(false)}
+        />
       )}
     </main>
   );
