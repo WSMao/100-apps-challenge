@@ -45,3 +45,16 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .build(app)?;
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    /// macOS only reads the alpha of a template image, so colour would be lost.
+    #[test]
+    fn menu_bar_icon_is_a_36px_template_image() {
+        let icon = tauri::include_image!("icons/tray.png");
+        assert_eq!((icon.width(), icon.height()), (36, 36));
+        let pixels = || icon.rgba().as_chunks::<4>().0.iter();
+        assert!(pixels().all(|p| p[3] == 0 || p[..3] == [0, 0, 0]));
+        assert!(pixels().any(|p| p[3] == 0) && pixels().any(|p| p[3] > 0));
+    }
+}
