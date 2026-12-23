@@ -1,0 +1,16 @@
+[package]
+name = "pixels"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "pixels_lib"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2.13", features = ["tray-icon", "macos-private-api", "image-png"] }
+tauri-plugin-global-shortcut = "2"
+serde = { version = "1", features = ["derive"] }
+xcap = "0.11"
