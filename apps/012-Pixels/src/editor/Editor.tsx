@@ -1,4 +1,10 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+} from 'react';
 import {
   annotationAt,
   apply,
@@ -19,13 +25,15 @@ import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markSelection, viewOf } from './canvasView';
 import { OutputBar } from './OutputBar';
+import { TextBox } from './TextBox';
 import { COLORS, Toolbar, WIDTHS, type Tool } from './Toolbar';
 
 /** How close, in screen pixels, the pointer must be to grab ink or a handle. */
 const REACH = 8;
 
 type Drag =
-  | { kind: 'draw'; from: Point }
+  /** `points` collects the pointer's path, for the freehand tools. */
+  | { kind: 'draw'; from: Point; points: Point[] }
   | { kind: 'move'; id: number; from: Point }
   | { kind: 'resize'; id: number; handle: string };
 
@@ -33,14 +41,37 @@ type Drag =
 function dragCommand(drag: Drag, to: Point, tool: Tool, style: Style): Command | null {
   switch (drag.kind) {
     case 'draw':
-      if (tool === 'select') return null;
-      return { type: 'add', annotation: { kind: tool, style, from: drag.from, to } };
+      switch (tool) {
+        case 'select':
+        case 'text':
+          return null;
+        case 'pen':
+        case 'highlighter':
+          return { type: 'add', annotation: { kind: tool, style, points: [...drag.points, to] } };
+        case 'marker':
+          return { type: 'add', annotation: { kind: tool, style, at: to } };
+        default:
+          return { type: 'add', annotation: { kind: tool, style, from: drag.from, to } };
+      }
     case 'move':
       return { type: 'move', id: drag.id, dx: to.x - drag.from.x, dy: to.y - drag.from.y };
     case 'resize':
       return { type: 'resize', id: drag.id, handle: drag.handle, to };
   }
 }
+
+/** The text being typed: a new annotation, or the one `id` names. */
+interface Draft {
+  id: number | null;
+  at: Point;
+  value: string;
+  style: Style;
+  screen: { left: number; top: number; scale: number };
+}
+
+/** Whether what was just drawn stays selected: not where the next one may start on top of it. */
+const staysSelected = (kind: Annotation['kind']) =>
+  kind === 'arrow' || kind === 'line' || kind === 'rectangle' || kind === 'text';
 
 export function Editor({ api }: { api: PixelsApi }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -52,10 +83,12 @@ export function Editor({ api }: { api: PixelsApi }) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const [preview, setPreview] = useState<Command | null>(null);
 
+  const [draft, setDraft] = useState<Draft | null>(null);
+
   // While dragging, the edit is shown but not yet part of the history.
   const shown = current && preview ? apply(current, preview) : current;
-  const shownId =
-    preview?.type === 'add' && shown !== current ? shown?.annotations.at(-1)?.id : selectedId;
+  const added = preview?.type === 'add' && shown !== current ? shown?.annotations.at(-1) : null;
+  const shownId = added && staysSelected(added.kind) ? added.id : selectedId;
   const selected = shown?.annotations.find((a) => a.id === shownId);
 
   const [needsPermission, setNeedsPermission] = useState(false);
@@ -68,6 +101,7 @@ export function Editor({ api }: { api: PixelsApi }) {
       setSelectedId(null);
       setDrag(null);
       setPreview(null);
+      setDraft(null);
       setFailure(null);
       setNeedsPermission(false);
     }
@@ -85,12 +119,18 @@ export function Editor({ api }: { api: PixelsApi }) {
   // `shown` is a new object on every preview render; these two identify what it holds.
   useEffect(() => {
     if (!shown || !canvas.current) return;
-    paint(canvas.current, composite(shown));
-    if (selected) markSelection(canvas.current, handlesOf(selected));
-  }, [current, preview, selectedId]);
+    // The text being edited is in the box over the canvas, not on it as well.
+    const annotations = shown.annotations.filter((a) => a.id !== draft?.id);
+    paint(canvas.current, composite({ ...shown, annotations }));
+    if (selected && selected.id !== draft?.id) {
+      markSelection(canvas.current, handlesOf(selected));
+    }
+  }, [current, preview, selectedId, draft?.id]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
+      // The text box keeps its own delete and undo.
+      if (event.target instanceof HTMLTextAreaElement) return;
       const command = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
       if (command && key === 'z') step(event.shiftKey ? redo : undo);
@@ -128,8 +168,48 @@ export function Editor({ api }: { api: PixelsApi }) {
     if (annotation) setStyle(annotation.style);
   }
 
+  function openText(view: ReturnType<typeof viewOf>, at: Point, hit?: Annotation) {
+    const existing = hit?.kind === 'text' ? hit : null;
+    if (existing) select(existing);
+    else setSelectedId(null);
+    const corner = view.toScreen(existing?.at ?? at);
+    setDraft({
+      id: existing?.id ?? null,
+      at: existing?.at ?? at,
+      value: existing?.text ?? '',
+      style: existing?.style ?? style,
+      screen: { left: corner.x, top: corner.y, scale: view.scale },
+    });
+  }
+
+  function commitText() {
+    if (!current || !draft) return;
+    setDraft(null);
+    const { id, at, value } = draft;
+    if (id === null) {
+      const annotation = { kind: 'text', style: draft.style, at, text: value } as const;
+      const next = apply(current, { type: 'add', annotation });
+      setCurrent(next);
+      if (next !== current) setSelectedId(next.annotations.at(-1)!.id);
+    } else if (value.trim() === '') {
+      setCurrent(apply(current, { type: 'delete', id }));
+      setSelectedId(null);
+    } else {
+      setCurrent(apply(current, { type: 'retext', id, text: value }));
+    }
+  }
+
+  function onDoubleClick(event: ReactMouseEvent<HTMLCanvasElement>) {
+    if (!current || draft) return;
+    const view = viewOf(event.currentTarget);
+    const point = view.toImage(event);
+    const hit = annotationAt(current, point, REACH / view.scale);
+    if (hit?.kind === 'text') openText(view, point, hit);
+  }
+
   function onPointerDown(event: ReactPointerEvent<HTMLCanvasElement>) {
-    if (event.button !== 0 || !current) return;
+    // A press outside the text box only commits it, by taking its focus.
+    if (event.button !== 0 || !current || draft) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const { toImage, scale } = viewOf(event.currentTarget);
     const point = toImage(event);
@@ -137,7 +217,8 @@ export function Editor({ api }: { api: PixelsApi }) {
     const handle =
       selected &&
       handlesOf(selected).find((h) => Math.hypot(h.at.x - point.x, h.at.y - point.y) <= reach);
-    if (selected && handle) {
+    // With the text tool a press on text edits it, even next to a handle.
+    if (selected && handle && !(tool === 'text' && selected.kind === 'text')) {
       setDrag({ kind: 'resize', id: selected.id, handle: handle.id });
     } else if (tool === 'select') {
       const hit = annotationAt(current, point, reach);
@@ -145,24 +226,40 @@ export function Editor({ api }: { api: PixelsApi }) {
       if (hit) setDrag({ kind: 'move', id: hit.id, from: point });
     } else {
       setSelectedId(null);
-      setDrag({ kind: 'draw', from: point });
+      setDrag({ kind: 'draw', from: point, points: [point] });
     }
   }
 
   function onPointerMove(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (!drag) return;
-    setPreview(dragCommand(drag, viewOf(event.currentTarget).toImage(event), tool, style));
+    const point = viewOf(event.currentTarget).toImage(event);
+    setPreview(dragCommand(drag, point, tool, style));
+    if (drag.kind === 'draw') drag.points.push(point);
   }
 
   function onPointerUp(event: ReactPointerEvent<HTMLCanvasElement>) {
     if (!drag || !current) return;
-    const command = dragCommand(drag, viewOf(event.currentTarget).toImage(event), tool, style);
+    const view = viewOf(event.currentTarget);
+    const point = view.toImage(event);
+    const command = dragCommand(drag, point, tool, style);
     setDrag(null);
     setPreview(null);
+    // The text box opens on release: opened on press, the press would take its focus.
+    if (drag.kind === 'draw' && tool === 'text') {
+      openText(view, point, annotationAt(current, point, REACH / view.scale));
+      return;
+    }
     if (!command) return;
     const next = apply(current, command);
+    if (next === current) return;
     setCurrent(next);
-    if (command.type === 'add' && next !== current) setSelectedId(next.annotations.at(-1)!.id);
+    if (command.type === 'add') {
+      const { id, kind } = next.annotations.at(-1)!;
+      if (staysSelected(kind)) setSelectedId(id);
+    } else if (command.type === 'resize') {
+      // Dragging a corner of a text or marker changes its font size.
+      setStyle(next.annotations.find((a) => a.id === command.id)!.style);
+    }
   }
 
   return (
@@ -196,11 +293,22 @@ export function Editor({ api }: { api: PixelsApi }) {
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
             onPointerUp={onPointerUp}
+            onDoubleClick={onDoubleClick}
             onPointerCancel={() => {
               setDrag(null);
               setPreview(null);
             }}
           />
+          {draft && (
+            <TextBox
+              value={draft.value}
+              style={draft.style}
+              {...draft.screen}
+              onChange={(value) => setDraft({ ...draft, value })}
+              onCommit={commitText}
+              onCancel={() => setDraft(null)}
+            />
+          )}
         </>
       ) : (
         !needsPermission && <p>尚無截圖</p>

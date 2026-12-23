@@ -1,5 +1,5 @@
 import { vi } from 'vitest';
-import type { PixelImage, PixelsApi, Tool } from '../ipc/pixels';
+import type { CaptureMode, PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import type { Point } from '../overlay/selection';
 
 export function image(width: number, height: number): PixelImage {
@@ -8,9 +8,10 @@ export function image(width: number, height: number): PixelImage {
 
 /** A fake call layer whose events the test fires by hand. */
 export function fakePixels() {
-  const frozen: Array<(cursor: Point) => void> = [];
+  const frozen: Array<(cursor: Point, mode: CaptureMode) => void> = [];
   const listeners = {
-    frozen: (cursor: Point = { x: 0, y: 0 }) => frozen.forEach((listener) => listener(cursor)),
+    frozen: (cursor: Point = { x: 0, y: 0 }, mode: CaptureMode = 'region') =>
+      frozen.forEach((listener) => listener(cursor, mode)),
     tool: (_tool: Tool) => {},
     completed: () => {},
     failed: (_message: string) => {},
@@ -26,6 +27,7 @@ export function fakePixels() {
       return () => {};
     }),
     frozenFrame: vi.fn<PixelsApi['frozenFrame']>(async () => null),
+    windowAt: vi.fn<PixelsApi['windowAt']>(async () => null),
     revealOverlay: vi.fn<PixelsApi['revealOverlay']>(async () => {}),
     finishSelection: vi.fn<PixelsApi['finishSelection']>(async () => {}),
     cancelCapture: vi.fn<PixelsApi['cancelCapture']>(async () => {}),

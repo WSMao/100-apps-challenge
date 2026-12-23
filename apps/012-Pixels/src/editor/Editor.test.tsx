@@ -161,4 +161,122 @@ describe('Editor annotating', () => {
 
     expect([selected(), ...history()]).toEqual([false, false, false]);
   });
+
+  /** A drag that passes through each point. */
+  function trace(...points: [number, number][]) {
+    const at = ([clientX, clientY]: [number, number]) => ({ clientX, clientY, button: 0 });
+    fireEvent.pointerDown(shown(), at(points[0]));
+    for (const point of points.slice(1)) fireEvent.pointerMove(shown(), at(point));
+    fireEvent.pointerUp(shown(), at(points.at(-1)!));
+  }
+  const click = (x: number, y: number) => trace([x, y]);
+  const box = () => screen.queryByRole<HTMLTextAreaElement>('textbox', { name: '文字內容' });
+  const type = (value: string) => fireEvent.change(box()!, { target: { value } });
+  const enter = (init?: KeyboardEventInit) => fireEvent.keyDown(box()!, { key: 'Enter', ...init });
+  const reopen = () => fireEvent.doubleClick(shown(), { clientX: 15, clientY: 15 });
+
+  function write(value: string) {
+    press('文字');
+    click(10, 10);
+    type(value);
+    enter();
+  }
+
+  it.each(['畫筆', '螢光筆'])('keeps the path drawn with the %s tool', async (tool) => {
+    await open();
+
+    press(tool);
+    trace([10, 10], [60, 10], [60, 40]);
+
+    // The next stroke can start anywhere, so the last one is not left selected.
+    expect([selected(), ...history()]).toEqual([false, true, false]);
+    press('選取');
+    click(60, 25);
+    expect(selected()).toBe(true);
+    press('藍色');
+    press('刪除');
+    press('復原');
+    press('復原');
+    press('復原');
+    expect(history()).toEqual([false, true]);
+  });
+
+  it('places a numbered marker with each click', async () => {
+    await open();
+
+    press('編號');
+    click(20, 20);
+    click(30, 20);
+
+    press('復原');
+    expect(history()).toEqual([true, true]);
+    press('選取');
+    click(20, 20);
+    expect(selected()).toBe(true);
+  });
+
+  it('writes a text annotation and edits it again', async () => {
+    await open();
+
+    write('說明');
+    expect(box()).toBeNull();
+    expect([selected(), ...history()]).toEqual([true, true, false]);
+
+    press('選取');
+    reopen();
+    expect(box()!.value).toBe('說明');
+    type('新的說明');
+    fireEvent.blur(box()!);
+    reopen();
+    expect(box()!.value).toBe('新的說明');
+    fireEvent.keyDown(box()!, { key: 'Escape' });
+
+    press('復原');
+    press('文字');
+    click(15, 15);
+    expect(box()!.value).toBe('說明');
+  });
+
+  it('keeps typing keys to the text box', async () => {
+    await open();
+    write('甲');
+    reopen();
+
+    fireEvent.keyDown(box()!, { key: 'Backspace' });
+    fireEvent.keyDown(box()!, { key: 'z', metaKey: true });
+    enter({ shiftKey: true });
+    // Enter that only confirms an input method candidate.
+    enter({ isComposing: true });
+    enter({ keyCode: 229 });
+
+    expect(box()).toBeTruthy();
+    expect([selected(), ...history()]).toEqual([true, true, false]);
+  });
+
+  it('drops a cancelled or blank text, and deletes one that is emptied', async () => {
+    await open();
+    press('文字');
+    click(10, 10);
+    type('算了');
+    fireEvent.keyDown(box()!, { key: 'Escape' });
+    click(10, 10);
+    enter();
+    expect([box(), ...history()]).toEqual([null, false, false]);
+
+    write('甲');
+    reopen();
+    type('');
+    enter();
+    expect([selected(), ...history()]).toEqual([false, true, false]);
+  });
+
+  it('changes the font size of the selected text', async () => {
+    await open();
+    write('甲');
+
+    fireEvent.change(screen.getByLabelText('字級'), { target: { value: '48' } });
+
+    press('復原');
+    expect(history()).toEqual([true, true]);
+  });
 });

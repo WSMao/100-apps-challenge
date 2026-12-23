@@ -28,6 +28,7 @@ pub fn run() {
         .on_window_event(shell::windows::handle_event)
         .invoke_handler(tauri::generate_handler![
             commands::frozen_frame,
+            commands::window_at,
             commands::reveal_overlay,
             commands::finish_selection,
             commands::cancel_capture,

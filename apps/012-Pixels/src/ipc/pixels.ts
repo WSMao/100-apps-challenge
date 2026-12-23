@@ -19,17 +19,25 @@ export interface SaveTarget {
   format: Format;
 }
 
+/** What the overlay selects; mirrors `Mode` in `shell/capture.rs`. */
+export type CaptureMode = 'region' | 'window';
+
 export type Unsubscribe = () => void;
 
 /** A design tool that runs on the overlay; the names mirror the Rust `Tool` enum. */
 export type Tool = 'ruler' | 'protractor' | 'crosshair';
 
 export interface PixelsApi {
-  /** Overlay: a screen has just been frozen, with the cursor at this image pixel. */
-  onCaptureFrozen(listener: (cursor: Point) => void): Promise<Unsubscribe>;
+  /**
+   * Overlay: a screen has just been frozen, with the cursor at this image pixel, to
+   * select in this mode.
+   */
+  onCaptureFrozen(listener: (cursor: Point, mode: CaptureMode) => void): Promise<Unsubscribe>;
   /** Overlay: a screen has been frozen for a design tool. */
   onToolOpened(listener: (tool: Tool) => void): Promise<Unsubscribe>;
   frozenFrame(): Promise<PixelImage | null>;
+  /** Overlay: the frontmost window under an image pixel of the frozen frame. */
+  windowAt(point: Point): Promise<PixelRect | null>;
   /** Overlay: the frozen frame is painted, show the window. */
   revealOverlay(): Promise<void>;
   /** Overlay: crop the frozen frame and open the editor. */
@@ -80,9 +88,13 @@ function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscri
 }
 
 export const tauriPixels: PixelsApi = {
-  onCaptureFrozen: (listener) => on('capture-frozen', listener),
+  onCaptureFrozen: (listener) =>
+    on<{ cursor: Point; mode: CaptureMode }>('capture-frozen', ({ cursor, mode }) =>
+      listener(cursor, mode),
+    ),
   onToolOpened: (listener) => on('tool-opened', listener),
   frozenFrame: () => image('frozen_frame'),
+  windowAt: ({ x, y }) => invoke('window_at', { x, y }),
   revealOverlay: () => invoke('reveal_overlay'),
   finishSelection: (rect) => invoke('finish_selection', { rect }),
   cancelCapture: () => invoke('cancel_capture'),

@@ -30,8 +30,36 @@ export interface TwoPointAnnotation {
   readonly to: Point;
 }
 
+/** Freehand ink through the points the pointer passed. */
+export interface StrokeAnnotation {
+  readonly kind: 'pen' | 'highlighter';
+  readonly style: Style;
+  readonly points: readonly Point[];
+}
+
+/** A numbered step. Its number is its place among the markers, so none is stored. */
+export interface MarkerAnnotation {
+  readonly kind: 'marker';
+  readonly style: Style;
+  /** The centre of the disc, whose size follows the font size. */
+  readonly at: Point;
+}
+
+export interface TextAnnotation {
+  readonly kind: 'text';
+  readonly style: Style;
+  /** The top left corner of the first line. */
+  readonly at: Point;
+  /** Lines separated by `\n`. */
+  readonly text: string;
+}
+
 /** A union, one member per geometry; further kinds join it here. */
-export type NewAnnotation = TwoPointAnnotation;
+export type NewAnnotation =
+  | TwoPointAnnotation
+  | StrokeAnnotation
+  | MarkerAnnotation
+  | TextAnnotation;
 
 export type Annotation = NewAnnotation & { readonly id: number };
 
@@ -41,6 +69,8 @@ export type Command =
   /** `handle` is one of `handlesOf(annotation)`, dragged to `to`. */
   | { readonly type: 'resize'; readonly id: number; readonly handle: string; readonly to: Point }
   | { readonly type: 'restyle'; readonly id: number; readonly style: Partial<Style> }
+  /** New content for a text annotation; blank content is ignored. */
+  | { readonly type: 'retext'; readonly id: number; readonly text: string }
   | { readonly type: 'delete'; readonly id: number };
 
 /** What one undo step restores. A new editable property of the document goes here. */
@@ -135,6 +165,12 @@ function edit(document: AnnotationDocument, command: Command): AnnotationDocumen
         const resized = shape.resize(a, command.handle, command.to);
         return shape.isEmpty(resized) ? a : resized;
       });
+    case 'retext':
+      return change(document, command.id, (a) => {
+        if (a.kind !== 'text' || a.text === command.text) return a;
+        const edited = { ...a, text: command.text };
+        return shapeOf(edited).isEmpty(edited) ? a : edited;
+      });
     case 'restyle':
       return change(document, command.id, (a) => {
         const style = { ...a.style, ...command.style };
@@ -171,10 +207,15 @@ export function composite({ base, annotations }: AnnotationDocument): PixelImage
       lineCap: 'round',
       lineJoin: 'round',
     });
-    shapeOf(annotation).draw(context, annotation);
+    shapeOf(annotation).draw(context, annotation, markerNumber({ annotations }, annotation.id));
     context.restore();
   }
   return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+
+/** The number shown on the marker `id`: 1 for the first marker in the list. */
+export function markerNumber({ annotations }: Content, id: number): number {
+  return annotations.filter((a) => a.kind === 'marker').findIndex((a) => a.id === id) + 1;
 }
 
 export function handlesOf(annotation: Annotation): Handle[] {

@@ -8,6 +8,8 @@ export function viewOf(canvas: HTMLCanvasElement) {
   const top = box.top + (box.height - canvas.height * scale) / 2;
   return {
     scale,
+    /** Where an image point is in the window. */
+    toScreen: ({ x, y }: Point): Point => ({ x: left + x * scale, y: top + y * scale }),
     toImage: ({ clientX, clientY }: { clientX: number; clientY: number }): Point => ({
       x: (clientX - left) / scale,
       y: (clientY - top) / scale,

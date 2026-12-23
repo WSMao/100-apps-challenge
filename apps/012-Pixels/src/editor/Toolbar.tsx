@@ -7,6 +7,10 @@ const TOOLS: [Tool, string][] = [
   ['arrow', '箭頭'],
   ['line', '直線'],
   ['rectangle', '矩形'],
+  ['pen', '畫筆'],
+  ['highlighter', '螢光筆'],
+  ['text', '文字'],
+  ['marker', '編號'],
 ];
 
 export const COLORS = [
@@ -20,6 +24,9 @@ export const COLORS = [
 
 /** Stroke widths in image pixels. */
 export const WIDTHS = [2, 4, 6, 12, 24];
+
+/** Font sizes in image pixels, for text and numbered markers. */
+export const FONT_SIZES = [16, 24, 32, 48, 72, 96];
 
 interface Props {
   tool: Tool;
@@ -56,21 +63,47 @@ export function Toolbar({ tool, onTool, style, onStyle, onDelete, onUndo, onRedo
           onClick={() => onStyle({ color })}
         />
       ))}
-      <label>
-        粗細
-        <select value={style.width} onChange={(e) => onStyle({ width: Number(e.target.value) })}>
-          {WIDTHS.map((width) => (
-            <option key={width} value={width}>
-              {width}
-            </option>
-          ))}
-        </select>
-      </label>
+      <NumberSelect
+        label="粗細"
+        options={WIDTHS}
+        value={style.width}
+        onChange={(width) => onStyle({ width })}
+      />
+      <NumberSelect
+        label="字級"
+        options={FONT_SIZES}
+        value={style.fontSize}
+        onChange={(fontSize) => onStyle({ fontSize })}
+      />
       {actions.map(([label, action]) => (
         <button key={label} disabled={!action} onClick={() => action?.()}>
           {label}
         </button>
       ))}
     </div>
+  );
+}
+
+interface NumberSelectProps {
+  label: string;
+  options: readonly number[];
+  value: number;
+  onChange(value: number): void;
+}
+
+function NumberSelect({ label, options, value, onChange }: NumberSelectProps) {
+  // Resizing by a corner can give a value between the offered ones.
+  const all = options.includes(value) ? options : [...options, value].sort((a, b) => a - b);
+  return (
+    <label>
+      {label}
+      <select value={value} onChange={(e) => onChange(Number(e.target.value))}>
+        {all.map((option) => (
+          <option key={option} value={option}>
+            {option}
+          </option>
+        ))}
+      </select>
+    </label>
   );
 }
