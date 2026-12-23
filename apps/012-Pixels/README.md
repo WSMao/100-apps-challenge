@@ -86,7 +86,7 @@
 
 ### macOS 首次使用
 - 第一次截圖時，若尚未授權，編輯器會顯示引導與「打開系統設定」按鈕。在「系統設定 > 隱私權與安全性 > 螢幕錄製」允許 Pixels，再重新啟動 App。
-- 系統內建的截圖快捷鍵會搶走 Pixels 的快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵… > 截圖」取消勾選使用 `Cmd+Shift+3`、`Cmd+Shift+4` 的項目（含多按 `Ctrl` 的版本）。
+- 系統內建的截圖快捷鍵會搶走 Pixels 的快捷鍵。到「系統設定 > 鍵盤 > 鍵盤快速鍵… > 截圖」取消勾選使用 `Cmd+Shift+3`、`Cmd+Shift+4` 的項目（含多按 `Ctrl` 的版本）。引導上的按鈕只能開到「鍵盤快速鍵」頁面：macOS 沒有公開可直接開到「截圖」分類的連結，請在左側清單自行點「截圖」。
 - 更新 App 後若只截得到桌布，在「螢幕錄製」清單移除 Pixels 再重新允許。
 
 ---
@@ -115,7 +115,7 @@ src/                      網頁端
     geometry.ts           點選判定用的距離計算
     redaction.ts          馬賽克與模糊的像素處理
     canvas.ts             合成使用的 Canvas 2D（測試可替換）
-  output/                 檔名產生器 fileName.ts 與輸出預設值 settings.ts
+  output/                 檔名產生器 fileName.ts
   i18n/                   介面字串（zh-TW.json、en.json）與 useT
   ipc/pixels.ts           唯一呼叫 Rust 的模組（測試切入點 3）
   test/fakePixels.ts      元件測試用的假呼叫層
