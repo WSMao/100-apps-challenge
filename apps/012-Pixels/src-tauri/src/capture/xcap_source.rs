@@ -7,6 +7,11 @@ use super::{RgbaImage, ScreenInfo, ScreenSource};
 pub struct XcapScreens;
 
 impl ScreenSource for XcapScreens {
+    #[cfg(target_os = "macos")]
+    fn has_permission(&self) -> bool {
+        objc2_core_graphics::CGPreflightScreenCaptureAccess()
+    }
+
     fn screens(&self) -> Result<Vec<ScreenInfo>, String> {
         monitors()?.iter().map(info).collect()
     }
