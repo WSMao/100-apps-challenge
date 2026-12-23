@@ -1,16 +1,173 @@
 /**
- * The annotation document: one per image. Pure logic, no DOM and no Tauri. This is the
- * shell that editing commands, undo/redo and compositing are added to.
+ * The annotation document: one per image. Pure logic, no DOM and no Tauri. A document is
+ * an immutable value: every edit is a `Command`, and `apply` returns a new document.
  */
 import type { PixelImage } from '../ipc/pixels';
+import { createContext } from './canvas';
+import { shapeOf, type Handle } from './shapes';
 
-export type Annotation = never;
+export type { Handle };
 
-export interface AnnotationDocument {
-  readonly base: PixelImage;
+export interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface Style {
+  /** `#rrggbb` */
+  readonly color: string;
+  /** Stroke width in image pixels. */
+  readonly width: number;
+  /** In image pixels; used by the annotations that hold text. */
+  readonly fontSize: number;
+}
+
+/** The kinds that a drag from one point to another describes. */
+export interface TwoPointAnnotation {
+  readonly kind: 'arrow' | 'line' | 'rectangle';
+  readonly style: Style;
+  readonly from: Point;
+  readonly to: Point;
+}
+
+/** A union, one member per geometry; further kinds join it here. */
+export type NewAnnotation = TwoPointAnnotation;
+
+export type Annotation = NewAnnotation & { readonly id: number };
+
+export type Command =
+  | { readonly type: 'add'; readonly annotation: NewAnnotation }
+  | { readonly type: 'move'; readonly id: number; readonly dx: number; readonly dy: number }
+  /** `handle` is one of `handlesOf(annotation)`, dragged to `to`. */
+  | { readonly type: 'resize'; readonly id: number; readonly handle: string; readonly to: Point }
+  | { readonly type: 'restyle'; readonly id: number; readonly style: Partial<Style> }
+  | { readonly type: 'delete'; readonly id: number };
+
+/** What one undo step restores. A new editable property of the document goes here. */
+export interface Content {
   readonly annotations: readonly Annotation[];
 }
 
+export interface AnnotationDocument extends Content {
+  readonly base: PixelImage;
+  readonly nextId: number;
+  /** Undo stack, oldest first. */
+  readonly past: readonly Content[];
+  /** Redo stack, next step last. */
+  readonly future: readonly Content[];
+}
+
 export function createDocument(base: PixelImage): AnnotationDocument {
-  return { base, annotations: [] };
+  return { base, annotations: [], nextId: 1, past: [], future: [] };
+}
+
+/** Applies one edit as one undo step. A command that changes nothing returns `document`. */
+export function apply(document: AnnotationDocument, command: Command): AnnotationDocument {
+  const next = edit(document, command);
+  if (next === document) return document;
+  return { ...next, past: [...document.past, contentOf(document)], future: [] };
+}
+
+export function undo(document: AnnotationDocument): AnnotationDocument {
+  const previous = document.past.at(-1);
+  if (!previous) return document;
+  return {
+    ...document,
+    ...previous,
+    past: document.past.slice(0, -1),
+    future: [...document.future, contentOf(document)],
+  };
+}
+
+export function redo(document: AnnotationDocument): AnnotationDocument {
+  const next = document.future.at(-1);
+  if (!next) return document;
+  return {
+    ...document,
+    ...next,
+    past: [...document.past, contentOf(document)],
+    future: document.future.slice(0, -1),
+  };
+}
+
+const contentOf = ({ annotations }: Content): Content => ({ annotations });
+
+function edit(document: AnnotationDocument, command: Command): AnnotationDocument {
+  const { annotations, nextId } = document;
+  switch (command.type) {
+    case 'add': {
+      const annotation = { ...command.annotation, id: nextId };
+      if (shapeOf(annotation).isEmpty(annotation)) return document;
+      return { ...document, annotations: [...annotations, annotation], nextId: nextId + 1 };
+    }
+    case 'delete': {
+      const rest = annotations.filter((a) => a.id !== command.id);
+      return rest.length === annotations.length ? document : { ...document, annotations: rest };
+    }
+    case 'move':
+      if (command.dx === 0 && command.dy === 0) return document;
+      return change(document, command.id, (a) =>
+        shapeOf(a).translate(a, command.dx, command.dy),
+      );
+    case 'resize':
+      return change(document, command.id, (a) => {
+        const shape = shapeOf(a);
+        const known = shape.handles(a).find((h) => h.id === command.handle);
+        if (!known || (known.at.x === command.to.x && known.at.y === command.to.y)) return a;
+        const resized = shape.resize(a, command.handle, command.to);
+        return shape.isEmpty(resized) ? a : resized;
+      });
+    case 'restyle':
+      return change(document, command.id, (a) => {
+        const style = { ...a.style, ...command.style };
+        const same = (Object.keys(style) as (keyof Style)[]).every((k) => style[k] === a.style[k]);
+        return same ? a : { ...a, style };
+      });
+  }
+}
+
+function change(
+  document: AnnotationDocument,
+  id: number,
+  update: (annotation: Annotation) => Annotation,
+): AnnotationDocument {
+  const annotations = document.annotations.map((a) => (a.id === id ? update(a) : a));
+  const unchanged = annotations.every((a, i) => a === document.annotations[i]);
+  return unchanged ? document : { ...document, annotations };
+}
+
+/** The base with every annotation drawn on it, in order, as a new bitmap. */
+export function composite({ base, annotations }: AnnotationDocument): PixelImage {
+  const { width, height } = base;
+  const context = createContext(width, height);
+  const pixels = context.createImageData(width, height);
+  pixels.data.set(base.data);
+  context.putImageData(pixels, 0, 0);
+  for (const annotation of annotations) {
+    const { color, width: lineWidth } = annotation.style;
+    context.save();
+    Object.assign(context, {
+      strokeStyle: color,
+      fillStyle: color,
+      lineWidth,
+      lineCap: 'round',
+      lineJoin: 'round',
+    });
+    shapeOf(annotation).draw(context, annotation);
+    context.restore();
+  }
+  return { width, height, data: context.getImageData(0, 0, width, height).data };
+}
+
+export function handlesOf(annotation: Annotation): Handle[] {
+  return shapeOf(annotation).handles(annotation);
+}
+
+/** The topmost annotation within `tolerance` pixels of `point`. */
+export function annotationAt(
+  { annotations }: AnnotationDocument,
+  point: Point,
+  tolerance: number,
+): Annotation | undefined {
+  return annotations.findLast((a) => shapeOf(a).distance(a, point) <= tolerance);
 }
