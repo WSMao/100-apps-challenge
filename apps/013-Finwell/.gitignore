@@ -5,3 +5,12 @@ xcuserdata/
 .env
 *.local
 xcodebuild.log
+# 金鑰與憑證
+*.p8
+*.p12
+*.pem
+*.key
+*.cer
+*.mobileprovision
+.env.*
+!.env.example
