@@ -40,8 +40,7 @@ pub fn share(
 ) -> Result<(), String> {
     let folder = folder(window.app_handle())?;
     // Two shares within a second have the same name.
-    let _ = std::fs::remove_file(folder.join(name));
-    let path = output::write_new(&folder, name, bytes)?;
+    let path = output::write_replacing(&folder, name, bytes)?;
     // The sheet and what it opens would otherwise be under the overlay.
     if window.label() == OVERLAY {
         window.set_always_on_top(false).map_err(|e| e.to_string())?;

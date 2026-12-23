@@ -186,7 +186,8 @@ pub async fn save_image_as(
 ) -> Result<Option<String>, String> {
     let (target, image) = save_request(&request)?;
     let folder = shell::output::save_folder(window.app_handle(), target.folder)?;
-    let Some(path) = shell::output::ask_path(&window, folder, &target.name, target.format)? else {
+    let name = output::checked_name(&target.name)?;
+    let Some(path) = shell::output::ask_path(&window, folder, name, target.format)? else {
         return Ok(None);
     };
     let bytes = output::encode(&image, Format::of(&path).unwrap_or(target.format))?;

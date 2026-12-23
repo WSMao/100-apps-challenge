@@ -6,7 +6,10 @@ use tauri::{image::Image, AppHandle, Manager, WebviewWindow};
 use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
-use crate::{capture::RgbaImage, output::Format};
+use crate::{
+    capture::RgbaImage,
+    output::{self, Format},
+};
 
 pub fn copy(app: &AppHandle, image: &RgbaImage) -> Result<(), String> {
     app.clipboard()
@@ -21,7 +24,7 @@ pub fn copy_text(app: &AppHandle, text: String) -> Result<(), String> {
 /// The chosen folder, or "Pixels" inside the system pictures folder.
 pub fn save_folder(app: &AppHandle, chosen: Option<String>) -> Result<PathBuf, String> {
     match chosen {
-        Some(folder) => Ok(folder.into()),
+        Some(folder) => output::absolute_folder(folder),
         None => Ok(app
             .path()
             .picture_dir()
