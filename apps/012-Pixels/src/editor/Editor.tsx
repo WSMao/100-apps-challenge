@@ -22,20 +22,32 @@ import {
   type Point,
   type Style,
 } from '../annotation/document';
-import { useT } from '../i18n';
-import type { PixelsApi } from '../ipc/pixels';
+import { useT, type Message } from '../i18n';
+import type { PixelImage, PixelsApi } from '../ipc/pixels';
 import { SettingsDialog } from '../settings/SettingsDialog';
 import { useSettings } from '../settings/useSettings';
 import { paint } from '../ui/paint';
 import { ScreenPermissionGuide } from './ScreenPermissionGuide';
 import { markRegion, markSelection, viewOf } from './canvasView';
+import { decodeImage } from './decodeImage';
 import { OutputBar } from './OutputBar';
 import { ConfirmDialog } from './ConfirmDialog';
 import { Palette } from './Palette';
 import { TabBar } from './TabBar';
-import { activeTab, closeTab, NO_TABS, openTab, selectTab, unsavedCount, updateTab } from './tabs';
+import {
+  activeTab,
+  closeTab,
+  importImages,
+  NO_TABS,
+  openBlankTab,
+  openTab,
+  selectTab,
+  unsavedCount,
+  updateTab,
+} from './tabs';
 import { TextBox } from './TextBox';
 import { COLORS, Toolbar, WIDTHS, type Tool } from './Toolbar';
+import { useImport } from './useImport';
 
 /** How close, in screen pixels, the pointer must be to grab ink or a handle. */
 const REACH = 8;
@@ -86,7 +98,13 @@ interface Draft {
 const staysSelected = (kind: Annotation['kind']) =>
   kind !== 'pen' && kind !== 'highlighter' && kind !== 'marker';
 
-export function Editor({ api }: { api: PixelsApi }) {
+interface Props {
+  api: PixelsApi;
+  /** Reads an image file; tests stand in for the webview's decoders. */
+  decode?: (file: File) => Promise<PixelImage>;
+}
+
+export function Editor({ api, decode = decodeImage }: Props) {
   const t = useT();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [tabs, setTabs] = useState(NO_TABS);
@@ -94,6 +112,10 @@ export function Editor({ api }: { api: PixelsApi }) {
   const current = tab?.document ?? null;
   const [confirming, setConfirming] = useState<{ close: number } | 'quit' | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
+  const [importFailure, setImportFailure] = useState<Message | null>(null);
+  // Decoding takes a while: what follows it must see the tabs of that moment.
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
   const [tool, setTool] = useState<Tool>('select');
   const [style, setStyle] = useState<Style>({ color: COLORS[0][1], width: WIDTHS[2], fontSize: 24 });
   const [selectedId, setSelectedId] = useState<number | null>(null);
@@ -137,6 +159,7 @@ export function Editor({ api }: { api: PixelsApi }) {
         const document = createDocument(image);
         setTabs((now) => openTab(now, document));
         setFailure(null);
+        setImportFailure(null);
         setNeedsPermission(false);
       }
     }
@@ -212,6 +235,53 @@ export function Editor({ api }: { api: PixelsApi }) {
     return () => window.removeEventListener('keydown', onKey);
   });
 
+  /**
+   * Imports the files into the tab `target` (`null` for a new one), or, if `target` is
+   * `'each'`, each into a tab of its own.
+   */
+  async function importFiles(files: File[], target: number | null | 'each', centre?: Point) {
+    setImportFailure(null);
+    const results = await Promise.allSettled(files.map((file) => decode(file)));
+    const images = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []));
+    const unread = files.filter((_, i) => results[i].status === 'rejected').map((f) => f.name);
+    if (unread.length > 0) {
+      setImportFailure(['import.unreadable', { name: unread.join(', ') }]);
+    }
+    if (images.length === 0) return;
+    if (target === 'each') {
+      for (const image of images) {
+        setTabs((now) => importImages(now, null, [image], style));
+      }
+      return;
+    }
+    const before = latestTabs.current;
+    setTabs((now) => importImages(now, target, images, style, centre));
+    // A new layer is left selected, ready to be placed.
+    const after = activeTab(importImages(before, target, images, style, centre))?.document;
+    const added = after?.annotations.at(-1);
+    if (added && target === before.activeId) {
+      setTool('select');
+      setSelectedId(added.id);
+    }
+  }
+
+  const blocked = () => !!confirming || showSettings || showPalette;
+
+  useImport({
+    onPaste(files) {
+      if (blocked()) return;
+      if (files.length === 0) setImportFailure(['import.noImage']);
+      else void importFiles(files, tabs.activeId);
+    },
+    onDrop(files, target, at) {
+      if (blocked()) return;
+      if (target.closest('.tabs')) return void importFiles(files, 'each');
+      const centre =
+        target === canvas.current ? viewOf(canvas.current, origin).toImage(at) : undefined;
+      void importFiles(files, tabs.activeId, centre);
+    },
+  });
+
   function step(travel: (document: AnnotationDocument) => AnnotationDocument) {
     if (!current || drag) return;
     const next = travel(current);
@@ -235,7 +305,8 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   function select(annotation: Annotation | undefined) {
     setSelectedId(annotation?.id ?? null);
-    if (annotation) setStyle(annotation.style);
+    // A picture has no style to show in the toolbar.
+    if (annotation && annotation.kind !== 'image') setStyle(annotation.style);
   }
 
   function openText(view: ReturnType<typeof viewOf>, at: Point, hit?: Annotation) {
@@ -278,7 +349,7 @@ export function Editor({ api }: { api: PixelsApi }) {
 
   function requestClose(id: number) {
     const closing = tabs.tabs.find((t) => t.id === id)!;
-    if (isSaved(closing.document)) setTabs((now) => closeTab(now, id));
+    if (!closing.document || isSaved(closing.document)) setTabs((now) => closeTab(now, id));
     else setConfirming({ close: id });
   }
 
@@ -347,26 +418,27 @@ export function Editor({ api }: { api: PixelsApi }) {
       update({ style });
     } else if (command.type === 'resize') {
       // Dragging a corner of a text or marker changes its font size.
-      const resized = next.annotations.find((a) => a.id === command.id)!.style;
-      setStyle(resized);
-      update({ style: resized });
+      const resized = next.annotations.find((a) => a.id === command.id)!;
+      if (resized.kind === 'image') return;
+      setStyle(resized.style);
+      update({ style: resized.style });
     }
   }
 
   return (
     <main className="editor">
       {failure && <p role="alert">{t('editor.captureFailed', { reason: failure })}</p>}
+      {importFailure && <p role="alert">{t(...importFailure)}</p>}
       {needsPermission && (
         <ScreenPermissionGuide onOpenSettings={() => void api.openScreenRecordingSettings()} />
       )}
-      {tabs.tabs.length > 0 && (
-        <TabBar
-          tabs={tabs.tabs}
-          activeId={tabs.activeId}
-          onSelect={(id) => setTabs((now) => selectTab(now, id))}
-          onClose={requestClose}
-        />
-      )}
+      <TabBar
+        tabs={tabs.tabs}
+        activeId={tabs.activeId}
+        onSelect={(id) => setTabs((now) => selectTab(now, id))}
+        onClose={requestClose}
+        onNew={() => setTabs(openBlankTab)}
+      />
       {confirming === 'quit' && unsaved > 0 && (
         <ConfirmDialog
           message={t('confirm.quitMessage', { count: unsaved })}
@@ -408,7 +480,7 @@ export function Editor({ api }: { api: PixelsApi }) {
               // Another tab may be in view by the time the file is written.
               onSaved={(written) =>
                 setTabs((now) => {
-                  const of = now.tabs.find((t) => t.document.base === written.base);
+                  const of = now.tabs.find((t) => t.document?.base === written.base);
                   return of ? updateTab(now, of.id, (d) => markSaved(d, written)) : now;
                 })
               }
@@ -438,7 +510,13 @@ export function Editor({ api }: { api: PixelsApi }) {
           )}
         </>
       ) : (
-        !needsPermission && <p>{t('editor.noCapture')}</p>
+        !needsPermission && (
+          <p>
+            {tab
+              ? t('editor.blankTab', { keys: api.platform === 'macos' ? 'Cmd+V' : 'Ctrl+V' })
+              : t('editor.noCapture')}
+          </p>
+        )
       )}
       {settings && (
         <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>

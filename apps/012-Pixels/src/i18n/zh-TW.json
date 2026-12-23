@@ -127,5 +127,9 @@
   "capture.toolbar": "截圖工具列",
   "capture.saveFolderMenu": "預設存檔位置",
   "capture.pickFolderFailed": "無法選擇資料夾：{reason}",
-  "capture.close": "關閉"
+  "capture.close": "關閉",
+  "editor.blankTab": "按 {keys} 貼上圖片，或把圖片檔拖到這裡",
+  "tabs.new": "新分頁",
+  "import.noImage": "剪貼簿裡沒有圖片",
+  "import.unreadable": "無法讀取「{name}」，不是可用的圖片"
 }

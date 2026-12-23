@@ -7,25 +7,32 @@ interface Props {
   activeId: number | null;
   onSelect(id: number): void;
   onClose(id: number): void;
+  onNew(): void;
 }
 
-export function TabBar({ tabs, activeId, onSelect, onClose }: Props) {
+export function TabBar({ tabs, activeId, onSelect, onClose, onNew }: Props) {
   const t = useT();
   return (
-    <div className="tabs" role="tablist" aria-label={t('tabs.list')}>
-      {tabs.map(({ id, document }) => {
-        const title = t('tabs.title', { number: id });
-        return (
-          <span key={id} className="tab" data-unsaved={!isSaved(document)}>
-            <button role="tab" aria-selected={id === activeId} onClick={() => onSelect(id)}>
-              {title}
-            </button>
-            <button aria-label={t('tabs.close', { title })} onClick={() => onClose(id)}>
-              ×
-            </button>
-          </span>
-        );
-      })}
+    // The whole bar takes dropped files, the empty part too.
+    <div className="tabs">
+      <div role="tablist" aria-label={t('tabs.list')}>
+        {tabs.map(({ id, document }) => {
+          const title = t('tabs.title', { number: id });
+          return (
+            <span key={id} className="tab" data-unsaved={!!document && !isSaved(document)}>
+              <button role="tab" aria-selected={id === activeId} onClick={() => onSelect(id)}>
+                {title}
+              </button>
+              <button aria-label={t('tabs.close', { title })} onClick={() => onClose(id)}>
+                ×
+              </button>
+            </span>
+          );
+        })}
+      </div>
+      <button type="button" aria-label={t('tabs.new')} onClick={onNew}>
+        +
+      </button>
     </div>
   );
 }

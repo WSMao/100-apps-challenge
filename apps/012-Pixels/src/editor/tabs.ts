@@ -1,10 +1,20 @@
 /** The documents open in the editor, one per tab. Pure logic; each keeps its own history. */
-import { isSaved, type AnnotationDocument } from '../annotation/document';
+import {
+  apply,
+  createDocument,
+  imageLayer,
+  isSaved,
+  type AnnotationDocument,
+  type Point,
+  type Style,
+} from '../annotation/document';
+import type { PixelImage } from '../ipc/pixels';
 
 export interface Tab {
   /** Also the number in the tab's title; numbers are not reused. */
   readonly id: number;
-  readonly document: AnnotationDocument;
+  /** `null` in a blank tab, which has no base yet. */
+  readonly document: AnnotationDocument | null;
 }
 
 export interface Tabs {
@@ -17,9 +27,42 @@ export interface Tabs {
 export const NO_TABS: Tabs = { tabs: [], activeId: null, nextId: 1 };
 
 /** Adds the document as the last tab and shows it. */
-export function openTab({ tabs, nextId }: Tabs, document: AnnotationDocument): Tabs {
+export function openTab({ tabs, nextId }: Tabs, document: AnnotationDocument | null): Tabs {
   const tab = { id: nextId, document };
   return { tabs: [...tabs, tab], activeId: nextId, nextId: nextId + 1 };
+}
+
+export function openBlankTab(state: Tabs): Tabs {
+  return openTab(state, null);
+}
+
+/**
+ * Puts imported images into the tab `id`, or a new one if `null`; a tab closed meanwhile
+ * takes nothing. The first becomes the base of a blank tab; every other one is a layer,
+ * centred on `centre` or on what is in view.
+ */
+export function importImages(
+  state: Tabs,
+  id: number | null,
+  images: readonly PixelImage[],
+  style: Style,
+  centre?: Point,
+): Tabs {
+  if (images.length === 0) return state;
+  const opened = id === null ? openBlankTab(state) : state;
+  const target = id ?? opened.activeId;
+  const tab = opened.tabs.find((t) => t.id === target);
+  if (!tab) return state;
+  let document = tab.document;
+  for (const image of images) {
+    if (!document) document = createDocument(image);
+    else {
+      const annotation = imageLayer(document, image, style, centre);
+      document = apply(document, { type: 'add', annotation });
+    }
+  }
+  const tabs = opened.tabs.map((t) => (t === tab ? { ...t, document } : t));
+  return { ...opened, tabs };
 }
 
 export function selectTab(state: Tabs, id: number): Tabs {
@@ -42,7 +85,9 @@ export function updateTab(
   id: number,
   change: (document: AnnotationDocument) => AnnotationDocument,
 ): Tabs {
-  const tabs = state.tabs.map((t) => (t.id === id ? { ...t, document: change(t.document) } : t));
+  const tabs = state.tabs.map((t) =>
+    t.id === id && t.document ? { ...t, document: change(t.document) } : t,
+  );
   return { ...state, tabs };
 }
 
@@ -51,5 +96,5 @@ export function activeTab({ tabs, activeId }: Tabs): Tab | null {
 }
 
 export function unsavedCount({ tabs }: Tabs): number {
-  return tabs.filter((t) => !isSaved(t.document)).length;
+  return tabs.filter((t) => t.document && !isSaved(t.document)).length;
 }
