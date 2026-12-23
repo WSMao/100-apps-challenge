@@ -77,6 +77,14 @@ pub fn open_screen_recording_settings() -> Result<(), String> {
     shell::permission::open_settings()
 }
 
+/// Does what the region shortcut does, for runners where a global shortcut never
+/// arrives. Not part of a release build.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub fn e2e_start_region_capture(app: AppHandle) {
+    shell::capture::start(&app, shell::capture::Mode::Region);
+}
+
 /// Mirrors `SaveTarget` in `src/ipc/pixels.ts`.
 #[derive(serde::Deserialize)]
 pub struct SaveTarget {

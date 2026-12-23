@@ -116,6 +116,11 @@ fn try_freeze<T: Serialize + Clone>(
 /// The cursor in the coordinate space of `ScreenInfo`. Tauri reports physical pixels;
 /// on macOS screens are laid out in points, scaled by the primary screen's factor.
 fn cursor_on_desktop(app: &AppHandle) -> Result<(i32, i32), String> {
+    // The synthetic screen has its own cursor, wherever the runner's mouse is.
+    #[cfg(feature = "e2e")]
+    if true {
+        return Ok(crate::capture::synthetic::CURSOR);
+    }
     let cursor = app.cursor_position().map_err(|e| e.to_string())?;
     let divisor = if cfg!(target_os = "macos") {
         app.primary_monitor()
