@@ -215,6 +215,7 @@ function Crosshair({ viewport, image }: Measure) {
 }
 
 function Picker({ viewport, image, onPick }: { viewport: Size; image: PixelImage; onPick(color: string): void }) {
+  const t = useT();
   const [cursor, setCursor] = useState<Point | null>(null);
   // The pixel the point is inside, not the nearest boundary as a selection uses.
   const pixelAt = ({ x, y }: Point) =>
@@ -231,7 +232,7 @@ function Picker({ viewport, image, onPick }: { viewport: Size; image: PixelImage
   return (
     <div
       className="tool picker"
-      aria-label="設計小工具"
+      aria-label={t('design.tools')}
       onPointerMove={(event) => setCursor(at(event))}
       onPointerUp={(event) => {
         if (event.button === 0) onPick(pixelColor(image, pixelAt(at(event))));

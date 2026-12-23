@@ -113,5 +113,13 @@
   "confirm.close": "Close without saving",
   "confirm.quitMessage": "Unsaved images: {count}. Quitting discards them.",
   "confirm.closeMessage": "{title} is not saved. Closing it discards it.",
-  "menu.quit": "Quit Pixels"
+  "menu.quit": "Quit Pixels",
+  "palette.title": "Palette",
+  "palette.done": "Done",
+  "palette.copied": "Copied {value}",
+  "palette.copyFailed": "Could not copy: {reason}",
+  "palette.empty": "No colors yet. Pick one with the color picker.",
+  "palette.copy": "Copy {value}",
+  "palette.delete": "Delete {color}",
+  "palette.deleteButton": "Delete"
 }

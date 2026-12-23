@@ -113,5 +113,13 @@
   "confirm.close": "不存檔並關閉",
   "confirm.quitMessage": "有 {count} 張圖片尚未存檔，結束後就會消失。",
   "confirm.closeMessage": "「{title}」尚未存檔，關閉後就會消失。",
-  "menu.quit": "結束 Pixels"
+  "menu.quit": "結束 Pixels",
+  "palette.title": "調色盤",
+  "palette.done": "完成",
+  "palette.copied": "已複製 {value}",
+  "palette.copyFailed": "無法複製：{reason}",
+  "palette.empty": "尚無顏色，請用取色器取色。",
+  "palette.copy": "複製 {value}",
+  "palette.delete": "刪除 {color}",
+  "palette.deleteButton": "刪除"
 }

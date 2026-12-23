@@ -441,7 +441,7 @@ export function Editor({ api }: { api: PixelsApi }) {
       )}
       {settings && (
         <button type="button" className="open-palette" onClick={() => setShowPalette(true)}>
-          調色盤
+          {t('palette.title')}
         </button>
       )}
       {showPalette && settings && (

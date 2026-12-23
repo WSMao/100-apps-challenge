@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
+import { systemLanguage } from '../test/language';
 import { fakePixels, image } from '../test/fakePixels';
 import { Editor } from './Editor';
 
@@ -60,6 +61,17 @@ describe('palette', () => {
     await act(async () => press('複製 #336699'));
 
     expect(screen.getByRole('alert').textContent).toBe('無法複製：clipboard busy');
+  });
+
+  it('speaks English when the system does', async () => {
+    systemLanguage('en-US');
+    await open(['#336699']);
+
+    press('Palette');
+
+    expect(screen.getByRole('dialog', { name: 'Palette' }).textContent).toContain('Done');
+    expect(screen.getByRole('button', { name: 'Copy #336699' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Delete #336699' })).toBeTruthy();
   });
 
   it('deletes a color from the palette and the settings file', async () => {
