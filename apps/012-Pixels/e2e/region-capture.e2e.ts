@@ -16,6 +16,9 @@ const TRIGGER = process.env.PIXELS_E2E_TRIGGER ?? 'hotkey';
 const target = process.env.CARGO_TARGET_DIR ?? resolve(import.meta.dirname, '../src-tauri/target');
 const application = join(target, 'debug', 'pixels.exe');
 
+/** The app's strings, in whichever language it turned out to be showing. */
+let strings: Record<string, string>;
+
 let driver: ChildProcess;
 let session: Session;
 let saved: string | undefined;
@@ -56,7 +59,15 @@ test('a region selected after the shortcut reaches the editor and can be saved',
   // Both windows exist from startup; wait until their pages listen for events.
   await until('the editor', async () => {
     await session.switchTo('index.html');
-    return session.run<boolean>("return document.body.textContent.includes('尚無截圖')");
+    // Set once the settings are read and the language is settled.
+    const language = await session.run<string>('return document.documentElement.lang');
+    if (language !== 'zh-TW' && language !== 'en') return false;
+    const table = resolve(import.meta.dirname, `../src/i18n/${language}.json`);
+    strings = JSON.parse(readFileSync(table, 'utf8'));
+    return session.run<boolean>(
+      'return document.body.textContent.includes(arguments[0])',
+      strings['editor.noCapture'],
+    );
   });
   await session.switchTo('overlay.html');
   await until('the overlay', () =>
@@ -81,7 +92,7 @@ test('a region selected after the shortcut reaches the editor and can be saved',
   await session.switchTo('index.html');
   // TODO(#393): once the editor has tabs, also assert that a new one was opened.
   const [width, height] = await until('the captured image', () =>
-    canvasSize('canvas[aria-label="截圖"]'),
+    canvasSize(`canvas[aria-label="${strings['editor.canvas']}"]`),
   );
   // One image pixel of play for the rounding between viewport and image pixels.
   const near = (actual: number, expected: number) =>
@@ -91,21 +102,23 @@ test('a region selected after the shortcut reaches the editor and can be saved',
 
   // The synthetic screen encodes each pixel's position: red is x, green is y.
   const [red, green, blue] = await session.run<number[]>(
-    `const canvas = document.querySelector('canvas[aria-label="截圖"]');
+    `const canvas = document.querySelector(arguments[0]);
      return Array.from(canvas.getContext('2d').getImageData(0, 0, 1, 1).data);`,
+    `canvas[aria-label="${strings['editor.canvas']}"]`,
   );
   near(red!, (from.x * 800) / viewWidth);
   near(green!, (from.y * 600) / viewHeight);
   near(blue!, 128);
 
-  await session.click('//button[normalize-space()="存檔"]');
+  await session.click(`//button[normalize-space()="${strings['output.save']}"]`);
   const status = await until('the saved message', () =>
     session.run<string | null>(
       `return document.querySelector('[role="status"]')?.textContent ?? null`,
     ),
   );
-  assert.match(status, /^已存到 /);
-  saved = status.slice('已存到 '.length);
+  const [prefix] = strings['output.savedTo']!.split('{path}');
+  assert.ok(status.startsWith(prefix!), status);
+  saved = status.slice(prefix!.length);
 
   const png = readFileSync(saved);
   assert.equal(png.subarray(1, 4).toString(), 'PNG');
