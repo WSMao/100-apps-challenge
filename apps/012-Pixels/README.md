@@ -13,7 +13,7 @@
 2. **兩個平台兩套操作**：macOS 與 Windows 使用一致的快捷鍵位置與介面。
 3. **資料只在本機**：不需要帳號，不連網。
 
-目前可用的功能是範圍截圖與檢視截圖；完整規劃見 [PRD](docs/PRD.md)。
+目前可用的功能是範圍截圖，以及在編輯器畫箭頭、直線、矩形；完整規劃見 [PRD](docs/PRD.md)。
 
 ---
 
@@ -23,7 +23,9 @@
 1. 啟動 App。它只出現在 macOS 選單列或 Windows 系統匣，沒有主視窗。
 2. 按 `Cmd+Shift+4`（Windows 為 `Ctrl+Shift+4`），或從圖示選單選「範圍截圖」。
 3. 拖曳選取範圍，放開後編輯器開啟並顯示截圖。按 `Esc` 取消。
-4. 關閉編輯器只是隱藏，從圖示選單的「開啟編輯器」可以叫回來；「結束」才會離開 App。
+4. 在編輯器上方選「箭頭」「直線」或「矩形」後拖曳繪製。用「選取」點標註可移動、拖曳控制點調整大小、改顏色與粗細，按 `Delete` 或 `Backspace` 刪除。
+5. 復原 `Cmd+Z`、重做 `Cmd+Shift+Z`（Windows 為 `Ctrl+Z`、`Ctrl+Y`）。
+6. 關閉編輯器只是隱藏，從圖示選單的「開啟編輯器」可以叫回來；「結束」才會離開 App。
 
 ### macOS 首次使用
 - 到「系統設定 > 隱私權與安全性 > 螢幕錄製」允許 Pixels，再重新啟動 App。沒有權限時只截得到桌布。
@@ -45,6 +47,9 @@ src/                      網頁端
   editor/                 編輯器視窗
   overlay/                覆蓋視窗；selection.ts 換算畫面座標與影像像素
   annotation/             標註文件（純邏輯，測試切入點 1）
+    document.ts           公開介面
+    shapes.ts             各類標註的差異
+    raster.ts             反鋸齒繪製到 RGBA 緩衝區
   ipc/pixels.ts           唯一呼叫 Rust 的模組（測試切入點 3）
   test/fakePixels.ts      元件測試用的假呼叫層
 src-tauri/src/
@@ -55,6 +60,17 @@ src-tauri/src/
 ```
 
 兩個視窗在啟動時就建立並隱藏。截圖時 Rust 凍結游標所在螢幕，覆蓋視窗畫好畫面後才顯示；選取結果以影像像素回傳，由 Rust 裁切。像素以二進位傳輸：寬、高各 4 bytes（little-endian），後接原始 RGBA。
+
+### 標註文件
+
+文件是不可變的值，一張圖片一份。編輯器、白板、輸出都只透過 `annotation/document.ts` 使用它：
+
+- `createDocument(base)`、`apply(document, command)`、`undo`、`redo`：每個指令（`add`、`move`、`resize`、`restyle`、`delete`）是一個復原步驟；沒有任何改變時回傳原物件。復原堆疊在文件裡，分頁之間互不影響。
+- 拖曳中的預覽是「套用但不保留」，放開時才保留結果。
+- `composite(document)`：回傳畫好所有標註的新點陣圖。畫面顯示與輸出用同一份結果；控制點由編輯器另外畫，不會進入輸出。
+- `annotationAt`、`handlesOf`：點選與控制點。座標與粗細一律是影像像素。
+
+擴充方式：新的標註種類在 `NewAnnotation` 聯集加一員，並在 `shapes.ts` 加一個項目；新的文件屬性（例如裁切範圍）加進 `Content` 與新指令，即自動支援復原。
 
 ### 本機開發與建置 (Getting Started)
 
@@ -82,4 +98,7 @@ pnpm build        # 打包 .app 或 Windows 安裝檔
 - [ ] 編輯器顯示的圖片與選取範圍一致，Retina 與混合縮放的多螢幕皆然
 - [ ] 覆蓋畫面上第一次按下就能拖曳；`Esc` 可取消
 - [ ] 編輯器開啟時出現在 Dock 與 Cmd+Tab（工作列與 Alt+Tab），關閉後消失，再開時圖片還在
+- [ ] 編輯器可畫箭頭、直線、矩形，並可選取、移動、調整大小、改色與粗細、刪除
+- [ ] `Cmd+Z` / `Cmd+Shift+Z`（Windows `Ctrl+Z` / `Ctrl+Y`）在 App 內復原與重做，不被系統選單攔截
+- [ ] 全螢幕大小的 Retina 截圖上拖曳長箭頭與大矩形仍然順暢
 - [ ] Windows：以上全部（尚未在實機驗證）
