@@ -12,7 +12,9 @@
     "test": "pnpm test:unit && pnpm test:rust",
     "test:unit": "vitest run",
     "test:rust": "cargo test --manifest-path src-tauri/Cargo.toml",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:e2e": "tauri build --debug --no-bundle --features e2e",
+    "test:e2e": "node --experimental-strip-types --test e2e/region-capture.e2e.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.11.0",

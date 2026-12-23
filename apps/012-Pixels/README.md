@@ -143,6 +143,40 @@ pnpm icons        # 從 docs/design/icons 的向量檔重新輸出圖示
 
 在 `pnpm dev` 下，macOS 的螢幕錄製權限記在啟動它的終端機上。
 
+### 端對端測試（僅 Windows）
+
+`e2e/region-capture.e2e.ts` 以 `tauri-driver` 操作實際建置的 App：按 `Ctrl+Shift+4`、在覆蓋畫面拖曳選區、確認編輯器收到圖片、按「存檔」並確認檔案存在（測試結束後刪除）。macOS 沒有 WebDriver 可用，改以下方清單手動驗收。
+
+準備一次即可：
+
+```powershell
+cargo install tauri-driver --locked
+cargo install --git https://github.com/chippers/msedgedriver-tool
+msedgedriver-tool   # 在目前資料夾下載符合 WebView2 版本的 msedgedriver.exe，請放進 PATH
+```
+
+在 `apps/012-Pixels/` 執行（先結束正在執行的 Pixels，以免快捷鍵被占用；測試沿用本機的 Pixels 設定，範圍截圖快捷鍵需為預設值）：
+
+```powershell
+pnpm install
+pnpm build:e2e
+pnpm test:e2e
+```
+
+`build:e2e` 開啟 `e2e` 這個 Cargo feature：螢幕換成固定的 800×600 合成畫面，並多一個觸發範圍截圖的指令；正式建置不含這兩者。若環境收不到模擬按鍵，設定 `PIXELS_E2E_TRIGGER=command` 改用該指令（此時不驗證快捷鍵本身）。
+
+CI 工作流程草稿在 [docs/ci/windows-e2e.yml](docs/ci/windows-e2e.yml)，需複製到儲存庫根目錄的 `.github/workflows/` 才會執行。
+
+### macOS 手動驗收清單
+
+- [ ] 螢幕錄製授權：未授權時顯示引導，授權並重新啟動後可截圖
+- [ ] 覆蓋畫面蓋過選單列、Dock 與全螢幕 App
+- [ ] Dock 與 Cmd+Tab：常駐時不出現，編輯器開啟時出現、關閉後消失
+- [ ] 多螢幕混合縮放：凍結游標所在螢幕，選取範圍與輸出一致
+- [ ] 系統分享選單與 AirDrop 能送出目前的圖片（分享功能完成後驗收）
+- [ ] 系統截圖快捷鍵衝突時顯示引導，停用後快捷鍵可用（引導完成後驗收）
+- [ ] 按住 `Ctrl` 完成截圖不會跳出右鍵選單
+
 ### 手動驗收清單
 
 自動測試不涵蓋作業系統行為，以下需在實機確認：

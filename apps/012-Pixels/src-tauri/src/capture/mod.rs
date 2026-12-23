@@ -6,6 +6,8 @@ pub use xcap::image::RgbaImage;
 
 #[cfg(target_os = "macos")]
 mod macos_windows;
+#[cfg(any(test, feature = "e2e"))]
+pub mod synthetic;
 pub mod xcap_source;
 
 /// A screen's place on the desktop. Position and size are in the desktop coordinate
