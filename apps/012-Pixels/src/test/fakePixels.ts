@@ -9,11 +9,19 @@ export function image(width: number, height: number): PixelImage {
 /** A fake call layer whose events the test fires by hand. */
 export function fakePixels() {
   const frozen: Array<(cursor: Point, mode: CaptureMode) => void> = [];
+  /** Images waiting for the editor, as the Rust inbox holds them. */
+  const inbox: PixelImage[] = [];
   const listeners = {
     frozen: (cursor: Point = { x: 0, y: 0 }, mode: CaptureMode = 'region') =>
       frozen.forEach((listener) => listener(cursor, mode)),
     tool: (_tool: Tool) => {},
-    completed: () => {},
+    /** Puts images in the inbox and announces them. */
+    add: (...images: PixelImage[]) => {
+      inbox.push(...images);
+      listeners.added();
+    },
+    added: () => {},
+    quitRequested: () => {},
     failed: (_message: string) => {},
     permissionRequired: () => {},
   };
@@ -31,8 +39,8 @@ export function fakePixels() {
     revealOverlay: vi.fn<PixelsApi['revealOverlay']>(async () => {}),
     finishSelection: vi.fn<PixelsApi['finishSelection']>(async () => {}),
     cancelCapture: vi.fn<PixelsApi['cancelCapture']>(async () => {}),
-    onCaptureCompleted: vi.fn<PixelsApi['onCaptureCompleted']>(async (listener) => {
-      listeners.completed = listener;
+    onImageAdded: vi.fn<PixelsApi['onImageAdded']>(async (listener) => {
+      listeners.added = listener;
       return () => {};
     }),
     onCaptureFailed: vi.fn<PixelsApi['onCaptureFailed']>(async (listener) => {
@@ -46,11 +54,17 @@ export function fakePixels() {
       },
     ),
     openScreenRecordingSettings: vi.fn<PixelsApi['openScreenRecordingSettings']>(async () => {}),
-    capturedImage: vi.fn<PixelsApi['capturedImage']>(async () => null),
+    takeImage: vi.fn<PixelsApi['takeImage']>(async () => inbox.shift() ?? null),
+    onQuitRequested: vi.fn<PixelsApi['onQuitRequested']>(async (listener) => {
+      listeners.quitRequested = listener;
+      return () => {};
+    }),
+    setUnsaved: vi.fn<PixelsApi['setUnsaved']>(async () => {}),
+    quit: vi.fn<PixelsApi['quit']>(async () => {}),
     copyImage: vi.fn<PixelsApi['copyImage']>(async () => {}),
     savedFileNames: vi.fn<PixelsApi['savedFileNames']>(async () => []),
     saveImage: vi.fn<PixelsApi['saveImage']>(async (_, { name }) => `/pictures/Pixels/${name}`),
     saveImageAs: vi.fn<PixelsApi['saveImageAs']>(async (_, { name }) => `/elsewhere/${name}`),
   } satisfies PixelsApi;
-  return { api, listeners };
+  return { api, listeners, inbox };
 }

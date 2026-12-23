@@ -176,6 +176,11 @@ impl<S: ScreenSource> CaptureService<S> {
         self.result.as_ref()
     }
 
+    /// Hands the last finished capture over, so it is not kept twice.
+    pub fn take_result(&mut self) -> Option<RgbaImage> {
+        self.result.take()
+    }
+
     pub fn frozen(&self) -> Option<&RgbaImage> {
         self.frozen.as_ref()
     }

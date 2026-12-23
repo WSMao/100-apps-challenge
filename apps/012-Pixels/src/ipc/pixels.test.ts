@@ -7,12 +7,12 @@ afterEach(clearMocks);
 describe('tauriPixels', () => {
   it('decodes a binary image: little-endian width and height, then raw RGBA', async () => {
     mockIPC((command) => {
-      if (command === 'captured_image') {
+      if (command === 'take_image') {
         return new Uint8Array([2, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]).buffer;
       }
     });
 
-    const image = await tauriPixels.capturedImage();
+    const image = await tauriPixels.takeImage();
 
     expect(image).toMatchObject({ width: 2, height: 1 });
     expect([...image!.data]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
@@ -52,6 +52,19 @@ describe('tauriPixels', () => {
       ['copy_image', { meta: null, image: wire }],
       ['save_image', { meta: target, image: wire }],
       ['save_image_as', { meta: target, image: wire }],
+    ]);
+  });
+
+  it('tells Rust whether anything is unsaved, and to quit', async () => {
+    const calls: unknown[] = [];
+    mockIPC((command, args) => void calls.push([command, args]));
+
+    await tauriPixels.setUnsaved(true);
+    await tauriPixels.quit();
+
+    expect(calls).toEqual([
+      ['set_unsaved', { unsaved: true }],
+      ['quit', {}],
     ]);
   });
 

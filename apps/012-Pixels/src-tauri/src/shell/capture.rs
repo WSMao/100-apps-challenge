@@ -4,7 +4,10 @@
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager};
 
-use super::windows::{self, EDITOR, OVERLAY};
+use super::{
+    editor,
+    windows::{self, EDITOR, OVERLAY},
+};
 use crate::{
     capture::{CaptureError, PixelPoint},
     Capture,
@@ -60,10 +63,16 @@ fn full_screen(app: &AppHandle) -> Result<(), CaptureError> {
     Ok(completed(app)?)
 }
 
+/// Moves the finished capture into the editor and shows it.
 pub fn completed(app: &AppHandle) -> Result<(), String> {
+    let image = app
+        .state::<Capture>()
+        .lock()
+        .map_err(|e| e.to_string())?
+        .take_result();
+    let image = image.ok_or("no capture to show")?;
     windows::show_editor(app);
-    app.emit_to(EDITOR, "capture-completed", ())
-        .map_err(|e| e.to_string())
+    editor::add_image(app, image)
 }
 
 /// Freezes the screen under the cursor and tells the overlay what to do with it.

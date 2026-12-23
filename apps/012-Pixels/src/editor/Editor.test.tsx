@@ -20,18 +20,16 @@ describe('Editor', () => {
     const { api, listeners } = fakePixels();
     await act(async () => void render(<Editor api={api} />));
 
-    api.capturedImage.mockResolvedValue(image(120, 80));
-    await act(async () => listeners.completed());
+    await act(async () => listeners.add(image(120, 80)));
     expect([shown().width, shown().height]).toEqual([120, 80]);
 
-    api.capturedImage.mockResolvedValue(image(30, 40));
-    await act(async () => listeners.completed());
+    await act(async () => listeners.add(image(30, 40)));
     expect([shown().width, shown().height]).toEqual([30, 40]);
   });
 
   it('shows a capture that finished before the editor loaded', async () => {
-    const { api } = fakePixels();
-    api.capturedImage.mockResolvedValue(image(5, 6));
+    const { api, inbox } = fakePixels();
+    inbox.push(image(5, 6));
 
     await act(async () => void render(<Editor api={api} />));
 
@@ -45,8 +43,7 @@ describe('Editor', () => {
     await act(async () => listeners.failed('no screen at (0, 0)'));
     expect(screen.getByRole('alert').textContent).toBe('截圖失敗：no screen at (0, 0)');
 
-    api.capturedImage.mockResolvedValue(image(2, 2));
-    await act(async () => listeners.completed());
+    await act(async () => listeners.add(image(2, 2)));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -68,8 +65,8 @@ describe('Editor annotating', () => {
   // jsdom lays nothing out, so the canvas is given its on-screen box by hand: a 200x100
   // capture shown at half size.
   async function open() {
-    const { api, listeners } = fakePixels();
-    api.capturedImage.mockResolvedValue(image(200, 100));
+    const { api, listeners, inbox } = fakePixels();
+    inbox.push(image(200, 100));
     await act(async () => void render(<Editor api={api} />));
     shown().getBoundingClientRect = () => new DOMRect(0, 0, 100, 50);
     // Synthetic events carry no active pointer to capture.
@@ -152,12 +149,11 @@ describe('Editor annotating', () => {
   });
 
   it('starts a new document for the next capture', async () => {
-    const { api, listeners } = await open();
+    const { listeners } = await open();
     press('直線');
     drag([10, 10], [60, 10]);
 
-    api.capturedImage.mockResolvedValue(image(20, 20));
-    await act(async () => listeners.completed());
+    await act(async () => listeners.add(image(20, 20)));
 
     expect([selected(), ...history()]).toEqual([false, false, false]);
   });

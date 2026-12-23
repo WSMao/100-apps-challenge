@@ -9,7 +9,7 @@ use tauri::{
 use crate::{
     capture::{to_wire, PixelRect, RgbaImage},
     output::{self, Format},
-    shell, Capture,
+    shell, Capture, Images,
 };
 
 #[tauri::command]
@@ -50,8 +50,20 @@ pub fn cancel_capture(app: AppHandle, capture: State<Capture>) -> Result<(), Str
 }
 
 #[tauri::command]
-pub fn captured_image(capture: State<Capture>) -> Result<Response, String> {
-    Ok(response(capture.lock().map_err(text)?.result()))
+pub fn take_image(images: State<Images>) -> Result<Response, String> {
+    Ok(response(images.lock().map_err(text)?.take().as_ref()))
+}
+
+#[tauri::command]
+pub fn set_unsaved(images: State<Images>, unsaved: bool) -> Result<(), String> {
+    images.lock().map_err(text)?.set_unsaved(unsaved);
+    Ok(())
+}
+
+/// The editor calls this once the user has agreed to lose what is unsaved.
+#[tauri::command]
+pub fn quit(app: AppHandle) {
+    app.exit(0);
 }
 
 #[tauri::command]
