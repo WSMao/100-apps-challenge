@@ -5,7 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWebviewWindow } from '@tauri-apps/api/webviewWindow';
 import type { PixelRect, Point, Size } from '../overlay/selection';
-import type { Format } from '../output/settings';
+import type { Action, ImageFormat, Platform, Shortcuts } from '../settings/settings';
 
 /** Raw RGBA pixels, four bytes per pixel. */
 export interface PixelImage extends Size {
@@ -16,7 +16,7 @@ export interface PixelImage extends Size {
 export interface SaveTarget {
   folder: string | null;
   name: string;
-  format: Format;
+  format: ImageFormat;
 }
 
 /** What the overlay selects; mirrors `Mode` in `shell/capture.rs`. */
@@ -27,7 +27,28 @@ export type Unsubscribe = () => void;
 /** A design tool that runs on the overlay; the names mirror the Rust `Tool` enum. */
 export type Tool = 'ruler' | 'protractor' | 'crosshair';
 
+/** A global shortcut the system refused. */
+export interface ShortcutFailure {
+  action: Action;
+  error: string;
+}
+
 export interface PixelsApi {
+  readonly platform: Platform;
+  /** Editor: the settings dialog was asked for from the tray. */
+  onOpenSettings(listener: () => void): Promise<Unsubscribe>;
+  /** The settings file as it is, or `null` if there is none yet. */
+  loadSettings(): Promise<string | null>;
+  saveSettings(json: string): Promise<void>;
+  /** Replaces every global shortcut; returns those that failed. */
+  applyShortcuts(bindings: Partial<Shortcuts>): Promise<ShortcutFailure[]>;
+  /** The macOS system shortcut table as JSON; `null` elsewhere or if unreadable. */
+  systemScreenshotHotkeys(): Promise<string | null>;
+  openKeyboardSettings(): Promise<void>;
+  /** `null` when the dialog is cancelled. */
+  pickFolder(): Promise<string | null>;
+  autostartEnabled(): Promise<boolean>;
+  setAutostart(enabled: boolean): Promise<void>;
   /**
    * Overlay: a screen has just been frozen, with the cursor at this image pixel, to
    * select in this mode.
@@ -88,6 +109,16 @@ function on<T>(event: string, listener: (payload: T) => void): Promise<Unsubscri
 }
 
 export const tauriPixels: PixelsApi = {
+  platform: navigator.userAgent.includes('Mac') ? 'macos' : 'windows',
+  onOpenSettings: (listener) => on('open-settings', listener),
+  loadSettings: () => invoke('load_settings'),
+  saveSettings: (json) => invoke('save_settings', { json }),
+  applyShortcuts: (bindings) => invoke('apply_shortcuts', { bindings }),
+  systemScreenshotHotkeys: () => invoke('system_screenshot_hotkeys'),
+  openKeyboardSettings: () => invoke('open_keyboard_settings'),
+  pickFolder: () => invoke('pick_folder'),
+  autostartEnabled: () => invoke('autostart_enabled'),
+  setAutostart: (enabled) => invoke('set_autostart', { enabled }),
   onCaptureFrozen: (listener) =>
     on<{ cursor: Point; mode: CaptureMode }>('capture-frozen', ({ cursor, mode }) =>
       listener(cursor, mode),
