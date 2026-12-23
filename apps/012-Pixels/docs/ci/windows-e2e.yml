@@ -1,0 +1,52 @@
+# Proposed workflow for issue #403. GitHub only runs it from the repository root, so a
+# developer has to approve copying it to .github/workflows/012-pixels-windows-e2e.yml.
+name: 012 Pixels Windows E2E
+
+on:
+  pull_request:
+    paths:
+      - 'apps/012-Pixels/**'
+      - '.github/workflows/012-pixels-windows-e2e.yml'
+  push:
+    branches: [main, '012-Pixels']
+    paths:
+      - 'apps/012-Pixels/**'
+      - '.github/workflows/012-pixels-windows-e2e.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/012-Pixels
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: apps/012-Pixels/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: apps/012-Pixels/pnpm-lock.yaml
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/012-Pixels/src-tauri
+      - name: Install WebDriver tools
+        shell: pwsh
+        run: |
+          cargo install tauri-driver --locked
+          cargo install --git https://github.com/chippers/msedgedriver-tool
+          & "$HOME/.cargo/bin/msedgedriver-tool.exe"
+          $PWD.Path | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test:unit
+      - run: pnpm test:rust
+      - run: pnpm build:e2e
+      - run: pnpm test:e2e
