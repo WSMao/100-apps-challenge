@@ -36,18 +36,24 @@ pub fn plugin() -> TauriPlugin<Wry> {
             else {
                 return;
             };
-            match action {
-                Action::Region => capture::start(app, Mode::Region, hotkey),
-                Action::Window => capture::start(app, Mode::Window, hotkey),
-                Action::FullScreen => capture::start_full_screen(app, hotkey, held),
-                Action::Ruler => capture::start_tool(app, Tool::Ruler),
-                Action::Protractor => capture::start_tool(app, Tool::Protractor),
-                Action::Crosshair => capture::start_tool(app, Tool::Crosshair),
-                Action::ColorPicker => capture::start_tool(app, Tool::Picker),
-                Action::Whiteboard => whiteboard::start(app),
-            }
+            run(app, action, hotkey, held);
         })
         .build()
+}
+
+/// Does what `action` stands for. `hotkey` and `held` are empty when it was not asked
+/// for by a shortcut.
+pub fn run(app: &AppHandle, action: Action, hotkey: Vec<Modifier>, held: Vec<Modifier>) {
+    match action {
+        Action::Region => capture::start(app, Mode::Region, hotkey),
+        Action::Window => capture::start(app, Mode::Window, hotkey),
+        Action::FullScreen => capture::start_full_screen(app, hotkey, held),
+        Action::Ruler => capture::start_tool(app, Tool::Ruler),
+        Action::Protractor => capture::start_tool(app, Tool::Protractor),
+        Action::Crosshair => capture::start_tool(app, Tool::Crosshair),
+        Action::ColorPicker => capture::start_tool(app, Tool::Picker),
+        Action::Whiteboard => whiteboard::start(app),
+    }
 }
 
 /// Replaces every registration. A failed one does not stop the others.

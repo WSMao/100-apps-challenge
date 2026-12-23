@@ -22,6 +22,23 @@ pub enum Action {
     Whiteboard,
 }
 
+impl Action {
+    /// The action of a tray menu item; `None` for the items that are not actions.
+    pub fn from_tray_id(id: &str) -> Option<Self> {
+        Some(match id {
+            "capture-region" => Self::Region,
+            "capture-window" => Self::Window,
+            "capture-screen" => Self::FullScreen,
+            "tool-ruler" => Self::Ruler,
+            "tool-protractor" => Self::Protractor,
+            "tool-crosshair" => Self::Crosshair,
+            "tool-picker" => Self::ColorPicker,
+            "whiteboard" => Self::Whiteboard,
+            _ => return None,
+        })
+    }
+}
+
 pub type Bindings = BTreeMap<Action, Option<String>>;
 
 /// Mirrors `MODIFIERS` in `src/settings/settings.ts`, in the same order.

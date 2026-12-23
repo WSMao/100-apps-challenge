@@ -42,7 +42,7 @@ pub fn finish_selection(
     app: AppHandle,
     capture: State<Capture>,
     rect: Option<PixelRect>,
-    destination: shell::capture::Destination,
+    destination: shell::capture::CaptureDestination,
 ) -> Result<(), String> {
     // No rectangle means the whole frame.
     let rect = rect.unwrap_or(PixelRect {

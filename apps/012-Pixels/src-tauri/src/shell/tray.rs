@@ -6,11 +6,11 @@ use tauri::{
     AppHandle, Wry,
 };
 
-use super::{
-    capture::{self, Mode, Tool},
-    editor, whiteboard, windows,
+use super::{editor, shortcuts, windows};
+use crate::{
+    i18n::{self, Language, TRAY_ITEMS},
+    shortcuts::Action,
 };
-use crate::i18n::{self, Language, TRAY_ITEMS};
 
 const ID: &str = "main";
 
@@ -44,19 +44,15 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         // Until the web side has read the settings and calls `set_language`.
         .menu(&menu(app, Language::ZhTw)?)
         .on_menu_event(|app, event| match event.id.as_ref() {
-            "capture-region" => capture::start(app, Mode::Region, Vec::new()),
-            "capture-window" => capture::start(app, Mode::Window, Vec::new()),
-            "capture-screen" => capture::start_full_screen(app, Vec::new(), Vec::new()),
-            "tool-ruler" => capture::start_tool(app, Tool::Ruler),
-            "tool-protractor" => capture::start_tool(app, Tool::Protractor),
-            "tool-crosshair" => capture::start_tool(app, Tool::Crosshair),
-            "tool-picker" => capture::start_tool(app, Tool::Picker),
-            "whiteboard" => whiteboard::start(app),
             "open-editor" => windows::show_editor(app),
             "open-settings" => windows::show_settings(app),
             // Also the app menu's Quit: a menu handler hears every menu.
             "quit" => editor::request_quit(app),
-            _ => {}
+            id => {
+                if let Some(action) = Action::from_tray_id(id) {
+                    shortcuts::run(app, action, Vec::new(), Vec::new());
+                }
+            }
         })
         .build(app)?;
     Ok(())

@@ -1,11 +1,13 @@
 /** Where a finished capture goes, decided by the modifier keys held. */
-import type { Destination, Modifier } from '../settings/settings';
+import type { DestinationChoice, Modifier } from '../settings/settings';
+
+/** What comes up afterwards; `none` leaves the editor where it is. */
+export type Show = 'editor' | 'toolbar' | 'none';
 
 /** The image always gets an editor tab; this is what happens besides. */
 export interface CaptureDestination {
   copy: boolean;
-  /** What comes up afterwards; `none` leaves the editor where it is. */
-  show: 'editor' | 'toolbar' | 'none';
+  show: Show;
 }
 
 /**
@@ -15,7 +17,7 @@ export interface CaptureDestination {
 export function destination(
   held: readonly Modifier[],
   hotkey: readonly Modifier[],
-  configured: Record<Destination, Modifier>,
+  configured: Record<DestinationChoice, Modifier>,
 ): CaptureDestination {
   const picked = (modifier: Modifier) => held.includes(modifier) && !hotkey.includes(modifier);
   const copy = picked(configured.clipboard);

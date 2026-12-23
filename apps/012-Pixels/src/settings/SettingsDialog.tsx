@@ -5,7 +5,7 @@ import {
   ACTIONS,
   MODIFIERS,
   type Action,
-  type Destination,
+  type DestinationChoice,
   type ImageFormat,
   type Modifier,
   type Settings,
@@ -46,9 +46,9 @@ export function SettingsDialog(props: Props) {
     update({ shortcuts: { ...settings.shortcuts, [action]: shortcut } });
   }
 
-  function hold(destination: Destination, modifier: Modifier) {
+  function hold(destination: DestinationChoice, modifier: Modifier) {
     const next = { ...settings.destinationModifiers };
-    const other: Destination = destination === 'clipboard' ? 'toolbar' : 'clipboard';
+    const other: DestinationChoice = destination === 'clipboard' ? 'toolbar' : 'clipboard';
     // The two must differ, or one of them could never be picked.
     if (next[other] === modifier) next[other] = next[destination];
     next[destination] = modifier;

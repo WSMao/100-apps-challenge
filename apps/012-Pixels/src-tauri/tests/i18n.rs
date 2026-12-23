@@ -1,4 +1,7 @@
-use pixels_lib::i18n::{fill, text, Language, APP_MENU, TRAY_ITEMS};
+use pixels_lib::{
+    i18n::{fill, text, Language, APP_MENU, TRAY_ITEMS},
+    shortcuts::Action,
+};
 
 #[test]
 fn the_tray_menu_reads_the_web_side_tables() {
@@ -47,5 +50,17 @@ fn an_error_is_worded_in_the_chosen_language() {
     assert_eq!(
         fill(Language::ZhTw, "error.screenGone", &args),
         "螢幕 7 已不存在"
+    );
+}
+
+#[test]
+fn every_tray_item_runs_an_action_or_is_the_apps_own() {
+    for &(id, _) in TRAY_ITEMS {
+        let own = ["open-editor", "open-settings", "quit"].contains(&id);
+        assert_eq!(Action::from_tray_id(id).is_none(), own, "{id}");
+    }
+    assert_eq!(
+        Action::from_tray_id("tool-picker"),
+        Some(Action::ColorPicker)
     );
 }
