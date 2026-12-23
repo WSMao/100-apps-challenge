@@ -4,14 +4,17 @@
  */
 import type {
   Annotation,
+  Box,
   MarkerAnnotation,
   Point,
+  RedactionAnnotation,
   StrokeAnnotation,
   TextAnnotation,
   TwoPointAnnotation,
 } from './document';
 import { createContext } from './canvas';
 import { segment, triangle, union, type Distance } from './geometry';
+import { redact } from './redaction';
 
 export interface Handle {
   readonly id: string;
@@ -20,6 +23,8 @@ export interface Handle {
 
 export interface Shape<A extends Annotation> {
   isEmpty(annotation: A): boolean;
+  /** A box around all the ink. */
+  bounds(annotation: A): Box;
   translate(annotation: A, dx: number, dy: number): A;
   handles(annotation: A): Handle[];
   resize(annotation: A, handle: string, to: Point): A;
@@ -33,7 +38,7 @@ export interface Shape<A extends Annotation> {
   draw(context: CanvasRenderingContext2D, annotation: A, markerNumber: number): void;
 }
 
-type TwoPoint = TwoPointAnnotation;
+type TwoPoint = TwoPointAnnotation | RedactionAnnotation;
 
 /** The behaviour the two-point kinds share. */
 const twoPoint = {
@@ -72,6 +77,38 @@ function outline(annotation: TwoPoint, width: number): Distance {
   return union(...c.map((corner, i) => segment(corner, c[(i + 1) % 4], width)));
 }
 
+/** The block size of mosaic and blur where the style names none. */
+export const DEFAULT_STRENGTH = 16;
+
+/** The kinds that two opposite corners describe. */
+const cornered = {
+  ...twoPoint,
+  handles: (annotation: TwoPoint) =>
+    corners(annotation).map((at, i) => ({ id: CORNERS[i], at })),
+  resize<A extends TwoPoint>(annotation: A, handle: string, to: Point): A {
+    const [x, y] = handle.split(':') as [End, End];
+    const next = { from: { ...annotation.from }, to: { ...annotation.to } };
+    next[x].x = to.x;
+    next[y].y = to.y;
+    return { ...annotation, ...next };
+  },
+};
+
+const redaction = {
+  ...cornered,
+  // A region without area covers nothing.
+  isEmpty: ({ from, to }: RedactionAnnotation) => from.x === to.x || from.y === to.y,
+  bounds: ({ from, to }: RedactionAnnotation) => boundsOf([from, to]),
+  distance({ from, to }: RedactionAnnotation, { x, y }: Point) {
+    const outside = (value: number, a: number, b: number) =>
+      Math.max(Math.min(a, b) - value, 0, value - Math.max(a, b));
+    return Math.hypot(outside(x, from.x, to.x), outside(y, from.y, to.y));
+  },
+  draw(context: CanvasRenderingContext2D, { kind, from, to, style }: RedactionAnnotation) {
+    redact(context, kind, from, to, style.strength ?? DEFAULT_STRENGTH);
+  },
+};
+
 /** How much broader the highlighter is than a pen of the same width. */
 const HIGHLIGHTER_WIDTH = 4;
 
@@ -97,19 +134,18 @@ function arrowDistance(annotation: TwoPoint): Distance {
   return union(segment(shaft[0], shaft[1], annotation.style.width), triangle(...tip));
 }
 
-interface Box {
-  readonly left: number;
-  readonly top: number;
-  readonly right: number;
-  readonly bottom: number;
-}
-
 function boundsOf(points: readonly Point[]): Box {
   const xs = points.map((p) => p.x);
   const ys = points.map((p) => p.y);
   const least = (values: number[]) => values.reduce((a, b) => Math.min(a, b));
   const most = (values: number[]) => values.reduce((a, b) => Math.max(a, b));
   return { left: least(xs), top: least(ys), right: most(xs), bottom: most(ys) };
+}
+
+/** The box around `points` and `margin` beyond them. */
+function boundsAround(points: readonly Point[], margin: number): Box {
+  const { left, top, right, bottom } = boundsOf(points);
+  return { left: left - margin, top: top - margin, right: right + margin, bottom: bottom + margin };
 }
 
 // A box handle names the side it takes its x from and the side it takes its y from.
@@ -188,11 +224,8 @@ const shiftAt = <A extends { readonly at: Point }>(annotation: A, dx: number, dy
 const marker: Shape<MarkerAnnotation & Annotation> = {
   isEmpty: () => false,
   translate: shiftAt,
-  handles(annotation) {
-    const { x, y } = annotation.at;
-    const r = radiusOf(annotation);
-    return boxHandles({ left: x - r, top: y - r, right: x + r, bottom: y + r });
-  },
+  bounds: (annotation) => boundsAround([annotation.at], radiusOf(annotation)),
+  handles: (annotation) => boxHandles(marker.bounds(annotation)),
   resize(annotation, _handle, to) {
     const reach = Math.max(Math.abs(to.x - annotation.at.x), Math.abs(to.y - annotation.at.y));
     const fontSize = fontSizeFor(reach / MARKER_RADIUS);
@@ -233,6 +266,7 @@ function textBox({ at, text, style }: TextAnnotation): Box {
 const text: Shape<TextAnnotation & Annotation> = {
   isEmpty: (annotation) => annotation.text.trim() === '',
   translate: shiftAt,
+  bounds: textBox,
   handles: (annotation) => boxHandles(textBox(annotation)),
   resize(annotation, handle, to) {
     const box = textBox(annotation);
@@ -268,6 +302,7 @@ type Of<K extends Annotation['kind']> = Annotation & { kind: K };
 const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   line: {
     ...twoPoint,
+    bounds: ({ from, to, style }) => boundsAround([from, to], style.width / 2),
     distance: ({ from, to, style }, p) => segment(from, to, style.width)(p.x, p.y),
     draw(context, { from, to }) {
       path(context, [from, to]);
@@ -276,6 +311,8 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   },
   arrow: {
     ...twoPoint,
+    bounds: (annotation) =>
+      boundsAround([annotation.from, ...arrowParts(annotation).tip], annotation.style.width / 2),
     distance: (annotation, p) => arrowDistance(annotation)(p.x, p.y),
     draw(context, annotation) {
       const { shaft, tip } = arrowParts(annotation);
@@ -287,6 +324,7 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   },
   pen: {
     ...stroke,
+    bounds: ({ points, style }) => boundsAround(points, style.width / 2),
     distance: (annotation, p) => strokeDistance(annotation, annotation.style.width, p),
     draw(context, { points }) {
       path(context, points);
@@ -295,6 +333,7 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   },
   highlighter: {
     ...stroke,
+    bounds: ({ points, style }) => boundsAround(points, (style.width * HIGHLIGHTER_WIDTH) / 2),
     distance: (annotation, p) =>
       strokeDistance(annotation, annotation.style.width * HIGHLIGHTER_WIDTH, p),
     draw(context, { points, style }) {
@@ -307,16 +346,11 @@ const shapes: { [K in Annotation['kind']]: Shape<Of<K>> } = {
   },
   marker,
   text,
+  mosaic: redaction,
+  blur: redaction,
   rectangle: {
-    ...twoPoint,
-    handles: (annotation) => corners(annotation).map((at, i) => ({ id: CORNERS[i], at })),
-    resize(annotation, handle, to) {
-      const [x, y] = handle.split(':') as [End, End];
-      const next = { from: { ...annotation.from }, to: { ...annotation.to } };
-      next[x].x = to.x;
-      next[y].y = to.y;
-      return { ...annotation, ...next };
-    },
+    ...cornered,
+    bounds: ({ from, to, style }) => boundsAround([from, to], style.width / 2),
     distance: (annotation, p) => outline(annotation, annotation.style.width)(p.x, p.y),
     draw(context, annotation) {
       path(context, corners(annotation));
