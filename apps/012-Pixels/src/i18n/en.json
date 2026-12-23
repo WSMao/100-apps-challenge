@@ -121,5 +121,11 @@
   "palette.empty": "No colors yet. Pick one with the color picker.",
   "palette.copy": "Copy {value}",
   "palette.delete": "Delete {color}",
-  "palette.deleteButton": "Delete"
+  "palette.deleteButton": "Delete",
+  "share.button": "Share",
+  "share.failed": "Share failed: {reason}",
+  "capture.toolbar": "Capture toolbar",
+  "capture.saveFolderMenu": "Default save folder",
+  "capture.pickFolderFailed": "Could not choose a folder: {reason}",
+  "capture.close": "Close"
 }

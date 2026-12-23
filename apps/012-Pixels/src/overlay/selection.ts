@@ -1,3 +1,5 @@
+import type { PixelImage } from '../ipc/pixels';
+
 export interface Point {
   x: number;
   y: number;
@@ -40,4 +42,14 @@ export function rectBetween(from: Point, to: Point): PixelRect {
 /** Converts a drag in viewport (CSS) coordinates into image pixels. */
 export function toImageRect(from: Point, to: Point, viewport: Size, image: Size): PixelRect {
   return rectBetween(toImagePoint(from, viewport, image), toImagePoint(to, viewport, image));
+}
+
+/** A copy of the pixels inside `rect`, which must lie within the image. */
+export function cropImage(image: PixelImage, { x, y, width, height }: PixelRect): PixelImage {
+  const data = new Uint8ClampedArray(width * height * 4);
+  for (let row = 0; row < height; row++) {
+    const from = ((y + row) * image.width + x) * 4;
+    data.set(image.data.subarray(from, from + width * 4), row * width * 4);
+  }
+  return { width, height, data };
 }

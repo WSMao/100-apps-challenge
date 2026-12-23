@@ -65,6 +65,16 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
       return ['output.savedTo', { path }];
     });
 
+  const share = (button: Element) =>
+    run('share.failed', async () => {
+      const { x, y, width, height } = button.getBoundingClientRect();
+      const { saveFolder: folder, filenamePattern } = settings;
+      const name = fileName(filenamePattern, new Date(), [], format);
+      const anchor = { x, y, width, height };
+      await api.shareImage(composite(document), { folder, name, format }, anchor);
+      return null;
+    });
+
   return (
     <div className="toolbar" role="toolbar" aria-label={t('output.toolbar')}>
       <button disabled={busy} onClick={copy}>
@@ -75,6 +85,9 @@ export function OutputBar({ api, document, onSaved, settings }: Props) {
       </button>
       <button disabled={busy} onClick={() => save(api.saveImageAs)}>
         {t('output.saveAs')}
+      </button>
+      <button disabled={busy} onClick={(event) => void share(event.currentTarget)}>
+        {t('share.button')}
       </button>
       <label>
         {t('output.format')}

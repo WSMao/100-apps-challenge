@@ -2,7 +2,7 @@ import { vi } from 'vitest';
 import type { CaptureMode, PixelImage, PixelsApi, Tool } from '../ipc/pixels';
 import type { Locale } from '../i18n';
 import type { Point } from '../overlay/selection';
-import type { Platform } from '../settings/settings';
+import type { Modifier, Platform } from '../settings/settings';
 
 export function image(width: number, height: number): PixelImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
@@ -10,12 +10,18 @@ export function image(width: number, height: number): PixelImage {
 
 /** A fake call layer whose events the test fires by hand. */
 export function fakePixels() {
-  const frozen: Array<(cursor: Point, mode: CaptureMode) => void> = [];
+  const frozen: Array<(cursor: Point, mode: CaptureMode, hotkey: Modifier[]) => void> = [];
+  const screenFrozen: Array<(hotkey: Modifier[], held: Modifier[]) => void> = [];
   /** Images waiting for the editor, as the Rust inbox holds them. */
   const inbox: PixelImage[] = [];
   const listeners = {
-    frozen: (cursor: Point = { x: 0, y: 0 }, mode: CaptureMode = 'region') =>
-      frozen.forEach((listener) => listener(cursor, mode)),
+    frozen: (
+      cursor: Point = { x: 0, y: 0 },
+      mode: CaptureMode = 'region',
+      hotkey: Modifier[] = [],
+    ) => frozen.forEach((listener) => listener(cursor, mode, hotkey)),
+    screenFrozen: (hotkey: Modifier[], held: Modifier[]) =>
+      screenFrozen.forEach((listener) => listener(hotkey, held)),
     tool: (_tool: Tool) => {},
     /** Puts images in the inbox and announces them. */
     add: (...images: PixelImage[]) => {
@@ -28,6 +34,7 @@ export function fakePixels() {
     permissionRequired: () => {},
     openSettings: () => {},
     colorPicked: (_color: string) => {},
+    saveFolderChosen: (_folder: string | null) => {},
     language: (_locale: Locale) => {},
   };
   const api = {
@@ -52,6 +59,16 @@ export function fakePixels() {
     onCaptureFrozen: vi.fn<PixelsApi['onCaptureFrozen']>(async (listener) => {
       frozen.push(listener);
       return () => void frozen.splice(frozen.indexOf(listener), 1);
+    }),
+    onScreenFrozen: vi.fn<PixelsApi['onScreenFrozen']>(async (listener) => {
+      screenFrozen.push(listener);
+      return () => void screenFrozen.splice(screenFrozen.indexOf(listener), 1);
+    }),
+    shareImage: vi.fn<PixelsApi['shareImage']>(async () => {}),
+    setSaveFolder: vi.fn<PixelsApi['setSaveFolder']>(async () => {}),
+    onSaveFolderChosen: vi.fn<PixelsApi['onSaveFolderChosen']>(async (listener) => {
+      listeners.saveFolderChosen = listener;
+      return () => {};
     }),
     onToolOpened: vi.fn<PixelsApi['onToolOpened']>(async (listener) => {
       listeners.tool = listener;

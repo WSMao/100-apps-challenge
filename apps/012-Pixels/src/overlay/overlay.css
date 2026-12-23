@@ -63,3 +63,39 @@ body {
   font: 12px/1.6 ui-monospace, monospace;
   white-space: nowrap;
 }
+
+.capture-toolbar {
+  position: absolute;
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 80%);
+  color: #fff;
+  font: 13px/1.6 system-ui, sans-serif;
+  white-space: nowrap;
+  cursor: default;
+}
+
+.capture-toolbar .split {
+  position: relative;
+  display: flex;
+  gap: 1px;
+}
+
+/* Upwards, so that it stays on screen under a low selection. */
+.folder-menu {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgb(0 0 0 / 90%);
+}
+
+.folder-menu p {
+  margin: 0;
+}

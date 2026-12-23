@@ -153,6 +153,7 @@ export function Editor({ api }: { api: PixelsApi }) {
         setShowPalette(false);
         setShowSettings(true);
       }),
+      api.onSaveFolderChosen((saveFolder) => update({ saveFolder })),
       api.onColorPicked((color) => {
         update(({ palette }) => ({ palette: [color, ...palette.filter((c) => c !== color)] }));
         setShowSettings(false);

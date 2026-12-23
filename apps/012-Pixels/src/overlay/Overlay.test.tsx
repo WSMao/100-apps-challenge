@@ -38,7 +38,7 @@ describe('Overlay', () => {
 
     drag(surface, [10, 20], [60, 50]);
 
-    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 100, height: 60 });
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 100, height: 60 }, { copy: false, show: 'editor' });
   });
 
   it('keeps selecting after a click that did not drag', async () => {
@@ -94,7 +94,7 @@ describe('Overlay', () => {
 
     expect(screen.getByText('101 × 58')).toBeDefined();
     fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
-    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 101, height: 58 });
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 20, y: 40, width: 101, height: 58 }, { copy: false, show: 'editor' });
   });
 
   it('nudges the cursor before a drag, so the selection can start on any pixel', async () => {
@@ -106,7 +106,7 @@ describe('Overlay', () => {
     fireEvent.pointerDown(surface, { button: 0, clientX: 10, clientY: 20 });
     fireEvent.pointerUp(surface, { button: 0, clientX: 60, clientY: 50 });
 
-    expect(api.finishSelection).toHaveBeenCalledWith({ x: 19, y: 41, width: 100, height: 60 });
+    expect(api.finishSelection).toHaveBeenCalledWith({ x: 19, y: 41, width: 100, height: 60 }, { copy: false, show: 'editor' });
   });
 
   it('does not bank arrow presses against the edge of the screen', async () => {
@@ -176,7 +176,7 @@ describe('Overlay window capture', () => {
 
     await click(surface, 60, 50);
 
-    expect(api.finishSelection).toHaveBeenCalledWith(WINDOW);
+    expect(api.finishSelection).toHaveBeenCalledWith(WINDOW, { copy: false, show: 'editor' });
   });
 
   it('keeps waiting after a click where there is no window', async () => {
@@ -198,7 +198,7 @@ describe('Overlay window capture', () => {
 
     expect(highlight()).toBeNull();
     drag(surface, [10, 20], [60, 50]);
-    expect(api.finishSelection).toHaveBeenCalledExactlyOnceWith({ x: 20, y: 40, width: 100, height: 60 });
+    expect(api.finishSelection).toHaveBeenCalledExactlyOnceWith({ x: 20, y: 40, width: 100, height: 60 }, { copy: false, show: 'editor' });
   });
 
   it('starts the next capture in the mode it was asked for', async () => {

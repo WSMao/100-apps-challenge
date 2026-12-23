@@ -68,6 +68,8 @@ pub fn place_overlay(app: &AppHandle, screen: ScreenInfo) -> Result<(), String> 
 
 pub fn show_overlay(app: &AppHandle) -> Result<(), String> {
     let overlay = overlay(app)?;
+    // Sharing lowers it.
+    overlay.set_always_on_top(true).map_err(text)?;
     overlay.show().map_err(text)?;
     // Simple fullscreen is what lets the window cover the menu bar and Dock.
     #[cfg(target_os = "macos")]

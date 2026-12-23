@@ -7,11 +7,11 @@ use tauri::{plugin::TauriPlugin, AppHandle, Manager, Wry};
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use super::capture::{self, Mode, Tool};
-use crate::shortcuts::{register_all, Action, Bindings, Failure};
+use crate::shortcuts::{register_all, Action, Bindings, Failure, Modifier, Trigger};
 
-/// The action behind each registered shortcut.
+/// What each registered shortcut stands for.
 #[derive(Default)]
-pub struct Bound(Mutex<HashMap<u32, Action>>);
+pub struct Bound(Mutex<HashMap<u32, Trigger>>);
 
 pub fn plugin() -> TauriPlugin<Wry> {
     tauri_plugin_global_shortcut::Builder::new()
@@ -19,31 +19,42 @@ pub fn plugin() -> TauriPlugin<Wry> {
             if event.state() != ShortcutState::Pressed {
                 return;
             }
-            let action = app
+            let trigger = app
                 .state::<Bound>()
                 .0
                 .lock()
                 .ok()
-                .and_then(|bound| bound.get(&shortcut.id()).copied());
+                .and_then(|bound| bound.get(&shortcut.id()).cloned());
+            let Some(Trigger {
+                action,
+                hotkey,
+                held,
+            }) = trigger
+            else {
+                return;
+            };
             match action {
-                Some(Action::Region) => capture::start(app, Mode::Region),
-                Some(Action::Window) => capture::start(app, Mode::Window),
-                Some(Action::FullScreen) => capture::start_full_screen(app),
-                Some(Action::Ruler) => capture::start_tool(app, Tool::Ruler),
-                Some(Action::Protractor) => capture::start_tool(app, Tool::Protractor),
-                Some(Action::Crosshair) => capture::start_tool(app, Tool::Crosshair),
-                Some(Action::ColorPicker) => capture::start_tool(app, Tool::Picker),
-                None => {}
+                Action::Region => capture::start(app, Mode::Region, hotkey),
+                Action::Window => capture::start(app, Mode::Window, hotkey),
+                Action::FullScreen => capture::start_full_screen(app, hotkey, held),
+                Action::Ruler => capture::start_tool(app, Tool::Ruler),
+                Action::Protractor => capture::start_tool(app, Tool::Protractor),
+                Action::Crosshair => capture::start_tool(app, Tool::Crosshair),
+                Action::ColorPicker => capture::start_tool(app, Tool::Picker),
             }
         })
         .build()
 }
 
 /// Replaces every registration. A failed one does not stop the others.
-pub fn apply(app: &AppHandle, bindings: &Bindings) -> Result<Vec<Failure>, String> {
+pub fn apply(
+    app: &AppHandle,
+    bindings: &Bindings,
+    destinations: &[Modifier],
+) -> Result<Vec<Failure>, String> {
     let shortcuts = app.global_shortcut();
     shortcuts.unregister_all().map_err(|e| e.to_string())?;
-    let registered = register_all(bindings, |shortcut| {
+    let registered = register_all(bindings, destinations, |shortcut| {
         shortcuts.register(shortcut).map_err(|e| e.to_string())
     });
     *app.state::<Bound>().0.lock().map_err(|e| e.to_string())? = registered.actions;

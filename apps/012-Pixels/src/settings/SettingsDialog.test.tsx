@@ -41,6 +41,7 @@ describe('shortcuts', () => {
 
     expect(api.applyShortcuts).toHaveBeenLastCalledWith(
       expect.objectContaining({ ruler: 'Alt+KeyR', region: 'Super+Shift+Digit4' }),
+      ['ctrl', 'alt'],
     );
     expect(api.saveSettings).not.toHaveBeenCalled();
     expect(api.setAutostart).not.toHaveBeenCalled();
@@ -80,7 +81,7 @@ describe('shortcuts', () => {
     const { api } = await open();
 
     await click('像素尺快捷鍵');
-    expect(api.applyShortcuts).toHaveBeenLastCalledWith({});
+    expect(api.applyShortcuts).toHaveBeenLastCalledWith({}, ['ctrl', 'alt']);
 
     await keyDown({ code: 'AltLeft', altKey: true });
     await keyDown({ code: 'KeyR', altKey: true });
@@ -89,6 +90,7 @@ describe('shortcuts', () => {
     expect(saved(api).shortcuts.ruler).toBe('Alt+KeyR');
     expect(api.applyShortcuts).toHaveBeenLastCalledWith(
       expect.objectContaining({ ruler: 'Alt+KeyR' }),
+      ['ctrl', 'alt'],
     );
   });
 
@@ -101,13 +103,23 @@ describe('shortcuts', () => {
     expect(api.saveSettings).not.toHaveBeenCalled();
     expect(api.applyShortcuts).toHaveBeenLastCalledWith(
       expect.objectContaining({ region: 'Super+Shift+Digit4' }),
+      ['ctrl', 'alt'],
     );
 
     await click('清除範圍截圖快捷鍵');
     expect(saved(api).shortcuts.region).toBeNull();
     expect(api.applyShortcuts).toHaveBeenLastCalledWith(
       expect.objectContaining({ region: null }),
+      ['ctrl', 'alt'],
     );
+  });
+
+  it('registers again with a changed destination modifier', async () => {
+    const { api } = await open();
+
+    await choose('複製的修飾鍵', 'shift');
+
+    expect(api.applyShortcuts).toHaveBeenLastCalledWith(expect.any(Object), ['shift', 'alt']);
   });
 
   it('records into one field at a time', async () => {
