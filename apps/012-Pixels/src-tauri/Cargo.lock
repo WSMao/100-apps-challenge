@@ -2493,6 +2493,7 @@ dependencies = [
 name = "pixels"
 version = "0.1.0"
 dependencies = [
+ "objc2-core-graphics",
  "serde",
  "tauri",
  "tauri-build",

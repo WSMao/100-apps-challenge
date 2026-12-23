@@ -1,5 +1,6 @@
 use pixels_lib::capture::{
-    to_wire, CaptureService, PixelPoint, PixelRect, RgbaImage, ScreenInfo, ScreenSource,
+    to_wire, CaptureError, CaptureService, PixelPoint, PixelRect, RgbaImage, ScreenInfo,
+    ScreenSource,
 };
 use xcap::image::Rgba;
 
@@ -186,6 +187,23 @@ fn crops_are_in_the_pixels_of_each_screen_whatever_its_scale() {
     }
 }
 
+/// A screen source the user has not yet allowed to record the screen.
+struct ForbiddenScreens;
+
+impl ScreenSource for ForbiddenScreens {
+    fn has_permission(&self) -> bool {
+        false
+    }
+
+    fn screens(&self) -> Result<Vec<ScreenInfo>, String> {
+        FakeScreens.screens()
+    }
+
+    fn capture(&self, screen_id: u32) -> Result<RgbaImage, String> {
+        FakeScreens.capture(screen_id)
+    }
+}
+
 #[test]
 fn reports_the_cursor_as_an_image_pixel_of_the_frozen_screen() {
     let mut service = CaptureService::new(FakeScreens);
@@ -197,4 +215,15 @@ fn reports_the_cursor_as_an_image_pixel_of_the_frozen_screen() {
         let (x, y) = expected;
         assert_eq!(service.cursor(), Some(PixelPoint { x, y }));
     }
+}
+
+#[test]
+fn without_screen_recording_permission_nothing_is_frozen() {
+    let mut service = CaptureService::new(ForbiddenScreens);
+
+    assert_eq!(
+        service.capture_at((0, 0)),
+        Err(CaptureError::PermissionDenied)
+    );
+    assert!(service.frozen().is_none());
 }
