@@ -1,6 +1,9 @@
 //! OS-facing glue: tray, global shortcuts, windows and the capture entry point.
 
 pub mod capture;
+pub mod editor;
+#[cfg(target_os = "macos")]
+pub mod menu;
 pub mod output;
 pub mod permission;
 pub mod shortcuts;

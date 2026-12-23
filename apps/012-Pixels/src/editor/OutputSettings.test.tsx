@@ -16,8 +16,8 @@ const press = (name: string) =>
   act(async () => void fireEvent.click(screen.getByRole('button', { name })));
 
 async function editor(file: object | null = null) {
-  const { api, listeners } = fakePixels();
-  api.capturedImage.mockResolvedValue(image(40, 40));
+  const { api, listeners, inbox } = fakePixels();
+  inbox.push(image(40, 40));
   api.loadSettings.mockResolvedValue(file && JSON.stringify(file));
   await act(async () => void render(<Editor api={api} />));
   return { api, listeners };

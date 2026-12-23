@@ -214,8 +214,8 @@ describe('the last used style', () => {
   const pressed = (name: string) => button(name).getAttribute('aria-pressed');
 
   it('is restored in the editor and saved when changed', async () => {
-    const { api } = await start(({ api }) => {
-      api.capturedImage.mockResolvedValue(image(20, 20));
+    const { api } = await start(({ api, inbox }) => {
+      inbox.push(image(20, 20));
       api.loadSettings.mockResolvedValue('{"style":{"color":"#0090ff","width":12}}');
     });
     expect(pressed('藍色')).toBe('true');
@@ -227,7 +227,7 @@ describe('the last used style', () => {
   });
 
   it('includes the font size', async () => {
-    const { api } = await start(({ api }) => api.capturedImage.mockResolvedValue(image(20, 20)));
+    const { api } = await start(({ inbox }) => inbox.push(image(20, 20)));
 
     await choose('字級', '48');
 
@@ -235,7 +235,7 @@ describe('the last used style', () => {
   });
 
   it('is not undone by keys pressed in the dialog', async () => {
-    const { api } = await open(({ api }) => api.capturedImage.mockResolvedValue(image(20, 20)));
+    const { api } = await open(({ inbox }) => inbox.push(image(20, 20)));
 
     const event = new KeyboardEvent('keydown', { key: 'Backspace', cancelable: true });
     await act(async () => void window.dispatchEvent(event));

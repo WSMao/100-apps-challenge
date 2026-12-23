@@ -58,3 +58,44 @@ body {
   font-family: system-ui, sans-serif;
   line-height: 1.25;
 }
+
+.tabs {
+  display: flex;
+  align-self: stretch;
+  gap: 4px;
+  overflow-x: auto;
+  /* The canvas below gives up room, not the tabs. */
+  flex-shrink: 0;
+}
+
+.tab {
+  display: flex;
+  flex-shrink: 0;
+}
+
+.tab [aria-selected='true'] {
+  outline: 2px solid Highlight;
+  outline-offset: -2px;
+}
+
+.tab[data-unsaved='true'] [role='tab']::after {
+  content: ' •';
+}
+
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  background: rgb(0 0 0 / 40%);
+}
+
+[role='alertdialog'] {
+  max-width: 320px;
+  padding: 16px;
+  border: 1px solid GrayText;
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+}
